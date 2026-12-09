@@ -56,6 +56,7 @@ import { SlackTileMark } from "../components/brand-marks.tsx";
 import { focusLeftBehind } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
@@ -770,7 +771,7 @@ function tokenLine(
 /** `details.reason_code` of an error, when the server named one. */
 export const reasonCodeOf = (error: unknown): string | undefined => {
   if (!isApiError(error)) return undefined;
-  const code = (error.details as { reason_code?: unknown } | null)?.reason_code;
+  const code = reasonCode(error);
   return typeof code === "string" ? code : undefined;
 };
 

@@ -2,7 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiError, type components, unwrap } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
-import { privateChannelsPending } from "@werft-ai/core";
+import {
+  AGENT_GITHUB_ACTIONS_ALLOW_MAX,
+  AGENT_GITHUB_REF_MAX_LENGTH,
+  AGENT_GITHUB_WORKFLOW_FILE,
+  githubRefNamesAgentBranch,
+  privateChannelsPending,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
@@ -197,20 +203,6 @@ const FEATURE_HELP = {
   review: "agentGitHub.feature.reviewHelp",
   merge: "agentGitHub.feature.mergeHelp",
 } as const satisfies Record<(typeof FEATURES)[number], MessageKey>;
-const WORKFLOW_FILE = /^[A-Za-z0-9._-]+\.ya?ml$/;
-const ALLOW_MAX = 32;
-const REF_MAX = 255;
-
-/** Whether a ref pattern can name an `agent/` branch, which never runs. */
-export function refusesAgentRef(ref: string): boolean {
-  const slash = ref.indexOf("/");
-  if (slash < 0) return false;
-  const head = ref
-    .slice(0, slash)
-    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-    .replaceAll("*", "[^/]*");
-  return new RegExp(`^${head}$`).test("agent");
-}
 
 const sameEntry = (a: AllowEntry, b: AllowEntry) =>
   a.workflow === b.workflow && (a.ref ?? null) === (b.ref ?? null);
@@ -455,15 +447,18 @@ function AllowAddDialog({
       workflow: workflow.trim(),
       ...(ref.trim() === "" ? {} : { ref: ref.trim() }),
     };
-    const refused: MessageKey | null = !WORKFLOW_FILE.test(entry.workflow)
+    const refused: MessageKey | null = !AGENT_GITHUB_WORKFLOW_FILE.test(
+      entry.workflow,
+    )
       ? "agentGitHub.workflowInvalid"
-      : entry.ref !== undefined && entry.ref.length > REF_MAX
+      : entry.ref !== undefined &&
+          entry.ref.length > AGENT_GITHUB_REF_MAX_LENGTH
         ? "agentGitHub.refInvalid"
-        : entry.ref !== undefined && refusesAgentRef(entry.ref)
+        : entry.ref !== undefined && githubRefNamesAgentBranch(entry.ref)
           ? "agentGitHub.refAgent"
           : entries.some((held) => sameEntry(held, entry))
             ? "agentGitHub.duplicate"
-            : entries.length >= ALLOW_MAX
+            : entries.length >= AGENT_GITHUB_ACTIONS_ALLOW_MAX
               ? "agentGitHub.full"
               : null;
     setError(refused);

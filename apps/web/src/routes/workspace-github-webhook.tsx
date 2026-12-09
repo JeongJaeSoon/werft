@@ -27,6 +27,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { eventsBaseOf } from "./workspace-slack-events.tsx";
@@ -135,8 +136,7 @@ export function GitHubWebhookSetting({
     },
     onError: (error) => {
       setShownError(
-        (error.details as { reason_code?: unknown } | null)?.reason_code ===
-          "webhook_url_invalid"
+        reasonCode(error) === "webhook_url_invalid"
           ? t("github.webhook.invalid")
           : refusalText(t, error, PERMISSION, role),
       );
@@ -173,8 +173,7 @@ export function GitHubWebhookSetting({
       onOutcome({
         kind: "error",
         text:
-          (error.details as { reason_code?: unknown } | null)?.reason_code ===
-          "webhook_url_unset"
+          reasonCode(error) === "webhook_url_unset"
             ? t("github.webhook.unset")
             : refusalText(t, error, PERMISSION, role),
       });

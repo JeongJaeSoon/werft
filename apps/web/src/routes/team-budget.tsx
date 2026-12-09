@@ -6,7 +6,7 @@ import type {
   TeamBudgetLimitResponse,
   TeamBudgetUsage,
 } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
+import { useKeptFailure, useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Alert,
@@ -23,7 +23,6 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { permissionReason, refusalText, useRole } from "../auth/guard.tsx";
 import { FormRow } from "../components/form-row.tsx";
-import { useKeptFailure } from "../components/kept-failure.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";

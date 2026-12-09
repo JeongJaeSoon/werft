@@ -42,6 +42,7 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
+import { reasonCode } from "../../components/refusal.ts";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { type Translate, useI18n } from "../../i18n/i18n.tsx";
@@ -317,8 +318,8 @@ export function unboundRefs(
   detail: AgentDetail,
 ): readonly string[] | null {
   if (error.code !== "CREDENTIAL_UNBOUND") return null;
+  if (reasonCode(error) !== "credential_unbound") return [];
   const details = error.details as Partial<ActivationCredentialUnboundDetails>;
-  if (details?.reason_code !== "credential_unbound") return [];
   const missing: unknown = details.missing;
   if (!Array.isArray(missing)) return [];
   const named = new Set(

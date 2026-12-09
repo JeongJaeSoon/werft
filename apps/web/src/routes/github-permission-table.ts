@@ -1,31 +1,11 @@
 import type {
-  GitHubAppPermissionLevel,
   GitHubAppPermissions,
   GitHubAppRole,
   GitHubCeiling,
   GitHubSettingsConnection,
   GitHubSettingsInstallation,
 } from "@werft-ai/contracts";
-
-const RANK: Record<GitHubAppPermissionLevel, number> = {
-  read: 1,
-  write: 2,
-  admin: 3,
-};
-
-/** contracts githubPermissionsMissing; apps/web imports only its types. */
-function githubPermissionsMissing(
-  granted: GitHubAppPermissions,
-  asked: GitHubAppPermissions,
-): string[] {
-  return Object.entries(asked)
-    .filter(([name, level]) => {
-      const held = granted[name];
-      return held === undefined || RANK[held] < RANK[level];
-    })
-    .map(([name]) => name)
-    .sort();
-}
+import { githubPermissionsMissing } from "@werft-ai/core";
 
 /**
  * The ceiling features the console offers; issues has no work yet, and

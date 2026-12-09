@@ -153,7 +153,7 @@ export const baseline: Baseline = {
   lineCap: {
     "apps/control-host/src/api/server.ts": 2663,
     "apps/egress-proxy/src/credential.ts": 4301,
-    "apps/web/src/routes/achievement-rules.tsx": 1792,
+    "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2052,
     "apps/worker/src/worker-host.ts": 5471,
@@ -221,6 +221,7 @@ export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/api/execution-queue.ts",
+  "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/execution.ts",
   "packages/contracts/src/shared/settings.ts",

@@ -33,16 +33,12 @@ import { permissionReason, refusalText, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
+import { reasonCode } from "../../components/refusal.ts";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { MCP_STATE_BADGE } from "../workspace-mcp-servers.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
-
-const STATE_BADGE = {
-  none: "gray",
-  active: "green",
-  needs_reauth: "amber",
-} as const;
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
   scopedKey(client, "agent-workspace-mcp", agentId);
@@ -76,9 +72,7 @@ export function AgentWorkspaceMcp({
   const manages = useManagesAgent();
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
   const refuse = async (error: ApiError) => {
-    const reason = (error.details as { reason_code?: unknown } | null)
-      ?.reason_code;
-    const key = `agentWorkspaceMcp.error.${String(reason)}`;
+    const key = `agentWorkspaceMcp.error.${String(reasonCode(error))}`;
     onOutcome({
       kind: "error",
       text: isMessageKey(key)
@@ -244,7 +238,7 @@ function ServerRow({
           <Text as="span" weight="medium" className="wrap-anywhere">
             <Code size="inherit">{server.name}</Code>
           </Text>
-          <Badge variant={STATE_BADGE[server.state]}>
+          <Badge variant={MCP_STATE_BADGE[server.state]}>
             {t(`workspaceMcp.state.${server.state}`)}
           </Badge>
         </div>
