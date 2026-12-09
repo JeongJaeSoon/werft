@@ -1,6 +1,15 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Link as RouterLink } from "@tanstack/react-router";
 import { isApiError, unwrap } from "@werft-ai/client";
-import type { DmMessage, ReadDmTopicResponse } from "@werft-ai/contracts";
+import type {
+  DmMessage,
+  ListDmTopicsResponse,
+  ReadDmTopicResponse,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Markdown } from "@werft-ai/react/components";
 import {
@@ -18,24 +27,28 @@ import {
 import { useEffect, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { DmComposer } from "./dm-composer.tsx";
 import {
   dmOn,
   endedKey,
   mirrorLine,
+  mirrorPending,
   missingBody,
   notStartedKey,
   type Outcome,
   outcomeOf,
   queuedLineDueIn,
   refetchWhileOpen,
+  rolloutOn,
   TOPIC_STATUS,
   waitLine,
 } from "./dm-state.ts";
 
 /**
  * One topic of the caller's own DM: each message, then its answer or why
- * there is none. Read again while a turn of it waits or runs.
+ * there is none. Read again while a turn of it waits or runs, or a Slack
+ * mirror of it is on its way.
  */
 export function DmTopicPane({
   agentId,
@@ -64,24 +77,69 @@ export function DmTopicPane({
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) =>
       refetchWhileOpen(
-        query.state.data?.pages[0]?.topic.open ?? false,
+        (query.state.data?.pages[0]?.topic.open ?? false) ||
+          (query.state.data?.pages.some((page) =>
+            mirrorPending(page.messages),
+          ) ??
+            false),
         query.state.error,
       ),
   });
+  const queryClient = useQueryClient();
+  const head = topic.data?.pages[0]?.topic;
+  const headId = head?.id ?? null;
+  const headUrl = head?.slack_thread?.url ?? null;
+  const headTask = head?.task_session_id ?? null;
+  // The list row was read while its Slack mirror was still on its way, and the
+  // list is not read again while no turn is open: it takes what this read shows.
+  useEffect(() => {
+    if (headId === null) return;
+    const slackThread = headUrl === null ? null : { url: headUrl };
+    queryClient.setQueryData<InfiniteData<ListDmTopicsResponse>>(
+      scopedKey(client, "dm-topics", agentId),
+      (old) => {
+        const stale = old?.pages.some((page) =>
+          page.items.some(
+            (item) =>
+              item.id === headId &&
+              (item.slack_thread?.url !== headUrl ||
+                item.task_session_id !== headTask),
+          ),
+        );
+        if (old === undefined || !stale) return old;
+        return {
+          ...old,
+          pages: old.pages.map((page) => ({
+            ...page,
+            items: page.items.map((item) =>
+              item.id === headId
+                ? {
+                    ...item,
+                    slack_thread: slackThread,
+                    task_session_id: headTask,
+                  }
+                : item,
+            ),
+          })),
+        };
+      },
+    );
+  }, [queryClient, client, agentId, headId, headUrl, headTask]);
   if (topic.isPending) {
     return <Skeleton lines={4} label={t("status.loading.title")} />;
   }
+  // Another person's topic, another agent's, or none: the API says 404 alike.
+  // One gone while open reads the same: what was drawn is not kept.
+  if (isApiError(topic.error, "NOT_FOUND")) {
+    return (
+      <div data-status="not-found" className="flex flex-col gap-1">
+        <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
+        <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
+      </div>
+    );
+  }
   const data = topic.data;
   if (data === undefined) {
-    // Another person's topic, another agent's, or none: the API says 404 alike.
-    if (isApiError(topic.error, "NOT_FOUND")) {
-      return (
-        <div data-status="not-found" className="flex flex-col gap-1">
-          <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
-          <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
-        </div>
-      );
-    }
     return (
       <LoadFailure error={topic.error} onRetry={() => void topic.refetch()} />
     );
@@ -90,6 +148,7 @@ export function DmTopicPane({
   const messages = [...data.pages].reverse().flatMap((page) => page.messages);
   const on = dmOn(data.pages[0]);
   const thread = data.pages[0]?.topic.slack_thread?.url ?? null;
+  const task = data.pages[0]?.topic.task_session_id ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {topic.isError ? (
@@ -100,17 +159,30 @@ export function DmTopicPane({
           onRetry={() => void topic.refetch()}
         />
       ) : null}
-      {thread ? (
-        <Text as="p" variant="meta" className="self-end">
-          <Link
-            href={thread}
-            target="_blank"
-            newTabLabel={t("dm.newTab")}
-            underline="always"
-            data-slot="dm-thread"
-          >
-            {t("dm.slackLink")}
-          </Link>
+      {thread || task ? (
+        <Text
+          as="p"
+          variant="meta"
+          className="flex flex-wrap justify-end gap-x-3 self-end"
+        >
+          {task ? (
+            <Link asChild underline="always">
+              <RouterLink to="/sessions/$id" params={{ id: task }}>
+                {t("dm.topic.taskSession")}
+              </RouterLink>
+            </Link>
+          ) : null}
+          {thread ? (
+            <Link
+              href={thread}
+              target="_blank"
+              newTabLabel={t("dm.newTab")}
+              underline="always"
+              data-slot="dm-thread"
+            >
+              {t("dm.slackLink")}
+            </Link>
+          ) : null}
         </Text>
       ) : null}
       {topic.hasNextPage ? (
@@ -129,19 +201,17 @@ export function DmTopicPane({
         <EmptyState size="sm" title={t("dm.topic.noMessage")} />
       ) : (
         <Messages
+          agentId={agentId}
           messages={messages}
           agentName={agentName ?? t("dm.messages.agent")}
         />
       )}
-      {on ? null : (
-        <Text
-          variant="sub"
-          data-dm="off"
-          className="rounded-card bg-secondary px-3 py-2"
-        >
-          {t("dm.composerOff")}
-        </Text>
-      )}
+      <DmComposer
+        agentId={agentId}
+        topicId={topicId}
+        off={!on}
+        notOn={!rolloutOn(data.pages[0])}
+      />
     </div>
   );
 }
@@ -167,9 +237,11 @@ function useNowFor(outcomes: readonly Outcome[]): number {
 }
 
 function Messages({
+  agentId,
   messages,
   agentName,
 }: {
+  readonly agentId: string;
   readonly messages: readonly DmMessage[];
   readonly agentName: string;
 }) {
@@ -197,7 +269,7 @@ function Messages({
                   : "dm.messages.meSlack",
               )}
               time={time(message.sent_at)}
-              footer={<MessageFooter message={message} />}
+              footer={<MessageFooter agentId={agentId} message={message} />}
             >
               {message.body === null ? (
                 <span className="italic">{t(missingBody(message))}</span>
@@ -293,7 +365,13 @@ function OutcomeNote({
   );
 }
 
-function MessageFooter({ message }: { readonly message: DmMessage }) {
+function MessageFooter({
+  agentId,
+  message,
+}: {
+  readonly agentId: string;
+  readonly message: DmMessage;
+}) {
   const { t } = useI18n();
   const mirror = mirrorLine(message);
   const slackUrl = message.slack?.url ?? null;
@@ -304,7 +382,14 @@ function MessageFooter({ message }: { readonly message: DmMessage }) {
       variant="meta"
       className="flex flex-wrap items-center justify-end gap-x-3"
     >
-      {mirror ? <span data-mirror={message.mirror}>{t(mirror)}</span> : null}
+      {mirror ? (
+        <span data-mirror={message.mirror}>
+          {t(mirror)}
+          {message.mirror === "unconfirmed" && message.id !== null ? (
+            <MirrorResend agentId={agentId} messageId={message.id} />
+          ) : null}
+        </span>
+      ) : null}
       {slackUrl ? (
         <Link
           href={slackUrl}
@@ -316,5 +401,61 @@ function MessageFooter({ message }: { readonly message: DmMessage }) {
         </Link>
       ) : null}
     </Text>
+  );
+}
+
+/** Sends an unconfirmed Slack mirror again; nothing sends it on its own. */
+function MirrorResend({
+  agentId,
+  messageId,
+}: {
+  readonly agentId: string;
+  readonly messageId: string;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<MessageKey | null>(null);
+  const resend = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await unwrap(
+        client.POST("/v1/agents/{id}/dm/messages/{message_id}/mirror", {
+          params: { path: { id: agentId, message_id: messageId } },
+        }),
+      );
+    } catch (error) {
+      // Not unconfirmed any more: Slack has it, or a send is on its way.
+      if (!isApiError(error, "REVISION_CONFLICT")) {
+        setFailed(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN");
+      }
+    } finally {
+      setBusy(false);
+    }
+    await queryClient.invalidateQueries({
+      queryKey: scopedKey(client, "dm-topic", agentId),
+    });
+  };
+  return (
+    <>
+      {" · "}
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="h-auto p-0 text-caption"
+        disabled={busy}
+        onClick={() => void resend()}
+      >
+        {t("dm.mirror.resend")}
+      </Button>
+      {failed ? (
+        <span role="alert" className="block">
+          {t(failed)}
+        </span>
+      ) : null}
+    </>
   );
 }

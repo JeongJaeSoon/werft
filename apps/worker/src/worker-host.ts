@@ -54,9 +54,11 @@ import {
   type ImageRuntime,
   isOwnershipLost,
   isRetryable,
+  mayBeEgressRefusal,
   type ParkedApproval,
-  type RememberRule,
   type RuntimeEvent,
+  routeRuntimeEvent,
+  rulesCover,
   runtimeRequirementsOf,
   type ToolDecisionObserver,
   type TurnEnded,
@@ -128,9 +130,9 @@ import { ToolAuditCollector } from "./tool-audit.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, type StallWatch, watchStall } from "./turn-stall.ts";
-import { unrestoredInputLine } from "./unrestored-input.ts";
 import { settledWithin, until } from "./waits.ts";
 import { AttachLimitError, type WorkspacePreparer } from "./workspace.ts";
+import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
 import {
   WorkspaceQuota,
@@ -286,10 +288,10 @@ export type WorkerHostOptions = {
    * write it; `harvest` hands in what such a turn changed and leaves the
    * folder as the server took it; `turnEnded` puts it back as it last stood,
    * whatever the turn left, and answers the paths the turn changed that were
-   * not handed in; `indexNotice` is a line for a turn's input when the index
-   * file is longer than the engine loads; `earlierDropped` is what the mount
-   * answered of files the session's earlier attempts changed and could not
-   * tell. Absent, no engine keeps memory.
+   * not handed in; `folderNotice` is a line for a turn's input on an index
+   * file too long or files deferred for room, told once `noticeSent` says
+   * the input went; `earlierDropped` is what mount answered of files the
+   * session's earlier attempts could not tell. Absent, no engine keeps memory.
    */
   memory?: {
     mount(scope: MemoryFilesRequest): Promise<string>;
@@ -299,7 +301,8 @@ export type WorkerHostOptions = {
       scope: Omit<MemoryHarvestRequest, "files" | "unread">,
     ): Promise<MemoryHarvested>;
     turnEnded(): readonly string[];
-    indexNotice(): string | undefined;
+    folderNotice(): string | undefined;
+    noticeSent(): void;
   };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
@@ -646,7 +649,7 @@ export class WorkerHost {
    * release that commits the pause ends the loop.
    */
   private pauseControl: string | undefined;
-  /** Said before the first input after a restore that left paths out. */
+  /** Said before the first input: servers and restore paths left out. */
   private unrestoredLine: string | undefined;
   /** Said before the next input after a harvest that left lines unmerged. */
   private unmergedLine: string | undefined;
@@ -672,9 +675,8 @@ export class WorkerHost {
   private grants: PermissionGrant[] = [];
   /** The claim's permission policy, as a grant must name it to be spent. */
   private policyDigest: string | undefined;
-  // Grants taken for a call whose /allow-check has not answered yet; the
-  // turn's end reports them unused if the answer never comes back to spend
-  // them.
+  // Grants taken for a call whose /allow-check has not answered: the turn's
+  // end reports them unused if the answer never comes back to spend them.
   private grantsInCheck = new Set<PermissionGrant>();
   /**
    * Allows for the session, newest last. The engine never holds them: each
@@ -1082,8 +1084,7 @@ export class WorkerHost {
     claim: BootstrapClaimResponse,
     goingOn: () => boolean = () => true,
   ): Promise<void> {
-    // Not a boundary: the gate judges every repository the route is asked
-    // for.
+    // Not a boundary: the gate judges every repository the route is asked for.
     const routed =
       (await this.options
         .repositoryRoutes?.(claim.workspace)
@@ -1398,6 +1399,7 @@ export class WorkerHost {
     if (unmet.length > 0) {
       throw new Error(unsupportedFeaturesReason(claim.runtime, unmet));
     }
+    this.unrestoredLine = leftOutInputLine(claim.runtime_config);
     if (claim.restore === null) return true;
     const restored =
       plan.mode === "resume"
@@ -1405,9 +1407,7 @@ export class WorkerHost {
         : null;
     const unrestored =
       plan.mode === "resume" && restored !== null ? plan.unrestored : undefined;
-    if (unrestored !== undefined) {
-      this.unrestoredLine = unrestoredInputLine(unrestored);
-    }
+    this.unrestoredLine = firstInputLine(this.unrestoredLine, unrestored);
     const ready = (paths: typeof unrestored) =>
       this.options.gateway.ready({
         ...this.scope,
@@ -2257,7 +2257,7 @@ export class WorkerHost {
         droppedInputLine(unsaid.paths, unsaid.more),
         this.memoryDirectory === undefined
           ? undefined
-          : this.options.memory?.indexNotice(),
+          : this.options.memory?.folderNotice(),
       ].filter((line) => line !== undefined);
       await this.deliver(
         run,
@@ -2266,6 +2266,7 @@ export class WorkerHost {
         checking,
       );
       if (turn.sent) {
+        this.options.memory?.noticeSent();
         this.unrestoredLine = undefined;
         this.unmergedLine = undefined;
         this.earlierDropped = undefined;
@@ -3548,35 +3549,45 @@ export class WorkerHost {
             turn.phases.onEvent(event);
             if (isActivity(event, this.eventCodec)) turn.stall?.touch();
           }
-          if (event.type === "public") {
-            if (
-              framed == null &&
-              turn?.closed !== false &&
-              event.event.event === "assistant"
-            ) {
-              this.outputUncaptured = true;
-            }
-            this.publisher?.publish([event.event], framed ?? null);
-          } else if (event.type === "inputs.named") {
-            this.frameTurn(event.inputs);
-          } else if (event.type === "tool.called") {
-            this.options.workspaceQuota?.observer.nudge();
-            this.publisher?.toolCalled(event.toolCallId);
-            if (turn?.closed === false && ours) {
-              this.countToolCall(run, turn, event.toolCallId);
-            }
-          } else if (event.type === "runtime.warning") {
-            this.onWarning(event);
-          } else if (event.type === "turn.ended") {
-            this.options.workspaceQuota?.observer.nudge();
-            await this.onTurnEnded(event.turn);
-          } else if (event.type === "approval.requested") {
-            this.onApprovalRequested(run, event.request);
-          } else if (event.type === "approval.resolved") {
-            this.pending?.withdraw(event.localId);
-            const checked = this.checking.get(event.localId);
-            if (checked !== undefined) checked.withdrawn = true;
-          }
+          const settling = routeRuntimeEvent(event, {
+            public: ({ event: published }) => {
+              if (
+                framed == null &&
+                turn?.closed !== false &&
+                published.event === "assistant"
+              ) {
+                this.outputUncaptured = true;
+              }
+              this.publisher?.publish([published], framed ?? null);
+            },
+            "inputs.named": ({ inputs }) => {
+              this.frameTurn(inputs);
+            },
+            "model.activity": () => {},
+            "tool.called": ({ toolCallId }) => {
+              this.options.workspaceQuota?.observer.nudge();
+              this.publisher?.toolCalled(toolCallId);
+              if (turn?.closed === false && ours) {
+                this.countToolCall(run, turn, toolCallId);
+              }
+            },
+            "tool.admitted": () => {},
+            "runtime.warning": (warning) => this.onWarning(warning),
+            // Awaited even when nothing is pending: the pump has always
+            // yielded once at a turn's end.
+            "turn.ended": (ended) => {
+              this.options.workspaceQuota?.observer.nudge();
+              return this.onTurnEnded(ended.turn) ?? Promise.resolve();
+            },
+            "approval.requested": ({ request }) =>
+              this.onApprovalRequested(run, request),
+            "approval.resolved": ({ localId }) => {
+              this.pending?.withdraw(localId);
+              const checked = this.checking.get(localId);
+              if (checked !== undefined) checked.withdrawn = true;
+            },
+          });
+          if (settling !== undefined) await settling;
         }
       } catch (error) {
         this.logger.warn("worker.stream.ended", { reason: describe(error) });
@@ -3696,9 +3707,7 @@ export class WorkerHost {
       turn.limit === undefined &&
       // A park ends on its own terms: it is no person's stop of the turn.
       turn.parking === undefined &&
-      ended.isError &&
-      !ended.abortedByStop &&
-      ended.failure?.httpStatus === 403
+      mayBeEgressRefusal(ended)
     ) {
       return this.settleAskingForStop(turn, ended, cost);
     }
@@ -3729,12 +3738,10 @@ export class WorkerHost {
   }
 
   /**
-   * A provider refusal may be the egress check turning away a call of a turn
-   * whose stop was accepted before the stop reached this worker. The turn's
-   * control is asked for once: an interrupt of it ends the turn interrupted,
-   * as does one taken before the refusal ended the turn. No interrupt, or
-   * no answer within the grace,
-   * leaves the engine's own terminal. Nothing is read from the refusal.
+   * For a turn that may have met an egress refusal (mayBeEgressRefusal), the
+   * turn's control is asked for once: an interrupt of it, taken before or
+   * after the refusal, ends the turn interrupted. No interrupt, or no answer
+   * within the grace, leaves the engine's own terminal.
    */
   private async settleAskingForStop(
     turn: Turn,
@@ -3965,24 +3972,15 @@ export class WorkerHost {
     );
   }
 
-  /**
-   * The newest allow whose rules include every rule the engine offers for
-   * this call, compared as written: the engine's own matching is not
-   * repeated here, so a call it would have covered another way is asked.
-   */
+  /** The newest allow whose rules cover what the engine offers for this call. */
   private sessionAllowFor(
     request: ApprovalRequested,
   ): SessionAllow | undefined {
     if (request.kind !== "permission") return undefined;
     const offered = request.rememberOffer ?? [];
-    if (offered.length === 0) return undefined;
-    const same = (a: RememberRule, b: RememberRule) =>
-      a.toolName === b.toolName && a.ruleContent === b.ruleContent;
     return [...this.sessionAllows]
       .reverse()
-      .find((held) =>
-        offered.every((rule) => held.rules.some((kept) => same(kept, rule))),
-      );
+      .find((held) => rulesCover(held.rules, offered));
   }
 
   /**

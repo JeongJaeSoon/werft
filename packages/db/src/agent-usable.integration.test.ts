@@ -385,8 +385,14 @@ integration("agent_usable on PostgreSQL", () => {
     const w = await world();
     const store = createPostgresAgentStore(db);
     const list = async (userId: string | null, keyAgentId: string | null) =>
-      (await store.listUsable(w.ws, { userId, keyAgentId }, 200))
-        .map((item) => item.id)
+      (
+        await store.listUsable(
+          w.ws,
+          { userId, keyAgentId },
+          { after: null, size: 200 },
+        )
+      )
+        .map((row) => row.agent.id)
         .sort();
     const both = [w.agentId, w.other.agentId].sort();
     // Only those inside an agent start it: its managing team, its admins,

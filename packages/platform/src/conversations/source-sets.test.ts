@@ -9,6 +9,7 @@ import {
   sourceSetOf,
   storedSourceSet,
   turnSources,
+  unionSourceSets,
   withDirectSources,
 } from "./source-sets.ts";
 
@@ -47,6 +48,47 @@ describe("mergeSources", () => {
       { keys: many.slice(0, 3), overflow: false },
     );
     expect(SOURCE_SET_LIMIT).toBe(256);
+  });
+});
+
+describe("unionSourceSets", () => {
+  const keys = (count: number, from = 0) =>
+    Array.from({ length: count }, (_, i) =>
+      placeSource(place(`${from + i + 1}.0`)),
+    );
+
+  test("direct joins direct and inherited joins inherited, the first set's keys first", () => {
+    expect(
+      unionSourceSets(
+        { direct: [a], inherited: [b], overflow: false },
+        { direct: [b, a], inherited: [a], overflow: false },
+      ),
+    ).toEqual({ direct: [a, b], inherited: [b, a], overflow: false });
+  });
+
+  test("256 keys a side are kept and the 257th is none", () => {
+    const set = (direct: SourceKey[], inherited: SourceKey[] = []) => ({
+      direct,
+      inherited,
+      overflow: false,
+    });
+    expect(unionSourceSets(set(keys(255)), set(keys(1, 255)))).toEqual(
+      set(keys(256)),
+    );
+    expect(unionSourceSets(set(keys(256)), set(keys(1, 256)))).toBe(null);
+    expect(unionSourceSets(set([], keys(256)), set([], keys(1, 256)))).toBe(
+      null,
+    );
+    // A key both sets hold is counted once.
+    expect(unionSourceSets(set(keys(256)), set(keys(1)))).toEqual(
+      set(keys(256)),
+    );
+  });
+
+  test("a set that says overflow makes none", () => {
+    const over = { direct: [a], inherited: [], overflow: true };
+    expect(unionSourceSets(over, EMPTY_SOURCE_SET)).toBe(null);
+    expect(unionSourceSets(EMPTY_SOURCE_SET, over)).toBe(null);
   });
 });
 

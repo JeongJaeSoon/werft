@@ -60,11 +60,22 @@ export function Findings({
       </RowList>
     );
   }
-  const totalMs = data.tools.reduce((sum, tool) => sum + tool.total_ms, 0);
+  // A finding may name a tool past the listed ones; it then carries the
+  // figures itself, unless an older server sent none.
   const rows = data.findings.flatMap((finding) => {
-    const tool = data.tools.find((row) => row.name === finding.name);
-    return tool ? [{ finding, tool }] : [];
+    const listed = data.tools.find((row) => row.name === finding.name);
+    const tool = listed ?? finding.figures;
+    return tool ? [{ finding, tool, listed: listed !== undefined }] : [];
   });
+  const unlisted = new Map(
+    rows.flatMap((row) =>
+      row.listed ? [] : [[row.finding.name, row.tool.total_ms] as const],
+    ),
+  );
+  const totalMs = [
+    ...data.tools.map((tool) => tool.total_ms),
+    ...unlisted.values(),
+  ].reduce((sum, ms) => sum + ms, 0);
   if (rows.length === 0) {
     return <EmptyState title={messages.empty} className={className} />;
   }
@@ -106,7 +117,9 @@ export function Findings({
               <p className="m-0">
                 {messages[finding.kind]}
                 {/* leading-none: the mono font's metrics would stretch the line once it loads. */}
-                <Code className="text-control leading-none">{tool.name}</Code>
+                <Code className="text-control leading-none">
+                  {finding.name}
+                </Code>
               </p>
               <Text variant="meta" className="leading-4">
                 {detail[finding.kind](tool)}

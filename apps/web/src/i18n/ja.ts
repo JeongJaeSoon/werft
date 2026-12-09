@@ -31,6 +31,7 @@ import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
 import { shellJa } from "./shell.ts";
+import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillsJa } from "./skills.ts";
 import { teamBudgetJa } from "./team-budget.ts";
 import { teamsJa } from "./teams.ts";
@@ -435,6 +436,7 @@ export const ja: Record<MessageKey, string> = {
   ...workspaceJa,
   ...workspaceMcpJa,
   ...skillsJa,
+  ...skillRepositoryWaitJa,
   ...githubJa,
   ...githubUserLinkJa,
   ...agentGitHubJa,

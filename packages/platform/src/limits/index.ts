@@ -19,6 +19,12 @@ export {
   STORAGE_ACCOUNTED_CONTENT,
   sessionBudgetOf,
 } from "./installation-limits.ts";
+export {
+  createLimitsService,
+  decimalUsd,
+  queuedInputEcho,
+  requireInstallationReader,
+} from "./limits-service.ts";
 export { meteredCallReserve } from "./metered-calls.ts";
 export {
   PRICE_VERSION,
@@ -28,6 +34,7 @@ export {
   priceSettledUsage,
 } from "./model-prices.ts";
 export type { BudgetAmount } from "./ports/budget-ledger.ts";
+export type { LimitsReader } from "./ports/limits-reader.ts";
 export type {
   MeteredCallAuthorization,
   MeteredCallGate,

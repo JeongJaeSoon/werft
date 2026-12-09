@@ -19,11 +19,19 @@ export {
   checkMemoryFile,
   type MemoryFileVerdict,
 } from "./harvest-checks.ts";
+export {
+  lineUpMemoryFile,
+  memoryFileNeedsLineUp,
+  memoryHarvestDeletion,
+  memoryHarvestWrite,
+  storedMemoryHarvestAnswer,
+} from "./harvest-plan.ts";
 export { mergeMemoryLines, newIndexLines } from "./index-merge.ts";
 export {
   MEMORY_FOLDER_MAX_BYTES,
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_INDEX_PATH,
+  memoryFolderFull,
 } from "./limits.ts";
 export { type MemoryTurnPlace, turnMemoryAccess } from "./memory-access.ts";
 export type {

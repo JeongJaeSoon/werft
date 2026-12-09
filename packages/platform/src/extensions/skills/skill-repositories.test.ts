@@ -225,6 +225,8 @@ type BundleResult = Awaited<ReturnType<Bundles["register"]>>;
 type Row = SkillRepository & {
   holder: string | null;
   kept: SkillRepositoryTrigger | null;
+  /** When the daily pass counts the day from, as the store's `last_checked_at`. */
+  dayFrom?: Date;
   skills: Array<
     SkillListingEntry & {
       id: string;
@@ -502,6 +504,7 @@ function memoryStore() {
         return false;
       }
       row.lastSync = input.sync;
+      row.dayFrom = input.dayFrom ?? input.sync.at;
       if (input.read !== null) {
         row.listing = {
           discovery: input.read.discovery,
@@ -590,7 +593,22 @@ function memoryStore() {
     },
     async due(before, limit, claimMs) {
       dueAsked.push({ before, limit, claimMs });
-      return due.splice(0);
+      const pushed = due.splice(0);
+      // As the store's: a day counted from before `before`, claimed past it.
+      const counted = [...rows.values()].filter(
+        (row) =>
+          row.removedAt === null &&
+          row.dayFrom !== undefined &&
+          row.dayFrom < before &&
+          !pushed.some((one) => one.id === row.id),
+      );
+      for (const row of counted) {
+        row.dayFrom = new Date(before.getTime() + claimMs);
+      }
+      return [
+        ...pushed,
+        ...counted.map((row) => ({ workspaceId: row.workspaceId, id: row.id })),
+      ];
     },
     async pushTargets(input) {
       pushAsked.push(input);
@@ -629,6 +647,7 @@ function setup(
       Array<{ id: number; suspendedAt: Date | null }>
     >;
     answerMs?: number;
+    now?: () => Date;
   } = {},
 ) {
   const { reader, state } = fakeReader();
@@ -698,7 +717,7 @@ function setup(
     },
     failed: (error, fields) => failures.push({ error, fields }),
     skipped: (fields) => skipped.push(fields),
-    now: () => new Date("2026-11-28T00:00:00.000Z"),
+    now: options.now ?? (() => new Date("2026-11-28T00:00:00.000Z")),
     ...(options.answerMs === undefined ? {} : { answerMs: options.answerMs }),
   });
   return {
@@ -2564,5 +2583,184 @@ describe("a public repository an installation of the App comes to cover", () => 
       "owner_changed",
     ]);
     expect(rows.get(id)?.access).toBe("public");
+  });
+});
+
+describe("GitHub's rate limit past a minute", () => {
+  const waitFor = (reset: string) =>
+    new GitHubAppCheckError("github_unreachable", 429, new Date(reset));
+
+  /** A repository listed and its one skill on, on 11-28 at midnight. */
+  async function listed() {
+    let at = new Date("2026-11-28T00:00:00.000Z");
+    const all = setup({ now: () => at });
+    const { repository, skills } = await all.service.register(caller(), {
+      url: URL,
+    });
+    await all.service.setSwitch(
+      caller(),
+      repository.id,
+      skills[0]?.id ?? "",
+      true,
+    );
+    all.registered.length = 0;
+    all.state.calls.length = 0;
+    return {
+      ...all,
+      id: repository.id,
+      clock: (next: string) => {
+        at = new Date(next);
+      },
+    };
+  }
+
+  test("waits for the reset with no failure kept, reads again after it, and waits again for the next", async () => {
+    const { service, state, rows, failures, sourceChecks, id, clock } =
+      await listed();
+    clock("2026-11-29T00:00:01.000Z");
+    state.fail = waitFor("2026-11-29T00:10:01.000Z");
+    expect(await service.daily()).toBe(1);
+    const held = await service.get(caller(), id);
+    // The sync's own time is the check's; the day counts from the reset.
+    expect(held.repository.last_sync).toEqual({
+      at: "2026-11-29T00:00:01.000Z",
+      trigger: { kind: "daily", user_id: null },
+      commit: null,
+      result: "github_waiting",
+      issues: [],
+      retry_at: "2026-11-29T00:10:01.000Z",
+    });
+    expect(rows.get(id)?.dayFrom?.toISOString()).toBe(
+      "2026-11-28T00:10:01.000Z",
+    );
+    // What was listed before stays in use.
+    expect(held.repository.skill_count).toBe(1);
+    expect(held.skills).toMatchObject([
+      {
+        path: "skills/pdf",
+        status: "on",
+        current_version_id: "version:skills:pdf",
+        last_check: { at: "2026-11-28T00:00:00.000Z", result: "passed" },
+      },
+    ]);
+    expect(failures).toEqual([]);
+    expect(sourceChecks).toEqual([]);
+
+    // Before the reset nothing is due and GitHub is not asked.
+    state.calls.length = 0;
+    clock("2026-11-29T00:10:00.000Z");
+    expect(await service.daily()).toBe(0);
+    expect(state.calls).toEqual([]);
+
+    clock("2026-11-29T00:10:02.000Z");
+    state.fail = null;
+    expect(await service.daily()).toBe(1);
+    expect((await service.get(caller(), id)).repository.last_sync).toEqual({
+      at: "2026-11-29T00:10:02.000Z",
+      trigger: { kind: "daily", user_id: null },
+      commit: COMMIT_A,
+      result: "listed",
+      issues: [],
+    });
+
+    clock("2026-11-30T00:10:03.000Z");
+    state.fail = waitFor("2026-11-30T01:00:00.000Z");
+    expect(await service.daily()).toBe(1);
+    expect(
+      (await service.get(caller(), id)).repository.last_sync,
+    ).toMatchObject({
+      result: "github_waiting",
+      retry_at: "2026-11-30T01:00:00.000Z",
+    });
+    expect(rows.get(id)?.dayFrom?.toISOString()).toBe(
+      "2026-11-29T01:00:00.000Z",
+    );
+    expect(failures).toEqual([]);
+  });
+
+  test("a reset more than a day off goes back to the usual daily read, and shows that time", async () => {
+    const { service, state, rows, failures, id, clock } = await listed();
+    clock("2026-11-29T00:00:01.000Z");
+    // The reset is three days on.
+    state.fail = waitFor("2026-12-02T00:00:01.000Z");
+    expect(await service.daily()).toBe(1);
+    expect(
+      (await service.get(caller(), id)).repository.last_sync,
+    ).toMatchObject({
+      at: "2026-11-29T00:00:01.000Z",
+      result: "github_waiting",
+      retry_at: "2026-11-30T00:00:01.000Z",
+    });
+    // The day counts from this check, as on any daily read.
+    expect(rows.get(id)?.dayFrom?.toISOString()).toBe(
+      "2026-11-29T00:00:01.000Z",
+    );
+    expect(failures).toEqual([]);
+
+    state.calls.length = 0;
+    clock("2026-11-30T00:00:00.000Z");
+    expect(await service.daily()).toBe(0);
+    expect(state.calls).toEqual([]);
+
+    clock("2026-11-30T00:00:02.000Z");
+    expect(await service.daily()).toBe(1);
+  });
+
+  test("met while a skill's files are read, the skill keeps its last check and the repository waits", async () => {
+    const { service, state, failures, sourceChecks, id, clock } =
+      await listed();
+    clock("2026-11-29T00:00:01.000Z");
+    changed(state);
+    state.read = () => {
+      throw waitFor("2026-11-29T00:10:01.000Z");
+    };
+    expect(await service.daily()).toBe(1);
+    const held = await service.get(caller(), id);
+    expect(held.repository.last_sync).toMatchObject({
+      result: "github_waiting",
+      commit: COMMIT_A,
+      retry_at: "2026-11-29T00:10:01.000Z",
+    });
+    expect(held.skills).toMatchObject([
+      {
+        path: "skills/pdf",
+        status: "on",
+        last_check: { at: "2026-11-28T00:00:00.000Z", result: "passed" },
+      },
+    ]);
+    expect(sourceChecks).toEqual([]);
+    expect(failures).toEqual([]);
+  });
+
+  test("a person's check answers 200 checked, saying it waits and until when", async () => {
+    const { service, state, id } = await listed();
+    state.fail = waitFor("2026-11-28T00:10:00.000Z");
+    const checked = await service.checkNow(caller(), id);
+    expect(checked.outcome).toBe("checked");
+    expect(checked.repository.last_sync).toMatchObject({
+      result: "github_waiting",
+      retry_at: "2026-11-28T00:10:00.000Z",
+    });
+  });
+
+  test("registering and a ref change answer 502 GITHUB_UNAVAILABLE with retry_at and keep nothing", async () => {
+    const { service, state, rows, id } = await listed();
+    state.fail = waitFor("2026-11-28T00:10:00.000Z");
+    const details = {
+      reason_code: "github_unavailable",
+      retry_at: "2026-11-28T00:10:00.000Z",
+    };
+    expect(
+      await service
+        .register(caller(), { url: "https://github.com/acme/more" })
+        .catch((caught: unknown) => caught),
+    ).toMatchObject({ code: "GITHUB_UNAVAILABLE", details });
+    expect(
+      await service
+        .setRef(caller(), id, "v2")
+        .catch((caught: unknown) => caught),
+    ).toMatchObject({ code: "GITHUB_UNAVAILABLE", details });
+    expect(rows.size).toBe(1);
+    expect(rows.get(id)?.ref).toBe("main");
   });
 });

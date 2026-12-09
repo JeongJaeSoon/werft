@@ -17,7 +17,27 @@ export const dmKo = {
     "아래는 앞서 받은 주제 목록입니다. 지금과 다를 수 있습니다.",
   "dm.topic.noMessage": "글이 없는 주제",
   "dm.topic.fromSlack": "Slack에서 시작한 주제",
+  "dm.topic.taskSession": "작업 세션으로 이어짐",
   "dm.topic.webUnavailable": "남아 있지 않은 글",
+  "dm.topics.new": "새 주제",
+  "dm.topic.newTitle": "새 주제",
+  "dm.topic.newBody": "첫 글을 보내면 주제가 생깁니다.",
+  "dm.composer.label": "에이전트에게 보낼 글",
+  "dm.composer.send": "보내기",
+  "dm.composer.hint": "Enter로 보내고, Shift+Enter로 줄을 바꿉니다.",
+  "dm.composer.sending": "보내는 중",
+  "dm.composer.sent": "보냈습니다.",
+  "dm.composer.failed": "보내지 못했습니다. 쓴 글은 그대로 있습니다.",
+  "dm.composer.resend": "다시 보내기",
+  "dm.composer.wait":
+    "보내는 글이 많아 잠시 뒤에 보낼 수 있습니다. 쓴 글은 그대로 있습니다.",
+  "dm.composer.invalid":
+    "보낼 수 없는 글입니다. 너무 길거나 보낼 수 없는 글자가 들어 있습니다.",
+  "dm.composer.conflict":
+    "앞서 보낸 글과 맞지 않아 보내지 못했습니다. 한 번 더 보내십시오.",
+  "dm.composer.slackUnlinked":
+    "Slack 계정을 연결하지 않아 이 대화는 Slack에 남지 않습니다.",
+  "dm.composer.slackLink": "Slack 계정 연결",
   "dm.status.answering": "답하는 중",
   "dm.status.answered": "답함",
   "dm.status.noReply": "답하지 않음",
@@ -33,6 +53,8 @@ export const dmKo = {
   "dm.messages.stale": "아래는 앞서 받은 글입니다. 지금과 다를 수 있습니다.",
   "dm.composerOff":
     "이 에이전트는 지금 개인 대화를 받지 않습니다. 지난 대화는 읽을 수 있습니다.",
+  "dm.composer.notOn":
+    "이 에이전트는 아직 대화를 받지 않습니다. 여기서 보낸 글은 처리되지 않습니다.",
   "dm.answer.table": "{n}번째 답에 든 표",
   "dm.answer.unavailable": "남아 있지 않은 답입니다.",
   "dm.newTab": "(새 탭에서 열림)",
@@ -56,7 +78,7 @@ export const dmKo = {
   "dm.notStarted.agentDeleted": "에이전트가 지워져 처리되지 않았습니다.",
   "dm.notStarted.agentArchived": "에이전트가 보관되어 처리되지 않았습니다.",
   "dm.notStarted.agentPaused": "에이전트가 멈춰 있어 처리되지 않았습니다.",
-  "dm.notStarted.dmOff": "개인 대화가 꺼져 있어 보내지 못했습니다.",
+  "dm.notStarted.dmOff": "개인 대화가 꺼져 이 글은 처리되지 않았습니다.",
   "dm.notStarted.notOn":
     "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
   "dm.notStarted.noRelease": "에이전트에 활성 버전이 없어 처리되지 않았습니다.",
@@ -71,6 +93,7 @@ export const dmKo = {
   "dm.body.webUnavailable": "남아 있지 않은 글입니다.",
   "dm.mirror.pending": "Slack에 보내는 중",
   "dm.mirror.unconfirmed": "Slack 반영을 확인하지 못했습니다",
+  "dm.mirror.resend": "Slack에 다시 보내기",
   "dm.back.agents": "에이전트 목록",
   "dm.back.topics": "주제 목록",
   "dm.notFound.agentTitle": "이 에이전트를 찾을 수 없습니다",
@@ -99,7 +122,27 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "The topics below are from an earlier read and may have changed.",
   "dm.topic.noMessage": "Topic with no messages",
   "dm.topic.fromSlack": "Topic started in Slack",
+  "dm.topic.taskSession": "Continued in a task session",
   "dm.topic.webUnavailable": "Message no longer kept",
+  "dm.topics.new": "New topic",
+  "dm.topic.newTitle": "New topic",
+  "dm.topic.newBody": "Send the first message to start the topic.",
+  "dm.composer.label": "Message to the agent",
+  "dm.composer.send": "Send",
+  "dm.composer.hint": "Enter sends; Shift+Enter starts a new line.",
+  "dm.composer.sending": "Sending",
+  "dm.composer.sent": "Sent.",
+  "dm.composer.failed": "Could not send. What you wrote is still here.",
+  "dm.composer.resend": "Send again",
+  "dm.composer.wait":
+    "Too many messages for now: you can send again shortly. What you wrote is still here.",
+  "dm.composer.invalid":
+    "This message cannot be sent: it is too long or holds characters that cannot be sent.",
+  "dm.composer.conflict":
+    "Could not send: it does not match the message sent before. Send it once more.",
+  "dm.composer.slackUnlinked":
+    "No Slack account is linked, so this conversation is not kept in Slack.",
+  "dm.composer.slackLink": "Link a Slack account",
   "dm.status.answering": "Answering",
   "dm.status.answered": "Answered",
   "dm.status.noReply": "Did not answer",
@@ -116,6 +159,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "The messages below are from an earlier read and may have changed.",
   "dm.composerOff":
     "This agent is not taking one-to-one conversations right now. You can still read past conversations.",
+  "dm.composer.notOn":
+    "This agent is not taking conversations yet. Messages sent here are not handled.",
   "dm.answer.table": "Table in answer {n}",
   "dm.answer.unavailable": "This answer is no longer kept.",
   "dm.newTab": "(opens in a new tab)",
@@ -140,7 +185,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.notStarted.agentDeleted": "Not handled: the agent was deleted.",
   "dm.notStarted.agentArchived": "Not handled: the agent is archived.",
   "dm.notStarted.agentPaused": "Not handled: the agent is paused.",
-  "dm.notStarted.dmOff": "Not sent: one-to-one conversations are off.",
+  "dm.notStarted.dmOff": "Not handled: one-to-one conversations are off.",
   "dm.notStarted.notOn":
     "Not handled: the agent is not taking conversations yet.",
   "dm.notStarted.noRelease": "Not handled: the agent has no active version.",
@@ -156,6 +201,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.body.webUnavailable": "This message is no longer kept.",
   "dm.mirror.pending": "Sending to Slack",
   "dm.mirror.unconfirmed": "Could not confirm it reached Slack",
+  "dm.mirror.resend": "Send to Slack again",
   "dm.back.agents": "Agents",
   "dm.back.topics": "Topics",
   "dm.notFound.agentTitle": "This agent cannot be found",
@@ -184,7 +230,28 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "以下は先に受け取ったトピック一覧です。現在と異なる場合があります。",
   "dm.topic.noMessage": "メッセージのないトピック",
   "dm.topic.fromSlack": "Slackで始まったトピック",
+  "dm.topic.taskSession": "タスクセッションに続く",
   "dm.topic.webUnavailable": "残っていないメッセージ",
+  "dm.topics.new": "新しいトピック",
+  "dm.topic.newTitle": "新しいトピック",
+  "dm.topic.newBody": "最初のメッセージを送るとトピックが作られます。",
+  "dm.composer.label": "エージェントへのメッセージ",
+  "dm.composer.send": "送信",
+  "dm.composer.hint": "Enterで送信、Shift+Enterで改行します。",
+  "dm.composer.sending": "送信中",
+  "dm.composer.sent": "送信しました。",
+  "dm.composer.failed":
+    "送信できませんでした。書いた内容はそのまま残っています。",
+  "dm.composer.resend": "再送信",
+  "dm.composer.wait":
+    "送信が多いため、しばらくしてから送信できます。書いた内容はそのまま残っています。",
+  "dm.composer.invalid":
+    "送信できないメッセージです。長すぎるか、送信できない文字が含まれています。",
+  "dm.composer.conflict":
+    "前に送ったメッセージと一致しないため送信できませんでした。もう一度送信してください。",
+  "dm.composer.slackUnlinked":
+    "Slackアカウントを連携していないため、この会話はSlackに残りません。",
+  "dm.composer.slackLink": "Slackアカウントを連携",
   "dm.status.answering": "返答中",
   "dm.status.answered": "返答済み",
   "dm.status.noReply": "返答なし（判断）",
@@ -201,6 +268,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "以下は先に受け取ったメッセージです。現在と異なる場合があります。",
   "dm.composerOff":
     "このエージェントは現在、1対1の会話を受け付けていません。過去の会話は読めます。",
+  "dm.composer.notOn":
+    "このエージェントはまだ会話を受け付けていません。ここで送ったメッセージは処理されません。",
   "dm.answer.table": "{n}番目の返答の表",
   "dm.answer.unavailable": "残っていない返答です。",
   "dm.newTab": "（新しいタブで開きます）",
@@ -230,7 +299,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "エージェントがアーカイブされたため、処理されませんでした。",
   "dm.notStarted.agentPaused":
     "エージェントが一時停止中のため、処理されませんでした。",
-  "dm.notStarted.dmOff": "1対1の会話がオフのため、送信できませんでした。",
+  "dm.notStarted.dmOff":
+    "1対1の会話がオフのため、このメッセージは処理されませんでした。",
   "dm.notStarted.notOn":
     "エージェントがまだ会話を受け付けていないため、処理されませんでした。",
   "dm.notStarted.noRelease":
@@ -248,6 +318,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.body.webUnavailable": "残っていないメッセージです。",
   "dm.mirror.pending": "Slackに送信中",
   "dm.mirror.unconfirmed": "Slackへの反映を確認できませんでした",
+  "dm.mirror.resend": "Slackに再送信",
   "dm.back.agents": "エージェント一覧",
   "dm.back.topics": "トピック一覧",
   "dm.notFound.agentTitle": "このエージェントが見つかりません",

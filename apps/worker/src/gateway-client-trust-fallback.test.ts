@@ -113,6 +113,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       repository_pins: true,
       workspace_mcp: true,
       workspace_mcp_wide: true,
+      workspace_mcp_ordered: true,
       qualified_extension_names: true,
       renamed_extension_plugins: true,
       repository_instructions: true,
@@ -145,6 +146,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -165,6 +167,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -209,6 +212,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -229,6 +233,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -249,6 +254,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -331,6 +337,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -351,6 +358,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -383,6 +391,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -402,6 +411,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -452,6 +462,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -472,6 +483,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -492,6 +504,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -511,6 +524,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -543,6 +557,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -563,6 +578,7 @@ describe("claim against a control-host older than user_env", () => {
         repository_pins: true,
         workspace_mcp: true,
         workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
         repository_instructions: true,
@@ -619,6 +635,22 @@ describe("claim against a control-host older than user_env", () => {
     );
     const { workspace_mcp_wide, ...rest } = first ?? {};
     expect(workspace_mcp_wide).toBe(true);
+    expect(second).toEqual(rest);
+  });
+
+  test("a control-host that does not know workspace_mcp_ordered is claimed again without it only", async () => {
+    const { gateway, sent } = gatewayAgainst((request) =>
+      lacks(request, "workspace_mcp_ordered")
+        ? json(200, claimAnswer)
+        : badRequest(refusing("workspace_mcp_ordered")),
+    );
+    await gateway.bootstrapClaim(withUserEnv);
+    expect(sent).toHaveLength(2);
+    const [first, second] = sent.map(
+      (entry) => entry.body.capabilities as Record<string, unknown>,
+    );
+    const { workspace_mcp_ordered, ...rest } = first ?? {};
+    expect(workspace_mcp_ordered).toBe(true);
     expect(second).toEqual(rest);
   });
 
