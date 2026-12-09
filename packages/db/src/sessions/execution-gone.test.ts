@@ -214,6 +214,31 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
     expect(before.turns.map(({ status }) => status)).toEqual(["running"]);
   });
 
+  test("a fault at the session's end state undoes the confirmed exit: the slot stays held and the execution unobserved", async () => {
+    const worker = await turnInFlight();
+    const before = await settledState(worker.sessionId, worker.executionId);
+    await failEvery("UPDATE", "sessions");
+    statements.length = 0;
+
+    await expect(confirm(worker.executionId)).rejects.toThrow();
+
+    const writes = statements
+      .map((statement) => /^update "(\w+)"/i.exec(statement.trim())?.[1])
+      .filter((table) => table !== undefined);
+    expect(writes.indexOf("worker_launches")).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf("executions")).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf("turns")).toBeGreaterThanOrEqual(0);
+    expect(writes.at(-1)).toBe("sessions");
+    expect(await settledState(worker.sessionId, worker.executionId)).toEqual(
+      before,
+    );
+    expect(before.slotReleased).toBe(false);
+    expect(before.observed).not.toBe("terminated");
+    expect(before.attempts).toEqual(["running"]);
+    expect(before.turns.map(({ status }) => status)).toEqual(["running"]);
+    expect(before.session?.admissionState).toBe("active");
+  });
+
   test("without the fault, both exits settle: the idle one signals its session, the one in flight leaves its turn unknown", async () => {
     const idle = await idleWithInputQueued();
     await confirm(idle.executionId);
