@@ -12,8 +12,7 @@ import {
   turns,
   unassignedSessions,
 } from "../schema.ts";
-import { recordStatus } from "../sessions/index.ts";
-import { failResume } from "../sessions/resume-control.ts";
+import { failResume, recordStatus } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 
 /** Why a launch was given up on, as the session's reader will see it. */

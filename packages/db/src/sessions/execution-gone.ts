@@ -41,7 +41,7 @@ import {
 } from "../schema.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
-import { contextCoverage, contextGap } from "./context-gap.ts";
+import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import type { ControlResultEvent } from "./control-observability.ts";
 import { terminateReceiptResult } from "./control-unit-of-work.ts";
 import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
@@ -889,14 +889,22 @@ export async function recordExitStatus(
  */
 export async function carryParkedAnswers(
   tx: Database,
-  sessionId: string,
+  session: SessionRow,
+  settlement: ExitSettlement,
   observedAt: Date,
   sources: ContinuationSources,
 ): Promise<void> {
+  if (
+    settlement.closed ||
+    settlement.closedNow ||
+    settlement.unresolvedCount > 0
+  ) {
+    return;
+  }
   const [settled] = await tx
     .select()
     .from(sessions)
-    .where(eq(sessions.id, sessionId))
+    .where(eq(sessions.id, session.id))
     .limit(1);
   if (settled) {
     await closeParkedGroup(
@@ -974,6 +982,26 @@ export async function settleCloseReceipts(
       });
     }
   }
+}
+
+/**
+ * After the pause's own outcome, so the stream ends on where the session
+ * actually is.
+ */
+export async function raiseExitContextGap(
+  tx: Database,
+  session: SessionRow,
+  settlement: ExitSettlement,
+  observedAt: Date,
+): Promise<void> {
+  const { coverage } = settlement;
+  if (!settlement.contextLost || coverage === null) return;
+  await raiseContextGap(tx, {
+    session,
+    coverage,
+    detectedAt: "execution_gone",
+    now: observedAt,
+  });
 }
 
 /** A drain whose turn the exit left unknown fails its receipt. */
