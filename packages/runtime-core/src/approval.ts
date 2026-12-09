@@ -13,6 +13,28 @@ import {
 export type RememberRule = { toolName: string; ruleContent?: string };
 
 /**
+ * Whether rules a person allowed for the session include every rule the
+ * engine offers for a call, compared as written: the engine's own matching
+ * is not repeated, so a call it would have covered another way is asked. An
+ * empty offer is never covered.
+ */
+export function rulesCover(
+  allowed: readonly RememberRule[],
+  offered: readonly RememberRule[],
+): boolean {
+  return (
+    offered.length > 0 &&
+    offered.every((rule) =>
+      allowed.some(
+        (kept) =>
+          kept.toolName === rule.toolName &&
+          kept.ruleContent === rule.ruleContent,
+      ),
+    )
+  );
+}
+
+/**
  * `tool.input` is what the engine will act on; `display` and `questions` are
  * the run's redacted copy for people to see, which the host shows as it is.
  * `rememberOffer` is the allow rules the engine proposed and the run kept (it

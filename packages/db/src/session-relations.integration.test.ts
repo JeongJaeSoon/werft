@@ -15,8 +15,10 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresMemberStore } from "./access-control/members.ts";
-import { createPostgresSessionReader } from "./index.ts";
+import {
+  createPostgresMemberStore,
+  createPostgresSessionReader,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
