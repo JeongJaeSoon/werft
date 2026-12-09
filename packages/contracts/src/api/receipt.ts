@@ -3,10 +3,8 @@ import {
   receiptActorSchema,
   resourceRefSchema,
 } from "../access-control/authorization.ts";
-import {
-  type EffectiveGitHubPolicy,
-  GITHUB_POLICY_SOURCE_VALUES,
-} from "../agents/agents.ts";
+import { GITHUB_POLICY_SOURCE_VALUES } from "../agents/agents.ts";
+import type { EffectiveGitHubPolicy } from "../github/policy.ts";
 import {
   apiErrorCodeSchema,
   receiptIdSchema,

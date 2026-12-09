@@ -2,29 +2,18 @@ import {
   DEFAULT_PULL_REQUEST_SETTINGS,
   GITHUB_APP_ROLE_VALUES,
   type GitHubAppRole,
-  type GitHubOAuth,
   type GitHubSettingsConnection,
   type GitHubSettingsResponse,
   githubPermissionsMissing,
-  type PutGitHubOAuthClientSecretRequest,
-  type PutGitHubOAuthClientSecretResponse,
   type PutGitHubSettingsRequest,
-  type PutGitHubUserLinkAppRequest,
-  type PutGitHubUserLinkAppResponse,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
-  consoleSessionRequired,
-  consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
-  OUTRANKED,
   receiptActorOf,
   refusedUnlessUndecided,
-  requirePermitted,
-  SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
 import {
@@ -42,23 +31,19 @@ import type {
   GitHubOAuthStore,
   GitHubSettingsStore,
 } from "../ports/github-settings.ts";
+import {
+  createGitHubAccountLinkService,
+  githubOAuthOf,
+  requireGitHubConsoleManager,
+} from "./github-account-link-service.ts";
 import { INSTALLATION_COUNT_MAX } from "./github-repository-service.ts";
-
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
-
-const noAuthorApp = () =>
-  new SessionServiceError(
-    "GITHUB_LINK_NOT_CONFIGURED",
-    "Register the author GitHub App before its client secret",
-    undefined,
-    { reason_code: "no_author_app" },
-  );
 
 /**
  * The workspace's GitHub ceiling: what
  * its agents may turn on. Members read it; an admin signed in to
  * the console changes it. The gate applies it at every token issue, so a
- * lowered ceiling refuses the next one.
+ * lowered ceiling refuses the next one. How people link their accounts is
+ * the account-link service's, answered alongside.
  */
 export function createGitHubSettingsService(deps: {
   authorization: AuthorizationPolicy;
@@ -76,18 +61,7 @@ export function createGitHubSettingsService(deps: {
   now?: () => Date;
 }) {
   const { authorization, store } = deps;
-  const newId = deps.newId ?? (() => crypto.randomUUID());
   const now = deps.now ?? (() => new Date());
-
-  async function oauthOf(workspaceId: string): Promise<GitHubOAuth> {
-    const status = await deps.oauth.status(workspaceId);
-    return {
-      connection_id: status.connectionId,
-      client_id: status.clientId,
-      client_secret_set: status.clientSecretSet,
-      callback_url: deps.callbackUrl,
-    };
-  }
 
   const repositoryCount = (
     app: GitHubAppCredential,
@@ -321,7 +295,7 @@ export function createGitHubSettingsService(deps: {
         store.get(workspaceId),
         store.agentsUsing(workspaceId),
         store.appPermissions(workspaceId),
-        oauthOf(workspaceId),
+        githubOAuthOf(deps, workspaceId),
         connectionsOf(workspaceId, manager),
       ],
     );
@@ -337,26 +311,9 @@ export function createGitHubSettingsService(deps: {
     };
   }
 
-  async function requireConsoleManager(
-    caller: Caller,
-    workspaceId: string,
-    what: string,
-  ) {
-    if (workspaceId !== caller.ownerId) throw NOT_FOUND();
-    await requirePermitted(authorization, caller, "workspace.manage", {
-      kind: "workspace",
-      id: workspaceId,
-    });
-    const principal = consoleUserOf(caller);
-    if (principal === null) {
-      throw consoleSessionRequired(
-        `${what} is set from a signed-in console session, not with an API key`,
-      );
-    }
-    return principal;
-  }
-
   return {
+    ...createGitHubAccountLinkService(deps),
+
     async get(
       caller: Caller,
       workspaceId: string,
@@ -377,7 +334,8 @@ export function createGitHubSettingsService(deps: {
       workspaceId: string,
       readBody: () => Promise<PutGitHubSettingsRequest>,
     ): Promise<GitHubSettingsResponse> {
-      const principal = await requireConsoleManager(
+      const principal = await requireGitHubConsoleManager(
+        authorization,
         caller,
         workspaceId,
         "The GitHub ceiling",
@@ -403,99 +361,6 @@ export function createGitHubSettingsService(deps: {
           );
         case "actor_inactive":
           throw ACTOR_INACTIVE();
-        default:
-          throw NOT_FOUND();
-      }
-    },
-
-    /**
-     * The author App's client secret for linking people's accounts. Sealed
-     * like the App's key and never answered back, not even in part: the
-     * receipt keeps its last four characters, as for every secret.
-     */
-    async putOAuthClientSecret(
-      caller: Caller,
-      workspaceId: string,
-      readBody: () => Promise<PutGitHubOAuthClientSecretRequest>,
-    ): Promise<PutGitHubOAuthClientSecretResponse> {
-      await requireConsoleManager(
-        caller,
-        workspaceId,
-        "The OAuth client secret",
-      );
-      if (!deps.secretsOn) {
-        throw SECRET_STORE_OFF();
-      }
-      // Refused before the secret is read; the store checks again under its lock.
-      if (!(await deps.oauth.status(workspaceId)).authorApp) {
-        throw noAuthorApp();
-      }
-      const body = await readBody();
-      const receiptId = newId();
-      const result = await deps.oauth.putClientSecret(
-        workspaceId,
-        body.client_secret,
-        { principal: caller, receiptId, roles: MANAGERS },
-        body.client_id,
-      );
-      switch (result.outcome) {
-        case "stored":
-          return { receipt_id: receiptId, oauth: await oauthOf(workspaceId) };
-        case "no_author_app":
-          throw noAuthorApp();
-        case "client_changed":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The author GitHub App changed since its client id was read",
-            undefined,
-            { reason_code: "github_app_changed" },
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
-    },
-
-    async putUserLinkApp(
-      caller: Caller,
-      workspaceId: string,
-      readBody: () => Promise<PutGitHubUserLinkAppRequest>,
-    ): Promise<PutGitHubUserLinkAppResponse> {
-      await requireConsoleManager(
-        caller,
-        workspaceId,
-        "The App people link their accounts with",
-      );
-      if (deps.apps === null) {
-        throw SECRET_STORE_OFF();
-      }
-      const body = await readBody();
-      const receiptId = newId();
-      const result = await deps.apps.setUserLink(
-        workspaceId,
-        body.connection_id,
-        { principal: caller, receiptId, roles: MANAGERS },
-      );
-      switch (result.outcome) {
-        case "stored":
-          return {
-            receipt_id: result.changed ? receiptId : null,
-            oauth: await oauthOf(workspaceId),
-          };
-        case "role_mismatch":
-          throw new SessionServiceError(
-            "BAD_REQUEST",
-            "People link their accounts with an author App only",
-            undefined,
-            { reason_code: "role_mismatch" },
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
         default:
           throw NOT_FOUND();
       }
