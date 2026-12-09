@@ -314,6 +314,7 @@ export function createWebInputService(deps: {
         return { ...taken, turn };
       }
       case "body_mismatch":
+      case "topic_mismatch":
         return { outcome: "conflict" };
       case "not_member":
       case "unlinked":
