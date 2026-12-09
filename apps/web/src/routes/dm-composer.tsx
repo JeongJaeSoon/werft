@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
+import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { PostDmMessageResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Composer } from "@werft-ai/react/components";
 import { Button, Link, Text } from "@werft-ai/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { retryWaitMs, type SendFailure, sendFailure } from "./dm-state.ts";
@@ -20,6 +20,52 @@ type SendState =
       readonly error: unknown;
       readonly body: string;
     };
+
+interface Draft {
+  readonly text: string;
+  readonly state: SendState;
+  /**
+   * The key a send that may have been kept went out under: the same text is
+   * sent again under it, so the server answers that message, not a second.
+   */
+  readonly kept: { readonly body: string; readonly id: string } | null;
+  /** After a 429 nothing goes out until this time (epoch ms). */
+  readonly waitUntil: number | null;
+}
+
+const EMPTY: Draft = {
+  text: "",
+  state: { kind: "idle" },
+  kept: null,
+  waitUntil: null,
+};
+
+// One draft per caller, agent and topic (null: the agent's new topic), kept
+// in memory so leaving a topic and coming back finds it as it was.
+const drafts = new Map<string, Draft>();
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function updateDraft(key: string, update: (draft: Draft) => Draft) {
+  const next = update(drafts.get(key) ?? EMPTY);
+  if (
+    next.text === "" &&
+    next.state.kind === "idle" &&
+    next.kept === null &&
+    next.waitUntil === null
+  ) {
+    drafts.delete(key);
+  } else {
+    drafts.set(key, next);
+  }
+  for (const listener of listeners) listener();
+}
 
 /**
  * Writes to the agent in the caller's own DM: into `topicId`, or a new topic
@@ -39,21 +85,31 @@ export function DmComposer({
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const [text, setText] = useState("");
-  const [state, setState] = useState<SendState>({ kind: "idle" });
-  // The key a send that may have been kept went out under: the same text is
-  // sent again under it, so the server answers that message, not a second.
-  const kept = useRef<{ readonly body: string; readonly id: string } | null>(
-    null,
-  );
-  // After a 429 nothing goes out until its Retry-After has passed.
-  const [wait, setWait] = useState<number | null>(null);
+  const router = useRouter();
+  const key = JSON.stringify(scopedKey(client, "dm-draft", agentId, topicId));
+  const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? EMPTY);
+  const { text, state } = draft;
+  const setState = (next: SendState) =>
+    updateDraft(key, (current) => ({ ...current, state: next }));
+  const waiting = draft.waitUntil !== null && Date.now() < draft.waitUntil;
   useEffect(() => {
-    if (wait === null) return;
-    const id = setTimeout(() => setWait(null), wait);
+    if (draft.waitUntil === null) return;
+    const id = setTimeout(
+      () => updateDraft(key, (current) => ({ ...current, waitUntil: null })),
+      Math.max(draft.waitUntil - Date.now(), 0),
+    );
     return () => clearTimeout(id);
-  }, [wait]);
+  }, [key, draft.waitUntil]);
+  // "Sent" belongs to the visit that saw it; coming back starts idle.
+  useEffect(
+    () => () =>
+      updateDraft(key, (current) =>
+        current.state.kind === "sent"
+          ? { ...current, state: { kind: "idle" } }
+          : current,
+      ),
+    [key],
+  );
   // A refused send's dm_off line goes once the reads show it on again.
   const [wasOff, setWasOff] = useState(off);
   if (wasOff !== off) {
@@ -64,10 +120,13 @@ export function DmComposer({
   }
 
   const send = async (body: string) => {
-    const id =
-      kept.current?.body === body ? kept.current.id : crypto.randomUUID();
-    kept.current = { body, id };
-    setState({ kind: "sending" });
+    const { kept } = drafts.get(key) ?? EMPTY;
+    const id = kept?.body === body ? kept.id : crypto.randomUUID();
+    updateDraft(key, (current) => ({
+      ...current,
+      kept: { body, id },
+      state: { kind: "sending" },
+    }));
     try {
       const sent = (await unwrap(
         client.POST("/v1/agents/{id}/dm/messages", {
@@ -75,17 +134,28 @@ export function DmComposer({
           body: { topic_id: topicId, client_message_id: id, body },
         }),
       )) as PostDmMessageResponse;
-      kept.current = null;
-      setState({ kind: "sent" });
-      setText((current) => (current.trim() === body ? "" : current));
+      updateDraft(key, (current) => ({
+        text: current.text.trim() === body ? "" : current.text,
+        state: { kind: "sent" },
+        kept: null,
+        waitUntil: null,
+      }));
       void queryClient.invalidateQueries({
         queryKey: scopedKey(client, "dm-topics", agentId),
       });
       void queryClient.invalidateQueries({
         queryKey: scopedKey(client, "dm-topic", agentId, sent.topic_id),
       });
-      if (topicId === null) {
-        void navigate({
+      // The caller may have gone elsewhere while it was sent; follow the new
+      // topic only from this agent's new-topic screen.
+      const here = router.state.matches.at(-1);
+      if (
+        topicId === null &&
+        here?.routeId === "/authed/dm/$agentId" &&
+        here.params.agentId === agentId &&
+        here.search.new === true
+      ) {
+        void router.navigate({
           to: "/dm/$agentId",
           params: { agentId },
           search: { topic: sent.topic_id },
@@ -94,11 +164,15 @@ export function DmComposer({
       }
     } catch (error) {
       const failure = sendFailure(error);
-      if (failure !== "retry") kept.current = null;
-      if (isApiError(error) && error.status === 429) {
-        setWait(retryWaitMs(error));
-      }
-      setState({ kind: "failed", failure, error, body });
+      updateDraft(key, (current) => ({
+        ...current,
+        state: { kind: "failed", failure, error, body },
+        kept: failure === "retry" ? current.kept : null,
+        waitUntil:
+          isApiError(error) && error.status === 429
+            ? Date.now() + retryWaitMs(error)
+            : current.waitUntil,
+      }));
       if (failure === "dmOff") {
         // The agent's setting changed: the reads show it is off.
         void queryClient.invalidateQueries({
@@ -121,7 +195,7 @@ export function DmComposer({
     <div className="flex min-w-0 flex-col gap-2" data-slot="dm-composer">
       {off ? <DmOffNotice /> : <SlackUnlinked />}
       <Composer
-        disabled={off || wait !== null}
+        disabled={off || waiting}
         messages={{
           label: t("dm.composer.label"),
           send: t("dm.composer.send"),
@@ -129,21 +203,25 @@ export function DmComposer({
           queued: t("dm.composer.label"),
         }}
         value={text}
-        onValueChange={(next) => {
-          setText(next);
-          if (state.kind === "sent") setState({ kind: "idle" });
-        }}
+        onValueChange={(next) =>
+          updateDraft(key, (current) => ({
+            ...current,
+            text: typeof next === "function" ? next(current.text) : next,
+            state:
+              current.state.kind === "sent" ? { kind: "idle" } : current.state,
+          }))
+        }
         onSend={send}
         pending={state.kind === "sending"}
         error={
-          wait !== null
+          waiting
             ? t("dm.composer.wait")
             : failed
               ? t(failureKey(failed.failure, failed.error))
               : undefined
         }
       />
-      {failed?.failure === "retry" && !off && wait === null ? (
+      {failed?.failure === "retry" && !off && !waiting ? (
         <Button
           type="button"
           variant="outline"
