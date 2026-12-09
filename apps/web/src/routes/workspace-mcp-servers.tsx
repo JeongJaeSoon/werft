@@ -1,9 +1,4 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
@@ -45,6 +40,7 @@ import { WORKSPACE_MCP_RESERVED_NAMES } from "../auth/limits.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { useScreenWrite } from "../components/screen-write.ts";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { FormDialog } from "./settings-entries.tsx";
@@ -195,23 +191,18 @@ export function useServerWrite<V, R>(
     readonly onRefused: (text: string) => void;
   },
 ) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const cache = useQueryClient();
-  const role = useRole();
-  return useMutation<R, ApiError, V>({
-    // Some writes carry a credential; a settled one must not wait in the
-    // mutation cache for its five-minute collection.
-    gcTime: 0,
-    mutationFn: (variables) => write(client, variables),
-    onSuccess: async (answer, variables) => {
-      handlers.onDone(answer, variables);
-      await cache.invalidateQueries({
-        queryKey: workspaceMcpServersKey(client),
-      });
+  return useScreenWrite(
+    write,
+    {
+      refusal: workspaceMcpRefusal,
+      reread: (client) => [workspaceMcpServersKey(client)],
+      after: "done",
+      // Some writes carry a credential; a settled one must not wait in the
+      // mutation cache for its five-minute collection.
+      gcTime: 0,
     },
-    onError: (error) => handlers.onRefused(workspaceMcpRefusal(t, error, role)),
-  });
+    handlers,
+  );
 }
 
 function ServerRow({

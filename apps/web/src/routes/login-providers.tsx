@@ -1,9 +1,4 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -57,12 +52,13 @@ import {
 import { CircleAlert, Plus } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { refusalText, useHasPermission } from "../auth/guard.tsx";
 import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { useScreenWrite } from "../components/screen-write.ts";
 import { Action } from "../components/setting-action.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -134,26 +130,18 @@ export function useProviderWrite<V, R>(
     readonly step?: "test";
   },
 ) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const role = useRole();
-  return useMutation<R, ApiError, V>({
-    mutationFn: (variables) => write(client, variables),
-    onSuccess: (answer, variables) => handlers.onDone(answer, variables),
-    onError: (error) =>
-      handlers.onRefused(
+  return useScreenWrite(
+    write,
+    {
+      refusal: (t, error, role) =>
         refusal(t, error, role, handlers.step ?? "other"),
-        error,
-      ),
-    // A refusal is often news about the provider: its revision moved. How
-    // many providers are on decides what the password switch offers.
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: listKey(client) }),
-        queryClient.invalidateQueries({ queryKey: loginSettingsKey(client) }),
-      ]),
-  });
+      // A refusal is often news about the provider: its revision moved. How
+      // many providers are on decides what the password switch offers.
+      reread: (client) => [listKey(client), loginSettingsKey(client)],
+      after: "settled",
+    },
+    handlers,
+  );
 }
 
 const STATE_BADGE: Record<LoginProviderState, "green" | "amber" | "gray"> = {
