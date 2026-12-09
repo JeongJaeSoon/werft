@@ -1,0 +1,248 @@
+export const agentNewKo = {
+  "agents.newTitle": "새 에이전트",
+  "agents.newIntro":
+    "네 단계로 만듭니다. '하는 일'에서 저장한 뒤 미리 써 보고, 게시하면 담당 팀이 씁니다. 게시하기 전에는 관리자만 이 에이전트를 봅니다.",
+  "agents.name": "이름",
+  "agents.slug": "식별자",
+  "agents.description": "설명",
+  "agents.descriptionOptional": "설명 (선택)",
+  "agents.descriptionHint":
+    "목록과 상세 화면에 보입니다. 모델에게는 전해지지 않습니다.",
+  "agents.slugHint":
+    "영문 소문자·숫자·하이픈(-). 워크스페이스에서 겹칠 수 없고, 저장한 뒤에는 바꿀 수 없습니다.",
+  "agents.slugFromName": "이름에서: {slug}",
+  "agents.slugLocked": "저장해 식별자는 더 바꿀 수 없습니다",
+  "agents.slugTaken":
+    "이 식별자는 다른 에이전트가 이미 씁니다. '이름' 단계로 돌아가 식별자를 바꾸세요.",
+  "agents.flow.label": "에이전트 만들기 단계",
+  "agents.flow.name": "이름",
+  "agents.flow.job": "하는 일",
+  "agents.flow.next": "다음",
+  "agents.flow.jobIntro":
+    "에이전트가 쓸 모델 연결과 모델을 정합니다. 저장하면 이 연결로 첫 릴리스가 만들어지고, 게시하기 전에 미리 써 볼 수 있습니다. 동작 지시는 저장소의 CLAUDE.md나 AGENTS.md에 적습니다.",
+  "agents.flow.saveNext": "저장하고 미리 써 보기",
+  "agents.flow.saving": "저장하는 중…",
+  "agents.flow.releaseFailed":
+    "에이전트는 저장했지만 첫 릴리스를 만들지 못했습니다: {reason}. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
+  "agents.flow.later": "나중에 하기",
+  "agents.flow.done":
+    "{name}을(를) 게시했습니다. 이제 담당 팀 {team}이(가) 이 에이전트를 씁니다.",
+  "agents.flow.leaveTitle": "저장하지 않고 나갈까요?",
+  "agents.flow.leaveConsequence":
+    "여기서 쓰고 저장하지 않은 내용은 사라집니다. 남기려면 '저장하고 미리 써 보기'를 누르세요.",
+  "agents.flow.leave": "나가기",
+  "agents.flow.stay": "계속 쓰기",
+  "agents.flow.preview": "미리 써 보기",
+  "agents.flow.back": "이전",
+  "agents.flow.editSettings": "설정 고치기",
+  "agents.flow.publishLater": "나중에 게시",
+  "agents.preview.unpublished":
+    "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 관리자만 이 에이전트를 봅니다.",
+  "agents.preview.empty":
+    "메시지를 보내면 미리보기 세션이 시작됩니다. 미리보기 세션은 나만 봅니다.",
+  "agents.preview.message": "보낼 메시지",
+  "agents.preview.send": "보내기",
+  "agents.preview.sending": "보내는 중…",
+  "agents.preview.openSession": "세션 열기",
+  "agents.preview.needsInput":
+    "에이전트가 답을 기다립니다. 세션을 열어 답하세요.",
+  "agents.preview.dialogTitle": "미리 써 보기: {release}",
+  "agents.preview.dialogDescription":
+    "이 릴리스를 켜기 전에 미리보기 세션으로 써 봅니다. 미리보기 세션은 나만 봅니다.",
+  "agents.publish.title": "이 에이전트를 게시할까요?",
+  "agents.publish.consequence":
+    "게시하면 담당 팀 {team}이(가) 이 에이전트를 쓸 수 있습니다.",
+  "agents.publish.confirm": "게시",
+  "agents.publish.publishing": "게시하는 중…",
+  "agents.summary.title": "만드는 에이전트",
+  "agents.summary.none": "아직 없음",
+  "agents.summary.state": "상태",
+  "agents.summary.next.name":
+    "다음: 하는 일을 정하고 저장합니다. 저장해도 게시되지 않습니다.",
+  "agents.summary.next.job": "다음: 저장한 설정을 미리보기 세션으로 써 봅니다.",
+  "agents.summary.next.preview":
+    "다음: 게시하면 담당 팀이 이 에이전트를 쓰고, 채널을 연결할 수 있습니다.",
+  "agents.summary.next.channels":
+    "Slack을 연결하면 채널에서 이 에이전트를 부릅니다. 나중에 에이전트 화면에서 해도 됩니다.",
+  "agent.created":
+    "에이전트를 만들었습니다(버전 1). 세션에서 쓰려면 상세 설정에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 릴리스가 만들어집니다.",
+  "agents.flow.team": "담당 팀",
+  "agents.flow.teamHint":
+    "이 팀의 구성원 모두가 에이전트를 관리합니다. 활성 구성원이 없는 팀은 고를 수 없습니다.",
+  "agents.flow.teamRequired": "담당 팀을 고르세요.",
+  "agents.flow.teamLocked": "만든 뒤에는 관리자 탭에서 바꿉니다.",
+  "agents.flow.noTeam":
+    "속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 어드민에게 팀에 넣어 달라고 요청하세요.",
+  "agents.flow.noTeamAdmin":
+    "팀이 없어 에이전트를 만들 수 없습니다. 팀 화면에서 먼저 팀을 만드세요.",
+  "agents.flow.toTeams": "팀으로",
+  "slack.notConnectedReadOnly": "이 에이전트는 Slack에 연결되지 않았습니다.",
+  "agents.flow.noConnection": "고른 연결은 이 모델을 제공하지 않습니다",
+};
+
+export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
+  "agents.newTitle": "New agent",
+  "agents.newIntro":
+    "Create an agent in four steps. Save in 'What it does', try it in a preview, then publish it for the responsible team. Until it is published, only admins see it.",
+  "agents.name": "Name",
+  "agents.slug": "Identifier",
+  "agents.description": "Description",
+  "agents.descriptionOptional": "Description (optional)",
+  "agents.descriptionHint":
+    "It shows in the list and on the agent's page; the model does not see it.",
+  "agents.slugHint":
+    "Lowercase letters, digits and hyphens (-). Unique in the workspace; it cannot be changed once saved.",
+  "agents.slugFromName": "From the name: {slug}",
+  "agents.slugLocked":
+    "The agent is saved, so the identifier can no longer change",
+  "agents.slugTaken":
+    "Another agent already uses this identifier. Go back to the Name step and change it.",
+  "agents.flow.label": "Steps to make an agent",
+  "agents.flow.name": "Name",
+  "agents.flow.job": "What it does",
+  "agents.flow.next": "Next",
+  "agents.flow.jobIntro":
+    "Choose the model connection and model the agent uses. Saving makes the first release on that connection, which you can try before you publish it. Instructions for how it works go in the repository's CLAUDE.md or AGENTS.md.",
+  "agents.flow.saveNext": "Save and preview",
+  "agents.flow.saving": "Saving…",
+  "agents.flow.releaseFailed":
+    "The agent was saved, but its first release could not be made: {reason}. Saving again edits the same agent and tries again.",
+  "agents.flow.later": "Do this later",
+  "agents.flow.done":
+    "{name} is published. The responsible team {team} now uses this agent.",
+  "agents.flow.leaveTitle": "Leave without saving?",
+  "agents.flow.leaveConsequence":
+    "What you typed here and did not save is lost. To keep it, press 'Save and preview'.",
+  "agents.flow.leave": "Leave",
+  "agents.flow.stay": "Keep editing",
+  "agents.flow.preview": "Preview",
+  "agents.flow.back": "Back",
+  "agents.flow.editSettings": "Change settings",
+  "agents.flow.publishLater": "Publish later",
+  "agents.preview.unpublished":
+    "Not published yet. Only this agent's admins and the workspace's admins see this agent.",
+  "agents.preview.empty":
+    "Sending a message starts a preview session. Only you see preview sessions.",
+  "agents.preview.message": "Message",
+  "agents.preview.send": "Send",
+  "agents.preview.sending": "Sending…",
+  "agents.preview.openSession": "Open session",
+  "agents.preview.needsInput":
+    "The agent is waiting for an answer. Open the session to answer.",
+  "agents.preview.dialogTitle": "Preview: {release}",
+  "agents.preview.dialogDescription":
+    "Try this release in a preview session before turning it on. Only you see preview sessions.",
+  "agents.publish.title": "Publish this agent?",
+  "agents.publish.consequence":
+    "Once published, the responsible team {team} can use this agent.",
+  "agents.publish.confirm": "Publish",
+  "agents.publish.publishing": "Publishing…",
+  "agents.summary.title": "Agent being made",
+  "agents.summary.none": "Not yet",
+  "agents.summary.state": "State",
+  "agents.summary.next.name":
+    "Next: set what it does and save. Saving does not publish it.",
+  "agents.summary.next.job":
+    "Next: try the saved settings in a preview session.",
+  "agents.summary.next.preview":
+    "Next: once published, the responsible team uses this agent and channels can be connected.",
+  "agents.summary.next.channels":
+    "Connect Slack to call this agent from a channel. You can also do it later on the agent's page.",
+  "agent.created":
+    "Agent created as version 1. To use it in sessions, choose a model connection and model in Settings and save. Saving makes the first release.",
+  "agents.flow.team": "Responsible team",
+  "agents.flow.teamHint":
+    "Every member of this team manages the agent. A team with no active member can't be picked.",
+  "agents.flow.teamRequired": "Pick a responsible team.",
+  "agents.flow.teamLocked": "Once made, change it on the Admins tab.",
+  "agents.flow.noTeam":
+    "You are in no team, so you cannot make an agent. Ask a workspace admin to add you to a team.",
+  "agents.flow.noTeamAdmin":
+    "There are no teams, so no agent can be made. Make a team on the Teams screen first.",
+  "agents.flow.toTeams": "Go to Teams",
+  "slack.notConnectedReadOnly": "This agent is not connected to Slack.",
+  "agents.flow.noConnection": "The chosen connection does not offer this model",
+};
+
+export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
+  "agents.newTitle": "新規エージェント",
+  "agents.newIntro":
+    "4ステップで作成します。「役割」で保存したあとプレビューで試し、公開すると担当チームが使えます。公開するまでは管理者だけがこのエージェントを見られます。",
+  "agents.name": "名前",
+  "agents.slug": "識別子",
+  "agents.description": "説明",
+  "agents.descriptionOptional": "説明（任意）",
+  "agents.descriptionHint":
+    "一覧と詳細画面に表示されます。モデルには渡されません。",
+  "agents.slugHint":
+    "英小文字・数字・ハイフン（-）。ワークスペース内で重複できず、保存後は変更できません。",
+  "agents.slugFromName": "名前から: {slug}",
+  "agents.slugLocked": "保存したため、識別子は変更できません",
+  "agents.slugTaken":
+    "この識別子はほかのエージェントがすでに使っています。「名前」ステップに戻って変更してください。",
+  "agents.flow.label": "エージェント作成のステップ",
+  "agents.flow.name": "名前",
+  "agents.flow.job": "役割",
+  "agents.flow.next": "次へ",
+  "agents.flow.jobIntro":
+    "エージェントが使うモデル接続とモデルを選びます。保存するとその接続で最初のリリースが作成され、公開する前に試せます。動作の指示は、リポジトリの CLAUDE.md や AGENTS.md に書きます。",
+  "agents.flow.saveNext": "保存してプレビュー",
+  "agents.flow.saving": "保存中…",
+  "agents.flow.releaseFailed":
+    "エージェントは保存しましたが、最初のリリースを作成できませんでした: {reason}。もう一度保存すると、同じエージェントを更新して再試行します。",
+  "agents.flow.later": "あとで設定",
+  "agents.flow.done":
+    "{name}を公開しました。担当チーム {team} がこのエージェントを使えます。",
+  "agents.flow.leaveTitle": "保存せずに移動しますか？",
+  "agents.flow.leaveConsequence":
+    "ここで入力して保存していない内容は失われます。残すには「保存してプレビュー」を押してください。",
+  "agents.flow.leave": "移動する",
+  "agents.flow.stay": "編集を続ける",
+  "agents.flow.preview": "プレビュー",
+  "agents.flow.back": "戻る",
+  "agents.flow.editSettings": "設定を直す",
+  "agents.flow.publishLater": "あとで公開",
+  "agents.preview.unpublished":
+    "まだ公開していません。このエージェントの管理者とワークスペースの管理者だけがこのエージェントを見られます。",
+  "agents.preview.empty":
+    "メッセージを送るとプレビューセッションが始まります。プレビューセッションは自分だけが見られます。",
+  "agents.preview.message": "メッセージ",
+  "agents.preview.send": "送信",
+  "agents.preview.sending": "送信中…",
+  "agents.preview.openSession": "セッションを開く",
+  "agents.preview.needsInput":
+    "エージェントが回答を待っています。セッションを開いて回答してください。",
+  "agents.preview.dialogTitle": "プレビュー: {release}",
+  "agents.preview.dialogDescription":
+    "このリリースを有効にする前に、プレビューセッションで試します。プレビューセッションは自分だけが見られます。",
+  "agents.publish.title": "このエージェントを公開しますか？",
+  "agents.publish.consequence":
+    "公開すると、担当チーム {team} がこのエージェントを使えます。",
+  "agents.publish.confirm": "公開",
+  "agents.publish.publishing": "公開中…",
+  "agents.summary.title": "作成中のエージェント",
+  "agents.summary.none": "未設定",
+  "agents.summary.state": "状態",
+  "agents.summary.next.name":
+    "次: 役割を決めて保存します。保存しても公開はされません。",
+  "agents.summary.next.job":
+    "次: 保存した設定をプレビューセッションで試します。",
+  "agents.summary.next.preview":
+    "次: 公開すると担当チームがこのエージェントを使え、チャンネルを接続できます。",
+  "agents.summary.next.channels":
+    "Slack を接続するとチャンネルからこのエージェントを呼べます。あとでエージェント画面から接続してもかまいません。",
+  "agent.created":
+    "エージェントを作成しました（バージョン 1）。セッションで使うには、「詳細設定」でモデル接続とモデルを選んで保存してください。保存すると最初のリリースが作成されます。",
+  "agents.flow.team": "担当チーム",
+  "agents.flow.teamHint":
+    "このチームのメンバー全員がエージェントを管理します。有効なメンバーがいないチームは選べません。",
+  "agents.flow.teamRequired": "担当チームを選んでください。",
+  "agents.flow.teamLocked": "作成後は管理者タブで変更します。",
+  "agents.flow.noTeam":
+    "所属するチームがないため、エージェントを作成できません。ワークスペースのアドミンにチームへの追加を依頼してください。",
+  "agents.flow.noTeamAdmin":
+    "チームがないため、エージェントを作成できません。先にチーム画面でチームを作成してください。",
+  "agents.flow.toTeams": "チームへ",
+  "slack.notConnectedReadOnly": "このエージェントはSlackに接続されていません。",
+  "agents.flow.noConnection": "選んだ接続はこのモデルを提供していません",
+};
