@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
 import { retry } from "@octokit/plugin-retry";
@@ -44,6 +43,7 @@ import {
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { readSkillBlobs, SKILL_BLOB_READS } from "./skill-blobs.ts";
 
 /**
  * A cached token is re-issued once it has less than this left, so a
@@ -72,7 +72,8 @@ const GitHubClient = Octokit.plugin(retry, throttling);
 type Client = InstanceType<typeof GitHubClient>;
 
 // Throttling's notification and write pacing waits between POSTs; tests that
-// drive many writes turn it off with a group that schedules at once.
+// drive many writes, and the skill reader, which writes nothing, turn it off
+// with a group that schedules at once.
 const unpaced = {
   key: () => ({
     schedule: (
@@ -1305,8 +1306,6 @@ function installationRepositoryOf(repository: {
   };
 }
 
-const SKILL_BLOB_READS = 4;
-
 /** A string PostgreSQL text holds as it is: no NUL, no lone surrogate. */
 const plain = (value: unknown): value is string =>
   typeof value === "string" && !value.includes("\0") && !/\p{Cs}/u.test(value);
@@ -1361,7 +1360,9 @@ export function createGitHubSkillReader(
     limits?: BundleLimits;
   } = {},
 ): GitHubSkillReader {
-  const clientFor = clientsByBase(options.logger, options);
+  // It writes nothing: the write pacing, a second between POSTs, would only
+  // hold its GraphQL reads apart. Rate limits still wait as GitHub names.
+  const clientFor = clientsByBase(options.logger, { ...options, paced: false });
   const limits = options.limits ?? DEFAULT_BUNDLE_LIMITS;
   type Request = (
     route: string,
@@ -1635,40 +1636,13 @@ export function createGitHubSkillReader(
         "skill repository blobs",
         app,
         installationId,
-        async (request, headers) => {
-          const read = new Map<string, Uint8Array>();
-          for (let start = 0; start < shas.length; start += SKILL_BLOB_READS) {
-            await Promise.all(
-              shas.slice(start, start + SKILL_BLOB_READS).map(async (sha) => {
-                const blob = await orNull(async () => {
-                  const { data } = await request(
-                    "GET /repositories/{id}/git/blobs/{sha}",
-                    { id: repositoryId, sha, headers },
-                  );
-                  return data as { content?: string; encoding?: string };
-                });
-                if (blob === null) return;
-                if (
-                  blob.encoding !== "base64" ||
-                  typeof blob.content !== "string"
-                ) {
-                  throw new Error("GitHub answered a blob that is not base64");
-                }
-                const bytes = Buffer.from(blob.content, "base64");
-                // git's own name of a blob: these are the bytes the tree named.
-                const named = createHash("sha1")
-                  .update(`blob ${bytes.byteLength}\0`)
-                  .update(bytes)
-                  .digest("hex");
-                if (named !== sha) {
-                  throw new Error("GitHub answered another blob than asked");
-                }
-                read.set(sha, Uint8Array.from(bytes));
-              }),
-            );
-          }
-          return read;
-        },
+        (request, headers) =>
+          readSkillBlobs(
+            request,
+            headers,
+            { apiBase: app.apiBase, repositoryId, shas },
+            orNull,
+          ),
       ),
 
     isBranch: (app, installationId, repositoryId, ref) =>

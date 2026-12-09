@@ -2738,6 +2738,13 @@
       "when": 1796771606306,
       "tag": "0485_drop_retired_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 486,
+      "version": "7",
+      "when": 1796788437926,
+      "tag": "0486_workspace_mcp_tools_incomplete",
+      "breakpoints": true
     }
   ]
 }

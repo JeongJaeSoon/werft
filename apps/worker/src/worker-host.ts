@@ -130,9 +130,9 @@ import { ToolAuditCollector } from "./tool-audit.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, type StallWatch, watchStall } from "./turn-stall.ts";
-import { unrestoredInputLine } from "./unrestored-input.ts";
 import { settledWithin, until } from "./waits.ts";
 import { AttachLimitError, type WorkspacePreparer } from "./workspace.ts";
+import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
 import {
   WorkspaceQuota,
@@ -649,7 +649,7 @@ export class WorkerHost {
    * release that commits the pause ends the loop.
    */
   private pauseControl: string | undefined;
-  /** Said before the first input after a restore that left paths out. */
+  /** Said before the first input: servers and restore paths left out. */
   private unrestoredLine: string | undefined;
   /** Said before the next input after a harvest that left lines unmerged. */
   private unmergedLine: string | undefined;
@@ -1399,6 +1399,7 @@ export class WorkerHost {
     if (unmet.length > 0) {
       throw new Error(unsupportedFeaturesReason(claim.runtime, unmet));
     }
+    this.unrestoredLine = leftOutInputLine(claim.runtime_config);
     if (claim.restore === null) return true;
     const restored =
       plan.mode === "resume"
@@ -1406,9 +1407,7 @@ export class WorkerHost {
         : null;
     const unrestored =
       plan.mode === "resume" && restored !== null ? plan.unrestored : undefined;
-    if (unrestored !== undefined) {
-      this.unrestoredLine = unrestoredInputLine(unrestored);
-    }
+    this.unrestoredLine = firstInputLine(this.unrestoredLine, unrestored);
     const ready = (paths: typeof unrestored) =>
       this.options.gateway.ready({
         ...this.scope,

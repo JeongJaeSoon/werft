@@ -4,9 +4,9 @@ import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import {
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
-  SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "../agents/agents.ts";
 import { runtimeEnvSchema } from "../agents/env-variables.ts";
+import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
   postSessionAnswerRequestSchema,
@@ -108,14 +108,13 @@ export const checkpointRefSchema = z.object({
   manifest_version: objectVersionSchema.optional(),
 });
 
-// What this worker's image can do beyond the protocol's first version, sent
-// on the calls whose answer the server shapes by it (the claim and the
-// pending-control poll). The server never stores it: the worker that is
-// asking is the one that has to parse the answer. Each key is a promise to
-// parse a field an older worker's strict schemas refuse. A server older
-// than a key refuses the body as a 400 whose `details.issues` names it; the
-// worker sends once more without the refused key, so neither side has to
-// deploy first.
+// What this worker's image can do beyond the protocol's first version, sent on
+// the calls whose answer the server shapes by it (the claim and the
+// pending-control poll). The server never stores it: the worker that is asking
+// is the one that has to parse the answer. Each key is a promise to parse a
+// field an older worker's strict schemas refuse. A server older than a key
+// refuses the body as a 400 whose `details.issues` names it; the worker sends
+// once more without the refused key, so neither side has to deploy first.
 export const workerCapabilitiesSchema = z
   .object({
     /** A permission answer may carry `remember`. */
@@ -175,6 +174,11 @@ export const workerCapabilitiesSchema = z
      * workspace servers.
      */
     workspace_mcp_wide: z.literal(true).optional(),
+    /**
+     * With `workspace_mcp_wide`: `mcp_servers` is not counted, and the worker
+     * tells the engine of `workspace_mcp_left_out` once an attempt.
+     */
+    workspace_mcp_ordered: z.literal(true).optional(),
     /**
      * `runtime_config.extensions[].name` may be a repository skill's
      * `<source>:<name>`. A worker without it is never handed a claim that
@@ -398,9 +402,8 @@ export function repositoryInstructionsOn(
 // place of the token. The worker calls the proxy's `/mcp/<name>` route from
 // its own process and never hands the token to the engine.
 //
-// Absent when the release names none: a worker built before the field
-// refuses unknown keys, which is the right answer from a worker that could
-// not call it.
+// Absent when the release names none: a worker built before the field refuses
+// unknown keys, which is the right answer from a worker that could not call it.
 //
 // `platform` marks a built-in server and `trusted` names the tools of it
 // the server judges itself (push, pull request, repository read), which the
@@ -450,8 +453,7 @@ export const platformPromptSchema = z
     // 3 adds to 2 that the pull request is scheduled in the same turn and
     // that a push carries one repository's commit per turn. 4 and 5 are 1 and
     // 3 with the paragraph for a session that starts without a repository.
-    // 6 pushes each repository
-    // from its own local branch in the one reply.
+    // 6 pushes each repository from its own local branch in the one reply.
     prompt_revision: z.union([
       z.literal(1),
       z.literal(2),
@@ -582,13 +584,15 @@ export const runtimeConfigSchema = z
     mcp_servers: z
       .array(runtimeMcpServerSchema)
       .min(1)
-      .max(2 + SESSION_WORKSPACE_MCP_SERVERS_MAX)
       .refine(
         (servers) =>
           new Set(servers.map((s) => s.name)).size === servers.length,
         { message: "must not repeat a server" },
       )
       .optional(),
+    // Servers the snapshot left out, whole. Only sent to a worker that
+    // announced `workspace_mcp_ordered`; not part of any fingerprint.
+    workspace_mcp_left_out: workspaceMcpLeftOutSchema.min(1).optional(),
     // Here and not at the claim's top level, where an older worker would
     // drop it and run without it: such a worker refuses the claim instead.
     // Absent for a session created without it (revision 0), so its claims
@@ -614,9 +618,8 @@ export const runtimeConfigSchema = z
   .strict();
 
 // The name for the settings in `runtime_config`: the session's spec digest,
-// which holds no credential. The settings still ride in full — the engine
-// needs them — and this is what a log line or a later comparison can hold
-// instead.
+// which holds no credential. The settings still ride in full — the engine needs
+// them — and this is what a log line or a later comparison can hold instead.
 export const specDigestSchema = z
   .string()
   .regex(/^sha256:[0-9a-f]{64}$/, "must be sha256:<64 hex>");
@@ -643,9 +646,8 @@ export const WORKER_LEASE_SAFETY_MARGIN_MS = 10_000;
 // reclaims the execution can record that without reading its output.
 export const WORKER_EXIT_LEASE_LOST = 75;
 
-// How many earlier runtime configs a claim offers for a restore: one per
-// change the checkpoints still reachable from the pointer went through, at
-// most.
+// How many earlier runtime configs a claim offers for a restore: one per change
+// the checkpoints still reachable from the pointer went through, at most.
 export const MAX_RESTORE_CONFIGS = 16;
 
 // What a restore plan request may list: for the claim's config and each earlier
@@ -872,8 +874,7 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
     .optional(),
   // The attempt's repository route token, also when the claim names no
   // repository: a repository the agent attaches mid-session is fetched with
-  // it. Top-level so an older
-  // worker drops it.
+  // it. Top-level so an older worker drops it.
   repository_access: egressTokenAuthSchema.optional(),
   // The attempt's marker for the forward proxy: the engine's proxy variables
   // carry it as userinfo, so a refusal the proxy reports names its attempt.
@@ -1623,9 +1624,8 @@ export const restorePlanRequestSchema = workerScopeSchema
   })
   .strict();
 
-// `version`, when present, is the only thing the worker may download: the
-// key's current object can be a later write than the one the checkpoint
-// verified.
+// `version`, when present, is the only thing the worker may download: the key's
+// current object can be a later write than the one the checkpoint verified.
 const restoreObjectSchema = z.object({
   key: z.string().min(1),
   bytes: z.number().int().nonnegative(),

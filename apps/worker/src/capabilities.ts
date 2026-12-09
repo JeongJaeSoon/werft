@@ -27,6 +27,10 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   workspace_mcp: true,
   // The claim schema this image parses takes as many as a session may hold.
   workspace_mcp_wide: true,
+  // The claim schema counts no servers, and worker-host.ts tells the engine
+  // once an attempt of `runtime_config.workspace_mcp_left_out`
+  // (workspace-mcp-left-out.ts).
+  workspace_mcp_ordered: true,
   // The claim schema this image parses takes a repository skill's
   // `<source>:<name>`; extension names only label bundles here.
   qualified_extension_names: true,
