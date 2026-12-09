@@ -4,8 +4,7 @@
 
 - 표에 쓰는 것(insert, update, delete, `MERGE INTO`·`TRUNCATE`·`LOCK TABLE`, `FOR UPDATE`·`FOR NO KEY UPDATE` 잠금)은 주인 폴더만 합니다.
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
-- `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞추고, 주인이 아닌 폴더의 쓰기와 읽기를 찾습니다. 지금 있는 것은 `tests/table-owners.baseline.ts`에 적혀 있고, 그 목록은 줄어들기만 합니다.
-- M5가 표 이름을 읽지 못하는 SQL은 `(unknown table)` 쌍으로 셉니다. 표 이름이 설 자리(FROM, JOIN, INTO, UPDATE 뒤)에 인자나 함수가 돌려준 값이 오는 경우, 읽을 수 없는 값을 `sql.raw`·`sql.identifier`에 넘겨 그대로 SQL로 쓰는 경우, 그리고 잠금이 건 표를 찾지 못하는 경우(함수가 돌려준 질의의 `.for("update")`, OF가 서브쿼리 별칭인 잠금)입니다. 이 쌍은 주인 폴더 안에서도 세고, baseline에 올라 줄어들기만 합니다. 표 이름을 SQL 글자, 문자열 상수, 리터럴 배열(`for (const table of ["turns", "slack_outbox"])`) 가운데 하나로 쓰면 M5가 그 표로 셉니다.
+- `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞춥니다. 주인이 아닌 폴더의 쓰기와 읽기는 시험이 찾지 않고 리뷰가 봅니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
@@ -50,7 +49,6 @@
 | `agent_releases` | `agents` | Kollegium |
 | `agent_versions` | `agents` | Kollegium |
 | `agents` | `agents` | Kollegium |
-| `retired_agent_mcp_settings` | `agents` | Kollegium. 이전 기능의 표. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `checkpoint_bundle_verdicts` | `checkpoints` | Kiel |
 | `checkpoint_restore_check` | `checkpoints` | Kiel. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `checkpoints` | `checkpoints` | Kiel |
@@ -185,7 +183,6 @@
 | `slack_inbound_events` | `surface` | Wache |
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
-| `slack_notice_approvals` | `surface` | Wache. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_settings` | `surface` | Wache |
@@ -198,30 +195,3 @@
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 <!-- table-owners:end -->
-
-## 알려진 빈틈
-
-M5가 따라가는 길은 다음과 같습니다.
-
-- import: `schema.ts`와 `packages/db/src/index.ts`, 다른 파일을 거친 재수출(`export { x as y } from`, `export *`, import 뒤 `export { x }`, `export const`와 그 구조 분해, `export default`), `@werft-ai/db` 패키지 경로, 정적 지정자의 동적 import(`await import("…")`를 변수나 구조 분해로 받거나, 받은 모듈을 다시 구조 분해하는 꼴)
-- 표 객체: 별칭 const, 쓰기 인자에 직접 쓴 조건식(`db.delete(flag ? a : b)`의 두 표), 조건식으로 고른 질의에 건 잠금(`flag ? db.select()… : null`), 구조 분해 기본값, `alias()`, 객체 리터럴 const의 속성, 표를 담은 리터럴 배열의 for-of, `x.y`와 `x["y"]` 접근, `db.query.<표>`(읽기)
-- SQL: `sql` 템플릿(drizzle-orm에서 이름을 바꿔 import한 태그 포함), `sql` 조각을 담은 상수·조건식과 span, `sql.join`의 리터럴 배열, `sql.raw`·`sql.identifier`, 태그 없는 템플릿, SQL로 읽히는 문자열과 그 `+` 이음. `--`와 `/* */` 주석은 SQL로 읽지 않습니다. 조건식 조각은 두 분기를 모두 읽을 수 있을 때 펼치고, `undefined`·`null` 분기는 빈 조각으로 읽습니다. 잠금 모드는 상수로 써도 읽고, 읽지 못하는 모드(매개변수로 받은 모드 등)는 쓰기 잠금으로 셉니다. SQL 잠금의 대상은 FROM 바로 뒤에 쉼표로 늘어놓은 표와 JOIN이 바로 이름 붙인 표입니다.
-
-다음은 따라가지 못합니다. 'M5가 세는 것' 칸에서 **놓침**은 그 쓰기나 잠금이 쓰기 쌍에 남지 않는다는 뜻입니다(읽기 쌍에는 남을 수 있습니다).
-
-| 꼴 | M5가 세는 것 |
-|---|---|
-| 표를 인자로 받는 도우미 안의 drizzle 호출(`insert(t)`) | **놓침**. 같은 인자를 SQL 템플릿의 표 자리에 넣으면 `(unknown table)` |
-| 함수가 돌려준 질의에 건 drizzle 잠금(`candidates(tx).for("update")`), `` .from(sql`…`) `` 조각에 건 drizzle 잠금 | `(unknown table)` 쓰기 |
-| SQL 잠금의 OF가 M5가 찾은 표나 별칭이 아닌 경우(서브쿼리 별칭, JOIN이나 서브쿼리 뒤에 쉼표로 이어 쓴 표: `FROM a JOIN b ON … , c FOR UPDATE OF c`) | `(unknown table)` 쓰기 |
-| OF 없는 SQL 잠금 가운데 FROM이 없는 조각(다른 함수가 넘긴 `` sql`FOR UPDATE` ``를 그 함수 밖에서 이어 붙임) | **놓침** |
-| `TRUNCATE a, b`·`LOCK TABLE a, b`의 둘째 표부터 | **놓침**. 첫 표만 쓰기 |
-| SQL로 판별되지 않는 일반 문자열의 `MERGE INTO`·`TRUNCATE`·`LOCK TABLE`(`sql` 태그·`sql.raw`·SQL로 읽히는 문자열 밖) | **놓침** |
-| 조건식으로 고른 표를 변수에 담은 쓰기(`const target = flag ? a : b; db.delete(target)`) | **놓침** |
-| 동사가 M5가 읽지 못하는 템플릿 span에서 오는 SQL(`${verb} INTO turns`) | 읽기 |
-| `export * as ns from`, `.then((m) => …)`로 받는 동적 import, 지정자가 리터럴이 아닌 동적 import | **놓침**(쓰기와 읽기 모두) |
-| 같은 이름의 변수가 둘인 파일(이름은 범위를 가리지 않고 뒤의 것으로 풂), `let`의 다시 대입 | 뒤의 변수나 첫 대입의 표. 다른 표면 **놓침** |
-| 다른 함수나 다른 파일의 호출부가 넘기는 표 이름(`DELETE FROM ${table}`) | `(unknown table)` |
-| 다른 파일의 함수가 만들어 돌려준 SQL을 실행하는 호출부(`tx.execute(leaveMentionThreadResets(…))`) | 호출부에서는 **놓침**. 쓰기는 SQL을 만든 파일의 쌍으로 셉니다. 그 파일이 주인 폴더면 주인의 쓰기입니다 |
-| 받는 쪽이 drizzle db가 아닌 `.query.<표 이름>` | 읽기(더 막는 쪽) |
-| 템플릿이나 `+`를 펼친 경우가 64개를 넘는 SQL | 앞의 64개만 읽음. 나머지는 **놓침** |

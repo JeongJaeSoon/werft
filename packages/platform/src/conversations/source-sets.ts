@@ -179,6 +179,19 @@ export function mergeSources(
 }
 
 /**
+ * Two sets as one: direct keys with direct, inherited with inherited, `a`'s
+ * first. Null when either set or either union says `overflow`.
+ */
+export function unionSourceSets(a: SourceSet, b: SourceSet): SourceSet | null {
+  const direct = mergeSources([a.direct, b.direct]);
+  const inherited = mergeSources([a.inherited, b.inherited]);
+  if (a.overflow || b.overflow || direct.overflow || inherited.overflow) {
+    return null;
+  }
+  return { direct: direct.keys, inherited: inherited.keys, overflow: false };
+}
+
+/**
  * A new turn's sources: its own input, and everything its session's earlier
  * turns came from. A key in `direct` is not inherited again.
  */

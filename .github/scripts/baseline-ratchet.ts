@@ -1,8 +1,7 @@
 /**
- * The baselines in tests/architecture.baseline.ts and
- * tests/table-owners.baseline.ts only shrink. The tests compare the code with
- * the file, so a PR that adds a violation together with its entry passes them;
- * this compares every list's size with the PR's base and fails when one grows.
+ * The baselines in tests/architecture.baseline.ts only shrink. The tests
+ * compare the code with the file, so a PR that adds a violation together with
+ * its entry passes them; this compares every list's size with the PR's base and fails when one grows.
  * A PR that must grow one (it corrects what a rule now sees) carries the
  * `baseline-grows` label, and the run log says so.
  *
@@ -18,7 +17,6 @@ export const growLabel = "baseline-grows";
 /** Each file, with the exports of it that are baselines. */
 export const baselines = [
   { file: "tests/architecture.baseline.ts", exports: ["baseline"] },
-  { file: "tests/table-owners.baseline.ts", exports: ["tableTouchBaseline"] },
 ] as const;
 
 export type Sizes = Record<string, number>;

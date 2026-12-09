@@ -4,6 +4,7 @@ import type {
   ConversationInputId,
   ConversationInputSlackMirror,
   ConversationTopicId,
+  DmNotStartedReason,
 } from "@werft-ai/contracts";
 
 /** A web input as the server took it. */
@@ -30,9 +31,11 @@ export type TakeWebInputRequest = {
 
 export type TakeWebInputResult =
   | { outcome: "taken"; receipt: WebInputReceipt }
-  // The key was taken before with the same text: that receipt again.
+  // The key was taken before with the same text and topic: that receipt
+  // again. Null and a topic id differ, even the topic the null one opened.
   | { outcome: "replayed"; receipt: WebInputReceipt }
   | { outcome: "body_mismatch" }
+  | { outcome: "topic_mismatch" }
   | { outcome: "not_member" }
   // A channel input from a person with no live Slack link in its team.
   | { outcome: "unlinked" }
@@ -62,6 +65,15 @@ export interface ConversationInputStore {
   resendMirror(
     request: ResendMirrorRequest,
   ): Promise<"enqueued" | "not_found" | "not_unconfirmed">;
+  /**
+   * Keeps on a web input why its turn start refused it, the latest start's
+   * refusal over an earlier one's.
+   */
+  keepNotStarted(request: {
+    workspaceId: string;
+    inputId: ConversationInputId;
+    reason: Exclude<DmNotStartedReason, "can_start">;
+  }): Promise<void>;
 }
 
 export type ResendMirrorRequest = {

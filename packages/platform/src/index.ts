@@ -309,6 +309,7 @@ export {
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
 export * from "./extensions/mcp/server-view.ts";
+export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";
 
 export * from "./sessions/achievements/achievement-judge.ts";

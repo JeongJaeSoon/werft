@@ -10,8 +10,8 @@ import {
   billingFitsEndpoint,
   type CatalogProviderConfig,
   type CatalogRepositoryConfig,
-  CONNECTION_ENDPOINT_DEFAULTS,
   catalogConnectionsSchema,
+  connectionKindOf,
   describeConfigError,
   isRegisteredGitHubApp,
   REMOVED_CREDENTIAL_FIELDS,
@@ -138,18 +138,13 @@ function endpointOrDefault(id: string, entry: unknown): unknown {
   const empty =
     named === undefined || (typeof named === "string" && named.trim() === "");
   if (!empty) return entry;
-  const endpoint =
-    typeof entry.kind === "string" &&
-    Object.hasOwn(CONNECTION_ENDPOINT_DEFAULTS, entry.kind)
-      ? CONNECTION_ENDPOINT_DEFAULTS[
-          entry.kind as keyof typeof CONNECTION_ENDPOINT_DEFAULTS
-        ]
-      : undefined;
+  const kind = connectionKindOf(entry.kind);
+  const endpoint = kind?.endpointDefault ?? undefined;
   if (endpoint === undefined) {
     // The schema would only say "expected string, received undefined".
-    if (entry.kind === "litellm") {
+    if (kind !== undefined) {
       throw new SettingsDocumentError(
-        `The settings document is invalid: connections.${id}.endpoint: a litellm connection needs an endpoint, it has no default address`,
+        `The settings document is invalid: connections.${id}.endpoint: a ${String(entry.kind)} connection needs an endpoint, it has no default address`,
       );
     }
     return rest;

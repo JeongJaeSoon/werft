@@ -1,4 +1,5 @@
 export * from "./canonical-json.ts";
+export * from "./egress-purpose.ts";
 export * from "./error.ts";
 export {
   DEFAULT_WORKSPACE_ENFORCE,
