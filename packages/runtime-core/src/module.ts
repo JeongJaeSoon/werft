@@ -29,10 +29,11 @@ export type RuntimeProfileInput = {
 };
 
 export type RuntimeProcessObserver = {
+  /** `signal` is a number for one with no name, a real-time signal. */
   onExit?(
     pid: number,
     code: number | null,
-    signal: NodeJS.Signals | null,
+    signal: NodeJS.Signals | number | null,
   ): void;
   onSpawn(pid: number): void;
 };
