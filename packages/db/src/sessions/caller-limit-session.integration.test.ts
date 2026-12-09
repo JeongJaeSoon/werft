@@ -699,9 +699,9 @@ integration("caller limits on session create and input", () => {
           await store.listUsable(
             ws,
             { userId: idOf(who), keyAgentId: null },
-            50,
+            { after: null, size: 50 },
           )
-        ).map((agent) => agent.id);
+        ).map((row) => row.agent.id);
       const seen = await listed(member);
       expect(seen).not.toContain(a.agentId);
       expect(seen).toContain(b.agentId);
