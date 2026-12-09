@@ -80,6 +80,28 @@ describe("orderSessionExtensions", () => {
     expect(uncalled.leftOut.map((server) => server.name)).toEqual(["called"]);
   });
 
+  test("of two called servers the later call rides first, whichever was registered first", () => {
+    const half = BUDGET / 2;
+    const own = costing("own", half, { agentLevel: true });
+    const earlier = costing("earlier", half, {
+      lastCalledAt: new Date("2026-12-01T00:00:00.000Z"),
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    const later = costing("later", half, {
+      lastCalledAt: new Date("2026-12-08T00:00:00.000Z"),
+      createdAt: new Date("2026-06-01T00:00:00.000Z"),
+    });
+    const ride = orderSessionExtensions([earlier, later, own]);
+    expect(ride.carried.map((entry) => entry.name)).toEqual(["later", "own"]);
+    expect(ride.leftOut.map((server) => server.name)).toEqual(["earlier"]);
+  });
+
+  test("servers one byte under what a session carries all ride", () => {
+    const a = costing("a", BUDGET / 2);
+    const b = costing("b", BUDGET / 2 - 1);
+    expect(orderSessionExtensions([a, b]).leftOut).toEqual([]);
+  });
+
   test("once one is left out every one after it is too, even a smaller one", () => {
     const big = costing("big", BUDGET - 300, {
       createdAt: new Date("2026-01-01T00:00:00.000Z"),

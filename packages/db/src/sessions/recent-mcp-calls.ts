@@ -7,10 +7,10 @@ const LAST_CALL_DAYS = 30;
 
 /**
  * When the agent last called each of these workspace servers, from the
- * egress proxy's `call_mcp` receipts of its workspace in the last
- * LAST_CALL_DAYS days. A server it did not call then is absent. Read on the
- * receipts' owner and time index, and only when servers do not all fit a
- * session, so no new table or index is kept for it.
+ * egress proxy's accepted `call_mcp` receipts of its workspace in the last
+ * LAST_CALL_DAYS days; a refused call is none. A server it did not call then
+ * is absent. Read on the receipts' owner and time index, and only when
+ * servers do not all fit a session, so no new table or index is kept for it.
  */
 export async function lastWorkspaceMcpCalls(
   db: Database,
@@ -29,6 +29,7 @@ export async function lastWorkspaceMcpCalls(
           sql`now() - make_interval(days => ${LAST_CALL_DAYS})`,
         ),
         eq(receipts.operation, "call_mcp"),
+        eq(receipts.status, "accepted"),
         sql`${receipts.result} ->> 'agent_id' = ${input.agentId}`,
         inArray(serverId, [...input.serverIds]),
       ),
