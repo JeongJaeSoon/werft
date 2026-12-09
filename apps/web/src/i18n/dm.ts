@@ -78,7 +78,7 @@ export const dmKo = {
   "dm.notStarted.agentDeleted": "에이전트가 지워져 처리되지 않았습니다.",
   "dm.notStarted.agentArchived": "에이전트가 보관되어 처리되지 않았습니다.",
   "dm.notStarted.agentPaused": "에이전트가 멈춰 있어 처리되지 않았습니다.",
-  "dm.notStarted.dmOff": "개인 대화가 꺼져 있어 보내지 못했습니다.",
+  "dm.notStarted.dmOff": "개인 대화가 꺼져 이 글은 처리되지 않았습니다.",
   "dm.notStarted.notOn":
     "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
   "dm.notStarted.noRelease": "에이전트에 활성 버전이 없어 처리되지 않았습니다.",
@@ -185,7 +185,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.notStarted.agentDeleted": "Not handled: the agent was deleted.",
   "dm.notStarted.agentArchived": "Not handled: the agent is archived.",
   "dm.notStarted.agentPaused": "Not handled: the agent is paused.",
-  "dm.notStarted.dmOff": "Not sent: one-to-one conversations are off.",
+  "dm.notStarted.dmOff": "Not handled: one-to-one conversations are off.",
   "dm.notStarted.notOn":
     "Not handled: the agent is not taking conversations yet.",
   "dm.notStarted.noRelease": "Not handled: the agent has no active version.",
@@ -299,7 +299,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "エージェントがアーカイブされたため、処理されませんでした。",
   "dm.notStarted.agentPaused":
     "エージェントが一時停止中のため、処理されませんでした。",
-  "dm.notStarted.dmOff": "1対1の会話がオフのため、送信できませんでした。",
+  "dm.notStarted.dmOff":
+    "1対1の会話がオフのため、このメッセージは処理されませんでした。",
   "dm.notStarted.notOn":
     "エージェントがまだ会話を受け付けていないため、処理されませんでした。",
   "dm.notStarted.noRelease":
