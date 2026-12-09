@@ -584,6 +584,35 @@ describe("the agent's Slack bot allow list", () => {
         (await apps.store.getAllowedBots(WORKSPACE, AGENT))?.allowedBotUserIds,
       ).toEqual(saved);
     });
+
+    test("the operator's allow of a new bot Slack limits the check of is a wait and saves nothing", async () => {
+      const { service, failLookup, looked, apps } = await big();
+      failLookup(new SlackRateLimitedError("users.info", 30));
+      await expect(
+        service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
+          action: "allow",
+          botUserId: "U0NEW",
+        }),
+      ).rejects.toMatchObject({ code: "BACKEND_UNAVAILABLE" });
+      expect(looked).toEqual(["U0NEW"]);
+      expect(
+        (await apps.store.getAllowedBots(WORKSPACE, AGENT))?.allowedBotUserIds,
+      ).toEqual(saved);
+    });
+
+    test("the operator's allow of a new bot while users.list limits is a wait and saves nothing", async () => {
+      const { service, fail, apps } = await big();
+      fail(new SlackRateLimitedError("users.list", 30));
+      await expect(
+        service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
+          action: "allow",
+          botUserId: "U0NEW",
+        }),
+      ).rejects.toMatchObject({ code: "BACKEND_UNAVAILABLE" });
+      expect(
+        (await apps.store.getAllowedBots(WORKSPACE, AGENT))?.allowedBotUserIds,
+      ).toEqual(saved);
+    });
   });
 
   test("21 bots save at once from the web", async () => {
