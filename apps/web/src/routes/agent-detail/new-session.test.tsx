@@ -13,7 +13,21 @@ import {
   withQueryScope,
 } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { agentsEn, agentsJa, agentsKo } from "../../i18n/agents.ts";
+import {
+  agentOverviewEn,
+  agentOverviewJa,
+  agentOverviewKo,
+} from "../../i18n/agent-overview.ts";
+import {
+  agentReleasesEn,
+  agentReleasesJa,
+  agentReleasesKo,
+} from "../../i18n/agent-releases.ts";
+import {
+  agentSettingsEn,
+  agentSettingsJa,
+  agentSettingsKo,
+} from "../../i18n/agent-settings.ts";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -26,6 +40,22 @@ import {
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+
+const agentsKo = {
+  ...agentOverviewKo,
+  ...agentReleasesKo,
+  ...agentSettingsKo,
+};
+const agentsEn = {
+  ...agentOverviewEn,
+  ...agentReleasesEn,
+  ...agentSettingsEn,
+};
+const agentsJa = {
+  ...agentOverviewJa,
+  ...agentReleasesJa,
+  ...agentSettingsJa,
+};
 
 const DETAIL = `/agents/${AGENT_ID}`;
 const PATH = `/v1/agents/${AGENT_ID}`;
