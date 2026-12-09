@@ -299,7 +299,11 @@ export function NewAppForm({
   );
 }
 
-function failureText(t: Translate, error: ApiError, role?: string): string {
+export function failureText(
+  t: Translate,
+  error: ApiError,
+  role?: string,
+): string {
   switch (reasonOf(error)) {
     case "state_invalid":
       return t("github.newApp.stateInvalid");

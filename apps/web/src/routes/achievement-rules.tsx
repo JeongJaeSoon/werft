@@ -121,7 +121,7 @@ function reasonCode(error: ApiError): unknown {
 /** Which of the workspace's limits a write can reach. */
 type Limit = "type" | "rule";
 
-function changeRefusal(
+export function changeRefusal(
   t: Translate,
   error: ApiError,
   role: string | undefined,

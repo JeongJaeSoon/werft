@@ -45,7 +45,11 @@ const PRIVATE_KEYS_DOC =
 const reasonOf = (error: ApiError): unknown =>
   (error.details as { reason_code?: unknown } | null)?.reason_code;
 
-function keyRefusal(t: Translate, error: ApiError, role?: string): string {
+export function keyRefusal(
+  t: Translate,
+  error: ApiError,
+  role?: string,
+): string {
   switch (reasonOf(error)) {
     case "invalid_private_key":
       return t("github.invalidKey");
