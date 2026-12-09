@@ -538,8 +538,8 @@ describe("the packages route", () => {
       },
     ]);
     expect(registry.seen[0]?.headers.authorization).toBe(`Bearer ${bot}`);
-    // A body that echoes the bot token is cut before it reaches the session.
-    const body = await response.text().catch(() => "");
-    expect(body).not.toContain(bot);
+    // A body that echoes the bot token never reaches the session.
+    expect(response.status).toBe(502);
+    expect(await response.text()).toBe("upstream connection failed\n");
   });
 });

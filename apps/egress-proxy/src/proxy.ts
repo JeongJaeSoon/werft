@@ -25,19 +25,11 @@ import {
   startReading,
   stopReading,
 } from "./proxy-sockets.ts";
+import type { ClientState, Lane, UpstreamAttempt } from "./proxy-state.ts";
 import { describe, loggedHost, nameable, reasonPhrase } from "./proxy-words.ts";
-import {
-  type BodyFramer,
-  createBodyFramer,
-  type ProxyRequest,
-  takeRequest,
-} from "./request.ts";
+import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
-import {
-  type ClientHelloCursor,
-  MAX_CLIENT_HELLO_BYTES,
-  parseClientHelloSni,
-} from "./tls.ts";
+import { MAX_CLIENT_HELLO_BYTES, parseClientHelloSni } from "./tls.ts";
 import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
 
 /**
@@ -63,8 +55,7 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  * itself would dial for it, never off anything the client says about it.
  */
 
-/** The line a request stands in: the control API's, or all other work's. */
-export type Lane = "work" | "control";
+export type { Lane };
 
 export const DEFAULT_PROXY_PORT = 3128;
 const MAX_HEAD_BYTES = 16 * 1024;
@@ -99,6 +90,12 @@ const DEFAULT_QUEUE_ROOM_BYTES = 2048 * 1024 * 1024;
 const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
 /** A destination resolving to more addresses than this is not tried further. */
 const MAX_CONNECT_ATTEMPTS = 4;
+/**
+ * How much of a request sent down a kept upstream connection is held to be
+ * sent again. A worker's polls and heartbeats fit; a larger request that
+ * meets a closed connection is answered 502 and left to its sender.
+ */
+const MAX_RESEND_BYTES = MAX_HEAD_BYTES;
 
 export type EgressProxyOptions = {
   connectTimeoutMs?: number;
@@ -183,98 +180,6 @@ type UpstreamDialer = (options: {
   port: number;
   socket: NonNullable<Parameters<typeof Bun.connect<undefined>>[0]>["socket"];
 }) => Promise<Socket<undefined>>;
-
-/**
- * One dialled address. Until `adopt` names it the tunnel's upstream, its
- * handlers touch nothing on the client: what the upstream sends first is
- * held here, and a hold past the cap only pauses this socket. The client's
- * queues and stall timer belong to the attempt that won, and to it alone.
- */
-type UpstreamAttempt = {
-  socket: Socket<undefined>;
-  /** Wires the attempt into the client and delivers what it held. */
-  adopt(): void;
-  /** Discards what it held and closes it; the client never hears of it. */
-  abandon(): void;
-};
-
-type ClientState = {
-  /**
-   * A forwarded request's body, counted so nothing past it reaches the
-   * upstream; null for a tunnel, whose bytes are TLS.
-   */
-  body: BodyFramer | null;
-  buffer: Uint8Array;
-  /** Bytes past the request have been seen, and said so once. */
-  discarding: boolean;
-  /** The upstream is done; end the client once its queue has drained. */
-  closeWhenDrained: boolean;
-  /**
-   * The exchange is over and the connection is kept; read the next request
-   * once the client has been written everything it is owed.
-   */
-  reuseWhenDrained: boolean;
-  /** The forwarded request in flight asked to keep the connection. */
-  keepAlive: boolean;
-  /** An exchange has finished on this connection and it was kept. */
-  reused: boolean;
-  /** Gives back the slot this connection holds; null while it holds none. */
-  slot: (() => void) | null;
-  /** The line it stands in, or holds its slot in. */
-  lane: Lane;
-  /**
-   * A request read while the connection stood in line, with what came
-   * behind its head: served once the slot comes.
-   */
-  held: { request: ProxyRequest; rest: Uint8Array } | null;
-  /** An outbound attempt for this client is in flight. */
-  dispatching: boolean;
-  /** The client went away mid-dispatch; free its slot once that finishes. */
-  releaseDeferred: boolean;
-  /**
-   * Read from the client before the tunnel was open: while the upstream
-   * connection was still opening, and then while the ClientHello was being
-   * judged. Nothing here reaches the upstream until that verdict.
-   */
-  early: Uint8Array[];
-  earlyBytes: number;
-  headTimer: ReturnType<typeof setTimeout> | undefined;
-  /**
-   * The ClientHello as received so far, in one buffer sized to the cap, so
-   * that a client dripping it a byte at a time costs one copy per byte and
-   * not a fresh copy of everything before it.
-   */
-  hello: Uint8Array | null;
-  helloBytes: number;
-  /** Where the last incomplete parse stopped, so no record is walked twice. */
-  helloCursor: ClientHelloCursor | undefined;
-  /** Armed while a CONNECT client owes us its ClientHello. */
-  helloTimer: ReturnType<typeof setTimeout> | undefined;
-  /**
-   * The wait for a slot under way: aborted when the client goes or moves to
-   * the other line, which gives its place in this one back at once.
-   */
-  wait: AbortController | null;
-  /**
-   * "waiting": not yet given a slot; what it sends is held. Its head is read
-   * for the line it belongs in and for nothing else: it is judged only once
-   * it is given a slot.
-   */
-  phase: "waiting" | "head" | "connecting" | "inspecting" | "piping" | "closed";
-  waitingSince: number;
-  /** The CONNECT authority the ClientHello's server name is held to. */
-  tunnelHost: string | null;
-  remote: string;
-  /** Armed while a queue sits over its cap; a peer that never drains dies. */
-  stallTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Queue depth when the current deadline was armed, to measure progress. */
-  stallBytes: number;
-  /** Bytes owed to the client; flushed from the client's own drain. */
-  toClient: Queue;
-  /** Bytes owed to the upstream; flushed from the upstream's drain. */
-  toUpstream: Queue;
-  upstream: Socket<undefined> | null;
-};
 
 export async function startEgressProxy(
   options: EgressProxyOptions,
@@ -417,6 +322,7 @@ export async function startEgressProxy(
           stallTimer: undefined,
           toClient: { bytes: 0, chunks: [] },
           toUpstream: { bytes: 0, chunks: [] },
+          resend: null,
           tunnelHost: null,
           upstream: null,
           waitingSince: performance.now(),
@@ -596,10 +502,29 @@ export async function startEgressProxy(
     state.reused = true;
     queued -= state.toUpstream.bytes;
     state.toUpstream = { bytes: 0, chunks: [] };
+    state.resend = null;
     state.upstream = null;
     // Reading stopped if the old upstream fell behind on the request body.
     startReading(socket);
     armHeadTimer(socket);
+  }
+
+  /**
+   * Hands the upstream bytes of a forwarded request, held as well while the
+   * request may still be sent again (`resend`). `enqueue`'s answer.
+   */
+  function forward(
+    socket: Socket<ClientState>,
+    upstream: Socket<undefined>,
+    bytes: Uint8Array,
+  ): boolean {
+    const state = socket.data;
+    if (state.resend !== null) {
+      state.resend.bytes += bytes.byteLength;
+      if (state.resend.bytes > MAX_RESEND_BYTES) state.resend = null;
+      else state.resend.chunks.push(bytes);
+    }
+    return enqueue(upstream, state.toUpstream, bytes);
   }
 
   function onClientData(socket: Socket<ClientState>, chunk: Uint8Array): void {
@@ -624,7 +549,7 @@ export async function startEgressProxy(
       if (upstream === null || bytes === null || bytes.byteLength === 0) {
         return;
       }
-      if (!enqueue(upstream, state.toUpstream, bytes)) {
+      if (!forward(socket, upstream, bytes)) {
         stall(
           socket,
           socket,
@@ -741,7 +666,7 @@ export async function startEgressProxy(
     }
     // Bytes pipelined in the same segment as the head are early bytes too.
     if (!holdEarly(socket, rest)) return;
-    const expiry = Date.now() + dispatchTimeoutMs;
+    let expiry = Date.now() + dispatchTimeoutMs;
     const left = (): number => expiry - Date.now();
     let decision: Awaited<ReturnType<typeof decideEgress>>;
     try {
@@ -857,64 +782,117 @@ export async function startEgressProxy(
     // answer (dual stack, round robin) is a reason to try the next one, not
     // to fail the request.
     const candidates = decision.addresses.slice(0, MAX_CONNECT_ATTEMPTS);
-    let upstream: UpstreamAttempt | null = null;
-    let lastError = "no address to connect to";
-    for (const address of candidates) {
-      const budget = Math.min(connectTimeoutMs, left());
-      if (budget <= 0) {
-        lastError = `dispatch deadline of ${dispatchTimeoutMs}ms exceeded`;
-        break;
-      }
-      // Asked again: an earlier candidate may have taken long enough for
-      // this one to have become an address of this proxy.
-      const taken = ownAmong([address]);
-      if (taken !== undefined) {
-        refuseOwn(taken);
-        return;
-      }
-      let attempt: UpstreamAttempt;
-      try {
-        attempt = await connectUpstream(
-          socket,
+    /**
+     * The first candidate that connects; null once the client is gone or
+     * has been answered a refusal. `resend` is what a forwarded request that
+     * goes down a kept connection does when that connection turns out
+     * closed; without it every candidate is dialled.
+     */
+    const connect = async (
+      resend: (() => boolean) | null,
+    ): Promise<UpstreamAttempt | null> => {
+      let lastError = "no address to connect to";
+      for (const address of candidates) {
+        const budget = Math.min(connectTimeoutMs, left());
+        if (budget <= 0) {
+          lastError = `dispatch deadline of ${dispatchTimeoutMs}ms exceeded`;
+          break;
+        }
+        // Asked again: an earlier candidate may have taken long enough for
+        // this one to have become an address of this proxy.
+        const taken = ownAmong([address]);
+        if (taken !== undefined) {
+          refuseOwn(taken);
+          return null;
+        }
+        let attempt: UpstreamAttempt;
+        try {
+          attempt = await connectUpstream(
+            socket,
+            address,
+            request.port,
+            budget,
+            request.kind === "forward"
+              ? createResponseRewriter(MAX_HEAD_BYTES, {
+                  headOnly: request.head.startsWith("HEAD "),
+                  keepOpen: () => reusable(socket),
+                })
+              : null,
+            resend,
+          );
+        } catch (error) {
+          lastError = messageOf(error);
+          if (closed()) return null;
+          logger.warn("Upstream connection failed", {
+            address,
+            error: lastError,
+            host: request.host,
+            port: request.port,
+          });
+          continue;
+        }
+        if (closed()) {
+          attempt.abandon();
+          return null;
+        }
+        logger.info("Egress allowed", {
           address,
-          request.port,
-          budget,
-          request.kind === "forward"
-            ? createResponseRewriter(MAX_HEAD_BYTES, {
-                headOnly: request.head.startsWith("HEAD "),
-                keepOpen: () => reusable(socket),
-              })
-            : null,
-        );
-      } catch (error) {
-        lastError = messageOf(error);
-        if (closed()) return;
-        logger.warn("Upstream connection failed", {
-          address,
-          error: lastError,
           host: request.host,
+          method: request.kind,
           port: request.port,
+          scope: decision.scope,
         });
-        continue;
+        return attempt;
       }
-      if (closed()) {
-        attempt.abandon();
-        return;
-      }
-      logger.info("Egress allowed", {
-        address,
-        host: request.host,
-        method: request.kind,
-        port: request.port,
-        scope: decision.scope,
-      });
-      upstream = attempt;
-      break;
-    }
-    if (upstream === null) {
       reply(socket, 502, `upstream connection failed: ${lastError}`);
-      return;
-    }
+      return null;
+    };
+    /**
+     * A kept upstream connection may already be closed by its upstream,
+     * which shows only once a request is written to it: a Bun server that
+     * stopped listening ends a kept connection at its next request, unread.
+     * So the request is sent again, once, down a connection dialled now.
+     */
+    const sendAgain = (): boolean => {
+      const sent = state.resend;
+      if (sent === null || state.phase !== "piping" || state.dispatching) {
+        return false;
+      }
+      logger.info("Sending a request again: its kept connection had closed", {
+        host: request.host,
+        port: request.port,
+      });
+      // What the client sends meanwhile is held, as while first connecting.
+      state.phase = "connecting";
+      state.resend = null;
+      queued -= state.toUpstream.bytes;
+      state.toUpstream = { bytes: 0, chunks: [] };
+      state.upstream = null;
+      clearStallTimer(state);
+      startReading(socket);
+      expiry = Date.now() + dispatchTimeoutMs;
+      state.dispatching = true;
+      void connect(null)
+        .then((fresh) => {
+          if (fresh === null) return;
+          state.upstream = fresh.socket;
+          state.phase = "piping";
+          fresh.adopt();
+          for (const chunk of sent.chunks) {
+            enqueue(fresh.socket, state.toUpstream, chunk);
+          }
+          releaseEarly(socket, fresh.socket);
+        })
+        .finally(() => {
+          state.dispatching = false;
+          if (state.releaseDeferred) release(socket);
+        });
+      return true;
+    };
+    const upstream = await connect(
+      request.kind === "forward" ? sendAgain : null,
+    );
+    if (upstream === null) return;
     state.upstream = upstream.socket;
     if (request.kind === "connect") {
       // The client only starts its handshake once it has the 200, and the
@@ -945,12 +923,9 @@ export async function startEgressProxy(
       return;
     }
     state.phase = "piping";
+    state.resend = upstream.kept ? { bytes: 0, chunks: [] } : null;
     upstream.adopt();
-    enqueue(
-      upstream.socket,
-      state.toUpstream,
-      new TextEncoder().encode(request.head),
-    );
+    forward(socket, upstream.socket, new TextEncoder().encode(request.head));
     releaseEarly(socket, upstream.socket);
   }
 
@@ -965,7 +940,7 @@ export async function startEgressProxy(
     // are queued whatever the cap says; only the reading stops.
     let keepingUp = true;
     for (const pending of state.early.splice(0)) {
-      keepingUp = enqueue(upstream, state.toUpstream, pending);
+      keepingUp = forward(socket, upstream, pending);
     }
     if (!keepingUp) {
       stall(socket, socket, "Dropping a connection whose upstream fell behind");
@@ -1098,7 +1073,10 @@ export async function startEgressProxy(
 
   /**
    * `answer` reads a forwarded exchange's answer on its way to the client
-   * (response.ts); a tunnel's bytes are TLS and pass untouched.
+   * (response.ts); a tunnel's bytes are TLS and pass untouched. Given
+   * `resend`, a forwarded exchange takes a kept connection when there is
+   * one, and `resend` is asked to send the request again if that connection
+   * closes before a byte of an answer: true when it does.
    */
   function connectUpstream(
     client: Socket<ClientState>,
@@ -1106,6 +1084,7 @@ export async function startEgressProxy(
     port: number,
     timeoutMs: number,
     answer: ResponseRewriter | null,
+    resend: (() => boolean) | null,
   ): Promise<UpstreamAttempt> {
     // The client socket lives in this closure rather than in `socket.data`:
     // a connection that fails before `open` never gets its data assigned,
@@ -1123,6 +1102,18 @@ export async function startEgressProxy(
     let failedEarly: Error | null = null;
     let upstream: Socket<undefined> | null = null;
     const key = `${address} ${port}`;
+    /** The upstream has sent something since this exchange took it. */
+    let heard = false;
+    let kept = false;
+    /** A kept connection that closed unanswered, its request sent again. */
+    const sentAgain = (): boolean => {
+      if (!kept || heard || phase !== "adopted" || resend?.() !== true) {
+        return false;
+      }
+      phase = "finished";
+      upstream?.end();
+      return true;
+    };
     /** A forwarded answer the client must not see a torn piece of. */
     const refuseAnswer = (reason: string): void => {
       // The upstream's close after our own 502 comes back through here.
@@ -1187,6 +1178,7 @@ export async function startEgressProxy(
     const onClose = (): void => {
       if (phase === "finished") return;
       if (answer !== null && !answer.done) {
+        if (sentAgain()) return;
         refuseAnswer("closed before its response head was complete");
         return;
       }
@@ -1196,6 +1188,7 @@ export async function startEgressProxy(
     };
     const onError = (error: Error): void => {
       if (phase === "finished") return;
+      if (sentAgain()) return;
       logger.warn("Upstream connection failed", { error: error.message });
       client.end();
     };
@@ -1209,7 +1202,11 @@ export async function startEgressProxy(
         onClose();
       },
       data(socket, chunk) {
-        if (phase === "abandoned") return;
+        // Finished: the client may be on its next request, which this
+        // upstream has no part in.
+        if (phase === "abandoned" || phase === "finished") return;
+        heard = true;
+        client.data.resend = null;
         if (phase === "pending") {
           held.chunks.push(chunk);
           held.bytes += chunk.byteLength;
@@ -1245,6 +1242,7 @@ export async function startEgressProxy(
       upstream = socket;
       return {
         socket,
+        kept,
         adopt() {
           if (phase !== "pending") return;
           phase = "adopted";
@@ -1272,8 +1270,12 @@ export async function startEgressProxy(
         },
       };
     };
-    const kept = answer === null ? null : pool.take(key, handlers);
-    if (kept !== null) return Promise.resolve(attempt(kept));
+    const idle =
+      answer === null || resend === null ? null : pool.take(key, handlers);
+    if (idle !== null) {
+      kept = true;
+      return Promise.resolve(attempt(idle));
+    }
     const routed = pool.routed(handlers);
     const pending = dial({ hostname: address, port, socket: routed.handlers });
     // Bun.connect has no deadline of its own; a black-holed address would

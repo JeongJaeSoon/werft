@@ -1,0 +1,110 @@
+/**
+ * What the forward proxy holds for each client connection, and for each
+ * upstream address it dials for one (proxy.ts).
+ */
+import type { Socket } from "bun";
+import type { Queue } from "./proxy-sockets.ts";
+import type { BodyFramer, ProxyRequest } from "./request.ts";
+import type { ClientHelloCursor } from "./tls.ts";
+
+/** The line a request stands in: the control API's, or all other work's. */
+export type Lane = "work" | "control";
+
+/**
+ * One dialled address. Until `adopt` names it the tunnel's upstream, its
+ * handlers touch nothing on the client: what the upstream sends first is
+ * held here, and a hold past the cap only pauses this socket. The client's
+ * queues and stall timer belong to the attempt that won, and to it alone.
+ */
+export type UpstreamAttempt = {
+  socket: Socket<undefined>;
+  /** A connection an earlier exchange left open, not one dialled now. */
+  kept: boolean;
+  /** Wires the attempt into the client and delivers what it held. */
+  adopt(): void;
+  /** Discards what it held and closes it; the client never hears of it. */
+  abandon(): void;
+};
+
+export type ClientState = {
+  /**
+   * A forwarded request's body, counted so nothing past it reaches the
+   * upstream; null for a tunnel, whose bytes are TLS.
+   */
+  body: BodyFramer | null;
+  buffer: Uint8Array;
+  /** Bytes past the request have been seen, and said so once. */
+  discarding: boolean;
+  /** The upstream is done; end the client once its queue has drained. */
+  closeWhenDrained: boolean;
+  /**
+   * The exchange is over and the connection is kept; read the next request
+   * once the client has been written everything it is owed.
+   */
+  reuseWhenDrained: boolean;
+  /** The forwarded request in flight asked to keep the connection. */
+  keepAlive: boolean;
+  /** An exchange has finished on this connection and it was kept. */
+  reused: boolean;
+  /** Gives back the slot this connection holds; null while it holds none. */
+  slot: (() => void) | null;
+  /** The line it stands in, or holds its slot in. */
+  lane: Lane;
+  /**
+   * A request read while the connection stood in line, with what came
+   * behind its head: served once the slot comes.
+   */
+  held: { request: ProxyRequest; rest: Uint8Array } | null;
+  /** An outbound attempt for this client is in flight. */
+  dispatching: boolean;
+  /** The client went away mid-dispatch; free its slot once that finishes. */
+  releaseDeferred: boolean;
+  /**
+   * Read from the client before the tunnel was open: while the upstream
+   * connection was still opening, and then while the ClientHello was being
+   * judged. Nothing here reaches the upstream until that verdict.
+   */
+  early: Uint8Array[];
+  earlyBytes: number;
+  headTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The ClientHello as received so far, in one buffer sized to the cap, so
+   * that a client dripping it a byte at a time costs one copy per byte and
+   * not a fresh copy of everything before it.
+   */
+  hello: Uint8Array | null;
+  helloBytes: number;
+  /** Where the last incomplete parse stopped, so no record is walked twice. */
+  helloCursor: ClientHelloCursor | undefined;
+  /** Armed while a CONNECT client owes us its ClientHello. */
+  helloTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The wait for a slot under way: aborted when the client goes or moves to
+   * the other line, which gives its place in this one back at once.
+   */
+  wait: AbortController | null;
+  /**
+   * "waiting": not yet given a slot; what it sends is held. Its head is read
+   * for the line it belongs in and for nothing else: it is judged only once
+   * it is given a slot.
+   */
+  phase: "waiting" | "head" | "connecting" | "inspecting" | "piping" | "closed";
+  waitingSince: number;
+  /** The CONNECT authority the ClientHello's server name is held to. */
+  tunnelHost: string | null;
+  remote: string;
+  /** Armed while a queue sits over its cap; a peer that never drains dies. */
+  stallTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Queue depth when the current deadline was armed, to measure progress. */
+  stallBytes: number;
+  /** Bytes owed to the client; flushed from the client's own drain. */
+  toClient: Queue;
+  /** Bytes owed to the upstream; flushed from the upstream's drain. */
+  toUpstream: Queue;
+  /**
+   * What a kept upstream connection has been handed of the request, until
+   * its answer starts; null when the request cannot be sent again.
+   */
+  resend: Queue | null;
+  upstream: Socket<undefined> | null;
+};

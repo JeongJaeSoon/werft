@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
+import { tracked } from "./answer-body.ts";
 import { createExchangeLine } from "./exchange-line.ts";
 import {
   ENGINE_QUERY,
@@ -3958,13 +3959,27 @@ export function startCredentialProxy(
           return null;
         };
         const response = await answeredInLine(sent, rounds.taken, askedAgain);
-        const relayed = new Response(tracked(response.body, release), {
+        answered = true;
+        if (ends.aborted) release();
+        // A body that fails before its first chunk is answered as an
+        // upstream that failed before its head is (answer-body.ts).
+        let body: ReadableStream<Uint8Array> | null;
+        try {
+          body = await tracked(response.body, release);
+        } catch (error) {
+          release();
+          logger.warn("Credential route upstream failed", {
+            purpose: route.purpose,
+            client,
+            status: response.status,
+            error: messageOf(error),
+          });
+          return reply(502, "upstream connection failed", route.purpose);
+        }
+        return new Response(body, {
           status: response.status,
           headers: response.headers,
         });
-        answered = true;
-        if (ends.aborted) release();
-        return relayed;
       } catch (error) {
         release();
         const refused = bodyRefused(error, route.purpose, { client });
@@ -4177,38 +4192,6 @@ function s3Error(status: number, message: string): Response {
     `<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>${code}</Code><Message>${escaped}</Message></Error>\n`,
     { status, headers: { "content-type": "application/xml" } },
   );
-}
-
-/** A body that frees its slot once it ends, errors or is cancelled. */
-function tracked(
-  body: ReadableStream<Uint8Array> | null,
-  done: () => void,
-): ReadableStream<Uint8Array> | null {
-  if (body === null) {
-    done();
-    return null;
-  }
-  const reader = body.getReader();
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const next = await reader.read();
-        if (next.done) {
-          done();
-          controller.close();
-          return;
-        }
-        controller.enqueue(next.value);
-      } catch (error) {
-        done();
-        controller.error(error);
-      }
-    },
-    cancel(reason) {
-      done();
-      return reader.cancel(reason);
-    },
-  });
 }
 
 /**
