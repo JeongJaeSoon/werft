@@ -78,14 +78,7 @@ integration("slack-notice command on PostgreSQL", () => {
     await database?.drop();
   }, 60_000);
 
-  test("show prints the switch, ids and values only; no approval is read", async () => {
-    // An approval row left from before the approval was retired: never printed.
-    await pool.query(
-      `INSERT INTO slack_notice_approvals
-         (id, workspace_id, agent_id, slack_team_id, notice_version, approved_by)
-       VALUES ($1, $2, $3, 'T0NOTICECLI', 1, $4)`,
-      [randomUUID(), workspaceId, agentId, admin],
-    );
+  test("show prints the switch, ids and values only", async () => {
     const shown = await command(["show", "--agent", agentId]);
     expect(shown.code).toBe(SLACK_NOTICE_EXIT.ok);
     expect(shown.out).toHaveLength(1);
@@ -116,11 +109,6 @@ integration("slack-notice command on PostgreSQL", () => {
           [agentId],
         )
       ).rows;
-    // No live approval: the one row there is revoked.
-    await pool.query(
-      "UPDATE slack_notice_approvals SET revoked_at = now(), revoked_by = $2 WHERE agent_id = $1",
-      [agentId, admin],
-    );
     const fromOff = await command([
       "set-rollout",
       "--agent",

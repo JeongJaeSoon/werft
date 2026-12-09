@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   CONVERSATION_TURN_TEXT_MAX,
@@ -22,10 +22,12 @@ import {
   type Caller,
   callerFor,
   createConversationCalls,
+  createDirectMessageReads,
   createDirectMessageWriteService,
   createMemoryConversationTurnQueue,
   createWebInputService,
   type EnqueueConversationTurn,
+  SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -119,8 +121,21 @@ const rows = async (agentId: string) => ({
   turns: await count("conversation_turns", agentId, "AND origin = 'm2'"),
 });
 
-/** `deny` is the people the usage decision refuses whatever the rows say. */
-function world(deny: readonly string[] = []) {
+/**
+ * `deny` is the people the usage decision refuses whatever the rows say.
+ * `offInStart` turns the agent's one-to-one conversations off once the
+ * write's own reads found them on, just before its turn start reads them;
+ * `keepFails` makes keeping a refusal throw. `dbQueue` queues in the
+ * database, where a read finds a turn's input.
+ */
+function world(
+  deny: readonly string[] = [],
+  options: {
+    offInStart?: boolean;
+    keepFails?: boolean;
+    dbQueue?: boolean;
+  } = {},
+) {
   const { authorization } = wireAuthorization({
     db,
     apiUrl: "http://slack.invalid/api",
@@ -130,7 +145,12 @@ function world(deny: readonly string[] = []) {
     identity: true,
   });
   const queued: EnqueueConversationTurn[] = [];
-  const queue = createMemoryConversationTurnQueue();
+  const queue = options.dbQueue
+    ? schema.createPostgresConversationTurnQueue(
+        db,
+        SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+      )
+    : createMemoryConversationTurnQueue();
   // The agent row's columns the write and the turn start read, without the
   // card the fixture release does not fill.
   const agents = {
@@ -182,6 +202,7 @@ function world(deny: readonly string[] = []) {
   });
   const { usageOf } = schema.createDatabaseAgentAuthority(db);
   if (usageOf === undefined) throw new Error("no usage");
+  const inputs = schema.createPostgresConversationInputStore(db);
   const service = createDirectMessageWriteService({
     authorization,
     agents,
@@ -193,10 +214,55 @@ function world(deny: readonly string[] = []) {
     },
     conversations: schema.createPostgresConversationStore(db),
     dms: schema.createPostgresDirectMessageReadStore(db),
-    inputs: schema.createPostgresConversationInputStore(db),
-    turns,
+    inputs: options.keepFails
+      ? {
+          ...inputs,
+          keepNotStarted: async () => {
+            throw new Error("keeping the refusal failed");
+          },
+        }
+      : inputs,
+    turns: options.offInStart
+      ? {
+          async start(request) {
+            await client.query(
+              "UPDATE agents SET dm_enabled = false WHERE id = $1",
+              [request.agentId],
+            );
+            return turns.start(request);
+          },
+        }
+      : turns,
   });
-  return { service, queued };
+  const reads = createDirectMessageReads({
+    store: schema.createPostgresDirectMessageReadStore(db),
+    postTexts: { texts: async () => new Map() },
+    agents,
+    catalog,
+    runtimeKinds: ["claude_agent_sdk"],
+  });
+  /** The message's line as the person's own read of its topic gives it. */
+  async function readBack(kept: { id: string; topic_id: string }) {
+    const [conversation] = (
+      await client.query<{ id: string }>(
+        "SELECT conversation_id AS id FROM conversation_topics WHERE id = $1",
+        [kept.topic_id],
+      )
+    ).rows;
+    const read = await reads.topic(
+      {
+        action: "conversation.view",
+        conversationId: conversation?.id as never,
+        decision: { outcome: "allow", reason_code: "ok" },
+      },
+      workspaceId,
+      kept.topic_id as never,
+      { limit: 50 },
+    );
+    const found = read?.messages.find((m) => m.id === kept.id);
+    return { not_started: found?.not_started, turns: found?.turns.length };
+  }
+  return { service, queued, readBack };
 }
 
 const message = (
@@ -283,7 +349,8 @@ describe("writing to an agent in the person's own DM", () => {
       ),
     ).toEqual({
       code: "IDEMPOTENCY_CONFLICT",
-      message: "This client_message_id was sent before with another body",
+      message:
+        "This client_message_id was sent before with another body or topic_id",
       details: null,
     });
     expect(await rows(agentId)).toEqual({
@@ -291,6 +358,79 @@ describe("writing to an agent in the person's own DM", () => {
       inputs: 1,
       turns: 1,
     });
+    expect(queued).toHaveLength(1);
+  });
+
+  test("a client_message_id sent to a topic: the same topic_id again answers the same message; another topic_id or null is 409 IDEMPOTENCY_CONFLICT, the one input kept as it is", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service, queued } = world();
+    const a = await service.post(callerOf(me), agentId, async () => message());
+    const b = await service.post(callerOf(me), agentId, async () => message());
+    const sent = message({ topic_id: a.topic_id, body: "and the rollback?" });
+    const first = await service.post(callerOf(me), agentId, async () => sent);
+    expect([first.topic_id, first.seq]).toEqual([a.topic_id, 2]);
+    const again = await service.post(callerOf(me), agentId, async () => sent);
+    expect(again).toEqual(first);
+    for (const topic_id of [b.topic_id, null]) {
+      expect(
+        await refusal(
+          service.post(callerOf(me), agentId, async () => ({
+            ...sent,
+            topic_id,
+          })),
+        ),
+      ).toEqual({
+        code: "IDEMPOTENCY_CONFLICT",
+        message:
+          "This client_message_id was sent before with another body or topic_id",
+        details: null,
+      });
+    }
+    expect(await rows(agentId)).toEqual({
+      conversations: 1,
+      inputs: 3,
+      turns: 3,
+    });
+    expect(await count("conversation_topics", agentId)).toBe(2);
+    expect(
+      (
+        await client.query<{ topic_id: string; seq: number }>(
+          "SELECT topic_id, seq FROM conversation_inputs WHERE id = $1",
+          [first.id],
+        )
+      ).rows,
+    ).toEqual([{ topic_id: a.topic_id, seq: 2 }]);
+    expect(queued).toHaveLength(3);
+  });
+
+  test("a client_message_id that opened a topic (topic_id null): null again answers the same message and topic; the topic it opened is 409 IDEMPOTENCY_CONFLICT, one input and one topic kept", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service, queued } = world();
+    const sent = message();
+    const first = await service.post(callerOf(me), agentId, async () => sent);
+    const again = await service.post(callerOf(me), agentId, async () => sent);
+    expect(again).toEqual(first);
+    expect(
+      await refusal(
+        service.post(callerOf(me), agentId, async () => ({
+          ...sent,
+          topic_id: first.topic_id,
+        })),
+      ),
+    ).toEqual({
+      code: "IDEMPOTENCY_CONFLICT",
+      message:
+        "This client_message_id was sent before with another body or topic_id",
+      details: null,
+    });
+    expect(await rows(agentId)).toEqual({
+      conversations: 1,
+      inputs: 1,
+      turns: 1,
+    });
+    expect(await count("conversation_topics", agentId)).toBe(1);
     expect(queued).toHaveLength(1);
   });
 
@@ -518,6 +658,145 @@ describe("writing to an agent in the person's own DM", () => {
       turns: 0,
     });
     expect(queued).toHaveLength(0);
+  });
+
+  test("one-to-one conversations turned off between the write's check and its turn start: the message is kept with dm_off, and a read after they are on again still says dm_off", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service, queued, readBack } = world([], { offInStart: true });
+    const kept = await service.post(callerOf(me), agentId, async () =>
+      message(),
+    );
+    expect(kept.not_started).toEqual({ reason: "dm_off" });
+    expect(await rows(agentId)).toEqual({
+      conversations: 1,
+      inputs: 1,
+      turns: 0,
+    });
+    expect(queued).toHaveLength(0);
+    await client.query("UPDATE agents SET dm_enabled = true WHERE id = $1", [
+      agentId,
+    ]);
+    expect(await readBack(kept)).toEqual({
+      not_started: { reason: "dm_off" },
+      turns: 0,
+    });
+  });
+
+  test("a kept refusal stands however the agent is now: paused when sent, active and its conversations off now, the read still says agent_paused", async () => {
+    const agentId = await agent();
+    const me = await person();
+    await client.query("UPDATE agents SET status = 'paused' WHERE id = $1", [
+      agentId,
+    ]);
+    const { service, readBack } = world();
+    const kept = await service.post(callerOf(me), agentId, async () =>
+      message(),
+    );
+    expect(kept.not_started).toEqual({ reason: "agent_paused" });
+    await client.query(
+      "UPDATE agents SET status = 'active', dm_enabled = false WHERE id = $1",
+      [agentId],
+    );
+    expect(await readBack(kept)).toEqual({
+      not_started: { reason: "agent_paused" },
+      turns: 0,
+    });
+  });
+
+  test("a message no refusal was kept for, as an older server left it, is read from the agent as it is now: dm_off while off, can_start once on", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service, readBack } = world([], { offInStart: true });
+    const kept = await service.post(callerOf(me), agentId, async () =>
+      message(),
+    );
+    await client.query(
+      "UPDATE conversation_inputs SET not_started_reason = NULL WHERE id = $1",
+      [kept.id],
+    );
+    expect(await readBack(kept)).toEqual({
+      not_started: { reason: "dm_off" },
+      turns: 0,
+    });
+    await client.query("UPDATE agents SET dm_enabled = true WHERE id = $1", [
+      agentId,
+    ]);
+    expect(await readBack(kept)).toEqual({
+      not_started: { reason: "can_start" },
+      turns: 0,
+    });
+  });
+
+  test("the same client_message_id sent again keeps its latest start's refusal over the first, and once a turn starts the turn answers for it", async () => {
+    const agentId = await agent({ rollout: "off" });
+    const me = await person();
+    const { service, queued, readBack } = world([], { dbQueue: true });
+    const request = message();
+    const first = await service.post(
+      callerOf(me),
+      agentId,
+      async () => request,
+    );
+    expect(first.not_started).toEqual({ reason: "rollout_not_on" });
+    expect(await readBack(first)).toEqual({
+      not_started: { reason: "rollout_not_on" },
+      turns: 0,
+    });
+    await client.query("UPDATE agents SET status = 'paused' WHERE id = $1", [
+      agentId,
+    ]);
+    const again = await service.post(
+      callerOf(me),
+      agentId,
+      async () => request,
+    );
+    expect([again.id, again.not_started]).toEqual([
+      first.id,
+      { reason: "agent_paused" },
+    ]);
+    expect(await readBack(first)).toEqual({
+      not_started: { reason: "agent_paused" },
+      turns: 0,
+    });
+    await client.query(
+      "UPDATE agents SET status = 'active', conversation_rollout = 'on' WHERE id = $1",
+      [agentId],
+    );
+    const started = await service.post(
+      callerOf(me),
+      agentId,
+      async () => request,
+    );
+    expect([started.id, started.not_started]).toEqual([first.id, null]);
+    expect(queued).toHaveLength(1);
+    expect(await readBack(first)).toEqual({ not_started: null, turns: 1 });
+  });
+
+  test("a refusal the store fails to keep leaves the answer as it was: the message kept, its reason answered, and a read judges it from the agent as it is now", async () => {
+    const agentId = await agent({ rollout: "off" });
+    const me = await person();
+    const { service, readBack } = world([], { keepFails: true });
+    const kept = await service.post(callerOf(me), agentId, async () =>
+      message(),
+    );
+    expect(kept.not_started).toEqual({ reason: "rollout_not_on" });
+    expect((await rows(agentId)).inputs).toBe(1);
+    const [row] = (
+      await client.query<{ reason: string | null }>(
+        "SELECT not_started_reason AS reason FROM conversation_inputs WHERE id = $1",
+        [kept.id],
+      )
+    ).rows;
+    expect(row?.reason).toBeNull();
+    await client.query(
+      "UPDATE agents SET conversation_rollout = 'on' WHERE id = $1",
+      [agentId],
+    );
+    expect(await readBack(kept)).toEqual({
+      not_started: { reason: "can_start" },
+      turns: 0,
+    });
   });
 
   test("a grant on another person's conversation takes nothing for this one", async () => {

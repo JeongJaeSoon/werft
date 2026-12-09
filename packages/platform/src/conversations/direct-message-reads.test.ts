@@ -173,6 +173,7 @@ function world(
                   open: false,
                   last_turn: null,
                   slack_thread: null,
+                  task_session_id: null,
                 },
               ],
         nextCursor: null,
@@ -191,6 +192,7 @@ function world(
           started_at: new Date(0).toISOString(),
           open: false,
           slack_thread: null,
+          task_session_id: null,
         },
         messages: dm.messages,
         nextCursor: null,
@@ -366,7 +368,12 @@ describe("who reads a DM through the person's own DM routes", () => {
     const { service, calls } = world();
     const list = await service.listTopics(caller("member"), AGENT, query);
     // The agent is not found here: nothing may be sent.
-    expect(list).toEqual({ items: [], next_cursor: null, dm_enabled: false });
+    expect(list).toEqual({
+      items: [],
+      next_cursor: null,
+      dm_enabled: false,
+      rollout_on: false,
+    });
     expect(
       await refusal(
         service.readTopic(
@@ -529,6 +536,7 @@ describe("a web message no turn answered", () => {
             started_at: new Date(0).toISOString(),
             open: false,
             slack_thread: null,
+            task_session_id: null,
           },
           messages,
           nextCursor: null,
@@ -583,6 +591,7 @@ describe("a web message no turn answered", () => {
       messages: read?.messages ?? [],
       asked,
       dmEnabled: read?.dm_enabled,
+      rolloutOn: read?.rollout_on,
     };
   }
 
@@ -674,13 +683,32 @@ describe("a web message no turn answered", () => {
     ]);
   });
 
-  test("reads the agent but not its rollout when every message has its turn", async () => {
+  test("reads the agent and its rollout once when every message has its turn, and says no not_started", async () => {
     const { messages, asked } = await readWith({}, [
       webMessage([endedTurn()]),
       slackMessage(),
     ]);
     expect(messages.every((m) => m.not_started === null)).toBe(true);
-    expect(asked).toEqual(["agent"]);
+    expect(asked).toEqual(["agent", "rollout"]);
+  });
+
+  test("a topic's read carries rollout_on: true only for a rollout on, answered messages or not; false for off, shadow and an agent gone", async () => {
+    const answered = [webMessage([endedTurn()])];
+    const cases: [AgentState, DmMessage[], boolean][] = [
+      [{}, answered, true],
+      [{}, [webMessage()], true],
+      [{ rollout: "shadow" }, answered, false],
+      [{ rollout: "off" }, [webMessage()], false],
+      [{ rollout: null }, answered, false],
+      [{ gone: true }, answered, false],
+    ];
+    for (const [state, messages, expected] of cases) {
+      const { rolloutOn } = await readWith(state, messages);
+      expect([JSON.stringify(state), rolloutOn]).toEqual([
+        JSON.stringify(state),
+        expected,
+      ]);
+    }
   });
 
   test("a topic's read carries the agent's one-to-one setting, answered messages or not; an agent gone reads false", async () => {
@@ -736,7 +764,12 @@ describe("whether a new DM message may be sent", () => {
           AGENT,
           query,
         ),
-      ).toEqual({ items: [], next_cursor: null, dm_enabled: dmEnabled });
+      ).toEqual({
+        items: [],
+        next_cursor: null,
+        dm_enabled: dmEnabled,
+        rollout_on: true,
+      });
       expect(agentsAsked).toEqual([AGENT]);
       // No DM yet: one of the agent's managing team may see it.
       const { service } = world(undefined, {
@@ -747,6 +780,7 @@ describe("whether a new DM message may be sent", () => {
         items: [],
         next_cursor: null,
         dm_enabled: dmEnabled,
+        rollout_on: true,
       });
     }
   });
@@ -757,7 +791,12 @@ describe("whether a new DM message may be sent", () => {
     const hidden = await service.listTopics(caller("member"), AGENT, query);
     const none = await service.listTopics(caller("member"), missing, query);
     expect(JSON.stringify(hidden)).toBe(JSON.stringify(none));
-    expect(hidden).toEqual({ items: [], next_cursor: null, dm_enabled: false });
+    expect(hidden).toEqual({
+      items: [],
+      next_cursor: null,
+      dm_enabled: false,
+      rollout_on: false,
+    });
     // A workspace admin sees every agent.
     expect(
       (await service.listTopics(caller("admin"), AGENT, query)).dm_enabled,
@@ -933,6 +972,7 @@ describe("a Slack message's text in a topic's read", () => {
             started_at: new Date(0).toISOString(),
             open: false,
             slack_thread: null,
+            task_session_id: null,
           },
           messages: topicOf(),
           nextCursor: null,

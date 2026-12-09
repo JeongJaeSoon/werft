@@ -11,7 +11,6 @@ import {
   type PutWorkspaceMcpOAuthClientRequest,
   type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
-  SESSION_WORKSPACE_MCP_SERVERS_MAX,
   type StartWorkspaceMcpOAuthResponse,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
@@ -22,6 +21,8 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   NOT_FOUND,
   requirePermitted,
   SECRET_STORE_OFF,
@@ -134,16 +135,9 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       id: caller.ownerId,
     });
     const userId = caller.actor?.userId;
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user" ||
-      !userId
-    ) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
+    if (consoleUserOf(caller) === null || !userId) {
+      throw consoleSessionRequired(
         "Workspace MCP servers are changed from a signed-in console session, not with an API key",
-        undefined,
-        { reason_code: "web_session_required" },
       );
     }
     if (!deps.secretStoreOn) throw SECRET_STORE_OFF();
@@ -213,22 +207,18 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     if (credential === null) return record;
     const token = tokenOf(credential);
     try {
-      const { tools, skipped, unlistable } = await listTools(
-        remoteFor(record),
-        {
-          url: record.url,
-          serverName: record.name,
-          token,
-        },
-      );
+      const listed = await listTools(remoteFor(record), {
+        url: record.url,
+        serverName: record.name,
+        token,
+        now,
+      });
       const saved = await store.saveTools({
         ...check,
         workspaceId: record.workspaceId,
         serverId: record.id,
         generation: record.connection.generation,
-        tools,
-        skipped,
-        unlistable,
+        ...listed,
         readAt: now(),
       });
       return saved.outcome === "saved" ? saved.record : record;
@@ -349,7 +339,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         oauth,
         bearerToken: body.auth_kind === "bearer" ? body.token : null,
         network,
-        max: SESSION_WORKSPACE_MCP_SERVERS_MAX,
       });
       switch (result.outcome) {
         case "created":
@@ -364,11 +353,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
             "Another MCP server already has that name",
             undefined,
             { reason_code: "name_taken" },
-          );
-        case "quota_exceeded":
-          throw new SessionServiceError(
-            "MCP_SERVER_QUOTA_EXCEEDED",
-            `The workspace's MCP settings would be larger than a session carries (${SESSION_WORKSPACE_MCP_SERVERS_MAX} servers)`,
           );
         default:
           throw ACTOR_INACTIVE();
@@ -681,11 +665,12 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
       }
       const token = tokenOf(credential);
-      const { tools, skipped, unlistable } = await remoteCall(() =>
+      const listed = await remoteCall(() =>
         listTools(remoteFor(record), {
           url: record.url,
           serverName: record.name,
           token,
+          now,
         }),
       );
       const saved = await store.saveTools({
@@ -693,9 +678,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         workspaceId: record.workspaceId,
         serverId: record.id,
         generation: record.connection.generation,
-        tools,
-        skipped,
-        unlistable,
+        ...listed,
         readAt: now(),
       });
       if (saved.outcome === "stale") throw CONNECTION_CHANGED();

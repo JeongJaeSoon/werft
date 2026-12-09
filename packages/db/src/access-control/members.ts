@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { SessionStatus } from "@werft-ai/contracts";
+import { isWorkspaceManager, type SessionStatus } from "@werft-ai/contracts";
 import type {
   MemberStore,
   MembershipRole,
@@ -26,7 +26,6 @@ import {
 } from "drizzle-orm";
 import { actorStillMember, leftWithoutAdmin } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { disconnectWorkspaceMcpOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -53,6 +52,13 @@ const TAKEOVER = "takeover";
 
 type SetAccessInput = Parameters<MemberStore["setAccess"]>[0];
 
+/** What else ends with a person's access, in the transaction that cuts it. */
+export type AccessCut = (
+  tx: Database,
+  userId: string,
+  workspaceId: string | null,
+) => Promise<unknown>;
+
 const OPERATIONS = {
   membership: { true: "disable_member", false: "enable_member" },
   account: { true: "disable_user", false: "enable_user" },
@@ -65,6 +71,7 @@ async function cutOff(
   tx: Database,
   userId: string,
   workspaceId: string | null,
+  onAccessCut: AccessCut,
 ) {
   const inWorkspace = (column: typeof apiKeys.workspaceId) =>
     workspaceId === null ? undefined : eq(column, workspaceId);
@@ -92,9 +99,7 @@ async function cutOff(
     userId,
   );
   const awaiting = await markAwaitingTakeover(tx, userId, workspaceId);
-  // Calls to a workspace MCP server go out under the external account of
-  // whoever connected it; that stops with their access.
-  await disconnectWorkspaceMcpOf(tx, userId, workspaceId);
+  await onAccessCut(tx, userId, workspaceId);
   return {
     disabled: true as const,
     revokedWebSessions: sessionsRevoked.length,
@@ -128,6 +133,7 @@ async function release(
 async function setAccess(
   db: Database,
   input: SetAccessInput,
+  onAccessCut: AccessCut,
 ): Promise<SetAccessResult> {
   const { actor, scope, disabled } = input;
   const userId = input.userId.toLowerCase();
@@ -228,14 +234,14 @@ async function setAccess(
       const otherLiveAdmins = locked.filter(
         (row) =>
           row.workspaceId === workspaceId &&
-          row.role === "admin" &&
+          isWorkspaceManager(row.role) &&
           live(row) &&
           row.userId !== userId,
       );
       if (
         disabled &&
         current === null &&
-        target.role === "admin" &&
+        isWorkspaceManager(target.role) &&
         otherLiveAdmins.length === 0
       ) {
         return { outcome: "last_admin" };
@@ -301,6 +307,7 @@ async function setAccess(
             tx,
             userId,
             scope === "membership" ? workspaceId : null,
+            onAccessCut,
           )),
           agentsLeftWithoutAdmin: await agentsEmptiedByDisable(
             tx,
@@ -352,12 +359,15 @@ async function setAccess(
   });
 }
 
-export function createPostgresMemberStore(db: Database): MemberStore {
+export function createPostgresMemberStore(
+  db: Database,
+  onAccessCut: AccessCut,
+): MemberStore {
   return {
     // The locked count above refuses the last admin first; the trigger at
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
-      setAccess(db, input).catch((error: unknown) => {
+      setAccess(db, input, onAccessCut).catch((error: unknown) => {
         if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
         throw error;
       }),

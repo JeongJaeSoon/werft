@@ -1,10 +1,15 @@
 import {
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
-import { githubUnavailableOf } from "../../github/ports/github-app-store.ts";
+import {
+  GitHubAppCheckError,
+  githubUnavailableOf,
+} from "../../github/ports/github-app-store.ts";
 
 // What the services that change a workspace's GitHub skills share: who may,
 // and the two refusals GitHub's answers turn into.
@@ -20,7 +25,13 @@ export const unavailable = (error: unknown) =>
     "GITHUB_UNAVAILABLE",
     "GitHub could not be read with the workspace's App",
     undefined,
-    { reason_code: githubUnavailableOf(error) },
+    {
+      reason_code: githubUnavailableOf(error),
+      // GitHub's rate limit: when trying again can be answered.
+      ...(error instanceof GitHubAppCheckError && error.retryAt !== undefined
+        ? { retry_at: error.retryAt.toISOString() }
+        : {}),
+    },
   );
 
 /** The person changing skills: a workspace manager in a console session. */
@@ -29,16 +40,9 @@ export async function skillManager(
   caller: Caller,
 ): Promise<string> {
   const userId = caller.actor?.userId;
-  if (
-    caller.subject.surface.kind !== "web" ||
-    caller.subject.principal?.kind !== "user" ||
-    !userId
-  ) {
-    throw new SessionServiceError(
-      "FORBIDDEN",
+  if (consoleUserOf(caller) === null || !userId) {
+    throw consoleSessionRequired(
       "Skills are changed from a signed-in console session, not with an API key",
-      undefined,
-      { reason_code: "web_session_required" },
     );
   }
   await requirePermitted(authorization, caller, "workspace.manage", {

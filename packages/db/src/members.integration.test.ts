@@ -18,8 +18,8 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { issuePasswordReset } from "./access-control/identity.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
-import { createPostgresMemberStore } from "./access-control/members.ts";
 import {
+  createPostgresMemberStore,
   createPostgresSchedulerStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";

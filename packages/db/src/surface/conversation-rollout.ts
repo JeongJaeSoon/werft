@@ -3,10 +3,10 @@ import {
   type ConversationRollout,
   DEFAULT_USER_LOCALE,
   defaultReportMode,
+  isWorkspaceManager,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
   SLACK_NOTICE_MESSAGES,
   type UserLocale,
-  WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
 import { asWerftNotice } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -33,9 +33,6 @@ export {
   rolloutOf,
 } from "../agents/index.ts";
 
-// The Slack notice approval is retired: nothing here reads or writes
-// `slack_notice_approvals`. Its rows stay until the table is dropped.
-
 type Place = { workspaceId: string; agentId: string };
 
 // Lock order: the actor's membership, then the agent, as the identity and
@@ -48,7 +45,7 @@ async function lockAdminAndAgent(
   // Locks the account first, as lockedRole does for every role check, so a
   // disable committed while this waited is seen.
   const role = await lockedRole(tx, place.workspaceId, userId);
-  if (role === null || !WORKSPACE_MANAGER_ROLES.some((r) => r === role)) {
+  if (!isWorkspaceManager(role)) {
     return "not_admin";
   }
   return (await rolloutOf(tx, place, "no key update")) === null
@@ -84,7 +81,7 @@ export async function managesWorkspace(
       ),
     )
     .limit(1);
-  return WORKSPACE_MANAGER_ROLES.some((role) => role === row?.role);
+  return isWorkspaceManager(row?.role);
 }
 
 export type ConversationRolloutChange =

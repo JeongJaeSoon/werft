@@ -49,7 +49,6 @@
 | `agent_releases` | `agents` | Kollegium |
 | `agent_versions` | `agents` | Kollegium |
 | `agents` | `agents` | Kollegium |
-| `retired_agent_mcp_settings` | `agents` | Kollegium. 이전 기능의 표. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `checkpoint_bundle_verdicts` | `checkpoints` | Kiel |
 | `checkpoint_restore_check` | `checkpoints` | Kiel. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `checkpoints` | `checkpoints` | Kiel |
@@ -184,7 +183,6 @@
 | `slack_inbound_events` | `surface` | Wache |
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
-| `slack_notice_approvals` | `surface` | Wache. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_settings` | `surface` | Wache |

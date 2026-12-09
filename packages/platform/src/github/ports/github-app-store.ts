@@ -456,6 +456,8 @@ export class GitHubAppCheckError extends Error {
     readonly reason: GitHubAppCheckFailure,
     /** GitHub's HTTP status; absent when it did not answer. */
     readonly status?: number,
+    /** GitHub's rate limit answered: when it lets the next request through. */
+    readonly retryAt?: Date,
   ) {
     super(`GitHub App check failed: ${reason}`);
   }
