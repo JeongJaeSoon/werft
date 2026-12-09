@@ -49741,6 +49741,9 @@
           },
           "dm_enabled": {
             "type": "boolean"
+          },
+          "rollout_on": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -50083,6 +50086,9 @@
             ]
           },
           "dm_enabled": {
+            "type": "boolean"
+          },
+          "rollout_on": {
             "type": "boolean"
           }
         },

@@ -71,16 +71,19 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
  * Writes to the agent in the caller's own DM: into `topicId`, or a new topic
  * when it is null. While the agent takes no one-to-one conversations (`off`)
  * a notice stands in its place; text written before it turned off stays
- * shown in the closed field.
+ * shown in the closed field. While its rollout is not on (`notOn`) the field
+ * is closed under the line a sent message would get.
  */
 export function DmComposer({
   agentId,
   topicId,
   off,
+  notOn,
 }: {
   readonly agentId: string;
   readonly topicId: string | null;
   readonly off: boolean;
+  readonly notOn: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -193,9 +196,21 @@ export function DmComposer({
   if (off && text === "") return <DmOffNotice />;
   return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="dm-composer">
-      {off ? <DmOffNotice /> : <SlackUnlinked />}
+      {off ? (
+        <DmOffNotice />
+      ) : notOn ? (
+        <Text
+          variant="sub"
+          data-dm="not-on"
+          className="rounded-card bg-secondary px-3 py-2"
+        >
+          {t("dm.notStarted.notOn")}
+        </Text>
+      ) : (
+        <SlackUnlinked />
+      )}
       <Composer
-        disabled={off || waiting}
+        disabled={off || notOn || waiting}
         messages={{
           label: t("dm.composer.label"),
           send: t("dm.composer.send"),
@@ -221,7 +236,7 @@ export function DmComposer({
               : undefined
         }
       />
-      {failed?.failure === "retry" && !off && !waiting ? (
+      {failed?.failure === "retry" && !off && !notOn && !waiting ? (
         <Button
           type="button"
           variant="outline"

@@ -32,6 +32,7 @@ export {
   expireByAuditRetention,
   pastAuditRetention,
 } from "./authz-decisions.ts";
+export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
   lockTeamsForRule,
