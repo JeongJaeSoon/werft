@@ -5,11 +5,11 @@ import type {
   SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
+import { SessionServiceError } from "../access-control/index.ts";
 import type {
   SurfaceBindingRecord,
   SurfaceBindingStore,
-} from "../surface/ports/surface-binding-store.ts";
-import { SessionServiceError } from "./service-errors.ts";
+} from "./ports/surface-binding-store.ts";
 import { createSurfaceBindingService } from "./surface-binding-service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000001";

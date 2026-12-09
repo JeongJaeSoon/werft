@@ -5,13 +5,12 @@ import {
   conversationJudgmentIdSchema,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
+import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   createJudgmentReviewService,
   type JudgmentReviewItem,
   type JudgmentTallyRow,
 } from "./judgment-review.ts";
-import type { Caller } from "./policy.ts";
-import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000011";
 const AGENT = "019a0000-0000-7000-8000-000000000012";
