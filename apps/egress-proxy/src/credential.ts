@@ -91,6 +91,7 @@ import {
 } from "./provider-line-hold.ts";
 import { providerStatusHeaders } from "./provider-status.ts";
 import { systemResolver } from "./proxy.ts";
+import type { EgressPurpose } from "./purposes.ts";
 import { REDACTED, sanitizeText } from "./redaction.ts";
 import {
   arrivingWithin,
@@ -282,14 +283,6 @@ export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
  * sit silent for minutes.
  */
 const UNAUTHORIZED_IDLE_SECONDS = 30;
-
-export type EgressPurpose =
-  | "provider"
-  | "repository"
-  | "object_store"
-  | "mcp"
-  | "packages"
-  | "judgment";
 
 export type CredentialRoute = {
   purpose: EgressPurpose;
