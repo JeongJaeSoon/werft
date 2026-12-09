@@ -16,10 +16,10 @@ BEGIN
     RAISE NOTICE '0485: dropped rows: retired_agent_mcp_settings %, slack_notice_approvals %', selections, approvals;
   END IF;
 END $$;--> statement-breakpoint
-DROP TABLE "retired_agent_mcp_settings";--> statement-breakpoint
--- The approvals' foreign key goes with the table and locks "agents" to drop;
--- writers of "agents" would queue behind it while it waits, so the wait ends
--- and the migration is run again.
+-- A drop waits for every lock holder of its table, and the approvals' foreign
+-- key also locks "agents" to drop; writers would queue behind a waiting drop,
+-- so the wait ends and the migration is run again.
 SET lock_timeout = '30s';--> statement-breakpoint
+DROP TABLE "retired_agent_mcp_settings";--> statement-breakpoint
 DROP TABLE "slack_notice_approvals";--> statement-breakpoint
 RESET lock_timeout;
