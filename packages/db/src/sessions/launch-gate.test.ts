@@ -247,8 +247,68 @@ describe("launchRefusal answers as the condition it replaced, for every session"
     expect(differing).toEqual([]);
   });
 
-  test("catalogGiveUp: a reserved session the catalog dropped, revocation, source, takeover and backoff unread", async () => {
-    expect(await differingFromBefore("catalogGiveUp")).toEqual([]);
+  test("catalogGiveUp: a reserved session the catalog dropped, and the takeover and backoff the condition it replaced left unread; revocation and source stay unread, and the clock is read only for a backoff left to judge", async () => {
+    const differing: unknown[] = [];
+    for (const budget of BUDGETS) {
+      for (const session of SESSIONS) {
+        const judgedBefore =
+          BEFORE.catalogGiveUp(session, budget, NOW) &&
+          session.takeoverRequiredAt === null;
+        const expected = {
+          through: judgedBefore && restoreRetryDueSql(session, NOW),
+          clockReads: judgedBefore && session.restoreRetryAt !== null ? 1 : 0,
+        };
+        const { refusal, clockReads } = await judged(
+          "catalogGiveUp",
+          session,
+          budget,
+          NOW,
+        );
+        const got = { through: refusal === null, clockReads };
+        if (
+          got.through !== expected.through ||
+          got.clockReads !== expected.clockReads
+        ) {
+          differing.push({ budget, session, expected, got });
+        }
+      }
+    }
+    expect(differing).toEqual([]);
+  });
+
+  test("catalogGiveUp refuses as a claim's pick does on the takeover and the backoff: a session waiting for either is not given up on", async () => {
+    const waiting = {
+      podId: null,
+      admissionState: "active",
+      executionRevokedAt: null,
+      sourceDeletedAt: null,
+      costUsd: 0,
+      providerTokens: 0,
+      workspaceReclaimId: null,
+    } as const;
+    const budget = { costUsd: 5, tokens: null };
+    const takeover = {
+      ...waiting,
+      takeoverRequiredAt: NOW,
+      restoreRetryAt: null,
+    };
+    const backoff = {
+      ...waiting,
+      takeoverRequiredAt: null,
+      restoreRetryAt: new Date(NOW.getTime() + 1),
+    };
+    expect((await judged("catalogGiveUp", takeover, budget, NOW)).refusal).toBe(
+      "no_takeover",
+    );
+    expect(
+      (await judged("claimCandidate", takeover, budget, NOW)).refusal,
+    ).toBe("no_takeover");
+    expect((await judged("catalogGiveUp", backoff, budget, NOW)).refusal).toBe(
+      "restore_due",
+    );
+    expect((await judged("claimCandidate", backoff, budget, NOW)).refusal).toBe(
+      "restore_due",
+    );
   });
 
   test("replay: a claim asked for again, admission and revocation only", async () => {

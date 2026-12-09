@@ -89,7 +89,13 @@ export const LAUNCH_GATES = {
     "restore_due",
   ],
   /** A reserved session given up on because the catalog dropped its pair. */
-  catalogGiveUp: ["unbound", "admission", "within_budget"],
+  catalogGiveUp: [
+    "unbound",
+    "admission",
+    "no_takeover",
+    "within_budget",
+    "restore_due",
+  ],
   /** A claim asked for again after its response was lost. */
   replay: ["admission", "not_revoked"],
   /** The write that binds the claimed session. */
