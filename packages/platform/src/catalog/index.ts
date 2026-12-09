@@ -42,6 +42,7 @@ export {
   type StoredOwnerKind,
   sessionCatalogConfigSchema,
 } from "./catalog.ts";
+export { CONNECTION_KINDS, connectionKindOf } from "./connection-kinds.ts";
 export {
   CatalogCredentialError,
   credentialRefOf,
