@@ -350,7 +350,7 @@ const oneDimensional = (column: unknown) =>
 // Identity. One workspace per installation for now; every row added by the
 // interface track carries a workspace_id. Vocabularies are CHECK constraints
 // rather than pg enums so that widening one is a plain additive migration. They
-// take their values from the contracts, RESOURCE_KIND_VALUES above a subset.
+// take values from the contracts, GRANT_RESOURCE_KIND_VALUES above a subset.
 export const workspaces = pgTable("workspaces", {
   id: uuid().primaryKey(),
   slug: text().notNull().unique(),
