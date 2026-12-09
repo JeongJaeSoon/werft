@@ -24,6 +24,8 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
@@ -155,17 +157,9 @@ export function createGitHubRepositoryService(deps: {
   function writer(caller: Caller) {
     const actor = receiptActorOf(caller);
     const userId = actor?.actor_user_id ?? null;
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user" ||
-      actor === null ||
-      userId === null
-    ) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
+    if (consoleUserOf(caller) === null || actor === null || userId === null) {
+      throw consoleSessionRequired(
         "Repositories are chosen from a signed-in console session, not with an API key",
-        undefined,
-        { reason_code: "web_session_required" },
       );
     }
     return {

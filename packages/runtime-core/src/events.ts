@@ -33,6 +33,17 @@ export interface TurnEnded {
 }
 
 /**
+ * The provider refused the turn's call with a 403, which behind the egress
+ * proxy may be its check turning away a call of a turn whose stop was
+ * accepted before the stop reached the host. Nothing else is read from it.
+ */
+export function mayBeEgressRefusal(ended: TurnEnded): boolean {
+  return (
+    ended.isError && !ended.abortedByStop && ended.failure?.httpStatus === 403
+  );
+}
+
+/**
  * For one engine message the run emits its public events, each
  * `tool.called` right after the public event carrying that call, then its
  * `runtime.warning` or `turn.ended`. A `tool.called`
@@ -73,3 +84,21 @@ export type RuntimeEventBody =
   | { type: "turn.ended"; turn: TurnEnded };
 
 export type RuntimeEvent = RuntimeEventBody;
+
+/** One handler per event type: a type added later fails the host's type check. */
+export type RuntimeEventHandlers = {
+  [T in RuntimeEvent["type"]]: (
+    event: Extract<RuntimeEvent, { type: T }>,
+  ) => void | Promise<void>;
+};
+
+/** The handler's promise, when it returned one, for the host to await. */
+export function routeRuntimeEvent(
+  event: RuntimeEvent,
+  handlers: RuntimeEventHandlers,
+): Promise<void> | undefined {
+  const result = (handlers[event.type] as (event: RuntimeEvent) => unknown)(
+    event,
+  );
+  return result instanceof Promise ? result : undefined;
+}
