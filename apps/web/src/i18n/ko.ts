@@ -2,10 +2,17 @@ import { flowKo, formsKo, sessionsKo } from "@werft-ai/react";
 import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
+import { agentAdminsKo } from "./agent-admins.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
+import { agentCredentialsKo } from "./agent-credentials.ts";
 import { agentGitHubKo } from "./agent-github.ts";
+import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
-import { agentsKo } from "./agents.ts";
+import { agentNewKo } from "./agent-new.ts";
+import { agentOverviewKo } from "./agent-overview.ts";
+import { agentReleasesKo } from "./agent-releases.ts";
+import { agentSettingsKo } from "./agent-settings.ts";
+import { agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
@@ -30,8 +37,12 @@ import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
 import { shellKo } from "./shell.ts";
+import { skillLibraryKo } from "./skill-library.ts";
+import { skillRepositoriesKo } from "./skill-repositories.ts";
+import { skillRepositoryKo } from "./skill-repository.ts";
+import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
-import { skillsKo } from "./skills.ts";
+import { skillReviewKo } from "./skill-review.ts";
 import { teamBudgetKo } from "./team-budget.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
@@ -420,7 +431,13 @@ export const ko = {
   ...membersKo,
   ...teamsKo,
   ...teamBudgetKo,
-  ...agentsKo,
+  ...agentListKo,
+  ...agentNewKo,
+  ...agentSettingsKo,
+  ...agentReleasesKo,
+  ...agentCredentialsKo,
+  ...agentOverviewKo,
+  ...agentAdminsKo,
   ...modelsKo,
   ...settingsKo,
   ...sessionsKo,
@@ -438,7 +455,12 @@ export const ko = {
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceMcpKo,
-  ...skillsKo,
+  ...skillLibraryKo,
+  ...skillRepositoriesKo,
+  ...skillRepositoryKo,
+  ...skillRepositorySkillsKo,
+  ...skillReviewKo,
+  ...agentSkillsKo,
   ...skillRepositoryWaitKo,
   ...githubKo,
   ...githubUserLinkKo,

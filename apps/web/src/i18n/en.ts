@@ -2,10 +2,17 @@ import { flowEn, formsEn, sessionsEn } from "@werft-ai/react";
 import { achievementRulesEn } from "./achievement-rules.ts";
 import { achievementsEn } from "./achievements.ts";
 import { agentAccessEn } from "./agent-access.ts";
+import { agentAdminsEn } from "./agent-admins.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
+import { agentCredentialsEn } from "./agent-credentials.ts";
 import { agentGitHubEn } from "./agent-github.ts";
+import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
-import { agentsEn } from "./agents.ts";
+import { agentNewEn } from "./agent-new.ts";
+import { agentOverviewEn } from "./agent-overview.ts";
+import { agentReleasesEn } from "./agent-releases.ts";
+import { agentSettingsEn } from "./agent-settings.ts";
+import { agentSkillsEn } from "./agent-skills.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
@@ -31,8 +38,12 @@ import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
 import { shellEn } from "./shell.ts";
+import { skillLibraryEn } from "./skill-library.ts";
+import { skillRepositoriesEn } from "./skill-repositories.ts";
+import { skillRepositoryEn } from "./skill-repository.ts";
+import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
-import { skillsEn } from "./skills.ts";
+import { skillReviewEn } from "./skill-review.ts";
 import { teamBudgetEn } from "./team-budget.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
@@ -417,7 +428,13 @@ export const en: Record<MessageKey, string> = {
   ...membersEn,
   ...teamsEn,
   ...teamBudgetEn,
-  ...agentsEn,
+  ...agentListEn,
+  ...agentNewEn,
+  ...agentSettingsEn,
+  ...agentReleasesEn,
+  ...agentCredentialsEn,
+  ...agentOverviewEn,
+  ...agentAdminsEn,
   ...modelsEn,
   ...settingsEn,
   ...sessionsEn,
@@ -435,7 +452,12 @@ export const en: Record<MessageKey, string> = {
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,
-  ...skillsEn,
+  ...skillLibraryEn,
+  ...skillRepositoriesEn,
+  ...skillRepositoryEn,
+  ...skillRepositorySkillsEn,
+  ...skillReviewEn,
+  ...agentSkillsEn,
   ...skillRepositoryWaitEn,
   ...githubEn,
   ...githubUserLinkEn,

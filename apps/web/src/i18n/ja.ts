@@ -2,10 +2,17 @@ import { flowJa, formsJa, sessionsJa } from "@werft-ai/react";
 import { achievementRulesJa } from "./achievement-rules.ts";
 import { achievementsJa } from "./achievements.ts";
 import { agentAccessJa } from "./agent-access.ts";
+import { agentAdminsJa } from "./agent-admins.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
+import { agentCredentialsJa } from "./agent-credentials.ts";
 import { agentGitHubJa } from "./agent-github.ts";
+import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
-import { agentsJa } from "./agents.ts";
+import { agentNewJa } from "./agent-new.ts";
+import { agentOverviewJa } from "./agent-overview.ts";
+import { agentReleasesJa } from "./agent-releases.ts";
+import { agentSettingsJa } from "./agent-settings.ts";
+import { agentSkillsJa } from "./agent-skills.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
@@ -31,8 +38,12 @@ import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
 import { shellJa } from "./shell.ts";
+import { skillLibraryJa } from "./skill-library.ts";
+import { skillRepositoriesJa } from "./skill-repositories.ts";
+import { skillRepositoryJa } from "./skill-repository.ts";
+import { skillRepositorySkillsJa } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
-import { skillsJa } from "./skills.ts";
+import { skillReviewJa } from "./skill-review.ts";
 import { teamBudgetJa } from "./team-budget.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
@@ -420,7 +431,13 @@ export const ja: Record<MessageKey, string> = {
   ...membersJa,
   ...teamsJa,
   ...teamBudgetJa,
-  ...agentsJa,
+  ...agentListJa,
+  ...agentNewJa,
+  ...agentSettingsJa,
+  ...agentReleasesJa,
+  ...agentCredentialsJa,
+  ...agentOverviewJa,
+  ...agentAdminsJa,
   ...modelsJa,
   ...settingsJa,
   ...sessionsJa,
@@ -438,7 +455,12 @@ export const ja: Record<MessageKey, string> = {
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceMcpJa,
-  ...skillsJa,
+  ...skillLibraryJa,
+  ...skillRepositoriesJa,
+  ...skillRepositoryJa,
+  ...skillRepositorySkillsJa,
+  ...skillReviewJa,
+  ...agentSkillsJa,
   ...skillRepositoryWaitJa,
   ...githubJa,
   ...githubUserLinkJa,
