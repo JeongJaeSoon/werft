@@ -211,6 +211,7 @@ import {
   markUnresolvedReceipts,
   markUnresolvedTurns,
   observeExecutionTerminated,
+  raiseExitContextGap,
   recordExitStatus,
   releaseLaunchSlot,
   revokeCredentials,
@@ -2307,15 +2308,8 @@ export function createPostgresWorkerUnitOfWork(
   } = {},
 ): WorkerUnitOfWork {
   const beatDb = options.heartbeatDb ?? db;
-  refuseWithoutSources(sources, [
-    "lockedDeletedSource",
-    "inputReadable",
-    "continuedSources",
-  ]);
-  // Without it a turn's memory access could not be judged on its place.
-  if (typeof sources.place !== "function") {
-    throw new Error("the session runtime needs its surface's part in sources");
-  }
+  // First: it refuses the factory without its sources, before any statement.
+  const confirmGone = confirmExecutionGone(db, sources, options);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -4055,128 +4049,132 @@ export function createPostgresWorkerUnitOfWork(
       });
     },
 
-    async confirmExecutionGoneAtomic(
-      input: ConfirmExecutionGoneInput,
-    ): Promise<ConfirmExecutionGoneResult> {
-      const { executionId, now } = input;
-      const controlResults: ControlResultEvent[] = [];
-      const transaction = db.transaction(async (tx) => {
-        // Every path takes its locks in the same order — launch, session,
-        // attempt, execution — so a heartbeat and an exit observation that
-        // overlap queue up instead of deadlocking each other. The steps
-        // (execution-gone.ts) run in this one transaction, in this order.
-        const standing = await lockLaunchForExit(tx, input);
-        if ("settled" in standing) return standing.settled;
-        const { launch } = standing;
-        const bound = await lockSessionForExit(tx, input);
-        if ("settled" in bound) return bound.settled;
-        const { found, ownership } = bound;
-        const slotReleased = await releaseLaunchSlot(tx, executionId, now);
-        // Before anything below ends the attempt and moves the epoch it
-        // judges by; re-read after, since it may have moved the pointer.
-        const crashParked =
-          found !== undefined &&
-          (await parkOnApprovalCheckpoint(tx, {
-            session: found,
-            executionId,
-            now,
-          }));
-        const [session] = crashParked
-          ? await tx
-              .select()
-              .from(sessions)
-              .where(eq(sessions.id, found.id))
-              .limit(1)
-          : [found];
-        const observed = await observeExecutionTerminated(tx, executionId, now);
+    confirmExecutionGoneAtomic: confirmGone,
+  };
+}
 
-        if (!session) return { sessionReleased: false, slotReleased };
-        await endOpenAttempts(tx, {
+/**
+ * The worker side's confirmExecutionGoneAtomic, for a caller that needs
+ * nothing else of it. Refused without the surface's part in sources, as the
+ * whole worker side is.
+ */
+export function confirmExecutionGone(
+  db: Database,
+  sources: WorkerSources,
+  options: { logger?: StructuredLogger } = {},
+): (input: ConfirmExecutionGoneInput) => Promise<ConfirmExecutionGoneResult> {
+  refuseWithoutSources(sources, [
+    "lockedDeletedSource",
+    "inputReadable",
+    "continuedSources",
+  ]);
+  // Without it a turn's memory access could not be judged on its place.
+  if (typeof sources.place !== "function") {
+    throw new Error("the session runtime needs its surface's part in sources");
+  }
+  return (input) => {
+    const { executionId, now } = input;
+    const controlResults: ControlResultEvent[] = [];
+    const transaction = db.transaction(async (tx) => {
+      // Every path takes its locks in the same order — launch, session,
+      // attempt, execution — so a heartbeat and an exit observation that
+      // overlap queue up instead of deadlocking each other. The steps
+      // (execution-gone.ts) run in this one transaction, in this order.
+      const standing = await lockLaunchForExit(tx, input);
+      if ("settled" in standing) return standing.settled;
+      const { launch } = standing;
+      const bound = await lockSessionForExit(tx, input);
+      if ("settled" in bound) return bound.settled;
+      const { found, ownership } = bound;
+      const slotReleased = await releaseLaunchSlot(tx, executionId, now);
+      // Before anything below ends the attempt and moves the epoch it
+      // judges by; re-read after, since it may have moved the pointer.
+      const crashParked =
+        found !== undefined &&
+        (await parkOnApprovalCheckpoint(tx, {
+          session: found,
           executionId,
-          endReason: input.endReason,
           now,
-        });
-        const lostTurns =
-          ownership === "lost"
-            ? await failOwnershipLostTurns(tx, {
-                sessionId: session.id,
-                now,
-                controlResults,
-                settlePushIntents: (turnRowId) =>
-                  settleTurnPushIntents(tx, {
-                    turnRowId,
-                    completedRevision: null,
-                  }),
-              })
-            : [];
-        const unresolved = await markUnresolvedTurns(tx, {
-          sessionId: session.id,
-          now,
-          controlResults,
-        });
-        // Each thread's failure line is the Slack role's to post.
-        if (lostTurns.length + unresolved.length > 0) {
-          await wakeSlack(tx, "turn_ended");
-        }
-        await closeGoneWorkerRequests(tx, session.id, now);
-        await markUnresolvedReceipts(tx, {
-          sessionId: session.id,
-          unresolved,
-          now,
-        });
+        }));
+      const [session] = crashParked
+        ? await tx
+            .select()
+            .from(sessions)
+            .where(eq(sessions.id, found.id))
+            .limit(1)
+        : [found];
+      const observed = await observeExecutionTerminated(tx, executionId, now);
 
-        const settlement = await judgeExitSettlement(tx, {
-          session,
-          launch,
-          unresolved,
-          lostTurns,
-        });
-        await writeExitSession(tx, session, settlement, now);
-        const startupOutcome = await settleRunEnd(tx, session, settlement, now);
-        // Stamped no earlier than the observation it rests on.
-        const observedAt =
-          observed?.observedAt && observed.observedAt > now
-            ? observed.observedAt
-            : now;
-        await settleDrainReceipt(tx, session, settlement, observedAt);
-        await recordExitStatus(tx, session, settlement, observedAt);
-        if (
-          !settlement.closed &&
-          !settlement.closedNow &&
-          unresolved.length === 0
-        ) {
-          await carryParkedAnswers(tx, session.id, observedAt, sources);
-        }
-        await settleCloseReceipts(tx, session, settlement, {
-          observedAt,
-          controlResults,
-        });
-        // After the pause's own outcome, so the stream ends on where the
-        // session actually is.
-        const { coverage } = settlement;
-        if (settlement.contextLost && coverage !== null) {
-          await raiseContextGap(tx, {
-            session,
-            coverage,
-            detectedAt: "execution_gone",
-            now: observedAt,
-          });
-        }
-        await failDrainOnUnknownTurn(tx, session, settlement, observedAt);
-        await settleKillReceipts(tx, session, { now, controlResults });
-        await signalNextWorker(tx, session, settlement, {
-          startupOutcome,
-          now,
-        });
-        return { sessionReleased: true, slotReleased };
-      }) as Promise<ConfirmExecutionGoneResult>;
-      return transaction.then((result) => {
-        for (const controlResult of controlResults) {
-          logControlResult(options.logger, controlResult);
-        }
-        return result;
+      if (!session) return { sessionReleased: false, slotReleased };
+      await endOpenAttempts(tx, {
+        executionId,
+        endReason: input.endReason,
+        now,
       });
-    },
+      const lostTurns =
+        ownership === "lost"
+          ? await failOwnershipLostTurns(tx, {
+              sessionId: session.id,
+              now,
+              controlResults,
+              settlePushIntents: (turnRowId) =>
+                settleTurnPushIntents(tx, {
+                  turnRowId,
+                  completedRevision: null,
+                }),
+            })
+          : [];
+      const unresolved = await markUnresolvedTurns(tx, {
+        sessionId: session.id,
+        now,
+        controlResults,
+      });
+      // Each thread's failure line is the Slack role's to post.
+      if (lostTurns.length + unresolved.length > 0) {
+        await wakeSlack(tx, "turn_ended");
+      }
+      await closeGoneWorkerRequests(tx, session.id, now);
+      await markUnresolvedReceipts(tx, {
+        sessionId: session.id,
+        unresolved,
+        now,
+      });
+
+      const settlement = await judgeExitSettlement(tx, {
+        session,
+        launch,
+        unresolved,
+        lostTurns,
+      });
+      await writeExitSession(tx, session, settlement, now);
+      const startupOutcome = await settleRunEnd(tx, session, settlement, now);
+      // Stamped no earlier than the observation it rests on.
+      const observedAt =
+        observed?.observedAt && observed.observedAt > now
+          ? observed.observedAt
+          : now;
+      await settleDrainReceipt(tx, session, settlement, observedAt);
+      await recordExitStatus(tx, session, settlement, observedAt);
+      await carryParkedAnswers(tx, session, settlement, observedAt, sources);
+      await settleCloseReceipts(tx, session, settlement, {
+        observedAt,
+        controlResults,
+      });
+      await raiseExitContextGap(tx, session, settlement, observedAt);
+      await failDrainOnUnknownTurn(tx, session, settlement, observedAt);
+      await settleKillReceipts(tx, session, { now, controlResults });
+      await signalNextWorker(tx, session, settlement, {
+        startupOutcome,
+        now,
+      });
+      return { sessionReleased: true, slotReleased };
+    }) as Promise<ConfirmExecutionGoneResult>;
+    return transaction.then((result) => {
+      for (const controlResult of controlResults) {
+        logControlResult(options.logger, controlResult);
+      }
+      return result;
+    });
   };
 }
 

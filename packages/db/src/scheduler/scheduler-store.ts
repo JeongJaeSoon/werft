@@ -63,12 +63,13 @@ import {
   workerImageRefusals,
   workerLaunches,
 } from "../schema.ts";
-import { expireOverdueTerminations } from "../sessions/control-unit-of-work.ts";
 import {
   afterRoomReturn,
   awaitingLaunch,
+  confirmExecutionGone,
   contextCoverage,
   contextGap,
+  expireOverdueTerminations,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
   idleSince,
@@ -83,12 +84,9 @@ import {
   setAsideReclaimable,
   slotOnItsWayBack,
   turnYieldStore,
+  type WorkerSources,
   waitedSinceCapacityWait,
 } from "../sessions/index.ts";
-import {
-  createPostgresWorkerUnitOfWork,
-  type WorkerSources,
-} from "../sessions/worker-unit-of-work.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
 
@@ -167,7 +165,7 @@ export function createPostgresSchedulerStore(
 ): SchedulerStore {
   const nonceTtlMs = options.nonceTtlMs ?? DEFAULT_NONCE_TTL_MS;
   const budgetNow = () => readSetting(options.sessionBudget);
-  const work = createPostgresWorkerUnitOfWork(db, sources, {
+  const confirmGone = confirmExecutionGone(db, sources, {
     ...(options.logger ? { logger: options.logger } : {}),
   });
   return {
@@ -1344,7 +1342,7 @@ export function createPostgresSchedulerStore(
     },
 
     async confirmExecutionGone(executionId, now, incarnation, endReason) {
-      const result = await work.confirmExecutionGoneAtomic({
+      const result = await confirmGone({
         executionId,
         now,
         ...(incarnation === null ? {} : { incarnation }),
