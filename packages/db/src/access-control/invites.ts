@@ -1,3 +1,4 @@
+import { isWorkspaceManager } from "@werft-ai/contracts";
 import type {
   AcceptInviteInput,
   AcceptInviteResult,
@@ -565,9 +566,10 @@ async function changeMemberRole(
         : { outcome: verdict.reason };
     }
     const otherLiveAdmins = locked.filter(
-      (row) => row.role === "admin" && live(row) && row.userId !== userId,
+      (row) =>
+        isWorkspaceManager(row.role) && live(row) && row.userId !== userId,
     );
-    if (target.role === "admin" && otherLiveAdmins.length === 0) {
+    if (isWorkspaceManager(target.role) && otherLiveAdmins.length === 0) {
       return { outcome: "last_admin" };
     }
     // Only an admin is the emergency admin.

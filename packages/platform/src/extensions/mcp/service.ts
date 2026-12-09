@@ -21,6 +21,8 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   NOT_FOUND,
   requirePermitted,
   SECRET_STORE_OFF,
@@ -133,16 +135,9 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       id: caller.ownerId,
     });
     const userId = caller.actor?.userId;
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user" ||
-      !userId
-    ) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
+    if (consoleUserOf(caller) === null || !userId) {
+      throw consoleSessionRequired(
         "Workspace MCP servers are changed from a signed-in console session, not with an API key",
-        undefined,
-        { reason_code: "web_session_required" },
       );
     }
     if (!deps.secretStoreOn) throw SECRET_STORE_OFF();

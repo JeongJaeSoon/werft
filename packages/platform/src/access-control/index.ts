@@ -5,6 +5,10 @@ export {
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "./caller-limit.ts";
+export {
+  consoleSessionRequired,
+  consoleUserOf,
+} from "./console-session.ts";
 export { sentIfMatchOf } from "./env-variable-service.ts";
 export {
   type AgentAuthority,

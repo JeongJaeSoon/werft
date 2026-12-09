@@ -9,6 +9,8 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
@@ -77,16 +79,9 @@ export function createAgentWorkspaceMcpService(deps: {
       target(agentId),
     );
     const userId = caller.actor?.userId;
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user" ||
-      !userId
-    ) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
+    if (consoleUserOf(caller) === null || !userId) {
+      throw consoleSessionRequired(
         "An agent's workspace MCP servers are saved from a signed-in console session, not with an API key",
-        undefined,
-        { reason_code: "web_session_required" },
       );
     }
     return userId;

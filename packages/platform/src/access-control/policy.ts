@@ -31,6 +31,17 @@ import type {
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
+import {
+  ACTION_SCOPES,
+  AGENT_ADMIN_ACTIONS,
+  AGENT_READ_ACTIONS,
+  CONVERSATION_ACTIONS,
+  judgedAction,
+  MANAGEMENT_ROLES,
+  OUT_OF_SHARE_ACTIONS,
+  RECORDED_ALLOW_ACTIONS,
+  scopeOf,
+} from "./action-rules.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
@@ -349,97 +360,18 @@ export interface AuthorizationPolicy {
   }>;
 }
 
-// The scope each session action needs. Actions with no scope have no rule
-// yet and are refused.
-export const ACTION_SCOPES: Partial<Record<AuthorizationAction, SessionScope>> =
-  {
-    "session.read": "sessions:read",
-    "session.submit": "sessions:write",
-    "session.approve": "sessions:approve",
-    "session.control": "sessions:control",
-    "session.recover": "sessions:recover",
-  };
-
-// The scope an action needs. Renaming needs what sending does, so it stays
-// out of ACTION_SCOPES, where each scope names one action (the edge records
-// a refusal under it).
-export function scopeOf(action: AuthorizationAction): SessionScope | undefined {
-  return action === "session.rename" ? "sessions:write" : ACTION_SCOPES[action];
-}
-
-// An API key never holds one of these, whatever its scopes.
-export const MANAGEMENT_ROLES: Partial<
-  Record<AuthorizationAction, readonly WorkspaceRole[]>
-> = {
-  "workspace.manage": ["admin"],
-  "audit_retention.manage": ["admin"],
-  "audit_log.read": ["admin"],
-  "member.manage": ["admin"],
-  "team.manage": ["admin"],
-  "api_key.manage": ["admin"],
-  "api_key.manage_own": ["admin", "member"],
-  "account.link": ["admin", "member"],
-  "agent.create": ["admin", "member"],
-  "agent.manage": ["admin"],
-  "agent.restore": ["admin"],
-  "agent.admin.manage": ["admin"],
-  "agent.ownerless.manage": ["admin"],
-  "agent.usage.manage": ["admin"],
-  "credential.bind": ["admin"],
-  "variable.workspace.manage": ["admin"],
-  "variable.agent.manage": ["admin"],
-  "binding.manage": ["admin"],
-  // No role approves: only the agent's own admins (AGENT_ADMIN_ACTIONS) do,
-  // workspace admins included only when they administer the agent.
-  "binding.approve": [],
-  "session.audit_read": ["admin"],
-  "session.admin_list": ["admin"],
-  "usage.installation_read": ["admin"],
-  "usage.agent_read": ["admin"],
-  "usage.people_read": ["admin"],
-  "judgment.read": ["admin"],
-  "conversation_turn.read": ["admin"],
-  "egress_denial.read": ["admin"],
-  "installation.settings.manage": ["admin"],
-  "achievement_rule.manage": ["admin"],
-  "achievement.review": ["admin"],
+export {
+  ACTION_SCOPES,
+  AGENT_ADMIN_ACTIONS,
+  AGENT_READ_ACTIONS,
+  CONVERSATION_ACTIONS,
+  MANAGEMENT_ROLES,
+  OUT_OF_SHARE_ACTIONS,
+  RECORDED_ALLOW_ACTIONS,
+  scopeOf,
 };
 
 const WORKSPACE_MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
-
-// What a manager may do on a session outside its share, given a reason: read it
-// under audit, take it over, end it, recover it.
-export const OUT_OF_SHARE_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
-  "session.audit_read",
-  "member.manage",
-  "session.control",
-  "session.recover",
-]);
-
-// What an agent's admin may also do on that agent, whatever their role.
-export const AGENT_ADMIN_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
-  "api_key.manage",
-  "agent.manage",
-  "agent.admin.manage",
-  "agent.usage.manage",
-  "credential.bind",
-  "variable.agent.manage",
-  "binding.manage",
-  "binding.approve",
-  "usage.agent_read",
-  "usage.people_read",
-  "judgment.read",
-  "conversation_turn.read",
-  "egress_denial.read",
-  "achievement.review",
-]);
-
-// Reads of an agent, judged by who is inside it rather than by role, and
-// not recorded when allowed: they change nothing.
-export const AGENT_READ_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
-  "agent.read",
-  "agent.settings_read",
-]);
 
 function within(
   scopes: readonly SessionScope[],
@@ -495,26 +427,6 @@ function claimedActorMatches(
       : reading.keyCreator?.userId;
   return subject.actor_user_id === expected;
 }
-
-// Each judged on its own, so seeing a conversation never lets anyone write to
-// it. No role or scope grants them, so they stay out of MANAGEMENT_ROLES and
-// the console's permission list.
-export const CONVERSATION_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
-  "conversation.view",
-  "conversation.post",
-  "task.spawn",
-]);
-
-export const RECORDED_ALLOW_ACTIONS: ReadonlySet<AuthorizationAction> = new Set(
-  [
-    ...(Object.keys(MANAGEMENT_ROLES) as AuthorizationAction[]),
-    ...CONVERSATION_ACTIONS,
-    "binding.reenable",
-    "routine.manage",
-    "session.approve",
-    "session.share",
-  ],
-);
 
 // A reason is given to be kept: every decision that carries one is.
 export function mustRecord(
@@ -967,16 +879,7 @@ export function createAuthorizationPolicy(
     const { subject, action, resource } = parsed.data;
     const scope = scopeOf(action);
     const roles = MANAGEMENT_ROLES[action];
-    if (
-      (scope === undefined &&
-        roles === undefined &&
-        action !== "session.share" &&
-        action !== "workspace.read" &&
-        action !== "binding.reenable" &&
-        !AGENT_READ_ACTIONS.has(action) &&
-        !CONVERSATION_ACTIONS.has(action)) ||
-      !actionAppliesTo(action, resource.kind)
-    ) {
+    if (!judgedAction(action) || !actionAppliesTo(action, resource.kind)) {
       return ["error", []];
     }
     if (subject.principal === null) return ["no_requester", []];
