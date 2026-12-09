@@ -43,9 +43,10 @@ function blobsQuery(count: number): string {
 /**
  * The bytes of `shas` in one repository, by sha: GraphQL queries of
  * SKILL_BLOBS_PER_QUERY after one read of the repository's node id. A blob
- * GitHub cut short or holds as binary is read whole by REST instead; text
- * whose bytes git does not name by its sha, and a blob that is not there,
- * are left out. `orNull` turns a REST answer of "not there" into null.
+ * GitHub cut short is read whole by REST instead; a blob GitHub holds as
+ * binary, text whose bytes git does not name by its sha, and a blob that is
+ * not there are left out. `orNull` turns a REST answer of "not there" into
+ * null.
  */
 export async function readSkillBlobs(
   request: Request,
@@ -104,10 +105,13 @@ export async function readSkillBlobs(
       if (blob.oid !== sha) {
         throw new Error("GitHub answered another blob than asked");
       }
-      if (blob.isTruncated !== false || typeof blob.text !== "string") {
+      if (blob.isTruncated !== false) {
         whole.push(sha);
         return;
       }
+      // Binary: GitHub gives no text. Reading each again by REST would
+      // spend the installation's hourly requests one blob at a time.
+      if (typeof blob.text !== "string") return;
       const bytes = Buffer.from(blob.text, "utf8");
       // Text GitHub decoded other than as stored is left out, unread.
       if (gitBlobSha(bytes) === sha) read.set(sha, Uint8Array.from(bytes));

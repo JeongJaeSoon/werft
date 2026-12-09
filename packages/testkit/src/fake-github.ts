@@ -153,6 +153,8 @@ export type FakeGitHub = {
   setInternal(owner: string, name: string): void;
   /** While on, a recursive tree listing is cut short and says `truncated`. */
   truncateTrees(on: boolean): void;
+  /** While on, GraphQL answers a text blob of 2+ bytes cut to its first one. */
+  truncateBlobs(on: boolean): void;
   /** Points `branch` at a bundle's commit (`seedServedBranch`). */
   seedBranch(
     owner: string,
@@ -715,13 +717,17 @@ export async function startFakeGitHub(
     const blobs = await catBlobs(join(root, owner, `${name}.git`), shas);
     const node: Record<string, unknown> = { databaseId: repo.id };
     blobs.forEach((bytes, n) => {
+      const binary = bytes?.includes(0) === true;
+      const cut = truncatedBlobs && !binary && (bytes?.byteLength ?? 0) > 1;
       node[`b${n}`] =
         bytes === null
           ? null
           : {
               oid: shas[n],
-              text: bytes.includes(0) ? null : bytes.toString("utf8"),
-              isTruncated: false,
+              text: binary
+                ? null
+                : bytes.subarray(0, cut ? 1 : undefined).toString("utf8"),
+              isTruncated: cut,
             };
     });
     return { status: 200, payload: { data: { node } } };
@@ -1622,6 +1628,7 @@ export async function startFakeGitHub(
   });
   let nextId = 1000;
   let truncatedTrees = false;
+  let truncatedBlobs = false;
   const ownerIds = new Map<string, number>();
   return {
     origin: origin(),
@@ -1785,6 +1792,9 @@ export async function startFakeGitHub(
     },
     truncateTrees(on) {
       truncatedTrees = on;
+    },
+    truncateBlobs(on) {
+      truncatedBlobs = on;
     },
     seedBranch(owner, name, branch, bundle) {
       return seedServedBranch(

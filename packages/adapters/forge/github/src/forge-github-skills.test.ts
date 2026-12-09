@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { GitHubAppCheckError } from "@werft-ai/platform";
+import { GitHubAppCheckError, listSkillRepository } from "@werft-ai/platform";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { createGitHubSkillReader } from "./forge-github.ts";
 
@@ -504,31 +504,30 @@ describe("reading a public repository the installation does not cover", () => {
     expect(
       (await reader.blobs(otherApp(), INSTALLATION, id, [skill])).size,
     ).toBe(1);
-    // A binary blob goes by REST, which must answer the bytes asked.
-    const binary = await other.writeFiles("anthropics", "open", "main", {
-      "bin/data": "a\0b",
-    });
-    const data =
-      (await reader.tree(otherApp(), INSTALLATION, id, binary))?.entries.find(
-        (entry) => entry.path === "bin/data",
-      )?.sha ?? "";
-    other.answerNext(/^\/git\/blobs\//, {
-      sha: data,
-      encoding: "base64",
-      content: Buffer.from("another file").toString("base64"),
-    });
-    await expect(
-      reader.blobs(otherApp(), INSTALLATION, id, [data]),
-    ).rejects.toBeInstanceOf(GitHubAppCheckError);
-    expect(
-      text(
-        (await reader.blobs(otherApp(), INSTALLATION, id, [data])).get(data) ??
-          new Uint8Array(),
-      ),
-    ).toBe("a\0b");
+    // A blob GitHub cut short goes by REST, which must answer the bytes asked.
+    other.truncateBlobs(true);
+    try {
+      other.answerNext(/^\/git\/blobs\//, {
+        sha: skill,
+        encoding: "base64",
+        content: Buffer.from("another file").toString("base64"),
+      });
+      await expect(
+        reader.blobs(otherApp(), INSTALLATION, id, [skill]),
+      ).rejects.toBeInstanceOf(GitHubAppCheckError);
+      expect(
+        text(
+          (await reader.blobs(otherApp(), INSTALLATION, id, [skill])).get(
+            skill,
+          ) ?? new Uint8Array(),
+        ),
+      ).toBe("---\nname: pdf\n---\nPDF.\n");
+    } finally {
+      other.truncateBlobs(false);
+    }
   });
 
-  test("a blob GitHub cut short or holds as binary is read by REST; the rest come in GraphQL queries of 100", async () => {
+  test("a blob GitHub cut short is read again by REST, once; the rest come in GraphQL queries of 100", async () => {
     const reader = createGitHubSkillReader();
     const id =
       (await reader.repository(otherApp(), INSTALLATION, "anthropics", "open"))
@@ -559,22 +558,29 @@ describe("reading a public repository the installation does not cover", () => {
       "POST /graphql",
     ]);
     expect(
-      sent.map(
-        (request) =>
-          Object.keys(
-            (request.body as { variables: Record<string, unknown> }).variables,
-          ).length,
-      ),
+      sent
+        .map(
+          (request) =>
+            Object.keys(
+              (request.body as { variables: Record<string, unknown> })
+                .variables,
+            ).length,
+        )
+        .sort((a, b) => b - a),
     ).toEqual([101, 101, 51]);
 
-    // The first cut short, the second binary, the third whole: only the
-    // first two are read again by REST, each once.
+    // The first cut short, the other two whole: only the first is read
+    // again by REST, once.
     other.answerNext(/^\/graphql$/, {
       data: {
         node: {
           databaseId: id,
           b0: { oid: shaOf(0), text: "---\n", isTruncated: true },
-          b1: { oid: shaOf(1), text: null, isTruncated: false },
+          b1: {
+            oid: shaOf(1),
+            text: "---\nname: s1\n---\nSkill 1.\n",
+            isTruncated: false,
+          },
           b2: {
             oid: shaOf(2),
             text: "---\nname: s2\n---\nSkill 2.\n",
@@ -599,9 +605,133 @@ describe("reading a public repository the installation does not cover", () => {
       other.apiRequests
         .slice(again)
         .filter((request) => request.path.includes("/git/blobs/"))
-        .map((request) => request.path.split("/").at(-1))
-        .sort(),
-    ).toEqual([shaOf(0), shaOf(1)].sort());
+        .map((request) => request.path.split("/").at(-1)),
+    ).toEqual([shaOf(0)]);
+  });
+
+  /** A public repository of `files`, its tree, and the reader to list it. */
+  async function served(name: string, files: Record<string, string>) {
+    const reader = createGitHubSkillReader();
+    await other.createRepository("anthropics", name, files, {
+      private: false,
+    });
+    const id =
+      (await reader.repository(otherApp(), INSTALLATION, "anthropics", name))
+        ?.id ?? 0;
+    const head = (await other.refs("anthropics", name))["refs/heads/main"];
+    const tree = await reader.tree(otherApp(), INSTALLATION, id, head ?? "");
+    if (tree === null) throw new Error(`no tree of ${name}`);
+    const shaOf = (path: string) =>
+      tree.entries.find((entry) => entry.path === path)?.sha ?? "";
+    const blobs = (shas: readonly string[]) =>
+      reader.blobs(otherApp(), INSTALLATION, id, shas);
+    return { tree, shaOf, blobs };
+  }
+  const blobReads = (from: number) =>
+    other.apiRequests
+      .slice(from)
+      .filter((request) => request.path.includes("/git/blobs/")).length;
+  const askedOids = (from: number) =>
+    other.apiRequests
+      .slice(from)
+      .filter((request) => request.path === "/graphql")
+      .flatMap((request) =>
+        Object.entries(
+          (request.body as { variables: Record<string, string> }).variables,
+        )
+          .filter(([name]) => name !== "repository")
+          .map(([, oid]) => oid),
+      );
+
+  test("a SKILL.md GitHub holds as binary is left out, never read by REST, and its skill is listed with missing_skill_file", async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 250 }, (_, n) => [
+        `skills/b${n}/SKILL.md`,
+        `b${n}\0`,
+      ]),
+    );
+    const { tree, shaOf, blobs } = await served("binary", files);
+    const shas = Array.from({ length: 250 }, (_, n) =>
+      shaOf(`skills/b${n}/SKILL.md`),
+    );
+    expect(new Set(shas).size).toBe(250);
+    const before = other.apiRequests.length;
+    const read = await blobs(shas);
+    expect(read.size).toBe(0);
+    const sent = other.apiRequests.slice(before);
+    expect(sent.map((request) => `${request.method} ${request.path}`)).toEqual([
+      "POST /graphql",
+      "POST /graphql",
+      "POST /graphql",
+    ]);
+    expect(
+      sent
+        .map(
+          (request) =>
+            Object.keys(
+              (request.body as { variables: Record<string, unknown> })
+                .variables,
+            ).length,
+        )
+        // The queries go at once and are recorded as they end.
+        .sort((a, b) => b - a),
+    ).toEqual([101, 101, 51]);
+    expect(blobReads(before)).toBe(0);
+
+    const listing = await listSkillRepository(tree, blobs);
+    if (listing.kind !== "listed") throw new Error(listing.kind);
+    expect(listing.entries).toHaveLength(250);
+    expect(
+      new Set(
+        listing.entries.map((entry) =>
+          JSON.stringify([entry.name, entry.issues]),
+        ),
+      ),
+    ).toEqual(
+      new Set([
+        JSON.stringify([
+          null,
+          [
+            {
+              path: "SKILL.md",
+              code: "missing_skill_file",
+              message: "SKILL.md could not be read.",
+            },
+          ],
+        ]),
+      ]),
+    );
+    expect(blobReads(before)).toBe(0);
+  });
+
+  test("a listing of text, binary and over-64-KiB SKILL.md files reads the text, marks only the binary missing, and never asks for the large one", async () => {
+    const { tree, shaOf, blobs } = await served("mixed", {
+      "skills/text/SKILL.md":
+        "---\nname: text\ndescription: Text.\n---\nBody.\n",
+      "skills/bin/SKILL.md": "---\nname: bin\ndescription: Bin.\n---\n\0\n",
+      "skills/big/SKILL.md": `---\nname: big\ndescription: Big.\n---\n${"x".repeat(64 * 1024)}\n`,
+    });
+    const before = other.apiRequests.length;
+    const listing = await listSkillRepository(tree, blobs);
+    if (listing.kind !== "listed") throw new Error(listing.kind);
+    expect(
+      Object.fromEntries(
+        listing.entries.map((entry) => [
+          entry.path,
+          [entry.name, entry.issues.map((issue) => issue.code)],
+        ]),
+      ),
+    ).toEqual({
+      "skills/big": [null, ["file_too_large"]],
+      "skills/bin": [null, ["missing_skill_file"]],
+      "skills/text": ["text", []],
+    });
+    // The large one is judged on the tree's size: in no query and no REST read.
+    expect(askedOids(before).sort()).toEqual(
+      [shaOf("skills/bin/SKILL.md"), shaOf("skills/text/SKILL.md")].sort(),
+    );
+    expect(askedOids(before)).not.toContain(shaOf("skills/big/SKILL.md"));
+    expect(blobReads(before)).toBe(0);
   });
 
   test("SKILL.md files of 4 MiB together come back in answers no larger than they are and their framing", async () => {
