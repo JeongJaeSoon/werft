@@ -2678,6 +2678,34 @@ describe("GitHub's rate limit past a minute", () => {
     expect(failures).toEqual([]);
   });
 
+  test("a reset more than a day off goes back to the usual daily read, and shows that time", async () => {
+    const { service, state, rows, failures, id, clock } = await listed();
+    clock("2026-11-29T00:00:01.000Z");
+    // The reset is three days on.
+    state.fail = waitFor("2026-12-02T00:00:01.000Z");
+    expect(await service.daily()).toBe(1);
+    expect(
+      (await service.get(caller(), id)).repository.last_sync,
+    ).toMatchObject({
+      at: "2026-11-29T00:00:01.000Z",
+      result: "github_waiting",
+      retry_at: "2026-11-30T00:00:01.000Z",
+    });
+    // The day counts from this check, as on any daily read.
+    expect(rows.get(id)?.dayFrom?.toISOString()).toBe(
+      "2026-11-29T00:00:01.000Z",
+    );
+    expect(failures).toEqual([]);
+
+    state.calls.length = 0;
+    clock("2026-11-30T00:00:00.000Z");
+    expect(await service.daily()).toBe(0);
+    expect(state.calls).toEqual([]);
+
+    clock("2026-11-30T00:00:02.000Z");
+    expect(await service.daily()).toBe(1);
+  });
+
   test("met while a skill's files are read, the skill keeps its last check and the repository waits", async () => {
     const { service, state, failures, sourceChecks, id, clock } =
       await listed();

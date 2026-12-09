@@ -4067,6 +4067,25 @@ describe("GitHub 한도로 기다리는 저장소", () => {
     },
   );
 
+  test("reset이 하루보다 멀어 평소 일정으로 돌아간 기다림은, 서버가 준 다음 확인 시각을 그대로 보인다", async () => {
+    // The check was at 09:00 on 11-28; the API names 09:00 on 11-29.
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail(ANTHROPIC, {
+            last_sync: { ...waitingSync, retry_at: "2026-11-29T09:00:00.000Z" },
+          }),
+        ),
+    });
+    expect(
+      await screen.findByText(
+        "GitHub 한도로 기다림, 2026년 11월 29일 18:00:00 GMT+9 뒤 다시 읽음(최대 10분 늦을 수 있음). 앞서 읽은 스킬 목록은 그대로 씁니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("목록의 마지막 확인 칸도 기다림과 시각을 말한다", async () => {
     renderAt(TAB, {
       ...asOwner,

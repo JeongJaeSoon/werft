@@ -903,6 +903,27 @@ describe("GitHub's rate limit past a minute on a skill read", () => {
     });
   });
 
+  test("GraphQL's RATE_LIMITED with no rate limit header is a limit, tried again a minute on", async () => {
+    const reader = createGitHubSkillReader();
+    const tree = await reader.tree(key(), INSTALLATION, id, commit);
+    const sha =
+      tree?.entries.find((entry) => entry.path === "skills/one/SKILL.md")
+        ?.sha ?? "";
+    // The throttling plugin sends it again twice before it lets it through.
+    held.rateLimitNext(3, "unheaded", 0, /^\/graphql$/);
+    const before = Date.now();
+    const error = await refusal(reader.blobs(key(), INSTALLATION, id, [sha]));
+    const after = Date.now();
+    held.rateLimitNext(0, "unheaded");
+    const retryAt = error.retryAt?.getTime() ?? 0;
+    expect(retryAt).toBeGreaterThanOrEqual(before + 60_000);
+    expect(retryAt).toBeLessThanOrEqual(after + 60_000);
+    expect(held.apiRequests.at(-1)).toMatchObject({
+      path: "/graphql",
+      status: 200,
+    });
+  });
+
   test("a secondary limit carries its retry-after from when it answered", async () => {
     held.rateLimitNext(1, "secondary", 600);
     const before = Date.now();

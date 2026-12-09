@@ -177,12 +177,13 @@ export type FakeGitHub = {
    * The next `count` REST calls (not token issues) answer a rate limit:
    * `secondary` is a 403 with `retry-after`, `primary` a 429 with
    * `x-ratelimit-remaining: 0` and `x-ratelimit-reset` (GraphQL: a 200
-   * with a RATE_LIMITED error). With `path`, only calls whose
-   * `/{rest}?{query}` under the repository, or `/graphql`, matches.
+   * with a RATE_LIMITED error). `unheaded` is `primary` with no
+   * `x-ratelimit-*` or `retry-after` header at all. With `path`, only calls
+   * whose `/{rest}?{query}` under the repository, or `/graphql`, matches.
    */
   rateLimitNext(
     count: number,
-    limit: "primary" | "secondary",
+    limit: "primary" | "secondary" | "unheaded",
     retryAfterSeconds?: number,
     path?: RegExp,
   ): void;
@@ -606,7 +607,7 @@ export async function startFakeGitHub(
   }>();
   let limited: {
     count: number;
-    limit: "primary" | "secondary";
+    limit: "primary" | "secondary" | "unheaded";
     retryAfter: number;
     path?: RegExp | undefined;
   } = { count: 0, limit: "secondary", retryAfter: 1 };
@@ -664,6 +665,12 @@ export async function startFakeGitHub(
             "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.",
         },
         { status: 403, headers: { "retry-after": String(limited.retryAfter) } },
+      );
+    }
+    if (limited.limit === "unheaded") {
+      return Response.json(
+        { message: "API rate limit exceeded" },
+        { status: 429 },
       );
     }
     const reset = Math.ceil(now().getTime() / 1000) + limited.retryAfter;

@@ -540,12 +540,22 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
           ? {}
           : { dayFrom: new Date(retryAt.getTime() - SKILL_DAILY_INTERVAL_MS) }),
       });
-    /** GitHub's rate limit is not a failure: it is read again once it resets. */
+    /**
+     * GitHub's rate limit is not a failure: it is read again once it resets. A
+     * reset more than a day off does not push the schedule past the usual
+     * daily read, and the time shown is that read's.
+     */
     const unavailable = (error: unknown, commit: string | null) => {
-      const retryAt = retryAtOf(error);
-      return retryAt === undefined
-        ? record("github_unavailable", commit)
-        : record("github_waiting", commit, [], null, retryAt);
+      const reset = retryAtOf(error);
+      if (reset === undefined) return record("github_unavailable", commit);
+      const usualDay = new Date(at.getTime() + SKILL_DAILY_INTERVAL_MS);
+      return record(
+        "github_waiting",
+        commit,
+        [],
+        null,
+        reset > usualDay ? usualDay : reset,
+      );
     };
     const app = (await deps.apps(workspaceId)).find(
       (one) => one.id === repository.connectionId,
