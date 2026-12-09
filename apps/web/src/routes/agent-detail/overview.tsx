@@ -9,14 +9,10 @@ import {
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  AgentSessionRow,
   costWithUnknownPrice,
-  isSessionCutOff,
   OPERATIONS_MESSAGES,
-  SessionRowOpener,
-  SessionStatusLabel,
-  StatusLabel,
   sessionWaitMessage,
-  shortSessionId,
 } from "@werft-ai/react/components";
 import {
   Badge,
@@ -26,10 +22,8 @@ import {
   CopyButton,
   EmptyState,
   GridTable,
-  GridTableCell,
   GridTableColumnHeader,
   GridTableHeader,
-  GridTableRow,
   Heading,
   KeyValueList,
   MoreLink,
@@ -418,7 +412,7 @@ export function AgentRecentSessions({ agentId }: { readonly agentId: string }) {
               </GridTableColumnHeader>
             </GridTableHeader>
             {items.map((session) => (
-              <AgentSessionRow
+              <RecentSessionRow
                 key={session.id}
                 session={session}
                 locale={locale}
@@ -431,7 +425,7 @@ export function AgentRecentSessions({ agentId }: { readonly agentId: string }) {
   );
 }
 
-function AgentSessionRow({
+function RecentSessionRow({
   session,
   locale,
 }: {
@@ -439,85 +433,34 @@ function AgentSessionRow({
   readonly locale: Locale;
 }) {
   const { t } = useI18n();
-  const shortId = shortSessionId(session.id);
-  const title =
-    session.title ??
-    (session.title_deleted_at ? t("session.sourceDeleted") : null);
-  const cutOff = isSessionCutOff(session);
   return (
-    <GridTableRow data-status={session.status}>
-      <GridTableCell lines={true}>
-        <SessionRowOpener
-          name={t("agent.sessions.open", { name: title ?? shortId })}
-          title={session.id}
-          renderLink={({ children, ...link }) => (
-            <RouterLink
-              to="/sessions/$id"
-              params={{ id: session.id }}
-              {...link}
-            >
-              {children}
-            </RouterLink>
-          )}
-        />
-        <span
-          className="max-w-full truncate font-medium text-link"
-          title={title ?? session.id}
-        >
-          {title ?? shortId}
-        </span>
-        {title ? (
-          <Code className="text-muted-foreground">{shortId}</Code>
-        ) : null}
-      </GridTableCell>
-      <GridTableCell>
-        <SessionStatusLabel
-          status={cutOff ? "failed" : session.status}
-          label={
-            cutOff
-              ? t("session.status.ownershipLost")
-              : t(`sessions.status.${session.status}`)
-          }
-          wait={session}
-          waitLabel={(reason) => {
-            const key = sessionWaitMessage(reason);
-            return key && t(key);
-          }}
-          axisLabel={t("sessions.column.status")}
-        />
-      </GridTableCell>
-      <GridTableCell hideNarrow={true}>
-        <StatusLabel
-          className="whitespace-nowrap"
-          axis="admission"
-          state={session.admission_state}
-          label={t(`sessions.admission.${session.admission_state}`)}
-          axisLabel={t("sessions.column.admission")}
-        />
-      </GridTableCell>
-      <GridTableCell hideNarrow={true} className="text-muted-foreground">
-        <span className="sr-only">{t("agent.sessions.release")}: </span>
-        {session.agent
-          ? (session.agent.release_label ??
-            t("agent.versionLabel", {
-              version: session.agent.release_version_no,
-            }))
-          : t("agent.panel.none")}
-      </GridTableCell>
-      <GridTableCell className="overflow-hidden whitespace-nowrap text-caption text-muted-foreground">
-        <span className="sr-only">
-          {session.last_event_at
-            ? t("sessions.column.lastEvent")
-            : t("sessions.column.created")}{" "}
-        </span>
-        {/* Above the row's opener, so hovering and focus reach it. */}
-        <RelativeTime
-          value={session.last_event_at ?? session.created_at}
-          locale={locale}
-          className="relative truncate focus-visible:-outline-offset-2!"
-        />
-      </GridTableCell>
-    </GridTableRow>
+    <AgentSessionRow
+      session={session}
+      locale={locale}
+      renderLink={({ children, ...link }) => (
+        <RouterLink to="/sessions/$id" params={{ id: session.id }} {...link}>
+          {children}
+        </RouterLink>
+      )}
+      messages={{
+        open: (name) => t("agent.sessions.open", { name }),
+        titleDeleted: t("session.sourceDeleted"),
+        status: (status) => t(`sessions.status.${status}`),
+        cutOff: t("session.status.ownershipLost"),
+        wait: (reason) => {
+          const key = sessionWaitMessage(reason);
+          return key && t(key);
+        },
+        statusAxis: t("sessions.column.status"),
+        admission: (state) => t(`sessions.admission.${state}`),
+        admissionAxis: t("sessions.column.admission"),
+        release: t("agent.sessions.release"),
+        version: (version) => t("agent.versionLabel", { version }),
+        none: t("agent.panel.none"),
+        lastEvent: t("sessions.column.lastEvent"),
+        created: t("sessions.column.created"),
+      }}
+    />
   );
 }
 
