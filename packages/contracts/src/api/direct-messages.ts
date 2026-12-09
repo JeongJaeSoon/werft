@@ -78,12 +78,14 @@ export const DM_TURN_END_REASON_VALUES = [
 export type DmTurnEndReason = (typeof DM_TURN_END_REASON_VALUES)[number];
 
 /**
- * Why a web message no turn answered was not started, read from the agent as
- * it is now and the message's text, since the refusal itself is not kept: the
- * first that a web input's turn start would refuse it for, in that start's
- * order. `dm_off`: the agent's one-to-one conversations are off. `too_long`:
- * its text is past a turn's input. `can_start`: nothing stops it now, so
- * sending it again under its client message id starts it.
+ * Why a web message no turn answered was not started: the refusal its turn
+ * start gave, kept with the message whatever the agent is now. One whose
+ * start kept none, sent before refusals were kept, is read from the agent as
+ * it is now and the message's text: the first that a web input's turn start
+ * would refuse it for, in that start's order. `dm_off`: the agent's
+ * one-to-one conversations are off. `too_long`: its text is past a turn's
+ * input. `can_start`, only for one whose refusal was not kept: nothing stops
+ * it now, so sending it again under its client message id starts it.
  */
 export const DM_NOT_STARTED_REASON_VALUES = [
   "agent_deleted",

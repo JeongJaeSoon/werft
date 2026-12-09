@@ -190,6 +190,7 @@ function harness(options: {
       resends.push(request);
       return options.resent ?? "enqueued";
     },
+    keepNotStarted: async () => {},
     takeWebInput: async (request) => {
       takes.push(request);
       const outcome = options.taken ?? "taken";

@@ -548,5 +548,15 @@ export function createPostgresConversationInputStore(
     });
   }
 
-  return { isMember, takeWebInput, resendMirror };
+  async function keepNotStarted(
+    request: Parameters<ConversationInputStore["keepNotStarted"]>[0],
+  ): Promise<void> {
+    await db.execute(sql`
+      UPDATE conversation_inputs SET not_started_reason = ${request.reason}
+      WHERE id = ${request.inputId}::uuid
+        AND workspace_id = ${request.workspaceId}::uuid
+        AND client_message_id IS NOT NULL`);
+  }
+
+  return { isMember, takeWebInput, resendMirror, keepNotStarted };
 }

@@ -8,6 +8,7 @@ import {
   type ConversationTurnState,
   DM_TOPIC_PREVIEW_CHARS,
   type DmMessage,
+  type DmNotStartedReason,
   type DmTopicItem,
   type DmTurn,
   type DmTurnEndReason,
@@ -245,6 +246,7 @@ type WebInputRow = {
   slack_channel_id: string | null;
   slack_ts: string | null;
   slack_mirror: ConversationInputSlackMirror;
+  not_started_reason: Exclude<DmNotStartedReason, "can_start"> | null;
 };
 
 type TopicTurnRow = TurnRow & {
@@ -409,7 +411,8 @@ export function createPostgresDirectMessageReadStore(
       const webRows = rowsOf<WebInputRow>(
         await db.execute(sql`
           SELECT i.id, floor(extract(epoch FROM i.received_at) * 1000000)::text AS us,
-            i.received_at, i.slack_channel_id, i.slack_ts, i.slack_mirror
+            i.received_at, i.slack_channel_id, i.slack_ts, i.slack_mirror,
+            i.not_started_reason
           FROM conversation_inputs i
           WHERE i.topic_id = ${topic.id}::uuid
             AND i.client_message_id IS NOT NULL`),
@@ -460,7 +463,11 @@ export function createPostgresDirectMessageReadStore(
                     url: slackMessageUrl(web.slack_channel_id, web.slack_ts),
                   },
             mirror: web.slack_ts === null ? web.slack_mirror : "posted",
-            not_started: null,
+            // A turn it got since answers for it instead.
+            not_started:
+              turns.length > 0 || web.not_started_reason === null
+                ? null
+                : { reason: web.not_started_reason },
             turns: turns.map((row) => turnOf(row, answers)),
           },
         });

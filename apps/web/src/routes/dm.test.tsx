@@ -511,6 +511,62 @@ describe("웹 DM 화면", () => {
     expect(notes[2]?.textContent).not.toContain(dmKo["dm.ended.notTaken"]);
   });
 
+  for (const [locale, dmOff, canStart] of [
+    [
+      "ko",
+      "개인 대화가 꺼져 이 글은 처리되지 않았습니다.",
+      "아직 처리되지 않았습니다.",
+    ],
+    [
+      "en",
+      "Not handled: one-to-one conversations are off.",
+      "Not handled yet.",
+    ],
+    [
+      "ja",
+      "1対1の会話がオフのため、このメッセージは処理されませんでした。",
+      "まだ処理されていません。",
+    ],
+  ] as const) {
+    test(`개인 대화가 다시 켜진 주제에서 서버가 dm_off로 남긴 글은 dm_off 줄을, 정말 처리 전인 글은 처리 전 줄을 보인다 (${locale})`, async () => {
+      const reviewer = agent("리뷰 도우미", true);
+      const id = crypto.randomUUID();
+      renderAt(
+        `/dm/${reviewer.id}?topic=${id}`,
+        dmServer({
+          agents: [reviewer],
+          topics: { [reviewer.id]: () => json(200, topicList([])) },
+          reads: {
+            [`${reviewer.id}/dm/topics/${id}`]: () =>
+              json(
+                200,
+                topicRead(
+                  id,
+                  [
+                    message({ turns: [], not_started: { reason: "dm_off" } }),
+                    message({
+                      turns: [],
+                      not_started: { reason: "can_start" },
+                    }),
+                  ],
+                  { dm_enabled: true },
+                ),
+              ),
+          },
+        }),
+        locale,
+      );
+      const off = await screen.findByText(dmOff);
+      expect(off.closest("[data-outcome]")?.hasAttribute("data-failed")).toBe(
+        true,
+      );
+      const pending = screen.getByText(canStart);
+      expect(
+        pending.closest("[data-outcome]")?.hasAttribute("data-failed"),
+      ).toBe(false);
+    });
+  }
+
   test("거울 상태: 보내는 중과 확인하지 못함은 줄이 붙고, 대상 아님은 아무것도 붙지 않는다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();

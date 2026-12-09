@@ -1,6 +1,6 @@
 {
-  "id": "0fe66608-1a4d-4ce6-b162-da8c4a672b07",
-  "prevId": "9290a35c-f085-4a6a-9d8b-95a5bdbda815",
+  "id": "6c4f4fd3-6454-46c0-bc22-e40f17e88b3d",
+  "prevId": "0fe66608-1a4d-4ce6-b162-da8c4a672b07",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6541,6 +6541,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "not_started_reason": {
+          "name": "not_started_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "received_at": {
           "name": "received_at",
           "type": "timestamp with time zone",
@@ -6759,6 +6765,10 @@
         "conversation_inputs_origin_check": {
           "name": "conversation_inputs_origin_check",
           "value": "(\"conversation_inputs\".\"client_message_id\" IS NULL AND \"conversation_inputs\".\"body\" IS NULL AND \"conversation_inputs\".\"slack_mirror\" IS NULL AND \"conversation_inputs\".\"turn_id\" IS NOT NULL AND \"conversation_inputs\".\"buffer_expires_at\" IS NULL AND \"conversation_inputs\".\"conversation_turn_id\" IS NULL AND \"conversation_inputs\".\"body_sha256\" IS NULL) OR (\"conversation_inputs\".\"client_message_id\" IS NOT NULL AND \"conversation_inputs\".\"client_message_id\" ~ '^[A-Za-z0-9_-]{1,128}$' AND \"conversation_inputs\".\"requester_kind\" = 'user' AND \"conversation_inputs\".\"slack_mirror\" IS NOT NULL AND \"conversation_inputs\".\"slack_mirror\" IN ('not_target','pending','unconfirmed') AND \"conversation_inputs\".\"buffer_expires_at\" IS NULL AND ((\"conversation_inputs\".\"body\" IS NOT NULL AND \"conversation_inputs\".\"conversation_turn_id\" IS NULL AND \"conversation_inputs\".\"body_sha256\" IS NULL) OR (\"conversation_inputs\".\"conversation_turn_id\" IS NOT NULL AND \"conversation_inputs\".\"body_sha256\" IS NOT NULL AND octet_length(\"conversation_inputs\".\"body_sha256\") = 32))) OR (\"conversation_inputs\".\"buffer_expires_at\" IS NOT NULL AND \"conversation_inputs\".\"client_message_id\" IS NULL AND \"conversation_inputs\".\"slack_mirror\" IS NULL AND \"conversation_inputs\".\"turn_id\" IS NULL AND \"conversation_inputs\".\"body\" IS NOT NULL AND \"conversation_inputs\".\"slack_ts\" IS NOT NULL AND \"conversation_inputs\".\"requester_kind\" = 'slack_user' AND \"conversation_inputs\".\"conversation_turn_id\" IS NULL AND \"conversation_inputs\".\"body_sha256\" IS NULL)"
+        },
+        "conversation_inputs_not_started_reason_check": {
+          "name": "conversation_inputs_not_started_reason_check",
+          "value": "\"conversation_inputs\".\"not_started_reason\" IS NULL OR (\"conversation_inputs\".\"client_message_id\" IS NOT NULL AND \"conversation_inputs\".\"not_started_reason\" IN ('agent_deleted','agent_archived','agent_paused','dm_off','rollout_not_on','no_active_release','connection_unavailable','too_long'))"
         },
         "conversation_inputs_seq_check": {
           "name": "conversation_inputs_seq_check",

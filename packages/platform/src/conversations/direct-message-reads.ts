@@ -209,8 +209,12 @@ export function createDirectMessageReads(deps: ReadDeps) {
       if (read === null) return null;
       const record = await agents.get(workspaceId, read.agentId);
       const rollout = await rolloutOf(workspaceId, read.agentId, record);
+      // A web message no turn answered: why its start refused it, when that
+      // was kept; else, as one kept before, what would refuse it now.
       const unanswered = (message: DmMessage) =>
-        message.source === "web" && message.turns.length === 0;
+        message.source === "web" &&
+        message.turns.length === 0 &&
+        message.not_started === null;
       const standing = read.messages.some(unanswered)
         ? agentStanding(record, rollout)
         : null;
