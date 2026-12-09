@@ -523,7 +523,9 @@ describe("whether anyone may answer, before the turn waits", () => {
     const turn = { sessionId: "s", attemptId: "a", turnId: "1" };
     const store = (at: RequestPlace | null, people: ApproverCandidate[]) => ({
       turnPlace: async () => at,
-      approverCandidates: async () => people,
+      approverCandidatePages: async function* () {
+        yield people;
+      },
     });
     expect(await turnHasApprover({ sessions: store(null, []) }, turn)).toBe(
       true,

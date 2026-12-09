@@ -30,9 +30,11 @@ export type TakeWebInputRequest = {
 
 export type TakeWebInputResult =
   | { outcome: "taken"; receipt: WebInputReceipt }
-  // The key was taken before with the same text: that receipt again.
+  // The key was taken before with the same text and topic: that receipt
+  // again. Null and a topic id differ, even the topic the null one opened.
   | { outcome: "replayed"; receipt: WebInputReceipt }
   | { outcome: "body_mismatch" }
+  | { outcome: "topic_mismatch" }
   | { outcome: "not_member" }
   // A channel input from a person with no live Slack link in its team.
   | { outcome: "unlinked" }
