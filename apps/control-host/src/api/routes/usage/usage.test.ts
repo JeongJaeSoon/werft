@@ -66,6 +66,9 @@ const app = createApiApp({
           usageTools: async () => {
             throw new Error("not read in these tests");
           },
+          usageToolFindings: async () => {
+            throw new Error("not read in these tests");
+          },
           usageToolCalls: async () => {
             throw new Error("not read in these tests");
           },
