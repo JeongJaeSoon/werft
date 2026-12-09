@@ -802,6 +802,23 @@ describe("Slack management", () => {
     );
   });
 
+  // happy-dom computes no layout, so this pins the classes that let a long
+  // option label shrink inside its cell instead of widening the page.
+  test("lets the listen and report selects shrink inside their cells", async () => {
+    renderAt(DETAIL, routes(APP, true));
+    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    for (const name of ["채널 ID: C123 듣기", "채널 ID: C123 보고 방식"]) {
+      const select = await within(list).findByRole("combobox", { name });
+      expect(select.classList.contains("max-w-full")).toBe(true);
+      const cell = select.parentElement?.parentElement;
+      expect(cell?.classList.contains("min-w-0")).toBe(true);
+      expect(cell?.classList.contains("max-w-full")).toBe(true);
+      expect(cell?.className).toContain(
+        "[&>[data-slot=native-select-wrapper]]:min-w-0",
+      );
+    }
+  });
+
   test("names the channel whose report mode was refused and keeps its value", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),

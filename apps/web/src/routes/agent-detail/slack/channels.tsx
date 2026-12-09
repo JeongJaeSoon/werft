@@ -207,6 +207,10 @@ const REPORT_LABEL = {
 const REPORT_MODES = Object.keys(REPORT_LABEL) as ReportMode[];
 // The select's value for a channel that picks none (stored null).
 const REPORT_DEFAULT = "default";
+// A flex item and the select's wrapper both default to min-width:auto, so a
+// long option label would push the card wider; let the wrapper shrink instead.
+const SELECT_CELL =
+  "flex min-w-0 max-w-full items-center gap-2 [&>[data-slot=native-select-wrapper]]:min-w-0";
 
 /**
  * A channel that picks none reports as its agent's default, which is the
@@ -702,11 +706,11 @@ export function SlackChannels({
                         {manages &&
                         row.status !== "left" &&
                         row.status !== "gone" ? (
-                          <span className="flex items-center gap-2">
+                          <span className={SELECT_CELL}>
                             <NativeSelect
                               size="sm"
                               // In a table the select's w-full squeezes it to one character.
-                              className="w-auto"
+                              className="w-auto max-w-full"
                               aria-label={t("slack.listenOf", {
                                 channel: name,
                               })}
@@ -746,10 +750,10 @@ export function SlackChannels({
                         {manages &&
                         row.status !== "left" &&
                         row.status !== "gone" ? (
-                          <span className="flex items-center gap-2">
+                          <span className={SELECT_CELL}>
                             <NativeSelect
                               size="sm"
-                              className="w-auto"
+                              className="w-auto max-w-full"
                               aria-label={t("slack.reportOf", {
                                 channel: name,
                               })}
