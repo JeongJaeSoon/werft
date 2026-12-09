@@ -7,6 +7,7 @@ import type {
   DmTurnEndReason,
 } from "@werft-ai/contracts";
 import type { StatusDotStatus } from "@werft-ai/ui";
+import { reasonCode } from "../components/refusal.ts";
 import type { MessageKey } from "../i18n/i18n.tsx";
 
 /** How often a topic, or the topic list, is read again while a turn waits or runs. */
@@ -74,9 +75,7 @@ export type SendFailure = "retry" | "dmOff" | "refused";
 
 export function sendFailure(error: unknown): SendFailure {
   if (!(error instanceof ApiError)) return "retry";
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
-  if (error.code === "AGENT_NOT_RUNNABLE" && reason === "dm_off") {
+  if (error.code === "AGENT_NOT_RUNNABLE" && reasonCode(error) === "dm_off") {
     return "dmOff";
   }
   return error.code === "NETWORK_ERROR" ||

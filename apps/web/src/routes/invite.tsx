@@ -34,6 +34,7 @@ import {
 } from "../auth/limits.ts";
 import { AuthPage, FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { StepHeading, useStepMoved } from "../components/step-heading.tsx";
 import { FunnelResetNotice, useFunnel } from "../funnel/tanstack-funnel.tsx";
@@ -153,8 +154,7 @@ const hasAccount = (data: unknown): data is AcceptSteps["password"] =>
 /** The refusal of an invite's password while passwords are closed. */
 const passwordClosed = (error: unknown) =>
   isApiError(error, "FORBIDDEN") &&
-  (error.details as { reason_code?: unknown } | null)?.reason_code ===
-    "password_login_closed";
+  reasonCode(error) === "password_login_closed";
 
 /*
  * Which account the reader says they have only shapes the form (autofill, the

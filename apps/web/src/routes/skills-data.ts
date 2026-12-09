@@ -13,6 +13,7 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
+import { reasonKey } from "../components/refusal.ts";
 import type { MessageKey, Translate } from "../i18n/i18n.tsx";
 
 export const skillsKey = (client: ApiClient) => scopedKey(client, "skills");
@@ -202,10 +203,5 @@ const REFUSALS = {
 } as const satisfies Record<string, MessageKey>;
 
 /** The words for a refusal whose reason this screen knows; null otherwise. */
-export function skillRefusalKey(error: ApiError): MessageKey | null {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
-  return typeof reason === "string" && Object.hasOwn(REFUSALS, reason)
-    ? REFUSALS[reason as keyof typeof REFUSALS]
-    : null;
-}
+export const skillRefusalKey = (error: ApiError): MessageKey | null =>
+  reasonKey(error, REFUSALS);

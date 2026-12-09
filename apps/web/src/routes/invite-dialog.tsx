@@ -39,6 +39,7 @@ import { queryKeysOf } from "../api/queries.ts";
 import { roleLabel, useRole, WORKSPACE_ROLE_VALUES } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { useDialogFunnel } from "../funnel/tanstack-funnel.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -319,9 +320,7 @@ const FIELDS = ["email", "role"] as const;
 const ALREADY_MEMBER: typeof INVITE_ALREADY_MEMBER = "already_member";
 
 const isAlreadyMember = (error: unknown) =>
-  isApiError(error, "ALREADY_EXISTS") &&
-  (error.details as { reason_code?: unknown } | null)?.reason_code ===
-    ALREADY_MEMBER;
+  isApiError(error, "ALREADY_EXISTS") && reasonCode(error) === ALREADY_MEMBER;
 
 function DetailsStep({
   assignableRoles: grantable,

@@ -45,6 +45,7 @@ import {
 } from "../auth/limits.ts";
 import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { focusBack, RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
@@ -127,8 +128,7 @@ export function defaultInstallation(
 
 const installationRequired = (error: unknown) =>
   isApiError(error, "BAD_REQUEST") &&
-  (error.details as { reason_code?: unknown } | null)?.reason_code ===
-    "installation_required";
+  reasonCode(error) === "installation_required";
 
 /** Catalog rows agents picked that no installation reaches now. */
 export const outsideInstallations = (catalog: readonly CatalogRow[]) =>
@@ -522,8 +522,7 @@ function BranchDialog({
     onError: async (failure) => {
       if (
         isApiError(failure, "BAD_REQUEST") &&
-        (failure.details as { reason_code?: unknown } | null)?.reason_code ===
-          undefined
+        reasonCode(failure) === undefined
       ) {
         setInvalid(true);
         return;
