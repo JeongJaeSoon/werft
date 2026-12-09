@@ -8,6 +8,7 @@ import type {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { replyAwaitsMirror } from "./conversation-inputs.ts";
 import { nothingDueOn } from "./conversation-turn-queue.ts";
 
 // A mention turn of the thread `s` whose "processing" is still due: as due()
@@ -159,7 +160,8 @@ export function createPostgresMentionTurnStatuses(
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
-            false AS web, NULL::timestamptz AS requeued_at, false AS running
+            false AS web, NULL::timestamptz AS requeued_at, false AS running,
+            false AS waits
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           WHERE t.slack_status_reset_at IS NULL
@@ -179,17 +181,20 @@ export function createPostgresMentionTurnStatuses(
           ) UNION ALL (
           SELECT t.id, t.workspace_id, t.agent_id, t.created_at,
             NULL, NULL, NULL, false, NULL, true, t.requeued_at,
-            t.state = 'running'
+            t.state = 'running', ${replyAwaitsMirror(sql`t`)} AS waits
           FROM conversation_turns t
           WHERE t.slack_status_reset_at IS NULL
             AND t.slack_installation_id IS NULL
             AND t.origin = 'm2'
             AND t.requester_kind = 'user'
             AND ${nothingDue}
-          ORDER BY t.created_at
+          ORDER BY waits, t.created_at
           LIMIT ${limit}
           )) due
-          ORDER BY created_at
+          -- A web turn whose answer waits for its topic's mirror is looked
+          -- at again each pass: last, so however many wait, they never
+          -- fill the pass ahead of the turns that can end.
+          ORDER BY waits, created_at
           LIMIT ${limit}`),
       );
       return rows.map((row): MentionTurnDue | WebInputTurnDue => {

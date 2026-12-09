@@ -2197,7 +2197,7 @@ describe("웹 DM 입력창", () => {
     );
     const messages = await pane("글");
     const notice = await within(messages).findByText(
-      "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
+      "이 에이전트는 아직 대화를 받지 않습니다. 여기서 보낸 글은 처리되지 않습니다.",
     );
     expect(notice.dataset.dm).toBe("not-on");
     const field = within(messages).getByRole("textbox", {
@@ -2217,12 +2217,45 @@ describe("웹 DM 입력창", () => {
     await waitFor(() => expect(field.disabled).toBe(false));
     absent(
       within(messages).queryByText(
-        "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
+        "이 에이전트는 아직 대화를 받지 않습니다. 여기서 보낸 글은 처리되지 않습니다.",
       ),
     );
     write(field, "켜진 뒤 글");
     await within(messages).findByText(dmKo["dm.composer.sent"]);
     expect(posts(api.calls)).toHaveLength(1);
+  });
+
+  test("받지 않은 글이 있는 주제는 글 아래 과거형 줄과 입력창 위 안내가 각각 한 번씩이고 같은 문구가 두 번 보이지 않는다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const routes = composerServer(reviewer, id, () =>
+      json(201, sentAnswer(id)),
+    );
+    routes[`GET /v1/agents/${reviewer.id}/dm/topics/${id}`] = () =>
+      json(
+        200,
+        topicRead(
+          id,
+          [message({ turns: [], not_started: { reason: "rollout_not_on" } })],
+          { rollout_on: false },
+        ),
+      );
+    renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
+    const messages = await pane("글");
+    const notice = await within(messages).findByText(
+      "이 에이전트는 아직 대화를 받지 않습니다. 여기서 보낸 글은 처리되지 않습니다.",
+    );
+    expect(notice.dataset.dm).toBe("not-on");
+    expect(
+      within(messages).getAllByText(
+        "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
+      ),
+    ).toHaveLength(1);
+    expect(
+      within(messages).getAllByText(
+        "이 에이전트는 아직 대화를 받지 않습니다. 여기서 보낸 글은 처리되지 않습니다.",
+      ),
+    ).toHaveLength(1);
   });
 
   test("새 주제 화면도 주제 목록의 rollout_on이 false면 같은 문구를 보이고 막는다", async () => {
@@ -2240,7 +2273,7 @@ describe("웹 DM 입력창", () => {
     const messages = await pane("글");
     expect(
       await within(messages).findByText(
-        "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
+        "이 에이전트는 아직 대화를 받지 않습니다. 여기서 보낸 글은 처리되지 않습니다.",
       ),
     ).toBeDefined();
     expect(
@@ -2270,7 +2303,16 @@ describe("웹 DM 입력창", () => {
     absent(messages.querySelector('[data-dm="not-on"]'));
   });
 
-  test("rollout 문구는 세 언어에서 보낸 뒤의 not_started 문구와 글자가 같다", () => {
+  test("보내기 전 rollout 문구는 세 언어 모두 앞을 말하고, 보낸 뒤 글 아래 줄은 과거형 그대로다", () => {
+    expect(dmKo["dm.composer.notOn"]).toBe(
+      "이 에이전트는 아직 대화를 받지 않습니다. 여기서 보낸 글은 처리되지 않습니다.",
+    );
+    expect(dmEn["dm.composer.notOn"]).toBe(
+      "This agent is not taking conversations yet. Messages sent here are not handled.",
+    );
+    expect(dmJa["dm.composer.notOn"]).toBe(
+      "このエージェントはまだ会話を受け付けていません。ここで送ったメッセージは処理されません。",
+    );
     expect(dmKo["dm.notStarted.notOn"]).toBe(
       "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
     );
