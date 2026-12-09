@@ -291,7 +291,7 @@ export const GRANT_ACTION_VALUES = [
 ] as const satisfies readonly AuthorizationAction[];
 // Still exported from here, as before the contracts held it.
 export { AUDIENCE_KIND_VALUES };
-export const RESOURCE_KIND_VALUES = [
+export const GRANT_RESOURCE_KIND_VALUES = [
   "workspace",
   "session",
   "invite",
@@ -306,9 +306,9 @@ export const RESOURCE_KIND_VALUES = [
 ] as const;
 // Which resource kinds each action may be granted on: `session.read` on a
 // workspace would be a workspace-wide read smuggled in through the resource.
-const ACTION_RESOURCE_KINDS: Record<
+export const GRANT_ACTION_RESOURCE_KINDS: Record<
   (typeof GRANT_ACTION_VALUES)[number],
-  readonly (typeof RESOURCE_KIND_VALUES)[number][]
+  readonly (typeof GRANT_RESOURCE_KIND_VALUES)[number][]
 > = {
   "workspace.read": ["workspace"],
   "workspace.manage": ["workspace"],
@@ -332,13 +332,13 @@ const textArrayLiteral = (values: readonly string[]) =>
   sql.raw(`ARRAY[${sqlList(values)}]::text[]`);
 const SESSION_SCOPES_SQL = textArrayLiteral(SESSION_SCOPE_VALUES);
 const GRANT_ACTIONS_SQL = textArrayLiteral(GRANT_ACTION_VALUES);
-const RESOURCE_KINDS_SQL = sql.raw(sqlList(RESOURCE_KIND_VALUES));
+const RESOURCE_KINDS_SQL = sql.raw(sqlList(GRANT_RESOURCE_KIND_VALUES));
 const AUDIENCE_KINDS_SQL = sql.raw(sqlList(AUDIENCE_KIND_VALUES));
 // `actions` must be a subset of what the row's resource kind admits.
 const ACTIONS_FOR_RESOURCE_SQL = sql.raw(
-  `CASE "resource_kind" ${RESOURCE_KIND_VALUES.map((kind) => {
+  `CASE "resource_kind" ${GRANT_RESOURCE_KIND_VALUES.map((kind) => {
     const allowed = GRANT_ACTION_VALUES.filter((action) =>
-      ACTION_RESOURCE_KINDS[action].includes(kind),
+      GRANT_ACTION_RESOURCE_KINDS[action].includes(kind),
     );
     return `WHEN '${kind}' THEN ARRAY[${sqlList(allowed)}]::text[]`;
   }).join(" ")} ELSE ARRAY[]::text[] END`,
@@ -351,7 +351,7 @@ const oneDimensional = (column: unknown) =>
 // Identity. One workspace per installation for now; every row added by the
 // interface track carries a workspace_id. Vocabularies are CHECK constraints
 // rather than pg enums so that widening one is a plain additive migration. They
-// take their values from the contracts, RESOURCE_KIND_VALUES above a subset.
+// take values from the contracts, GRANT_RESOURCE_KIND_VALUES above a subset.
 export const workspaces = pgTable("workspaces", {
   id: uuid().primaryKey(),
   slug: text().notNull().unique(),
