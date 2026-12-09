@@ -1430,8 +1430,9 @@ function versionUnknownHere(
  * the whole time for an answer that is already known here. When the pinned
  * session is otherwise claimable and only the pair stands in the way, the
  * launch is given up on now, in the claim's transaction and under its launch
- * row lock. Anything else — the session bound, paused, spent, or
- * the launch already asked to go — is left to the ordinary "nothing to claim".
+ * row lock. Anything else — the session bound, paused, spent, awaiting its
+ * restore backoff, or the launch already asked to go — is left to the
+ * ordinary "nothing to claim".
  *
  * With several API replicas, the one that answers could fail a session
  * another would run. So only a host that has read the database's settings
@@ -1453,8 +1454,8 @@ async function giveUpOnCatalogMismatch(
     | "settingsGeneration"
     | "unsettledRepositoryIds"
     | "unsettledConnectionIds"
-    | "budget"
   >,
+  judgedAt: { budget: SessionBudget; now: () => Promise<Date> },
   now: Date,
 ): Promise<"catalog_mismatch" | "context_gap" | null> {
   const { runnable } = input;
@@ -1469,9 +1470,7 @@ async function giveUpOnCatalogMismatch(
     session.partition !== launch.partition ||
     // Reserved for this launch and no later one.
     session.executionId !== launch.executionId ||
-    (await launchRefusal("catalogGiveUp", session, {
-      budget: input.budget,
-    })) !== null ||
+    (await launchRefusal("catalogGiveUp", session, judgedAt)) !== null ||
     runsHere(session, runnable) ||
     // A runtime version this image does not ship is a newer replica's
     // session during a rolling upgrade, not a catalog mismatch: it is left
@@ -2541,6 +2540,7 @@ export function createPostgresWorkerUnitOfWork(
                   launch,
                   launch.sessionId,
                   { ...input, runnable },
+                  judgedAt,
                   input.now,
                 );
           return { outcome: givenUp ?? "no_session" };
