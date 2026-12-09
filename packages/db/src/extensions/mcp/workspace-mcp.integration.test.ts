@@ -758,7 +758,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       description: null,
       readOnly: false,
     }));
-    const save = (tooLarge: boolean) =>
+    const save = (incomplete: "too_large" | "unfinished" | null) =>
       store.saveTools({
         ...asUser(ws, admin),
         workspaceId: ws,
@@ -767,17 +767,23 @@ integration("workspace MCP servers on PostgreSQL", () => {
         tools,
         skipped: 0,
         unlistable: null,
-        tooLarge,
+        incomplete,
         readAt: new Date(),
       });
-    const whole = await save(false);
+    const whole = await save(null);
     if (whole.outcome !== "saved") throw new Error(whole.outcome);
     expect(whole.record.tools).toHaveLength(300);
     expect(whole.record.tools.at(-1)?.name).toBe("t299");
-    expect(whole.record.toolsTooLarge).toBe(false);
-    const short = await save(true);
+    expect(whole.record.toolsIncomplete).toBe(null);
+    const short = await save("too_large");
     if (short.outcome !== "saved") throw new Error(short.outcome);
-    expect(short.record.toolsTooLarge).toBe(true);
+    expect(short.record.toolsIncomplete).toBe("too_large");
+    const slow = await save("unfinished");
+    if (slow.outcome !== "saved") throw new Error(slow.outcome);
+    expect(slow.record.toolsIncomplete).toBe("unfinished");
+    const again = await save(null);
+    if (again.outcome !== "saved") throw new Error(again.outcome);
+    expect(again.record.toolsIncomplete).toBe(null);
   });
 
   test("a tool list is stored only for the connection it was read with, by a manager", async () => {
@@ -792,7 +798,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
         tools: [{ name: "search", description: null, readOnly: true }],
         skipped: 0,
         unlistable: null,
-        tooLarge: false,
+        incomplete: null,
         readAt: new Date(),
       });
     const saved = await save(admin, server.connection.generation);
@@ -833,7 +839,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
           tools: [],
           skipped: 0,
           unlistable: null,
-          tooLarge: false,
+          incomplete: null,
           readAt: new Date(),
         })
       ).outcome,
@@ -857,7 +863,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
         ],
         skipped: 0,
         unlistable,
-        tooLarge: false,
+        incomplete: null,
         readAt: new Date(),
       });
     const saved = await save({
@@ -897,7 +903,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       tools: [],
       skipped: 1,
       unlistable: note,
-      tooLarge: false,
+      incomplete: null,
       readAt: new Date(),
     });
     if (saved.outcome !== "saved") throw new Error(saved.outcome);

@@ -325,7 +325,7 @@ export function memoryWorkspaceMcpStore(
           network: input.network,
           tools: [],
           toolsSkipped: 0,
-          toolsTooLarge: false,
+          toolsIncomplete: null,
           toolsReadAt: null,
           toolsUnlistable: null,
           toolDefault: "read_only",
@@ -551,7 +551,7 @@ export function memoryWorkspaceMcpStore(
         description,
       }));
       stored.record.toolsSkipped = input.skipped;
-      stored.record.toolsTooLarge = input.tooLarge;
+      stored.record.toolsIncomplete = input.incomplete;
       stored.record.toolsReadAt = input.readAt;
       stored.record.toolsUnlistable = input.unlistable;
       stored.record.toolsReadOnly = input.tools

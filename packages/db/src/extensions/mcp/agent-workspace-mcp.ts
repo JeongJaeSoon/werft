@@ -56,7 +56,7 @@ type RideRow = Pick<
   | "toolsReadOnly"
   | "toolsHintsReadAt"
   | "toolsReadAt"
-  | "toolsTooLarge"
+  | "toolsIncomplete"
   | "createdAt"
 > & {
   /** The agent's `agent_workspace_mcp_servers` row for it, if any. */
@@ -73,7 +73,7 @@ const rideColumns = {
   toolsReadOnly: workspaceMcpServers.toolsReadOnly,
   toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
   toolsReadAt: workspaceMcpServers.toolsReadAt,
-  toolsTooLarge: workspaceMcpServers.toolsTooLarge,
+  toolsIncomplete: workspaceMcpServers.toolsIncomplete,
   createdAt: workspaceMcpServers.createdAt,
   agentOn: agentWorkspaceMcpServers.serverId,
 };
@@ -113,7 +113,7 @@ async function sessionRideOf(
       agentLevel: row.agentOn !== null,
       lastCalledAt: null,
       createdAt: row.createdAt,
-      toolsTooLarge: row.toolsTooLarge,
+      toolsIncomplete: row.toolsIncomplete,
     };
   });
   const first = orderSessionExtensions(candidates);

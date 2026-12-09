@@ -3385,7 +3385,7 @@ export interface paths {
         put?: never;
         /**
          * Read a workspace MCP server's tools again
-         * @description Admins signed in to the console as a person; never an API key. Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in `tools_skipped`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets `session_left_out: "server_too_large"`: sessions do not get it at all. `tools_unlistable` names the first listed tool, left out or not, with a `readOnlyHint`, `destructiveHint`, `idempotentHint` or `openWorldHint` that is not a boolean, or with `annotations` that is present and not an object (`hint` is then `annotations`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.
+         * @description Admins signed in to the console as a person; never an API key. Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in `tools_skipped`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets `session_left_out: "server_too_large"`: sessions do not get it at all. A read is given 20 seconds for every page together; one that has not reached the list's end by then stops the same way, keeps what it read, and the server gets `session_left_out: "tools_unfinished"` until a read ends in time. `tools_unlistable` names the first listed tool, left out or not, with a `readOnlyHint`, `destructiveHint`, `idempotentHint` or `openWorldHint` that is not a boolean, or with `annotations` that is present and not an object (`hint` is then `annotations`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -13725,8 +13725,8 @@ export interface components {
             }[];
             tools_skipped: number;
             tools_read_at: string | null;
-            /** @constant */
-            session_left_out?: "server_too_large";
+            /** @enum {string} */
+            session_left_out?: "server_too_large" | "tools_unfinished";
             tools_unlistable?: {
                 tool: string;
                 /** @enum {string} */
@@ -13827,7 +13827,7 @@ export interface components {
                     agent_blocked: boolean;
                 }[];
                 /** @enum {string} */
-                session_left_out?: "server_too_large" | "session_full";
+                session_left_out?: "server_too_large" | "tools_unfinished" | "session_full";
             }[];
         };
         SkillList: {

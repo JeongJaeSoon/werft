@@ -268,7 +268,7 @@ describe("WorkerHost ready report", () => {
             id: "6f9a2d4e-1b3c-4d5e-8f70-00000000beef",
             name: "wiki",
             tools: 4,
-            reason: "session_full",
+            reason: "tools_unfinished",
           },
         ],
       },
@@ -291,7 +291,7 @@ describe("WorkerHost ready report", () => {
     expect(runtime.inputs[0]?.message).toBe(
       [
         "1 workspace MCP server the agent has on did not fit in this session, so none of their tools can be called here. Servers ride whole in this order: the agent's own first, then the ones it called last, then the oldest.",
-        "- wiki (4 tools): the servers ahead of it filled what a session carries",
+        "- wiki (4 tools): reading its tool list ran out of time before the end",
         "",
         "look it up",
       ].join("\n"),

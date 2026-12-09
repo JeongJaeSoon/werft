@@ -225,6 +225,7 @@ import type {
   SurfaceOutboxStatus,
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
+  WorkspaceMcpToolsIncomplete,
   WorkspaceMcpUnlistableTool,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -5128,8 +5129,9 @@ export const workspaceMcpServers = pgTable(
     toolsUnlistable:
       jsonb("tools_unlistable").$type<WorkspaceMcpUnlistableTool>(),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
-    /** The last read stopped short of a list a session can carry: none gets it. */
-    toolsTooLarge: boolean("tools_too_large").notNull().default(false),
+    /** Why the last read stopped short of the list's end; null when it read it all. */
+    toolsIncomplete:
+      text("tools_incomplete").$type<WorkspaceMcpToolsIncomplete>(),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**
      * What a tool no admin chose for gets: `read_only` lets the tools the
@@ -5196,6 +5198,10 @@ export const workspaceMcpServers = pgTable(
     check(
       "workspace_mcp_servers_tools_check",
       sql`jsonb_typeof(${table.tools}) = 'array' AND ${table.toolsSkipped} >= 0`,
+    ),
+    check(
+      "workspace_mcp_servers_tools_incomplete_check",
+      sql`${table.toolsIncomplete} IN ('too_large', 'unfinished')`,
     ),
     check(
       "workspace_mcp_servers_tool_default_check",

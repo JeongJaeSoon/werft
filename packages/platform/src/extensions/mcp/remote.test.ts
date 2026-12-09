@@ -5,7 +5,12 @@ import {
   type FakeRemoteOptions,
   fakeRemote,
 } from "../../testing/workspace-mcp-fakes.ts";
-import type { WorkspaceMcpOAuthPin } from "../ports/workspace-mcp-store.ts";
+import {
+  type OutboundHttp,
+  OutboundRefusedError,
+  type OutboundRequest,
+  type WorkspaceMcpOAuthPin,
+} from "../ports/workspace-mcp-store.ts";
 import {
   bearerChallengeOf,
   discover,
@@ -307,7 +312,7 @@ describe("listTools", () => {
       tools: [{ name: "a", description: null, readOnly: false }],
       skipped: 2,
       unlistable: null,
-      tooLarge: false,
+      incomplete: null,
     });
   });
 
@@ -324,7 +329,7 @@ describe("listTools", () => {
     const listed = await read({ toolPages: [page(0), page(100), page(200)] });
     expect(listed.tools).toHaveLength(300);
     expect(listed.tools.at(-1)?.name).toBe("t299");
-    expect([listed.skipped, listed.tooLarge]).toEqual([0, false]);
+    expect([listed.skipped, listed.incomplete]).toEqual([0, null]);
   });
 
   test("a cursor already followed ends the read with what it listed", async () => {
@@ -333,7 +338,7 @@ describe("listTools", () => {
       toolCursor: () => "1",
     });
     expect(listed.tools.map((tool) => tool.name)).toEqual(["a", "b"]);
-    expect(listed.tooLarge).toBe(false);
+    expect(listed.incomplete).toBe(null);
   });
 
   // `mcp__tracker__<name>` quoted with its comma costs 17 + name bytes; the
@@ -356,28 +361,28 @@ describe("listTools", () => {
     const at = await read({
       toolPages: [namesWorth(2 * 1024 * 1024 - 2), []],
     });
-    expect(at.tooLarge).toBe(false);
+    expect(at.incomplete).toBe(null);
     const past = await read({
       toolPages: [namesWorth(2 * 1024 * 1024 - 1), [{ name: "after" }]],
     });
     expect(past.tools.some((tool) => tool.name === "after")).toBe(false);
-    expect(past.tooLarge).toBe(true);
+    expect(past.incomplete).toBe("too_large");
     // A tool past it on the last page marks the list as well.
     const last = await read({
       toolPages: [namesWorth(2 * 1024 * 1024 - 2), [{ name: "after" }]],
     });
     expect(last.tools.at(-1)?.name).toBe("after");
-    expect(last.tooLarge).toBe(true);
+    expect(last.incomplete).toBe("too_large");
   });
 
   test("one page one byte under, at, and one byte over what a session carries: only the last is marked, and keeps every name", async () => {
     const under = await read({ toolPages: [namesWorth(2 * 1024 * 1024 - 1)] });
     const at = await read({ toolPages: [namesWorth(2 * 1024 * 1024)] });
     const over = await read({ toolPages: [namesWorth(2 * 1024 * 1024 + 1)] });
-    expect([under.tooLarge, at.tooLarge, over.tooLarge]).toEqual([
-      false,
-      false,
-      true,
+    expect([under.incomplete, at.incomplete, over.incomplete]).toEqual([
+      null,
+      null,
+      "too_large",
     ]);
     expect(over.tools).toHaveLength(16_009);
   });
@@ -389,10 +394,10 @@ describe("listTools", () => {
       return [{ ...first, description: "d".repeat(descriptionBytes) }, ...rest];
     };
     const at = await read({ toolPages: [worth(1_000)] });
-    expect(at.tooLarge).toBe(false);
+    expect(at.incomplete).toBe(null);
     expect(at.tools[0]?.description).toBe("d".repeat(1_000));
     const past = await read({ toolPages: [worth(1_001)] });
-    expect(past.tooLarge).toBe(true);
+    expect(past.incomplete).toBe("too_large");
     expect(past.tools[0]?.description).toBe("d".repeat(1_001));
   });
 
@@ -404,7 +409,72 @@ describe("listTools", () => {
       toolCursor: (at) => String(at + 1),
     });
     expect(listed.tools).toEqual([]);
-    expect(listed.tooLarge).toBe(true);
+    expect(listed.incomplete).toBe("too_large");
+  });
+
+  // A clock that each request moves on by a second, under a server that
+  // answers every page empty with a cursor never followed before.
+  const timed = (answer?: (request: OutboundRequest, page: number) => void) => {
+    const remote = fakeRemote({
+      oauth: false,
+      accepted: [FAKE_TOKEN],
+      toolPages: [[{ name: "first" }]],
+      toolCursor: (at) => String(at + 1),
+    });
+    let clock = 0;
+    let pages = 0;
+    const timeouts: (number | undefined)[] = [];
+    const http: OutboundHttp = async (request) => {
+      clock += 1_000;
+      const page = request.body?.includes('"tools/list"') ? pages++ : null;
+      if (page !== null) timeouts.push(request.timeoutMs);
+      if (pages > 100) throw new Error("the read never came to an end");
+      if (page !== null) answer?.(request, page);
+      return remote.http(request);
+    };
+    return {
+      timeouts,
+      read: () =>
+        listTools(
+          { http, allowsUrl: remote.allowsUrl },
+          {
+            url: FAKE_MCP_URL,
+            serverName: "tracker",
+            token: FAKE_TOKEN,
+            now: () => new Date(clock),
+          },
+        ),
+    };
+  };
+
+  test("a server that sends a new cursor on every empty page stops at the read's deadline, its list marked unfinished", async () => {
+    const { read, timeouts } = timed();
+    const listed = await read();
+    expect(listed.tools.map((tool) => tool.name)).toEqual(["first"]);
+    expect(listed.incomplete).toBe("unfinished");
+    // initialize and initialized took 2 s of the 20; each page is given
+    // what is left, and none starts once nothing is.
+    expect(timeouts).toEqual([
+      18_000, 17_000, 16_000, 15_000, 14_000, 13_000, 12_000, 11_000, 10_000,
+      9_000, 8_000, 7_000, 6_000, 5_000, 4_000, 3_000, 2_000, 1_000,
+    ]);
+  });
+
+  test("a page the deadline cuts off marks the list unfinished; a page that fails before it fails the read", async () => {
+    const cut = timed((_, page) => {
+      if (page === 1) {
+        throw new OutboundRefusedError("unreachable", "timed out", {
+          timedOut: true,
+        });
+      }
+    });
+    const listed = await cut.read();
+    expect(listed.tools.map((tool) => tool.name)).toEqual(["first"]);
+    expect(listed.incomplete).toBe("unfinished");
+    const refused = timed((_, page) => {
+      if (page === 1) throw new OutboundRefusedError("unreachable", "reset");
+    });
+    expect(await reasonOf(refused.read())).toBe("unreachable");
   });
 
   test("a tool is read-only only where the server sets readOnlyHint to true", async () => {

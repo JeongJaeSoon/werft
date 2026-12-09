@@ -233,11 +233,14 @@ export const workspaceMcpServerSchema = z
     tools_read_at: timestampSchema.nullable(),
     /**
      * `server_too_large` when its tool list (names and descriptions) is more
-     * than a session carries (SESSION_EXTENSIONS_BYTES): no session gets the
+     * than a session carries (SESSION_EXTENSIONS_BYTES), `tools_unfinished`
+     * when reading it ran out of time before its end: no session gets the
      * server, and no tool of it is dropped to make it fit. Absent when sessions can take it,
      * and from a release before it.
      */
-    session_left_out: z.literal("server_too_large").optional(),
+    session_left_out: z
+      .enum(["server_too_large", "tools_unfinished"])
+      .optional(),
     /**
      * Null when the last read list is one sessions can read. Absent from a
      * release before it, and null on a list read before it until read again.

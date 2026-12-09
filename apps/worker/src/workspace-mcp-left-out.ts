@@ -5,6 +5,7 @@ const NAMES_SHOWN = 20;
 
 const WHY = {
   server_too_large: "its tool list alone is larger than a session carries",
+  tools_unfinished: "reading its tool list ran out of time before the end",
   session_full: "the servers ahead of it filled what a session carries",
 } as const;
 

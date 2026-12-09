@@ -172,7 +172,7 @@ async function readRecords(
     tools: server.tools.map(({ name, description }) => ({ name, description })),
     toolsUnlistable: server.toolsUnlistable,
     toolsSkipped: server.toolsSkipped,
-    toolsTooLarge: server.toolsTooLarge,
+    toolsIncomplete: server.toolsIncomplete,
     toolsReadAt: server.toolsReadAt,
     toolDefault: server.toolDefault,
     toolsReadOnly: toolsReadOnlyOf(server),
@@ -1114,7 +1114,7 @@ export function createPostgresWorkspaceMcpStore(
             })),
             toolsUnlistable: input.unlistable,
             toolsSkipped: input.skipped,
-            toolsTooLarge: input.tooLarge,
+            toolsIncomplete: input.incomplete,
             toolsReadAt: input.readAt,
             toolsReadOnly: input.tools
               .filter((tool) => tool.readOnly)

@@ -140,7 +140,11 @@ describe("the order servers ride in, as the database reads it", () => {
     const oldest = await server(workspaceId, "oldest", day(400));
     const big = await server(workspaceId, "big", day(500), {
       tools: [{ name: "one", description: null }],
-      toolsTooLarge: true,
+      toolsIncomplete: "too_large",
+    });
+    const slow = await server(workspaceId, "slow", day(600), {
+      tools: [{ name: "one", description: null }],
+      toolsIncomplete: "unfinished",
     });
     const small = await server(workspaceId, "small", day(1), {
       tools: [{ name: "search", description: null }],
@@ -163,6 +167,7 @@ describe("the order servers ride in, as the database reads it", () => {
     ]);
     expect(start?.left_out).toEqual([
       { id: earlier, name: "earlier", tools: 9_000, reason: "session_full" },
+      { id: slow, name: "slow", tools: 1, reason: "tools_unfinished" },
       { id: big, name: "big", tools: 1, reason: "server_too_large" },
       { id: oldest, name: "oldest", tools: 9_000, reason: "session_full" },
       { id: small, name: "small", tools: 1, reason: "session_full" },
@@ -173,6 +178,7 @@ describe("the order servers ride in, as the database reads it", () => {
       workspaceId,
       agentId,
     );
+    if (tab === null) throw new Error("the agent was not found");
     expect(
       tab.map((row) => [row.name, row.sessionLeftOut ?? null, row.toolCount]),
     ).toEqual([
@@ -181,6 +187,7 @@ describe("the order servers ride in, as the database reads it", () => {
       ["oldest", "session_full", 9_000],
       ["own", null, 9_000],
       ["recent", null, 9_000],
+      ["slow", "tools_unfinished", 1],
       ["small", "session_full", 1],
     ]);
   }, 120_000);

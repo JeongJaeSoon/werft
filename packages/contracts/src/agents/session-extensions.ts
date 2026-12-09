@@ -29,11 +29,13 @@ export function sessionExtensionBytes(server: {
 
 /**
  * Why a server the agent has on is not in a session: `server_too_large`, its
- * tool list alone is more than SESSION_EXTENSIONS_BYTES; `session_full`, the
- * servers before it in their order took the rest.
+ * tool list alone is more than SESSION_EXTENSIONS_BYTES; `tools_unfinished`,
+ * its last tool list read ran out of time before the list's end;
+ * `session_full`, the servers before it in their order took the rest.
  */
 export const WORKSPACE_MCP_LEFT_OUT_REASONS = [
   "server_too_large",
+  "tools_unfinished",
   "session_full",
 ] as const;
 export const workspaceMcpLeftOutReasonSchema = z.enum(

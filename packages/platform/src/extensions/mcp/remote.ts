@@ -17,6 +17,7 @@ import {
   type WorkspaceMcpClient,
   type WorkspaceMcpOAuthPin,
   type WorkspaceMcpTokens,
+  type WorkspaceMcpToolsIncomplete,
   type WorkspaceMcpUnlistableTool,
 } from "../ports/workspace-mcp-store.ts";
 import { cutText } from "./cut-text.ts";
@@ -725,38 +726,71 @@ function rpcResultOf(
 }
 
 /**
+ * The one deadline of a whole tool list read, every request of it together.
+ * Twice the 10 s one outbound request gets when it names none, and 10 s
+ * inside the 30 s an API request has, so a registration that reads the list
+ * still answers. Each request gets what is left of it.
+ */
+export const TOOLS_LIST_DEADLINE_MS = 20_000;
+
+/**
  * initialize, notifications/initialized and tools/list, with the credential the
  * agents will use. Every page is read, however many tools; names that fail
  * the MCP tool name check or repeat an earlier name are counted and left out,
  * as no session could call them. Reading stops at a cursor already followed,
- * or once what was read (names, kept descriptions, cursors) is more than a
- * session carries: the server is then never carried, whole, so nothing
- * further changes for it. No tool is ever kept without its description.
- * `unlistable` names the first listed tool, kept or not, whose hint would
- * fail a session's own read of the list.
+ * once what was read (names, kept descriptions, cursors) is more than a
+ * session carries (`too_large`), or at TOOLS_LIST_DEADLINE_MS (`unfinished`):
+ * the server is then never carried, whole, so nothing further changes for
+ * it. No tool is ever kept without its description. `unlistable` names the
+ * first listed tool, kept or not, whose hint would fail a session's own read
+ * of the list.
  */
 export async function listTools(
   deps: WorkspaceMcpRemoteDeps,
   /** Null for a server that takes no credential: no Authorization goes. */
-  input: { url: string; serverName: string; token: string | null },
+  input: {
+    url: string;
+    serverName: string;
+    token: string | null;
+    now?: () => Date;
+  },
 ): Promise<{
   tools: ListedWorkspaceMcpTool[];
   skipped: number;
   unlistable: WorkspaceMcpUnlistableTool | null;
-  /** Reading stopped before the list's end: no session can carry it. */
-  tooLarge: boolean;
+  /** Set when reading stopped before the list's end: no session can carry it. */
+  incomplete: WorkspaceMcpToolsIncomplete | null;
 }> {
+  const now = input.now ?? (() => new Date());
+  const deadline = now().getTime() + TOOLS_LIST_DEADLINE_MS;
+  const left = () => deadline - now().getTime();
+  // Each request is given what is left, so one that timed out met the deadline.
+  let timedOut = false;
+  const timing: WorkspaceMcpRemoteDeps = {
+    ...deps,
+    http: async (request) => {
+      try {
+        return await deps.http(request);
+      } catch (error) {
+        if (error instanceof OutboundRefusedError && error.detail.timedOut) {
+          timedOut = true;
+        }
+        throw error;
+      }
+    },
+  };
   const headers: Record<string, string> = {
     ...MCP_HEADERS,
     ...(input.token === null ? {} : { Authorization: `Bearer ${input.token}` }),
   };
   const secrets = input.token === null ? [] : [input.token];
   const call = async (body: string) => {
-    const response = await send(deps, {
+    const response = await send(timing, {
       url: input.url,
       method: "POST",
       headers,
       body,
+      timeoutMs: Math.max(left(), 1),
     });
     refuseReflection(response, secrets);
     if (response.status === 401 || response.status === 403) {
@@ -790,17 +824,35 @@ export async function listTools(
   // cursor: a server that sends only bad names or empty pages still comes to
   // an end, and what is held stays within one session's worth.
   let readBytes = 0;
-  let complete = false;
-  for (let page = 0; readBytes <= SESSION_EXTENSIONS_BYTES; page += 1) {
+  let incomplete: WorkspaceMcpToolsIncomplete | null = null;
+  for (let page = 0; ; page += 1) {
+    if (readBytes > SESSION_EXTENSIONS_BYTES) {
+      incomplete = "too_large";
+      break;
+    }
+    if (left() <= 0) {
+      incomplete = "unfinished";
+      break;
+    }
     const id = page + 2;
-    const response = await call(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id,
-        method: "tools/list",
-        ...(cursor === null ? {} : { params: { cursor } }),
-      }),
-    );
+    let response: OutboundResponse;
+    try {
+      response = await call(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/list",
+          ...(cursor === null ? {} : { params: { cursor } }),
+        }),
+      );
+    } catch (error) {
+      // The page the deadline cut off: the list did not end in time.
+      if (error instanceof WorkspaceMcpRemoteError && timedOut) {
+        incomplete = "unfinished";
+        break;
+      }
+      throw error;
+    }
     if (response.status !== 200) {
       throw fail("mcp_failed", `tools/list answered ${response.status}`);
     }
@@ -840,10 +892,7 @@ export async function listTools(
     }
     cursor = stringOf(listed.nextCursor);
     // A cursor already followed would only list the same tools again.
-    if (cursor === null || followed.has(cursor)) {
-      complete = true;
-      break;
-    }
+    if (cursor === null || followed.has(cursor)) break;
     followed.add(cursor);
     readBytes += utf8Bytes(cursor) + 1;
   }
@@ -852,7 +901,8 @@ export async function listTools(
     skipped,
     unlistable,
     // A last page can take the read past it too.
-    tooLarge: !complete || readBytes > SESSION_EXTENSIONS_BYTES,
+    incomplete:
+      incomplete ?? (readBytes > SESSION_EXTENSIONS_BYTES ? "too_large" : null),
   };
 }
 

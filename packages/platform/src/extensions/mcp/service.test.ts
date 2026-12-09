@@ -1255,7 +1255,7 @@ describe("the address check before a server is stored", () => {
           agentLevel,
           lastCalledAt: null,
           createdAt: record.createdAt,
-          toolsTooLarge: record.toolsTooLarge,
+          toolsIncomplete: record.toolsIncomplete,
         };
       };
       // The big one first in order: the agent's own.
@@ -1287,6 +1287,49 @@ describe("the address check before a server is stored", () => {
       expect(small).not.toHaveProperty("session_left_out");
       expect(ride.carried).toEqual([others.entry]);
       expect(ride.carried[0]?.tools).toEqual(["mcp__small__search"]);
+    });
+  });
+
+  test("a server whose tool list does not end by the read's deadline registers, and no session gets it", async () => {
+    // Every request takes a second; every page is empty with a new cursor.
+    const context: ReturnType<typeof setup> = setup({
+      remote: {
+        oauth: false,
+        anonymous: true,
+        toolPages: [[{ name: "search" }]],
+        toolCursor: (at) => String(at + 1),
+      },
+      beforeSend: () => context.advance(1_000),
+    });
+    const slow = await context.service.create(admin, {
+      name: "slow",
+      url: FAKE_MCP_URL,
+      auth_kind: "none",
+    });
+    expect(slow.tools.map((tool) => tool.name)).toEqual(["search"]);
+    expect(slow.session_left_out).toBe("tools_unfinished");
+    const record = context.memory.stored(slow.id)?.record;
+    if (!record) throw new Error("the server is not stored");
+    expect(record.toolsIncomplete).toBe("unfinished");
+    const ride = orderSessionExtensions([
+      {
+        entry: {
+          id: record.id,
+          name: record.name,
+          url: record.url,
+          tools: ["mcp__slow__search"],
+        },
+        agentLevel: true,
+        lastCalledAt: null,
+        createdAt: record.createdAt,
+        toolsIncomplete: record.toolsIncomplete,
+      },
+    ]);
+    expect(ride).toEqual({
+      carried: [],
+      leftOut: [
+        { id: slow.id, name: "slow", tools: 1, reason: "tools_unfinished" },
+      ],
     });
   });
 

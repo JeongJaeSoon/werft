@@ -211,6 +211,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         url: record.url,
         serverName: record.name,
         token,
+        now,
       });
       const saved = await store.saveTools({
         ...check,
@@ -669,6 +670,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           url: record.url,
           serverName: record.name,
           token,
+          now,
         }),
       );
       const saved = await store.saveTools({

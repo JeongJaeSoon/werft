@@ -62,6 +62,11 @@ export type WorkspaceMcpUnlistableTool = {
   /** The value as JSON. */
   value: string;
 };
+/**
+ * Why a tool list read stopped before the list's end: `too_large`, what it
+ * read passed what a session carries; `unfinished`, it ran out of time.
+ */
+export type WorkspaceMcpToolsIncomplete = "too_large" | "unfinished";
 
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
@@ -91,8 +96,8 @@ export type WorkspaceMcpServerRecord = {
   network: WorkspaceMcpNetwork | null;
   tools: WorkspaceMcpTool[];
   toolsSkipped: number;
-  /** The last read stopped before the list's end: no session carries it. */
-  toolsTooLarge: boolean;
+  /** Set when the last read stopped before the list's end: no session carries it. */
+  toolsIncomplete: WorkspaceMcpToolsIncomplete | null;
   toolsReadAt: Date | null;
   /** From the list last read; null when sessions can read it. */
   toolsUnlistable: WorkspaceMcpUnlistableTool | null;
@@ -234,7 +239,7 @@ export interface WorkspaceMcpServerStore {
       tools: ListedWorkspaceMcpTool[];
       skipped: number;
       unlistable: WorkspaceMcpUnlistableTool | null;
-      tooLarge: boolean;
+      incomplete: WorkspaceMcpToolsIncomplete | null;
       readAt: Date;
     },
   ): Promise<

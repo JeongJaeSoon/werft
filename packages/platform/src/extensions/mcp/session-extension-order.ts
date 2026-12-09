@@ -5,6 +5,7 @@ import {
   type WorkspaceMcpLeftOutReason,
   type WorkspaceMcpStart,
 } from "@werft-ai/contracts";
+import type { WorkspaceMcpToolsIncomplete } from "../ports/workspace-mcp-store.ts";
 
 type Entry = WorkspaceMcpStart["servers"][number];
 
@@ -16,8 +17,8 @@ export type SessionExtensionCandidate = {
   /** The agent's last call to it, from the MCP egress receipts; null for none read. */
   lastCalledAt: Date | null;
   createdAt: Date;
-  /** Its last list read stopped before the end (`tools_too_large`). */
-  toolsTooLarge: boolean;
+  /** Why its last list read stopped before the end (`tools_incomplete`). */
+  toolsIncomplete: WorkspaceMcpToolsIncomplete | null;
 };
 
 /** What one entry costs of the snapshot: itself and the comma after it. */
@@ -25,14 +26,16 @@ function costOf(entry: Entry): number {
   return sessionExtensionBytes(entry) + 1;
 }
 
-/** Whether no session can carry the server, whatever else it holds. */
-export function serverTooLargeForSession(server: {
+/** Why no session can carry the server, whatever else it holds; null when one can. */
+export function whyNoSessionCarries(server: {
   entry: Entry;
-  toolsTooLarge: boolean;
-}): boolean {
-  return (
-    server.toolsTooLarge || costOf(server.entry) > SESSION_EXTENSIONS_BYTES
-  );
+  toolsIncomplete: WorkspaceMcpToolsIncomplete | null;
+}): "server_too_large" | "tools_unfinished" | null {
+  if (server.toolsIncomplete === "unfinished") return "tools_unfinished";
+  return server.toolsIncomplete === "too_large" ||
+    costOf(server.entry) > SESSION_EXTENSIONS_BYTES
+    ? "server_too_large"
+    : null;
 }
 
 function ahead(
@@ -66,8 +69,9 @@ export function orderSessionExtensions(
   let full = false;
   const ordered = [...candidates].sort(ahead);
   for (const candidate of ordered) {
-    if (serverTooLargeForSession(candidate)) {
-      reasons.set(candidate.entry.id, "server_too_large");
+    const alone = whyNoSessionCarries(candidate);
+    if (alone !== null) {
+      reasons.set(candidate.entry.id, alone);
       continue;
     }
     const cost = costOf(candidate.entry);

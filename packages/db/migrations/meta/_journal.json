@@ -2742,8 +2742,8 @@
     {
       "idx": 486,
       "version": "7",
-      "when": 1796787625924,
-      "tag": "0486_workspace_mcp_tools_too_large",
+      "when": 1796788437926,
+      "tag": "0486_workspace_mcp_tools_incomplete",
       "breakpoints": true
     }
   ]

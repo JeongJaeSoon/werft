@@ -4,7 +4,7 @@ import { sessionExtensionBytes } from "@werft-ai/contracts";
 import {
   orderSessionExtensions,
   type SessionExtensionCandidate,
-  serverTooLargeForSession,
+  whyNoSessionCarries,
 } from "./session-extension-order.ts";
 
 const BUDGET = 2 * 1024 * 1024;
@@ -26,7 +26,7 @@ function costing(
     agentLevel: false,
     lastCalledAt: null,
     createdAt: new Date("2026-12-01T00:00:00.000Z"),
-    toolsTooLarge: false,
+    toolsIncomplete: null,
     ...more,
   };
 }
@@ -123,13 +123,18 @@ describe("orderSessionExtensions", () => {
 
   test("a server no session could carry is left out on its own and takes nothing", () => {
     const alone = costing("alone", BUDGET + 1, { agentLevel: true });
-    const cut = costing("cut", 300, { toolsTooLarge: true });
+    const cut = costing("cut", 300, { toolsIncomplete: "too_large" });
+    const slow = costing("slow", 300, {
+      toolsIncomplete: "unfinished",
+      createdAt: new Date("2026-12-02T00:00:00.000Z"),
+    });
     const rest = costing("rest", BUDGET);
-    const ride = orderSessionExtensions([alone, cut, rest]);
+    const ride = orderSessionExtensions([alone, cut, slow, rest]);
     expect(ride.carried.map((entry) => entry.name)).toEqual(["rest"]);
     expect(ride.leftOut.map((server) => [server.name, server.reason])).toEqual([
       ["alone", "server_too_large"],
       ["cut", "server_too_large"],
+      ["slow", "tools_unfinished"],
     ]);
   });
 
@@ -158,12 +163,17 @@ describe("orderSessionExtensions", () => {
   });
 });
 
-describe("serverTooLargeForSession", () => {
+describe("whyNoSessionCarries", () => {
   test("at what a session carries it fits; one byte past it, or a list read short, it does not", () => {
-    expect(serverTooLargeForSession(costing("s", BUDGET))).toBe(false);
-    expect(serverTooLargeForSession(costing("s", BUDGET + 1))).toBe(true);
+    expect(whyNoSessionCarries(costing("s", BUDGET))).toBe(null);
+    expect(whyNoSessionCarries(costing("s", BUDGET + 1))).toBe(
+      "server_too_large",
+    );
     expect(
-      serverTooLargeForSession(costing("s", 300, { toolsTooLarge: true })),
-    ).toBe(true);
+      whyNoSessionCarries(costing("s", 300, { toolsIncomplete: "too_large" })),
+    ).toBe("server_too_large");
+    expect(
+      whyNoSessionCarries(costing("s", 300, { toolsIncomplete: "unfinished" })),
+    ).toBe("tools_unfinished");
   });
 });
