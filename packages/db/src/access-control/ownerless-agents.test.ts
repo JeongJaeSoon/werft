@@ -5,6 +5,7 @@ import type { AgentAdminSubject, Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresMemberStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -26,7 +27,6 @@ import {
 } from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
-import { createPostgresMemberStore } from "./members.ts";
 
 const MANAGERS = ["admin"] as const;
 

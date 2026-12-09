@@ -128,6 +128,7 @@ async function capture(
     signal: new AbortController().signal,
     limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, ...options.limits },
     keepBranches: options.keepBranches ?? true,
+    instructionFiles: ["AGENTS.md", "CLAUDE.md"],
   });
 }
 

@@ -619,6 +619,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(unsetRead.options.repositories[0]?.available).toBe(true);
     expect((await ceilingOfWorkspace())?.repository_ceiling).toBeNull();
 
+    // A console from before still sends a start: accepted, and not kept.
     const first = await put(cookies.admin, {
       expected_revision: null,
       settings,
@@ -650,14 +651,14 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(read).toMatchObject({
       github: settings,
       settings_revision: 1,
-      start_repository_id: "sample-app",
+      start_repository_id: null,
     });
 
-    // The same values by the same person change nothing.
+    // The same values by the same person change nothing, sent without the
+    // field as the console no longer needs to.
     const same = await put(cookies.admin, {
       expected_revision: 1,
       settings,
-      start_repository_id: "sample-app",
     });
     expect(
       putAgentGitHubSettingsResponseSchema.parse(await same.json()),
@@ -730,7 +731,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         change: "settings",
         agent_settings_revision: 1,
         before: null,
-        after: { push_approval: false, start_repository_id: "sample-app" },
+        after: { push_approval: false, start_repository_id: null },
       },
     });
     expect(receipt?.actor?.actor_user_id).toBe(adminId);
