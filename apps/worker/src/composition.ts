@@ -176,6 +176,7 @@ export function createWorkerHost(
           .map((part) => part.text)
           .join("\n\n"),
         signal,
+        files: instructionFiles,
       }),
     packageManagers: (token, github, privateModules) =>
       writePackageManagerConfig(
