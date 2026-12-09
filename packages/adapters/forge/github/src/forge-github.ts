@@ -31,7 +31,6 @@ import {
   type GitHubInstallationRepository,
   GitHubPermissionError,
   type GitHubPermissions,
-  type GitHubRateLimit,
   type GitHubSkillReader,
   type GitHubSkillRepository,
   type GitHubTokenUse,
@@ -43,6 +42,7 @@ import {
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS } from "./skill-blobs.ts";
 
 /**
@@ -963,29 +963,6 @@ const countOf = (value: unknown): number | null =>
     ? value
     : null;
 
-function headerNumber(
-  headers: Record<string, unknown> | undefined,
-  name: string,
-): number | null {
-  const value = Number(headers?.[name]);
-  return headers?.[name] === undefined || !Number.isFinite(value)
-    ? null
-    : value;
-}
-
-/** What a response's headers say of the rate limit it counted against. */
-function rateLimitOf(
-  headers: Record<string, unknown> | undefined,
-): GitHubRateLimit {
-  const reset = headerNumber(headers, "x-ratelimit-reset");
-  return {
-    limit: headerNumber(headers, "x-ratelimit-limit"),
-    remaining: headerNumber(headers, "x-ratelimit-remaining"),
-    reset: reset === null ? null : new Date(reset * 1000),
-    retryAfterSeconds: headerNumber(headers, "retry-after"),
-  };
-}
-
 function issuer(
   client: Client,
   credentials: GitHubCredentials,
@@ -1198,6 +1175,7 @@ export function createGitHubAppDirectory(
           ? "github_rejected"
           : "github_unreachable",
         status,
+        githubRetryAt(error, new Date()) ?? undefined,
       );
     }
   }
@@ -1393,6 +1371,7 @@ export function createGitHubSkillReader(
       throw new GitHubAppCheckError(
         status === 401 ? "github_rejected" : "github_unreachable",
         status,
+        githubRetryAt(error, new Date()) ?? undefined,
       );
     }
   }

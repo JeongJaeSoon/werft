@@ -839,3 +839,97 @@ describe("whether a skill's ref is a branch, for auto-approve", () => {
     }
   });
 });
+
+describe("GitHub's rate limit past a minute on a skill read", () => {
+  // The fake's clock, pinned to a whole second near the one the App's JWT is
+  // signed by, so the reset it names is known.
+  const at = new Date(Math.ceil(Date.now() / 1000) * 1000);
+  const tenMinutesOn = new Date(at.getTime() + 10 * 60_000).toISOString();
+  let held: FakeGitHub;
+  let id = 0;
+  let commit = "";
+  beforeAll(async () => {
+    held = await startFakeGitHub({ appId: 101, publicKey, now: () => at });
+    await held.createRepository("acme", "waits", {
+      "skills/one/SKILL.md": "---\nname: one\n---\nOne.\n",
+    });
+    commit = (await held.refs("acme", "waits"))["refs/heads/main"] ?? "";
+    id =
+      (
+        await createGitHubSkillReader().repository(
+          key(),
+          INSTALLATION,
+          "acme",
+          "waits",
+        )
+      )?.id ?? 0;
+  });
+  afterAll(async () => {
+    await held.stop();
+  });
+  const key = () => ({ appId: 101, apiBase: held.origin, privateKey });
+  const refusal = (read: Promise<unknown>) =>
+    read.then(
+      () => {
+        throw new Error("GitHub answered");
+      },
+      (error: unknown) => {
+        expect(error).toBeInstanceOf(GitHubAppCheckError);
+        return error as GitHubAppCheckError;
+      },
+    );
+
+  test("a REST refusal of the primary limit carries its reset", async () => {
+    held.rateLimitNext(1, "primary", 600);
+    const error = await refusal(
+      createGitHubSkillReader().resolve(key(), INSTALLATION, id, "main"),
+    );
+    expect(error.status).toBe(429);
+    expect(error.retryAt?.toISOString()).toBe(tenMinutesOn);
+  });
+
+  test("GraphQL's RATE_LIMITED, answered 200, carries its reset", async () => {
+    const reader = createGitHubSkillReader();
+    const tree = await reader.tree(key(), INSTALLATION, id, commit);
+    const sha =
+      tree?.entries.find((entry) => entry.path === "skills/one/SKILL.md")
+        ?.sha ?? "";
+    held.rateLimitNext(1, "primary", 600, /^\/graphql$/);
+    const error = await refusal(reader.blobs(key(), INSTALLATION, id, [sha]));
+    expect(error.retryAt?.toISOString()).toBe(tenMinutesOn);
+    expect(held.apiRequests.at(-1)).toMatchObject({
+      path: "/graphql",
+      status: 200,
+    });
+  });
+
+  test("a secondary limit carries its retry-after from when it answered", async () => {
+    held.rateLimitNext(1, "secondary", 600);
+    const before = Date.now();
+    const error = await refusal(
+      createGitHubSkillReader().resolve(key(), INSTALLATION, id, "main"),
+    );
+    const after = Date.now();
+    expect(error.status).toBe(403);
+    const retryAt = error.retryAt?.getTime() ?? 0;
+    expect(retryAt).toBeGreaterThanOrEqual(before + 600_000);
+    expect(retryAt).toBeLessThanOrEqual(after + 600_000);
+  });
+
+  test("a refusal that is no rate limit carries no reset", async () => {
+    held.failNext(3, 500);
+    try {
+      const error = await refusal(
+        createGitHubSkillReader({ retryAfterBaseMs: 1 }).resolve(
+          key(),
+          INSTALLATION,
+          id,
+          "main",
+        ),
+      );
+      expect(error.retryAt).toBeUndefined();
+    } finally {
+      held.failNext(0, 500);
+    }
+  });
+});

@@ -204,13 +204,12 @@ const UNREADABLE_SYNC: ReadonlySet<unknown> = new Set([
 
 /**
  * Why a manager may not approve a registered repository's version now; null
- * when they may. It is to be the one version waiting
- * (`not_latest`), on a pass of the gate whose baseline is still the approved
- * version before it (`baseline_changed`), of a repository that is there,
- * still read and switched on (`repository_unreadable`), under the
- * generation, the grant and the tree the gate passed, which the directory's
- * last check passed too, from the check the manager saw (`checkedAt`, when
- * given) (`repository_changed`).
+ * when they may. It is to be the one version waiting (`not_latest`), on a pass
+ * of the gate whose baseline is still the approved version before it
+ * (`baseline_changed`), of a repository that is there, still read and switched
+ * on (`repository_unreadable`), under the generation, the grant and the tree
+ * the gate passed, which the directory's last check passed too, from the check
+ * the manager saw (`checkedAt`, when given) (`repository_changed`).
  */
 export function approvalRefusal(input: {
   version: {
@@ -289,6 +288,7 @@ const syncJson = (
   commit: sync.commit,
   result: sync.result,
   issues: sync.issues,
+  retry_at: sync.retryAt?.toISOString(),
   ...(listing === null
     ? {}
     : {
@@ -337,6 +337,7 @@ function listingOf(value: unknown): SkillListingSource | null {
 function syncOf(value: unknown): SkillRepositorySync | null {
   if (value === null || value === undefined) return null;
   const json = record(value);
+  const retry = new Date(String(json.retry_at));
   return {
     at: new Date(String(json.at)),
     trigger: triggerOf(json.trigger),
@@ -347,6 +348,7 @@ function syncOf(value: unknown): SkillRepositorySync | null {
       ? (json.result as SkillRepositorySyncResult)
       : "github_unavailable",
     issues: issuesOf(json.issues),
+    ...(json.result === "github_waiting" && +retry > 0 && { retryAt: retry }),
   };
 }
 
@@ -623,10 +625,9 @@ async function lockedShared(
 }
 
 /**
- * Points the repository, and the source rows of its skills, at another
- * reader under a new generation: a check that read GitHub under the one
- * before writes nothing, and a version's approval waits for a check under
- * this one.
+ * Points the repository, and the source rows of its skills, at another reader
+ * under a new generation: a check that read GitHub under the one before writes
+ * nothing, and a version's approval waits for a check under this one.
  */
 async function moveReader(
   tx: Database,
@@ -815,9 +816,8 @@ export function createPostgresSkillRepositoryStore(
           }),
       );
       const skillAt = new Map(own.map((row) => [row.path, row.name]));
-      // A name whose directory is gone from the source goes to another
-      // directory of this repository switched on under it (setSwitch), so
-      // that one is no conflict.
+      // A name whose directory left the source goes to another directory of
+      // this repository switched on under it (setSwitch), which is no conflict.
       const presentAt = new Map(
         rows.map(({ skill }) => [skill.path, skill.present]),
       );
@@ -1314,7 +1314,7 @@ export function createPostgresSkillRepositoryStore(
               input.sync,
               input.read ?? listingOf(row.lastSync),
             ),
-            lastCheckedAt: input.sync.at,
+            lastCheckedAt: input.dayFrom ?? input.sync.at,
             ...(input.read === null
               ? {}
               : {

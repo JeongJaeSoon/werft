@@ -4013,6 +4013,127 @@ describe("스킬 저장소의 다른 언어", () => {
   );
 });
 
+describe("GitHub 한도로 기다리는 저장소", () => {
+  const RESET = "2026-11-28T09:10:00.000Z";
+  const waitingSync = {
+    at: AT,
+    trigger: { kind: "daily" as const, user_id: null },
+    commit: null,
+    result: "github_waiting" as const,
+    issues: [],
+    retry_at: RESET,
+  };
+
+  test.each([
+    [
+      "ko",
+      "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤 다시 읽음(최대 10분 늦을 수 있음)",
+      "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤 다시 읽음(최대 10분 늦을 수 있음). 앞서 읽은 스킬 목록은 그대로 씁니다.",
+    ],
+    [
+      "en",
+      "Waiting for GitHub (too many requests), reading again after November 28, 2026, 18:10:00 GMT+9 (up to 10 minutes later)",
+      "Waiting for GitHub (too many requests), reading again after November 28, 2026, 18:10:00 GMT+9 (up to 10 minutes later). The skills listed before stay in use.",
+    ],
+    [
+      "ja",
+      "GitHub 待ち(リクエスト過多)、2026年11月28日 18:10:00 GMT+9 以降に再読込(最大 10 分遅れることがあります)",
+      "GitHub 待ち(リクエスト過多)、2026年11月28日 18:10:00 GMT+9 以降に再読込(最大 10 分遅れることがあります)。前に読んだスキル一覧はそのまま使います。",
+    ] as const,
+  ] as const)(
+    "%s: 기다림과 다시 읽는 시각이 안내색으로 보이고, 마지막 확인 시각은 그 확인의 시각이며, 스킬 목록은 그대로다",
+    async (locale, line, notice) => {
+      renderAt(
+        PAGE,
+        {
+          ...asOwner,
+          [`GET ${ONE}`]: () =>
+            json(200, detail(ANTHROPIC, { last_sync: waitingSync })),
+        },
+        locale,
+      );
+      const alert = await screen.findByText(notice);
+      expect(
+        alert.closest("[data-variant]")?.getAttribute("data-variant"),
+      ).toBe("blue");
+      expect(document.body.textContent).toContain(line);
+      // The check's own time, never the day the daily pass counts from.
+      expect(
+        [...document.querySelectorAll("time")].map((one) =>
+          one.getAttribute("datetime"),
+        ),
+      ).toContain(AT);
+      expect(screen.getAllByRole("switch")).toHaveLength(ANTHROPIC.length);
+    },
+  );
+
+  test("목록의 마지막 확인 칸도 기다림과 시각을 말한다", async () => {
+    renderAt(TAB, {
+      ...asOwner,
+      [`GET ${LIST}`]: () =>
+        json(200, { items: [repository({ last_sync: waitingSync })] }),
+    });
+    expect(
+      await screen.findByText(
+        "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤 다시 읽음(최대 10분 늦을 수 있음)",
+        { exact: false },
+      ),
+    ).toBeDefined();
+  });
+
+  const limited = () =>
+    apiError(
+      502,
+      "GITHUB_UNAVAILABLE",
+      "GitHub could not be read with the workspace's App",
+      false,
+      { reason_code: "github_unavailable", retry_at: RESET },
+    );
+
+  test("추가가 502 retry_at으로 거절되면 넣은 저장소와 ref가 그대로 남고 다시 시도할 시각이 보인다", async () => {
+    renderAt(TAB, {
+      ...asOwner,
+      [`GET ${LIST}`]: () => json(200, { items: [] }),
+      [`POST ${LIST}`]: limited,
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 추가" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const address = within(dialog).getByLabelText(
+      "GitHub 저장소",
+    ) as HTMLInputElement;
+    const ref = within(dialog).getByLabelText("ref") as HTMLInputElement;
+    await user.type(address, "anthropics/skills");
+    await user.type(ref, "v2");
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤에 다시 시도합니다. 넣은 값은 그대로 있습니다.",
+    );
+    expect([address.value, ref.value]).toEqual(["anthropics/skills", "v2"]);
+  });
+
+  test("ref 바꾸기가 502 retry_at으로 거절되면 넣은 ref가 대화상자에 그대로 남고 다시 시도할 시각이 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail()),
+      [`PUT ${ONE}/ref`]: limited,
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(dialog).getByLabelText("ref") as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, "v2");
+    await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤에 다시 시도합니다. 넣은 값은 그대로 있습니다.",
+    );
+    expect(input.value).toBe("v2");
+  });
+});
+
 const USAGE = `GET ${ONE}/usage`;
 const NEXT_VERSION_ID = "9a8b7c6d-0000-4000-8000-000000000002";
 const THIRD_VERSION_ID = "9a8b7c6d-0000-4000-8000-000000000003";
