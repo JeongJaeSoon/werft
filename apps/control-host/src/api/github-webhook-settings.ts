@@ -14,9 +14,9 @@ import type {
 import {
   type AuthorizationPolicy,
   type Caller,
+  requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { requireSignInAdmin } from "./provider-admin.ts";
 import { GITHUB_WEBHOOK_PATH } from "./routes/github/github-webhook.ts";
 import { parseEventsPublicUrl } from "./slack-config.ts";
 
