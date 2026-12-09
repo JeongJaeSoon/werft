@@ -137,6 +137,7 @@ export {
   type SessionRowName,
   sessionAdmission,
   sessionExecutionRevoked,
+  sessionRuntimeKind,
   sessionsJoined,
   sessionsRowId,
   shareScopeOf,
