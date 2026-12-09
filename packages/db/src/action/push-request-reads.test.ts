@@ -8,6 +8,7 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   pushDeciderKind,
+  pushIntentActorOf,
   pushRequesterOf,
   pushRequestWaiting,
 } from "./push-request-reads.ts";
@@ -114,6 +115,36 @@ describe("pushRequesterOf", () => {
       ),
     );
     expect(row?.requester).toBeNull();
+  });
+});
+
+describe("pushIntentActorOf", () => {
+  test("is the sender of the intent's turn in its own session, and null from another session", async () => {
+    const actor = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const intentId = crypto.randomUUID();
+    const {
+      rows: [turn],
+    } = await client.query<{ id: number }>(
+      `INSERT INTO turns (session_id, sequence, message, status, actor_id)
+       VALUES ($1, 1, 'push it', 'completed', $2) RETURNING id`,
+      [sessionId, actor],
+    );
+    await client.query(
+      `INSERT INTO push_intents (id, owner_id, session_id, turn_id, attempt_id, repository_id, target_branch, actor)
+       VALUES ($1, 'owner', $2, $3, 'attempt', 'repo', $4, '{}'::jsonb)`,
+      [intentId, sessionId, turn?.id, `agent/${sessionId}`],
+    );
+    const actorOf = async (asked: string) => {
+      const [row] = rowsOf<{ actor: string | null }>(
+        await db.execute(
+          sql`SELECT ${pushIntentActorOf(sql`${asked}::uuid`, sql`${intentId}::text`)} AS actor`,
+        ),
+      );
+      return row?.actor;
+    };
+    expect(await actorOf(sessionId)).toBe(actor);
+    expect(await actorOf(crypto.randomUUID())).toBeNull();
   });
 });
 
