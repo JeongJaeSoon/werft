@@ -81,8 +81,6 @@ const TASK_SESSION = sql`CASE WHEN ${SLACK_ROOT_ONLY}
 const OWN_TOPIC = sql`CROSS JOIN LATERAL
   (SELECT tp.id AS topic_id, tp.agent_id) own`;
 
-const taskSessionOf = (id: string | null) => (id === null ? null : { id });
-
 const iso = (value: Date | string) => new Date(value).toISOString();
 
 const QUEUE_FAILURES: Record<string, DmTurnEndReason> = {
@@ -332,7 +330,7 @@ export function createPostgresDirectMessageReadStore(
             row.slack_channel_id,
             row.slack_thread_ts,
           ),
-          task_session: taskSessionOf(row.task_session_id),
+          task_session_id: row.task_session_id,
         })),
         nextCursor:
           rows.length > input.limit && last
@@ -528,7 +526,7 @@ export function createPostgresDirectMessageReadStore(
             topic.slack_channel_id,
             topic.slack_thread_ts,
           ),
-          task_session: taskSessionOf(topic.task_session_id),
+          task_session_id: topic.task_session_id,
         },
         messages: page.map(({ message }) => {
           if (message.source !== "web" || message.id === null) return message;

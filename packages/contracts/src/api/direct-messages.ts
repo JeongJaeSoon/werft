@@ -157,7 +157,7 @@ const openSchema = z.boolean();
  * turn answered (an agent whose conversations were not on took it as a task).
  * Null otherwise, and when the thread opened none.
  */
-const taskSessionSchema = z.object({ id: sessionIdSchema }).strict().nullable();
+const taskSessionSchema = sessionIdSchema.nullable();
 
 export const dmTopicItemSchema = z
   .object({
@@ -183,7 +183,7 @@ export const dmTopicItemSchema = z
       .strict()
       .nullable(),
     slack_thread: slackLinkSchema.nullable(),
-    task_session: taskSessionSchema,
+    task_session_id: taskSessionSchema,
   })
   .strict();
 
@@ -214,7 +214,7 @@ export const readDmTopicResponseSchema = z
         started_at: timestampSchema,
         open: openSchema,
         slack_thread: slackLinkSchema.nullable(),
-        task_session: taskSessionSchema,
+        task_session_id: taskSessionSchema,
       })
       .strict(),
     /** Oldest first; `next_cursor` reads the ones before. */

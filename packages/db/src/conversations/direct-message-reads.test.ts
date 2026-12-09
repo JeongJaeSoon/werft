@@ -768,11 +768,11 @@ describe("a topic started in Slack that no conversation turn took", () => {
       slack_thread: {
         url: "https://slack.com/archives/D0DM/p1765083640000100",
       },
-      task_session: { id: session },
+      task_session_id: session,
     });
 
     const read = await readTopic(c, t);
-    expect(read?.topic.task_session).toEqual({ id: session });
+    expect(read?.topic.task_session_id).toBe(session);
     expect(read?.messages.map((m) => dmMessageSchema.parse(m))).toEqual([
       {
         id: null,
@@ -808,9 +808,9 @@ describe("a topic started in Slack that no conversation turn took", () => {
       preview: null,
       body_state: "not_loaded",
     });
-    expect(item?.task_session).toBeNull();
+    expect(item?.task_session_id).toBeNull();
     const read = await readTopic(c, t);
-    expect(read?.topic.task_session).toBeNull();
+    expect(read?.topic.task_session_id).toBeNull();
     expect(read?.messages.map((m) => [m.source, m.body_state])).toEqual([
       ["slack", "not_loaded"],
     ]);
@@ -823,14 +823,14 @@ describe("a topic started in Slack that no conversation turn took", () => {
     await taskLink(await dmSession());
 
     const [item] = (await list(c)).items;
-    expect(item?.task_session).toBeNull();
+    expect(item?.task_session_id).toBeNull();
     expect(item?.last_turn).toEqual({
       state: "ended",
       decision: "reply",
       end_reason: "decided",
     });
     const read = await readTopic(c, t);
-    expect(read?.topic.task_session).toBeNull();
+    expect(read?.topic.task_session_id).toBeNull();
     expect(read?.messages).toHaveLength(1);
     expect(read?.messages[0]?.sent_at).toBe(at(41));
     expect(read?.messages[0]?.turns).toHaveLength(1);
@@ -847,7 +847,7 @@ describe("a topic started in Slack that no conversation turn took", () => {
       preview: "from the web",
       body_state: null,
     });
-    expect(item?.task_session).toBeNull();
+    expect(item?.task_session_id).toBeNull();
     const read = await readTopic(c, t);
     expect(read?.messages.map((m) => m.source)).toEqual(["web"]);
   });
@@ -883,7 +883,7 @@ describe("a topic started in Slack that no conversation turn took", () => {
     const session = await dmSession();
     await taskLink(session);
     const [item] = (await list(c)).items;
-    expect(item?.task_session).toEqual({ id: session });
+    expect(item?.task_session_id).toBe(session);
 
     const sees = async (userId: string) =>
       rowsOf(

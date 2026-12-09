@@ -464,7 +464,7 @@ function TopicList({
                     </Text>
                   </span>
                 </RouterLink>
-                {item.slack_thread || item.task_session ? (
+                {item.slack_thread || item.task_session_id ? (
                   // Beside the row, not in it: a link inside a link is not
                   // allowed. Described by the row's title to tell them apart.
                   <Text
@@ -472,11 +472,11 @@ function TopicList({
                     variant="meta"
                     className="flex flex-wrap justify-end gap-x-3 self-end px-3"
                   >
-                    {item.task_session ? (
+                    {item.task_session_id ? (
                       <Link asChild underline="always">
                         <RouterLink
                           to="/sessions/$id"
-                          params={{ id: item.task_session.id }}
+                          params={{ id: item.task_session_id }}
                           aria-describedby={titleId}
                           data-slot="dm-task-session"
                         >

@@ -100,7 +100,7 @@ export function DmTopicPane({
   const messages = [...data.pages].reverse().flatMap((page) => page.messages);
   const on = dmOn(data.pages[0]);
   const thread = data.pages[0]?.topic.slack_thread?.url ?? null;
-  const task = data.pages[0]?.topic.task_session?.id ?? null;
+  const task = data.pages[0]?.topic.task_session_id ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {topic.isError ? (
