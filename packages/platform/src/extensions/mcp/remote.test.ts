@@ -370,6 +370,18 @@ describe("listTools", () => {
     expect(last.tooLarge).toBe(true);
   });
 
+  test("one page one byte under, at, and one byte over what a session carries: only the last is marked, and keeps every name", async () => {
+    const under = await read({ toolPages: [namesWorth(2 * 1024 * 1024 - 1)] });
+    const at = await read({ toolPages: [namesWorth(2 * 1024 * 1024)] });
+    const over = await read({ toolPages: [namesWorth(2 * 1024 * 1024 + 1)] });
+    expect([under.tooLarge, at.tooLarge, over.tooLarge]).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect(over.tools).toHaveLength(16_009);
+  });
+
   test("descriptions are measured with the names and never dropped: one byte past what a session carries marks the list", async () => {
     // Names worth 1,000 bytes short of it, the first tool described.
     const worth = (descriptionBytes: number) => {
