@@ -26,6 +26,7 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
+import { threadWorkSession } from "./session-work.ts";
 
 type TurnRow = {
   id: ConversationTurnId;
@@ -60,6 +61,27 @@ const TURN_FROM = sql`conversation_turns ct
 const notWebTurn = (input: SQL) => sql`NOT EXISTS (
   SELECT 1 FROM conversation_inputs w
   WHERE w.id = ${input} AND w.client_message_id IS NOT NULL)`;
+
+/**
+ * The topic `tp`'s first Slack message is in no row of its own: no turn took
+ * a Slack message of it and its thread is no web message's mirror. An agent
+ * whose conversations were not on hands such a message to a task session.
+ */
+const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM ${TURN_FROM}
+    WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+      AND ${notWebTurn(sql`q.input_id`)})
+  AND NOT EXISTS (SELECT 1 FROM conversation_inputs w
+    WHERE w.topic_id = tp.id AND w.client_message_id IS NOT NULL
+      AND w.slack_ts = tp.slack_thread_ts))`;
+// Of a topic in SLACK_ROOT_ONLY alone: the session its thread opened. The
+// subquery names its own `tp`, so the topic comes in as `own`.
+const TASK_SESSION = sql`CASE WHEN ${SLACK_ROOT_ONLY}
+  THEN ${threadWorkSession(sql`own.agent_id`, sql`own.topic_id`)} END`;
+const OWN_TOPIC = sql`CROSS JOIN LATERAL
+  (SELECT tp.id AS topic_id, tp.agent_id) own`;
+
+const taskSessionOf = (id: string | null) => (id === null ? null : { id });
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 
@@ -143,6 +165,7 @@ type TopicRow = {
   first_web_id: ConversationInputId | null;
   first_web_at: Date | string | null;
   first_other_at: Date | string | null;
+  task_session_id: string | null;
   open: boolean;
 } & { [K in keyof TurnRow as `last_${K}`]: TurnRow[K] | null };
 
@@ -249,9 +272,12 @@ export function createPostgresDirectMessageReadStore(
               ) AS last_activity_at,
               first_web.id AS first_web_id,
               first_web.received_at AS first_web_at,
-              (SELECT min(ct.created_at) FROM ${TURN_FROM}
+              COALESCE((SELECT min(ct.created_at) FROM ${TURN_FROM}
                 WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-                  AND ${notWebTurn(sql`q.input_id`)}) AS first_other_at,
+                  AND ${notWebTurn(sql`q.input_id`)}),
+                CASE WHEN ${SLACK_ROOT_ONLY} THEN tp.created_at END
+              ) AS first_other_at,
+              ${TASK_SESSION} AS task_session_id,
               EXISTS (SELECT 1 FROM conversation_turns ct
                 WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
                   AND ct.state = 'running') AS open,
@@ -263,6 +289,7 @@ export function createPostgresDirectMessageReadStore(
               lt.attempt AS last_attempt, lt.queue_state AS last_queue_state,
               lt.queued_at AS last_queued_at, lt.outcome AS last_outcome
             FROM conversation_topics tp
+            ${OWN_TOPIC}
             LEFT JOIN LATERAL (
               SELECT i.id, i.received_at FROM conversation_inputs i
               WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL
@@ -305,6 +332,7 @@ export function createPostgresDirectMessageReadStore(
             row.slack_channel_id,
             row.slack_thread_ts,
           ),
+          task_session: taskSessionOf(row.task_session_id),
         })),
         nextCursor:
           rows.length > input.limit && last
@@ -323,16 +351,23 @@ export function createPostgresDirectMessageReadStore(
         slack_team_id: string | null;
         slack_channel_id: string | null;
         slack_thread_ts: string | null;
+        us: string;
+        slack_root: boolean;
+        task_session_id: string | null;
         open: boolean;
       }>(
         await db.execute(sql`
           SELECT tp.id, tp.created_at, tp.agent_id, tp.conversation_kind,
             tp.slack_team_id,
             tp.slack_channel_id, tp.slack_thread_ts,
+            floor(extract(epoch FROM tp.created_at) * 1000000)::text AS us,
+            ${SLACK_ROOT_ONLY} AS slack_root,
+            ${TASK_SESSION} AS task_session_id,
             EXISTS (SELECT 1 FROM conversation_turns ct
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
                 AND ct.state = 'running') AS open
           FROM conversation_topics tp
+          ${OWN_TOPIC}
           WHERE tp.id = ${input.topicId}::uuid
             AND tp.workspace_id = ${input.workspaceId}::uuid
             AND tp.conversation_id = ${input.conversationId}::uuid`),
@@ -429,6 +464,33 @@ export function createPostgresDirectMessageReadStore(
           },
         });
       }
+      if (
+        topic.slack_root &&
+        topic.slack_channel_id !== null &&
+        topic.slack_thread_ts !== null
+      ) {
+        placed.push({
+          us: BigInt(topic.us),
+          key: topic.id,
+          message: {
+            id: null,
+            source: "slack",
+            sent_at: iso(topic.created_at),
+            body: null,
+            body_state: "not_loaded",
+            slack: {
+              ts: topic.slack_thread_ts,
+              url: slackMessageUrl(
+                topic.slack_channel_id,
+                topic.slack_thread_ts,
+              ),
+            },
+            mirror: null,
+            not_started: null,
+            turns: [],
+          },
+        });
+      }
       placed.sort(compare);
       const before =
         cursor === null
@@ -466,6 +528,7 @@ export function createPostgresDirectMessageReadStore(
             topic.slack_channel_id,
             topic.slack_thread_ts,
           ),
+          task_session: taskSessionOf(topic.task_session_id),
         },
         messages: page.map(({ message }) => {
           if (message.source !== "web" || message.id === null) return message;

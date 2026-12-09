@@ -37,6 +37,7 @@ const PAGE = listDmTopicsResponseSchema.parse({
       open: true,
       last_turn: { state: "waiting", decision: null, end_reason: null },
       slack_thread: null,
+      task_session: null,
     },
   ],
   next_cursor: "eyJ4IjoxfQ",
@@ -49,6 +50,7 @@ const TOPIC_READ = readDmTopicResponseSchema.parse({
     started_at: "2026-12-07T05:02:00.000Z",
     open: false,
     slack_thread: null,
+    task_session: null,
   },
   messages: [
     {
