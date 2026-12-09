@@ -11,10 +11,10 @@ import { currentDeadline } from "@werft-ai/db/pool";
 import {
   type AuthorizationPolicy,
   type Caller,
+  requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { slackEventsUrl } from "../wiring/chat-slack.ts";
-import { requireSignInAdmin } from "./provider-admin.ts";
 import { computedEventsBase, parseEventsPublicUrl } from "./slack-config.ts";
 
 /**

@@ -7,46 +7,11 @@ import {
   SESSION_SCOPE_VALUES,
   SETUP_LINK_TTL_HOURS,
   scopesForRole,
-  type UserLocale,
-  type ViewMark,
   WEB_SESSION_COOKIE_NAME,
-  type WebSessionId,
 } from "@werft-ai/contracts";
-import {
-  type ApiKeyRecord,
-  bootstrapAdmin,
-  consumePasswordReset,
-  countLiveAdmins,
-  createWebSession,
-  type Database,
-  findLiveMembership,
-  findUserForLogin,
-  findWorkspace,
-  issuePasswordReset,
-  issueSetupLink as issueSetupLinkRow,
-  listLoginSessions,
-  markViewSeen,
-  readViewMark,
-  renewWebSession,
-  resolveWebSession,
-  revokeLoginSession,
-  revokeOtherLoginSessions,
-  revokeWebSession,
-  setUserLocale,
-  setupLinkIsLive,
-  signInWithExternalIdentity,
-} from "@werft-ai/db";
+import type { ApiKeyRecord } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type {
-  BootstrapInput,
-  ConsumePasswordResetInput,
-  ExternalSignInInput,
-  IdentityStore,
-  IssuePasswordResetInput,
-  IssueSetupLinkInput,
-  ResolvedWebSession,
-  ViewMarkOwner,
-} from "@werft-ai/platform";
+import type { IdentityStore, ResolvedWebSession } from "@werft-ai/platform";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { type ApiKeyStore, hashApiKey } from "./keys.ts";
@@ -62,78 +27,6 @@ export const WEB_SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const WEB_SESSION_RENEW_AFTER_MS = 60 * 60 * 1000;
 // Live sessions one user may hold; the next login drops the oldest.
 export const WEB_SESSIONS_PER_USER = 10;
-
-export class DatabaseIdentityStore implements IdentityStore {
-  constructor(private readonly db: Database) {}
-  countLiveAdmins() {
-    return countLiveAdmins(this.db);
-  }
-  bootstrap(input: BootstrapInput) {
-    return bootstrapAdmin(this.db, input);
-  }
-  issueSetupLink(input: IssueSetupLinkInput) {
-    return issueSetupLinkRow(this.db, input);
-  }
-  setupLinkIsLive(tokenHash: Uint8Array) {
-    return setupLinkIsLive(this.db, tokenHash);
-  }
-  issuePasswordReset(input: IssuePasswordResetInput) {
-    return issuePasswordReset(this.db, input);
-  }
-  consumePasswordReset(input: ConsumePasswordResetInput) {
-    return consumePasswordReset(this.db, input);
-  }
-  findUserForLogin(email: string) {
-    return findUserForLogin(this.db, email);
-  }
-  findLiveMembership(userId: string) {
-    return findLiveMembership(this.db, userId);
-  }
-  findWorkspace(workspaceId: string) {
-    return findWorkspace(this.db, workspaceId);
-  }
-  createWebSession(input: {
-    id: string;
-    userId: string;
-    verifiedPasswordHash: string;
-    tokenHash: Uint8Array;
-    ttlMs: number;
-    userAgent: string | null;
-    maxLive: number;
-  }) {
-    return createWebSession(this.db, input);
-  }
-  signInWithExternalIdentity(input: ExternalSignInInput) {
-    return signInWithExternalIdentity(this.db, input);
-  }
-  resolveWebSession(tokenHash: Uint8Array) {
-    return resolveWebSession(this.db, tokenHash);
-  }
-  renewWebSession(sessionId: string, ttlMs: number, renewAfterMs: number) {
-    return renewWebSession(this.db, sessionId, ttlMs, renewAfterMs);
-  }
-  revokeWebSession(tokenHash: Uint8Array) {
-    return revokeWebSession(this.db, tokenHash);
-  }
-  listLoginSessions(userId: string) {
-    return listLoginSessions(this.db, userId);
-  }
-  revokeLoginSession(userId: string, sessionId: WebSessionId) {
-    return revokeLoginSession(this.db, userId, sessionId);
-  }
-  revokeOtherLoginSessions(userId: string, keep: WebSessionId) {
-    return revokeOtherLoginSessions(this.db, userId, keep);
-  }
-  setUserLocale(userId: string, locale: UserLocale) {
-    return setUserLocale(this.db, userId, locale);
-  }
-  readViewMark(owner: ViewMarkOwner, view: ViewMark) {
-    return readViewMark(this.db, owner, view);
-  }
-  markViewSeen(owner: ViewMarkOwner, view: ViewMark, seenAt: Date) {
-    return markViewSeen(this.db, owner, view, seenAt);
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Tokens and passwords

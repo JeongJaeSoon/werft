@@ -14,6 +14,7 @@ import {
   createPostgresInviteStore,
   createPostgresMemberStore,
   createPostgresSessionShareStore,
+  DatabaseIdentityStore,
   memberships,
   users,
   workspaces,
@@ -29,7 +30,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import {
