@@ -87,8 +87,14 @@ export const slackJa = {
   "agent.tabs.slack": "Slack",
   "agents.flow.channels": "チャンネル接続",
   "slack.app": "Slack アプリ",
-  "slack.verifyNeeded":
-    "アプリはインストール済みですが、イベント登録の確認が必要です。管理者に確認してください。",
+  "slack.installLeft.eventsUrl":
+    "アプリはインストール済みですが、イベントを受け取る https アドレスがないため Slack イベントを登録できませんでした。ワークスペースの Slack 設定にイベントアドレスを保存してから、Slack タブで再確認を押してください。",
+  "slack.installLeft.finalize":
+    "アプリはインストール済みですが、イベント登録とチャンネル参加を終えられませんでした。Slack タブでイベントアドレスを再確認し、チャンネルの状態を確認してください。",
+  "slack.installLeft.configError":
+    "アプリはインストール済みですが、Slack がアプリのトークンまたは権限を拒否したため、チャンネルを確認できませんでした。Slack タブのチャンネル一覧で理由を確認してください。",
+  "slack.installLeft.joinFailed":
+    "アプリはインストール済みですが、ボットがチャンネルに参加できませんでした。Slack タブのチャンネル一覧で理由を確認してください。",
   "slack.joinHintAuto":
     "公開チャンネルは応答をオンにするとボットが自動で参加します。非公開チャンネルには /invite でボットを招待してください。",
   "slack.appId": "アプリ ID",
@@ -357,6 +363,17 @@ export const slackJa = {
     "U または W で始まる Slack ユーザー ID を入力してください。",
   "slack.search": "チャンネルを検索",
   "slack.privateInvite": "/invite が必要",
+  "slack.joinFailed": "参加失敗",
+  "slack.joinFailedWhy":
+    "アーカイブされたチャンネルか、ワークスペースのポリシーがボットの参加を止めました。",
+  "slack.joinFailedRetry":
+    "アーカイブを解除するかポリシーを変えてから、このチャンネルの使用をオフにしてオンに戻すと、もう一度参加します。",
+  "slack.configError": "チャンネル設定の確認が必要",
+  "slack.configErrorWhy":
+    "Slack がアプリのトークンまたは権限を拒否したため、ボットがチャンネルにいるか分かりません。",
+  "slack.configErrorRetry":
+    "Slack アプリを再インストールすると、もう一度確認して参加します。",
+  "slack.slackErrorCode": "(Slack エラー: {code})",
   "slack.pendingApproval": "承認待ち",
   "slack.pendingApprovalHint":
     "エージェントの管理者が承認するまで、このチャンネルのメッセージには返信しません。",

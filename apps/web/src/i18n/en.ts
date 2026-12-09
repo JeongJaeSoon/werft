@@ -87,8 +87,14 @@ export const slackEn = {
   "agent.tabs.slack": "Slack",
   "agents.flow.channels": "Connect channels",
   "slack.app": "Slack app",
-  "slack.verifyNeeded":
-    "The app is installed, but event registration needs verification. Contact your administrator.",
+  "slack.installLeft.eventsUrl":
+    "The app is installed, but with no https address to receive events, Slack events were not registered. Save an events address in the workspace Slack settings, then press Recheck on the Slack tab.",
+  "slack.installLeft.finalize":
+    "The app is installed, but event registration and channel joins did not finish. Recheck the events address on the Slack tab and look at the channel states.",
+  "slack.installLeft.configError":
+    "The app is installed, but Slack refused the app's token or permissions, so the channels could not be checked. See why in the Slack tab's channel list.",
+  "slack.installLeft.joinFailed":
+    "The app is installed, but the bot could not join a channel. See why in the Slack tab's channel list.",
   "slack.joinHintAuto":
     "The bot automatically joins public channels when responses are enabled. Invite the bot to private channels with /invite.",
   "slack.appId": "App ID",
@@ -354,6 +360,16 @@ export const slackEn = {
   "slack.botIdInvalid": "Enter a Slack user ID that starts with U or W.",
   "slack.search": "Find channels",
   "slack.privateInvite": "/invite required",
+  "slack.joinFailed": "Join failed",
+  "slack.joinFailedWhy":
+    "The channel is archived, or a workspace policy kept the bot out.",
+  "slack.joinFailedRetry":
+    "Unarchive it or change the policy, then turn this channel's use off and on to join again.",
+  "slack.configError": "Check channel settings",
+  "slack.configErrorWhy":
+    "Slack refused the app's token or permissions, so whether the bot is in the channel is unknown.",
+  "slack.configErrorRetry": "Reinstall the Slack app to check and join again.",
+  "slack.slackErrorCode": "(Slack error: {code})",
   "slack.pendingApproval": "Awaiting approval",
   "slack.pendingApprovalHint":
     "The bot does not answer in this channel until one of the agent's admins approves it.",
