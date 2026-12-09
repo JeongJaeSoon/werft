@@ -2735,8 +2735,8 @@
     {
       "idx": 485,
       "version": "7",
-      "when": 1796774861489,
-      "tag": "0485_workspace_mcp_tools_too_large",
+      "when": 1796771606306,
+      "tag": "0485_drop_retired_tables",
       "breakpoints": true
     }
   ]

@@ -33,9 +33,6 @@ export {
   rolloutOf,
 } from "../agents/index.ts";
 
-// The Slack notice approval is retired: nothing here reads or writes
-// `slack_notice_approvals`. Its rows stay until the table is dropped.
-
 type Place = { workspaceId: string; agentId: string };
 
 // Lock order: the actor's membership, then the agent, as the identity and
