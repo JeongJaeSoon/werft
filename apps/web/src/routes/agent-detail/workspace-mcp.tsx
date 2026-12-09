@@ -37,13 +37,8 @@ import { reasonCode } from "../../components/refusal.ts";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { MCP_STATE_BADGE } from "../workspace-mcp-servers.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
-
-export const STATE_BADGE = {
-  none: "gray",
-  active: "green",
-  needs_reauth: "amber",
-} as const;
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
   scopedKey(client, "agent-workspace-mcp", agentId);
@@ -243,7 +238,7 @@ function ServerRow({
           <Text as="span" weight="medium" className="wrap-anywhere">
             <Code size="inherit">{server.name}</Code>
           </Text>
-          <Badge variant={STATE_BADGE[server.state]}>
+          <Badge variant={MCP_STATE_BADGE[server.state]}>
             {t(`workspaceMcp.state.${server.state}`)}
           </Badge>
         </div>

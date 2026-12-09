@@ -41,6 +41,7 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { ACHIEVEMENT_STATE_BADGE } from "./session-achievements.tsx";
 
 const DAY_MS = 86_400_000;
 
@@ -70,11 +71,11 @@ export function achievementPeriod(
 
 type Recent = UsageAchievementsResponse["recent"][number];
 
-export const STATE_BADGE = {
-  auto: ["green", "achievements.state.counted"],
-  confirmed: ["green", "achievements.state.counted"],
-  needs_review: ["amber", "achievements.state.needsReview"],
-  rejected: ["gray", "achievements.state.rejected"],
+const STATE_LABEL = {
+  auto: "achievements.state.counted",
+  confirmed: "achievements.state.counted",
+  needs_review: "achievements.state.needsReview",
+  rejected: "achievements.state.rejected",
 } as const;
 
 export function AchievementsScreen() {
@@ -444,7 +445,8 @@ export function AchievementsScreen() {
 
 function RecentRow({ row }: { readonly row: Recent }) {
   const { t, locale } = useI18n();
-  const [variant, state] = STATE_BADGE[row.review_state];
+  const variant = ACHIEVEMENT_STATE_BADGE[row.review_state];
+  const state = STATE_LABEL[row.review_state];
   const github =
     row.evidence_kind === "github_pull_request" ||
     row.evidence_kind === "github_review";

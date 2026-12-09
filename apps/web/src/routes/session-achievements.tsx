@@ -36,7 +36,8 @@ export const OUT_FILES_ID = "session-out-files";
 // A judgment follows evidence the refresher reads once a minute.
 const ACHIEVEMENTS_REFETCH_MS = 60_000;
 
-export const STATE_BADGE = {
+/** A judgment's review state as a badge color; the achievements list uses it too. */
+export const ACHIEVEMENT_STATE_BADGE = {
   auto: "green",
   confirmed: "green",
   needs_review: "amber",
@@ -253,7 +254,7 @@ function AchievementRow({
           weight="medium"
           className="flex min-w-0 flex-wrap items-center gap-2"
         >
-          <Badge variant={STATE_BADGE[state]}>
+          <Badge variant={ACHIEVEMENT_STATE_BADGE[state]}>
             {t(`session.achievements.state.${state}`)}
           </Badge>
           {name}

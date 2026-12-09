@@ -81,7 +81,8 @@ export function workspaceMcpRefusal(
   return refusalText(t, error, "workspace.manage", role);
 }
 
-export const STATE_BADGE = {
+/** A connection's state as a badge color; the agent's MCP tab uses it too. */
+export const MCP_STATE_BADGE = {
   none: "gray",
   active: "green",
   needs_reauth: "amber",
@@ -370,7 +371,7 @@ function ServerRow({
             <Text as="span" weight="medium" className="wrap-anywhere">
               <Code size="inherit">{name}</Code>
             </Text>
-            <Badge variant={STATE_BADGE[connection.state]}>
+            <Badge variant={MCP_STATE_BADGE[connection.state]}>
               {t(`workspaceMcp.state.${connection.state}`)}
             </Badge>
             <Badge>
