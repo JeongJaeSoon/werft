@@ -517,6 +517,8 @@ services:
       HTTPS_PROXY: *worker-proxy-url
       # The credential routes are the proxy's own, not behind its forward port.
       NO_PROXY: localhost,127.0.0.1,::1,egress-proxy
+      # Bun's node:http follows the proxy variables only when told to.
+      NODE_USE_ENV_PROXY: "1"
       LOG_LEVEL: ${LOG_LEVEL:-info}
     networks: [conversation-runtime]
     # Healthy while its loop keeps reaching the API.

@@ -3214,6 +3214,7 @@ describe("the conversation runtime in compose", () => {
         "HTTPS_PROXY",
         "HTTP_PROXY",
         "LOG_LEVEL",
+        "NODE_USE_ENV_PROXY",
         "NO_PROXY",
         "WORKER_EGRESS_CREDENTIAL_URL",
         "WORKER_GATEWAY_URL",

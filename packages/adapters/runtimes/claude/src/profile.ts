@@ -221,6 +221,11 @@ export function runtimeEnvironment(
       ? value
       : proxyUrlWithReportToken(value, config.egressReportToken);
   }
+  // What makes a `bun` or `node` script a tool runs follow those variables:
+  // without it their node:http looks its destination up itself.
+  if (host.NODE_USE_ENV_PROXY !== undefined) {
+    environment.NODE_USE_ENV_PROXY = host.NODE_USE_ENV_PROXY;
+  }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));
   }
