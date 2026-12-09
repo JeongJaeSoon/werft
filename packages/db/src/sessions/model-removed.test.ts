@@ -330,13 +330,30 @@ describe("a session whose model left its connection's list", () => {
     ).toBe("first input");
   });
 
-  test("is stopped the same way while it awaits takeover, and after the takeover runs from the message that waited once the model is listed", async () => {
+  test("is left in line while it awaits takeover, stopped the same way once taken over, and after that runs from the message that waited once the model is listed", async () => {
     const sessionId = await queuedSession();
     const launch = await launchSession(db, { sessionId });
     // Its requester left between the launch and the worker's claim.
     await db
       .update(schema.sessions)
       .set({ takeoverRequiredAt: new Date() })
+      .where(eq(schema.sessions.id, sessionId));
+    await expect(bootstrap(removed, launch)).rejects.toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    expect(await state(sessionId)).toMatchObject({
+      model: TEST_MODEL,
+      status: "queued",
+      turns: ["queued"],
+      inLine: true,
+      stops: [],
+    });
+    // Taken over, with the model still off the list: the same launch's claim
+    // meets the stop.
+    await db
+      .update(schema.sessions)
+      .set({ takeoverRequiredAt: null })
       .where(eq(schema.sessions.id, sessionId));
     expect(await stopped(removed, launch)).toMatchObject(REFUSED);
     expect(await state(sessionId)).toMatchObject({
@@ -345,11 +362,6 @@ describe("a session whose model left its connection's list", () => {
       inLine: false,
       stops: [STOP],
     });
-    // Taken over, with the model still off the list: the same stop.
-    await db
-      .update(schema.sessions)
-      .set({ takeoverRequiredAt: null })
-      .where(eq(schema.sessions.id, sessionId));
     await send(sessionId, "second input");
     await stoppedAtNextTurn(sessionId);
     expect((await state(sessionId)).stops).toEqual([STOP, STOP]);
