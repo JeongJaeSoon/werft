@@ -58,8 +58,8 @@ function setup(
     /** What the mount answers of the session's earlier attempts. */
     earlier?: MemoryDropped;
     maxTurnMs?: number;
-    /** The index line each turn's start is handed. */
-    indexNotice?: () => string | undefined;
+    /** The folder line each turn's start is handed. */
+    folderNotice?: () => string | undefined;
     /** What the engine answers to whether it already holds an input. */
     holds?: () => Promise<boolean>;
     /** A real memory port in place of the recording one. */
@@ -108,7 +108,7 @@ function setup(
       options.turnEnded?.();
       return options.dropped ?? [];
     },
-    indexNotice: () => options.indexNotice?.(),
+    folderNotice: () => options.folderNotice?.(),
   };
   if (options.holds !== undefined) run.holdsInput = options.holds;
   run.interrupt = async () => ({ stillQueued: [] });
@@ -718,7 +718,7 @@ describe("the agent's memory folder through the worker host", () => {
       // The input ends with the turn's own message, after the lines.
       ends: (message) => (message.endsWith("one") ? "error" : "done"),
       dropped: ["notes.md"],
-      indexNotice: () =>
+      folderNotice: () =>
         seen.filter((line) => line.startsWith("input ")).length < 2
           ? "The index is long."
           : undefined,
@@ -737,7 +737,7 @@ describe("the agent's memory folder through the worker host", () => {
 
   test("a worker whose claim carries no folder hands no turn the index line", async () => {
     const { gateway, worker, seen } = setup({
-      indexNotice: () => "The index is long.",
+      folderNotice: () => "The index is long.",
     });
     gateway.enqueue("one", { memoryAccess: "read_write" });
     await worker.runLoop();

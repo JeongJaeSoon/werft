@@ -184,7 +184,7 @@ describe("WorkerHost boundary stop", () => {
           seen.push("put back");
           return [];
         },
-        indexNotice: () => undefined,
+        folderNotice: () => undefined,
       },
     );
     const { loop } = await asked(run, gateway, worker, {

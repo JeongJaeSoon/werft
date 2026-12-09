@@ -66,6 +66,8 @@ export type MemoryChange = {
   bytes?: number;
   /** The bytes of the server's copy, for a file the folder had. */
   before?: number;
+  /** Set for a deferred file handed in again as the folder laid it out. */
+  again?: true;
 };
 
 type HarvestScope = Omit<MemoryHarvestRequest, "files" | "unread">;
@@ -440,10 +442,11 @@ export class MemoryFolder {
     const changes: MemoryChange[] = [];
     for (const [path, body] of found) {
       const had = this.files.get(path);
+      const deferred = this.deferred.get(path);
       // A deferred file goes in again even as it was laid out.
       if (
         had === undefined ||
-        this.deferred.has(path) ||
+        deferred !== undefined ||
         !body.equals(Buffer.from(had.body))
       ) {
         changes.push({
@@ -451,6 +454,9 @@ export class MemoryFolder {
           baseRevision: had?.revision ?? null,
           body,
           ...(had === undefined ? {} : { before: Buffer.byteLength(had.body) }),
+          ...(deferred !== undefined && body.equals(Buffer.from(deferred))
+            ? { again: true as const }
+            : {}),
         });
       }
     }
@@ -574,8 +580,7 @@ export class MemoryFolder {
  * names a path or a body; `notice` is what the next turn's input starts
  * with, when another session changed lines this one changed too, a file was
  * refused as merged with another session's changes or held apart from them,
- * a file the turn deleted was kept as another session wrote it, or the files
- * deferred for the folder's room are others than the engine was told of.
+ * or a file the turn deleted was kept as another session wrote it.
  */
 export type MemoryHarvested = {
   changed: number;
@@ -675,7 +680,7 @@ export function apartInputLine(paths: readonly string[]): string | undefined {
 
 /**
  * The line a turn's input starts with when the files the folder had no room
- * for are others than it was last told: they are in the session's folder
+ * for are others than it was last told: they are in this attempt's folder
  * only, and nothing else tells the engine they are not saved.
  */
 export function deferredInputLine(
@@ -683,7 +688,7 @@ export function deferredInputLine(
 ): string | undefined {
   if (paths.length === 0) return undefined;
   return [
-    `These memory files are not saved yet: the memory folder holds ${MEMORY_FOLDER_MAX_FILES} files and ${MEMORY_FOLDER_MAX_BYTES / 1024 / 1024} MiB at most, and they would have taken it past that. They are only in this session's folder, and are gone when the session ends. Shorten or merge other memory files when a turn lets you write memory, and these are saved again when that turn ends:`,
+    `These memory files are not saved yet: the memory folder holds ${MEMORY_FOLDER_MAX_FILES} files and ${MEMORY_FOLDER_MAX_BYTES / 1024 / 1024} MiB at most, and they would have taken it past that. They are only in your folder for this run of the session, and are gone when it ends: a pause, a time limit or a restart ends it. Shorten or merge other memory files when a turn lets you write memory, and these are saved again when that turn ends:`,
     ...named(paths),
   ].join("\n");
 }
@@ -800,18 +805,27 @@ export function sessionMemoryFolder(
       folder?.turnStarts(access);
     },
     /**
-     * The line for a turn's input when the index file is longer than the
-     * engine loads: once, and again only after it changed and still is.
+     * The lines for a turn's input of the folder itself: the index file
+     * longer than the engine loads, once, and again only after it changed
+     * and still is; and the files deferred for the folder's room, whenever
+     * they are others than the engine was last told of, however a harvest
+     * came to defer them.
      */
-    indexNotice(): string | undefined {
+    folderNotice(): string | undefined {
       // An off turn has no folder to read it in; a later turn is told.
       if (offTurn) return undefined;
       const body = folder?.body(MEMORY_INDEX_FILE);
-      const line = body === undefined ? undefined : indexInputLine(body);
+      let line = body === undefined ? undefined : indexInputLine(body);
       if (line === undefined) toldIndex = undefined;
-      if (line === undefined || body === toldIndex) return undefined;
-      toldIndex = body;
-      return line;
+      if (body === toldIndex) line = undefined;
+      else if (line !== undefined) toldIndex = body;
+      const deferred = folder?.deferredPaths() ?? [];
+      const listed = deferred.join("\n");
+      const deferredLine =
+        listed === toldDeferred ? undefined : deferredInputLine(deferred);
+      toldDeferred = listed;
+      const lines = [line, deferredLine].filter((one) => one !== undefined);
+      return lines.length === 0 ? undefined : lines.join("\n\n");
     },
     /**
      * Hands in what the turn changed and leaves the folder as the server
@@ -859,12 +873,6 @@ export function sessionMemoryFolder(
       const kept = mine.answered.filter(
         (file) => file.outcome === "accepted" && deleted.has(file.path),
       );
-      const deferred = held.deferredPaths();
-      const deferredLine =
-        deferred.join("\n") === toldDeferred
-          ? undefined
-          : deferredInputLine(deferred);
-      toldDeferred = deferred.join("\n");
       const told = [
         unmergedInputLine(
           mine.answered.flatMap((file) =>
@@ -890,7 +898,6 @@ export function sessionMemoryFolder(
           ),
         ),
         keptInputLine(kept.map((file) => file.path)),
-        deferredLine,
       ].filter((line) => line !== undefined);
       const notice = told.length === 0 ? undefined : told.join("\n\n");
       return {
@@ -905,7 +912,9 @@ export function sessionMemoryFolder(
     },
     /**
      * The folder as the server last took it: what was not handed in is
-     * gone. Answers the paths the turn changed that were not handed in.
+     * gone, but for the deferred files. Answers the paths the turn changed
+     * that were not handed in; a deferred file the turn left as it was is
+     * no change of the turn, and `folderNotice` tells of it.
      */
     turnEnded: (): string[] => {
       const left = open;
@@ -924,6 +933,7 @@ export function sessionMemoryFolder(
       // A folder that could not be listed names no file.
       return changes.flatMap((change) =>
         answered.has(change.path) ||
+        change.again === true ||
         change.path === MEMORY_HARVEST_WHOLE_TURN_PATH
           ? []
           : [change.path],

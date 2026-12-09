@@ -288,8 +288,8 @@ export type WorkerHostOptions = {
    * write it; `harvest` hands in what such a turn changed and leaves the
    * folder as the server took it; `turnEnded` puts it back as it last stood,
    * whatever the turn left, and answers the paths the turn changed that were
-   * not handed in; `indexNotice` is a line for a turn's input when the index
-   * file is longer than the engine loads; `earlierDropped` is what the mount
+   * not handed in; `folderNotice` is a line for a turn's input on an index
+   * file too long or files deferred for room; `earlierDropped` is what mount
    * answered of files the session's earlier attempts changed and could not
    * tell. Absent, no engine keeps memory.
    */
@@ -301,7 +301,7 @@ export type WorkerHostOptions = {
       scope: Omit<MemoryHarvestRequest, "files" | "unread">,
     ): Promise<MemoryHarvested>;
     turnEnded(): readonly string[];
-    indexNotice(): string | undefined;
+    folderNotice(): string | undefined;
   };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
@@ -2259,7 +2259,7 @@ export class WorkerHost {
         droppedInputLine(unsaid.paths, unsaid.more),
         this.memoryDirectory === undefined
           ? undefined
-          : this.options.memory?.indexNotice(),
+          : this.options.memory?.folderNotice(),
       ].filter((line) => line !== undefined);
       await this.deliver(
         run,
