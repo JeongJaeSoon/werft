@@ -176,12 +176,16 @@ export type FakeGitHub = {
   /**
    * The next `count` REST calls (not token issues) answer a rate limit:
    * `secondary` is a 403 with `retry-after`, `primary` a 429 with
-   * `x-ratelimit-remaining: 0` and `x-ratelimit-reset`.
+   * `x-ratelimit-remaining: 0` and `x-ratelimit-reset` (GraphQL: a 200
+   * with a RATE_LIMITED error). `unheaded` is `primary` with no
+   * `x-ratelimit-*` or `retry-after` header at all. With `path`, only calls
+   * whose `/{rest}?{query}` under the repository, or `/graphql`, matches.
    */
   rateLimitNext(
     count: number,
-    limit: "primary" | "secondary",
+    limit: "primary" | "secondary" | "unheaded",
     retryAfterSeconds?: number,
+    path?: RegExp,
   ): void;
   pullRequests(owner: string, name: string): FakeGitHubPullRequest[];
   /** Merges, closes or reopens a pull request as a person on GitHub would. */
@@ -603,8 +607,9 @@ export async function startFakeGitHub(
   }>();
   let limited: {
     count: number;
-    limit: "primary" | "secondary";
+    limit: "primary" | "secondary" | "unheaded";
     retryAfter: number;
+    path?: RegExp | undefined;
   } = { count: 0, limit: "secondary", retryAfter: 1 };
   let rateHeaders: Record<string, string> = {};
   let failures: { count: number; status: number; path?: RegExp | undefined } = {
@@ -647,8 +652,11 @@ export async function startFakeGitHub(
   const origin = () =>
     `http://${options.hostname ?? "127.0.0.1"}:${server.port}`;
 
-  function rateLimited(): Response | undefined {
+  function rateLimited(path: string): Response | undefined {
     if (limited.count <= 0) return undefined;
+    if (limited.path !== undefined && !limited.path.test(path)) {
+      return undefined;
+    }
     limited.count -= 1;
     if (limited.limit === "secondary") {
       return Response.json(
@@ -657,6 +665,12 @@ export async function startFakeGitHub(
             "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.",
         },
         { status: 403, headers: { "retry-after": String(limited.retryAfter) } },
+      );
+    }
+    if (limited.limit === "unheaded") {
+      return Response.json(
+        { message: "API rate limit exceeded" },
+        { status: 429 },
       );
     }
     const reset = Math.ceil(now().getTime() / 1000) + limited.retryAfter;
@@ -679,7 +693,11 @@ export async function startFakeGitHub(
   async function graphqlAnswer(
     grant: Issued,
     body: { query?: unknown; variables?: Record<string, unknown> } | null,
-  ): Promise<{ status: number; payload: unknown }> {
+  ): Promise<{
+    status: number;
+    payload: unknown;
+    headers?: Record<string, string>;
+  }> {
     const variables = body?.variables ?? {};
     const key = [...served.entries()].find(
       ([, repo]) => nodeIdOf(repo.id) === variables.repository,
@@ -702,9 +720,25 @@ export async function startFakeGitHub(
         },
       };
     }
-    const waited = rateLimited();
+    const waited = rateLimited("/graphql");
     if (waited) {
-      return { status: waited.status, payload: await waited.json() };
+      const headers = Object.fromEntries(
+        [...waited.headers].filter(
+          ([name]) => name.startsWith("x-ratelimit-") || name === "retry-after",
+        ),
+      );
+      // GitHub answers GraphQL's primary limit with a 200 that names it.
+      return waited.status === 429
+        ? {
+            status: 200,
+            payload: {
+              errors: [
+                { type: "RATE_LIMITED", message: "API rate limit exceeded" },
+              ],
+            },
+            headers,
+          }
+        : { status: waited.status, payload: await waited.json(), headers };
     }
     const shas: string[] = [];
     for (let n = 0; typeof variables[`o${n}`] === "string"; n += 1) {
@@ -741,7 +775,11 @@ export async function startFakeGitHub(
     const body = (await request.json().catch(() => null)) as Parameters<
       typeof graphqlAnswer
     >[1];
-    let answer: { status: number; payload: unknown };
+    let answer: {
+      status: number;
+      payload: unknown;
+      headers?: Record<string, string>;
+    };
     if (carried === undefined) {
       answer = { status: 401, payload: { message: "Bad credentials" } };
     } else if (answered?.path.test("/graphql")) {
@@ -762,7 +800,10 @@ export async function startFakeGitHub(
     });
     return new Response(json, {
       status: answer.status,
-      headers: { "content-type": "application/json; charset=utf-8" },
+      headers: {
+        ...answer.headers,
+        "content-type": "application/json; charset=utf-8",
+      },
     });
   }
 
@@ -799,7 +840,7 @@ export async function startFakeGitHub(
     ) {
       return notFound();
     }
-    const limit = rateLimited();
+    const limit = rateLimited(`${rest}${url.search}`);
     if (limit) return limit;
     if (
       failures.count > 0 &&
@@ -1670,8 +1711,8 @@ export async function startFakeGitHub(
         (entry) => entry.pull_number === pullNumber,
       );
     },
-    rateLimitNext(count, limit, retryAfterSeconds = 1) {
-      limited = { count, limit, retryAfter: retryAfterSeconds };
+    rateLimitNext(count, limit, retryAfterSeconds = 1, path) {
+      limited = { count, limit, retryAfter: retryAfterSeconds, path };
     },
     pullRequests(owner, name) {
       return served.get(`${owner}/${name}`)?.pulls ?? [];
