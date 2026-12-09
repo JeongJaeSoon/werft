@@ -836,4 +836,29 @@ describe("an unclaimed exit", () => {
     expect(failed.receipt?.status).toBe("failed");
     expect(failed.receipt?.error).toMatchObject({ code: "LAUNCH_FAILED" });
   });
+
+  test("of a session that is marked for a takeover and also has its execution revoked is counted as a failed launch, not given back", async () => {
+    const backend = new NonceHoldingBackend();
+    const { sessionId, receiptId, ref } = await launched(backend);
+    await db
+      .update(sessions)
+      .set({
+        takeoverRequiredAt: new Date(),
+        executionRevokedAt: new Date(),
+        executionRevokedReason: "agent_archived",
+      })
+      .where(eq(sessions.id, sessionId));
+    backend.exit(ref);
+
+    const exited = await pass(backend, ONE_FAILURE);
+    expect(exited.launchesAwaitingTakeover).toEqual([]);
+    expect(exited.launchesQuarantined).toEqual([ref]);
+    const [counted] = await launchesOf(sessionId);
+    expect(counted?.launchFailureCount).toBe(1);
+    const failed = await inputOf(sessionId, receiptId);
+    expect(failed.session).toBe("failed");
+    expect(failed.turns).toEqual(["failed"]);
+    expect(failed.receipt?.status).toBe("failed");
+    expect(failed.receipt?.error).toMatchObject({ code: "LAUNCH_FAILED" });
+  });
 });
