@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
+import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { PostDmMessageResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -85,7 +85,7 @@ export function DmComposer({
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const router = useRouter();
   const key = JSON.stringify(scopedKey(client, "dm-draft", agentId, topicId));
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? EMPTY);
   const { text, state } = draft;
@@ -146,8 +146,16 @@ export function DmComposer({
       void queryClient.invalidateQueries({
         queryKey: scopedKey(client, "dm-topic", agentId, sent.topic_id),
       });
-      if (topicId === null) {
-        void navigate({
+      // The caller may have gone elsewhere while it was sent; follow the new
+      // topic only from this agent's new-topic screen.
+      const here = router.state.matches.at(-1);
+      if (
+        topicId === null &&
+        here?.routeId === "/authed/dm/$agentId" &&
+        here.params.agentId === agentId &&
+        here.search.new === true
+      ) {
+        void router.navigate({
           to: "/dm/$agentId",
           params: { agentId },
           search: { topic: sent.topic_id },

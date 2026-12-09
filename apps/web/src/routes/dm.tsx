@@ -149,7 +149,8 @@ function DmLayout({
               title={t(agentId === null ? "dm.agents.pick" : "dm.topics.pick")}
             />
           ) : (
-            // A draft and its send key belong to one topic: another starts afresh.
+            // Drafts live in dm-composer's store by agent and topic; the key
+            // only lets the pane's own local state start afresh per topic.
             <DmTopicPane
               key={`${agentId}/${topicId}`}
               agentId={agentId}

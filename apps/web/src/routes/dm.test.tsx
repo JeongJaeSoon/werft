@@ -1936,6 +1936,92 @@ describe("웹 DM 입력창", () => {
     }
   });
 
+  /** A new-topic send for `one` that answers 201 with `made` once released. */
+  function slowNewTopic(one: AgentListItem, two: AgentListItem, made: string) {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let answered: () => void = () => {};
+    const done = new Promise<void>((resolve) => {
+      answered = resolve;
+    });
+    const routes = {
+      ...dmServer({
+        agents: [one, two],
+        topics: {
+          [one.id]: () => json(200, topicList([])),
+          [two.id]: () => json(200, topicList([])),
+        },
+        reads: {
+          [`${one.id}/dm/topics/${made}`]: () =>
+            json(200, topicRead(made, [message({ body: "하나의 첫 글" })])),
+        },
+      }),
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [linkedSlack("active")] }),
+      [`POST /v1/agents/${one.id}/dm/messages`]: async () => {
+        await held;
+        answered();
+        return json(201, sentAnswer(made, { seq: 1, mirror: "not_target" }));
+      },
+    };
+    // Lets the answer through and waits until the composer has handled it.
+    const answer = () =>
+      act(async () => {
+        release();
+        await done;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+    return { routes, answer };
+  }
+
+  test("새 주제를 보내는 중에 다른 에이전트로 가면 성공해도 그 화면과 기록에 머문다", async () => {
+    const one = agent("리뷰 도우미", true);
+    const two = agent("배포 도우미", true);
+    const made = crypto.randomUUID();
+    const { routes, answer } = slowNewTopic(one, two, made);
+    const { history } = renderAt(`/dm/${one.id}?new=1`, routes);
+    let messages = await pane("글");
+    write(
+      await within(messages).findByRole("textbox", { name: FIELD }),
+      "하나의 첫 글",
+    );
+    await within(messages).findByText(dmKo["dm.composer.sending"]);
+    await act(() => history.push(`/dm/${two.id}?new=1`));
+    messages = await pane("글");
+    await within(messages).findByRole("textbox", { name: FIELD });
+    const entries = history.length;
+    await answer();
+    expect(history.location.pathname).toBe(`/dm/${two.id}`);
+    expect(history.location.search.includes(made)).toBe(false);
+    expect(history.length).toBe(entries);
+    await act(() => history.back());
+    expect(history.location.pathname).toBe(`/dm/${one.id}`);
+    expect(history.location.search.includes(made)).toBe(false);
+  });
+
+  test("새 주제를 보내는 동안 그 화면에 그대로 있으면 성공한 뒤 받은 주제로 바뀐다", async () => {
+    const one = agent("리뷰 도우미", true);
+    const two = agent("배포 도우미", true);
+    const made = crypto.randomUUID();
+    const { routes, answer } = slowNewTopic(one, two, made);
+    const { history } = renderAt(`/dm/${one.id}?new=1`, routes);
+    const messages = await pane("글");
+    write(
+      await within(messages).findByRole("textbox", { name: FIELD }),
+      "하나의 첫 글",
+    );
+    await within(messages).findByText(dmKo["dm.composer.sending"]);
+    const entries = history.length;
+    await answer();
+    await waitFor(() =>
+      expect(history.location.search.includes(`topic=${made}`)).toBe(true),
+    );
+    expect(history.location.pathname).toBe(`/dm/${one.id}`);
+    expect(history.length).toBe(entries);
+  });
+
   test("한 에이전트의 주제와 새 주제에서 쓴 글과 기다림은 다른 에이전트로 가지 않는다", async () => {
     const one = agent("리뷰 도우미", true);
     const two = agent("배포 도우미", true);
