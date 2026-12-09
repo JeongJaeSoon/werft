@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import type {
+  ConversationInputId,
+  ConversationTurnId,
+} from "@werft-ai/contracts";
 import type { SurfaceOutboxEntry } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -11,6 +14,7 @@ import {
   conversationReplyDedupeKey,
   createPostgresConversationReplies,
 } from "./conversation-replies.ts";
+import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // v1-b/E1: a turn's "reply" decision posts its answer in its topic's thread,
@@ -435,6 +439,118 @@ describe("a web turn's reply decision", () => {
     );
     expect(await replies().post(relinked)).toBe("no_thread");
     expect(await outboxRowsOfTurn(relinked)).toEqual([]);
+  });
+
+  /** The person's web message in the turn's topic, owed its mirror. */
+  async function owedInput(turnId: ConversationTurnId) {
+    const id = crypto.randomUUID() as ConversationInputId;
+    await client.query(
+      "INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, requester_kind, requester_id, client_message_id, body, slack_mirror) SELECT $1, workspace_id, agent_id, topic_id, 1, 'user', requester_id, $2, 'hello from the web', 'pending' FROM conversation_turns WHERE id = $3",
+      [id, crypto.randomUUID(), turnId],
+    );
+    return id;
+  }
+
+  /** The input's mirror, enqueued for the top of the DM. */
+  async function enqueuedMirror(inputId: ConversationInputId) {
+    expect(
+      await outbox().enqueue({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        appId: SLACK_APP,
+        installationId: INSTALL,
+        kind: "input_mirror",
+        channelId: DM_CHANNEL,
+        threadTs: "",
+        surfaceUserId: null,
+        sessionId: null,
+        sessionLinkId: null,
+        body: { text: "hello from the web" },
+        dedupeKey: `input_mirror:${inputId}`,
+        inputId,
+      }),
+    ).toBe("enqueued");
+  }
+
+  /** The mirror row as a send left it: under way, waiting out a 429, sent, failed. */
+  const mirrorRow = (
+    inputId: ConversationInputId,
+    status: "sending" | "pending" | "sent" | "failed",
+    errorCode: string | null = null,
+  ) =>
+    client.query(
+      "UPDATE slack_outbox SET status = $2, error_code = $3, claim_token = CASE WHEN $2 = 'sending' THEN gen_random_uuid() END, lease_expires_at = CASE WHEN $2 = 'sending' THEN now() + interval '1 minute' END WHERE input_id = $1",
+      [inputId, status, errorCode],
+    );
+
+  test("an answer ended before its topic's mirror is posted waits for it, through a rate limit, and goes once into the thread the mirror opened", async () => {
+    const turnId = await webTurnOf({ threadTs: null });
+    const inputId = await owedInput(turnId);
+    // Nothing enqueued of the mirror yet: the answer waits, no row.
+    expect(await replies().post(turnId)).toBe("mirror_pending");
+    await enqueuedMirror(inputId);
+    expect(await replies().post(turnId)).toBe("mirror_pending");
+    await mirrorRow(inputId, "sending");
+    expect(await replies().post(turnId)).toBe("mirror_pending");
+    // Slack's 429 is a wait, not a failure: the answer still waits.
+    await mirrorRow(inputId, "pending", "ratelimited");
+    expect(await replies().post(turnId)).toBe("mirror_pending");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([]);
+    // The send's settle: the post opened the thread and places the topic.
+    const threadTs = nextTs();
+    await mirrorRow(inputId, "sent");
+    expect(
+      await db.transaction((tx) =>
+        mirrorPosted(
+          tx,
+          {
+            workspaceId: WORKSPACE,
+            inputId,
+            installationId: INSTALL,
+            channelId: DM_CHANNEL,
+            threadTs: "",
+          },
+          threadTs,
+        ),
+      ),
+    ).toBe("linked");
+    expect(await replies().post(turnId)).toBe("enqueued");
+    expect(await replies().post(turnId)).toBe("duplicate");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([
+      {
+        kind: "conversation_reply",
+        channel_id: DM_CHANNEL,
+        thread_ts: threadTs,
+        installation_id: INSTALL,
+        slack_app_id: SLACK_APP,
+        agent_id: AGENT,
+        session_id: null,
+        dedupe_key: `conversation_reply:${turnId}`,
+        body: { text: "From the web.", requested_by: "Grace Hopper" },
+      },
+    ]);
+  });
+
+  test("an answer whose topic's mirror failed for good ends with no row: no_thread", async () => {
+    const turnId = await webTurnOf({ threadTs: null });
+    const inputId = await owedInput(turnId);
+    await enqueuedMirror(inputId);
+    await mirrorRow(inputId, "failed", "channel_not_found");
+    expect(await replies().post(turnId)).toBe("no_thread");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([]);
+  });
+
+  test("an answer whose topic's mirror is no target, or unconfirmed, does not wait: no_thread", async () => {
+    for (const mirror of ["not_target", "unconfirmed"]) {
+      const turnId = await webTurnOf({ threadTs: null });
+      const inputId = await owedInput(turnId);
+      await client.query(
+        "UPDATE conversation_inputs SET slack_mirror = $2 WHERE id = $1",
+        [inputId, mirror],
+      );
+      expect(await replies().post(turnId), mirror).toBe("no_thread");
+      expect(await outboxRowsOfTurn(turnId)).toEqual([]);
+    }
   });
 
   test("a Slack turn keeps its own install alone: one not of its agent's app is no_thread, never the install a mirror would take", async () => {
