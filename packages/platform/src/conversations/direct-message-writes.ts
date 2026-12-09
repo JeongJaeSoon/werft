@@ -186,7 +186,7 @@ export function createDirectMessageWriteService(deps: {
         case "conflict":
           throw new SessionServiceError(
             "IDEMPOTENCY_CONFLICT",
-            "This client_message_id was sent before with another body",
+            "This client_message_id was sent before with another body or topic_id",
           );
         case "invalid":
           throw new SessionServiceError(

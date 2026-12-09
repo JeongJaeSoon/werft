@@ -1060,9 +1060,14 @@ describe("a workspace made before the markers were renamed", () => {
     const signal = new AbortController().signal;
 
     // The old marker is not ours any more, so the files are left alone...
-    expect(await placeInstructionFiles({ root, text: "new\n", signal })).toBe(
-      "kept",
-    );
+    expect(
+      await placeInstructionFiles({
+        root,
+        text: "new\n",
+        signal,
+        files: ["AGENTS.md", "CLAUDE.md"],
+      }),
+    ).toBe("kept");
     expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe(
       "stale platform rules\n",
     );

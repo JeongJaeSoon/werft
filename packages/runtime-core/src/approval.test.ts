@@ -4,6 +4,7 @@ import {
   ApprovalChannel,
   type ApprovalRequested,
   approvalInputHash,
+  rulesCover,
 } from "./approval.ts";
 
 function requested(localId: string, command = "ls"): ApprovalRequested {
@@ -122,6 +123,45 @@ describe("approvalInputHash", () => {
     );
     expect(approvalInputHash("Bash", { a: 1 })).not.toBe(
       approvalInputHash("Bash", { a: 2 }),
+    );
+  });
+});
+
+describe("rulesCover", () => {
+  const ls = { toolName: "Bash", ruleContent: "ls:*" };
+  const read = { toolName: "Read" };
+
+  test("covers an offer whose every rule was allowed as written", () => {
+    expect(rulesCover([ls, read], [ls])).toBe(true);
+    expect(rulesCover([ls, read], [read, ls])).toBe(true);
+  });
+
+  test("an offer with one rule not allowed is not covered", () => {
+    expect(rulesCover([ls], [ls, read])).toBe(false);
+  });
+
+  test("an empty offer is never covered", () => {
+    expect(rulesCover([ls], [])).toBe(false);
+    expect(rulesCover([], [])).toBe(false);
+  });
+
+  test("rules are compared as written, not matched the way the engine would", () => {
+    expect(rulesCover([{ toolName: "Bash" }], [ls])).toBe(false);
+    expect(rulesCover([ls], [{ toolName: "Bash" }])).toBe(false);
+    expect(
+      rulesCover(
+        [{ toolName: "Bash", ruleContent: "" }],
+        [{ toolName: "Bash" }],
+      ),
+    ).toBe(false);
+    expect(
+      rulesCover(
+        [{ toolName: "Bash", ruleContent: "ls:*" }],
+        [{ toolName: "Bash", ruleContent: "ls" }],
+      ),
+    ).toBe(false);
+    expect(rulesCover([{ toolName: "bash", ruleContent: "ls:*" }], [ls])).toBe(
+      false,
     );
   });
 });

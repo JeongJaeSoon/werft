@@ -8,13 +8,14 @@ import {
   type AnswerMembershipCheck,
   type ApprovalReminderRecipient,
   type ApprovalReminderStage,
+  type ApproverCandidate,
   approversOf,
   reminderRecipients,
   remindersDue,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
-  approverCandidates,
+  approverCandidatePages,
   createPostgresSessionShareStore,
   turnRowPlace,
 } from "../access-control/index.ts";
@@ -120,12 +121,15 @@ async function recipientsOf(
   if (at === null || at.workspaceId === null || at.agentId === null) {
     return null;
   }
-  const candidates = await approverCandidates(
+  const candidates: ApproverCandidate[] = [];
+  for await (const page of approverCandidatePages(
     db,
     at.workspaceId,
     at.agentId,
     at.requesterUserId,
-  );
+  )) {
+    candidates.push(...page);
+  }
   const [inChannel, anywhere, unconfirmed] = await Promise.all([
     approversOf(at, candidates, inThread),
     approversOf(at, candidates, deps.members),
