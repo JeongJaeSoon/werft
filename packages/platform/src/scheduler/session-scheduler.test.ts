@@ -133,6 +133,10 @@ class MemoryStore implements SchedulerStore {
     };
   }
 
+  async awaitsTakeover() {
+    return false;
+  }
+
   async workerImageRefusals() {
     return [...this.refusals];
   }

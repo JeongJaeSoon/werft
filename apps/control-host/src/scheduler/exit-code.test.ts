@@ -31,6 +31,7 @@ const clean: SchedulerRunSummary = {
   launchesRetracted: [],
   launchesEngineDropped: [],
   launchesLimitsChanged: [],
+  launchesAwaitingTakeover: [],
   networkScanFailed: false,
   networksFailed: [],
   networksReclaimed: [],

@@ -443,9 +443,10 @@ async function reconcile(
     // The failure is fenced on that credential and revokes it, so the same
     // dead resource is never counted twice.
     // One whose image or engine left the configuration since it was
-    // reserved exits because there is nothing it can claim, not because it
-    // fails: it is cleared and given back as its rebuild would be, so that
-    // exit never counts toward quarantine and its queued input is kept.
+    // reserved, or whose session was marked for a takeover since, exits
+    // because there is nothing it can claim, not because it fails: it is
+    // cleared and given back as its rebuild would be, so that exit never
+    // counts toward quarantine and its queued input is kept.
     const stored = storedIntentOf(execution);
     if (
       stored !== null &&
