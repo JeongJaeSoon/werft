@@ -53,9 +53,9 @@ describe("reasonCode", () => {
       const error = refused(409, "REVISION_CONFLICT", one);
       expect(reasonCode(error)).toBe(castCopy(error));
     }
-    expect(
-      reasonCode(because(409, "REVISION_CONFLICT", "name_taken")),
-    ).toBe("name_taken");
+    expect(reasonCode(because(409, "REVISION_CONFLICT", "name_taken"))).toBe(
+      "name_taken",
+    );
     // ApiError keeps a missing body as null.
     expect(reasonCode(refused(409, "REVISION_CONFLICT", undefined))).toBe(
       undefined,
@@ -95,7 +95,11 @@ describe("reasonKey", () => {
 describe("화면별 거절 문구", () => {
   test("성과 규칙: 이름이 겹치면 그 문구, 모르는 이유는 공통 문구", () => {
     expect(
-      changeRefusal(t, because(409, "REVISION_CONFLICT", "name_taken"), "admin"),
+      changeRefusal(
+        t,
+        because(409, "REVISION_CONFLICT", "name_taken"),
+        "admin",
+      ),
     ).toBe("같은 이름이 이미 있습니다.");
     expect(
       changeRefusal(

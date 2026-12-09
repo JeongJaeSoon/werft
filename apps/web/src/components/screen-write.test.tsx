@@ -84,7 +84,10 @@ async function keptAfterLeaving(
   return done.queryClient.getMutationCache().getAll().length;
 }
 
-const answer = <R,>(value: R) => () => Promise.resolve(value);
+const answer =
+  <R,>(value: R) =>
+  () =>
+    Promise.resolve(value);
 const refuse = (error: Error) => () => Promise.reject(error);
 
 describe("로그인 공급자 쓰기", () => {
@@ -94,9 +97,7 @@ describe("로그인 공급자 쓰기", () => {
   ];
 
   test("받아들여지면 목록과 로그인 설정을 다시 읽는다", async () => {
-    const { events } = await write((h) =>
-      useProviderWrite(answer({}), h),
-    );
+    const { events } = await write((h) => useProviderWrite(answer({}), h));
     expect(events).toEqual(["done", ...reread]);
   });
 
@@ -176,10 +177,7 @@ describe("워크스페이스 MCP 서버 쓰기", () => {
 
   test("거절되면 다시 읽지 않고, 거절은 화면 문구로 말한다", async () => {
     const { events } = await write((h) =>
-      useServerWrite(
-        refuse(refused(400, "BAD_REQUEST", "url_invalid")),
-        h,
-      ),
+      useServerWrite(refuse(refused(400, "BAD_REQUEST", "url_invalid")), h),
     );
     expect(events).toEqual([
       "refused URL이 올바르지 않습니다. URL 형식이어야 하고, 계정 정보(user@)나 #이 없어야 하며, https 주소는 IP 주소가 아닌 호스트 이름이어야 합니다.",

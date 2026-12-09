@@ -32,8 +32,8 @@ import { queryKeysOf, scopedKey } from "../api/queries.ts";
 import { type ManagedPermission, refusalText } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
-import { useScreenWrite } from "../components/screen-write.ts";
 import { focusBack } from "../components/row-menu.tsx";
+import { useScreenWrite } from "../components/screen-write.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 
 export type SettingsKind = "connection";
