@@ -132,9 +132,9 @@ function JoinTrouble({
   const { t } = useI18n();
   const copy = JOIN_TROUBLE[kind];
   return (
-    <span className="flex flex-col items-start gap-1">
+    <span className="flex min-w-0 flex-col items-start gap-1">
       <Badge variant={copy.variant}>{t(copy.badge)}</Badge>
-      <Text as="span" variant="sub">
+      <Text as="span" variant="sub" className="[overflow-wrap:anywhere]">
         {error
           ? `${t(copy.why)} ${t("slack.slackErrorCode", { code: error })}`
           : t(copy.why)}

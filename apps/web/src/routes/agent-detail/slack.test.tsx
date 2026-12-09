@@ -1294,6 +1294,30 @@ describe("Slack management", () => {
         );
       });
     }
+
+    test("lets a 64-character Slack code wrap inside the table column", async () => {
+      const code = "a".repeat(64);
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () =>
+          json(200, {
+            items: [
+              HOME_ROW,
+              {
+                ...BINDING,
+                surface_kind: "public_channel",
+                home: false,
+                membership: { state: "join_failed", error: code },
+              },
+            ],
+          }),
+      });
+      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const why = await within(list).findByText(
+        `${JOIN_FAILED_WHY} (Slack 오류: ${code})`,
+      );
+      expect(why.className).toContain("[overflow-wrap:anywhere]");
+    });
   });
 
   for (const refused of [false, true]) {
