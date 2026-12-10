@@ -302,6 +302,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // on, or with a skill attached: before and after.
   "set_workspace_mcp_default_install",
   "set_skill_default_install",
+  // An allowed address added to or removed from a workspace: the row's id,
+  // host:port, scope (the workspace or one agent), its network and whether
+  // the person acknowledged an internal-network address.
+  "allow_egress_destination",
+  "remove_egress_destination",
   // An admin's delete of one channel conversation's records (engagements,
   // channel summary, buffer), from the operator CLI: counts only.
   "delete_conversation_records",

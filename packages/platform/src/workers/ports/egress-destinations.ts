@@ -1,0 +1,68 @@
+import type {
+  EgressDestinationId,
+  EgressDestinationNetwork,
+} from "@werft-ai/contracts";
+import type { Principal } from "../../access-control/index.ts";
+import type { InstallationHostsCause } from "../../extensions/index.ts";
+
+export type EgressDestinationRecord = {
+  id: EgressDestinationId;
+  workspaceId: string;
+  /** Null: the whole workspace. */
+  agentId: string | null;
+  host: string;
+  port: number;
+  network: EgressDestinationNetwork;
+  createdBy: { userId: string; displayName: string } | null;
+  createdAt: Date;
+};
+
+/** The person changing the list, whose role the store reads again under lock. */
+export type EgressDestinationChange = {
+  principal: Principal;
+  actorUserId: string;
+  workspaceId: string;
+};
+
+export type EgressDestinationStore = {
+  list(workspaceId: string): Promise<EgressDestinationRecord[]>;
+  /**
+   * Adds the row with its receipt, or answers the row the workspace already
+   * has for that scope and host:port, writing nothing.
+   */
+  add(
+    input: EgressDestinationChange & {
+      id: EgressDestinationId;
+      agentId: string | null;
+      host: string;
+      port: number;
+      network: EgressDestinationNetwork;
+    },
+  ): Promise<
+    | { outcome: "added"; record: EgressDestinationRecord }
+    | { outcome: "existing"; record: EgressDestinationRecord }
+    | { outcome: "actor_inactive" }
+    | { outcome: "agent_not_found" }
+  >;
+  remove(
+    input: EgressDestinationChange & { id: EgressDestinationId },
+  ): Promise<{ outcome: "removed" | "not_found" | "actor_inactive" }>;
+  /** Every model connection's endpoint URL, enabled or not. */
+  connectionEndpoints(): Promise<string[]>;
+};
+
+/**
+ * What a host:port resolves to, judged as a model endpoint is: every address
+ * public, or every one private, or why it may not be added.
+ */
+export type EgressDestinationNetworkCheck = (url: string) => Promise<
+  | { network: EgressDestinationNetwork }
+  | {
+      problem:
+        | "address_not_allowed"
+        | "unreachable"
+        | "installation_hosts_unavailable"
+        | "installation_hosts_pending";
+      cause?: InstallationHostsCause;
+    }
+>;

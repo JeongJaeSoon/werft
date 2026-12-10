@@ -2759,6 +2759,13 @@
       "when": 1796911495051,
       "tag": "0488_unanswered_input_kept",
       "breakpoints": true
+    },
+    {
+      "idx": 489,
+      "version": "7",
+      "when": 1796915533272,
+      "tag": "0489_workspace_egress_destinations",
+      "breakpoints": true
     }
   ]
 }

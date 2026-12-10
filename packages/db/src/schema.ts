@@ -4756,6 +4756,40 @@ export const egressDenials = pgTable(
   ],
 );
 
+// An allowed address for the whole workspace (no agent) or one of its agents;
+// a removed row is deleted, and its receipts keep what it was.
+export const workspaceEgressDestinations = pgTable(
+  "workspace_egress_destinations",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id"),
+    host: text().notNull(),
+    port: integer().notNull(),
+    network: text().$type<"public" | "private">().notNull(),
+    createdByUserId: uuid("created_by_user_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("workspace_egress_destinations_scope_host_key")
+      .on(table.workspaceId, table.agentId, table.host, table.port)
+      .nullsNotDistinct(),
+    foreignKey({
+      name: "workspace_egress_destinations_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    check(
+      "workspace_egress_destinations_value_check",
+      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.network} IN ('public', 'private') AND ${table.host} <> '' AND ${table.host} = lower(${table.host}) AND ${table.host} !~ '[*/ ]'`,
+    ),
+  ],
+);
+
 // What a running component said its own interface addresses are: every one
 // of them, on whatever network, where a name the API resolves answers with
 // one. A row per process, replaced by that process alone and read for five

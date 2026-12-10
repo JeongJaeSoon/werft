@@ -269,6 +269,7 @@ describe("database schema", () => {
       "worker_image_refusals",
       "worker_launches",
       "workers",
+      "workspace_egress_destinations",
       "workspace_mcp_connections",
       "workspace_mcp_servers",
       "workspaces",

@@ -334,6 +334,7 @@ import {
   createEgressDenialHandler,
   routeEgressDenials,
 } from "./egress-denials.ts";
+import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   githubApiEnvWarnings,
@@ -2479,6 +2480,12 @@ const app = createApiApp({
     registerCredentialBindingRoutes(router, credentialBindingService);
     registerEnvVariableRoutes(router, envVariableService);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
+    egressDestinationRoutes({
+      db,
+      authorization,
+      network: connectionNetwork,
+      listed: workspaceMcpHosts,
+    })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {
       registerSkillRepositoryRoutes(router, skillRepositories);

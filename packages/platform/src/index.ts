@@ -185,6 +185,8 @@ export * from "./conversations/ports/conversation-call-store.ts";
 export * from "./limits/ports/metered-call-gate.ts";
 export * from "./limits/ports/provider-exchange-ledger.ts";
 export * from "./usage/ports/usage-reader.ts";
+export * from "./workers/egress-destinations-service.ts";
+export * from "./workers/ports/egress-destinations.ts";
 export * from "./workers/ports/worker-unit-of-work.ts";
 export * from "./workers/ports/workspace-mcp-egress.ts";
 export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
