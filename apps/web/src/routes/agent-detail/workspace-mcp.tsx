@@ -255,6 +255,11 @@ function ServerRow({
             {caveat}
           </Text>
         ) : null}
+        {server.on && server.session_left_out ? (
+          <Text as="span" variant="meta">
+            {t(`workspaceMcp.leftOut.${server.session_left_out}`)}
+          </Text>
+        ) : null}
         <AgentWorkspaceMcpTools
           server={server}
           locked={locked}

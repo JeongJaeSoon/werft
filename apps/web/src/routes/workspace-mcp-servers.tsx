@@ -395,6 +395,13 @@ function ServerRow({
             <Code>{`mcp__${name}__*`}</Code>
           </Text>
         </RowLines>
+        {server.session_left_out ? (
+          <Alert variant="amber">
+            <AlertDescription>
+              {t(`workspaceMcp.leftOut.${server.session_left_out}`)}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {reauth ? (
           <Alert variant="amber">
             <AlertDescription>{reauth}</AlertDescription>
