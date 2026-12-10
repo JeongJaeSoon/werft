@@ -37,6 +37,8 @@ description: 스킬 라이브러리에 스킬을 들이고, 에이전트에 필�
 - 켜고 끄는 길은 API다. 콘솔에 로그인한 워크스페이스 admin의 세션으로 `PUT /v1/workspace/skills/{name}/default-install`에 `{"default_install": true}`나 `false`를 보낸다. API 키는 403 `web_session_required`로 거절된다. 등록된 적 없는 이름은 404다. 바꾼 값은 receipt로 남는다. 현재 값은 `GET /v1/workspace/skills`의 스킬마다 `default_install`에 있다.
 - 워크스페이스 MCP 서버의 기본 설치는 `PUT /v1/workspace/mcp-servers/{id}/default-install`로 같은 식으로 정한다. 서버는 처음부터 켜짐이고, 끄면 새 에이전트가 그 서버를 끈 채 시작한다([워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)).
 
+기본으로 붙은 것은 에이전트마다 뺄 수 있다. 에이전트 상세의 **접근** 탭에서 **스킬** 칸은 그 에이전트의 스킬 지정을 보이고, 기본 설치로 붙은 스킬도 에이전트가 직접 지정한 것으로 나와 **빼기**로 뺀다. **워크스페이스 MCP 서버** 칸은 서버마다 켬·끔 스위치(`<서버 이름> 켜기`)를 두어, 기본으로 켜진 서버를 그 에이전트에서만 끈다. 기본 설치 값을 바꿔도 이미 있는 에이전트의 이 선택은 그대로다.
+
 ## 세션에서 쓰기
 
 세션은 시작할 때 들어갈 스킬의 버전을 정해 고정한다. 세션 API 응답의 `extensions`에 그 목록이 있다. 스킬이 나중에 바뀌거나 꺼져도 그 세션은 고정한 버전을 쓴다. 스킬을 끄면 새 세션만 그 스킬 없이 시작한다.

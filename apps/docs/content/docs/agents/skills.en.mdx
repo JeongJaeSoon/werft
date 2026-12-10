@@ -37,6 +37,8 @@ With **default install** on for a skill, each agent created afterwards starts wi
 - The way to turn it on or off is the API. With the session of a workspace admin signed in to the console, send `{"default_install": true}` or `false` to `PUT /v1/workspace/skills/{name}/default-install`. An API key is refused with 403 `web_session_required`. A name that was never registered is a 404. A change leaves a receipt. The current value is `default_install` on each skill in `GET /v1/workspace/skills`.
 - The default install of a workspace MCP server is set the same way with `PUT /v1/workspace/mcp-servers/{id}/default-install`. A server starts on; turning it off makes new agents start with that server off ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 
+What is attached by default can be taken off agent by agent. On the agent's **Access** tab, the **Skills** section shows that agent's skill attachments; a skill added by default install shows as one the agent attached itself, and **Remove** takes it off. The **Workspace MCP servers** section has an on/off switch for each server (`Turn on <server name>`), so a server that is on by default can be turned off for that agent alone. Changing a default install does not change this choice for agents that already exist.
+
 ## Use it in a session
 
 A session fixes the skill versions it will get when it starts. The list is in `extensions` of the session API response. If a skill changes or is turned off later, that session keeps the versions it fixed. Turning a skill off only affects new sessions, which start without it.
