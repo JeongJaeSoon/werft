@@ -43,6 +43,7 @@ The **Execution limits** apply to every workspace of this installation. They use
 | Workspace size | What to do when a worker's workspace outgrows its quota. |
 | Session event archive | Moves the events of long-idle sessions out of the database into archive objects in the object store. |
 | Give-way threshold | When one person, one agent or one API key runs more than this share (%, 1–100) of the execution slots, it gives way first when slots run short. While another owner running less than the threshold waits, the one running more hands a slot over at the end of its turn without waiting out the slot hold time. Nobody's work is refused; it only sets the order. The threshold is never under one slot. A save applies within 10 seconds, from the next turn in line; a running turn is not cut off. |
+| Conversation cells | How many model calls conversation turns and judgments hold at once over the whole installation. The unit is cells: a whole number from 2 to 1024, 8 cells by default (setting key `conversation_cells`). Any turn or judgment may take a free cell. While they run short, a turn a person called by a mention or a DM takes the next free cell first; while every cell is taken, new turns and judgments wait for one. The screen also shows how many conversation turns the conversation runtime runs together for its memory; cells past that are used by judgments alone. A save applies within 10 seconds, from the next time a cell is given out; a running turn or judgment is not cut off. |
 
 **Session cost** and **Session tokens** are the ones tied to budgets.
 

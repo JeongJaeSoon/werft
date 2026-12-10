@@ -4,7 +4,9 @@
     "create",
     "instructions-and-roles",
     "permissions",
+    "network-access",
     "skills",
-    "memory"
+    "memory",
+    "dm"
   ]
 }
