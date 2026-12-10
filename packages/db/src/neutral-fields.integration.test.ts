@@ -458,17 +458,20 @@ integration("neutral field fill on PostgreSQL", () => {
     await writer.connect();
     let filling: Promise<number> | undefined;
     try {
+      const nth = async (offset: number) =>
+        (
+          await writer.query<{ id: string }>(
+            "SELECT id FROM events ORDER BY id OFFSET $1 LIMIT 1",
+            [offset],
+          )
+        ).rows[0]?.id;
+      const behind = await nth(2 * BATCH - 1);
+      // By id: FOR UPDATE with OFFSET would lock the skipped rows too.
       await gate.query("BEGIN");
       const [held] = (
         await gate.query<{ pid: number }>(
-          "SELECT pg_backend_pid() AS pid FROM events ORDER BY id OFFSET $1 LIMIT 1 FOR UPDATE",
-          [2 * BATCH],
-        )
-      ).rows;
-      const [behind] = (
-        await writer.query<{ id: string }>(
-          "SELECT id FROM events ORDER BY id OFFSET $1 LIMIT 1",
-          [2 * BATCH - 1],
+          "SELECT pg_backend_pid() AS pid FROM events WHERE id = $1 FOR UPDATE",
+          [await nth(2 * BATCH)],
         )
       ).rows;
       let settled = false;
@@ -495,7 +498,7 @@ integration("neutral field fill on PostgreSQL", () => {
       // holds it) and sees it filled.
       const taken = await writer.query<{ filled: boolean }>(
         "SELECT neutral IS NOT NULL AS filled FROM events WHERE id = $1 FOR NO KEY UPDATE NOWAIT",
-        [behind?.id],
+        [behind],
       );
       expect(taken.rows).toEqual([{ filled: true }]);
       // An append waits on no lock of the open batch. lock_timeout counts
@@ -509,6 +512,8 @@ integration("neutral field fill on PostgreSQL", () => {
     } finally {
       await gate.end();
       await writer.end();
+      // A failed check must not leave the fill running past the pool's end.
+      await filling?.catch(() => undefined);
     }
     expect(await filling).toBe(total);
     const [left] = rowsOf<{ n: string }>(
