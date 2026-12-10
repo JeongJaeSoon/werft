@@ -184,6 +184,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_workspace_mcp_tools: "워크스페이스 MCP 도구 허용·차단 변경",
   set_workspace_mcp_default_install: "워크스페이스 MCP 서버 기본 설치 변경",
   set_skill_default_install: "스킬 기본 설치 변경",
+  allow_egress_destination: "허용한 주소 추가",
+  remove_egress_destination: "허용한 주소 삭제",
   delete_conversation_records: "대화 기록 삭제",
   set_slack_allowed_bots: "Slack 허용 봇 변경",
   resolve_unknown_budget: "끝을 모르는 예산 예약 풀기",

@@ -185,9 +185,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // counted (the session's byte measure, the servers left out and why, and
   // each server's `session_left_out`) with the web DM turn's Slack mirror
   // put ./schemas at 173,034 (106 over) and ./forms at 169,985 (1 over), so
-  // each takes 128 bytes more.
-  "./schemas": 169 * 1024,
-  "./forms": 166 * 1024 + 128,
+  // each takes 128 bytes more. A workspace's allowed addresses (their list,
+  // request and answers, and two receipt operations) put ./schemas 128 bytes
+  // over main's 173,053 (125 over its budget) and ./forms 178 bytes over
+  // main's 169,969 (35 over its budget), so each takes 128 bytes more.
+  "./schemas": 169 * 1024 + 128,
+  "./forms": 166 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {

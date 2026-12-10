@@ -25,3 +25,8 @@ export {
   type SessionAttachment,
   sessionAttachments,
 } from "./mcp/session-attachments.ts";
+export {
+  type InstallationHostsCause,
+  installationHostsRetry,
+  installationHostsUnknown,
+} from "./ports/installation-hosts.ts";
