@@ -2007,7 +2007,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 지금 상태 | 다음 상태 | 원인 | 요청자 | 막는 조건 | 결과 기록 | 누가 일으키나 | 시험(`packages/platform/src/conversations/task-proposal-rules.test.ts`) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | (없음) | 열림 | 에이전트가 스스로 도는 턴에서 그 스레드에 일을 제안한다. 만료 시각은 연 시각 + 24시간이다(`taskProposalExpiresAt`, `TASK_PROPOSAL_OPEN_FOR_MS`) | 없음 | `taskProposalSkip`이 null이 아니면 열지 않는다(아래 "막을 전이"). 같은 스레드만 본다 | 없음 | 에이전트 | "by default a proposal opened at T0 expires at exactly T0 + 24 h" |
-| (없음) | 열림 | 열린 제안이나 시작된 제안(열린 작업)이 있는 스레드에서 사람이 일을 나눠 달라고 했다. 새 제안은 따로 된 일로 열리고, 기존 제안과 작업은 그대로다 | 없음 | 셋을 모두 지켜야 연다: (1) 그 글은 사람이 썼다(에이전트·봇의 글은 안 된다), (2) 그 글은 기존 제안과 작업보다 뒤에 쓰였다, (3) 글 하나로는 새 제안 하나만 연다. 만료 시각은 첫 행과 같다 | 없음 | 에이전트(사람의 나눔 요청을 읽음) | 없음. 이 입력은 중복 판정 함수에 아직 없다(아래 "같은 일의 뜻") |
+| (없음) | 열림 | 열린 제안이나 시작된 제안(열린 작업)이 있는 스레드에서 사람이 일을 나눠 달라고 했다. 새 제안은 따로 된 일로 열리고, 기존 제안과 작업은 그대로다. 그 글이 `splitRequest`(`ts`, `postedAt`, `author.kind`)로 `taskProposalSkip`에 들어가 null(허락)이 나온다 | 없음 | 셋을 모두 지켜야 null이다: (1) `author.kind`가 `person`이다(에이전트의 글도 `bot`이다), (2) 그 스레드의 모든 제안의 `openedAt`과 모든 열린 작업(`openWork`)의 `startedAt`이 `postedAt`보다 앞선다(같은 시각은 안 된다. 제안은 상태를 가리지 않는다), (3) 그 스레드의 어떤 제안도 이 글(`ts`)에서 만들어지지 않았다(`sourceTs`가 `ts`와 다르다). 만료 시각은 첫 행과 같다 | 없음 | 에이전트(사람의 나눔 요청을 읽음) | "a person's request posted 1 ms after the open proposal and work lets a new proposal through", "a person's request after everything in this thread and made into no proposal there is let through, whatever there is" |
 | 열림 | 시작됨 | 사람이 [시작]을 누른다. 만료 시각 전이어야 한다. 누름의 답은 `started`(`TaskProposalStartResult`)다 | 누른 사람 | 만료 시각부터는 시작하지 않는다. 누른 사람이 요청자가 될 수 없으면 시작하지 않는다 | `started` | 사람 | 없음 |
 | 열림 | 시작됨 | 제안이 열린 스레드에 사람이 멘션 없이 답했고, 에이전트가 그 답을 "시작하라는 말"로 읽었다 | 답한 사람 | 같음 | `started` | 사람(에이전트의 판단을 거침) | 없음 |
 | 열림 | 만료됨 | 만료 시각이 되었다. 그 시각부터 만료다(`taskProposalExpired`). pass가 닫기 전이라도 만료 시각을 지난 `open` 행은 만료된 것으로 센다 | 없음 | 없음 | `expired` 또는 `ignored`. 둘을 가르는 기준은 만료와 결과 기록을 만드는 변경(D6)에서 정한다 | 시스템 | "at 24 h less 1 ms it is open; at exactly 24 h and 1 ms past it is expired", "any time before the default 24 h is open, and any time from it on is expired" |
@@ -2018,9 +2018,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
-| 같은 스레드에 열린 작업이 있는데, 사람의 나눔 요청 없이 새 제안을 연다 | 열지 않는다(`open_work`). 그 스레드의 제안이 무엇이든 같다 | "open work in this thread is skipped whatever proposals there are" |
-| 같은 스레드에 만료 시각 전의 열린 제안이 있는데, 사람의 나눔 요청 없이 새 제안을 연다 | 열지 않는다(`open_proposal`) | "an open proposal in this thread not yet at its expiry is skipped as open, whatever else is there" |
-| 나눔 요청이 에이전트나 봇의 글이거나, 기존 제안·작업보다 앞서 쓰였거나, 이미 새 제안 하나를 연 글이다 | 새 제안을 열지 않는다 | 없음 |
+| 같은 스레드에 열린 작업이 있는데, 조건 셋을 지킨 나눔 요청 없이 새 제안을 연다 | 열지 않는다(`open_work`). 그 스레드의 제안이 무엇이든 같다 | "open work in this thread is skipped whatever proposals there are" |
+| 같은 스레드에 만료 시각 전의 열린 제안이 있는데, 조건 셋을 지킨 나눔 요청 없이 새 제안을 연다 | 열지 않는다(`open_proposal`) | "an open proposal in this thread not yet at its expiry is skipped as open, whatever else is there" |
+| 나눔 요청이 봇(에이전트 포함)의 글이다 | 요청이 없을 때와 같은 결과다. 판정 결과 값을 더하지 않았다 | "a bot's request, an agent's included, changes nothing", "a bot's request gives what no request gives" |
+| 나눔 요청이 그 스레드의 어떤 제안의 `openedAt`이나 열린 작업의 `startedAt`과 같거나 그보다 앞서 쓰였다 | 요청이 없을 때와 같은 결과다 | "a request posted at or before the proposal opened or the work started changes nothing", "a person's request posted at or before some proposal or work in this thread gives what no request gives" |
+| 나눔 요청이 이미 그 스레드의 제안 하나를 낳은 글이다(`sourceTs`가 `ts`와 같다. 그 제안의 `openedAt`이 글보다 앞서 읽혀도, 제안이 거둠이어도, 글이 얼마나 늦게 올라와도 같다) | 요청이 없을 때와 같은 결과다. 글 하나에서는 새 제안 하나만 열린다 | "a request a proposal in this thread was already made from changes nothing, even one read as opened before it", "a person's request a proposal in this thread was made from gives what no request gives, however late it was posted" |
 | 같은 스레드의 제안이 만료된 뒤, 그 만료 시각보다 앞선 글을 신호로 다시 제안한다 | 열지 않는다(`expired_without_new_signal`). 만료 시각이나 그 뒤에 올라온 글만 새 신호다. 만료된 제안이 여럿이면 가장 늦은 만료 시각이 기준이다 | "after an expired proposal only a message posted at or after its expiry is a new signal", "a row still open at its expiry counts as expired: 1 ms before it is open, at it an old message is no new signal", "the latest expiry in this thread decides what is new" |
 | 시작됨인 제안을 다시 시작한다(두 사람이 함께 누름 포함) | 작업을 더 열지 않는다. 누름의 답은 `already_started`다. 제안 하나에서 열리는 작업은 하나다 | 없음 |
 | 만료 시각부터의 누름 | 작업을 열지 않는다. 누름의 답은 `expired`다 | 없음 |
@@ -2032,11 +2034,13 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 같은 일은 같은 스레드다. 한 스레드에 열린 제안이나 열린 작업이 있으면 코드가 새 제안을 막는다(위 표). 다른 스레드의 겹침은 코드가 막지 않고, 에이전트가 열린 제안과 작업의 목록을 보고 스스로 피한다. 채널마다 열린 제안의 수를 정하는 규칙은 없다.
 
-하나뿐인 예외는 사람의 나눔 요청이다. 같은 스레드라도 사람이 나눠 달라고 하면 따로 된 일로 나뉘어 새 제안이 열린다(위 표의 둘째 행). 나눔 요청을 중복 판정의 입력으로 받는 것은 지금 main의 `taskProposalSkip`에 아직 없고, 순수 규칙에 그 입력을 더하는 변경을 따른다. 그 변경이 들어오면 이 절의 낱말을 그 코드의 이름에 맞춘다.
+하나뿐인 예외는 사람의 나눔 요청이다. 같은 스레드라도 사람이 나눠 달라고 하면 따로 된 일로 나뉘어 새 제안이 열린다(위 표의 둘째 행). `taskProposalSkip`은 이 글을 `splitRequest`(`ts`, `postedAt`, `author: { kind: "person" | "bot" }`)로 받는다. 제안 기록은 `sourceTs`(제안을 만든 글의 `ts`)와 `openedAt`을, 열린 작업은 `openWork`(`thread`, `startedAt`)을 함께 넘긴다. 앞의 조건 셋을 모두 지키면 null(허락)을 돌려주고, `open_work`·`open_proposal`·`expired_without_new_signal`은 보지 않는다. 하나라도 어기면 `splitRequest`가 없을 때와 같은 결과다. 판정 결과 값은 더하지 않았다.
 
 ### 지킬 성질
 
-- 사람의 나눔 요청이 없으면, 한 스레드에 만료 시각 전의 열린 제안은 많아야 하나다. 시험: "an open proposal in this thread not yet at its expiry is skipped as open, whatever else is there".
+- 조건 셋을 지킨 나눔 요청이 없으면, 한 스레드에 만료 시각 전의 열린 제안은 많아야 하나다. 시험: "an open proposal in this thread not yet at its expiry is skipped as open, whatever else is there".
+- 나눔 요청이 조건 셋 중 하나라도 어기면 판정은 요청이 없을 때와 같다. 시험: "a bot's request gives what no request gives", "a person's request posted at or before some proposal or work in this thread gives what no request gives", "a person's request a proposal in this thread was made from gives what no request gives, however late it was posted".
+- 나눔 요청 글 하나에서 열리는 제안은 많아야 하나다. 시험: "a request a proposal in this thread was already made from changes nothing, even one read as opened before it".
 - 다른 스레드나 채널의 열린 제안과 열린 작업은 이 스레드의 제안을 막지 않는다. 시험: "an open proposal or open work in another thread never stands in the way of this thread".
 - 시작됨·거둠인 제안은 그 자체로는 새 제안을 막지 않는다. 시작된 작업이 열려 있는 동안은 열린 작업이 막고, 작업이 끝나면 새 제안이 열릴 수 있다. 시험: "started and withdrawn proposals in this thread do not stand in the way".
 - 만료는 만료 시각부터다. 그 1 ms 전은 열림이다. 시험: "at 24 h less 1 ms it is open; at exactly 24 h and 1 ms past it is expired".
