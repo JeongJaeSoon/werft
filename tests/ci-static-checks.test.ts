@@ -271,7 +271,10 @@ test("required check only accepts verified product or documentation results", ()
     "needs.changes.outputs.docs_only == 'true'",
   );
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
-    "bun test --timeout=15000 ./tests",
+    "bun test --timeout=15000 ./tests" +
+      " ./apps/control-host/src/api/werft-docs.test.ts" +
+      " ./apps/control-host/src/api/werft-test-questions.test.ts" +
+      " ./packages/platform/src/extensions/builtin/parts/docs.test.ts",
   );
 });
 
