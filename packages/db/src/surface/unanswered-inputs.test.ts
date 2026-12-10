@@ -364,10 +364,12 @@ describe("an unanswered input and what else lets inputs go", () => {
       `SELECT id FROM conversations WHERE channel_id = $1`,
       [channel],
     );
+    const conversation = rows[0]?.id;
+    if (conversation === undefined) throw new Error("no channel conversation");
     const waiting = await tryOf({
       state: "ended",
       channel,
-      conversation: rows[0]?.id,
+      conversation,
       keptUntil: new Date(NOW.getTime() + HOUR_MS),
     });
 
