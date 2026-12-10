@@ -9,6 +9,7 @@ import {
 import {
   createPostgresInstallationConfigStore,
   type Database,
+  INSTALLATION_CONFIG_LEGACY_KEYS,
   type InstallationConfigStore,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -137,15 +138,6 @@ type Entry<K extends InstallationConfigKey> =
   | { kind: "default" }
   | { kind: "blocked" };
 
-/**
- * The key a setting was saved under before it was renamed. Rows are never
- * deleted, so an installation that saved the old key keeps its value until it
- * saves the new one, which then wins.
- */
-const LEGACY_KEYS: Partial<Record<InstallationConfigKey, string>> = {
-  conversation_cells: "conversation_slots",
-};
-
 // A saved row the key's rule refuses (a value migrate could not carry in,
 // or one a later release wrote) blocks the key: it never runs on a default
 // nobody chose.
@@ -153,7 +145,7 @@ function entryOf<K extends InstallationConfigKey>(
   all: Record<string, unknown>,
   key: K,
 ): Entry<K> {
-  const legacy = LEGACY_KEYS[key];
+  const legacy = INSTALLATION_CONFIG_LEGACY_KEYS[key];
   const savedKey =
     key in all ? key : legacy !== undefined && legacy in all ? legacy : null;
   if (savedKey === null) return { kind: "default" };

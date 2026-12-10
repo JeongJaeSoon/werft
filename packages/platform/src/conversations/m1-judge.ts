@@ -37,7 +37,7 @@ export const M1_MAX_TOKENS = 400;
 export const M1_ATTEMPTS = 2;
 /**
  * How long a place with nothing to take, or a judgment back from a wait with
- * no slot free, waits to look again.
+ * no cell free, waits to look again.
  */
 export const M1_RECHECK_MS = 1_000;
 /**
@@ -295,7 +295,7 @@ export type M1Judgment = {
   /** The line an answered judgment gave for the summary; null: none. */
   summary?: M1SummaryDraft | null;
   /**
-   * It waited, on the provider's limit or in line for a slot, till what it
+   * It waited, on the provider's limit or in line for a cell, till what it
    * judged was worth no judgment (`M1Wait.till`): no record, and the caller
    * drops what it judged as what was never judged in time is dropped.
    */
@@ -309,7 +309,7 @@ export type M1Judgment = {
 
 /**
  * What a judgment holds while it waits, on the provider's 429 or in line for
- * a slot: given back meanwhile.
+ * a cell: given back meanwhile.
  */
 export type M1Wait = {
   /**
@@ -320,7 +320,7 @@ export type M1Wait = {
   start(until: Date): Promise<void>;
   /**
    * Asks for it back. True: taken, and the next call goes. `waiting`: the
-   * installation has no slot free, and it stays given back till `until`, to
+   * installation has no cell free, and it stays given back till `until`, to
    * ask again. False: it went to another meanwhile (a turn of its thread),
    * and it ends without another call.
    */
@@ -464,7 +464,7 @@ export function createM1Judge(deps: Deps) {
       let line: string | null = null;
       let kind: TaskReplyKind | undefined;
       // Back from its wait, a judgment asks for what it gave back as a claim
-      // asks for it. With no slot free it waits in line, given back till
+      // asks for it. With no cell free it waits in line, given back till
       // what it judges is worth no judgment, and asks again each second.
       const takeBack = async (
         wait: M1Wait,
@@ -545,7 +545,7 @@ export function createM1Judge(deps: Deps) {
           case "provider_error":
             if (providerLimited(result)) {
               // Nobody waits on M1: its next call does not take back at once
-              // the room a person's turn is waiting for, and its slot and
+              // the room a person's turn is waiting for, and its cell and
               // thread are given back while it waits. Wait as the provider
               // asks (its retry-after, else its reset), else as long as a
               // mention turn waits before its third try, doubled with each

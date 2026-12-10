@@ -1700,7 +1700,7 @@ describe("an unasked turn its topic's place was refused, tried again", () => {
         runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        slots: CONVERSATION_CELLS_DEFAULT,
+        cells: CONVERSATION_CELLS_DEFAULT,
       });
 
     expect(await lease()).toBeNull();

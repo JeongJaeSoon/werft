@@ -310,8 +310,8 @@ describe("createM1BatchJudge", () => {
       cells: async () => 3,
     }).judge(batch);
     expect(lines).toEqual([
-      [{ batch: batch.id }, { slots: 3, until: new Date(7_000) }],
-      [{ batch: batch.id }, { slots: 3, until: new Date(8_000) }],
+      [{ batch: batch.id }, { cells: 3, until: new Date(7_000) }],
+      [{ batch: batch.id }, { cells: 3, until: new Date(8_000) }],
     ]);
     expect(answers).toEqual(["waiting", true]);
   });
@@ -1260,14 +1260,14 @@ describe("createM1JudgmentRunner", () => {
       batches: {
         ...batches,
         closeNext: (options) => {
-          given.push(["batch", options?.slots]);
+          given.push(["batch", options?.cells]);
           return closeNext(options);
         },
       },
       store: {
         ...store,
         claimReplies: (options) => {
-          given.push(["reply", options?.slots]);
+          given.push(["reply", options?.cells]);
           return claimReplies(options);
         },
       },
@@ -1278,12 +1278,12 @@ describe("createM1JudgmentRunner", () => {
     });
 
     await runner.runOnce();
-    const first = new Set(given.map(([, slots]) => slots));
+    const first = new Set(given.map(([, cells]) => cells));
     given.length = 0;
     await runner.runOnce();
 
     expect([...first]).toEqual([8]);
-    expect([...new Set(given.map(([, slots]) => slots))]).toEqual([4]);
+    expect([...new Set(given.map(([, cells]) => cells))]).toEqual([4]);
   });
 
   test("its judgments back from a wait ask for their slot under the installation's slots, the default when none is set", async () => {
@@ -1295,7 +1295,7 @@ describe("createM1JudgmentRunner", () => {
         ...store,
         waiting: async () => {},
         waited: async (on, line) => {
-          asked.push(["batch" in on ? "batch" : "reply", line?.slots]);
+          asked.push(["batch" in on ? "batch" : "reply", line?.cells]);
           return true;
         },
       },

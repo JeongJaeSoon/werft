@@ -306,7 +306,7 @@ test("every course of a web input's tries ends where the try table says: three t
             runtimeId,
             now: clock,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            slots: CONVERSATION_CELLS_DEFAULT,
+            cells: CONVERSATION_CELLS_DEFAULT,
           });
           if (leased === null) throw new Error(`${name}: not leased`);
           if (how === "answered") {
@@ -408,7 +408,7 @@ test("a web input's engine failures are tried again 10 s, 30 s, 1 min and 2 min 
       runtimeId,
       now: clock,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     if (leased === null) throw new Error("not leased");
     await queue.report({
@@ -466,7 +466,7 @@ test("a web input's try whose next comes after its agent's one-to-one conversati
     runtimeId,
     now: clock,
     leaseMs: CONVERSATION_TURN_LEASE_MS,
-    slots: CONVERSATION_CELLS_DEFAULT,
+    cells: CONVERSATION_CELLS_DEFAULT,
   });
   if (leased === null) throw new Error("not leased");
   await queue.report({
@@ -620,7 +620,7 @@ test("a web turn that decided to reply posts nothing to the agent's Slack outbox
       runtimeId,
       now: clock,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
   }
   if (leased === null || leased.turn_id !== mine?.id) {

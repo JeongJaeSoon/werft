@@ -36,7 +36,7 @@ export {
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
-  tellSlotFreed,
+  tellCellFreed,
   turnGoneUntaken,
   turnOutOnTopic,
   turnOutOnTopicSince,

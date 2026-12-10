@@ -133,7 +133,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     expect(taken?.provider).toEqual(turn.provider);
     // What stays while it runs is its input alone, for a task it may ask
@@ -167,7 +167,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     // An older image's lease-expired sweep, which clears no ciphertext.
     await client.query(
@@ -199,7 +199,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     expect(taken?.turn_id).toBe(second.turn_id);
     expect(await queue.outcome(first.turn_id, now)).toEqual({
@@ -218,7 +218,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     if (taken === null) throw new Error("not taken");
     await queue.report({
@@ -267,7 +267,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     };
 
     const reported = await fixture.turn();
@@ -320,7 +320,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     };
 
     const reported = await fixture.turn();
@@ -373,7 +373,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     const leaseEnd = CONVERSATION_TURN_LEASE_MS;
     expect(await queue.nextTimedChange?.()).toEqual(at(leaseEnd));
@@ -424,13 +424,13 @@ describe("a turn that waits for a place another holds", () => {
   const leaseAt = (
     queue: ReturnType<typeof createPostgresConversationTurnQueue>,
     ms: number,
-    slots = CONVERSATION_CELLS_DEFAULT,
+    cells = CONVERSATION_CELLS_DEFAULT,
   ) =>
     queue.lease({
       runtimeId,
       now: at(ms),
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots,
+      cells,
     });
   const MODEL = "claude-haiku-4-5";
   const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
@@ -485,7 +485,7 @@ describe("a turn that waits for a place another holds", () => {
       runtimeId,
       now: leasedAt,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     const permit = await client.query<{ expires_at: Date; lapsed: boolean }>(
       "SELECT expires_at, expires_at <= now() AS lapsed FROM conversation_turn_permits WHERE turn_id = $1",
@@ -594,9 +594,9 @@ describe("a turn that waits for a place another holds", () => {
     const { db } = await database();
     const fixture = await conversationTurnQueueFixture(db);
     const queue = createPostgresConversationTurnQueue(db, key());
-    const judgmentFree = (slots: number) =>
+    const judgmentFree = (cells: number) =>
       db.transaction((tx) =>
-        judgmentCellFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
+        judgmentCellFree(tx, sql`${now.toISOString()}::timestamptz`, cells),
       );
     // A thread M1 judges, one slot, with its called turn waiting.
     const judged = await fixture.turn();
@@ -728,11 +728,11 @@ describe("calls of unknown end take the installation's slots", () => {
     takeBy: new Date(now.getTime() + 30_000),
     now,
   });
-  const leaseOf = (slots: number) => ({
+  const leaseOf = (cells: number) => ({
     runtimeId,
     now,
     leaseMs: CONVERSATION_TURN_LEASE_MS,
-    slots,
+    cells,
   });
 
   // In flight past the exchange lease with no report, as markUnknown leaves
@@ -758,9 +758,9 @@ describe("calls of unknown end take the installation's slots", () => {
         ${crypto.randomUUID()}, now(), now() - interval '1 day', now(),
         ${turnCall})`);
   }
-  const judgmentFree = (db: Database, slots: number) =>
+  const judgmentFree = (db: Database, cells: number) =>
     db.transaction((tx) =>
-      judgmentCellFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
+      judgmentCellFree(tx, sql`${now.toISOString()}::timestamptz`, cells),
     );
 
   test("with every slot held by calls of unknown end, a turn and a judgment wait; a slot frees when one is settled", async () => {
@@ -859,7 +859,7 @@ describe("M1 waiting out a 429 holds no slot and no thread", () => {
         runtimeId,
         now: at(ms),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        slots: 1,
+        cells: 1,
       });
     const entry = (ms: number) => ({
       inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
@@ -1006,7 +1006,7 @@ describe("M1 waiting out a 429 holds no slot and no thread", () => {
 });
 
 describe("M1 back from a 429 wait asks for its slot and its thread again", () => {
-  const SLOTS = 2;
+  const CELLS = 2;
   const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
   // Till when the judgments here stay given back while they ask in line.
   const LAST_CALL_MS = 35_000;
@@ -1033,7 +1033,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         runtimeId,
         now: at(ms),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        slots: SLOTS,
+        cells: CELLS,
       });
     return {
       client,
@@ -1100,7 +1100,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         ${fixed.toISOString()}::timestamptz
       )`);
     await s.client.exec("SET session_replication_role = origin");
-    const [claimed] = await s.store.claimReplies({ now: fixed, slots: SLOTS });
+    const [claimed] = await s.store.claimReplies({ now: fixed, cells: CELLS });
     if (claimed === undefined) throw new Error("no reply claimed");
     const reply = { reply: claimed.id };
     expect(await s.inUse(1_000)).toBe(2);
@@ -1118,7 +1118,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     const seen: number[] = [];
     const back = (on: Parameters<typeof s.store.waited>[0], ms: number) =>
       s.store.waited(on, {
-        slots: SLOTS,
+        cells: CELLS,
         until: s.at(LAST_CALL_MS),
         now: s.at(ms),
       });
@@ -1159,7 +1159,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     const claim = async (ms: number) => {
       const [claimed] = await s.store.claimReplies({
         now: s.at(ms),
-        slots: SLOTS,
+        cells: CELLS,
       });
       return claimed === undefined ? null : { reply: claimed.id };
     };
@@ -1187,7 +1187,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
       for (const each of waiting) {
         answers.push(
           await s.store.waited(each, {
-            slots: SLOTS,
+            cells: CELLS,
             until: s.at(LAST_CALL_MS),
             now: s.at(ms),
           }),
@@ -1206,7 +1206,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     const s = await scene(fixed);
     const { thread } = await s.repliedThread();
     await heldReply(s.db, thread);
-    const claimed = await s.store.claimReplies({ now: fixed, slots: SLOTS });
+    const claimed = await s.store.claimReplies({ now: fixed, cells: CELLS });
     const [first, second] = claimed;
     if (first === undefined || second === undefined) throw new Error("two");
     await s.store.waiting({ reply: first.id }, s.at(11_000));
@@ -1217,7 +1217,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     expect(
       await s.store.waited(
         { reply: first.id },
-        { slots: SLOTS, until: s.at(LAST_CALL_MS), now: s.at(11_000) },
+        { cells: CELLS, until: s.at(LAST_CALL_MS), now: s.at(11_000) },
       ),
     ).toBe(false);
     // The turn alone holds a slot, past the time the judgment asked till too.
@@ -1236,7 +1236,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
 
     await s.store.finishReply(first.id, null);
     const again = (ms: number) =>
-      s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+      s.store.claimReplies({ now: s.at(ms), cells: CELLS });
     expect(await again(12_000)).toEqual([]);
     if (turn === null) throw new Error("turn");
     await s.end(turn, 13_000);
@@ -1324,7 +1324,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         },
         logger: { warn: () => {}, info: () => {} },
         deadline,
-        cells: SLOTS,
+        cells: CELLS,
       });
     const recorded = async (input: string) =>
       (
@@ -1514,7 +1514,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
   describe("a person's reply whose judge's claim lapses (two minutes after it) is not given up", () => {
     const LAPSE_MS = 120_000;
     const claimAt = async (s: Awaited<ReturnType<typeof scene>>, ms: number) =>
-      s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+      s.store.claimReplies({ now: s.at(ms), cells: CELLS });
 
     test("another look at the very moment the judge's own wait ends leaves the reply and takes it again; the judge's late write changes nothing", async () => {
       const s = await scene(fixed);
@@ -1637,7 +1637,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
       const s = await scene(fixed);
       const { input } = await s.repliedThread();
       const claimAt = (ms: number) =>
-        s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+        s.store.claimReplies({ now: s.at(ms), cells: CELLS });
       const [a] = await claimAt(0);
       if (a === undefined || a.claim === undefined) throw new Error("a");
 
@@ -1699,7 +1699,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
       const s = await scene(fixed);
       const { input } = await s.repliedThread();
       const claimAt = (ms: number) =>
-        s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+        s.store.claimReplies({ now: s.at(ms), cells: CELLS });
       const [a] = await claimAt(0);
       if (a === undefined || a.claim === undefined) throw new Error("a");
 
@@ -1727,7 +1727,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         const s = await scene(fixed);
         const { thread, input } = await s.repliedThread();
         const claimAt = (ms: number) =>
-          s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+          s.store.claimReplies({ now: s.at(ms), cells: CELLS });
         const [a] = await claimAt(0);
         if (a === undefined || a.claim === undefined) throw new Error("a");
         const refs = a.subject.posts.map((post) => post.ts);
@@ -1828,7 +1828,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     );
     const [first, second] = await s.store.claimReplies({
       now: fixed,
-      slots: SLOTS,
+      cells: CELLS,
     });
     if (first === undefined || second === undefined) throw new Error("two");
     expect(first.id > second.id).toBe(true);
@@ -1850,7 +1850,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     ]);
     expect(await s.inUse(1_000)).toBe(0);
     const look = async (ms: number) =>
-      (await s.store.claimReplies({ now: s.at(ms), slots: SLOTS })).map(
+      (await s.store.claimReplies({ now: s.at(ms), cells: CELLS })).map(
         (each) => each.id,
       );
     expect(await look(9_000)).toEqual([]);
@@ -1864,7 +1864,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
       "UPDATE conversation_judgments SET grade = 'm1_to_task' WHERE input_id = $1",
       [input],
     );
-    const [claimed] = await s.store.claimReplies({ now: fixed, slots: SLOTS });
+    const [claimed] = await s.store.claimReplies({ now: fixed, cells: CELLS });
     if (claimed === undefined) throw new Error("no reply claimed");
 
     expect(

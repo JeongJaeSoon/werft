@@ -738,7 +738,7 @@ async function triedAfterWaiting(input: string, attempt: number) {
       runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
       now,
       leaseMs: 60 * MINUTE_MS,
-      slots: 4,
+      cells: 4,
     });
   const holder = await queued("U0HOLD", randomUUID(), 1);
   expect((await lease(queuedAt))?.turn_id).toBe(holder);

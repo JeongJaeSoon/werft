@@ -959,8 +959,8 @@ describe("judgment batches", () => {
       );
     };
     const waitingCalled = () => waiting("called");
-    const close = (ms: number, slots: number) =>
-      createPostgresJudgmentBatchStore(db).closeNext({ now: at(ms), slots });
+    const close = (ms: number, cells: number) =>
+      createPostgresJudgmentBatchStore(db).closeNext({ now: at(ms), cells });
 
     test("with every slot taken, by called turns too, no batch is closed: its messages wait buffered and go once a turn ends", async () => {
       const ts = await post(0);
@@ -1073,7 +1073,7 @@ describe("judgment batches", () => {
     });
 
     describe("a batch's judgment waiting on the provider's limit or in line for a slot", () => {
-      const SLOTS = 2;
+      const CELLS = 2;
       type Answer = "limit" | { limitFor: number } | "quiet";
 
       /**
@@ -1143,7 +1143,7 @@ describe("judgment batches", () => {
           judge: createM1BatchJudge({
             judge,
             store: createPostgresM1JudgmentStore(db),
-            cells: SLOTS,
+            cells: CELLS,
           }),
           logger: quiet,
           deadline: Number.POSITIVE_INFINITY,
@@ -1287,7 +1287,7 @@ describe("judgment batches", () => {
         expect([await state(), await inUse(140 * SEC)]).toEqual(["judging", 0]);
         expect(
           await store.waited(on, {
-            slots: SLOTS,
+            cells: CELLS,
             until: at(OVERHEARD_FRESH_MS),
             now: at(170 * SEC),
           }),
@@ -1301,7 +1301,7 @@ describe("judgment batches", () => {
     });
 
     describe("a replica's passes while a batch's judgment waits on the provider's limit", () => {
-      const SLOTS = 2;
+      const CELLS = 2;
       const LIMITED = "connection-limited";
       const FREE = "connection-free";
       const settle = (ms: number) =>
@@ -1436,7 +1436,7 @@ describe("judgment batches", () => {
           store: createPostgresM1JudgmentStore(db),
           judge,
           logger: { info() {}, warn() {} },
-          cells: SLOTS,
+          cells: CELLS,
           clock: () => base + elapsed,
           recheckMs: 5,
         }).start(10);

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
 import {
+  type CellWork,
+  cellFree,
   type LeaseCandidate,
   leaseChoices,
   leaseOrder,
   leaseRequester,
-  type SlotWork,
-  slotFree,
 } from "./turn-lease-order.ts";
 
 type Class = ConversationTurnPriorityClass;
@@ -185,9 +185,9 @@ describe("the order a lease tries waiting turns in", () => {
   });
 });
 
-describe("the installation's slots", () => {
-  // Eight slots: what may take one, by how many are taken.
-  type Row = { name: string; work: SlotWork; total: number; free: boolean };
+describe("the installation's cells", () => {
+  // Eight cells: what may take one, by how many are taken.
+  type Row = { name: string; work: CellWork; total: number; free: boolean };
   const turn = { kind: "turn" } as const;
   const judgment = (waitingAhead: number) =>
     ({ kind: "judgment", waitingAhead }) as const;
@@ -223,7 +223,7 @@ describe("the installation's slots", () => {
   test("whether a turn or a judgment may take a slot: every row", () => {
     const answers = ROWS.map((row) => [
       row.name,
-      slotFree(row.work, { total: row.total }, 8),
+      cellFree(row.work, { total: row.total }, 8),
     ]);
 
     expect(answers).toEqual(ROWS.map((row) => [row.name, row.free]));
@@ -271,7 +271,7 @@ describe("the installation's slots", () => {
   // Each requester's topics, queued in the order given: taken one lease at a
   // time until no turn may go.
   const leaseUntilNone = (
-    slots: number,
+    cells: number,
     topics: [id: string, Class, requester: string][],
   ) => {
     const waiting: (LeaseCandidate & { id: string })[] = topics.map(
@@ -286,7 +286,7 @@ describe("the installation's slots", () => {
     const inUse = { total: 0 };
     const taken: string[] = [];
     for (;;) {
-      const next = leaseChoices(waiting, out, inUse, slots)[0];
+      const next = leaseChoices(waiting, out, inUse, cells)[0];
       if (next === undefined) return taken;
       waiting.splice(waiting.indexOf(next), 1);
       taken.push(next.id);

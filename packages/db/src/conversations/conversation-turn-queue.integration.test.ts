@@ -39,7 +39,7 @@ const now = new Date("2026-11-24T00:00:00.000Z");
 const lease = {
   now,
   leaseMs: CONVERSATION_TURN_LEASE_MS,
-  slots: CONVERSATION_CELLS_DEFAULT,
+  cells: CONVERSATION_CELLS_DEFAULT,
 };
 const entry = (
   attempt = 1,
@@ -381,7 +381,7 @@ integration(
       }
     }, 60_000);
 
-    test("with every slot taken, an overheard post's turn three minutes after the post ends unrun: nothing handed out, its judgment answered no_decision, one more on its channel's stale count, nothing for Slack", async () => {
+    test("with every cell taken, an overheard post's turn three minutes after the post ends unrun: nothing handed out, its judgment answered no_decision, one more on its channel's stale count, nothing for Slack", async () => {
       const { db, pool } = await apiProcess();
       await pool.query("DELETE FROM conversation_turn_queue");
       expect(await staleOverheardTurnScene(db, key)).toEqual({
@@ -478,15 +478,15 @@ integration(
       }
     }, 60_000);
 
-    test("with one slot left, a called turn whose topic's lock was held when the lease tried it takes the slot, not an overheard turn whose topic was free", async () => {
+    test("with one cell left, a called turn whose topic's lock was held when the lease tried it takes the cell, not an overheard turn whose topic was free", async () => {
       const { db, pool } = await apiProcess();
       await pool.query("DELETE FROM conversation_turn_queue");
       const fixture = await conversationTurnQueueFixture(db);
       const enqueuer = createPostgresConversationTurnQueue(db, key);
-      const twoSlots = { ...lease, slots: 2 };
+      const twoCells = { ...lease, cells: 2 };
       await enqueuer.enqueue(await fixture.turn(), entry());
       expect(
-        await enqueuer.lease({ runtimeId: runtime(), ...twoSlots }),
+        await enqueuer.lease({ runtimeId: runtime(), ...twoCells }),
       ).not.toBeNull();
       const called = await fixture.turn();
       const overheard = await fixture.turn();
@@ -509,7 +509,7 @@ integration(
         const taken = await createPostgresConversationTurnQueue(
           leasing.db,
           key,
-        ).lease({ runtimeId: runtime(), ...twoSlots });
+        ).lease({ runtimeId: runtime(), ...twoCells });
         expect(leasing.state).toEqual({ refused: true, ran: true });
         expect(taken?.turn_id).toBe(called.turn_id);
         const { rows } = await pool.query(
@@ -792,7 +792,7 @@ integration(
             runtimeId: runtime(),
             now,
             leaseMs: 1_000,
-            slots: CONVERSATION_CELLS_DEFAULT,
+            cells: CONVERSATION_CELLS_DEFAULT,
           })
         )?.turn_id,
       ).toBe(expiring.turn_id);
@@ -819,7 +819,7 @@ integration(
             runtimeId: runtime(),
             now: later,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            slots: CONVERSATION_CELLS_DEFAULT,
+            cells: CONVERSATION_CELLS_DEFAULT,
           })
         )?.turn_id,
       ).toBe(next.turn_id);
@@ -841,8 +841,8 @@ integration(
   },
 );
 
-integration("the installation's slots across API processes", () => {
-  test("two processes leasing at once hand turns no person called every slot and no more", async () => {
+integration("the installation's cells across API processes", () => {
+  test("two processes leasing at once hand turns no person called every cell and no more", async () => {
     const a = await apiProcess(8);
     const b = await apiProcess(8);
     await a.pool.query("DELETE FROM conversation_turn_queue");
@@ -859,7 +859,7 @@ integration("the installation's slots across API processes", () => {
       });
     }
 
-    // Eight slots: more leases at once than turns to hand out.
+    // Eight cells: more leases at once than turns to hand out.
     await Promise.all(
       Array.from({ length: 24 }, (_, index) =>
         queues[index % 2]?.lease({ runtimeId: runtime(), ...lease }),
@@ -873,7 +873,7 @@ integration("the installation's slots across API processes", () => {
     expect(rows).toEqual([{ total: 8 }]);
   }, 60_000);
 
-  test("two processes leasing at once into the last slot hand it out once", async () => {
+  test("two processes leasing at once into the last cell hand it out once", async () => {
     const a = await apiProcess(8);
     const b = await apiProcess(8);
     await a.pool.query("DELETE FROM conversation_turn_queue");
@@ -888,11 +888,11 @@ integration("the installation's slots across API processes", () => {
           requester: { kind: "user", id: `U0LAST${round}x${i}` },
         });
       }
-      // One slot left of two: both processes ask for it at once.
-      await queueA.lease({ runtimeId: runtime(), ...lease, slots: 2 });
+      // One cell left of two: both processes ask for it at once.
+      await queueA.lease({ runtimeId: runtime(), ...lease, cells: 2 });
       const taken = await Promise.all([
-        queueA.lease({ runtimeId: runtime(), ...lease, slots: 2 }),
-        queueB.lease({ runtimeId: runtime(), ...lease, slots: 2 }),
+        queueA.lease({ runtimeId: runtime(), ...lease, cells: 2 }),
+        queueB.lease({ runtimeId: runtime(), ...lease, cells: 2 }),
       ]);
       expect([round, taken.filter((turn) => turn !== null).length]).toEqual([
         round,
@@ -927,7 +927,7 @@ integration("the installation's slots across API processes", () => {
       for (const [index, on] of waiting.entries()) {
         await stores[index]?.waiting(on, at(11_000));
       }
-      // Whatever else holds a slot while they wait, and one slot more.
+      // Whatever else holds a cell while they wait, and one cell more.
       const held = await a.db.transaction(
         async (tx) =>
           (await cellsInUse(tx, sql`${at(5_000).toISOString()}::timestamptz`))
@@ -936,7 +936,7 @@ integration("the installation's slots across API processes", () => {
       const back = await Promise.all(
         waiting.map((on, index) =>
           stores[index]?.waited(on, {
-            slots: held + 1,
+            cells: held + 1,
             until: at(35_000),
             now: at(12_000),
           }),
@@ -976,7 +976,7 @@ integration("the installation's slots across API processes", () => {
       });
       // Room for the turn and the judgment both: the thread is what one of
       // them must leave to the other.
-      const slots =
+      const cells =
         (await a.db.transaction(async (tx) => cellsInUse(tx, sql`now()`)))
           .total + 2;
 
@@ -1030,7 +1030,7 @@ integration("the installation's slots across API processes", () => {
             runtimeId: runtime(),
             now: new Date(),
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            slots,
+            cells,
           });
         },
       });
@@ -1058,7 +1058,7 @@ integration("the installation's slots across API processes", () => {
         wait: {
           till: new Date(Date.now() + 120_000),
           start: (until) => store.waiting(on, until),
-          resume: (until) => store.waited(on, { slots, until }),
+          resume: (until) => store.waited(on, { cells, until }),
         },
       });
       const handedOut = (await leasing) != null;

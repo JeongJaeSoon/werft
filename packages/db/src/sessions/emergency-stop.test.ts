@@ -770,7 +770,7 @@ describe("what an emergency stop leaves the channel", () => {
       runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     expect(taken?.turn_id).toBe(turn.turn_id);
     // The channel's install, in the team of the turn's conversation.

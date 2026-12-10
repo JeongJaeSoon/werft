@@ -1,8 +1,8 @@
-import {
-  type ConversationId,
-  type ConversationInputId,
-  type ConversationTopicId,
-  type JudgmentBatchId,
+import type {
+  ConversationId,
+  ConversationInputId,
+  ConversationTopicId,
+  JudgmentBatchId,
 } from "@werft-ai/contracts";
 
 /** A batch closes once its channel has been quiet this long. */
@@ -12,7 +12,7 @@ export const JUDGMENT_BATCH_MAX_WAIT_MS = 60_000;
 /**
  * A judging batch not ended by then is taken as failed: its judge died. Past
  * a judgment's 60 seconds, so a slow one is not ended under it; counted from
- * its wait's end when it waited, on the provider's limit or for a slot.
+ * its wait's end when it waited, on the provider's limit or for a cell.
  */
 export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
 /**
@@ -115,7 +115,7 @@ export interface JudgmentBatchStore {
    * Closes the next channel that is due and not taken by another caller, or
    * returns null when none is. A channel whose M1 call would find no place
    * (a call in progress or of unknown end) is not closed to judge, nor one
-   * the installation's `slots` have no room for (`slotFree`); unset, slots
+   * the installation's `cells` have no room for (`cellFree`); unset, cells
    * are not counted. `now` unset: the database clock. `skip`: channels not
    * to close. `diskBytes`: the bytes of overheard text the buffer may hold
    * (JUDGMENT_BUFFER_DISK_BYTES_DEFAULT unset), past half of which every
@@ -124,7 +124,7 @@ export interface JudgmentBatchStore {
   closeNext(options?: {
     now?: Date;
     skip?: readonly JudgmentBatchChannel[];
-    slots?: number;
+    cells?: number;
     diskBytes?: number;
   }): Promise<ClosedJudgmentBatch | null>;
   /**

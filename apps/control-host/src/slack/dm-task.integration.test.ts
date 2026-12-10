@@ -544,7 +544,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       runtimeId: RUNTIME,
       now: new Date(),
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_CELLS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     if (turn === null) throw new Error("no turn was queued");
     return turn;

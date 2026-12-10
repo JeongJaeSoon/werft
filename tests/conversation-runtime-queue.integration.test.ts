@@ -77,7 +77,7 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
           runtimeId,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          slots: CONVERSATION_CELLS_DEFAULT,
+          cells: CONVERSATION_CELLS_DEFAULT,
         });
         if (turn !== null) return turn;
         if (reported.length === 3) host?.stop("every turn reported");

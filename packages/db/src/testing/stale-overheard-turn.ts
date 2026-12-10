@@ -25,7 +25,7 @@ import { conversationTurnQueueFixture } from "./conversation-turn-queue.ts";
 
 const TEAM = "T0QUEUE";
 const CHANNEL = "C0QUEUE";
-const SLOTS = 2;
+const CELLS = 2;
 // How old the post is when its turn is queued.
 const POST_AGE_MS = 100_000;
 
@@ -64,12 +64,12 @@ export async function staleOverheardTurnScene(
       runtimeId,
       now: at(ms),
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: SLOTS,
+      cells: CELLS,
     });
 
   // Every slot: two called turns out.
   let out = 0;
-  for (let i = 0; i < SLOTS; i += 1) {
+  for (let i = 0; i < CELLS; i += 1) {
     await queue.enqueue(await fixture.turn(), {
       inputId: conversationInputIdSchema.parse(randomUUID()),
       attempt: 1,

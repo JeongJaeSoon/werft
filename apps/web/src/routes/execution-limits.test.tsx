@@ -809,7 +809,7 @@ describe("설정 › 실행 한도의 대화 칸", () => {
       executionLimitsEn,
       "Conversation cells",
       "cells",
-      /\b(cap|limit|max|maximum|up to)\b/i,
+      /\b(cap|limit|max|maximum|up to|at most)\b/i,
     ],
     ["ja", executionLimitsJa, "会話の枠", "枠", /上限|最大/],
   ] as const;

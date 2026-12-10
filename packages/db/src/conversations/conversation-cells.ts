@@ -1,8 +1,8 @@
 import { CONVERSATION_TURN_LEASE_MS } from "@werft-ai/contracts";
 import {
+  type CellsInUse,
+  cellFree,
   JUDGMENT_BATCH_DEADLINE_MS,
-  type SlotsInUse,
-  slotFree,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { topicCallInProgress, unknownCallHolders } from "../limits/index.ts";
@@ -37,7 +37,7 @@ const deadline = sql`make_interval(secs => ${JUDGMENT_BATCH_DEADLINE_MS / 1000})
  * marked unknown only past the provider exchange lease (5 min), when no
  * judgment counts it any more; a turn still leased is counted once, as leased.
  */
-export async function cellsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
+export async function cellsInUse(tx: Database, at: SQL): Promise<CellsInUse> {
   const stillLeased = (turnId: SQL) => sql`EXISTS (
     SELECT 1 FROM conversation_turn_queue l
     WHERE l.turn_id = ${turnId} AND l.state = 'leased'
@@ -99,19 +99,19 @@ async function waitingAhead(tx: Database, at: SQL): Promise<number> {
 
 /**
  * Whether a judgment may take one of the installation's `cells` at `at`, as
- * `slotFree` shares them. Takes the cells' lock, held until the caller's
+ * `cellFree` shares them. Takes the cells' lock, held until the caller's
  * transaction ends: the caller takes its cell in the same transaction.
  */
 export async function judgmentCellFree(
   tx: Database,
   at: SQL,
-  slots: number,
+  cells: number,
 ): Promise<boolean> {
   await lockCells(tx);
   const inUse = await cellsInUse(tx, at);
-  return slotFree(
+  return cellFree(
     { kind: "judgment", waitingAhead: await waitingAhead(tx, at) },
     inUse,
-    slots,
+    cells,
   );
 }

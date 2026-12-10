@@ -163,14 +163,14 @@ export interface M1JudgmentStore {
    * died, then takes the oldest waiting one with the other replies waiting
    * in its thread, oldest first: one judge takes a thread's replies, and
    * none of a thread whose earlier reply another judge holds. Empty when
-   * none waits, or when the installation's `slots` have no room for a
-   * thread (`slotFree`); unset, slots are not counted. `skip`: channels not
+   * none waits, or when the installation's `cells` have no room for a
+   * thread (`cellFree`); unset, cells are not counted. `skip`: channels not
    * to take from.
    */
   claimReplies(options?: {
     now?: Date;
     skip?: readonly JudgmentBatchChannel[];
-    slots?: number;
+    cells?: number;
   }): Promise<ClaimedReplyJudgment[]>;
   /**
    * Whether the work of a reply held for its judgment (`m1_to_task`) is closed
@@ -205,14 +205,14 @@ export interface M1JudgmentStore {
     },
   ): Promise<M1ReplyWrite>;
   /**
-   * Gives back, till `until`, the slot of a judgment waiting out the
+   * Gives back, till `until`, the cell of a judgment waiting out the
    * provider's 429, and a reply's thread's call place: a turn may be handed
    * out meanwhile.
    */
   waiting(on: M1Waiting, until: Date): Promise<void>;
   /**
    * Takes them back once the wait is over, as a claim takes them: under the
-   * slots' lock, when the installation's `slots` have one free (unset, slots
+   * cells' lock, when the installation's `cells` have one free (unset, cells
    * are not counted). With none free it takes nothing and stays given back
    * till `until`, to ask again (`waiting`): no count of asks and no time
    * waited ends it. False, holding nothing more: a turn of the reply's
@@ -223,8 +223,8 @@ export interface M1JudgmentStore {
   waited(
     on: M1Waiting,
     line?: { now?: Date } & (
-      | { slots?: undefined }
-      | { slots: number; until: Date }
+      | { cells?: undefined }
+      | { cells: number; until: Date }
     ),
   ): Promise<boolean | "waiting">;
 }
@@ -243,12 +243,12 @@ type M1WaitBegun = (on: M1Waiting) => void;
 /**
  * A judgment's wait on the store, till `till`. `lost`: what it gave back
  * went to a turn of its thread, so it ended without another call and holds
- * no slot.
+ * no cell.
  */
 function waitOn(
   store: Pick<M1JudgmentStore, "waiting" | "waited">,
   on: M1Waiting,
-  slots: Setting<number> | undefined,
+  cells: Setting<number> | undefined,
   till: Date,
   begun: M1WaitBegun | undefined,
 ): M1Wait & { lost: boolean } {
@@ -262,7 +262,7 @@ function waitOn(
     async resume(until: Date) {
       const back = await store.waited(
         on,
-        slots === undefined ? {} : { slots: await readSetting(slots), until },
+        cells === undefined ? {} : { cells: await readSetting(cells), until },
       );
       wait.lost = back === false;
       return back;
@@ -559,7 +559,7 @@ export function createM1BatchJudge(deps: {
           record,
           subject.posts.filter((post) => refs.has(post.ts)),
           {
-            // One that lost its wait holds no slot to be judged again with.
+            // One that lost its wait holds no cell to be judged again with.
             final: rejudge || wait.lost,
             left: ids(left),
             ...(readAt === undefined ? {} : { readAt }),
@@ -769,7 +769,7 @@ async function judgeReply(
         : { read: { body: post.body, editMark: post.editMark } }),
       ...(claimed.readAt === undefined ? {} : { readAt: claimed.readAt }),
       ...(claimed.claim === undefined ? {} : { claim: claimed.claim }),
-      // One that lost its wait holds no slot to be judged again with.
+      // One that lost its wait holds no cell to be judged again with.
       ...(lost ? { final: true } : {}),
       ...waitedOutOf(),
     });
@@ -953,8 +953,8 @@ export function createM1JudgmentRunner(deps: {
   const batches = noBatches();
   const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
   async function runOnce(stopped: () => boolean = () => false) {
-    const slots = await readSetting(cellsSetting);
-    const places = slots;
+    const cells = await readSetting(cellsSetting);
+    const places = cells;
     const deadline = clock() + M1_RUN_BUDGET_MS;
     // A stop ends the pass after the judgments in hand.
     const going = () => !stopped() && clock() < deadline;
@@ -967,7 +967,7 @@ export function createM1JudgmentRunner(deps: {
     const takeThread = async (): Promise<Work | null> => {
       const thread = await deps.store.claimReplies({
         skip: [...busy, ...waitingChannels],
-        slots,
+        cells,
       });
       const [head] = thread;
       if (head === undefined) return null;
@@ -979,7 +979,7 @@ export function createM1JudgmentRunner(deps: {
     const takeBatch = async (): Promise<Work | null> => {
       const closed = await deps.batches.closeNext({
         skip: [...busy, ...waitingChannels, ...deferred],
-        slots,
+        cells,
         ...(deps.diskBytes === undefined ? {} : { diskBytes: deps.diskBytes }),
       });
       if (closed === null) return null;
