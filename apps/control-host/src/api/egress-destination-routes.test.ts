@@ -20,11 +20,13 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
+  type AuthorizationPolicy,
   type Caller,
   callerFor,
   createAuthorizationPolicy,
   createEgressDestinationService,
   type EgressDestinationService,
+  type EgressDestinationServiceDeps,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -62,6 +64,7 @@ const lookup = async (host: string) => {
 let pool: PGlite;
 let db: schema.Database;
 let service: EgressDestinationService;
+let deps: EgressDestinationServiceDeps;
 let store: ReturnType<typeof createPostgresEgressDestinationStore>;
 const ws = { a: "", b: "" };
 const people = { admin: "", member: "", adminB: "" };
@@ -199,7 +202,7 @@ beforeEach(async () => {
     origin: "import",
   });
   store = createPostgresEgressDestinationStore(db);
-  service = createEgressDestinationService({
+  deps = {
     authorization: createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
       agents: createDatabaseAgentAuthority(db),
@@ -216,7 +219,8 @@ beforeEach(async () => {
       mcpServerUrls: async (workspaceId) =>
         workspaceId === ws.a ? ["https://mcp.example.com/v1/mcp"] : [],
     }),
-  });
+  };
+  service = createEgressDestinationService(deps);
 });
 
 afterEach(async () => {
@@ -435,6 +439,60 @@ describe("who may see and change the list", () => {
       host: "api.example.com",
     });
     expect(await refusal(service.remove(adminOnApi(), destination.id))).toEqual(
+      webSessionRequired,
+    );
+    expect(await rowCount()).toBe(1);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
+    ]);
+  });
+
+  // No route builds this caller: the policy grants workspace.manage to a
+  // person only, and the web surface comes from a console session. The
+  // service's own principal check is what refuses it if both ever give way.
+  test("an API key on the web surface is refused even where the policy allows", async () => {
+    const allowing: AuthorizationPolicy = {
+      authorize: async () => ({
+        outcome: "allow",
+        reason_code: "ok",
+        effective_scopes: [],
+        policy_version: "test",
+        decision_id: crypto.randomUUID(),
+      }),
+    };
+    const open = createEgressDestinationService({
+      ...deps,
+      authorization: allowing,
+    });
+    const keyOnWeb = () =>
+      callerFor(
+        {
+          kind: "api_key",
+          id: crypto.randomUUID(),
+          owner_id: ws.a,
+          workspace_id: ws.a,
+          scopes: [...scopesForRole("admin")],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+        { creatorId: people.admin },
+      );
+    const webSessionRequired = {
+      code: "FORBIDDEN",
+      reason: "web_session_required",
+    } as const;
+
+    // The same service lets the admin person through, so only the key differs.
+    const { destination } = await open.add(admin(), {
+      host: "docs.example.com",
+    });
+    expect((await open.list(admin())).items.length).toBe(1);
+
+    expect(await refusal(open.list(keyOnWeb()))).toEqual(webSessionRequired);
+    expect(
+      await refusal(open.add(keyOnWeb(), { host: "api.example.com" })),
+    ).toEqual(webSessionRequired);
+    expect(await refusal(open.remove(keyOnWeb(), destination.id))).toEqual(
       webSessionRequired,
     );
     expect(await rowCount()).toBe(1);
