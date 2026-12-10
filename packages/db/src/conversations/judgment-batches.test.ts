@@ -915,7 +915,7 @@ describe("judgment batches", () => {
     expect(left.rows).toEqual([{ state: "judging" }]);
   });
 
-  describe("the installation's slots", () => {
+  describe("the installation's cells", () => {
     /** A turn of its own topic, leased until `untilMs` after the start. */
     const leased = async (
       priorityClass: "called" | "engaged",
@@ -925,7 +925,7 @@ describe("judgment batches", () => {
         `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
            topic_id, state, take_by, take_ms, priority_class, requester_kind,
            requester_id, lease_id, runtime_id, lease_expires_at)
-         VALUES ($1, $2, 1, $3, 'leased', $4, 0, $5, 'agent', 'agent-slot',
+         VALUES ($1, $2, 1, $3, 'leased', $4, 0, $5, 'agent', 'agent-cell',
            $6, $7, $8)`,
         [
           randomUUID(),
@@ -948,7 +948,7 @@ describe("judgment batches", () => {
            topic_id, state, take_by, take_ms, priority_class, requester_kind,
            requester_id, turn_nonce, turn_ciphertext)
          VALUES ($1, $2, 1, $3, 'queued', $4, 30000, $5, 'agent',
-           'agent-slot', '\\x00', '\\x00')`,
+           'agent-cell', '\\x00', '\\x00')`,
         [
           randomUUID(),
           randomUUID(),
@@ -962,37 +962,37 @@ describe("judgment batches", () => {
     const close = (ms: number, cells: number) =>
       createPostgresJudgmentBatchStore(db).closeNext({ now: at(ms), cells });
 
-    test("with every slot taken, by called turns too, no batch is closed: its messages wait buffered and go once a turn ends", async () => {
+    test("with every cell taken, by called turns too, no batch is closed: its messages wait buffered and go once a turn ends", async () => {
       const ts = await post(0);
       for (let i = 0; i < 3; i += 1) await leased("called");
       await leased("called", 20 * SEC);
 
       expect(await close(15 * SEC, 4)).toBeNull();
       expect(await heldTs()).toEqual([ts]);
-      // The last turn's lease has run out: a slot is free.
+      // The last turn's lease has run out: a cell is free.
       expect(tsOf((await close(21 * SEC, 4))?.batch)).toEqual([ts]);
     });
 
-    test("with no called turn waiting, a batch is closed into the last free slot though turns no person called hold the rest", async () => {
+    test("with no called turn waiting, a batch is closed into the last free cell though turns no person called hold the rest", async () => {
       const ts = await post(0);
       for (let i = 0; i < 3; i += 1) await leased("engaged");
 
       expect(tsOf((await close(15 * SEC, 4))?.batch)).toEqual([ts]);
     });
 
-    test("a batch leaves the free slots to the called turns waiting for them, and closes once one is left over", async () => {
+    test("a batch leaves the free cells to the called turns waiting for them, and closes once one is left over", async () => {
       const ts = await post(0);
       await leased("called");
       await leased("called");
       await waitingCalled();
       await waitingCalled();
 
-      // Two taken and two waiting: four slots leave none for the batch.
+      // Two taken and two waiting: four cells leave none for the batch.
       expect(await close(15 * SEC, 4)).toBeNull();
       expect(tsOf((await close(15 * SEC, 5))?.batch)).toEqual([ts]);
     });
 
-    test("a batch leaves the last free slot to an engaged turn waiting, and closes once one is left over", async () => {
+    test("a batch leaves the last free cell to an engaged turn waiting, and closes once one is left over", async () => {
       const ts = await post(0);
       await leased("called");
       await waiting("engaged");
@@ -1002,7 +1002,7 @@ describe("judgment batches", () => {
       expect(tsOf((await close(15 * SEC, 3))?.batch)).toEqual([ts]);
     });
 
-    test("an overheard turn waiting keeps no slot from a batch", async () => {
+    test("an overheard turn waiting keeps no cell from a batch", async () => {
       const ts = await post(0);
       await leased("called");
       await waiting("overheard");
@@ -1010,7 +1010,7 @@ describe("judgment batches", () => {
       expect(tsOf((await close(15 * SEC, 2))?.batch)).toEqual([ts]);
     });
 
-    test("a judging batch is counted as a slot taken, until it ends", async () => {
+    test("a judging batch is counted as a cell taken, until it ends", async () => {
       const inUse = (ms: number) =>
         db.transaction((tx) =>
           cellsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
@@ -1029,7 +1029,7 @@ describe("judgment batches", () => {
       expect(await inUse(18 * SEC)).toEqual({ total: 0 });
     });
 
-    test("a channel's 13th batch in the hour still leaves the free slots to the called turns waiting, and closes once one is left over", async () => {
+    test("a channel's 13th batch in the hour still leaves the free cells to the called turns waiting, and closes once one is left over", async () => {
       const judge = fakeJudge();
       for (let n = 0; n < 12; n++) {
         await post(n * 20 * SEC);
@@ -1046,7 +1046,7 @@ describe("judgment batches", () => {
       expect(tsOf(closed?.batch)).toEqual([over]);
     });
 
-    test("with every slot taken, a batch whose newest message is a second past 3 minutes waits buffered too, counted nowhere; with a slot free the one at 3 minutes is judged first, then the other caught up", async () => {
+    test("with every cell taken, a batch whose newest message is a second past 3 minutes waits buffered too, counted nowhere; with a cell free the one at 3 minutes is judged first, then the other caught up", async () => {
       const later = await listenTo("C0LATER");
       const first = await post(0);
       const second = await post(1 * SEC);
@@ -1072,7 +1072,7 @@ describe("judgment batches", () => {
       ]);
     });
 
-    describe("a batch's judgment waiting on the provider's limit or in line for a slot", () => {
+    describe("a batch's judgment waiting on the provider's limit or in line for a cell", () => {
       const CELLS = 2;
       type Answer = "limit" | { limitFor: number } | "quiet";
 
@@ -1164,7 +1164,7 @@ describe("judgment batches", () => {
         return { run, calls, inUse, records, batches, ended: () => elapsed };
       }
 
-      test("429 after 429 with a slot free all along: each is waited, three of them, the second asking for no wait and so doubling the first's, and a retry-after of a minute, and the batch is judged on the call after them, 90 seconds after its first", async () => {
+      test("429 after 429 with a cell free all along: each is waited, three of them, the second asking for no wait and so doubling the first's, and a retry-after of a minute, and the batch is judged on the call after them, 90 seconds after its first", async () => {
         await post(0);
 
         const judged = await judgedAt15s([
@@ -1216,11 +1216,11 @@ describe("judgment batches", () => {
         ]);
       }, 60_000);
 
-      test("back from a 429 with every slot out to a turn, the batch waits in line past the 35 seconds that once ended it and is judged once a turn has ended, 50 seconds after its first call; the slots in use never pass two", async () => {
+      test("back from a 429 with every cell out to a turn, the batch waits in line past the 35 seconds that once ended it and is judged once a turn has ended, 50 seconds after its first call; the cells in use never pass two", async () => {
         await post(0);
 
         const judged = await judgedAt15s(["limit", "quiet"], async (nth) => {
-          // In its wait two turns take the slots it gave back; one ends
+          // In its wait two turns take the cells it gave back; one ends
           // while it asks for the fortieth time.
           if (nth === 1) {
             await leased("called");
@@ -1242,7 +1242,7 @@ describe("judgment batches", () => {
         expect(await crowded()).toEqual({});
       }, 60_000);
 
-      test("back from a 429 with every slot out to a turn till its post is three minutes old, the batch that waited in line ends unjudged, its post kept, counted nowhere: one call, no slot held, no judgment recorded", async () => {
+      test("back from a 429 with every cell out to a turn till its post is three minutes old, the batch that waited in line ends unjudged, its post kept, counted nowhere: one call, no cell held, no judgment recorded", async () => {
         const ts = await post(0);
 
         const judged = await judgedAt15s(["limit", "quiet"], async (nth) => {
@@ -1261,7 +1261,7 @@ describe("judgment batches", () => {
         ).toBe(2);
       }, 60_000);
 
-      test("a judging batch that waited is taken for dead only two minutes after its wait's end, not after its close: it is not failed while it waits, nor in the two minutes after it took its slot back", async () => {
+      test("a judging batch that waited is taken for dead only two minutes after its wait's end, not after its close: it is not failed while it waits, nor in the two minutes after it took its cell back", async () => {
         const batches = createPostgresJudgmentBatchStore(db);
         const store = createPostgresM1JudgmentStore(db);
         await post(0);
@@ -1292,7 +1292,7 @@ describe("judgment batches", () => {
             now: at(170 * SEC),
           }),
         ).toBe(true);
-        // From then it holds a slot and has two minutes.
+        // From then it holds a cell and has two minutes.
         await batches.closeNext({ now: at(289 * SEC) });
         expect([await state(), await inUse(289 * SEC)]).toEqual(["judging", 1]);
         await batches.closeNext({ now: at(291 * SEC) });
@@ -1469,7 +1469,7 @@ describe("judgment batches", () => {
         };
       }
 
-      test("one connection answering 429 after 429: another agent's batch on another connection, due 35 seconds after the first of them and past the pass's 30 seconds, is judged in the pass that finds it, the first batch waiting still and holding no slot; once the limit is gone that one is judged too, on its fourth call", async () => {
+      test("one connection answering 429 after 429: another agent's batch on another connection, due 35 seconds after the first of them and past the pass's 30 seconds, is judged in the pass that finds it, the first batch waiting still and holding no cell; once the limit is gone that one is judged too, on its fourth call", async () => {
         const other = await otherAgent();
         await post(-15 * SEC);
         const scene = replica();
@@ -1517,7 +1517,7 @@ describe("judgment batches", () => {
         expect(await crowded()).toEqual({});
       }, 60_000);
 
-      test("with two slots and one connection's two channels both answered 429, another agent's post on another connection, there from before the pass, is judged in that pass on its one call and not crowded out: the two wait on in the line, holding no slot, and end unjudged at three minutes, their posts kept", async () => {
+      test("with two cells and one connection's two channels both answered 429, another agent's post on another connection, there from before the pass, is judged in that pass on its one call and not crowded out: the two wait on in the line, holding no cell, and end unjudged at three minutes, their posts kept", async () => {
         const other = await otherAgent();
         const second = await listenTo("C0SECOND");
         // The limited connection's two channels are taken first, the newest.

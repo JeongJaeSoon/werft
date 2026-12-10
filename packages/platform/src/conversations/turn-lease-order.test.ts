@@ -192,14 +192,14 @@ describe("the installation's cells", () => {
   const judgment = (waitingAhead: number) =>
     ({ kind: "judgment", waitingAhead }) as const;
   const ROWS: Row[] = [
-    // Every slot taken: nothing.
+    // Every cell taken: nothing.
     { name: "full, turn", work: turn, total: 8, free: false },
     { name: "full, judgment", work: judgment(0), total: 8, free: false },
-    // None kept back: the last slot goes to a turn or a judgment alike.
-    { name: "last slot, turn", work: turn, total: 7, free: true },
-    { name: "last slot, judgment", work: judgment(0), total: 7, free: true },
+    // None kept back: the last cell goes to a turn or a judgment alike.
+    { name: "last cell, turn", work: turn, total: 7, free: true },
+    { name: "last cell, judgment", work: judgment(0), total: 7, free: true },
     { name: "none taken, turn", work: turn, total: 0, free: true },
-    // A judgment leaves the free slots to the called and engaged turns waiting.
+    // A judgment leaves the free cells to the called and engaged turns waiting.
     {
       name: "judgment, room past the waiting",
       work: judgment(2),
@@ -220,7 +220,7 @@ describe("the installation's cells", () => {
     },
   ];
 
-  test("whether a turn or a judgment may take a slot: every row", () => {
+  test("whether a turn or a judgment may take a cell: every row", () => {
     const answers = ROWS.map((row) => [
       row.name,
       cellFree(row.work, { total: row.total }, 8),
@@ -229,7 +229,7 @@ describe("the installation's cells", () => {
     expect(answers).toEqual(ROWS.map((row) => [row.name, row.free]));
   });
 
-  test("with no called turn waiting, turns no person called fill every free slot", () => {
+  test("with no called turn waiting, turns no person called fill every free cell", () => {
     const agent = leaseRequester("agent", "V");
     const topics: [string, Class, string][] = [];
     for (let i = 1; i <= 10; i += 1) {
@@ -239,7 +239,7 @@ describe("the installation's cells", () => {
     expect(leaseUntilNone(8, topics)).toHaveLength(8);
   });
 
-  test("with every slot taken and turns of each class waiting, a called turn queued last takes the next free slot", () => {
+  test("with every cell taken and turns of each class waiting, a called turn queued last takes the next free cell", () => {
     const waiting = [
       candidate("overheard", "overheard", leaseRequester("agent", "V"), 1),
       candidate("engaged", "engaged", leaseRequester("agent", "W"), 2),
@@ -252,7 +252,7 @@ describe("the installation's cells", () => {
     );
   });
 
-  test("however many turns a requester has out, with a slot free their next turn goes", () => {
+  test("however many turns a requester has out, with a cell free their next turn goes", () => {
     const many = new Map([
       [leaseRequester("user", "U1"), 40],
       [leaseRequester("agent", "a1"), 40],
@@ -306,7 +306,7 @@ describe("the installation's cells", () => {
     ["V3", "engaged", leaseRequester("agent", "V")],
   ];
 
-  test("one person mentions in five threads at once: with slots free all five go, the fifth too", () => {
+  test("one person mentions in five threads at once: with cells free all five go, the fifth too", () => {
     expect(leaseUntilNone(8, fiveTopicsAndAnAgent)).toEqual([
       "U1",
       "U2",
@@ -319,7 +319,7 @@ describe("the installation's cells", () => {
     ]);
   });
 
-  test("four slots: the person's called turns take every slot, the fifth and the agent's wait", () => {
+  test("four cells: the person's called turns take every cell, the fifth and the agent's wait", () => {
     expect(leaseUntilNone(4, fiveTopicsAndAnAgent)).toEqual([
       "U1",
       "U2",
@@ -328,7 +328,7 @@ describe("the installation's cells", () => {
     ]);
   });
 
-  test("with too few slots, a person who has run fewer goes before the next of one with more, though queued later", () => {
+  test("with too few cells, a person who has run fewer goes before the next of one with more, though queued later", () => {
     const a = leaseRequester("user", "A");
     const b = leaseRequester("user", "B");
 

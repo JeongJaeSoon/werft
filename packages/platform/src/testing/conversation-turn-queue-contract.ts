@@ -351,7 +351,7 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(turn.turn_id);
     });
 
-    test("with every slot taken a called turn waits past its take time, not ended, and goes ahead of an engaged one queued before it once a turn ends", async () => {
+    test("with every cell taken a called turn waits past its take time, not ended, and goes ahead of an engaged one queued before it once a turn ends", async () => {
       const h = harness(subject, 2);
       const out = [
         await h.enqueue({ requester: { kind: "user", id: "U0OUT1" } }),
@@ -382,7 +382,7 @@ export function conversationTurnQueueContract(
       await h.report(taken[0] as ConversationRuntimeTurn);
 
       expect((await h.take()).turn_id).toBe(called.turn_id);
-      // The engaged one has no slot of its own yet: both are taken again.
+      // The engaged one has no cell of its own yet: both are taken again.
       expect(
         await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
       ).toBeNull();
@@ -390,10 +390,10 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(engaged.turn_id);
     });
 
-    test("a turn no person called waits for its slot as a called one does, and runs once one is free", async () => {
+    test("a turn no person called waits for its cell as a called one does, and runs once one is free", async () => {
       const h = harness(subject, 3);
       const agent = { kind: "agent", id: "agent-uncalled" } as const;
-      // Every slot: three turns no person called.
+      // Every cell: three turns no person called.
       for (let i = 0; i < 3; i += 1) {
         await h.enqueue({ priorityClass: "engaged", requester: agent });
       }
@@ -562,12 +562,12 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(fewFirst.turn_id);
     });
 
-    test("with every slot taken no turn is handed out, a called one neither, until a turn ends", async () => {
+    test("with every cell taken no turn is handed out, a called one neither, until a turn ends", async () => {
       const h = harness(subject, 4);
       const queued = [];
       for (let i = 0; i < 5; i += 1) {
         queued.push(
-          await h.enqueue({ requester: { kind: "user", id: `U0SLOT${i}` } }),
+          await h.enqueue({ requester: { kind: "user", id: `U0CELL${i}` } }),
         );
       }
 
@@ -585,7 +585,7 @@ export function conversationTurnQueueContract(
       );
     });
 
-    test("with no called turn waiting, turns no person called are handed every slot", async () => {
+    test("with no called turn waiting, turns no person called are handed every cell", async () => {
       const h = harness(subject, 4);
       const agent = { kind: "agent", id: "agent-fill" } as const;
       const queued = [];
@@ -614,7 +614,7 @@ export function conversationTurnQueueContract(
       expect(whileFull).toBeNull();
     });
 
-    test("with every slot taken while turns of each class wait, a called turn queued last is handed the next free slot", async () => {
+    test("with every cell taken while turns of each class wait, a called turn queued last is handed the next free cell", async () => {
       const h = harness(subject, 4);
       const agent = { kind: "agent", id: "agent-full" } as const;
       for (let i = 0; i < 4; i += 1) {
@@ -646,7 +646,7 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(called.turn_id);
     });
 
-    test("one person mentions in five threads at once: with slots free all five are handed out, the fifth too", async () => {
+    test("one person mentions in five threads at once: with cells free all five are handed out, the fifth too", async () => {
       const h = harness(subject);
       const one = { kind: "user", id: "U0FIVE" } as const;
       const topics = [];
@@ -660,7 +660,7 @@ export function conversationTurnQueueContract(
       expect(taken).toEqual(topics.map((turn) => turn.turn_id));
     });
 
-    test("with too few slots one person's next turn waits behind another person's who has run fewer, and goes once a turn ends", async () => {
+    test("with too few cells one person's next turn waits behind another person's who has run fewer, and goes once a turn ends", async () => {
       const h = harness(subject, 4);
       const one = { kind: "user", id: "U0FIVE" } as const;
       const topics = [];
@@ -884,10 +884,10 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(soon.turn_id);
     });
 
-    test("with every slot taken an overheard turn past its leaseBy is dropped before it gets a slot, while an engaged turn beside it waits on and runs", async () => {
+    test("with every cell taken an overheard turn past its leaseBy is dropped before it gets a cell, while an engaged turn beside it waits on and runs", async () => {
       const h = harness(subject, 4);
       const agent = { kind: "agent", id: "agent-fresh" } as const;
-      // The three slots turns no person called may fill.
+      // The three cells turns no person called may fill.
       for (let i = 0; i < 3; i += 1) {
         await h.enqueue({ priorityClass: "engaged", requester: agent });
       }
@@ -919,7 +919,7 @@ export function conversationTurnQueueContract(
       await h.report(taken[1] as ConversationRuntimeTurn);
 
       expect((await h.take()).turn_id).toBe(engaged.turn_id);
-      // The dropped one is never handed out, though a slot is free for it.
+      // The dropped one is never handed out, though a cell is free for it.
       expect(
         await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
       ).toBeNull();

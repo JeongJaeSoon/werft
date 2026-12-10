@@ -855,7 +855,7 @@ integration("the installation's cells across API processes", () => {
       await queues[i % 2]?.enqueue(await fixture.turn(), {
         ...entry(),
         priorityClass: "engaged",
-        requester: { kind: "agent", id: "agent-slots" },
+        requester: { kind: "agent", id: "agent-cells" },
       });
     }
 
@@ -901,7 +901,7 @@ integration("the installation's cells across API processes", () => {
     }
   }, 120_000);
 
-  test("two processes' judgments back from their 429 waits at once into the last slot: one takes it, the other waits in line", async () => {
+  test("two processes' judgments back from their 429 waits at once into the last cell: one takes it, the other waits in line", async () => {
     const a = await apiProcess(8);
     const b = await apiProcess(8);
     await a.pool.query("DELETE FROM conversation_turn_queue");

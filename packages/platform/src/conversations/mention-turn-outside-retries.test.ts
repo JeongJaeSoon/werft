@@ -484,7 +484,7 @@ describe("unasked turns placed again, with the queue's order", () => {
               requester: input.requester,
             });
           }
-          // One slot: the first in the queue's order goes, and ends at once.
+          // One cell: the first in the queue's order goes, and ends at once.
           const lease = () => {
             const [next] = leaseOrder(queue, new Map());
             if (next === undefined) return;

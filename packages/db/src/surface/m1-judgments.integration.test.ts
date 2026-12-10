@@ -796,7 +796,7 @@ integration("M1 judgment records", () => {
     expect(await rowsOf(place.channelId)).toEqual([]);
   });
 
-  test("a thread being judged takes a slot: with none left the next thread is not claimed, and is once the first ends", async () => {
+  test("a thread being judged takes a cell: with none left the next thread is not claimed, and is once the first ends", async () => {
     const store = createPostgresM1JudgmentStore(db);
     // Judgments the tests before left running count too: one cell past them.
     const before = await db.transaction((tx) => cellsInUse(tx, sql`now()`));

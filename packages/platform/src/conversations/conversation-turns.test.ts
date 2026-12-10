@@ -232,8 +232,8 @@ describe("the limit a conversation turn ended on", () => {
   });
 });
 
-describe("a poll while the slots setting cannot be read", () => {
-  test("while the slots setting cannot be read, a runtime that polls on keeps a waiting turn waiting: none ends untaken, and it goes out once the setting is read", async () => {
+describe("a poll while the cells setting cannot be read", () => {
+  test("while the cells setting cannot be read, a runtime that polls on keeps a waiting turn waiting: none ends untaken, and it goes out once the setting is read", async () => {
     let clock = START.getTime();
     let readable = false;
     const turns = createConversationRuntimeTurns({

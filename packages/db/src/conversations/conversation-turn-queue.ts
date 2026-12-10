@@ -100,7 +100,9 @@ const told = (tx: Database, ...payloads: string[]) =>
 /**
  * Tells a lease waiting on the installation's cells that one freed (a judgment
  * ended, a call of unknown end was settled or resolved), so it looks again
- * then and not at its fallback poll. Sent once `tx` has committed.
+ * then and not at its fallback poll. Sent once `tx` has committed. The
+ * payload stays `slot_freed`: during a rolling upgrade an older process
+ * listens for that name.
  */
 export async function tellCellFreed(tx: Database): Promise<void> {
   await told(tx, "slot_freed");

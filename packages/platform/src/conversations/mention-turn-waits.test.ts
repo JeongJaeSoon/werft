@@ -201,7 +201,7 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     }
   });
 
-  test("a mention's try waiting 10 s for its slot gets the waiting line, and nothing else: not ended, not tried again, its thread not set back", async () => {
+  test("a mention's try waiting 10 s for its cell gets the waiting line, and nothing else: not ended, not tried again, its thread not set back", async () => {
     const turn = dueOf({ ageMs: 10_001 });
     const { run, calls } = pass([turn], {
       queued: "pending",
