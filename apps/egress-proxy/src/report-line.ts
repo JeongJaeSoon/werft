@@ -22,8 +22,11 @@ export function createReportLine<T>(options: {
   fieldsOf: (report: T) => Record<string, unknown>;
   logger: ProxyLogger;
   sentAtOnce?: number | undefined;
+  /** Ends a pause after `ms`; tests hand in their own so no other timer mixes in. */
+  wait?: ((end: () => void, ms: number) => void) | undefined;
 }): ((report: T) => void) & { stop(): void } {
   const sentAtOnce = options.sentAtOnce ?? SENT_AT_ONCE;
+  const wait = options.wait ?? ((end, ms) => void setTimeout(end, ms));
   const waiting: Array<{ seq: number; report: T }> = [];
   let nextSeq = 0;
   let sending = 0;
@@ -46,7 +49,7 @@ export function createReportLine<T>(options: {
     const backoff = FIRST_PAUSE_MS * 2 ** (failedInARow - 1);
     const asked = Number(retryAfter) * 1_000;
     const ms = Math.min(asked > backoff ? asked : backoff, LONGEST_PAUSE_MS);
-    setTimeout(() => {
+    wait(() => {
       paused = false;
       pump();
     }, ms);
