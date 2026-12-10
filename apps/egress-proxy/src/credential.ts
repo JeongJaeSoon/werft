@@ -1519,6 +1519,9 @@ export function startCredentialProxy(
   const askMs = options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS;
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
+  // A usage report still being tried when the proxy stops is given up: a
+  // later try would reach whatever has the authorizer's address by then.
+  const stopped = new AbortController();
   const packagesRedirect = options.packagesRedirect ?? {
     allow: [],
     allowPrivate: [],
@@ -1805,7 +1808,7 @@ export function startCredentialProxy(
           },
           body,
           redirect: "error",
-          signal: AbortSignal.timeout(askMs),
+          signal: AbortSignal.any([AbortSignal.timeout(askMs), stopped.signal]),
         });
         status = response.status;
         await response.body?.cancel();
@@ -1814,13 +1817,16 @@ export function startCredentialProxy(
       // A refusal is an answer about the report, and asking again would get
       // the same one; only an authorizer that could not answer is retried.
       const backoff = usageBackoffMs[tried];
-      if ((status !== null && status < 500) || backoff === undefined) {
-        // The call's ledger row stays and goes on counting its reserve, so
-        // the session's later calls are still judged against it.
-        logger.error("Provider usage went unreported", { ...fields, status });
-        return;
+      if ((status === null || status >= 500) && backoff !== undefined) {
+        try {
+          await untilEnded(Bun.sleep(backoff), stopped.signal);
+          continue;
+        } catch {}
       }
-      await Bun.sleep(backoff);
+      // The call's ledger row stays and goes on counting its reserve, so
+      // the session's later calls are still judged against it.
+      logger.error("Provider usage went unreported", { ...fields, status });
+      return;
     }
   }
 
@@ -3981,6 +3987,7 @@ export function startCredentialProxy(
   return {
     port: server.port ?? 0,
     stop(): void {
+      stopped.abort();
       server.stop(true);
     },
   };
