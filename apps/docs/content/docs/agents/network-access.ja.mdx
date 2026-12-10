@@ -1,0 +1,41 @@
+---
+title: "許可するアドレス"
+description: ワークスペースのエージェントが認証情報なしで届いてよいアドレスの表
+---
+
+<Callout type="warn">
+egress proxy はまだこの表を読まない。表にアドレスを足しても、エージェントの接続は今と同じように判定され、ブロックされた接続はセッションの記録に[ブロックした宛先](/sessions/lifecycle#ブロックした宛先)として残る。
+</Callout>
+
+許可するアドレスの表は、ワークスペースのエージェントが認証情報なしで届いてよい `host:port` を書いておく場所である。アドレスごとに、ワークスペース全体に許可するか、エージェント1つだけに許可するかを決める。コンソールの画面はなく、API でだけ読み書きする。
+
+## 誰が変えるか
+
+コンソールにサインインしたワークスペース admin が、自分のセッションで読み、足し、消す。ほかのメンバーと API キーは 403 である。
+
+## アドレスを足す
+
+`POST /v1/workspace/egress-destinations` にアドレスを送る。
+
+```json
+{ "host": "api.example.com" }
+```
+
+- `host` は正確な名前か IP アドレス1つである。ワイルドカード、scheme、パス、ポート、zone id が入っていると 400 `host_invalid` である。
+- `port` を省くと 443 である。
+- `agent_id` を省くか null にするとワークスペース全体に、エージェントの id を入れるとそのエージェントだけに許可する。このワークスペースのエージェントでなければ 404 `agent_not_found` である。
+- 認証情報が載って届くアドレス(モデル接続の endpoint、ワークスペース MCP サーバー、パッケージレジストリ、運用者が認証情報の許可リストに置いた host)は 400 `credential_route_host` である。エージェントはそのアドレスにその経路でだけ届く。
+- 名前を解決して出たアドレスをすべて判定する。metadata、loopback、link-local、multicast、予約済み、未指定のアドレス、このインストール自身の host、公開とプライベートが混ざった答えは 400 `address_not_allowed` である。
+- すべてのアドレスがプライベート(内部ネットワーク)なら、`"acknowledge_private": true` を一緒に送ったときだけ `private` として足される。なければ 400 `private_address_unacknowledged` である。内部ネットワークのアドレスには、エージェントのコードが認証情報もリクエストの検査もなしに届くことになるため、それでよいか確かめてから送る。
+- 名前が解決できなければ 503 `unreachable` で、何も保存しない。
+- 同じ範囲に同じ `host:port` が既にあれば、200 でその行をそのまま返す。新しく足すと 201 で、receipt(`allow_egress_destination`)が残る。
+- アドレスの数は数えない。
+
+## 読むことと消すこと
+
+- `GET /v1/workspace/egress-destinations`: ワークスペース全体のアドレスが先に、次にエージェントごとのアドレスが host と port の順に出る。
+- `DELETE /v1/workspace/egress-destinations/{id}`: その行を消し、receipt(`remove_egress_destination`)を残す。別のワークスペースの id は 404 である。
+
+## 次に読むところ
+
+[権限](/agents/permissions)、[状態とライフサイクル](/sessions/lifecycle)。
