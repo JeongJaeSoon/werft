@@ -301,12 +301,7 @@ export async function releaseKeptTurnRequest(
 ): Promise<void> {
   await tx
     .update(queue)
-    .set({
-      turnNonce: null,
-      turnCiphertext: null,
-      inputKeptUntil: null,
-      inputUnansweredAt: null,
-    })
+    .set({ turnNonce: null, turnCiphertext: null, inputKeptUntil: null })
     .where(and(eq(queue.turnId, turnId), isNotNull(queue.inputKeptUntil)));
 }
 
