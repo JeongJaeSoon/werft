@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { isIP } from "node:net";
 import type { PGlite } from "@electric-sql/pglite";
-import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
+import {
+  parseEgressDestinationId,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
@@ -58,6 +62,7 @@ const lookup = async (host: string) => {
 let pool: PGlite;
 let db: schema.Database;
 let service: EgressDestinationService;
+let store: ReturnType<typeof createPostgresEgressDestinationStore>;
 const ws = { a: "", b: "" };
 const people = { admin: "", member: "", adminB: "" };
 const agentsOf = { a: "", b: "" };
@@ -94,6 +99,23 @@ const adminKey = () =>
     { kind: "api" },
     crypto.randomUUID(),
     { creatorId: people.admin },
+  );
+
+// The policy grants an admin person workspace.manage on any surface (and
+// refuses every API key, stored or not, before the service looks further);
+// only the web-session check in the service stands between this caller and
+// the list.
+const adminOnApi = () =>
+  callerFor(
+    {
+      kind: "user",
+      id: people.admin,
+      workspace_id: ws.a,
+      role: "admin",
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
   );
 
 async function refusal(run: Promise<unknown>) {
@@ -176,7 +198,7 @@ beforeEach(async () => {
     credentialSource: "stored",
     origin: "import",
   });
-  const store = createPostgresEgressDestinationStore(db);
+  store = createPostgresEgressDestinationStore(db);
   service = createEgressDestinationService({
     authorization: createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
@@ -395,6 +417,32 @@ describe("who may see and change the list", () => {
     expect(await rowCount()).toBe(0);
   });
 
+  test("an admin the policy lets manage, but not from a console session, is refused", async () => {
+    const webSessionRequired = {
+      code: "FORBIDDEN",
+      reason: "web_session_required",
+    } as const;
+    expect(await refusal(service.list(adminOnApi()))).toEqual(
+      webSessionRequired,
+    );
+    expect(
+      await refusal(service.add(adminOnApi(), { host: "api.example.com" })),
+    ).toEqual(webSessionRequired);
+    expect(await rowCount()).toBe(0);
+    expect(await receipts(ws.a)).toEqual([]);
+
+    const { destination } = await service.add(admin(), {
+      host: "api.example.com",
+    });
+    expect(await refusal(service.remove(adminOnApi(), destination.id))).toEqual(
+      webSessionRequired,
+    );
+    expect(await rowCount()).toBe(1);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
+    ]);
+  });
+
   test("another workspace neither sees nor removes a row", async () => {
     const { destination } = await service.add(admin(), {
       host: "api.example.com",
@@ -409,6 +457,67 @@ describe("who may see and change the list", () => {
     });
     expect((await service.list(admin())).items.map((i) => i.host)).toEqual([
       "api.example.com",
+    ]);
+  });
+});
+
+describe("a person who is no longer an admin when the store reads the role", () => {
+  // A workspace keeps one live admin, so a second one stays while the first goes.
+  async function demote() {
+    const other = crypto.randomUUID();
+    await db.insert(users).values({
+      id: other,
+      email: "other-admin@example.com",
+      displayName: "other-admin",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: ws.a, userId: other, role: "admin" });
+    await pool.query(
+      "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
+      [ws.a, people.admin],
+    );
+  }
+  const change = () => ({
+    principal: admin(),
+    actorUserId: people.admin,
+    workspaceId: ws.a,
+  });
+  const newId = () => {
+    const id = parseEgressDestinationId(crypto.randomUUID());
+    if (id === null) throw new Error("not a destination id");
+    return id;
+  };
+
+  test("the store adds nothing and writes no receipt", async () => {
+    await demote();
+    expect(
+      await store.add({
+        ...change(),
+        id: newId(),
+        agentId: null,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+      }),
+    ).toEqual({ outcome: "actor_inactive" });
+    expect(await rowCount()).toBe(0);
+    expect(await receipts(ws.a)).toEqual([]);
+  });
+
+  test("the store removes nothing and writes no second receipt", async () => {
+    const { destination } = await service.add(admin(), {
+      host: "api.example.com",
+    });
+    await demote();
+    const id = parseEgressDestinationId(destination.id);
+    if (id === null) throw new Error("not a destination id");
+    expect(await store.remove({ ...change(), id })).toEqual({
+      outcome: "actor_inactive",
+    });
+    expect(await rowCount()).toBe(1);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
     ]);
   });
 });
