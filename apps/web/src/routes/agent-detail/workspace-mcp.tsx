@@ -37,7 +37,7 @@ import { reasonCode } from "../../components/refusal.ts";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
-import { MCP_STATE_BADGE } from "../workspace-mcp-servers.tsx";
+import { MCP_LEFT_OUT_MESSAGE, MCP_STATE_BADGE } from "../workspace-mcp-servers.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
@@ -257,7 +257,7 @@ function ServerRow({
         ) : null}
         {server.on && server.session_left_out ? (
           <Text as="span" variant="meta">
-            {t(`workspaceMcp.leftOut.${server.session_left_out}`)}
+            {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
           </Text>
         ) : null}
         <AgentWorkspaceMcpTools
