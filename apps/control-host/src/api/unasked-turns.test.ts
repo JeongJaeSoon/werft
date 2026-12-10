@@ -4,6 +4,7 @@ import {
   conversationInputIdSchema,
   conversationJudgmentIdSchema,
   conversationTopicIdSchema,
+  conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import {
   type ConversationCalls,
@@ -30,6 +31,8 @@ function harness(
     issue?: Issue;
     queued?: "queued" | "duplicate" | "ended";
     release?: unknown;
+    /** What a try again reads; null when its input is no longer kept. */
+    kept?: (UnsolicitedTurnRequest & { attempt: number }) | null;
   } = {},
 ) {
   const issued: Parameters<ConversationCalls["issueUnsolicitedTurn"]>[0][] = [];
@@ -96,6 +99,7 @@ function harness(
       },
     } as never,
     runtimeKinds: ["claude_agent_sdk"],
+    retries: { unaskedRequestOf: async () => options.kept ?? null },
   });
   const request: UnsolicitedTurnRequest = {
     judgmentId: conversationJudgmentIdSchema.parse(crypto.randomUUID()),
@@ -251,6 +255,42 @@ describe("an unasked turn's start (v1-b/U1)", () => {
       expect((await h.turns.start(h.request)).outcome).toBe(outcome as never);
       expect(h.enqueued).toEqual([]);
     }
+  });
+
+  test("a try again of a turn refused its topic's place is the post's next attempt, in the class it was queued in, the judgment moved to it, under an input id of its own", async () => {
+    for (const priorityClass of ["engaged", "overheard"] as const) {
+      const first = harness();
+      const kept = { ...first.request, priorityClass, attempt: 4 };
+      const h = harness({ kept });
+      const followed = conversationTurnIdSchema.parse(crypto.randomUUID());
+
+      const started = await h.turns.retry(followed);
+
+      expect(started.outcome).toBe("queued");
+      expect(h.issued[0]).toMatchObject({
+        judgmentId: kept.judgmentId,
+        retryOf: followed,
+      });
+      const [[turn, entry] = []] = h.enqueued;
+      expect(entry).toMatchObject({
+        inputId: kept.target.inputId,
+        attempt: 5,
+        priorityClass,
+        requester: { kind: "agent", id: AGENT },
+      });
+      // The engine skips a message id it has seen: a try again is its own.
+      expect(turn?.input.id).not.toBe(kept.target.inputId);
+      expect(turn?.input.text).toBe(kept.text);
+    }
+  });
+
+  test("a try again with no input kept writes nothing", async () => {
+    const h = harness({ kept: null });
+    expect(
+      await h.turns.retry(conversationTurnIdSchema.parse(crypto.randomUUID())),
+    ).toEqual({ outcome: "input_gone" });
+    expect(h.issued).toEqual([]);
+    expect(h.enqueued).toEqual([]);
   });
 
   test("before any permit: an unknown agent, no release, or a text too long", async () => {

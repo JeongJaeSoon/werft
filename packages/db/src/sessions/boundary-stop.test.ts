@@ -30,6 +30,7 @@ import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   BOUNDARY_STOP_CONTINUATION_MESSAGE,
+  LONG_RUN_CONTINUATION_MESSAGE,
   requestBoundaryStop,
   TURN_YIELD_RESUMED,
   TURN_YIELDED,
@@ -129,14 +130,18 @@ const poll = (
       : { boundary_stop_declined: body.declined }),
   });
 
-const finalizeStopped = (worker: Running, checkpointed: boolean) =>
+const finalizeStopped = (
+  worker: Running,
+  checkpointed: boolean,
+  reason: string = TURN_SLOT_YIELDED_REASON,
+) =>
   gateway.finalize(worker.principal, {
     ...worker.scope,
     finalize_key: `${worker.scope.attempt_id}:${worker.scope.turn_id}`,
     final_source_sequence: 0,
     terminal: {
       status: "interrupted",
-      reason: TURN_SLOT_YIELDED_REASON,
+      reason,
       result: null,
       usage: null,
     },
@@ -156,7 +161,10 @@ const turnsOf = (sessionId: string) =>
     .where(eq(turns.sessionId, sessionId))
     .orderBy(turns.sequence);
 
-/** The session's yield records, in stream order, by the turn each is on. */
+/**
+ * The session's records of turns stopped at a boundary and carried on, in
+ * stream order, by the turn each is on.
+ */
 async function yieldRecords(sessionId: string) {
   const rows = await db
     .select({ payload: events.payload, sequence: turns.sequence })
@@ -166,7 +174,9 @@ async function yieldRecords(sessionId: string) {
     .orderBy(events.id);
   return rows.flatMap(({ payload, sequence }): Record<string, unknown>[] => {
     const { subtype } = payload as Record<string, unknown>;
-    return subtype === TURN_YIELDED || subtype === TURN_YIELD_RESUMED
+    return subtype === TURN_YIELDED ||
+      subtype === TURN_YIELD_RESUMED ||
+      subtype === "turn_ran_long"
       ? [{ ...(payload as object), turn: sequence }]
       : [];
   });
@@ -595,5 +605,134 @@ describe("a turn stopped at a boundary", () => {
       .where(eq(turns.sessionId, worker.sessionId))
       .orderBy(desc(turns.sequence));
     expect(latest?.status).toBe("failed");
+  });
+});
+
+describe("a turn its worker stopped because it ran long", () => {
+  test("ends interrupted as ran_long with its checkpoint though the platform asked nothing: a turn of the same owner carries it on, its worker stays and takes it, and nothing failed", async () => {
+    const worker = await runningTurn();
+
+    const finalized = await finalizeStopped(worker, true, "ran_long");
+
+    expect(finalized.status).toBe("interrupted");
+    expect(finalized.checkpoint_revision).toBe(0);
+    const [stopped, carried, ...rest] = await turnsOf(worker.sessionId);
+    expect(rest).toEqual([]);
+    expect(stopped).toMatchObject({
+      status: "interrupted",
+      terminalReason: "ran_long",
+      outcomeUnknown: false,
+      boundaryStopRequestedAt: null,
+      boundaryStopReason: null,
+    });
+    expect(carried).toMatchObject({
+      status: "queued",
+      message: LONG_RUN_CONTINUATION_MESSAGE,
+      requesterKind: stopped?.requesterKind ?? null,
+      requesterId: stopped?.requesterId ?? null,
+      queueOwner: stopped?.queueOwner ?? null,
+      queueSource: stopped?.queueSource ?? null,
+    });
+    expect(carried?.requesterAuth).toMatchObject({
+      carried_from: {
+        turn: String(stopped?.sequence),
+        reason: "boundary_stop",
+      },
+    });
+    // Not a failure of the input, and not counted as one.
+    expect(await inputReceipt(worker.sessionId)).toEqual({
+      status: "succeeded",
+      error: null,
+    });
+    // Nobody waited for its slot: the worker is not told to go.
+    expect(await attemptState(worker)).toBe("running");
+    const next = await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+    expect(next.draining).toBeUndefined();
+    expect(next.input?.turn_id).toBe("2");
+    expect(next.input?.message).toBe(LONG_RUN_CONTINUATION_MESSAGE);
+    expect(next.input?.message).toStartWith(
+      "This work ran for a long time, so it was paused between two steps and now goes on. Nothing is wrong.",
+    );
+  });
+
+  test("the session's stream says why the turn went on, naming the turn that carries it on, and says nothing of a yield", async () => {
+    const worker = await runningTurn();
+
+    await finalizeStopped(worker, true, "ran_long");
+    await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+
+    expect(await yieldRecords(worker.sessionId)).toEqual([
+      { type: "system", subtype: "turn_ran_long", continued_by: "2", turn: 1 },
+    ]);
+  });
+
+  test("a capture that fails after the cut is no refusal: the turn is carried on in the same worker all the same", async () => {
+    const worker = await runningTurn();
+
+    const finalized = await finalizeStopped(worker, false, "ran_long");
+
+    expect(finalized.status).toBe("interrupted");
+    expect(finalized.checkpoint_revision).toBeNull();
+    expect(await attemptState(worker)).toBe("running");
+    const next = await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+    expect(next.input?.message).toBe(LONG_RUN_CONTINUATION_MESSAGE);
+  });
+
+  test("a turn its session already had queued runs before the turn that carries on", async () => {
+    const worker = await runningTurn();
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      principal: OWNER,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      sessionId: worker.sessionId,
+      message: "said while the long turn ran",
+    });
+    expect(appended.outcome).toBe("accepted");
+
+    await finalizeStopped(worker, true, "ran_long");
+
+    const all = await turnsOf(worker.sessionId);
+    expect(all.map((turn) => [turn.sequence, turn.status])).toEqual([
+      [1, "interrupted"],
+      [2, "queued"],
+      [3, "queued"],
+    ]);
+    expect(all[2]?.message).toBe(LONG_RUN_CONTINUATION_MESSAGE);
+    // The person who wrote while the long turn ran is answered first.
+    const next = await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+    expect(next.input?.message).toBe("said while the long turn ran");
+  });
+
+  test("a person's stop of the same turn stands: nothing carries it on", async () => {
+    const worker = await runningTurn();
+    const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: worker.scope.turn_id ?? "",
+    });
+    expect(accepted.outcome).toBe("accepted");
+
+    await finalizeStopped(worker, true, "ran_long");
+
+    const all = await turnsOf(worker.sessionId);
+    expect(all.map((turn) => turn.status)).toEqual(["interrupted"]);
+    expect(await yieldRecords(worker.sessionId)).toEqual([]);
   });
 });

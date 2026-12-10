@@ -8,6 +8,7 @@ import {
   type ConversationTurnState,
   DM_TOPIC_PREVIEW_CHARS,
   type DmMessage,
+  type DmNotStartedReason,
   type DmTopicItem,
   type DmTurn,
   type DmTurnEndReason,
@@ -15,6 +16,7 @@ import {
 } from "@werft-ai/contracts";
 import type { DirectMessageReadStore } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -24,8 +26,10 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
+import { fromSessions, sessionAlias } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
+import { threadWorkSession } from "./session-work.ts";
 
 type TurnRow = {
   id: ConversationTurnId;
@@ -33,6 +37,7 @@ type TurnRow = {
   ended_at: Date | string | null;
   state: ConversationTurnState;
   decision: ConversationTurnDecision | null;
+  end_reason: string | null;
   limit_reached: DmTurnEndReason | null;
   refusal: DmTurnEndReason | null;
   input_id: ConversationInputId | null;
@@ -45,7 +50,7 @@ type TurnRow = {
 // One conversation turn `ct` that ran (never a web input's holder row), with
 // its queue entry, which names the input it answers and which try it was.
 const TURN_COLUMNS = sql`ct.id, ct.created_at, ct.ended_at, ct.state,
-  ct.decision, ct.limit_reached,
+  ct.decision, ct.end_reason, ct.limit_reached,
   -- An older image keeps no refused_by: its budget refusal was the account's.
   (SELECT COALESCE(p.refused_by, 'budget') FROM conversation_turn_permits p
     WHERE p.turn_id = ct.id AND p.refusal = 'budget'
@@ -60,6 +65,48 @@ const notWebTurn = (input: SQL) => sql`NOT EXISTS (
   SELECT 1 FROM conversation_inputs w
   WHERE w.id = ${input} AND w.client_message_id IS NOT NULL)`;
 
+/**
+ * The topic `tp`'s first Slack message is in no row of its own: no turn took
+ * a Slack message of it and its thread is no web message's mirror. An agent
+ * whose conversations were not on hands such a message to a task session.
+ */
+const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM ${TURN_FROM}
+    WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+      AND ${notWebTurn(sql`q.input_id`)})
+  AND NOT EXISTS (SELECT 1 FROM conversation_inputs w
+    WHERE w.topic_id = tp.id AND w.client_message_id IS NOT NULL
+      AND w.slack_ts = tp.slack_thread_ts))`;
+// Of a topic in SLACK_ROOT_ONLY alone: the session its thread opened, named
+// only when the DM's person sees it, whoever reads the DM. The subquery names
+// its own `tp`, so the topic comes in as `own`; sessionVisibleTo reads the
+// table by its own name.
+const taskSession = (db: Database, person: string | null) => {
+  if (person === null) return sql`NULL::uuid`;
+  const s = sessionAlias("sessions");
+  return sql`CASE WHEN ${SLACK_ROOT_ONLY} THEN (SELECT ${s}.id
+  ${fromSessions("sessions")}
+  WHERE ${s}.id = ${threadWorkSession(sql`own.agent_id`, sql`own.topic_id`)}
+    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}) END`;
+};
+
+async function dmPerson(
+  db: Database,
+  workspaceId: string,
+  conversationId: ConversationId,
+): Promise<string | null> {
+  const [row] = rowsOf<{ person_user_id: string | null }>(
+    await db.execute(sql`
+      SELECT person_user_id FROM conversations
+      WHERE id = ${conversationId}::uuid
+        AND workspace_id = ${workspaceId}::uuid`),
+  );
+  return row?.person_user_id ?? null;
+}
+
+const OWN_TOPIC = sql`CROSS JOIN LATERAL
+  (SELECT tp.id AS topic_id, tp.agent_id) own`;
+
 const iso = (value: Date | string) => new Date(value).toISOString();
 
 const QUEUE_FAILURES: Record<string, DmTurnEndReason> = {
@@ -68,6 +115,7 @@ const QUEUE_FAILURES: Record<string, DmTurnEndReason> = {
   lease_expired: "lease_expired",
   emergency_stopped: "stopped",
   rollout_lowered: "stopped",
+  dm_turned_off: "dm_turned_off",
 };
 
 function endReasonOf(row: TurnRow): DmTurnEndReason | null {
@@ -86,6 +134,10 @@ function endReasonOf(row: TurnRow): DmTurnEndReason | null {
   const outcome = row.outcome as { outcome?: unknown; reason?: unknown } | null;
   if (outcome?.outcome === "failed" && typeof outcome.reason === "string") {
     return QUEUE_FAILURES[outcome.reason] ?? "failed";
+  }
+  // Ended before it was queued, the queue never holding it.
+  if (row.queue_state === null && row.end_reason === "dm_turned_off") {
+    return "dm_turned_off";
   }
   return "failed";
 }
@@ -137,6 +189,7 @@ type TopicRow = {
   first_web_id: ConversationInputId | null;
   first_web_at: Date | string | null;
   first_other_at: Date | string | null;
+  task_session_id: string | null;
   open: boolean;
 } & { [K in keyof TurnRow as `last_${K}`]: TurnRow[K] | null };
 
@@ -148,6 +201,7 @@ function lastTurnOf(row: TopicRow): DmTopicItem["last_turn"] {
     ended_at: row.last_ended_at,
     state: row.last_state,
     decision: row.last_decision,
+    end_reason: row.last_end_reason,
     limit_reached: row.last_limit_reached,
     refusal: row.last_refusal,
     input_id: row.last_input_id,
@@ -192,6 +246,7 @@ type WebInputRow = {
   slack_channel_id: string | null;
   slack_ts: string | null;
   slack_mirror: ConversationInputSlackMirror;
+  not_started_reason: Exclude<DmNotStartedReason, "can_start"> | null;
 };
 
 type TopicTurnRow = TurnRow & {
@@ -227,6 +282,11 @@ export function createPostgresDirectMessageReadStore(
 
     async topics(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
+      const person = await dmPerson(
+        db,
+        input.workspaceId,
+        input.conversationId,
+      );
       const rows = rowsOf<TopicRow>(
         await db
           .execute(
@@ -242,20 +302,24 @@ export function createPostgresDirectMessageReadStore(
               ) AS last_activity_at,
               first_web.id AS first_web_id,
               first_web.received_at AS first_web_at,
-              (SELECT min(ct.created_at) FROM ${TURN_FROM}
+              COALESCE((SELECT min(ct.created_at) FROM ${TURN_FROM}
                 WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-                  AND ${notWebTurn(sql`q.input_id`)}) AS first_other_at,
+                  AND ${notWebTurn(sql`q.input_id`)}),
+                CASE WHEN ${SLACK_ROOT_ONLY} THEN tp.created_at END
+              ) AS first_other_at,
+              ${taskSession(db, person)} AS task_session_id,
               EXISTS (SELECT 1 FROM conversation_turns ct
                 WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
                   AND ct.state = 'running') AS open,
               lt.id AS last_id, lt.created_at AS last_created_at,
               lt.ended_at AS last_ended_at, lt.state AS last_state,
-              lt.decision AS last_decision,
+              lt.decision AS last_decision, lt.end_reason AS last_end_reason,
               lt.limit_reached AS last_limit_reached,
               lt.refusal AS last_refusal, lt.input_id AS last_input_id,
               lt.attempt AS last_attempt, lt.queue_state AS last_queue_state,
               lt.queued_at AS last_queued_at, lt.outcome AS last_outcome
             FROM conversation_topics tp
+            ${OWN_TOPIC}
             LEFT JOIN LATERAL (
               SELECT i.id, i.received_at FROM conversation_inputs i
               WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL
@@ -298,6 +362,7 @@ export function createPostgresDirectMessageReadStore(
             row.slack_channel_id,
             row.slack_thread_ts,
           ),
+          task_session_id: row.task_session_id,
         })),
         nextCursor:
           rows.length > input.limit && last
@@ -308,6 +373,11 @@ export function createPostgresDirectMessageReadStore(
 
     async topic(input) {
       const cursor = input.cursor ? decodeMicrosCursor(input.cursor) : null;
+      const person = await dmPerson(
+        db,
+        input.workspaceId,
+        input.conversationId,
+      );
       const [topic] = rowsOf<{
         id: ConversationTopicId;
         created_at: Date | string;
@@ -316,16 +386,23 @@ export function createPostgresDirectMessageReadStore(
         slack_team_id: string | null;
         slack_channel_id: string | null;
         slack_thread_ts: string | null;
+        us: string;
+        slack_root: boolean;
+        task_session_id: string | null;
         open: boolean;
       }>(
         await db.execute(sql`
           SELECT tp.id, tp.created_at, tp.agent_id, tp.conversation_kind,
             tp.slack_team_id,
             tp.slack_channel_id, tp.slack_thread_ts,
+            floor(extract(epoch FROM tp.created_at) * 1000000)::text AS us,
+            ${SLACK_ROOT_ONLY} AS slack_root,
+            ${taskSession(db, person)} AS task_session_id,
             EXISTS (SELECT 1 FROM conversation_turns ct
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
                 AND ct.state = 'running') AS open
           FROM conversation_topics tp
+          ${OWN_TOPIC}
           WHERE tp.id = ${input.topicId}::uuid
             AND tp.workspace_id = ${input.workspaceId}::uuid
             AND tp.conversation_id = ${input.conversationId}::uuid`),
@@ -334,7 +411,8 @@ export function createPostgresDirectMessageReadStore(
       const webRows = rowsOf<WebInputRow>(
         await db.execute(sql`
           SELECT i.id, floor(extract(epoch FROM i.received_at) * 1000000)::text AS us,
-            i.received_at, i.slack_channel_id, i.slack_ts, i.slack_mirror
+            i.received_at, i.slack_channel_id, i.slack_ts, i.slack_mirror,
+            i.not_started_reason
           FROM conversation_inputs i
           WHERE i.topic_id = ${topic.id}::uuid
             AND i.client_message_id IS NOT NULL`),
@@ -385,7 +463,11 @@ export function createPostgresDirectMessageReadStore(
                     url: slackMessageUrl(web.slack_channel_id, web.slack_ts),
                   },
             mirror: web.slack_ts === null ? web.slack_mirror : "posted",
-            not_started: null,
+            // A turn it got since answers for it instead.
+            not_started:
+              turns.length > 0 || web.not_started_reason === null
+                ? null
+                : { reason: web.not_started_reason },
             turns: turns.map((row) => turnOf(row, answers)),
           },
         });
@@ -419,6 +501,33 @@ export function createPostgresDirectMessageReadStore(
             mirror: null,
             not_started: null,
             turns: rows.map((row) => turnOf(row, answers)),
+          },
+        });
+      }
+      if (
+        topic.slack_root &&
+        topic.slack_channel_id !== null &&
+        topic.slack_thread_ts !== null
+      ) {
+        placed.push({
+          us: BigInt(topic.us),
+          key: topic.id,
+          message: {
+            id: null,
+            source: "slack",
+            sent_at: iso(topic.created_at),
+            body: null,
+            body_state: "not_loaded",
+            slack: {
+              ts: topic.slack_thread_ts,
+              url: slackMessageUrl(
+                topic.slack_channel_id,
+                topic.slack_thread_ts,
+              ),
+            },
+            mirror: null,
+            not_started: null,
+            turns: [],
           },
         });
       }
@@ -459,6 +568,7 @@ export function createPostgresDirectMessageReadStore(
             topic.slack_channel_id,
             topic.slack_thread_ts,
           ),
+          task_session_id: topic.task_session_id,
         },
         messages: page.map(({ message }) => {
           if (message.source !== "web" || message.id === null) return message;

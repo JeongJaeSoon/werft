@@ -13,10 +13,8 @@ import {
   createAuthorizationPolicy,
   type SessionAccess,
 } from "../../access-control/policy.ts";
-import {
-  repositoryBinding,
-  type SessionCatalog,
-} from "../../catalog/catalog.ts";
+import { repositoryBinding } from "../../catalog/bindings.ts";
+import type { SessionCatalog } from "../../catalog/catalog.ts";
 import {
   GitHubCallError,
   type GitHubGate,

@@ -287,6 +287,35 @@ describe("a web input's turn", () => {
     }
   });
 
+  test("one-to-one conversations turned off after the start judged them on: the issue reads them under the agent's lock and refuses dm_off, no turn and no permit; paused still answers first", async () => {
+    const cells = [
+      [{}, "dm_off"],
+      [{ rollout: "shadow" }, "dm_off"],
+      [{ status: "paused" }, "agent_inactive"],
+    ] as const;
+    for (const [options, outcome] of cells) {
+      const w = await world(options);
+      // The start's own read, unlocked, found them on; the turn-off lands now.
+      await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+        w.agentId,
+      ]);
+      expect(await issue(w).issued, outcome).toEqual({ outcome });
+      expect(await m2Turns(w.agentId)).toEqual([]);
+      expect(await permits(w.agentId)).toEqual([]);
+    }
+    // On again, the same input is a turn.
+    const w = await world();
+    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+      w.agentId,
+    ]);
+    expect(await issue(w).issued).toEqual({ outcome: "dm_off" });
+    await client.query("UPDATE agents SET dm_enabled = true WHERE id = $1", [
+      w.agentId,
+    ]);
+    expect(await issue(w).issued).toMatchObject({ outcome: "issued" });
+    expect(await m2Turns(w.agentId)).toHaveLength(1);
+  });
+
   test("a channel conversation's web input makes no turn here", async () => {
     const w = await world();
     const channel = conversationIdSchema.parse(randomUUID());
@@ -389,6 +418,38 @@ describe("a web input's turn ending", () => {
     }
     await statuses.confirmReset(ended);
     expect(await statuses.due(10, 60_000, new Date())).toEqual([]);
+  });
+
+  test("a web turn whose answer waits for its topic's mirror comes after the turns that can end, however old: it never fills the pass ahead of them", async () => {
+    const statuses = createPostgresMentionTurnStatuses(db);
+    const older = await world();
+    const waits = await issued(older);
+    await queued(older, waits, 1);
+    await client.query(
+      "UPDATE conversation_turns SET state = 'decided', decision = 'reply', decision_reason = 'asked', answer_text = 'answer', ended_at = now(), created_at = now() - interval '1 minute' WHERE id = $1",
+      [waits],
+    );
+    await client.query(
+      "UPDATE conversation_inputs SET slack_mirror = 'pending' WHERE id = $1",
+      [older.inputId],
+    );
+    const newer = await world();
+    const ends = await issued(newer);
+    await queued(newer, ends, 1);
+
+    const ids = async (limit: number) =>
+      (await statuses.due(limit, 60_000, new Date())).map((t) => t.turnId);
+    expect(await ids(1)).toEqual([ends]);
+    expect(await ids(10)).toEqual([ends, waits]);
+    // Its mirror no longer on its way: it takes its place by age again.
+    await client.query(
+      "UPDATE conversation_inputs SET slack_mirror = 'unconfirmed' WHERE id = $1",
+      [older.inputId],
+    );
+    expect(await ids(1)).toEqual([waits]);
+    await statuses.confirmReset(waits);
+    await statuses.confirmReset(ends);
+    expect(await ids(10)).toEqual([]);
   });
 
   test("a web turn's next try reads its input's text, the person and the next attempt; one not the newest try is moved; the rollout not on is off", async () => {

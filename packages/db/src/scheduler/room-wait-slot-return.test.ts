@@ -124,6 +124,7 @@ class PinnedRoomBackend implements ExecutionBackend {
 
   async listManaged() {
     return [...this.pods.values()].map((intent) => ({
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef: keyOf(intent),
@@ -156,6 +157,7 @@ const summaries: SchedulerRunSummary[] = [];
 async function pass(
   backend: ExecutionBackend,
   slotLimit = 1,
+  now?: () => Date,
 ): Promise<SchedulerRunSummary> {
   const summary = await runScheduler({
     backend,
@@ -164,6 +166,7 @@ async function pass(
     resources: RESOURCES,
     slotLimit,
     store,
+    ...(now === undefined ? {} : { now }),
   });
   summaries.push(summary);
   return summary;
@@ -925,7 +928,46 @@ describe("a session whose last launch gave its slot back for room, beside anothe
     expect((await pass(backend)).yieldsRequested).toHaveLength(0);
 
     await windowGoesBy(x);
+    // Its turn got in line as the window began, as the slot times say; a
+    // short session asks a yield only once it waited past ten seconds.
+    await client.query(
+      `UPDATE turns
+          SET queue_since = COALESCE(queue_since, created_at)
+            - interval '20 minutes 1 second'
+        WHERE session_id = $1 AND status = 'queued'`,
+      [x],
+    );
     expect((await pass(backend)).yieldsRequested).toHaveLength(1);
+    expect(logged.filter((e) => e.level === "error")).toEqual([]);
+  }, 60_000);
+});
+
+describe("a short session beside another owner's turn past the yield time, the scheduler's clock seconds off the database's", () => {
+  test("1 slot: eight seconds in line asks no yield, twelve asks one, whether the scheduler runs five seconds ahead or behind", async () => {
+    const backend = new PinnedRoomBackend();
+    const y = await queuedSession();
+    await passUntil(backend, async () => (await heldLaunch(y)) !== undefined);
+    expect(await worker(backend, y)).toBe(true);
+    await runningTurnFor(y, 31);
+    const x = await queuedSession();
+    const inLine = (interval: string) =>
+      client.query(
+        `UPDATE turns SET queue_since = clock_timestamp() - $1::interval
+          WHERE session_id = $2 AND status = 'queued'`,
+        [interval, x],
+      );
+    const off = (ms: number) => () => new Date(Date.now() + ms);
+
+    await inLine("8 seconds");
+    for (const skewMs of [5_000, -5_000, 0]) {
+      expect(
+        (await pass(backend, 1, off(skewMs))).yieldsRequested,
+      ).toHaveLength(0);
+    }
+    await inLine("12 seconds");
+    expect((await pass(backend, 1, off(-5_000))).yieldsRequested).toHaveLength(
+      1,
+    );
     expect(logged.filter((e) => e.level === "error")).toEqual([]);
   }, 60_000);
 });

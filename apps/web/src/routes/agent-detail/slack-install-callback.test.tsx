@@ -1,13 +1,79 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { completeSlackInstallRequestSchema } from "@werft-ai/contracts";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me } from "../../test-support/fake-api.ts";
-import { appHarness } from "../../test-support/render-app.tsx";
+import {
+  appHarness,
+  WAITING_SESSIONS,
+} from "../../test-support/render-app.tsx";
 import { slackCallbackValid } from "./slack-install-callback.tsx";
 
-const { renderAt, screen, waitFor } = await appHarness();
+const { render, renderAt, screen, waitFor } = await appHarness();
+const { createBrowserHistory } = await import("@tanstack/react-router");
+const { App } = await import("../../app.tsx");
+const { createServices } = await import("../../services.tsx");
+const { fakeApi } = await import("../../test-support/fake-api.ts");
 const CALLBACK = `/agents/${AGENT_ID}/slack/callback?state=state1&error=access_denied`;
+
+const EXPIRED =
+  "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 탭에서 다시 설치하세요.";
+
+let closeBrowser = () => {};
+afterEach(() => {
+  closeBrowser();
+  closeBrowser = () => {};
+});
+
+/**
+ * The app over the window's own history, as a browser runs it: the router
+ * hears every replaceState on the window, the page's own included. A reload
+ * is a new app at the address the window was left at.
+ */
+function openInBrowser(path: string, routes: Parameters<typeof fakeApi>[0]) {
+  window.history.replaceState(null, "", path);
+  const api = fakeApi({
+    [WAITING_SESSIONS]: () => json(200, { items: [], next_cursor: null }),
+    "GET /v1/pending-requests": () => json(200, { items: [], more: false }),
+    ...agentServer().routes,
+    "GET /v1/auth/me": () => json(200, me()),
+    ...routes,
+  });
+  const services = createServices({
+    baseUrl: "https://console.test",
+    fetch: api.fetch,
+    validate: "strict",
+    leave: () => {},
+  });
+  const open = () => {
+    const history = createBrowserHistory();
+    const view = render(
+      <App services={services} history={history} locale="ko" />,
+    );
+    closeBrowser = () => {
+      view.unmount();
+      history.destroy();
+    };
+  };
+  open();
+  return {
+    posts: () => api.calls.filter((call) => call.method === "POST"),
+    reload: () => {
+      closeBrowser();
+      open();
+    },
+  };
+}
+
+const shown = () => document.querySelector("output")?.textContent;
+const EVENTS_URL_UNSET =
+  "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 탭에서 다시 확인을 누르세요.";
+const NOT_FINALIZED =
+  "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 탭에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.";
+const CONFIG_ERROR =
+  "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.";
+const JOIN_FAILED =
+  "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.";
 
 function completed(): components["schemas"]["CompleteSlackInstallResponse"] {
   const id = "00000000-0000-4000-8000-000000000001";
@@ -121,14 +187,12 @@ describe("Slack install callback", () => {
       "GET /v1/auth/me": () => json(200, me()),
       "POST /v1/slack/install/complete": () => json(200, result),
     });
-    expect(
-      await screen.findByText(/이벤트 등록 확인이 필요합니다/),
-    ).toBeDefined();
+    expect(await screen.findByText(EVENTS_URL_UNSET)).toBeDefined();
     // Not a plain success, and said once: the page's own output reads it.
     await waitFor(() =>
       expect(
         document.querySelector("[data-slot=toast]")?.textContent,
-      ).toContain("이벤트 등록 확인이 필요합니다"),
+      ).toContain(EVENTS_URL_UNSET),
     );
     const toast = document.querySelector("[data-slot=toast]");
     expect(toast?.getAttribute("aria-hidden")).toBe("true");
@@ -236,5 +300,168 @@ describe("Slack install callback", () => {
           ...(search.error === undefined ? {} : { error: search.error }),
         }).success,
       );
+  });
+});
+
+describe("Slack install callback over the browser's history", () => {
+  const APPROVED = `/agents/${AGENT_ID}/slack/callback?state=state1&code=abc`;
+  const COMPLETE = "POST /v1/slack/install/complete";
+
+  test("an install that left something to do says what, after the page cleared its own address", async () => {
+    const result = completed();
+    result.finalized = false;
+    result.warnings = [{ code: "events_url_unset" }];
+    const { posts } = openInBrowser(APPROVED, {
+      [COMPLETE]: () => json(200, result),
+    });
+    await waitFor(() => expect(shown()).toBe(EVENTS_URL_UNSET));
+    expect(window.location.search).toBe("");
+    expect(posts().map((call) => call.body)).toEqual([
+      { agent_id: AGENT_ID, state: "state1", code: "abc" },
+    ]);
+  });
+
+  type Warning = ReturnType<typeof completed>["warnings"][number]["code"];
+
+  function approve(finalized: boolean, warnings: readonly Warning[]) {
+    const result = completed();
+    result.finalized = finalized;
+    result.warnings = warnings.map((code) => ({ code }));
+    return openInBrowser(APPROVED, {
+      [COMPLETE]: () => json(200, result),
+      [`GET /v1/agents/${AGENT_ID}/slack/app`]: () =>
+        json(200, {
+          slack_app: null,
+          event_url: null,
+          events: { state: "pending", checked_at: null, url: null },
+          warnings: [],
+          config_token: "active",
+        }),
+      [`GET /v1/agents/${AGENT_ID}/identities`]: () => json(200, { items: [] }),
+    });
+  }
+
+  async function landsOnSlackTab(posts: () => unknown[]) {
+    await waitFor(() =>
+      expect(document.querySelector("[data-slot=toast]")?.textContent).toBe(
+        "Slack에 앱을 설치했습니다.",
+      ),
+    );
+    expect(window.location.pathname).toBe(`/agents/${AGENT_ID}`);
+    expect(window.location.search).toBe("?tab=slack");
+    expect(posts()).toHaveLength(1);
+  }
+
+  async function staysSaying(text: string, posts: () => unknown[]) {
+    await waitFor(() => expect(shown()).toBe(text));
+    expect(window.location.pathname).toBe(`/agents/${AGENT_ID}/slack/callback`);
+    expect(document.body.textContent).not.toContain(
+      "Slack에 앱을 설치했습니다.",
+    );
+    expect(posts()).toHaveLength(1);
+  }
+
+  test("an install with nothing left goes to the Slack tab and says so once", async () => {
+    await landsOnSlackTab(approve(true, []).posts);
+  });
+
+  test("an install whose channels only wait for an invite goes to the Slack tab as installed", async () => {
+    await landsOnSlackTab(
+      approve(true, ["awaiting_invite", "awaiting_invite"]).posts,
+    );
+  });
+
+  test("a channel the bot failed to join keeps the install on the callback page and points at the channel list", async () => {
+    await staysSaying(
+      JOIN_FAILED,
+      approve(true, ["awaiting_invite", "join_failed"]).posts,
+    );
+  });
+
+  test("a channel Slack's settings refused keeps the install on the callback page and says Slack refused the app", async () => {
+    await staysSaying(
+      CONFIG_ERROR,
+      approve(true, ["awaiting_invite", "join_failed", "config_error"]).posts,
+    );
+  });
+
+  test("events left unregistered keep the install on the callback page and ask for an events address", async () => {
+    await staysSaying(
+      EVENTS_URL_UNSET,
+      approve(false, ["join_failed", "events_url_unset", "awaiting_invite"])
+        .posts,
+    );
+  });
+
+  test("a finalize that threw keeps the install on the callback page and says the steps did not finish", async () => {
+    await staysSaying(NOT_FINALIZED, approve(false, ["finalize_failed"]).posts);
+  });
+
+  test("steps that did not finish keep the install on the callback page though only an invite is named", async () => {
+    await staysSaying(NOT_FINALIZED, approve(false, ["awaiting_invite"]).posts);
+  });
+
+  test("a reinstall Slack asks for is said on the callback page, a waiting channel or not", async () => {
+    await staysSaying(
+      "재설치 필요",
+      approve(true, ["reinstall_required", "awaiting_invite"]).posts,
+    );
+  });
+
+  test("a state the server refuses says the link is spent and is not sent again", async () => {
+    const { posts } = openInBrowser(APPROVED, {
+      [COMPLETE]: () =>
+        apiError(409, "SLACK_INSTALL_STATE_INVALID", "internal message"),
+    });
+    await waitFor(() => expect(shown()).toBe(EXPIRED));
+    expect(window.location.search).toBe("");
+    await waitFor(() =>
+      expect(document.querySelector("[data-slot=toast]")?.textContent).toBe(
+        EXPIRED,
+      ),
+    );
+    expect(posts()).toHaveLength(1);
+  });
+
+  test("an install Slack's consent screen refused says so", async () => {
+    const { posts } = openInBrowser(CALLBACK, {
+      [COMPLETE]: () => apiError(409, "SLACK_INSTALL_DENIED", "denied"),
+    });
+    await waitFor(() =>
+      expect(shown()).toContain("Slack에서 설치를 허용하지 않았습니다."),
+    );
+    expect(posts().map((call) => call.body)).toEqual([
+      { agent_id: AGENT_ID, state: "state1", error: "access_denied" },
+    ]);
+  });
+
+  async function refusedUnsent(search: string) {
+    const { posts } = openInBrowser(
+      `/agents/${AGENT_ID}/slack/callback?${search}`,
+      { [COMPLETE]: () => json(200, completed()) },
+    );
+    await waitFor(() => expect(shown()).toBe(EXPIRED));
+    expect(window.location.search).toBe("");
+    expect(posts()).toEqual([]);
+  }
+
+  test("a redirect with neither a code nor an error says to start again and sends nothing", async () => {
+    await refusedUnsent("state=state1");
+  });
+
+  test("a redirect with both a code and an error says to start again and sends nothing", async () => {
+    await refusedUnsent("state=state1&code=abc&error=denied");
+  });
+
+  test("a reload of the cleared address says to start again and does not send the spent state", async () => {
+    const result = completed();
+    result.warnings = [{ code: "reinstall_required" }];
+    const { posts, reload } = openInBrowser(APPROVED, {
+      [COMPLETE]: () => json(200, result),
+    });
+    await waitFor(() => expect(shown()).toBe("재설치 필요"));
+    reload();
+    await waitFor(() => expect(shown()).toBe(EXPIRED));
+    expect(posts()).toHaveLength(1);
   });
 });

@@ -1,9 +1,4 @@
-import {
-  type UseQueryResult,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
@@ -33,9 +28,10 @@ import {
 } from "@werft-ai/ui";
 import { Plus, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { refusalText, useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { useScreenWrite } from "../components/screen-write.ts";
 import { SkillSourceIcon } from "../components/skill-source.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
@@ -279,17 +275,15 @@ export function useSkillWrite<V, A>(
     readonly onRefused: (text: string, error: ApiError) => void;
   },
 ) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const cache = useQueryClient();
-  const role = useRole();
-  return useMutation<A, ApiError, V>({
-    mutationFn: write,
-    onSuccess: (answer, variables) => handlers.onDone(answer, variables),
-    onError: (error) =>
-      handlers.onRefused(skillRefusalText(t, error, role), error),
-    onSettled: () => cache.invalidateQueries({ queryKey: skillsKey(client) }),
-  });
+  return useScreenWrite(
+    (_client, variables: V) => write(variables),
+    {
+      refusal: skillRefusalText,
+      reread: (client) => [skillsKey(client)],
+      after: "settled",
+    },
+    handlers,
+  );
 }
 
 export function skillRefusalText(

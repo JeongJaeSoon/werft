@@ -250,7 +250,7 @@ function AgentView({
       </TabsContent>
       <TabsContent {...tabPanel("conversations")}>
         <ConversationsTab
-          agentId={agent.id}
+          agent={agent}
           manages={manages}
           mounted={hasShown("conversations")}
         />

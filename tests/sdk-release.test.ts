@@ -165,7 +165,7 @@ describe("SDK release contract", () => {
       expect(order.every((at) => at >= 0)).toBe(true);
       expect([...order].sort((a, b) => a - b)).toEqual(order);
     }
-    expect(consumer.needs).toBe("changes");
+    expect(consumer.needs).toEqual(["changes", "main-push-delay"]);
     expect(consumer.if).toContain("needs.changes.outputs.sdk_pack == 'true'");
     expect(consumer.if).toContain(
       "contains(fromJSON('[\"all\",\"sdk-pack-smoke\"]'), github.event.inputs.only || 'all')",

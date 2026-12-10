@@ -112,7 +112,8 @@ function harness(options: {
     },
     harvest: async () => ({ changed: 0, taken: 0, unread: 0 }),
     turnEnded: () => [],
-    indexNotice: () => undefined,
+    folderNotice: () => undefined,
+    noticeSent: () => {},
   };
   const runtimes: RuntimeRegistry = {
     launcherFor: () => ({ start: (launch) => startScripted(runtime, launch) }),

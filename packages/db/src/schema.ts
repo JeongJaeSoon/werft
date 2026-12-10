@@ -49,6 +49,7 @@ import {
   CONVERSATION_TASK_EFFECT_VALUES,
   CONVERSATION_TURN_CALL_REFUSAL_VALUES,
   CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_END_REASON_VALUES,
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
   CONVERSATION_TURN_ORIGIN_VALUES,
@@ -72,6 +73,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnCallRefusal,
   type ConversationTurnDecision,
+  type ConversationTurnEndReason,
   type ConversationTurnId,
   type ConversationTurnLimit,
   type ConversationTurnLimitSide,
@@ -81,12 +83,16 @@ import {
   type ConversationTurnState,
   DELETED_SOURCE_REASON_VALUES,
   type DeletedSourceReason,
+  DM_NOT_STARTED_REASON_VALUES,
+  EGRESS_PURPOSE_VALUES,
   ENDED_ATTEMPT_STATES,
   ENGAGEMENT_KIND_VALUES,
   ENV_VARIABLE_KIND_VALUES,
   ENV_VARIABLE_NAME_PATTERN,
   ENV_VARIABLE_VALUE_MAX_BYTES,
   type EngagementKind,
+  EXECUTION_SEATS_BASIS_VALUES,
+  type ExecutionSeatsBasis,
   GITHUB_APP_ROLE_VALUES,
   GITHUB_POLICY_SOURCE_VALUES,
   GITHUB_PULL_REQUEST_OUTCOME_STATE_VALUES,
@@ -163,7 +169,6 @@ import {
   type SessionOutcomeType,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
-  SLACK_CHANNEL_MEMBER_LIMIT,
   SLACK_CHANNEL_NAME_MAX,
   SLACK_INBOUND_DROP_REASON_VALUES,
   SLACK_INBOUND_EVENT_STATUS_VALUES,
@@ -185,9 +190,11 @@ import {
   type SurfaceKind,
   type SurfaceMembershipState,
   TASK_CLOSED_REASONS,
+  TASK_REPLY_KIND_VALUES,
   type TaskClosedReason,
   type TaskClosing,
   type TaskInterpretation,
+  type TaskReplyKind,
   type TaskRequest,
   TEAM_MEMBER_ROLE_VALUES,
   TOOL_AUDIT_DECISION_VALUES,
@@ -220,6 +227,7 @@ import type {
   SurfaceOutboxStatus,
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
+  WorkspaceMcpToolsIncomplete,
   WorkspaceMcpUnlistableTool,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -283,7 +291,7 @@ export const GRANT_ACTION_VALUES = [
 ] as const satisfies readonly AuthorizationAction[];
 // Still exported from here, as before the contracts held it.
 export { AUDIENCE_KIND_VALUES };
-export const RESOURCE_KIND_VALUES = [
+export const GRANT_RESOURCE_KIND_VALUES = [
   "workspace",
   "session",
   "invite",
@@ -298,9 +306,9 @@ export const RESOURCE_KIND_VALUES = [
 ] as const;
 // Which resource kinds each action may be granted on: `session.read` on a
 // workspace would be a workspace-wide read smuggled in through the resource.
-const ACTION_RESOURCE_KINDS: Record<
+export const GRANT_ACTION_RESOURCE_KINDS: Record<
   (typeof GRANT_ACTION_VALUES)[number],
-  readonly (typeof RESOURCE_KIND_VALUES)[number][]
+  readonly (typeof GRANT_RESOURCE_KIND_VALUES)[number][]
 > = {
   "workspace.read": ["workspace"],
   "workspace.manage": ["workspace"],
@@ -324,13 +332,13 @@ const textArrayLiteral = (values: readonly string[]) =>
   sql.raw(`ARRAY[${sqlList(values)}]::text[]`);
 const SESSION_SCOPES_SQL = textArrayLiteral(SESSION_SCOPE_VALUES);
 const GRANT_ACTIONS_SQL = textArrayLiteral(GRANT_ACTION_VALUES);
-const RESOURCE_KINDS_SQL = sql.raw(sqlList(RESOURCE_KIND_VALUES));
+const RESOURCE_KINDS_SQL = sql.raw(sqlList(GRANT_RESOURCE_KIND_VALUES));
 const AUDIENCE_KINDS_SQL = sql.raw(sqlList(AUDIENCE_KIND_VALUES));
 // `actions` must be a subset of what the row's resource kind admits.
 const ACTIONS_FOR_RESOURCE_SQL = sql.raw(
-  `CASE "resource_kind" ${RESOURCE_KIND_VALUES.map((kind) => {
+  `CASE "resource_kind" ${GRANT_RESOURCE_KIND_VALUES.map((kind) => {
     const allowed = GRANT_ACTION_VALUES.filter((action) =>
-      ACTION_RESOURCE_KINDS[action].includes(kind),
+      GRANT_ACTION_RESOURCE_KINDS[action].includes(kind),
     );
     return `WHEN '${kind}' THEN ARRAY[${sqlList(allowed)}]::text[]`;
   }).join(" ")} ELSE ARRAY[]::text[] END`,
@@ -343,7 +351,7 @@ const oneDimensional = (column: unknown) =>
 // Identity. One workspace per installation for now; every row added by the
 // interface track carries a workspace_id. Vocabularies are CHECK constraints
 // rather than pg enums so that widening one is a plain additive migration. They
-// take their values from the contracts, RESOURCE_KIND_VALUES above a subset.
+// take values from the contracts, GRANT_RESOURCE_KIND_VALUES above a subset.
 export const workspaces = pgTable("workspaces", {
   id: uuid().primaryKey(),
   slug: text().notNull().unique(),
@@ -1458,6 +1466,10 @@ export const slackInboundEvents = pgTable(
     attempts: integer().notNull().default(0),
     /** A failed attempt's backoff; unclaimable before it. */
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    /** A stop word alone, as intake read it; null from an older image. */
+    stopWord: boolean("stop_word"),
+    /** The next_attempt_at of a wait for a By The Way turn's end. */
+    answerWaitUntil: timestamp("answer_wait_until", { withTimezone: true }),
   },
   (table) => [
     // Per app: the event_id two apps of one team receive for one message is
@@ -1933,13 +1945,12 @@ export const sessions = pgTable(
     // every new message refuse while it is set. Nothing clears it; a close
     // ends the session.
     sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
-    // Startups that failed before their worker was ready for input: a
-    // restore not reported ready, or any claim that never asked
-    // for input. The attempt is the one claimed and not yet ready
-    // the count is consecutive, cleared by a ready worker, and at its limit
-    // the session waits in recovery_required. Until then no launch is made
-    // before retry_at. The reason is the last failed attempt's. Named for
-    // the restores they first counted.
+    // Startups that failed before their worker was ready for input: a restore
+    // not reported ready, or any claim that never asked for input. The attempt
+    // is the one claimed and not yet ready the count is consecutive, cleared by
+    // a ready worker, and at its limit the session waits in recovery_required.
+    // Until then no launch is made before retry_at. The reason is the last
+    // failed attempt's. Named for the restores they first counted.
     restoreAttemptId: text("restore_attempt_id"),
     restoreFailureCount: integer("restore_failure_count").notNull().default(0),
     restoreRetryAt: timestamp("restore_retry_at", { withTimezone: true }),
@@ -2456,10 +2467,9 @@ export const events = pgTable(
 /**
  * One archived chunk of a session's events: the rows with ids from
  * `from_id` through `through_id` now live only in the checkpoint bucket
- * object at `object_key`, version `version_id`, held, as one JSON line per
- * row with the events columns as stored (session-event-archives.ts). A
- * session's chunks never overlap and every event row left for it is past
- * the last one.
+ * object at `object_key`, version `version_id`, held, as one JSON line per row
+ * with the events columns as stored (session-event-archives.ts). A session's
+ * chunks never overlap and every event row left for it is past the last one.
  */
 export const sessionEventArchives = pgTable(
   "session_event_archives",
@@ -2515,13 +2525,12 @@ export const sessionEventArchives = pgTable(
 /**
  * One row per tool call, projected from the tool_use and tool_result events by
  * the reconciler (`projectToolCalls`), paired as the run tree pairs them. A
- * read of the usage API never parses events.
- *
- * No foreign keys: a key on session_id would take KEY SHARE on the session
- * row, which a worker append holds FOR UPDATE, so each projection batch and
- * the appends of its sessions would wait on each other. Nothing deletes
- * sessions; event rows leave only once archived, their content kept in the
- * object a `session_event_archives` row names.
+ * read of the usage API never parses events. No foreign keys: a key on
+ * session_id would take KEY SHARE on the session row, which a worker append
+ * holds FOR UPDATE, so each projection batch and the appends of its sessions
+ * would wait on each other. Nothing deletes sessions; event rows leave only
+ * once archived, their content kept in the object a `session_event_archives`
+ * row names.
  */
 export const toolCalls = pgTable(
   "tool_calls",
@@ -3082,9 +3091,8 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
 });
 
 // An invalidation that came before the registration carrying its checkpoint
-// committed: that registration still may, and must find it void.
-// Keyed by the attempt too: another attempt naming the same ref voids
-// nothing of this one's.
+// committed: that registration still may, and must find it void. Keyed by the
+// attempt too: another attempt naming the same ref voids nothing of this one's.
 export const approvalCheckpointVoids = pgTable(
   "approval_checkpoint_voids",
   {
@@ -3884,15 +3892,13 @@ export const providerUsage = pgTable(
   ],
 );
 
-// A provider call the egress proxy opened before calling upstream and that
-// no usage report has settled yet. A report for
-// the exchange deletes the row in its own transaction. Observation only: no
-// limit reads it yet.
-//
-// No foreign keys: an insert would take KEY SHARE on the session and attempt
-// rows, which the fence and the model cut lock in different orders, so an
-// open could join a deadlock. The open reads the pair instead; nothing
-// deletes sessions or attempts.
+// A provider call the egress proxy opened before calling upstream and that no
+// usage report has settled yet. A report for the exchange deletes the row in
+// its own transaction. Observation only: no limit reads it yet. No foreign
+// keys: an insert would take KEY SHARE on the session and attempt rows, which
+// the fence and the model cut lock in different orders, so an open could join a
+// deadlock. The open reads the pair instead; nothing deletes sessions or
+// attempts.
 export const providerExchanges = pgTable(
   "provider_exchanges",
   {
@@ -4615,6 +4621,31 @@ export const executionQueueSamples = pgTable("execution_queue_samples", {
   executionSlotLimit: integer("execution_slot_limit").notNull(),
 });
 
+// The slot count each scheduler pass writes and the API reads, and why. One
+// row (id always true); machine columns are null unless it came from them.
+export const executionSeats = pgTable(
+  "execution_seats",
+  {
+    id: boolean().primaryKey().default(true),
+    seats: integer().notNull(),
+    basis: text().$type<ExecutionSeatsBasis>().notNull(),
+    memoryBytes: bigint("memory_bytes", { mode: "number" }),
+    cpus: integer(),
+    seatMemoryBytes: bigint("seat_memory_bytes", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check("execution_seats_single_row_check", sql`${table.id}`),
+    check("execution_seats_seats_check", sql`${table.seats} >= 0`),
+    check(
+      "execution_seats_basis_check",
+      sql`${table.basis} IN (${sqlLiterals(EXECUTION_SEATS_BASIS_VALUES)})`,
+    ),
+  ],
+);
+
 // A pinned worker image whose worker claimed under another combination than
 // its launch assumed: the configured runtime is wrong for it. The scheduler
 // launches nothing on the image under that assumption again; correcting
@@ -4650,14 +4681,11 @@ export const workerImageRefusals = pgTable(
 
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
-// worker's own calls, `provider` and `repository` the egress proxy's
-// credential routes, `object_store` its object store route, and `mcp` the
-// remote MCP route of a session whose agent release names a server (only
-// then is one issued), and `packages` its package registry route.
-// `egress_report` opens nothing: the engine's proxy variables carry it so the
-// forward proxy can say which attempt it turned away (`egress_denials`). All
-// of them are issued, extended and revoked
-// together, and a token only ever works for its own purpose.
+// worker's own calls, each egress purpose its egress proxy route (`mcp` only
+// for a session whose agent release names a server). `egress_report` opens
+// nothing: the engine's proxy variables carry it so the forward proxy can say
+// which attempt it turned away (`egress_denials`). All of them are issued,
+// extended and revoked together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
@@ -4688,7 +4716,7 @@ export const workerCredentials = pgTable(
       .where(sql`${table.revokedAt} IS NULL`),
     check(
       "worker_credentials_purpose_check",
-      sql`${table.purpose} IN ('gateway', 'provider', 'repository', 'object_store', 'mcp', 'packages', 'egress_report')`,
+      sql`${table.purpose} IN (${sqlLiterals(["gateway", ...EGRESS_PURPOSE_VALUES, "egress_report"])})`,
     ),
     check(
       "worker_credentials_binding_check",
@@ -4697,12 +4725,10 @@ export const workerCredentials = pgTable(
   ],
 );
 
-// A destination the forward proxy refused for an attempt's engine, as the
-// proxy reported it with the attempt's `egress_report` token. One row per
-// turn and host:port (a refusal outside a turn has no turn), at most
-// EGRESS_DENIALS_PER_ATTEMPT per attempt. Only the host and port are kept:
-// the proxy never sees a path inside a tunnel and does not report one
-// outside it. The rows go when the attempt's credentials are revoked.
+// A destination the forward proxy refused an attempt's engine, reported with
+// its `egress_report` token: host and port only (no path seen in a tunnel),
+// one row per turn (null outside one) and host:port, EGRESS_DENIALS_PER_ATTEMPT
+// at most, kept past the attempt for audit retention (expireEgressDenials).
 export const egressDenials = pgTable(
   "egress_denials",
   {
@@ -4725,6 +4751,8 @@ export const egressDenials = pgTable(
       .on(table.attemptId, table.turnId, table.host, table.port)
       .nullsNotDistinct(),
     check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    index("egress_denials_created_at_idx").on(table.createdAt),
+    index("egress_denials_session_idx").on(table.sessionId, table.createdAt),
   ],
 );
 
@@ -5135,6 +5163,9 @@ export const workspaceMcpServers = pgTable(
     toolsUnlistable:
       jsonb("tools_unlistable").$type<WorkspaceMcpUnlistableTool>(),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
+    /** Why the last read stopped short of the list's end; null when it read it all. */
+    toolsIncomplete:
+      text("tools_incomplete").$type<WorkspaceMcpToolsIncomplete>(),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**
      * What a tool no admin chose for gets: `read_only` lets the tools the
@@ -5200,7 +5231,11 @@ export const workspaceMcpServers = pgTable(
     ),
     check(
       "workspace_mcp_servers_tools_check",
-      sql`jsonb_typeof(${table.tools}) = 'array' AND jsonb_array_length(${table.tools}) <= 200 AND ${table.toolsSkipped} >= 0`,
+      sql`jsonb_typeof(${table.tools}) = 'array' AND ${table.toolsSkipped} >= 0`,
+    ),
+    check(
+      "workspace_mcp_servers_tools_incomplete_check",
+      sql`${table.toolsIncomplete} IN ('too_large', 'unfinished')`,
     ),
     check(
       "workspace_mcp_servers_tool_default_check",
@@ -5283,9 +5318,8 @@ export const agentWorkspaceMcpServersOff = pgTable(
 );
 
 // The tools of one workspace server an agent admin blocked for an agent, a
-// narrowing of the workspace's rules only. Apart from
-// agentWorkspaceMcpServers, whose rows an earlier console's save deletes and
-// writes again.
+// narrowing of the workspace's rules only. Apart from agentWorkspaceMcpServers,
+// whose rows an earlier console's save deletes and writes again.
 export const agentWorkspaceMcpServerTools = pgTable(
   "agent_workspace_mcp_server_tools",
   {
@@ -5805,47 +5839,6 @@ export const agentIdentities = pgTable(
   ],
 );
 
-// A workspace owner's or admin's approval of the Slack notice, at one version,
-// for one agent's app as installed in one Slack team. It counts only while the
-// agent's live install is in that team. Rows are never deleted: a revoke sets
-// revoked_at, and a reinstall in another team leaves them unmatched.
-export const slackNoticeApprovals = pgTable(
-  "slack_notice_approvals",
-  {
-    id: uuid().primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    agentId: uuid("agent_id").notNull(),
-    slackTeamId: text("slack_team_id").notNull(),
-    /** `SLACK_NOTICE_VERSIONS`; the notice's text is not stored. */
-    noticeVersion: integer("notice_version").notNull(),
-    /** No foreign key: the row outlives the account. */
-    approvedBy: uuid("approved_by").notNull(),
-    approvedAt: timestamp("approved_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    revokedBy: uuid("revoked_by"),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  },
-  (table) => [
-    foreignKey({
-      name: "slack_notice_approvals_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    uniqueIndex("slack_notice_approvals_live_uniq")
-      .on(table.agentId, table.slackTeamId, table.noticeVersion)
-      .where(sql`${table.revokedAt} IS NULL`),
-    check(
-      "slack_notice_approvals_version_check",
-      sql`${table.noticeVersion} >= 1`,
-    ),
-    check(
-      "slack_notice_approvals_revoked_check",
-      sql`(${table.revokedAt} IS NULL) = (${table.revokedBy} IS NULL)`,
-    ),
-  ],
-);
-
 // How an agent answers in one place of a chat surface: a Slack channel of its
 // app's install, or that install's DMs, which share one row with no channel id.
 // Rows are revoked, never deleted; a write replaces the row and bumps
@@ -6083,7 +6076,7 @@ export const slackChannelMemberCache = pgTable(
     installationId: uuid("installation_id").notNull(),
     channelId: text("channel_id").notNull(),
     memberIds: text("member_ids").array().notNull().default(sql`'{}'`),
-    /** When the read that wrote `member_ids` began; null after a void alone. */
+    /** When the read that wrote `member_ids` ended; null after a void alone. */
     fetchedAt: timestamp("fetched_at", { withTimezone: true }),
     invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
   },
@@ -6097,10 +6090,6 @@ export const slackChannelMemberCache = pgTable(
       columns: [table.installationId],
       foreignColumns: [slackInstallations.id],
     }).onDelete("cascade"),
-    check(
-      "slack_channel_member_cache_size_check",
-      sql`cardinality(${table.memberIds}) <= ${sql.raw(String(SLACK_CHANNEL_MEMBER_LIMIT))}`,
-    ),
     check(
       "slack_channel_member_cache_time_check",
       sql`${table.fetchedAt} IS NOT NULL OR ${table.invalidatedAt} IS NOT NULL`,
@@ -6369,6 +6358,8 @@ export const conversationTurns = pgTable(
     // The limit that ended a turn without a decision, and who held it there.
     limitReached: text("limit_reached").$type<ConversationTurnLimit>(),
     limitReachedBy: text("limit_reached_by").$type<ConversationTurnLimitSide>(),
+    endReason: text("end_reason").$type<ConversationTurnEndReason>(),
+    endDetail: text("end_detail"),
     // A mention's turn: when its Slack thread was set back from
     // "processing", or found a newer turn there that holds it.
     slackStatusResetAt: timestamp("slack_status_reset_at", {
@@ -6454,6 +6445,10 @@ export const conversationTurns = pgTable(
     check(
       "conversation_turns_limit_check",
       sql`(${table.limitReached} IS NULL) = (${table.limitReachedBy} IS NULL) AND (${table.limitReached} IS NULL OR (${table.state} = 'no_decision' AND ${table.limitReached} IN (${sql.raw(sqlList(CONVERSATION_TURN_LIMIT_VALUES))}) AND ${table.limitReachedBy} IN (${sql.raw(sqlList(CONVERSATION_TURN_LIMIT_SIDE_VALUES))})))`,
+    ),
+    check(
+      "conversation_turns_end_reason_check",
+      sql`(${table.endReason} IS NULL OR (${table.state} = 'no_decision' AND ${table.endReason} IN (${sql.raw(sqlList(CONVERSATION_TURN_END_REASON_VALUES))}))) AND (${table.endDetail} IS NULL OR (${table.endReason} IS NOT NULL AND ${table.endDetail} ~ '^[a-z0-9_]{1,64}$'))`,
     ),
     // A web input's row is its text and nothing else; a runtime's turn has
     // no input text, a decision once decided, an answer only with one, and
@@ -6690,10 +6685,10 @@ export const conversationTurnQueue = pgTable(
     requesterId: text("requester_id"),
     turnNonce: bytea("turn_nonce"),
     turnCiphertext: bytea("turn_ciphertext"),
-    // A turn that decided a task with no effect yet, or a mention's try with
-    // no decision that may be tried again, keeps its sealed input, and only
-    // that, until the effect settles, the next try takes it or its retries are
-    // given up, or this passes.
+    // A turn that decided a task with no effect yet, or a Slack try with no
+    // decision, keeps its sealed input, and only that, until the effect
+    // settles, the next try takes it or its retries are given up, or this
+    // passes.
     inputKeptUntil: timestamp("input_kept_until", { withTimezone: true }),
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),
@@ -6794,12 +6789,14 @@ export const conversationInputs = pgTable(
     // A web input's text's SHA-256, which a retry of its key is compared on.
     bodySha256: bytea("body_sha256"),
     slackMirror: text("slack_mirror").$type<ConversationInputSlackMirror>(),
+    // Why a web input's latest turn start refused it; null: none was kept.
+    notStartedReason: text("not_started_reason"),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
     /**
-     * Set on a buffered Slack message only: an unmentioned message held for
-     * the judgment, with no turn, and removed whole at this time.
+     * Set on a buffered (unmentioned) Slack message only, with no turn: a reply
+     * held for its judgment goes at this time, an overheard one once read.
      */
     bufferExpiresAt: timestamp("buffer_expires_at", { withTimezone: true }),
     /**
@@ -6836,6 +6833,10 @@ export const conversationInputs = pgTable(
     check(
       "conversation_inputs_origin_check",
       sql`(${table.clientMessageId} IS NULL AND ${table.body} IS NULL AND ${table.slackMirror} IS NULL AND ${table.turnId} IS NOT NULL AND ${table.bufferExpiresAt} IS NULL AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL) OR (${table.clientMessageId} IS NOT NULL AND ${table.clientMessageId} ~ '^[A-Za-z0-9_-]{1,128}$' AND ${table.requesterKind} = 'user' AND ${table.slackMirror} IS NOT NULL AND ${table.slackMirror} IN (${sql.raw(sqlList(CONVERSATION_INPUT_SLACK_MIRROR_VALUES))}) AND ${table.bufferExpiresAt} IS NULL AND ((${table.body} IS NOT NULL AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL) OR (${table.conversationTurnId} IS NOT NULL AND ${table.bodySha256} IS NOT NULL AND octet_length(${table.bodySha256}) = 32))) OR (${table.bufferExpiresAt} IS NOT NULL AND ${table.clientMessageId} IS NULL AND ${table.slackMirror} IS NULL AND ${table.turnId} IS NULL AND ${table.body} IS NOT NULL AND ${table.slackTs} IS NOT NULL AND ${table.requesterKind} = 'slack_user' AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL)`,
+    ),
+    check(
+      "conversation_inputs_not_started_reason_check",
+      sql`${table.notStartedReason} IS NULL OR (${table.clientMessageId} IS NOT NULL AND ${table.notStartedReason} IN (${sql.raw(sqlList(DM_NOT_STARTED_REASON_VALUES.filter((reason) => reason !== "can_start")))}))`,
     ),
     foreignKey({
       name: "conversation_inputs_conversation_turn_fk",
@@ -6932,7 +6933,7 @@ export const judgmentBatches = pgTable(
     releaseId: text("release_id").notNull(),
     /** `judging`, `judged`, `failed` or `rate_limited` (past the cap). */
     state: text().notNull(),
-    /** Set when judged: whether the judgment called the model. */
+    /** Set when judged: whether it called the model (a catch-up's: false). */
     modelCalled: boolean("model_called"),
     closedAt: timestamp("closed_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -7015,9 +7016,10 @@ export const conversationJudgments = pgTable(
     ruleReason: text("rule_reason").$type<JudgmentRuleReason>(),
     // What became of the summary line a batch's judgment gave; null: none.
     summary: text().$type<M1SummaryOutcome>(),
-    // The one message a `speak` answers, of refs; null otherwise,
-    // and on records written before it.
+    // The one message of refs a `speak` answers; null otherwise and before it.
     targetTs: text("target_ts"),
+    // An `m1_to_task` speak's alone; null otherwise, and before it (`tell`).
+    taskReplyKind: text("task_reply_kind").$type<TaskReplyKind>(),
     // The agent's unasked turn made of it once the rollout was on: at most one.
     turnId: uuid("turn_id").$type<ConversationTurnId>(),
     // What became of it then: the turn's end, or why no turn was made.
@@ -7113,6 +7115,10 @@ export const conversationJudgments = pgTable(
     check(
       "conversation_judgments_answer_check",
       sql`(${table.targetTs} IS NULL OR (${table.outcome} = 'judged' AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
+    ),
+    check(
+      "conversation_judgments_task_reply_kind_check",
+      sql`${table.taskReplyKind} IS NULL OR (${table.taskReplyKind} IN (${sql.raw(sqlList(TASK_REPLY_KIND_VALUES))}) AND ${table.grade} = 'm1_to_task' AND ${table.outcome} = 'judged' AND ${table.decision} = 'speak')`,
     ),
     // One unasked turn per judgment.
     uniqueIndex("conversation_judgments_turn_uniq")
@@ -7371,12 +7377,11 @@ export const channelSummaryLines = pgTable(
   ],
 );
 
-// The Slack messages a summary line came from, and who said each, as the
-// server read them off the input rows, else as an earlier line of the
-// channel kept them, else with an unknown speaker. No foreign key to the
-// input: an
-// input row may go before the line does. A delete mark of the message
-// removes the line, and so does an edit mark newer than the text it read.
+// The Slack messages a summary line came from, and who said each, as the server
+// read them off the input rows, else as an earlier line of the channel kept
+// them, else with an unknown speaker. No foreign key to the input: an input row
+// may go before the line does. A delete mark of the message removes the line,
+// and so does an edit mark newer than the text it read.
 export const channelSummaryLineSources = pgTable(
   "channel_summary_line_sources",
   {
@@ -8134,9 +8139,8 @@ export const skillGitSources = pgTable(
     // checks alone. A host from before writes the grant and not this, so
     // what it turned on, or paused and resumed, reads as off.
     autoApproveChecksGrantId: uuid("auto_approve_checks_grant_id"),
-    // The skill repository this skill was switched on in. A skill registered
-    // on its own by path is gone: a host from before that writes one fails
-    // here.
+    // The skill repository this skill was switched on in. A skill registered on
+    // its own by path is gone: a host from before that writes one fails here.
     repositorySourceId: uuid("repository_source_id")
       .notNull()
       .references(() => skillRepositories.id),
@@ -9130,22 +9134,6 @@ export const retiredCatalogMcp = pgTable("retired_catalog_mcp", {
   name: text().primaryKey(),
   url: text().notNull(),
   credentialRef: text("credential_ref").notNull(),
-  retiredAt: timestamp("retired_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
-
-/**
- * Each agent's catalog MCP selection (`agent_mcp_settings`) as it was
- * deleted, values only. Nothing reads it.
- */
-export const retiredAgentMcpSettings = pgTable("retired_agent_mcp_settings", {
-  agentId: uuid("agent_id").primaryKey(),
-  workspaceId: uuid("workspace_id").notNull(),
-  server: text(),
-  allowedTools: jsonb("allowed_tools").$type<string[]>().notNull(),
-  /** `updated_by` was null: a row copied from a release, not a person's. */
-  copied: boolean().notNull(),
   retiredAt: timestamp("retired_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

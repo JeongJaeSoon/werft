@@ -79,8 +79,6 @@ export type NumberLimit = {
     | "share"
     | "hold"
     | "longTurn"
-    | "longSession"
-    | "yieldAfter"
     | "conversationSlots"
     | "storage"
     | "checkpoint"
@@ -175,24 +173,6 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     name: "longTurn",
     env: undefined,
     min: 1,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "queue_long_session_sec",
-    name: "longSession",
-    env: undefined,
-    min: 1,
-    aboveMin: false,
-    max: 86_400,
-    whole: true,
-  },
-  {
-    key: "turn_yield_after_sec",
-    name: "yieldAfter",
-    env: undefined,
-    min: 60,
     aboveMin: false,
     max: 604_800,
     whole: true,
@@ -301,9 +281,9 @@ export function ExecutionLimitsScreen() {
 }
 
 const ROWS: readonly Row[] = [
-  // The yield switch sits right above the time it goes by.
+  // The yield switch sits right below the turn time it goes by.
   ...NUMBER_LIMITS.flatMap((limit): Row[] =>
-    limit.name === "yieldAfter" ? ["yield", limit.name] : [limit.name],
+    limit.name === "longTurn" ? [limit.name, "yield"] : [limit.name],
   ),
   "enforce",
   "archive",
@@ -546,17 +526,6 @@ function Limits({
       <div>
         {answeredOf(config).map((limit) => (
           <Fragment key={limit.key}>
-            {limit.name === "yieldAfter" ? (
-              <YieldRow
-                entry={config.turn_yield_enabled}
-                enabled={
-                  drafts.turn_yield_enabled ?? config.turn_yield_enabled.value
-                }
-                error={errors.yield}
-                controlRef={controlOf("yield")}
-                onChange={(value) => change({ turn_yield_enabled: value })}
-              />
-            ) : null}
             <NumberRow
               limit={limit}
               entry={config[limit.key]}
@@ -572,6 +541,18 @@ function Limits({
               controlRef={controlOf(limit.name)}
               onChange={(text) => change({ [limit.key]: text } as Drafts)}
             />
+            {limit.name === "longTurn" &&
+            config.turn_yield_enabled !== undefined ? (
+              <YieldRow
+                entry={config.turn_yield_enabled}
+                enabled={
+                  drafts.turn_yield_enabled ?? config.turn_yield_enabled.value
+                }
+                error={errors.yield}
+                controlRef={controlOf("yield")}
+                onChange={(value) => change({ turn_yield_enabled: value })}
+              />
+            ) : null}
           </Fragment>
         ))}
         <EnforceRow

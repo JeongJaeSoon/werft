@@ -11,6 +11,7 @@ import {
   agentIdSchema,
   pageSchema,
   paginationQuerySchema,
+  sessionIdSchema,
   timestampSchema,
 } from "../shared/ids.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
@@ -60,7 +61,8 @@ export const DM_TURN_WAIT_REASON_VALUES = ["queued"] as const;
  * one of its bounds (`model_call_limit`, `tool_call_limit`, `time_limit`);
  * no runtime took it in time (`not_taken`); the runtime that took it went
  * silent (`lease_expired`); an admin's stop or the rollout's lowering
- * (`stopped`); or any other failure (`failed`).
+ * (`stopped`); the agent's one-to-one conversations turned off before it
+ * started (`dm_turned_off`); or any other failure (`failed`).
  */
 export const DM_TURN_END_REASON_VALUES = [
   "decided",
@@ -70,21 +72,26 @@ export const DM_TURN_END_REASON_VALUES = [
   "not_taken",
   "lease_expired",
   "stopped",
+  "dm_turned_off",
   "failed",
 ] as const;
 export type DmTurnEndReason = (typeof DM_TURN_END_REASON_VALUES)[number];
 
 /**
- * Why a web message no turn answered was not started, read from the agent as
- * it is now and the message's text, since the refusal itself is not kept: the
- * first that a web input's turn start would refuse it for, in that start's
- * order. `too_long`: its text is past a turn's input. `can_start`: nothing
- * stops it now, so sending it again under its client message id starts it.
+ * Why a web message no turn answered was not started: the refusal its turn
+ * start gave, kept with the message whatever the agent is now. One whose
+ * start kept none, sent before refusals were kept, is read from the agent as
+ * it is now and the message's text: the first that a web input's turn start
+ * would refuse it for, in that start's order. `dm_off`: the agent's
+ * one-to-one conversations are off. `too_long`: its text is past a turn's
+ * input. `can_start`, only for one whose refusal was not kept: nothing stops
+ * it now, so sending it again under its client message id starts it.
  */
 export const DM_NOT_STARTED_REASON_VALUES = [
   "agent_deleted",
   "agent_archived",
   "agent_paused",
+  "dm_off",
   "rollout_not_on",
   "no_active_release",
   "connection_unavailable",
@@ -147,6 +154,13 @@ export const dmMessageSchema = z
 /** Some turn of it waits or runs: the web reads it again until none does. */
 const openSchema = z.boolean();
 
+/**
+ * The task session a topic's Slack thread opened, for a topic no conversation
+ * turn answered (an agent whose conversations were not on took it as a task).
+ * Null otherwise, and when the thread opened none.
+ */
+const taskSessionSchema = sessionIdSchema.nullable();
+
 export const dmTopicItemSchema = z
   .object({
     id: conversationTopicIdSchema,
@@ -171,12 +185,23 @@ export const dmTopicItemSchema = z
       .strict()
       .nullable(),
     slack_thread: slackLinkSchema.nullable(),
+    task_session_id: taskSessionSchema,
   })
   .strict();
 
+/** The agent's one-to-one conversations are on: a new message may be sent. */
+const dmEnabledSchema = z.boolean();
+
+/**
+ * The agent's conversation rollout is on: a new message's turn may start.
+ * False reads as `not_started` `rollout_not_on`; an older server leaves it out.
+ */
+const rolloutOnSchema = z.boolean().optional();
+
 export const listDmTopicsQuerySchema = paginationQuerySchema;
-export const listDmTopicsResponseSchema =
-  pageSchema(dmTopicItemSchema).strict();
+export const listDmTopicsResponseSchema = pageSchema(dmTopicItemSchema)
+  .extend({ dm_enabled: dmEnabledSchema, rollout_on: rolloutOnSchema })
+  .strict();
 
 export const dmTopicParamsSchema = z.object({
   id: agentIdSchema,
@@ -191,11 +216,14 @@ export const readDmTopicResponseSchema = z
         started_at: timestampSchema,
         open: openSchema,
         slack_thread: slackLinkSchema.nullable(),
+        task_session_id: taskSessionSchema,
       })
       .strict(),
     /** Oldest first; `next_cursor` reads the ones before. */
     messages: z.array(dmMessageSchema),
     next_cursor: z.string().min(1).nullable(),
+    dm_enabled: dmEnabledSchema,
+    rollout_on: rolloutOnSchema,
   })
   .strict();
 

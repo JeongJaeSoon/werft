@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  AGENT_USAGE_TEAM_MAX,
-  agentUsageSchema,
-  putAgentUsageRequestSchema,
-} from "./agent-usage.ts";
+import { agentUsageSchema, putAgentUsageRequestSchema } from "./agent-usage.ts";
 
 const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
 const OTHER = "019a0000-0000-7000-8000-00000000b0a2";
@@ -32,7 +28,7 @@ describe("putAgentUsageRequestSchema", () => {
     ).toBe(false);
   });
 
-  test("refuses a repeated team, another scope, a person target and too many teams", () => {
+  test("refuses a repeated team, another scope and a person target, but not a long list", () => {
     const parse = (value: unknown) =>
       putAgentUsageRequestSchema.safeParse(value).success;
     expect(
@@ -46,10 +42,12 @@ describe("putAgentUsageRequestSchema", () => {
       parse({ scope: "private", teams: [{ id: TEAM, user_id: TEAM }] }),
     ).toBe(false);
     expect(parse({ scope: "private", teams: [{ user_id: TEAM }] })).toBe(false);
-    const many = Array.from({ length: AGENT_USAGE_TEAM_MAX + 1 }, (_, i) => ({
-      id: `019a0000-0000-7000-8000-${String(i).padStart(12, "0")}`,
-    }));
-    expect(parse({ scope: "private", teams: many })).toBe(false);
+    for (const length of [50, 51, 1000]) {
+      const many = Array.from({ length }, (_, i) => ({
+        id: `019a0000-0000-7000-8000-${String(i).padStart(12, "0")}`,
+      }));
+      expect(parse({ scope: "private", teams: many })).toBe(true);
+    }
   });
 });
 

@@ -106,7 +106,7 @@ function doubles(
     },
     agents: {
       get: async () => ({
-        agent: { status: "active" },
+        agent: { status: "active", dm_enabled: true },
         active_release:
           "activeRelease" in options ? options.activeRelease : release,
       }),
@@ -317,7 +317,7 @@ describe("a web input's turn start over the store", () => {
     await client.close();
   });
 
-  async function world(rollout: string, status: string) {
+  async function world(rollout: string, status: string, dmEnabled = true) {
     const workspaceId = randomUUID();
     const agentId = randomUUID();
     const teamId = randomUUID();
@@ -333,6 +333,7 @@ describe("a web input's turn start over the store", () => {
       name: "agent",
       conversationRollout: rollout as "on",
       status,
+      dmEnabled,
     });
     const userId = parseUserId(randomUUID());
     await client.query(
@@ -382,105 +383,111 @@ describe("a web input's turn start over the store", () => {
     ).rows[0]?.n;
   }
 
-  test("every cell of rollout, agent status, release, connection and an earlier turn starts a turn only when all allow it", async () => {
+  test("every cell of rollout, agent status, one-to-one setting, release, connection and an earlier turn starts a turn only when all allow it", async () => {
     const ROLLOUTS = ["off", "shadow", "on"] as const;
     const STATUSES = ["active", "paused", "archived"] as const;
     let cells = 0;
     for (const rollout of ROLLOUTS) {
       for (const status of STATUSES) {
-        for (const hasRelease of [true, false]) {
-          for (const connected of [true, false]) {
-            for (const earlier of [false, true]) {
-              cells += 1;
-              const name = `${rollout} × ${status} × release ${hasRelease} × connection ${connected} × earlier ${earlier}`;
-              const asked = await world(rollout, status);
-              if (earlier) {
-                await client.query(
-                  `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        for (const dmEnabled of [true, false]) {
+          for (const hasRelease of [true, false]) {
+            for (const connected of [true, false]) {
+              for (const earlier of [false, true]) {
+                cells += 1;
+                const name = `${rollout} × ${status} × dm ${dmEnabled} × release ${hasRelease} × connection ${connected} × earlier ${earlier}`;
+                const asked = await world(rollout, status, dmEnabled);
+                if (earlier) {
+                  await client.query(
+                    `INSERT INTO conversation_turns (id, workspace_id, agent_id,
                      conversation_id, topic_id, origin, state, requester_kind,
                      requester_id, sources)
                    VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7)`,
-                  [
-                    randomUUID(),
-                    asked.workspaceId,
-                    asked.agentId,
-                    asked.conversationId,
-                    asked.topicId,
-                    asked.requesterUserId,
-                    JSON.stringify({
-                      direct: [{ input_id: asked.inputId }],
-                      inherited: [],
-                    }),
-                  ],
-                );
-              }
-              const queue = createMemoryConversationTurnQueue();
-              const entries: EnqueueConversationTurn[] = [];
-              const turns = createWebInputConversationTurns({
-                calls: createConversationCalls({
-                  store: schema.createPostgresConversationCalls(db),
-                  catalog,
-                }),
-                queue: {
-                  async enqueue(turn, entry) {
-                    entries.push(entry);
-                    return queue.enqueue(turn, entry);
-                  },
-                },
-                agents: {
-                  get: async () => ({
-                    agent: { status },
-                    active_release: hasRelease
-                      ? {
-                          ...release,
-                          connection_id: connected ? "anthropic" : "gone",
-                        }
-                      : null,
+                    [
+                      randomUUID(),
+                      asked.workspaceId,
+                      asked.agentId,
+                      asked.conversationId,
+                      asked.topicId,
+                      asked.requesterUserId,
+                      JSON.stringify({
+                        direct: [{ input_id: asked.inputId }],
+                        inherited: [],
+                      }),
+                    ],
+                  );
+                }
+                const queue = createMemoryConversationTurnQueue();
+                const entries: EnqueueConversationTurn[] = [];
+                const turns = createWebInputConversationTurns({
+                  calls: createConversationCalls({
+                    store: schema.createPostgresConversationCalls(db),
+                    catalog,
                   }),
-                } as never,
-                rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
-                catalog,
-                runtimeKinds: ["claude_agent_sdk"],
-              });
-              // The refusal order first, before anything is written.
-              const expected: WebInputTurnStart["outcome"] =
-                status !== "active"
-                  ? "agent_inactive"
-                  : rollout !== "on"
-                    ? "rollout_off"
-                    : !hasRelease
-                      ? "no_active_release"
-                      : !connected
-                        ? "connection_unavailable"
-                        : earlier
-                          ? "duplicate"
-                          : "queued";
-              const started = await turns.start(asked);
-              const written = await m2Turns(asked.agentId);
-              expect(
-                {
-                  outcome: started.outcome,
-                  turns: written,
-                  queued: entries.length,
-                },
-                name,
-              ).toEqual({
-                outcome: expected,
-                turns: (earlier ? 1 : 0) + (expected === "queued" ? 1 : 0),
-                queued: expected === "queued" ? 1 : 0,
-              });
-              // Asked again, the one input stays one turn.
-              if (expected === "queued") {
-                expect(await turns.start(asked), name).toEqual({
-                  outcome: "duplicate",
+                  queue: {
+                    async enqueue(turn, entry) {
+                      entries.push(entry);
+                      return queue.enqueue(turn, entry);
+                    },
+                  },
+                  agents: {
+                    get: async () => ({
+                      agent: { status, dm_enabled: dmEnabled },
+                      active_release: hasRelease
+                        ? {
+                            ...release,
+                            connection_id: connected ? "anthropic" : "gone",
+                          }
+                        : null,
+                    }),
+                  } as never,
+                  rollouts: {
+                    rolloutOf: (place) => schema.rolloutOf(db, place),
+                  },
+                  catalog,
+                  runtimeKinds: ["claude_agent_sdk"],
                 });
-                expect(await m2Turns(asked.agentId), name).toBe(1);
+                // The refusal order first, before anything is written.
+                const expected: WebInputTurnStart["outcome"] =
+                  status !== "active"
+                    ? "agent_inactive"
+                    : !dmEnabled
+                      ? "dm_off"
+                      : rollout !== "on"
+                        ? "rollout_off"
+                        : !hasRelease
+                          ? "no_active_release"
+                          : !connected
+                            ? "connection_unavailable"
+                            : earlier
+                              ? "duplicate"
+                              : "queued";
+                const started = await turns.start(asked);
+                const written = await m2Turns(asked.agentId);
+                expect(
+                  {
+                    outcome: started.outcome,
+                    turns: written,
+                    queued: entries.length,
+                  },
+                  name,
+                ).toEqual({
+                  outcome: expected,
+                  turns: (earlier ? 1 : 0) + (expected === "queued" ? 1 : 0),
+                  queued: expected === "queued" ? 1 : 0,
+                });
+                // Asked again, the one input stays one turn.
+                if (expected === "queued") {
+                  expect(await turns.start(asked), name).toEqual({
+                    outcome: "duplicate",
+                  });
+                  expect(await m2Turns(asked.agentId), name).toBe(1);
+                }
               }
             }
           }
         }
       }
     }
-    expect(cells).toBe(72);
-  }, 60_000);
+    expect(cells).toBe(144);
+  }, 120_000);
 });

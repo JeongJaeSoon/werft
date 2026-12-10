@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.9",
-  "commit": "f00a07356eee6f9767914e7a481580abb7f3efc7",
+  "release": "v0.6.10",
+  "commit": "084b918d768675b03334a932b996d04258a7d165",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -83,6 +83,10 @@
                   "const": true
                 },
                 "agent_memory": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "boundary_stop": {
                   "type": "boolean",
                   "const": true
                 }
@@ -4450,6 +4454,10 @@
                 "agent_memory": {
                   "type": "boolean",
                   "const": true
+                },
+                "boundary_stop": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "additionalProperties": false
@@ -4578,6 +4586,10 @@
                   }
                 ]
               }
+            },
+            "boundary_stop_declined": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
@@ -4608,7 +4620,7 @@
                     },
                     "kind": {
                       "type": "string",
-                      "enum": ["interrupt", "pause", "park"]
+                      "enum": ["interrupt", "pause", "park", "boundary_stop"]
                     },
                     "target_turn_id": {
                       "anyOf": [
@@ -4625,6 +4637,10 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": ["yield"]
                     }
                   },
                   "required": [

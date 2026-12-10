@@ -12,14 +12,9 @@ const root = join(import.meta.dir, "..");
  * (verify-werft P-A0-DEFERRED) took their integration test output as their
  * real output. Each is named here with the one file that declares it. The
  * context assembler left the list when a1's check gave its real output
- * (P-A1-CONTEXT).
+ * (P-A1-CONTEXT), the web input when its route did (P-A0-DEFERRED).
  */
-const deferred = new Map([
-  [
-    "createWebInputService",
-    "packages/platform/src/conversations/web-inputs.ts",
-  ],
-]);
+const deferred = new Map<string, string>([]);
 
 /**
  * Product files under apps/, packages/ and scripts/ that name a deferred entry

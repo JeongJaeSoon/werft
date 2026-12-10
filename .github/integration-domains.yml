@@ -103,6 +103,7 @@ domains:
     paths:
       - apps/control-host/src/api/
       - apps/control-host/src/ingest/
+      - apps/control-host/src/judgment-buffer-disk
       - apps/control-host/src/main
       - apps/control-host/src/metrics/
       - apps/control-host/src/pass-loop/
@@ -264,7 +265,9 @@ domains:
       - tests/credential-routes.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
+      - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
+      - tests/egress-purposes.
   # What runs inside a worker, none of it needing a service: the worker
   # process, runtime adapters, platform services — plus the UI component
   # library and the repository's own tooling suites, which need no
@@ -323,6 +326,7 @@ domains:
       - tests/limits-gateway-neutral.
       - tests/baseline-ratchet.
       - tests/comment-tags.
+      - tests/commit-notice-roles.
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/module-load.

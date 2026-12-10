@@ -12,6 +12,139 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - 이 파일은 사람이 쓴다. 태그가 있다고 전제하고 쓰지 않는다.
 - `v0.1.1`·`v0.1.0` 절은 이 형식 이전에 쓴 것이라 다른 절(GitHub 작업, 게시 패키지 등)이 남아 있다.
 
+## v0.6.11
+
+- **깨지는 업그레이드 안내: 역할마다 DB 연결이 하나씩 늘어, 모두 켠 설치의 연결 합 최악이 95가 된다. 그런 설치는 올리기 전에 Postgres `max_connections`를 120 이상으로 올린다**(JeongJaeSoon/werft#3042). 기본 `max_connections` 100에서 superuser 몫 3을 빼면 여유가 2뿐이라, psql이나 운영자 CLI를 하나만 더 붙여도 연결이 거절될 수 있다.
+  - 늘 열려 있을 수 있는 연결은 Helm 기본값에서 48에서 53으로, Compose에서 35에서 39로 는다(Compose의 scheduler가 따로 두는 `werft:inspected-addresses` 하나 포함). 최악 합 95는 Helm 기본값 53, 대화 런타임 2, metrics 10, 겹친 job 30을 더한 값이다. 120은 95에 운영자 CLI 한 번(10), psql·모니터링 여유(5), superuser 몫(3)을 더한 113을 올린 값이다. 자세한 셈은 데이터베이스 참고 문서에 있다.
+  - 관리형 DB는 인스턴스 크기에 따라 `max_connections`가 100보다 작을 수 있으니 그 값과 견준다.
+- **운영자가 할 일: egress proxy에 worker gateway 주소(`WORKER_GATEWAY_URL`)를 준다. scheduler가 worker에게 주는 값과 같아야 한다**(JeongJaeSoon/werft#3043). proxy는 이 주소로 가는 요청(heartbeat, 제어 묻기, 턴 끝맺음)을 다른 일과 따로 줄 세운다.
+  - Compose는 proxy에 scheduler와 같은 값을 넘긴다(기본 `http://api:3200`). chart는 scheduler가 받는 값을 proxy에도 넣는다(기본 `http://<fullname>-api-internal:3200`, `config.limits`나 `scheduler.extraEnv`로 바꾼 값을 따른다). 이 두 길로 띄운 설치는 할 일이 없다.
+  - 자기 manifest나 Compose 파일로 proxy를 띄우는 설치는 이 값을 proxy에도 넘긴다. proxy 코드에는 기본값이 없다. 값이 없거나 `https` 주소이면 전처럼 모든 요청이 한 줄에 서고, 시작 로그에 `No worker gateway named` 경고가 남는다. `http`나 `https`가 아닌 값이면 proxy가 시작하지 않는다.
+  - 시작 로그 `Egress proxy listening`의 `open_files`가 1024이면 연결 수가 전과 같은 256에 머문다. 컨테이너의 열 수 있는 파일 수(nofile)를 올린다.
+- **운영자가 할 일: 할 일은 없다. 종료 중인 api는 `Connection: close`로 답하고, 자원이 닫히는 동안 온 요청에는 다시 보낼 수 있는 `503`을 준다. egress proxy는 `Connection: keep-alive`를 밝힌 upstream 연결만 남겨 다시 쓴다**(JeongJaeSoon/werft#3049).
+  - api 응답에 `Connection` 머리가 붙는다. 평소에는 `keep-alive`, 종료가 시작된 뒤에는 `close`다. 그래서 rolling restart 동안 쉬던 worker가 다시 묻는 요청은 새 연결로 살아 있는 replica에 간다.
+  - 자원을 닫는 동안 온 요청은 handler에 넘기지 않고 `503` `BACKEND_UNAVAILABLE`(`retryable: true`, `Retry-After: 1`)로 답한다. 전에는 닫힌 DB pool에 닿아 `500` `INTERNAL_ERROR`(`retryable: false`)가 되어 worker가 끝날 수 있었다.
+  - keep-alive를 밝히지 않는 plain HTTP upstream(`v0.6.10`까지의 api, api 밖 사설 HTTP 목적지)은 요청마다 새로 연결한다. 그래서 새 proxy와 옛 api가 섞인 동안에도 문제는 없다. HTTPS 목적지는 CONNECT라 상관없다.
+- **운영자가 할 일: 동시에 여는 터널이 많은 설치는 egress 컨테이너 메모리 설정(`mem_limit`)이 터널 수에 맞는지 본다**(JeongJaeSoon/werft#3017). 터널 하나의 큐는 방향마다 4 MiB에서 읽기를 멈추지만, Bun 1.3.14에서는 읽기 이벤트 하나 안에서 그보다 더 들어올 수 있다. 시험에서 잰 터널 하나의 큐 정점은 82.9 MiB였다(macOS, 30초). 터널마다 4 MiB 둘에 읽기 한 번의 넘침(재현에서 80 MiB대)이 더해질 수 있고, 느린 상대가 들고 있는 동안은 터널끼리 합쳐진다.
+- **운영자가 할 일: 개인 대화(Slack DM) 받기가 설치 단위가 아니라 에이전트 단위 설정이 된다. 설치 둘 가운데 하나에서만 DM을 꺼 둔 에이전트는 올린 뒤 개인 대화가 모두 꺼진다**(JeongJaeSoon/werft#2978). 올린 뒤 그런 에이전트의 개인 대화 설정을 확인하고, 업그레이드하는 동안에는 DM 켜기·끄기를 바꾸지 않는다. 자세한 것은 아래 "운영자가 할 일"의 같은 항목에 있다.
+- **운영자가 할 일: 올리는 순서. api를 web과 conversation runtime보다 먼저, control-host를 worker보다 먼저 올리고, api와 scheduler는 함께 올린다**(JeongJaeSoon/werft#2973, JeongJaeSoon/werft#2978, JeongJaeSoon/werft#3009, JeongJaeSoon/werft#3016, JeongJaeSoon/werft#3021). egress proxy와 api는 어느 순서로 올려도 된다(JeongJaeSoon/werft#2991, JeongJaeSoon/werft#3049).
+  - 올리기 전에 도는 턴이 끝나기를 기다린다. 업그레이드는 도는 턴을 기다려 주지 않아, 끊긴 턴은 `outcome_unknown`이 되고 그 세션은 `recovery_required`가 된다. 잇는 법은 `v0.6.10` 절의 첫 항목과 같다.
+  - 새 web이 옛 api 앞에 있으면 대화 탭이 턴 목록을 읽지 못하고, 에이전트 화면이 `dm_enabled`를 읽지 못한다.
+  - 새 conversation runtime은 옛 api에 거절되어 30초 뒤 끝나고 재시작을 되풀이한다. api가 올라올 때까지 대화 턴이 돌지 않는다.
+  - 새 scheduler가 한 번 시작하기 전까지 api가 보여 주는 작업 자리 수는 10이다. api는 `EXECUTION_SLOT_LIMIT`를 더는 읽지 않으므로 api에만 이 값을 준 설치는 scheduler에도 준다.
+- **운영자가 할 일: Compose의 egress proxy와 conversation runtime 정의가 바뀌었다. Compose 파일을 고쳐 쓰는 설치는 아래를 옮긴다**(JeongJaeSoon/werft#2991, JeongJaeSoon/werft#3043, JeongJaeSoon/werft#3027, JeongJaeSoon/werft#3009, JeongJaeSoon/werft#2977).
+  - egress proxy `mem_limit`이 `3072m`에서 `5120m`으로 올랐다(chart `egressProxy.resources.limits.memory`도 `5120Mi`). values나 Compose에서 이 값을 직접 정한 설치는 2048 MiB를 더한다(JeongJaeSoon/werft#2991).
+  - egress proxy에 `WORKER_GATEWAY_URL`이 더해졌다(위 항목, JeongJaeSoon/werft#3043).
+  - proxy 요청 본문 칸이 컨테이너 메모리에서 정해진다. 메모리가 약 4,050 MiB 아래면 시작 로그에 경고가 남는다(JeongJaeSoon/werft#3027).
+  - conversation runtime은 `mem_limit`에서 함께 돌릴 턴 수를 셈한다((limit − 512 MiB) ÷ 250 MiB, 기본 `2560m`에서 8). 더 돌리려면 메모리를 올린다(JeongJaeSoon/werft#3009).
+  - reconciler 주석만 바뀌었다. `Orphan session reconciliation completed` 로그에 건 monitor는 `Expired lease reconciliation completed`로 옮긴다(JeongJaeSoon/werft#2977).
+- **운영자가 할 일: migration `0474`부터 `0480`까지 7개가 돈다. 표를 다시 쓰지 않는다**(JeongJaeSoon/werft#2982, JeongJaeSoon/werft#2978, JeongJaeSoon/werft#2973, JeongJaeSoon/werft#3009, JeongJaeSoon/werft#2991, JeongJaeSoon/werft#3016, JeongJaeSoon/werft#3024). 옛 image는 새 표와 칸을 읽지 않으므로 되돌릴 때 지울 것은 없다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 부른다. `lock_timeout`(30초)을 둔 migration(`0474`, `0475`, `0476`, `0478`)은 그 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌린다. `0474`와 `0480`은 색인을 `CONCURRENTLY`로 만들고, 도중에 끊기면 migrate를 다시 돌려 남은 무효 색인을 지우고 다시 만든다.
+  - `0474_web_turn_status_due`: `conversation_turns`에 nullable 칸 `requeued_at`을 더하고(`lock_timeout` 30초), 웹 DM 턴의 부분 색인을 transaction 없이 `CONCURRENTLY`로 만든다(JeongJaeSoon/werft#2982).
+  - `0475_agent_dm_enabled`: `agents`에 상수 기본값 칸 `dm_enabled`를 더하고(`lock_timeout` 30초) DM binding에서 처음 값을 정한다(JeongJaeSoon/werft#2978).
+  - `0476_turn_permit_read_tools`: `conversation_turn_permits`에 nullable 칸 `read_tools`를 더하고 기본값을 빈 목록(`SET DEFAULT '{}'`)으로 둔다(`lock_timeout` 30초). 옛 줄은 null로 남고, 기본값은 새 줄에만 들어간다. 행을 다시 쓰지 않는다(JeongJaeSoon/werft#2973).
+  - `0477_conversation_runtime_reports`: runtime이 알린 동시 턴 수를 두는 한 행짜리 새 표다. `lock_timeout`은 없고 기존 표를 잠그지 않는다(JeongJaeSoon/werft#3009).
+  - `0478_provider_usage_first_header`: `provider_usage`에 nullable 칸 `first_header_ms`를 더한다(`lock_timeout` 30초, JeongJaeSoon/werft#2991).
+  - `0479_execution_seats`: scheduler가 적는 작업 자리 수를 두는 한 행짜리 새 표다. `lock_timeout`은 없고 기존 표를 잠그지 않는다(JeongJaeSoon/werft#3016).
+  - `0480_egress_denials_kept`: `egress_denials`의 색인 둘을 transaction 없이 `CONCURRENTLY`로 만든다. `lock_timeout`은 없고 쓰기를 막지 않는다(JeongJaeSoon/werft#3024).
+- **알려진 문제: 2,000 규모 측정에서 결과를 모르는 채 끝난 turn(`outcome_unknown`)이 690으로, 아직 0이 아니다**(JeongJaeSoon/werft#3031). 재는 도구는 JeongJaeSoon/werft#3031이다. main `cea0b467`(JeongJaeSoon/werft#3043, JeongJaeSoon/werft#3049 전) 판을 한 머신(macOS, 18코어, 64 GiB)에서 가짜 worker 2,000 세션, 세션마다 60초 턴 3번, 420초, proxy 연결 256, api 풀 10(주 8, heartbeat 2)으로 쟀다. 앞 측정의 1,228에서 줄었다. 이 판의 proxy 줄 고침(JeongJaeSoon/werft#3043)이 든 판은 아직 재지 않았다.
+
+이 판은 2,000 규모를 향해 DB와 egress proxy의 병목을 줄인다. DB 알림은 commit 뒤 역할마다 전용 연결 하나로 보내고(JeongJaeSoon/werft#3042), heartbeat는 전용 연결 둘에서 한 문장으로 보내며(JeongJaeSoon/werft#3039), 넘길 것이 없는 1초 묻기는 세션 행을 잠그지 않는다(JeongJaeSoon/werft#3038). scheduler는 도는 실행을 목록 한 번으로 훑는다(JeongJaeSoon/werft#3041). egress proxy는 worker의 제어 요청을 따로 줄 세우고 연결을 쌓인 바이트로 세며(JeongJaeSoon/werft#3043), 모든 모델 호출은 거절 대신 차례를 기다린다(JeongJaeSoon/werft#2991). 터널 하나가 메모리를 끝없이 쓰던 문제를 고쳤다(JeongJaeSoon/werft#3017). 턴 시간을 넘긴 turn은 실패하지 않고 새 turn으로 이어 가고(JeongJaeSoon/werft#3021), 긴 일 70%를 지워 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 선다(JeongJaeSoon/werft#2985, JeongJaeSoon/werft#3018, JeongJaeSoon/werft#3037). 에이전트마다 개인 대화를 켜고 끄고(JeongJaeSoon/werft#2978), 대화 탭에서 턴 상세와 판단 까닭을 보며(JeongJaeSoon/werft#2973), 세션 기록에 egress proxy가 막은 주소가 보인다(JeongJaeSoon/werft#3024). 이 판에는 migration `0474`부터 `0480`까지가 있다. 위 안내와 아래 "운영자가 할 일"을 읽는다.
+
+### 보안
+
+- **egress proxy가 터널 하나에 메모리를 끝없이 쓰던 문제를 고쳤다**(JeongJaeSoon/werft#3017). `v0.1.0`부터 `v0.6.10`까지 영향을 받는다.
+  - 세션과 상대 서버가 터널 양쪽에서 함께 보내고 느리게 읽으면, proxy가 빠른 쪽 읽기를 멈추지 못해 보낼 데이터를 계속 쌓았다. proxy가 메모리 부족으로 죽으면 모든 세션의 바깥 호출이 끊긴다.
+  - 이제 쌓인 양이 방향마다 4 MiB에 닿으면 읽기를 멈춘 채로 두고, 느린 쪽이 읽는 만큼만 흐른다. 연결을 거절하거나 끊지 않는다.
+  - 다만 Bun 1.3.14에서는 읽기 이벤트 하나 안에서 큐가 4 MiB를 수십 MiB 더 넘을 수 있다(macOS 재현 정점 83 MiB). 넘은 양이 계속 쌓이지는 않는다.
+  - 할 일은 없다. egress proxy 이미지를 올리면 된다.
+
+### 운영자가 할 일
+
+- **authorizer에 닿지 못하거나 authorizer가 5xx를 준 장애는, 이제 모든 route에서 "egress token refused"가 아니라 "authorizer unreachable" 503(retry-after 있음)으로 보인다. 이 문구로 경보나 대시보드를 걸어 두었다면 바꾼다**(JeongJaeSoon/werft#3029). 설정과 마이그레이션은 없고, egress-proxy만 올리면 된다.
+  - 응답 본문은 `authorizer_unreachable: egress authorizer unreachable, so the call was not sent; retry in a few seconds`이고, retry-after는 1초다. authorizer가 429를 주면 같은 문구로 답하고, authorizer가 보낸 retry-after는 1~4초로 맞춘다. 1~6자리 정수가 아닌 retry-after는 1초다.
+  - authorizer의 200 답 body가 도중에 끊기거나 authorizer timeout을 넘겨도 같은 장애(503 "authorizer unreachable")다.
+  - egress-proxy 로그에서는 장애가 `Egress authorizer unreachable`로 남는다. 전에 5xx에 찍히던 `Egress authorizer failed`는 없어진다. authorizer가 400이나 404를 주거나 읽을 수 없는 답을 주면 전처럼 거절(503 "egress token refused")이고, 로그는 `Egress authorizer answered something unusable`이다.
+  - authorizer가 3xx를 주면 따라가지 않고 거절(503 "egress token refused")이며, 로그는 `Egress authorizer redirected`로 따로 남는다. authorizer 주소 설정이 틀린 신호이니 주소를 고친다.
+  - authorizer가 실제로 거절한 답(401, 403, 409)은 전처럼 "egress token refused"다.
+- **egress proxy의 요청 본문 칸이 컨테이너 메모리에서 정해진다**(JeongJaeSoon/werft#3027). 지금까지는 object store 512 MiB, 모델 호출 512 MiB, 그 밖 128 MiB로 고정이었다.
+  - proxy가 시작할 때 cgroup 메모리를 읽고, 여유 512 MiB를 남긴 나머지에서 세 칸을 4:4:1로 낸다. Compose `mem_limit: 5120m`과 chart 기본 `5120Mi`에서는 object store 512 MiB, 모델 호출 492 MiB, 그 밖 123 MiB다. 모델 호출과 그 밖 칸은 조금 작아진다. 메모리가 정해지지 않았거나 읽을 수 없으면 예전 값 그대로다.
+  - 메모리를 낮춘 설치는 칸이 작아진다(예: 3072 MiB에서 object store 512 MiB, 모델 호출 42 MiB, 그 밖 32 MiB). 칸마다 그 route 본문 하나의 가장 큰 크기(object store 512 MiB, 그 밖 32 MiB) 아래로는 내려가지 않는다. 이 때문에 메모리가 약 4,050 MiB 아래면 칸이 메모리를 넘어 시작 로그에 경고가 남는다.
+  - 칸을 직접 정하려면 `EGRESS_BODY_ROOM_OBJECT_STORE_MIB`, `EGRESS_BODY_ROOM_MODEL_MIB`, `EGRESS_BODY_ROOM_OTHER_MIB`를 MiB 양의 정수로 준다. 준 칸만 바뀌고 나머지는 계산값이다. 그 칸 본문 하나의 가장 큰 크기보다 작게 주면 시작은 되지만 경고가 남고, 칸보다 큰 본문은 바로 거절된다.
+- **긴 일 70%를 지웠다. 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 선다**(JeongJaeSoon/werft#2985, JeongJaeSoon/werft#3018). 빈 slot이 있고 기다리는 짧은 일이 없으면 긴 일도, 양보했다가 돌아오는 세션도 바로 뜬다. 긴 일이 slot을 얼마나 쓰고 있는지는 따지지 않는다.
+  - v0.6.10의 "긴 일은 실행 slot의 70%까지만 새로 받는다"와 "다른 긴 일이 이미 많이 돌고 있으면 빈 자리가 있어도 긴 일이 줄 때까지 기다릴 수 있다"는 이 판부터 맞지 않는다.
+  - 짧은 일이 기다리면 짧은 일이 먼저 slot을 받는다. turn 끝에 slot을 다시 겨룰 때도 같다. 다음 turn이 줄에 서 있는 짧은 세션은 긴 일만 기다릴 때 slot을 지키고, 긴 세션의 slot은 기다리는 짧은 일이 다른 긴 일보다 먼저 받는다.
+  - 마지막으로 끝난 turn이 긴 턴 시간(`queue_long_turn_sec`, 기본 300초) 넘게 돌았어도 그 세션을 긴 일로 본다. turn 끝에서도, 줄에서 기다릴 때도 같다. 다음 turn이 사람이 직접 보낸 것이면 짧은 일이다.
+  - 같은 주인이 같은 곳에서 세션 여럿을 기다리게 해도 짧은 일이 긴 일보다 먼저 뜬다.
+  - slot이 모두 찼을 때 기다리는 긴 일도 짧은 일과 똑같이 쉬는 worker를 멈추게 한다.
+  - 설정 > 워크스페이스 > 실행 한도에서 **긴 일 칸**이 빠졌다. `queue_long_share_percent`는 더는 읽지 않는다. 저장된 값은 남아 있고 API도 이 키를 받지만, 두 릴리스 뒤에 지운다. 옛 web과 새 api가 섞인 동안에는 이 칸이 보여도 저장한 값에 효과가 없다.
+  - 마이그레이션은 없고, scheduler와 api를 같이 올리면 된다.
+- **모든 모델 호출은 거절 대신 차례를 기다린다**(JeongJaeSoon/werft#2991). egress proxy의 credential route가 자리(교환 256개)가 다 찼을 때 `503`을 바로 내지 않고 요청을 줄에 세운다. worker 하나 32개는 그대로이고, 넘으면 전처럼 20초 기다린 뒤 `503`이다. 대화의 판단·요약 호출은 이 줄에 서지 않고 바로 authorizer에 묻는다.
+  - 차례는 모델 회사 한도 줄과 같다. 사람이 기다리는 호출(첫째 등급)이 먼저고, 같은 등급 안에서는 먼저 기다린 순이다. 엔진이 다시 보낸 요청은 줄의 제자리로 돌아온다.
+  - 모델 호출이 기다리는 시간은 잡아 두는 시간과 같다. 대화 호출 120초, 작업 호출 첫째 등급 240초, 둘째 등급 120초다. 끝까지 자리가 나지 않으면 `503`과 `Retry-After`를 받는다.
+  - 동시에 여는 교환 256개에 닿으면 줄에서 기다린다. 받아 둔 요청 본문은 세 칸으로 나눠 센다. object store 올리기 512 MiB, 모델 호출 512 MiB, 그 밖의 route(MCP, 저장소, 패키지, judgment) 128 MiB다. 길이를 밝히지 않은(chunked) 본문은 들어온 만큼 센다. 한 칸에 들어온 본문 바이트가 그 칸에 닿은 때에만 그 칸의 요청이 곧바로 `503`과 `Retry-After`를 받는다. 그래서 모델 호출은 모델 호출 본문만으로 512 MiB에 닿을 때에만 `503`을 받는다.
+  - egress-proxy 메모리 상한이 2048 MiB 늘었다(Compose `mem_limit` `3072m`에서 `5120m`, chart `egressProxy.resources.limits.memory` `3072Mi`에서 `5120Mi`). Linux에서 네 번 잰 proxy 메모리가 받아 둔 본문 1바이트에 1.62~2.02바이트라 가장 큰 2.02를 넣어 셈했다. values에서 이 값을 직접 정한 설치는 2048 MiB를 더한다.
+  - proxy 로그가 모델 회사의 429를 나눠 적는다. `Credential route` 줄의 `caught`가 `true`면 proxy가 잡아 두고 다시 물은 429, `false`면 엔진에 넘긴 429다. 기다리다 끝난 `503`은 `Credential route wait ended` 줄이고, `ended`가 `hold`면 잡아 두기 끝, `line`이면 자리 줄 끝이다.
+  - migration `0478_provider_usage_first_header`가 `provider_usage`에 호출마다 첫 헤더까지 걸린 시간(ms) 칸을 더한다. 비어 있어도 되는 칸이고 표를 다시 쓰지 않는다. `lock_timeout`(30초)에 걸리면 migrate를 다시 돌린다. egress proxy와 api는 어느 순서로 올려도 된다.
+- **자리가 모자랄 때 많이 쓰는 주인부터 먼저 내준다**(JeongJaeSoon/werft#2968). 설정 > 워크스페이스 > 실행 한도의 이름이 **먼저 내주는 기준**(`queue_owner_share_percent`, 기본 10%)으로 바뀌었다. 키와 기본값은 그대로다.
+  - 기준보다 많이 쓰는 주인이 가진 자리는, 기준보다 적게 쓰는 다른 주인이 기다리면 자리 지키는 시간을 기다리지 않고 turn이 끝날 때 바로 내준다. 기준과 같게 쓰는 주인은 내주는 쪽도 받는 쪽도 아니다.
+  - 많이 쓰는 주인끼리만 기다릴 때도 쉬는 worker를 멈춰 자리를 비워, 기다리던 세션이 끝없이 밀리지 않는다. 이 기준은 누구의 세션도 거절하지 않는다.
+  - 마이그레이션은 없고, scheduler와 api를 같이 올리면 된다.
+- **턴 시간(`MAX_TURN_SECONDS`, 기본 3600초)을 넘긴 turn이 실패하지 않고 새 turn으로 이어 간다. control-host를 worker보다 먼저 올린다**(JeongJaeSoon/werft#3021). 설정 키와 기본값은 그대로이고, 새 판의 worker부터 적용된다. 마이그레이션은 없다.
+  - 턴 시간을 넘긴 turn은 돌고 있는 도구 호출과 모델 요청을 마친 뒤 다음 도구 호출 앞에서 멈추고 `interrupted`(`ran_long`)로 끝난다. 같은 worker가 새 `queued` turn으로 사람 없이 이어 간다. 멈춤 자체는 실행 slot을 놓지 않는다. 다만 이어 가는 turn이 시작될 때, 그 세션이 checkpoint로 덮여 있으면 줄 선 다른 세션에 slot을 넘길 수 있다. 그 세션에 먼저 줄 선 메시지가 있으면 그 turn이 먼저 돈다.
+  - 콘솔의 단계에는 "시간이 길어 이어 감"으로 보이고, 세션 이벤트에 `system`(`subtype: "turn_ran_long"`, `continued_by`)이 남는다. 입력의 receipt는 `succeeded`이고 실패로 세지 않는다. 멈출 때 실행되지 않은 도구 호출은 `tool_result` 이벤트에 `tool_result.not_run: true`가 실리고, 콘솔 대화에서 "실패"가 아니라 "실행 안 함"으로 보인다. 실행 slot을 넘겨주려고 멈춘 turn도 같다. 멈추기 전에 실제로 돌다 실패한 호출은 전처럼 "실패"다. 이 표시는 새 판의 worker가 싣는다. 앞선 worker가 보낸 이벤트에는 없어 전처럼 "실패"로 보인다.
+  - 멈출 수 없는 turn(배경 작업이 남았거나 checkpoint를 뜰 수 없는 turn)은 실패하지 않고 계속 돌며, 다음 도구 호출마다 다시 본다. 사람의 답을 기다리는 turn도 이 시간으로는 끝나지 않는다. 응답도 도구 출력도 없이 멈춘 turn은 전처럼 멈춘 턴 설정(`turn_stall_after_sec`, 기본 1800초)이 끝낸다.
+  - 입력이 engine에 가기 전에 이 시간이 찬 turn은 전처럼 `failed`(`turn_timeout_before_input`)다. `turn_timeout`으로 실패를 세던 알림이 있으면, 이제 그 값은 입력을 확인하지 못한 채 시간이 찬 turn에만 나온다.
+  - 새 worker가 앞선 control-host와 섞여 도는 동안(control-host만 되돌린 때)에는 시간을 넘긴 turn이 `interrupted`로 끝나고 이어 가는 turn이 생기지 않는다. checkpoint 저장이 된 경우 일은 checkpoint에 남고 다음 메시지가 이어 간다. 앞선 worker는 새 control-host 아래에서도 전처럼 `failed`(`turn_timeout`)로 끝낸다.
+- **API가 보여 주는 작업 자리 수를 scheduler가 DB에 적은 값에서 읽는다**(JeongJaeSoon/werft#3016). API와 scheduler를 함께 올린다. 새 scheduler가 한 번 시작해야 API가 보여 주는 작업 자리 수가 설정값과 맞는다. 그 전에는 10으로 보인다.
+  - API는 이제 `EXECUTION_SLOT_LIMIT`를 읽지 않는다. API에만 이 값을 준 설치는 scheduler에도 준다.
+  - `EXECUTION_SLOT_LIMIT`가 없어도 프로세스는 멈추지 않고 10으로 돈다. 값이 잘못되면 scheduler만 멈추고, API readiness는 이 값을 더 이상 검사하지 않는다.
+  - 값을 바꾸면 scheduler를 다시 시작해야 반영된다.
+  - `/v1/limits`에 선택 필드 `execution_seats_basis`가 생겼다.
+- **턴 양보는 긴 턴 시간(`queue_long_turn_sec`, 기본 300초)을 넘게 돈 turn에, 10초 넘게 기다린 짧은 세션을 위해서만 요청한다. 긴 일은 최근 24시간 안에 마지막으로 끝난 turn 하나로만 가른다**(JeongJaeSoon/werft#3037). 마이그레이션은 없고, 되돌리면 앞의 판정으로 돌아간다.
+  - `turn_yield_after_sec`(양보 기준 시간)와 `queue_long_session_sec`(긴 세션 시간)는 더는 읽지 않는다. 저장된 값은 남아 있고 API도 두 키를 받지만 아무 효과가 없다. 두 릴리스 뒤에 지운다. 기본값 그대로인 설치에서는 양보를 요청하는 때가 1800초(옛 `turn_yield_after_sec` 기본)에서 300초(`queue_long_turn_sec` 기본)로 당겨진다. 양보를 늦추거나 당기려면 `queue_long_turn_sec`을 바꾼다. 이 값은 줄에서 긴 일을 가르는 시간이기도 하다.
+  - 요청받는 turn은 slot을 가장 많이 쓰는 주인의 turn부터, 같으면 최근 30분 안에 양보하지 않은 세션의 turn부터, 그다음 일이 가장 늦게 들어온 turn부터 고른다. 전처럼 가장 오래 돈 turn부터 고르지 않는다.
+  - 짧은 turn만 잇달아 도는 세션은 합쳐서 오래 돌아도 짧은 일로 서고 양보 요청도 받지 않는다.
+  - 앞선 판의 웹 화면이 남아 있는 동안에는 두 설정 줄이 보이고 저장도 되지만 효과가 없다.
+- **conversation runtime이 함께 돌리는 턴 수를 컨테이너 메모리에서 셈한다**(JeongJaeSoon/werft#3009). 시작할 때 cgroup 메모리 limit을 읽어 (limit − 512MiB) ÷ 250MiB개를 함께 돌리고, 쉬는 주제 세션도 그만큼 둔다.
+  - 기본 2560Mi(chart의 `conversationRuntime.resources`, Compose의 `mem_limit`)는 지금처럼 8이다. 더 돌리려면 메모리를 올린다(8Gi면 30). limit을 읽지 못하면 8, 762Mi 아래면 1이고, 시작 로그 `conversation_runtime.turns_at_once`에 까닭이 남는다.
+  - api를 conversation runtime보다 먼저 올린다. 새 runtime은 턴을 물을 때 셈한 수를 함께 보내는데, 옛 api는 그 필드를 모르는 요청으로 거절하고 runtime은 영구 오류로 30초 뒤 끝난다. 재시작 정책이 다시 띄우므로 api가 다 올라오면 풀리지만, 그동안 대화 턴이 돌지 않는다.
+  - 실행 한도 화면의 대화 칸 아래에 runtime이 마지막으로 알린 수와 그 시각이 보인다. 값은 DB에 두므로 api가 여럿이어도, 턴이 모두 오래 돌아 runtime이 턴을 묻지 않는 동안에도 같은 값이 보인다. 대화 칸이 그보다 크면 넘는 칸은 판단만 쓴다. runtime이 한 번도 알리지 않았거나 옛 runtime이면 모름으로 보인다.
+- **egress proxy의 forward proxy(3128)가 연결을 개수 256이 아니라 쓰는 자원으로 세고, worker가 control API로 보내는 요청을 따로 줄 세운다**(JeongJaeSoon/werft#3043). egress proxy 이미지를 올리면 된다. Compose와 chart는 따로 할 일이 없다.
+  - 한 번에 처리하는 연결 수는 proxy 프로세스가 열 수 있는 파일 수의 4분의 1이다. 시작 로그 `Egress proxy listening`의 `max_connections`와 `open_files`로 확인한다. `open_files`가 1024이면 연결 수가 전과 같은 256이므로, 컨테이너의 열 수 있는 파일 수(nofile)를 올린다.
+  - 느린 상대 때문에 쌓인 바이트는 모든 연결을 합쳐 2,048 MiB까지 둔다. 거기에 닿으면 거절하지 않고 읽기를 멈춘다. 메모리 설정은 바꿀 것이 없다.
+  - 자리를 기다리던 연결이 20초 뒤 `503`을 받던 동작이 없어졌다. 이제 자리가 나거나 worker가 연결을 끊을 때까지 기다린다. `503`(`too many connections from this client`, `proxy is at its connection limit`)은 기다리는 줄까지 찬 뒤에 온 연결만 받는다. 20초 `503`을 세던 경보가 있으면 고친다.
+  - proxy가 `WORKER_GATEWAY_URL`을 새로 읽는다. scheduler가 worker에게 주는 값과 같아야 한다. 자기 manifest나 Compose 파일로 proxy를 띄우는 설치는 이 값을 proxy에도 넘긴다. 없으면 전처럼 모든 요청이 한 줄에 서고 시작 로그에 경고가 남는다.
+- **엿들은 글 판단은 채널의 시간당 판단 수로 막지 않는다. 비용은 팀의 월 예산이 지킨다**(JeongJaeSoon/werft#3002). 채널 binding의 `m1_judgments_per_hour`로 판단 비용을 묶어 두었다면, 올리기 전에 그 에이전트를 맡은 팀의 월 예산을 확인한다.
+  - 판단 수는 계속 세어, 지난 한 시간에 판단을 덜 받은 채널부터 판단한다. 판단 기록의 이유 `rate_limited`는 이전 판이 남긴 기록에만 있다.
+  - API는 `m1_judgments_per_hour`를 받아 저장하지만 어디에도 쓰지 않는다. 콘솔 Slack 탭 채널 표에서 그 칸을 뺐다. 계약과 DB 칸은 다음 릴리스 뒤에 지운다.
+  - 대화 칸(`conversation_slots`)이 모자라면 판단은 기다리는 부른 turn뿐 아니라 에이전트가 끼어 든 스레드에 사람이 단 답글의 turn에도 칸을 남긴다. 엿들은 글의 turn에는 남기지 않는다.
+  - 롤링 업그레이드 중 옛 API가 남긴 `rate_limited` 묶음의 글은 새 API가 다음 묶음에 넣어 판단한다.
+- **역할마다 DB 연결이 하나 는다**(JeongJaeSoon/werft#3042). api, scheduler, reconciler, slack이 트랜잭션의 알림을 commit 뒤에 보내는 연결을 풀 밖에 하나씩 둔다(`werft:api-notify`, `werft:scheduler-notify` 등). 기본값 설치는 올릴 때 할 일이 없다. 연결 수가 빠듯한 DB는 `max_connections`와 견준다.
+  - Helm 기본값으로 늘 열려 있을 수 있는 연결이 48에서 53으로, Compose는 35에서 39로 는다. api replica 하나는 15, slack은 10이다. Compose의 scheduler는 설치가 살피는 서비스의 주소를 읽는 연결(`werft:inspected-addresses`)을 하나 더 두어 8이다. 이 연결은 JeongJaeSoon/werft#2650부터 있었고, 앞선 판의 Compose 합 34는 이를 세지 않은 값이다.
+  - 알림 전용 연결이 역할마다 하나 늘어, 모두 켠 최악 합(대화 런타임, metrics, 겹친 job 포함)이 90에서 95가 된다. 기본 `max_connections` 100에서 superuser 몫 3을 빼면 여유가 2개뿐이다. 이렇게 쓰는 설치는 `max_connections`를 120 이상으로 올린다.
+  - 알림이 commit과 따로 나간다. commit 직후 프로세스가 죽으면 그 알림은 빠지고, 읽는 쪽이 주기로 다시 읽어 메운다. 웹의 세션 이벤트는 최대 15초, 쉬는 worker의 다음 입력은 최대 5초 늦을 수 있다.
+- **Slack에서 Werft 안내는 작은 회색 줄 하나로 보이고, "AI 에이전트" 꼬리줄이 붙지 않는다**(JeongJaeSoon/werft#2966). 올리는 것 말고 따로 할 일은 없다. 마이그레이션은 없다.
+- **에이전트마다 개인 대화(Slack DM) 받기를 켜고 끄는 설정이 생긴다**(JeongJaeSoon/werft#2978). 새 API `PUT /v1/agents/{id}/dm/settings`로 바꾸고, 그 에이전트를 관리하는 사람(워크스페이스 admin과 에이전트 admin)만 바꿀 수 있다. API 키로는 바꾸지 못한다.
+  - api를 web보다 먼저 올린다. 에이전트 응답에 필수 칸 `dm_enabled`가 더해져, 새 web은 옛 api의 응답을 읽지 못한다.
+  - migration 하나가 `agents`에 `dm_enabled` 칸을 더하고 처음 값을 정한다. 살아 있는 DM binding 줄 가운데 하나라도 `off`면 꺼짐, 그 밖(Slack 설치가 없는 에이전트 포함)은 켜짐이다. 옛 image는 그 칸을 읽지 않으므로 되돌릴 때 지울 것은 없다. 두 릴리스 동안 DM binding 줄의 `mode`에도 같은 값을 쓰므로, 되돌려도 옛 서버는 같은 설정을 읽는다.
+  - migration `0475_agent_dm_enabled`는 `agents`에 열 하나를 더한다(기본값이 상수라 행을 다시 쓰지 않는다). `lock_timeout` 30초 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌리면 된다.
+  - 설치 둘 중 하나만 DM을 꺼 둔 에이전트는 올린 뒤 개인 대화가 꺼진다.
+  - 업그레이드하는 동안에는 DM 켜기/끄기를 바꾸지 않는다. 바꿨다면 업그레이드 뒤 에이전트의 개인 대화 설정을 확인한다.
+  - 끄면 아직 시작하지 않은 DM 대화 턴을 끝내고 그 스레드에 "지금 개인 대화를 받지 않아요" 줄을 단다. 이미 돌고 있는 일은 끝까지 간다. 꺼진 동안 온 DM에는 턴도 세션도 만들지 않고, 쓴 사람에게 같은 줄을 하루에 한 번 단다.
+- **대화 탭의 줄을 누르면 턴의 상세가 열리고, 줄은 판단 까닭과 읽은 도구의 이름을 보인다**(JeongJaeSoon/werft#2973). api를 web보다 먼저 올린다. 턴 목록 응답에 꼭 있는 칸(`place`, `decision_reason`, `read_tools`, `withheld`)이 생겨, 새 web과 옛 api가 섞이면 대화 탭이 목록을 읽지 못한다.
+  - migration이 `conversation_turn_permits`에 `read_tools` 칸을 더한다. 잠금은 짧고 옛 줄은 null로 남는다. 옛 줄의 턴은 읽은 도구를 "알 수 없음"으로 보인다. 이전 이미지로 되돌려도 된다. 이전 이미지는 이 칸을 읽지 않는다.
+  - 상세(`GET /v1/agents/{id}/conversation-turns/{turn_id}`)는 Slack 글을 열 때마다 Slack에서 읽고 남기지 않는다. 비공개 채널과 DM의 글·답·까닭은 그 대화에 참여한 사람에게만 보이고, 관리자에게는 가린 까닭을 보인다.
+- **runtime 종류(`runtime.kind`)의 `pi_coding_agent`는 이번 릴리스에서도 계약에 남고, 다음 릴리스에서 빠진다**(JeongJaeSoon/werft#3015). 이번에 올릴 때 할 일은 없다.
+  - 이 값을 쓰는 엔진은 없다. 이번 판은 그 값을 읽기만 하고 실행하지 않는다. 웹 콘솔에서 이 값으로만 닿던 화면 갈래는 지웠다.
+  - 다음 릴리스에서는 API와 worker protocol의 열거값에서 이 값이 빠진다. 이 값을 열거형으로 받는 API 클라이언트는 그때 새 `docs/openapi.json`으로 다시 생성한다.
+- **reconciler가 옛 pod 방식의 orphan 세션 회수를 하지 않고, API는 heartbeat마다 `workers` 표에 행을 쓰지 않는다**(JeongJaeSoon/werft#2977). 올릴 때 할 일은 `Orphan session reconciliation completed` 로그에 건 monitor를 옮기는 것뿐이다.
+  - 이 로그는 더 나오지 않는다. 저장소 장애 뒤 수렴은 `Expired lease reconciliation completed`의 `fields.fenced_count`·`fields.ended_count`로 본다.
+  - 세션은 worker가 gateway로 붙을 때만 pod를 갖고, 그 세션은 lease 회수가 맡는다. 옛 회수가 맡던, gateway 없이 pod에 묶인 세션은 남아 있지 않다.
+  - `workers` 표는 한 릴리스 동안 남는다. 롤링 업그레이드 중 옛 API가 heartbeat를 쓸 곳이 있어야 해서다. 다음 migration이 이 표를 지운다.
+- **egress proxy가 막은 주소를 실행 시도가 끝나도 지우지 않고, 세션 기록에 "막은 주소" 줄로 보인다**(JeongJaeSoon/werft#3024). `egress_denials`의 행은 워크스페이스의 감사 기록 보존 기간(`audit_retention_days`)이 지나면 reconciler가 지운다. 그때까지 표가 자란다. 실행 시도 하나에 50행까지다.
+  - migration은 transaction 없이 `egress_denials`의 인덱스 둘을 `CREATE INDEX CONCURRENTLY`로 만든다. 쓰기를 막지 않는다. 이전 이미지로 되돌려도 된다. 이전 이미지는 실행 시도가 끝날 때 그 시도의 행을 지운다.
+  - 줄은 워크스페이스 관리자와 그 에이전트의 관리자에게만 보인다(`GET /v1/sessions/{id}/egress-denials`). 새 web과 옛 api가 섞이면 줄이 보이지 않을 뿐이다.
+
 ## v0.6.10
 
 - **운영자가 할 일: 올리기 전에 도는 턴이 끝나기를 기다린다. 올리는 동안 끊긴 턴은 `abandon` 뒤 resume으로 잇고, 첫 턴이라 checkpoint가 없으면 `start_fresh`로 잇는다.** 업그레이드는 도는 턴을 기다려 주지 않는다.

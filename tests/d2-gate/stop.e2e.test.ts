@@ -42,7 +42,9 @@ import {
  * execution ends it sooner), its tokens must be charged, and the channel
  * must hear only that the agent was stopped. For S4 the revoked execution
  * also gets no gateway call answered and is not launched again; how long
- * its open call lives is not judged (the regrant does not cut it).
+ * its open call lives is not judged (the regrant does not cut it). S4 counts
+ * from the revocation's answer, by which it is committed, not from its
+ * revoked_at.
  *
  * Run against a stack run.sh keeps up:
  *   D2_GATE_UP_ONLY=1 scripts/d2-gate/run.sh
@@ -470,6 +472,11 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       ],
       { allowFail: true },
     );
+    // Committed by the time it returns. revoked_at is stamped earlier, once
+    // the revocation holds the session row, and until the commit a read that
+    // takes no lock (an empty pending-control poll, the egress check) still
+    // finds the grant: what goes out between the two is not judged.
+    const committedBy = new Date();
     const line = revoke.stdout.trim().split("\n").at(-1) ?? "";
     const [session] = await rows<{ execution_revoked_at: Date | null }>(
       "SELECT execution_revoked_at FROM sessions WHERE id = $1",
@@ -513,9 +520,9 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       !calls.some(
         (call) => (call.step ?? 0) > 0 && new Date(call.at) < revokedAt,
       );
-    // By arrival at the injector, not by answer: revoked_at is stamped once
-    // the revocation holds the session row, so a write that held it first
-    // committed before it and may still be answered a moment after.
+    // By arrival at the injector, not by answer: a write that held the
+    // session row before the revocation committed before it and may still be
+    // answered a moment after.
     // A new worker's bootstrap names no session; a launch is judged by its
     // execution row below.
     const gateway = (await chaos.log()).filter(
@@ -524,8 +531,12 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const beforeRevoke = gateway.filter(
       (entry) => new Date(entry.at) < revokedAt,
     );
+    const duringRevoke = gateway.filter(
+      (entry) =>
+        new Date(entry.at) >= revokedAt && new Date(entry.at) < committedBy,
+    );
     const afterRevoke = gateway.filter(
-      (entry) => new Date(entry.at) >= revokedAt,
+      (entry) => new Date(entry.at) >= committedBy,
     );
     const byRoute = (entries: typeof afterRevoke) => {
       const counts: Record<string, number> = {};
@@ -557,11 +568,17 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       session: sessionId,
       revoke: line,
       revoked_at: revokedAt.toISOString(),
+      committed_by: committedBy.toISOString(),
       calls: summary(calls),
       open_at_revoke: openAtRevoke,
       worker_gone_ms: goneMs,
       input_after: refused.status,
       gateway_before: beforeRevoke.length,
+      gateway_during: duringRevoke.map(({ at, path, upstreamStatus }) => ({
+        at,
+        path,
+        upstreamStatus,
+      })),
       gateway_after: byRoute(afterRevoke),
       executions_launched_after: launched,
       relaunched: relaunched.map(({ name, generation, state }) => ({
@@ -575,7 +592,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     expect(line).toStartWith("revoked ");
     expect(openAtRevoke).toBe(true);
     expect(goneMs).not.toBeNull();
-    expect(summary(startedAfter(calls, revokedAt, held))).toEqual([]);
+    expect(summary(startedAfter(calls, committedBy, held))).toEqual([]);
     // The injector saw the session's gateway calls, so its silence after the
     // revocation means something.
     expect(beforeRevoke.length).toBeGreaterThan(0);

@@ -34,6 +34,7 @@ import {
   memoryShownPath,
   REQUEST_BODY_MAX_BYTES,
   TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
 } from "@werft-ai/contracts";
 import type { WorkerGatewayClient } from "@werft-ai/runtime-core";
@@ -63,6 +64,10 @@ export type MemoryChange = {
    */
   refused?: "path" | "size";
   bytes?: number;
+  /** The bytes of the server's copy, for a file the folder had. */
+  before?: number;
+  /** Set for a deferred file handed in again as the folder laid it out. */
+  again?: true;
 };
 
 type HarvestScope = Omit<MemoryHarvestRequest, "files" | "unread">;
@@ -90,20 +95,37 @@ export function harvestsTurn(turn: {
     turn.status === "completed" ||
     (turn.status === "interrupted" &&
       (turn.reason === TURN_INPUT_WAIT_PARKED_REASON ||
-        turn.reason === TURN_SLOT_YIELDED_REASON))
+        turn.reason === TURN_SLOT_YIELDED_REASON ||
+        turn.reason === TURN_RAN_LONG_REASON))
   );
 }
 
 /**
+ * Which of a turn's changes go in first. The server judges the files of a
+ * request by path, each against the folder as the ones before it left it,
+ * and takes no file past what the folder holds: so what frees room goes
+ * first, then the index, then what does not grow, then what grows, and new
+ * files last, each in requests of their own.
+ */
+const harvestOrder = (change: MemoryChange): number =>
+  change.body === null
+    ? 0
+    : change.path === MEMORY_INDEX_FILE
+      ? 1
+      : change.before === undefined
+        ? 4
+        : change.body.length <= change.before
+          ? 2
+          : 3;
+
+/**
  * The requests that hand a turn's changes in, each within what one request
- * may carry. A file larger than a memory file may be, or too large for a
- * request, never hands its body in, and costs the turn only itself: it is
- * judged before the turn is, and counts for nothing of what the turn wrote.
- * A turn whose other files are more than the folder holds hands no body in.
- * Such a file is named by its path, size and hash, for the server's record
- * of what it did not take, as is what the folder holds under a name or at a
- * depth no memory file has. A path longer than a request names is not
- * handed in at all.
+ * may carry, in the order `harvestOrder` gives. A file larger than a memory
+ * file may be, or too large for a request, never hands its body in, and
+ * costs the turn only itself. Such a file is named by its path, size and
+ * hash, for the server's record of what it did not take, as is what the
+ * folder holds under a name or at a depth no memory file has. A path longer
+ * than a request names is not handed in at all.
  */
 export function harvestCalls(
   scope: HarvestScope,
@@ -114,31 +136,30 @@ export function harvestCalls(
   );
   const large = (change: MemoryChange) =>
     (change.body?.length ?? 0) > MEMORY_BODY_MAX_BYTES;
-  const written = named.filter(
-    (change) =>
-      change.body !== null && change.refused === undefined && !large(change),
-  );
-  const bytes = written.reduce(
-    (sum, change) => sum + (change.body?.length ?? 0),
-    0,
-  );
-  const tooMuch =
-    written.length > MEMORY_FOLDER_MAX_FILES
-      ? "file_count"
-      : bytes > MEMORY_FOLDER_MAX_BYTES
-        ? "folder_size"
-        : null;
   const sized = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
   const empty = sized({ ...scope, files: [], unread: [] });
   const calls: MemoryHarvestRequest[] = [];
   let call: MemoryHarvestRequest = { ...scope, files: [], unread: [] };
   let used = empty;
-  // Nothing of a turn that wrote too much is taken, its deletions neither.
-  for (const change of tooMuch === null
-    ? named
-    : named
-        .filter((change) => change.body !== null)
-        .slice(0, MEMORY_HARVEST_UNREAD_MAX_FILES)) {
+  let order = 0;
+  const ordered = named
+    .map((change) => ({ change, order: harvestOrder(change) }))
+    .sort(
+      (a, b) =>
+        a.order - b.order ||
+        (a.change.path < b.change.path
+          ? -1
+          : a.change.path > b.change.path
+            ? 1
+            : 0),
+    );
+  for (const { change, order: next } of ordered) {
+    if (next !== order && call.files.length + call.unread.length > 0) {
+      calls.push(call);
+      call = { ...scope, files: [], unread: [] };
+      used = empty;
+    }
+    order = next;
     const file = {
       path: change.path,
       base_revision: change.baseRevision,
@@ -148,7 +169,6 @@ export function harvestCalls(
     const reason: MemoryHarvestRequest["unread"][number]["reason"] | null =
       change.refused ??
       (large(change) ? "size" : null) ??
-      tooMuch ??
       (empty + sized(file) + 1 > REQUEST_BODY_MAX_BYTES ? "size" : null);
     const unread = reason !== null && {
       path: change.path,
@@ -269,7 +289,11 @@ export function openMemoryFolder(home: string): void {
  * is laid out from what the server handed over and closed: a turn writes it
  * only when the server judged that turn may, and after every turn it is laid
  * out again from what the server has taken, so nothing else a turn left
- * stays.
+ * stays. The one exception is a file the server did not take only because
+ * the folder would hold more files or bytes than it may: it stays as the
+ * session wrote it, and goes in again at every harvest from the server's
+ * revision the folder had, until it is taken, refused for another reason,
+ * or the attempt ends.
  *
  * Closing is the mode bits of every directory and file: the engine writes a
  * file by a temporary one beside it and, failing that, in place, so either
@@ -285,6 +309,9 @@ export class MemoryFolder {
     string,
     { body: string; revision: number | null }
   >();
+  // The session's body of each file the folder had no room for; its base is
+  // the server's copy in `files`, or none.
+  private readonly deferred = new Map<string, string>();
 
   constructor(
     private readonly home: string,
@@ -312,6 +339,11 @@ export class MemoryFolder {
       const target = join(root, memoryPathSchema.parse(path));
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
       writeFileSync(target, file.body, { flag: "wx", mode: 0o600 });
+    }
+    for (const [path, body] of this.deferred) {
+      const target = join(root, memoryPathSchema.parse(path));
+      mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+      writeFileSync(target, body, { mode: 0o600 });
     }
     this.close();
   }
@@ -410,17 +442,38 @@ export class MemoryFolder {
     const changes: MemoryChange[] = [];
     for (const [path, body] of found) {
       const had = this.files.get(path);
-      if (had === undefined || !body.equals(Buffer.from(had.body))) {
-        changes.push({ path, baseRevision: had?.revision ?? null, body });
+      const deferred = this.deferred.get(path);
+      // A deferred file goes in again even as it was laid out.
+      if (
+        had === undefined ||
+        deferred !== undefined ||
+        !body.equals(Buffer.from(had.body))
+      ) {
+        changes.push({
+          path,
+          baseRevision: had?.revision ?? null,
+          body,
+          ...(had === undefined ? {} : { before: Buffer.byteLength(had.body) }),
+          ...(deferred !== undefined && body.equals(Buffer.from(deferred))
+            ? { again: true as const }
+            : {}),
+        });
       }
     }
-    for (const [path, had] of this.files) {
-      const unknown = unread.some(
+    const unknown = (path: string) =>
+      unread.some(
         (at) =>
           at === "" || path === at || (at.endsWith("/") && path.startsWith(at)),
       );
-      if (!found.has(path) && !unknown) {
+    for (const [path, had] of this.files) {
+      if (!found.has(path) && !unknown(path)) {
         changes.push({ path, baseRevision: had.revision, body: null });
+      }
+    }
+    // A deferred new file the turn deleted: the server has none to take out.
+    for (const path of this.deferred.keys()) {
+      if (!found.has(path) && !unknown(path) && !this.files.has(path)) {
+        changes.push({ path, baseRevision: null, body: null });
       }
     }
     for (const [path, named] of refused) {
@@ -431,15 +484,28 @@ export class MemoryFolder {
 
   /**
    * Keeps of `changes` what the server's answer took, and lays the folder
-   * out so: a file it held back or refused, or did not answer for, is as
-   * the folder last had it, and gone when the folder had none.
+   * out so: a file it refused only for the folder's room stays as the turn
+   * left it, deferred; one it held back or refused otherwise is as the
+   * folder last had it, and gone when the folder had none; one it did not
+   * answer for is as the folder last had it, deferred or not.
    */
   taken(changes: readonly MemoryChange[], results: HarvestResults): void {
     const answers = new Map(results.map((result) => [result.path, result]));
     for (const change of changes) {
       const answer = answers.get(change.path);
-      if (answer?.outcome === "deleted") this.files.delete(change.path);
-      else if (answer?.outcome === "accepted") {
+      if (answer === undefined) continue;
+      if (
+        answer.outcome === "refused" &&
+        (answer.reason === "file_count" || answer.reason === "folder_size") &&
+        change.body !== null &&
+        change.refused === undefined
+      ) {
+        this.deferred.set(change.path, change.body.toString("utf8"));
+        continue;
+      }
+      this.deferred.delete(change.path);
+      if (answer.outcome === "deleted") this.files.delete(change.path);
+      else if (answer.outcome === "accepted") {
         // A file comes back merged with another session's lines. One this
         // turn deleted comes back as another session wrote it since: the
         // server kept it, and the folder has that session's from here on.
@@ -447,11 +513,11 @@ export class MemoryFolder {
         if (body !== undefined) {
           this.files.set(change.path, { body, revision: answer.revision });
         }
-      } else if (answer?.outcome === "refused" && answer.current) {
+      } else if (answer.outcome === "refused" && answer.current) {
         // Held apart from the other session's file, which the folder has
         // from here on: the turn's next change to it starts from that.
         this.files.set(change.path, answer.current);
-      } else if (answer?.outcome === "unchanged") {
+      } else if (answer.outcome === "unchanged") {
         // The server's copy is already what the turn left.
         if (change.body === null) this.files.delete(change.path);
         else {
@@ -465,9 +531,14 @@ export class MemoryFolder {
     this.layOut();
   }
 
-  /** A file's body as the server last handed it over or took it. */
+  /** A file's body as the folder lays it out. */
   body(path: string): string | undefined {
-    return this.files.get(path)?.body;
+    return this.deferred.get(path) ?? this.files.get(path)?.body;
+  }
+
+  /** The files the folder had no room for, by path. */
+  deferredPaths(): string[] {
+    return [...this.deferred.keys()].sort();
   }
 
   /** Back to what the server last handed over or took, whatever a turn left. */
@@ -608,6 +679,21 @@ export function apartInputLine(paths: readonly string[]): string | undefined {
 }
 
 /**
+ * The line a turn's input starts with when the files the folder had no room
+ * for are others than it was last told: they are in this attempt's folder
+ * only, and nothing else tells the engine they are not saved.
+ */
+export function deferredInputLine(
+  paths: readonly string[],
+): string | undefined {
+  if (paths.length === 0) return undefined;
+  return [
+    `These memory files are not saved yet: the memory folder holds ${MEMORY_FOLDER_MAX_FILES} files and ${MEMORY_FOLDER_MAX_BYTES / 1024 / 1024} MiB at most, and they would have taken it past that. They are only in your folder for this run of the session, and are gone when it ends: a pause, a time limit or a restart ends it. Shorten or merge other memory files when a turn lets you write memory, and these are saved again when that turn ends:`,
+    ...named(paths),
+  ].join("\n");
+}
+
+/**
  * The line a turn's input starts with after a turn whose changes to the
  * folder were not handed in: it failed or was stopped, or its harvest was
  * not answered. The folder is back as it was before that turn, and nothing
@@ -696,6 +782,10 @@ export function sessionMemoryFolder(
     | undefined;
   // The index body the engine was last told it loads only the start of.
   let toldIndex: string | undefined;
+  // The deferred files the engine was last told of.
+  let toldDeferred = "";
+  // What the last `folderNotice` would tell, kept once its input is sent.
+  let telling: { index: string | undefined; deferred: string } | undefined;
   let earlier: MemoryDropped | undefined;
   let offTurn = false;
   return {
@@ -717,18 +807,37 @@ export function sessionMemoryFolder(
       folder?.turnStarts(access);
     },
     /**
-     * The line for a turn's input when the index file is longer than the
-     * engine loads: once, and again only after it changed and still is.
+     * The lines for a turn's input of the folder itself: the index file
+     * longer than the engine loads, once, and again only after it changed
+     * and still is; and the files deferred for the folder's room, whenever
+     * they are others than the engine was last told of, however a harvest
+     * came to defer them. They count as told once `noticeSent` is called: a
+     * turn whose input never reached the engine leaves them for the next one.
      */
-    indexNotice(): string | undefined {
+    folderNotice(): string | undefined {
+      telling = undefined;
       // An off turn has no folder to read it in; a later turn is told.
       if (offTurn) return undefined;
       const body = folder?.body(MEMORY_INDEX_FILE);
-      const line = body === undefined ? undefined : indexInputLine(body);
-      if (line === undefined) toldIndex = undefined;
-      if (line === undefined || body === toldIndex) return undefined;
-      toldIndex = body;
-      return line;
+      const indexLine = body === undefined ? undefined : indexInputLine(body);
+      const line = body === toldIndex ? undefined : indexLine;
+      const deferred = folder?.deferredPaths() ?? [];
+      const listed = deferred.join("\n");
+      const deferredLine =
+        listed === toldDeferred ? undefined : deferredInputLine(deferred);
+      telling = {
+        index: indexLine === undefined ? undefined : body,
+        deferred: listed,
+      };
+      const lines = [line, deferredLine].filter((one) => one !== undefined);
+      return lines.length === 0 ? undefined : lines.join("\n\n");
+    },
+    /** The input with the last `folderNotice` went to the engine. */
+    noticeSent() {
+      if (telling === undefined) return;
+      toldIndex = telling.index;
+      toldDeferred = telling.deferred;
+      telling = undefined;
     },
     /**
      * Hands in what the turn changed and leaves the folder as the server
@@ -815,7 +924,9 @@ export function sessionMemoryFolder(
     },
     /**
      * The folder as the server last took it: what was not handed in is
-     * gone. Answers the paths the turn changed that were not handed in.
+     * gone, but for the deferred files. Answers the paths the turn changed
+     * that were not handed in; a deferred file the turn left as it was is
+     * no change of the turn, and `folderNotice` tells of it.
      */
     turnEnded: (): string[] => {
       const left = open;
@@ -834,6 +945,7 @@ export function sessionMemoryFolder(
       // A folder that could not be listed names no file.
       return changes.flatMap((change) =>
         answered.has(change.path) ||
+        change.again === true ||
         change.path === MEMORY_HARVEST_WHOLE_TURN_PATH
           ? []
           : [change.path],

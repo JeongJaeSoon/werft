@@ -29,6 +29,8 @@ const PAGE = listConversationTurnsResponseSchema.parse({
       state: "running" as const,
       limit: null,
       refusal: null,
+      end_reason: null,
+      end_detail: null,
       requester: { kind: "slack_user" as const },
       decision: null,
       models: [],

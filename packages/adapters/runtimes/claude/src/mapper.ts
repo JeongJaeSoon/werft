@@ -31,12 +31,15 @@ export const TOOL_DESCRIPTION_MAX_CODE_POINTS = 200;
  * `toolDescriptions` are what the MCP relays were told of their tools, by
  * engine name, when `message` is the engine's init. The engine itself names
  * its tools there but describes none, not even in `mcpServerStatus()`.
+ * `notRun` says of a call whose result `message` carries that the call never
+ * ran (TurnLedger.notRun): its result event is marked `not_run`.
  */
 export function frameFromNativeMessage(
   message: NativeSdkMessage,
   correlationId: string,
   cursor: string,
   toolDescriptions?: ReadonlyMap<string, string>,
+  notRun?: (toolUseId: string) => boolean,
 ): AgentFrame {
   const envelope: NativeEnvelope = {
     correlation_id: correlationId,
@@ -46,7 +49,7 @@ export function frameFromNativeMessage(
   };
   return {
     envelope,
-    events: projectPublicEvents(envelope, cursor, toolDescriptions),
+    events: projectPublicEvents(envelope, cursor, toolDescriptions, notRun),
   };
 }
 
@@ -70,6 +73,7 @@ export function projectPublicEvents(
   envelope: NativeEnvelope,
   cursor: string,
   toolDescriptions?: ReadonlyMap<string, string>,
+  notRun?: (toolUseId: string) => boolean,
 ): SessionEvent[] {
   const message = envelope.message;
   if (message.type === "assistant") {
@@ -107,7 +111,13 @@ export function projectPublicEvents(
     return nativeMessage.content.flatMap((block, index) => {
       const safeBlock = record(block);
       if (safeBlock?.type !== "tool_result") return [];
-      return [event(`${cursor}:${index}`, "tool_result", safeBlock)];
+      const id = safeBlock.tool_use_id;
+      // The engine's own block says only that the call ended in an error.
+      const data =
+        typeof id === "string" && notRun?.(id) === true
+          ? { ...safeBlock, not_run: true }
+          : safeBlock;
+      return [event(`${cursor}:${index}`, "tool_result", data)];
     });
   }
   if (message.type === "result") {

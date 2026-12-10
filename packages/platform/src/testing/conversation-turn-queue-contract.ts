@@ -14,8 +14,8 @@ import {
 import {
   createConversationRuntimeTurns,
   ENDED_TURN_KEPT_MS,
-  PERSON_TURN_TAKE_MS,
 } from "../conversations/conversation-turns.ts";
+import { PERSON_TURN_TAKE_MS } from "../conversations/mention-turn-retry-store.ts";
 import {
   type LeaseCandidate,
   leaseChoices,

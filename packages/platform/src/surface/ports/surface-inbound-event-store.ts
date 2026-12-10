@@ -1,10 +1,12 @@
 import type {
+  ConversationInputId,
   ConversationTopicId,
   EngagementKind,
   SlackInboundDropFields,
   SlackInboundDropReason,
   ThreadReplyRule,
 } from "@werft-ai/contracts";
+import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
 
 /**
  * One event as the events route stored it. A `dropped` row has a reason,
@@ -33,6 +35,12 @@ export type SurfaceInboundEventInput = {
       payload: Record<string, unknown>;
       /** slackConversationKey of the event; null outside a channel message. */
       conversationKey: string | null;
+      /**
+       * The post is a stop word alone, its mention of the agent aside. Left
+       * out, the claim reads it as no stop word, as a row an older image
+       * wrote.
+       */
+      stopWord?: boolean;
     }
   | {
       // Handled where it arrived, and nothing of it is kept: an edit or a
@@ -105,6 +113,26 @@ export type BufferedInputReceipt = {
   judgment?: "m1_engaged" | BoundReplyJudgment;
 };
 
+/**
+ * A By The Way reply written before a stop of its work that its unasked turn
+ * did not answer: the stop would have cancelled it as queued input, so its
+ * held row goes, no turn is made of it, and its thread is told `line`, with
+ * the row's end.
+ */
+export type StoppedPostReceipt = {
+  stopped: {
+    /** The held row of the post, which goes. */
+    heldInputId: ConversationInputId;
+    line: SurfaceOutboxEntry;
+  };
+};
+
+/** What a handled row takes with it as it completes. */
+export type SurfaceInboundReceipt =
+  | InboundInputReceipt
+  | BufferedInputReceipt
+  | StoppedPostReceipt;
+
 /** A bound thread's reply held for its judgment, never a session's turn yet. */
 export type BoundReplyJudgment = {
   grade: "m1" | "m1_to_task";
@@ -170,11 +198,11 @@ export interface SurfaceInboundEventStore {
    * transaction takes `input`: next in its topic, or nothing when the
    * agent took that message already, and records the agent's engagement in
    * it, once per message. A buffered message is held instead, with no
-   * engagement.
+   * engagement. A stopped post's held row goes, and its line is enqueued.
    */
   complete(
     fence: SurfaceInboundFence,
-    input?: InboundInputReceipt | BufferedInputReceipt,
+    input?: SurfaceInboundReceipt,
   ): Promise<boolean>;
   /** Ends the row `dropped` for `reason`, its payload and key cleared. */
   drop(
@@ -192,11 +220,13 @@ export interface SurfaceInboundEventStore {
   /**
    * Gives the row back, due again `retryInMs` later, its claim not counted:
    * a wait for something else is no failed attempt. False when the lease
-   * is gone.
+   * is gone. `answering`: it waits for the end of a By The Way reply's
+   * unasked turn, which a stop word behind it in its thread does not wait
+   * for.
    */
   defer(
     fence: SurfaceInboundFence,
-    options: { retryInMs: number },
+    options: { retryInMs: number; answering?: boolean },
   ): Promise<boolean>;
   /**
    * The received rows behind the fenced one in its channel's line, oldest

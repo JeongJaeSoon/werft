@@ -6,6 +6,7 @@ import {
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  Agent,
   ConversationTurnItem,
   ConversationTurnRequesterKind,
   Initiator,
@@ -34,6 +35,7 @@ import {
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
+import { useMe } from "../../auth/guard.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -42,6 +44,7 @@ import {
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { TurnDetailDialog, toolLabel } from "./conversation-turn-detail.tsx";
+import { DmSetting } from "./dm-setting.tsx";
 
 /** Rows on one page of the list. */
 export const TURN_PAGE_SIZE = 50;
@@ -133,16 +136,16 @@ function turnPagesQuery(
 }
 
 /**
- * The agent's conversation turns, newest first: when, for whom, how each
- * ended, what it cost and why; a row opens what was said, where the reader
- * may see it.
+ * The agent's one-to-one conversation setting, then its conversation turns,
+ * newest first: when, for whom, how each ended, what it cost and why; a row
+ * opens what was said, where the reader may see it.
  */
 export function ConversationsTab({
-  agentId,
+  agent,
   manages,
   mounted,
 }: {
-  readonly agentId: string;
+  readonly agent: Agent;
   /** Admin or the agent's admin: who the server answers. */
   readonly manages: boolean;
   /** Read once the tab has been opened. */
@@ -150,6 +153,7 @@ export function ConversationsTab({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const agentId = agent.id;
   const [show, setShow] = useState<Show>("all");
   const [page, setPage] = useState(1);
   const pages = useInfiniteQuery(
@@ -165,65 +169,68 @@ export function ConversationsTab({
   // The agent went away after the page read it: no rows of it stay.
   const gone = isApiError(pages.error, "NOT_FOUND");
   return (
-    <Section
-      className="min-w-0"
-      title={t("agent.conversations.title")}
-      description={t("agent.conversations.hint")}
-    >
-      {forbidden ? (
-        <Text variant="sub">{t("agent.conversations.forbidden")}</Text>
-      ) : gone ? (
-        <EmptyState
-          framed
-          size="sm"
-          title={t("agent.notFound.title")}
-          description={t("agent.notFound.body")}
-        />
-      ) : (
-        <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex flex-wrap gap-2">
-            <FilterMenu
-              label={t("agent.conversations.initiator.label")}
-              options={SHOWS.map((value) => ({
-                value,
-                label: t(SHOW_LABEL[value]),
-              }))}
-              value={show}
-              onValueChange={(value) => {
-                setShow(value as Show);
-                setPage(1);
-              }}
-            />
-          </div>
-          {pages.isPending ? (
-            <Skeleton lines={3} label={t("agent.conversations.loading")} />
-          ) : pages.error &&
-            !pages.data?.pages.some((one) => one.items.length > 0) ? (
-            <LoadFailure
-              error={pages.error}
-              onRetry={() => void pages.refetch()}
-            />
-          ) : listed.items.length === 0 ? (
-            <EmptyState
-              framed
-              size="sm"
-              title={t("agent.conversations.empty")}
-              description={t("agent.conversations.emptyHint")}
-            />
-          ) : (
-            <div
-              aria-busy={listed.busy}
-              data-busy={listed.busy}
-              className="flex min-w-0 flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
-            >
-              <TurnTable agentId={agentId} rows={listed.items} />
-              <CursorListFailure list={pages} page={listed} />
-              <ListPagination list={listed} />
+    <>
+      <DmSetting agent={agent} manages={manages} />
+      <Section
+        className="min-w-0"
+        title={t("agent.conversations.title")}
+        description={t("agent.conversations.hint")}
+      >
+        {forbidden ? (
+          <Text variant="sub">{t("agent.conversations.forbidden")}</Text>
+        ) : gone ? (
+          <EmptyState
+            framed
+            size="sm"
+            title={t("agent.notFound.title")}
+            description={t("agent.notFound.body")}
+          />
+        ) : (
+          <div className="flex min-w-0 flex-col gap-4">
+            <div className="flex flex-wrap gap-2">
+              <FilterMenu
+                label={t("agent.conversations.initiator.label")}
+                options={SHOWS.map((value) => ({
+                  value,
+                  label: t(SHOW_LABEL[value]),
+                }))}
+                value={show}
+                onValueChange={(value) => {
+                  setShow(value as Show);
+                  setPage(1);
+                }}
+              />
             </div>
-          )}
-        </div>
-      )}
-    </Section>
+            {pages.isPending ? (
+              <Skeleton lines={3} label={t("agent.conversations.loading")} />
+            ) : pages.error &&
+              !pages.data?.pages.some((one) => one.items.length > 0) ? (
+              <LoadFailure
+                error={pages.error}
+                onRetry={() => void pages.refetch()}
+              />
+            ) : listed.items.length === 0 ? (
+              <EmptyState
+                framed
+                size="sm"
+                title={t("agent.conversations.empty")}
+                description={t("agent.conversations.emptyHint")}
+              />
+            ) : (
+              <div
+                aria-busy={listed.busy}
+                data-busy={listed.busy}
+                className="flex min-w-0 flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
+              >
+                <TurnTable agentId={agentId} rows={listed.items} />
+                <CursorListFailure list={pages} page={listed} />
+                <ListPagination list={listed} />
+              </div>
+            )}
+          </div>
+        )}
+      </Section>
+    </>
   );
 }
 
@@ -277,6 +284,10 @@ function TurnTable({
       member.display_name,
     ]),
   );
+  // A member may not read the member list but knows their own name; nobody
+  // else's name comes from here.
+  const self = useMe()?.user;
+  if (self && !nameOf.has(self.id)) nameOf.set(self.id, self.display_name);
   const format = OPERATIONS_MESSAGES[locale].format;
   const column = {
     started: t("agent.conversations.column.started"),

@@ -103,6 +103,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // session, and the start of the turn that carries it on.
   "turn_yielded",
   "turn_yield_resumed",
+  // A turn stopped before a tool because it had run long; the turn it
+  // names carries it on. Nothing failed.
+  "turn_ran_long",
 ] as const;
 // Why an approval request waits without the checkpoint the worker tried to
 // take for it, so a crash during the wait cannot resume it: the capture
@@ -205,6 +208,9 @@ export const toolResultSchema = z.object({
   // Null when the engine said something other than true or false.
   is_error: z.boolean().nullable(),
   text: z.string(),
+  // The call never ran: it was refused before it started, or its turn was
+  // stopped before it. Absent on a call that ran, whatever its result.
+  not_run: z.literal(true).optional(),
 });
 // What a reader shows for a `system` event the engine wrote; the platform's
 // own subtypes are PLATFORM_SYSTEM_SUBTYPE_VALUES and carry none.
@@ -268,7 +274,7 @@ export const sessionEventVariants = {
     // Any value the engine sent; an object carries `tool_result`
     // (toolResultSchema) once the codec read it.
     data: requiredUnknownSchema.meta({
-      description: `${ENGINE_SPECIFIC} An object here carries the engine-neutral \`tool_result\` field: { tool_call_id, is_error, text }.`,
+      description: `${ENGINE_SPECIFIC} An object here carries the engine-neutral \`tool_result\` field: { tool_call_id, is_error, text, not_run? }. \`not_run\` is \`true\` when the call never ran.`,
     }),
   }),
   question: z.object({

@@ -13,12 +13,12 @@ import type { SchedulerStore, WorkspaceTtls } from "./ports/scheduler-store.ts";
 export const TERMINATE_DEADLINE_MS = 30_000;
 
 /**
- * When a running turn is asked to give its slot up: once it ran `afterSec`,
- * and never sooner than a session keeps its slot (`holdSec`).
+ * Whether a running turn is asked to give its slot up, never sooner than a
+ * session keeps its slot (`holdSec`). How long it runs first is long work's
+ * turn time.
  */
 export type TurnYieldSettings = {
   enabled: boolean;
-  afterSec: number;
   holdSec: number;
 };
 
@@ -76,6 +76,15 @@ export const ROOM_WAIT_BEFORE_SLOT_RETURN_MS = 15 * 60_000;
  * for the rest.
  */
 export const DEFAULT_IDLE_STOPS_PER_PASS = 10;
+
+/**
+ * How many pass intervals a pass goes on launching for, from its first
+ * launch, before it leaves the rest of the line to the next pass. While a
+ * pass launches, no exited worker's slot comes back and no kill is carried
+ * out, so a long line must not keep one pass at it; two intervals is what a
+ * pass may take without anyone noticing it was not one.
+ */
+export const LAUNCH_PASS_INTERVALS = 2;
 
 /** Past its turn limit a draining worker still finalizes and checkpoints. */
 export const DRAIN_FINALIZE_GRACE_MS = 5 * 60_000;
@@ -171,6 +180,14 @@ export type SchedulerOptions = {
   logger: SchedulerLogger;
   now?: () => Date;
   /**
+   * The interval the caller runs passes at. With it, a pass that has been
+   * launching for `LAUNCH_PASS_INTERVALS` of it reserves nothing more and
+   * says `moreToLaunch`; the caller then runs the next pass at once, which
+   * reclaims and kills before it goes on down the line. Left out, a pass
+   * launches until the line or the free slots run out.
+   */
+  passIntervalMs?: number;
+  /**
    * The line the operator reads when the egress proxy turned a worker's claim
    * away; the composition root adds where its deployment documents the fix.
    * Left out, `proxyRefusalText`.
@@ -201,7 +218,7 @@ export type SchedulerOptions = {
   longWork?: Setting<LongWorkSettings>;
   /**
    * Whether a turn that ran long is asked to give its slot to another
-   * owner's waiting session, and how long it runs first; read once per
+   * owner's waiting session; read once per
    * pass; left out, `SEAT_RULES`'s. While a read fails no turn is asked and
    * none asked is let off; launches go on.
    */
@@ -267,6 +284,12 @@ export type SchedulerRunSummary = {
   waitingForEngine: string[];
   launched: ExecutionRef[];
   /**
+   * true when the pass stopped launching at its time (`passIntervalMs`) with
+   * slots still free and sessions still in line. Not a fault and not in the
+   * exit code: the next pass, run at once, goes on with them.
+   */
+  moreToLaunch: boolean;
+  /**
    * Launches left alone this pass because their last failed attempt still
    * holds the next one back. Each keeps its slot while it waits; the exit
    * code carries them, since a launch that is failing is work undone.
@@ -331,6 +354,11 @@ export type SchedulerRunSummary = {
    * runs: given back unbuilt, so the next reservation takes the current ones.
    */
   launchesLimitsChanged: ExecutionRef[];
+  /**
+   * Unclaimed launches whose session was marked for a takeover since: given
+   * back unbuilt and uncounted, so their sessions wait for it without a slot.
+   */
+  launchesAwaitingTakeover: ExecutionRef[];
   orphansTerminated: ExecutionRef[];
   /** Orphans the provider would not terminate; each still holds a slot. */
   orphansUnresolved: ExecutionRef[];

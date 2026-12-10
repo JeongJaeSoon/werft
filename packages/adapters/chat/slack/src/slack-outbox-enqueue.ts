@@ -8,10 +8,12 @@ import {
   slackNoticeText,
   TURN_STALLED_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
   SurfaceOutboxDue,
+  SurfaceOutboxEntry,
   SurfaceOutboxWriter,
   SurfaceProgressDue,
   SurfaceUnansweredTurn,
@@ -27,7 +29,10 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import type {
+  SlackNoticeSink,
+  SlackThreadNoticeRecord,
+} from "./slack-notice-sink.ts";
 import {
   SLACK_OUTBOX_MESSAGES,
   sessionUrl,
@@ -82,9 +87,9 @@ export async function enqueueSlackInstructions(deps: {
 }
 
 /**
- * Until when no DM is opened after Slack rate-limited `conversations.open`,
- * and how many times in a row it did: kept across passes by the role, as a
- * judgment's wait is (`askAgainAfter`).
+ * Until when no DM is opened after `conversations.open` failed, and how many
+ * times in a row it did: kept across passes by the role, as a judgment's
+ * wait is (`askAgainAfter`).
  */
 export type SlackDmOpenWait = { until: number; streak: number };
 
@@ -93,8 +98,8 @@ export type SlackDmOpenWait = { until: number; streak: number };
  * from the web is, its sources the input itself. A DM no topic placed yet is
  * opened first, for this person's own message alone; one the app may not
  * open, or Slack refused to, or a DM turned off, leaves the input on the web.
- * Slack not answering leaves it for the next pass, until the outbox's hold
- * ends it; Slack rate-limiting stops every open until `dmOpenWait` is over.
+ * Slack not answering, or rate-limiting, leaves it for a later pass, until
+ * the outbox's hold ends it: no DM is opened until `dmOpenWait` is over.
  */
 export async function enqueueSlackInputMirrors(deps: {
   outbox: Pick<SurfaceOutboxDue, "unmirroredInputs" | "dropInputMirror"> &
@@ -133,19 +138,23 @@ export async function enqueueSlackInputMirrors(deps: {
         };
         wait.streak = 0;
       } catch (error) {
-        if (error instanceof SlackRateLimitedError) {
+        const refused =
+          error instanceof SlackApiError &&
+          error.answered &&
+          !(error instanceof SlackRateLimitedError);
+        // A rate limit waits as it asked; no answer, one unread or a 5xx
+        // from 10 s, doubling to 5 min.
+        if (!refused) {
           wait.streak += 1;
           wait.until =
             deps.now() +
             askAgainAfter(
               wait.streak,
-              error.retryAfterStated ? error.retryAfterSeconds * 1000 : 0,
+              error instanceof SlackRateLimitedError && error.retryAfterStated
+                ? error.retryAfterSeconds * 1000
+                : 0,
             );
         }
-        const refused =
-          error instanceof SlackApiError &&
-          error.answered &&
-          !(error instanceof SlackRateLimitedError);
         deps.logger.warn(
           refused
             ? "Slack refused to open a person's DM; their web input stays on the web"
@@ -239,6 +248,19 @@ export function slackThreadNoticeDedupeKey(onceKey: string): string {
 export function createOutboxSlackNoticeSink(
   outbox: SurfaceOutboxWriter,
 ): SlackNoticeSink {
+  const threadEntry = async (notice: SlackThreadNoticeRecord) =>
+    slackThreadNoticeEntry(
+      notice,
+      notice.locale ??
+        (notice.readerSlackUserId === undefined
+          ? null
+          : await outbox.readerLocale({
+              workspaceId: notice.workspaceId,
+              teamId: notice.teamId,
+              surfaceUserId: notice.readerSlackUserId,
+            })) ??
+        DEFAULT_USER_LOCALE,
+    );
   return {
     async record(notice) {
       const locale =
@@ -271,47 +293,47 @@ export function createOutboxSlackNoticeSink(
         dedupeKey: `notice:${notice.onceKey}`,
       });
     },
-    // Posted like a turn that could not go on: in the thread, for everyone
-    // there, in its reader's language when the line names one. The kind
-    // is the thread notice's, a stop's line too: nothing counts a failure
-    // by kind, only by how the send went.
     async recordInThread(notice) {
-      const locale =
-        notice.locale ??
-        (notice.readerSlackUserId === undefined
-          ? null
-          : await outbox.readerLocale({
-              workspaceId: notice.workspaceId,
-              teamId: notice.teamId,
-              surfaceUserId: notice.readerSlackUserId,
-            })) ??
-        DEFAULT_USER_LOCALE;
-      const { message: _message, count: _count, ...link } = notice.notice;
-      await outbox.enqueue({
-        workspaceId: notice.workspaceId,
-        agentId: notice.agentId,
-        appId: notice.slackAppId,
-        installationId: notice.installationId,
-        kind: "failure_notice",
-        channelId: notice.channelId,
-        threadTs: notice.threadTs,
-        surfaceUserId: null,
-        sessionId: notice.sessionId,
-        sessionLinkId: notice.sessionLinkId,
-        body: {
-          text: slackNoticeText(locale, notice.notice),
-          locale,
-          ...link,
-          ...(notice.held === undefined
-            ? {}
-            : {
-                held_from_ts: notice.held.fromTs,
-                held_turns: notice.held.turns,
-              }),
-        },
-        dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),
-      });
+      await outbox.enqueue(await threadEntry(notice));
     },
+    threadEntry,
+  };
+}
+
+/**
+ * A thread line's outbox row, posted like a turn that could not go on: in
+ * the thread, for everyone there, in `locale`. The kind is the thread
+ * notice's, a stop's line too: nothing counts a failure by kind, only by
+ * how the send went.
+ */
+export function slackThreadNoticeEntry(
+  notice: SlackThreadNoticeRecord,
+  locale: UserLocale,
+): SurfaceOutboxEntry {
+  const { message: _message, count: _count, ...link } = notice.notice;
+  return {
+    workspaceId: notice.workspaceId,
+    agentId: notice.agentId,
+    appId: notice.slackAppId,
+    installationId: notice.installationId,
+    kind: "failure_notice",
+    channelId: notice.channelId,
+    threadTs: notice.threadTs,
+    surfaceUserId: null,
+    sessionId: notice.sessionId,
+    sessionLinkId: notice.sessionLinkId,
+    body: {
+      text: slackNoticeText(locale, notice.notice),
+      locale,
+      ...link,
+      ...(notice.held === undefined
+        ? {}
+        : {
+            held_from_ts: notice.held.fromTs,
+            held_turns: notice.held.turns,
+          }),
+    },
+    dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),
   };
 }
 

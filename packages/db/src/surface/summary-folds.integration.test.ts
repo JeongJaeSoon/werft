@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  type ConversationId,
-  type ConversationInputId,
-  type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
+import type {
+  ConversationId,
+  ConversationInputId,
+  ConversationTopicId,
 } from "@werft-ai/contracts";
 import {
   createConversationCallExecutor,
@@ -232,7 +231,6 @@ integration("channel summary folds (a1/J10)", () => {
           ts,
           buffered: { body: `message ${ts}`, slackUserId: "U0PERSON" },
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
     const { rows } = await pool.query<{ id: ConversationInputId }>(

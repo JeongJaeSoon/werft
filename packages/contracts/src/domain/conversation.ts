@@ -156,6 +156,36 @@ export const CONVERSATION_TURN_LIMIT_SIDE_VALUES = [
 export type ConversationTurnLimitSide =
   (typeof CONVERSATION_TURN_LIMIT_SIDE_VALUES)[number];
 
+/**
+ * Why a conversation turn ended with no decision, kept on its row as it was
+ * known when it ended: the runtime's report (`completed_no_decision`, or the
+ * failure it named), the queue's own end when no runtime ran it through
+ * (`not_taken`, `stale`, `lease_expired`, `emergency_stopped`,
+ * `rollout_lowered`, `dm_turned_off`), its writer gone before it was queued
+ * (`not_queued`), or a call its permit refused (`budget`, `concurrency`).
+ * `gave_up_after_retries` replaces that on the try whose tries were all used:
+ * the ending pass gave its input up.
+ */
+export const CONVERSATION_TURN_END_REASON_VALUES = [
+  "completed_no_decision",
+  "engine_failed",
+  "runtime_failed",
+  ...CONVERSATION_TURN_LIMIT_VALUES,
+  "interrupted",
+  "not_taken",
+  "stale",
+  "lease_expired",
+  "emergency_stopped",
+  "rollout_lowered",
+  "dm_turned_off",
+  "not_queued",
+  "budget",
+  "concurrency",
+  "gave_up_after_retries",
+] as const;
+export type ConversationTurnEndReason =
+  (typeof CONVERSATION_TURN_END_REASON_VALUES)[number];
+
 /** The one decision a conversation turn ends with. */
 export const CONVERSATION_TURN_DECISION_VALUES = [
   "reply",
@@ -326,6 +356,16 @@ export type JudgmentGrade = (typeof JUDGMENT_GRADE_VALUES)[number];
 export const M1_DECISION_VALUES = ["speak", "quiet"] as const;
 export type M1Decision = (typeof M1_DECISION_VALUES)[number];
 
+/**
+ * What a reply in a thread of work going on (`m1_to_task`) that M1 spoke to
+ * asks: `btw` (By The Way), only something the agent answers from what it can
+ * read, which a conversation turn answers as it answers a mention; `tell`,
+ * something the work is to do or change, which goes to the work. Anything
+ * unsure is `tell`.
+ */
+export const TASK_REPLY_KIND_VALUES = ["btw", "tell"] as const;
+export type TaskReplyKind = (typeof TASK_REPLY_KIND_VALUES)[number];
+
 /** The reasons the model picks one of. */
 export const M1_MODEL_REASON_VALUES = [
   "not_for_agent",
@@ -458,7 +498,7 @@ export type JudgmentRule =
  * system text changes, so judgments under other rules are never compared
  * as one.
  */
-export const M1_PROMPT_VERSION = 3;
+export const M1_PROMPT_VERSION = 4;
 
 /**
  * What became of the summary line a batch judgment gave: added; not added

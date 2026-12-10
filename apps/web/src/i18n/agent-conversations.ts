@@ -5,6 +5,12 @@ export const agentConversationsKo = {
     "이 에이전트가 받은 대화 턴을 최근 것부터 봅니다. 언제, 누구의 요청으로, 어떻게 끝났고 얼마가 들었는지 보입니다. 줄을 누르면 주고받은 글을 봅니다. 비공개 채널과 DM의 턴도 함께 보이지만, 그 글과 판단 까닭은 대화에 참여한 사람만 봅니다.",
   "agent.conversations.forbidden":
     "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+  "agent.conversations.dm.title": "개인 대화",
+  "agent.conversations.dm.hint":
+    "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
+  "agent.conversations.dm.on": "켜짐",
+  "agent.conversations.dm.off": "꺼짐",
+  "agent.conversations.dm.saved": "개인 대화 설정을 저장했습니다.",
   "agent.conversations.loading": "대화를 불러오는 중",
   "agent.conversations.empty": "아직 대화가 없습니다",
   "agent.conversations.emptyHint":
@@ -60,6 +66,7 @@ export const agentConversationsKo = {
   "agent.conversations.tool.read_channel_summary": "채널 요약",
   "agent.conversations.tool.read_turns": "지난 대화",
   "agent.conversations.tool.list_open_tasks": "열린 작업",
+  "agent.conversations.tool.read_task_progress": "스레드 작업 진행",
   "agent.conversations.detail.title": "대화 턴",
   "agent.conversations.detail.description":
     "에이전트가 받은 글과 판단, 답을 봅니다.",
@@ -72,6 +79,8 @@ export const agentConversationsKo = {
     "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
   "agent.conversations.detail.message": "받은 글",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
+  "agent.conversations.detail.slackOnlyMessage":
+    "Slack에서 받은 글입니다. 본문은 Slack에서 봅니다.",
   "agent.conversations.detail.source.web": "웹 콘솔",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "에이전트 답",
@@ -95,6 +104,12 @@ export const agentConversationsEn: Record<
     "The conversation turns this agent took, newest first: when, at whose request, how each ended and what it cost. Open a row to read what was said. Turns in private channels and DMs are listed too, but their messages and reasons are shown only to the people in that conversation.",
   "agent.conversations.forbidden":
     "Only workspace admins and this agent's admins see its conversations.",
+  "agent.conversations.dm.title": "One-to-one conversations",
+  "agent.conversations.dm.hint":
+    "When on, people who can use this agent can talk with it one to one. This applies to the web console and Slack DMs alike.",
+  "agent.conversations.dm.on": "On",
+  "agent.conversations.dm.off": "Off",
+  "agent.conversations.dm.saved": "One-to-one conversation setting saved.",
   "agent.conversations.loading": "Loading conversations",
   "agent.conversations.empty": "No conversations yet",
   "agent.conversations.emptyHint":
@@ -150,6 +165,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.tool.read_channel_summary": "Channel summary",
   "agent.conversations.tool.read_turns": "Earlier turns",
   "agent.conversations.tool.list_open_tasks": "Open tasks",
+  "agent.conversations.tool.read_task_progress": "Thread task progress",
   "agent.conversations.detail.title": "Conversation turn",
   "agent.conversations.detail.description":
     "What the agent was sent, how it decided and what it answered.",
@@ -162,6 +178,8 @@ export const agentConversationsEn: Record<
     "Not known: this turn is from before reads were recorded",
   "agent.conversations.detail.message": "Message",
   "agent.conversations.detail.noMessage": "This request was not a message",
+  "agent.conversations.detail.slackOnlyMessage":
+    "This message came from Slack. Read its text in Slack.",
   "agent.conversations.detail.source.web": "Web console",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "Agent's answer",
@@ -187,6 +205,12 @@ export const agentConversationsJa: Record<
     "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。プライベートチャンネルとDMのターンも含みますが、その内容と判断の理由は会話の参加者だけが見られます。",
   "agent.conversations.forbidden":
     "会話の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
+  "agent.conversations.dm.title": "1対1の会話",
+  "agent.conversations.dm.hint":
+    "オンにすると、このエージェントを使える人が1対1で会話できます。ウェブコンソールと Slack の DM の両方に適用されます。",
+  "agent.conversations.dm.on": "オン",
+  "agent.conversations.dm.off": "オフ",
+  "agent.conversations.dm.saved": "1対1の会話の設定を保存しました。",
   "agent.conversations.loading": "会話を読み込み中",
   "agent.conversations.empty": "まだ会話はありません",
   "agent.conversations.emptyHint":
@@ -241,6 +265,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.tool.read_channel_summary": "チャンネルの要約",
   "agent.conversations.tool.read_turns": "過去の会話",
   "agent.conversations.tool.list_open_tasks": "開いている作業",
+  "agent.conversations.tool.read_task_progress": "スレッドの作業の進捗",
   "agent.conversations.detail.title": "会話ターン",
   "agent.conversations.detail.description":
     "エージェントが受け取ったメッセージ、判断、返信を表示します。",
@@ -253,6 +278,8 @@ export const agentConversationsJa: Record<
     "記録を始める前のターンのため、わかりません",
   "agent.conversations.detail.message": "受け取ったメッセージ",
   "agent.conversations.detail.noMessage": "メッセージによる依頼ではありません",
+  "agent.conversations.detail.slackOnlyMessage":
+    "Slackで受け取ったメッセージです。本文はSlackで見てください。",
   "agent.conversations.detail.source.web": "ウェブコンソール",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "エージェントの返信",

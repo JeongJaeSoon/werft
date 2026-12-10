@@ -202,7 +202,7 @@ z1_outbox $((S + 8)) "$MAIN"
 z1_thread "$MAIN" $((S + 8))
 ```
 
-기대: 턴 셋, 모두 `no_decision`·`status_reset` t(두 번째는 곧바로, 세 번째는 10초 뒤: `MENTION_TURN_RETRY_DELAYS_MS`). 스레드 글은 둘이다: `지금 답하지 못했어요. 다시 해 볼게요` 한 번, `세 번 시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요` 한 번. 답을 맡지 않았으므로 👀는 없다. 상태는 `["processing","active"]` 한 번(스레드 단위).
+기대: 턴 셋, 모두 `no_decision`·`status_reset` t(두 번째는 곧바로, 세 번째는 10초 뒤: `MENTION_TURN_RETRY_DELAYS_MS`). 스레드 글은 둘이다: `지금 답하지 못했어요. 다시 해 볼게요` 한 번, `시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요` 한 번. 답을 맡지 않았으므로 👀는 없다. 상태는 `["processing","active"]` 한 번(스레드 단위).
 
 ### P-Z1-7 — 듣지 않는 채널의 하루 한 번 안내
 

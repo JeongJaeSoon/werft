@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { githubRefMatches } from "./github-rules.ts";
 
-// Imports zod only: agents/agents.ts pins these on a release, and
-// github-app.ts sits on an import cycle through workspaces.ts.
+// Imports zod and github-rules.ts only: agents/agents.ts pins these on a
+// release, and github-app.ts sits on an import cycle through workspaces.ts.
 
 /**
  * `author` clones, pushes and opens pull requests; `reviewer` only reviews,
@@ -306,36 +307,6 @@ export function githubEffectiveFeatures(
     issues: features.issues && ceiling.issues,
     review: features.review && ceiling.review,
   };
-}
-
-/** The branches the platform pushes to; never run by a dispatch. */
-export const GITHUB_AGENT_REF_PREFIX = "agent/";
-
-/**
- * An allow-list `ref` against a branch: literal but for `*`, which matches
- * any run of characters other than `/`.
- */
-export function githubRefMatches(pattern: string, ref: string): boolean {
-  const source = pattern
-    .split("*")
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("[^/]*");
-  return new RegExp(`^${source}$`).test(ref);
-}
-
-/**
- * Whether an allow-list `ref` can match an `agent/` branch, which a dispatch
- * never runs: its part before the first `/` matches `agent`.
- */
-export function githubRefNamesAgentBranch(pattern: string): boolean {
-  const slash = pattern.indexOf("/");
-  return (
-    slash >= 0 &&
-    githubRefMatches(
-      pattern.slice(0, slash),
-      GITHUB_AGENT_REF_PREFIX.slice(0, -1),
-    )
-  );
 }
 
 /**

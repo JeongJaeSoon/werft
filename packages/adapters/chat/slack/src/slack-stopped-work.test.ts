@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
 import {
   HELD_REPLY_REFERENCE_LINE,
+  stoppedWorkHandling,
   withHeldReplies,
-} from "./slack-session-handler.ts";
-import { stoppedWorkHandling } from "./slack-stopped-work.ts";
+} from "./slack-stopped-work.ts";
 
 // The model check of the session admission table's rows for a Slack post in
 // the thread of stopped or paused work (docs/architecture/state-machines.md):

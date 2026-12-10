@@ -102,6 +102,11 @@ export interface GitHubGrant {
   readonly context: GitHubWorkContext;
 }
 
+/** A grant whose `api` is only what the holder calls. */
+export type GrantWith<Api> = Omit<GitHubGrant, "api"> & {
+  readonly api: Api;
+};
+
 export type GitHubWorkContext = {
   ownerId: string;
   sessionId: string;

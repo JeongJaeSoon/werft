@@ -31,6 +31,7 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { GITHUB_APP_ID_MAX } from "../auth/limits.ts";
 import { FormError } from "../components/auth-page.tsx";
+import { reasonKey } from "../components/refusal.ts";
 import { focusBack } from "../components/row-menu.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { NewAppForm } from "./workspace-github-new-app.tsx";
@@ -42,26 +43,24 @@ const KEY_FILE_MAX_BYTES = 16_384;
 const PRIVATE_KEYS_DOC =
   "https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps";
 
-const reasonOf = (error: ApiError): unknown =>
-  (error.details as { reason_code?: unknown } | null)?.reason_code;
+const REFUSALS = {
+  invalid_private_key: "github.invalidKey",
+  same_app: "github.add.sameApp",
+  no_author_app: "github.add.noAuthorApp",
+  github_app_rejected: "github.rejected",
+  github_unreachable: "github.saveUnreachable",
+} as const;
 
-function keyRefusal(t: Translate, error: ApiError, role?: string): string {
-  switch (reasonOf(error)) {
-    case "invalid_private_key":
-      return t("github.invalidKey");
-    case "same_app":
-      return t("github.add.sameApp");
-    case "no_author_app":
-      return t("github.add.noAuthorApp");
-    case "github_app_rejected":
-      return t("github.rejected");
-    case "github_unreachable":
-      return t("github.saveUnreachable");
-    default:
-      return storeOff(error)
-        ? t("workspace.tokenStoreUnavailable")
-        : refusalText(t, error, "workspace.manage", role);
-  }
+export function keyRefusal(
+  t: Translate,
+  error: ApiError,
+  role?: string,
+): string {
+  const known = reasonKey(error, REFUSALS);
+  if (known) return t(known);
+  return storeOff(error)
+    ? t("workspace.tokenStoreUnavailable")
+    : refusalText(t, error, "workspace.manage", role);
 }
 
 type KeyBody = { readonly appId: number; readonly privateKey: string };

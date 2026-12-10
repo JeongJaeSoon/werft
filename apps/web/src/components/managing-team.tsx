@@ -24,6 +24,7 @@ import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import type { Outcome } from "./outcome.tsx";
+import { reasonCode } from "./refusal.ts";
 import { SECTION_BODY } from "./section-body.ts";
 import type { Notify } from "./toast.tsx";
 
@@ -155,8 +156,7 @@ function ChangeTeam({
       ]);
     },
     onError: (failure) => {
-      const reason = (failure.details as { reason_code?: unknown } | null)
-        ?.reason_code;
+      const reason = reasonCode(failure);
       onOutcome({
         kind: "error",
         text:

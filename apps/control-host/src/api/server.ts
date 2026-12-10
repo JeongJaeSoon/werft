@@ -3,7 +3,6 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   type WorkspaceId,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
   budgetChoiceOfCall,
@@ -100,6 +99,7 @@ import {
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
   createProviderLine,
+  DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
@@ -205,8 +205,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  InstallationConfigError,
-  installationLimitsFromEnv,
   messageOf,
   registryCatalog,
   resolveAgentRelease,
@@ -220,13 +218,13 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
-import { drizzle } from "drizzle-orm/node-postgres";
 import { installationProfileFromEnv } from "../installation-profile.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -276,7 +274,6 @@ import {
   createInternalApiApp,
   isStorageUnavailable,
 } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedRuntimeKinds,
@@ -323,6 +320,7 @@ import {
   createDatabaseAddresses,
   databaseComponent,
 } from "./database-addresses.ts";
+import { apiDatabases } from "./databases.ts";
 import { workerEgressHosts } from "./egress-allowlist.ts";
 import {
   createEgressAuthorizer,
@@ -331,6 +329,7 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress-authorizer.ts";
+import { egressDenialRoutes } from "./egress-denial-routes.ts";
 import {
   createEgressDenialHandler,
   routeEgressDenials,
@@ -543,20 +542,6 @@ const otelTracer =
         tracingSettings,
       );
 const tracer: Tracer = otelTracer ?? noopTracer;
-const limits = (() => {
-  try {
-    return installationLimitsFromEnv(process.env);
-  } catch (error) {
-    // Every problem in one line before the process dies, so the operator
-    // fixes the env file once instead of once per variable.
-    if (error instanceof InstallationConfigError) {
-      logger.error("Refusing to start: installation limits are invalid", {
-        problems: error.problems,
-      });
-    }
-    throw error;
-  }
-})();
 const settings = (() => {
   try {
     return apiSettingsFromEnv(process.env);
@@ -626,12 +611,14 @@ await startupWait(
   () => pool.query("SELECT 1"),
   isStorageUnavailable,
 );
-const db = drizzle(pool, { schema });
+const databases = apiDatabases(databaseUrl, logger, pool);
+const { db, heartbeatDb } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
 });
+const executionSeats = executionSeatsOf(db, logger);
 const catalogRepositoryStore = createPostgresCatalogRepositoryStore(db);
 const installationSettings = settingsSource({
   store: createPostgresInstallationSettingsStore(db, secretKey),
@@ -833,6 +820,12 @@ const agents = createAgentService({
   }),
   extensions: extensionDeps,
 });
+const sessionReader = createPostgresSessionReader(db, {
+  logger,
+  neutralize,
+  archivedEvents: archivedEventSource(checkpointStorage),
+  line: installationConfig.lineRules(executionSeats),
+});
 const sessions = createSessionService({
   originWording: slackOriginWording,
   authorization,
@@ -841,12 +834,7 @@ const sessions = createSessionService({
     connect: () => pool.connect(),
     logger,
   }),
-  reader: createPostgresSessionReader(db, {
-    logger,
-    neutralize,
-    archivedEvents: archivedEventSource(checkpointStorage),
-    line: installationConfig.lineRules(limits.executionSlotLimit),
-  }),
+  reader: sessionReader,
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
@@ -866,7 +854,7 @@ const usage = createUsageService({
   authorization,
   reader: createPostgresUsageReader(db),
   limits: async () => ({
-    ...limits,
+    executionSeats: await executionSeats(),
     ...(await installationConfig.sessionLimits()),
     ...(await installationConfig.workerLimits()),
   }),
@@ -912,6 +900,7 @@ const slackJudgments = createJudgmentReviewService({
 });
 const conversationConsole = conversationConsoleRoutes({
   db,
+  secretKey,
   authorization,
   agents: agentStore,
   catalog,
@@ -1111,9 +1100,8 @@ if (
 // Two: one read goes on beside one write a slow database holds; behind two
 // writes a read waits for one to come free, 2 seconds at most.
 const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
-const addressDb = drizzle(addressPool, { schema });
-// This process's own, for the other replicas: a name answers each of them
-// with one address of it.
+const addressDb = databases.open(addressPool);
+// This process's own, for the other replicas: a name gives each one address.
 const addressReports = startAddressReports({
   report: async (report) => {
     await reportComponentAddresses(addressDb, { component: "api", ...report });
@@ -1293,8 +1281,7 @@ const askInstallationHosts = createInstallationHosts({
     ]),
   ],
 });
-// Every ask is watched for how long the hosts go untold. A throw is an
-// untold list too.
+// Every ask is watched for how long hosts go untold; a throw is untold too.
 const installationHosts: typeof askInstallationHosts = async (watch) => {
   let list: readonly string[] | null = null;
   try {
@@ -1314,8 +1301,7 @@ setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 // on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
-// A refusal for hosts that cannot be told says why, where the database is
-// what could not tell.
+// Where the database could not tell the hosts, a refusal says why.
 const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
   undefined,
@@ -1450,8 +1436,7 @@ const settingsConsole = createSettingsConsoleService({
   },
 });
 // Not awaited: each name is resolved, and until a row is carried the proxy's
-// own lists hold it as they did. Both passes end on shutdown (wired below,
-// where it is made).
+// own lists hold it as they did. Both passes end on shutdown (wired below).
 const carryStop = new AbortController();
 void carryOperatorPrivateConnections({
   rows: () => settingsDocumentStore.listRows("connection"),
@@ -1771,8 +1756,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-// Each replica judges the sessions whose evidence changed; only it writes
-// achievements.
+// A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
 // The judge calls Luna through the egress proxy's credential listener, the
@@ -1797,7 +1781,7 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
-// M1 judges unmentioned Slack posts for the record; without it they expire.
+// M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
     ? undefined
@@ -2007,6 +1991,7 @@ const conversationReadTools = createConversationReadTools({
   threads: slackThreads,
   door: slackChannelMembers,
   contexts: topicTurnContexts,
+  events: sessionReader,
 });
 // Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read
 // on a clock of their own (the keepalive, the poll interval), so a listener
@@ -2014,7 +1999,7 @@ const conversationReadTools = createConversationReadTools({
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
-  work: createPostgresWorkerUnitOfWork(db, { logger }),
+  work: createPostgresWorkerUnitOfWork(db, { logger, heartbeatDb }),
   engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
     engine: checkpointEngine,
     runtime: kind,
@@ -2161,7 +2146,7 @@ const workers = createWorkerGateway({
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
-    ...installationConfig.turnSettings(limits.executionSlotLimit),
+    ...installationConfig.turnSettings(executionSeats),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.
@@ -2476,6 +2461,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
+    egressDenialRoutes({ db, authorization })(router);
     conversationConsole(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
@@ -2543,6 +2529,7 @@ const server = serveApiApp(app, {
   listener: "api",
   port: Number(process.env.PORT ?? 3000),
   guard: ambiguousPaths,
+  shutdown,
 });
 // With PORT=0 the OS picks the port; this line is the only place it shows.
 logger.info("API listening", { port: server.port });
@@ -2574,6 +2561,7 @@ const internalServer = serveApiApp(internalApp, {
   listener: "internal",
   port: internalApiPortFromEnv(process.env),
   guard: ambiguousPaths,
+  shutdown,
 });
 logger.info("Internal API listening", { port: internalServer.port });
 
@@ -2666,6 +2654,8 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
           ? []
           : [{ name: "tracer", close: () => otelTracer.shutdown() }]),
         { name: "pool", close: () => pool.end() },
+        { name: "heartbeat-pool", close: () => heartbeatDb.$client.end() },
+        { name: "commit-notices", close: () => databases.notices.close() },
         {
           name: "address-pool",
           close: async () => {

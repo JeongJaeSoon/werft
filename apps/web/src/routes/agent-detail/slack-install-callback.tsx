@@ -8,16 +8,26 @@ import {
 import { type components, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { Button, Page } from "@werft-ai/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SLACK_INSTALL_CALLBACK } from "../../auth/limits.ts";
 import { useToast } from "../../components/toast.tsx";
-import { useI18n } from "../../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { slackKey } from "./slack/queries.ts";
 import { slackFailure } from "./slack/shared.ts";
 import type { slackInstallSearch } from "./slack-install-search.ts";
 
 type CompleteSlackInstallResponse =
   components["schemas"]["CompleteSlackInstallResponse"];
+type WarningCode = CompleteSlackInstallResponse["warnings"][number]["code"];
+
+/** What an install left for a person, the one to do first first. */
+const LEFT_OVER: readonly (readonly [WarningCode, MessageKey])[] = [
+  ["reinstall_required", "slack.state.reinstall"],
+  ["events_url_unset", "slack.installLeft.eventsUrl"],
+  ["finalize_failed", "slack.installLeft.finalize"],
+  ["config_error", "slack.installLeft.configError"],
+  ["join_failed", "slack.installLeft.joinFailed"],
+];
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -42,7 +52,10 @@ export function slackCallbackValid({
 
 export function SlackInstallCallback() {
   const { id } = useParams({ from: "/authed/agents/$id/slack/callback" });
-  const search = useSearch({ from: "/authed/agents/$id/slack/callback" });
+  const arrived = useSearch({ from: "/authed/agents/$id/slack/callback" });
+  // The redirect as it arrived: the effect below clears the address, the
+  // router hears that, and the search it reads from then on is empty.
+  const [search] = useState(arrived);
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
@@ -51,12 +64,17 @@ export function SlackInstallCallback() {
   const { notify: show, toast } = useToast();
   // The page's own output already reads the outcome out.
   const notify = (text: string) => show(text, { silent: true });
-  const unfinished = (result: CompleteSlackInstallResponse) =>
-    result.warnings.some((warning) => warning.code === "reinstall_required")
-      ? t("slack.state.reinstall")
-      : !result.finalized || result.warnings.length > 0
-        ? t("slack.verifyNeeded")
-        : null;
+  // A channel waiting for `/invite` is not left over here: the Slack tab's
+  // channel list asks for it. The first warning in LEFT_OVER order is said.
+  const unfinished = (result: CompleteSlackInstallResponse) => {
+    const codes = new Set(result.warnings.map((warning) => warning.code));
+    const left = LEFT_OVER.find(([code]) => codes.has(code));
+    return left
+      ? t(left[1])
+      : result.finalized
+        ? null
+        : t("slack.installLeft.finalize");
+  };
   const complete = useMutation({
     mutationFn: () =>
       unwrap(

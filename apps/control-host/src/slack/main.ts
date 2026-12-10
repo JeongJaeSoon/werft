@@ -8,6 +8,7 @@ import {
 import { integerSetting } from "@werft-ai/contracts/settings";
 import * as schema from "@werft-ai/db";
 import {
+  CommitNoticeSender,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBoundReplyStore,
@@ -45,6 +46,7 @@ import {
   getSlackAppSettings,
   newSessionGitHubReaders,
   rolloutOf,
+  sendNoticesAfterCommit,
   takeMentionCarried,
 } from "@werft-ai/db";
 import {
@@ -89,6 +91,7 @@ import {
 } from "../api/catalog-config.ts";
 import {
   createMentionConversationTurns,
+  createUnsolicitedConversationTurns,
   createWebInputConversationTurns,
   OPERATOR_TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
@@ -170,16 +173,12 @@ export function slackRoleSettings(environment: Environment): {
   };
 }
 
-/** The inbox a pass drains, holding to the installation's buffer limit. */
+/** The inbox a pass drains. */
 export function slackInbox(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
 ) {
-  const config = installationConfigOf(db, logger);
-  return createPostgresSlackInboundEventStore(db, {
-    bufferLimit: () => config.get("judgment_buffer_limit_per_channel"),
-    logger,
-  });
+  return createPostgresSlackInboundEventStore(db, { logger });
 }
 
 export function slackRoleStartup(environment: Environment): {
@@ -285,12 +284,7 @@ export function slackSessionHandler(deps: {
     sessionLinks: createPostgresSessionLinkStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
-    boundReplies: createPostgresBoundReplyStore(db, {
-      bufferLimit: () =>
-        installationConfigOf(db, logger).get(
-          "judgment_buffer_limit_per_channel",
-        ),
-    }),
+    boundReplies: createPostgresBoundReplyStore(db),
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
@@ -581,6 +575,17 @@ export function slackMentionTurnEndings(deps: {
     retries,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
+  // An unasked turn its topic's place was refused to queues its next try here.
+  const unaskedTurns = createUnsolicitedConversationTurns({
+    calls,
+    queue,
+    statuses,
+    agents: createPostgresAgentStore(db),
+    catalog: deps.catalog,
+    runtimeKinds: installedRuntimeKinds,
+    retries,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  });
   return endMentionTurns({
     statuses,
     queue,
@@ -600,6 +605,7 @@ export function slackMentionTurnEndings(deps: {
     retry: (turnId, queuing) => mentionTurns.retry(turnId, queuing),
     retryWeb: (turnId, queuing) => webTurns.retry(turnId, queuing),
     requeueWeb: (turnId) => webTurns.requeue(turnId),
+    retryUnasked: (turnId) => unaskedTurns.retry(turnId),
     setStatus: (turn, status) =>
       setMentionThreadStatus(
         { slack: deps.slack, botToken: deps.botToken },
@@ -649,8 +655,16 @@ export async function main(
     JOB_POOL_TIMEOUTS,
     { max: SLACK_ROLE_POOL_MAX },
   );
+  // What the pass tells (a session queued for the scheduler, a worker's next
+  // input, a conversation turn) leaves after its commit, on a connection of
+  // the pass's own, and the pass ends once the last of it is sent.
+  const notices = new CommitNoticeSender(
+    queueDatabaseUrl(environment),
+    logger,
+    "slack-notify",
+  );
   try {
-    const db = drizzle(pool, { schema });
+    const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
     // Inbox and outbox share one pass budget. The inbox stops at half of it,
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();
@@ -754,5 +768,6 @@ export async function main(
     return drain;
   } finally {
     await pool.end();
+    await notices.close();
   }
 }

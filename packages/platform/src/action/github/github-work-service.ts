@@ -26,6 +26,7 @@ import {
   GitHubUnavailableError,
   type GitHubWork,
   type GitHubWorkContext,
+  type GrantWith,
 } from "../../github/ports/github-gate.ts";
 import { delay } from "../../polling.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
@@ -35,7 +36,6 @@ import {
   requireVerified,
 } from "../change-request/push-decision.ts";
 import type {
-  GrantWith,
   PullRequestReadable,
   Reviewable,
   WorkflowRunnable,

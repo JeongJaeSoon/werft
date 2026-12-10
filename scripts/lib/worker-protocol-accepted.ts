@@ -17,14 +17,26 @@ export const ACCEPTED: readonly {
 }[] = [
   {
     problem:
-      "/pending-control response $.control<0>: no branch of the receiver's union accepts the sender; the closest one refuses:",
-    why: "The line above the next entry's: the only branch it names is the `boundary_stop` kind, which a baseline worker is never sent.",
-    proof: "packages/db/src/sessions/boundary-stop.test.ts",
+      "/bootstrap-claim response $.runtime_config.mcp_servers: the receiver's maxItems is 66; the sender's is unbounded",
+    why: "A session with more than 64 workspace servers is claimed only by a worker that announced workspace_mcp_ordered; any other is told to wait (503, retryable) before a claim is built.",
+    proof: "packages/db/src/sessions/workspace-mcp-egress.test.ts",
   },
   {
     problem:
-      '  /pending-control response $.control<0>.kind: the receiver refuses "boundary_stop"',
-    why: "The poll hands a `boundary_stop` only to a worker whose request announced the `boundary_stop` capability, which the baseline worker's strict capabilities schema cannot send; an ask open for such a worker is declined at its poll and its turn runs on.",
-    proof: "packages/db/src/sessions/boundary-stop.test.ts",
+      "/bootstrap-claim response $.runtime_config.workspace_mcp_left_out: the receiver refuses this key (additionalProperties: false)",
+    why: "Set only when the session's snapshot left a server out, and such a session is claimed only by a worker that announced workspace_mcp_ordered.",
+    proof: "packages/platform/src/workers/worker-gateway-workspace-mcp.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].mcp_servers: the receiver's maxItems is 66; the sender's is unbounded",
+    why: "Restore configs go out in the same claim, behind the same workspace_mcp_ordered wait as runtime_config.",
+    proof: "packages/db/src/sessions/workspace-mcp-egress.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].workspace_mcp_left_out: the receiver refuses this key (additionalProperties: false)",
+    why: "The gateway never writes it into a restore config, only into runtime_config.",
+    proof: "packages/platform/src/workers/worker-gateway-workspace-mcp.test.ts",
   },
 ];

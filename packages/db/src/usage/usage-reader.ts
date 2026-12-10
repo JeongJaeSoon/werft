@@ -57,6 +57,7 @@ import {
   executionQueueFlow,
   lineCounts,
   toolCallDays,
+  toolCallFindings,
   toolCallPage,
   toolCallTotals,
   toolDescriptionsOf,
@@ -1435,6 +1436,16 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       return totals.map((row) => {
         const description = descriptions.get(row.name);
         return description === undefined ? row : { ...row, description };
+      });
+    },
+
+    usageToolFindings(filter, tools) {
+      return toolCallFindings(db, filter, {
+        since: tools.period.since,
+        ...(tools.period.until === undefined
+          ? {}
+          : { until: tools.period.until }),
+        ...(tools.agentId === undefined ? {} : { agentId: tools.agentId }),
       });
     },
 

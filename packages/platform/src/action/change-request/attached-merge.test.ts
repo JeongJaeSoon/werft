@@ -12,10 +12,8 @@ import {
 import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import { createAuthorizationPolicy } from "../../access-control/policy.ts";
-import {
-  repositoryBinding,
-  type SessionCatalog,
-} from "../../catalog/catalog.ts";
+import { repositoryBinding } from "../../catalog/bindings.ts";
+import type { SessionCatalog } from "../../catalog/catalog.ts";
 import {
   GitHubCallError,
   type GitHubConnection,

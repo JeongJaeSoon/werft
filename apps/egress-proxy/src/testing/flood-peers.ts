@@ -5,6 +5,14 @@
  * proxy holding whatever it accepted. Once reading, each end checks that
  * what arrives is the other end's stream, whole and in order.
  *
+ * The upstream's port is open to every process on the host, and on a runner
+ * something else does dial it: a retry another test file left running, to a
+ * port its own server gave back and this listener was then given. So a
+ * connection there is a tunnel's end only once the tunnel's hello has come
+ * through it, which is all the upstream reads before it is told to. One that
+ * sends anything else is hung up on; what it sent and its closing are not
+ * the proxy's doing.
+ *
  * Sending is paced, a little every millisecond: Bun 1.3.14 hands a backlog
  * to the data handler in one go whether or not the handler paused the
  * socket, and a proxy cannot refuse bytes it has been handed. Paced, each of
@@ -70,7 +78,7 @@ const reader = (socket: Socket<End>) => socket as unknown as Reader;
 /**
  * Stops the socket's reading. A short write turns a Bun socket's reading
  * back on, and only a resume makes the next pause count; see `stopped` in
- * proxy.ts.
+ * proxy-sockets.ts.
  */
 function hold(socket: Socket<End>): void {
   if (socket.data.reading) return;
@@ -121,23 +129,59 @@ function fail(reason: string): void {
   process.exit(1);
 }
 
+/**
+ * Connections to the upstream that have not shown whose they are yet, by
+ * how much of the hello each has sent.
+ */
+const unknown = new Map<Socket<End>, number>();
+/** Run once the upstream has an end for every tunnel. */
+let allKnown: (() => void) | null = null;
+
+/** Makes the connection a tunnel's end at the hello's last byte. */
+function greet(socket: Socket<End>, chunk: Uint8Array): void {
+  const sent = unknown.get(socket);
+  // Hung up on already.
+  if (sent === undefined) return;
+  const head = chunk.subarray(0, hello.byteLength - sent);
+  if (head.some((byte, index) => byte !== hello[sent + index])) {
+    unknown.delete(socket);
+    socket.end();
+    return;
+  }
+  if (sent + head.byteLength < hello.byteLength) {
+    unknown.set(socket, sent + head.byteLength);
+    return;
+  }
+  unknown.delete(socket);
+  sides.upstream.ends.push(socket);
+  hold(socket);
+  take(sides.upstream, socket, chunk.subarray(head.byteLength));
+  if (sides.upstream.ends.length === tunnels) allKnown?.();
+}
+
 const upstream = Bun.listen<End>({
   hostname: "127.0.0.1",
   port: 0,
   socket: {
     open(socket) {
-      socket.data = end(hello.byteLength, upstreamBytes);
-      sides.upstream.ends.push(socket);
-      hold(socket);
+      socket.data = end(0, upstreamBytes);
+      unknown.set(socket, 0);
     },
     drain(socket) {
       socket.data.full = false;
     },
     data(socket, chunk) {
-      take(sides.upstream, socket, chunk);
+      if (sides.upstream.ends.includes(socket)) {
+        take(sides.upstream, socket, chunk);
+      } else {
+        greet(socket, chunk);
+      }
     },
-    close() {
-      fail("the proxy closed an upstream connection");
+    close(socket) {
+      unknown.delete(socket);
+      if (sides.upstream.ends.includes(socket)) {
+        fail("the proxy closed an upstream connection");
+      }
     },
     error() {},
   },
@@ -200,6 +244,11 @@ async function line(): Promise<string> {
 
 const proxyPort = Number(await line());
 for (let n = 0; n < tunnels; n += 1) await openTunnel(proxyPort);
+// Every client has sent its hello; open once each has reached its upstream.
+await new Promise<void>((known) => {
+  if (sides.upstream.ends.length === tunnels) known();
+  else allKnown = known;
+});
 console.log("open");
 
 for (;;) {

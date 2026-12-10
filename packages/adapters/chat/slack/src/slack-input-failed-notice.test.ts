@@ -219,6 +219,7 @@ describe("a post the agent was asked to handle, failing on its last try", () => 
       sink: {
         record: () => Promise.reject(new Error("outbox is down")),
         recordInThread: () => Promise.resolve(),
+        threadEntry: () => Promise.reject(new Error("not asked")),
       },
     });
 

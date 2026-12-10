@@ -3,6 +3,7 @@ import {
   type AuthorizationDecision,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
+  type ConversationRollout,
   type ConversationTopicId,
   type DmMessage,
   type DmNotStartedReason,
@@ -15,11 +16,12 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
+  permitted,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
-import type { AgentStore } from "../agents/ports/agent-store.ts";
+import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
 import {
   connectionOf,
   type SessionCatalog,
@@ -41,11 +43,16 @@ const NOT_STARTED_REASONS: Record<WebInputTurnRefusal, DmNotStartedReason> = {
   unknown_agent: "agent_deleted",
   archived: "agent_archived",
   paused: "agent_paused",
+  dm_off: "dm_off",
   rollout_off: "rollout_not_on",
   no_active_release: "no_active_release",
   connection_unavailable: "connection_unavailable",
   too_long: "too_long",
 };
+
+// Whether a new message may be sent now; false once the agent is gone.
+const dmEnabledOf = (record: AgentRecord | null) =>
+  record?.agent.dm_enabled ?? false;
 
 /**
  * The decision a DM read stands on: the person's own `conversation.view`, or
@@ -126,21 +133,31 @@ export function createDirectMessageReads(deps: ReadDeps) {
     });
   }
 
-  // What a web input's turn start would find of the agent now; the text is
-  // each message's own.
-  async function agentStanding(
+  const rolloutOf = (
     workspaceId: string,
     agentId: string,
-  ): Promise<Omit<WebInputTurnStanding, "tooLong">> {
-    const record = await agents.get(workspaceId, agentId);
-    const rollout =
-      record === null ? null : await store.rollout({ workspaceId, agentId });
+    record: AgentRecord | null,
+  ) =>
+    record === null
+      ? Promise.resolve(null)
+      : store.rollout({ workspaceId, agentId });
+
+  // What a web input's turn start would find of the agent now; the text is
+  // each message's own.
+  function agentStanding(
+    record: AgentRecord | null,
+    rollout: ConversationRollout | null,
+  ): Omit<WebInputTurnStanding, "tooLong"> {
     const release = record?.active_release ?? null;
     return {
       agent:
         record === null || rollout === null
           ? null
-          : { status: record.agent.status, rollout },
+          : {
+              status: record.agent.status,
+              rollout,
+              dmEnabled: record.agent.dm_enabled,
+            },
       release: release !== null,
       connection:
         release !== null &&
@@ -151,9 +168,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
   }
 
   return {
+    /** `agentId` is the agent whose DM the granted conversation is. */
     async topics(
       grant: ConversationReadGrant | null,
       workspaceId: string,
+      agentId: string,
       query: ListDmTopicsQuery,
     ): Promise<ListDmTopicsResponse> {
       const conversationId = requireGrant(grant);
@@ -163,7 +182,13 @@ export function createDirectMessageReads(deps: ReadDeps) {
         cursor: query.cursor,
         limit: query.limit,
       });
-      return { items: page.items, next_cursor: page.nextCursor };
+      const record = await agents.get(workspaceId, agentId);
+      return {
+        items: page.items,
+        next_cursor: page.nextCursor,
+        dm_enabled: dmEnabledOf(record),
+        rollout_on: (await rolloutOf(workspaceId, agentId, record)) === "on",
+      };
     },
 
     /** Null when the topic is not the granted conversation's. */
@@ -182,10 +207,16 @@ export function createDirectMessageReads(deps: ReadDeps) {
         limit: query.limit,
       });
       if (read === null) return null;
+      const record = await agents.get(workspaceId, read.agentId);
+      const rollout = await rolloutOf(workspaceId, read.agentId, record);
+      // A web message no turn answered: why its start refused it, when that
+      // was kept; else, as one kept before, what would refuse it now.
       const unanswered = (message: DmMessage) =>
-        message.source === "web" && message.turns.length === 0;
+        message.source === "web" &&
+        message.turns.length === 0 &&
+        message.not_started === null;
       const standing = read.messages.some(unanswered)
-        ? await agentStanding(workspaceId, read.agentId)
+        ? agentStanding(record, rollout)
         : null;
       const messages = await withPostTexts(grant?.action, workspaceId, read);
       return {
@@ -201,6 +232,8 @@ export function createDirectMessageReads(deps: ReadDeps) {
           return { ...message, not_started: { reason } };
         }),
         next_cursor: read.nextCursor,
+        dm_enabled: dmEnabledOf(record),
+        rollout_on: rollout === "on",
       };
     },
   };
@@ -255,8 +288,28 @@ export function createDirectMessageReadService(
       query: ListDmTopicsQuery,
     ): Promise<ListDmTopicsResponse> {
       const grant = await ownGrant(caller, agentId);
-      if (grant === null) return { items: [], next_cursor: null };
-      return reads.topics(grant, caller.ownerId, query);
+      if (grant === null) {
+        // No DM yet: the list still says whether the first one may be sent,
+        // to one who may see the agent; to anyone else it is the answer for
+        // an agent that does not exist.
+        const sees = await permitted(authorization, caller, "agent.read", {
+          kind: "agent",
+          id: agentId,
+        });
+        const record = sees
+          ? await deps.agents.get(caller.ownerId, agentId)
+          : null;
+        return {
+          items: [],
+          next_cursor: null,
+          dm_enabled: dmEnabledOf(record),
+          rollout_on:
+            record !== null &&
+            (await store.rollout({ workspaceId: caller.ownerId, agentId })) ===
+              "on",
+        };
+      }
+      return reads.topics(grant, caller.ownerId, agentId, query);
     },
 
     async readTopic(

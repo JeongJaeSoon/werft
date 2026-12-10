@@ -22,7 +22,9 @@ import type {
   ConversationTurnListService,
   CredentialBindingService,
   DirectMessageReadService,
+  DirectMessageWriteService,
   DmSettingsService,
+  EgressDenialReadService,
   EgressDestinationService,
   EnvVariableService,
   GitHubAppService,
@@ -126,6 +128,7 @@ import {
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
+import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import {
   registerInstallationSettingsRoutes,
@@ -139,6 +142,7 @@ import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
+import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
@@ -218,8 +222,10 @@ function apiApp() {
         service: {} as SlackChannelSearchService,
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
+      registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
+      registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);

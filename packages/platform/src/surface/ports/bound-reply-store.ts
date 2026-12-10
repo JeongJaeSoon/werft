@@ -1,4 +1,5 @@
 import type {
+  ConversationInputId,
   ConversationTopicId,
   PAUSE_REASON_VALUES,
   ThreadReplyRule,
@@ -9,16 +10,25 @@ import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 
 /**
  * Where a person's unmentioned reply in a thread bound to work goes, once the
- * agent's rollout is `on`: `waiting` for M1's judgment, held with its text;
- * `session`, the work's turn, as M1 spoke or could not judge it within the
- * wait; `quiet`, nowhere, as M1 kept quiet within it. `edited`: the work's turn
- * on the held text, which an edit changed since the post.
+ * agent's rollout is `on`: `waiting` for M1's judgment, held with its text, or,
+ * when M1 judged it By The Way (it only asks), for the unasked turn that
+ * answers it in place of the work; `answering`, that turn made and its end
+ * not known yet; `session`, the work's turn, as M1 spoke to a reply that tells
+ * the work something, could not judge it within the wait, or a By The Way
+ * reply's turn did not answer it (none made, none taken within the wait, or
+ * one that ended with no reply); `quiet`, nowhere, as M1 kept quiet within it
+ * or an unasked turn answered it. `edited`: the work's turn on the held text,
+ * which an edit changed since the post. `stopped`: a By The Way reply the
+ * work would take, but a stop of the work written after it ran first: as the
+ * stop cancelled what was queued then, the work does not take it either.
  */
 export type TaskReplyRoute =
   | "waiting"
+  | "answering"
   | "session"
   | "quiet"
-  | { edited: string };
+  | { edited: string }
+  | { stopped: { stopTs: string; heldInputId: ConversationInputId } };
 
 /** A reply in a thread whose work is going on, as the receive path read it. */
 export type TaskReply = ChannelConversationKey & {
@@ -34,6 +44,16 @@ export type TaskReply = ChannelConversationKey & {
   waitMs: number;
   /** The session whose work the receive path read the thread bound to. */
   sessionId: string;
+  /**
+   * The idempotency key of this channel's stop words up to their Slack ts:
+   * a stop of the session under one whose ts is after the reply's ran first.
+   */
+  stopKeyPrefix: string;
+  /**
+   * It mentions the agent: M1 keeping quiet does not keep it from the work,
+   * nor does an unasked turn that chose not to reply, as only its answer does.
+   */
+  mentioned?: true;
 };
 
 /** A Slack post of an agent's channel. */
@@ -121,7 +141,8 @@ export interface BoundReplyStore {
   heldForWork(post: BoundReplyPost): Promise<boolean>;
   /**
    * Whether an unasked turn answered the post as a reply held for its work, its
-   * held row gone since or not: no session takes it then.
+   * held row gone since or not: no session takes it then. A By The Way turn
+   * answers it once it replied.
    */
   answeredUnasked(post: BoundReplyPost): Promise<boolean>;
   /**
@@ -141,7 +162,11 @@ export interface BoundReplyStore {
    * it is given up and the work takes the reply. Nothing held (the gate
    * closed, the channel stopped listening, a mark came first, the buffer's
    * limit took it) is `session` too, and a post held once is not held
-   * again. A reply M1 kept quiet loses its held text.
+   * again. A reply M1 kept quiet loses its held text. One M1 judged By The
+   * Way waits, within the wait from its verdict, for a runtime to take its
+   * unasked turn, then for that turn's end. A turn not made or not taken by
+   * then (kept from any runtime after), or one that ended with no reply, is
+   * `session` too; a turn that chose not to reply ends an unmentioned one.
    */
   taskReply(reply: TaskReply): Promise<TaskReplyRoute>;
   /**

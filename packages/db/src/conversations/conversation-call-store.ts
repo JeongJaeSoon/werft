@@ -24,6 +24,7 @@ import {
   type ConversationWebInputTurnIssue,
   chooseBudgetAccount,
   placeSource,
+  type StoredSourceSet,
   storedSourceSet,
   webInputTurnRefusal,
 } from "@werft-ai/platform";
@@ -698,11 +699,13 @@ export function createPostgresConversationCalls(
             }
           }
           // Under the share of the agent's row taken first: a change of the
-          // rollout or the status writes that row, so one waits for the other.
+          // rollout, the status or the one-to-one setting writes that row,
+          // so one waits for the other.
           const [agent] = await tx
             .select({
               rollout: agents.conversationRollout,
               status: agents.status,
+              dmEnabled: agents.dmEnabled,
             })
             .from(agents)
             .where(eq(agents.id, input.agentId));
@@ -715,12 +718,17 @@ export function createPostgresConversationCalls(
                 : {
                     status: agentStatusSchema.parse(agent.status),
                     rollout: agent.rollout,
+                    dmEnabled: agent.dmEnabled,
                   },
             release: true,
             connection: true,
             tooLong: false,
           });
-          if (refusal === "unknown_agent" || refusal === "rollout_off") {
+          if (
+            refusal === "unknown_agent" ||
+            refusal === "dm_off" ||
+            refusal === "rollout_off"
+          ) {
             return { outcome: refusal };
           }
           if (refusal !== null) return { outcome: "agent_inactive" };
@@ -768,7 +776,8 @@ export function createPostgresConversationCalls(
     },
 
     issueUnsolicitedTurnAtomic(input) {
-      const sources = storedSourceSet({
+      const { retryOf } = input;
+      const first = storedSourceSet({
         direct: input.sources.map((ts) =>
           placeSource({ teamId: input.teamId, channelId: input.channelId, ts }),
         ),
@@ -788,6 +797,24 @@ export function createPostgresConversationCalls(
           }
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // A try again answers what the try it follows held, and follows
+          // only one its topic's place was refused to whose end its queue
+          // still knows, not one a stop ended: else another pass moved on.
+          let sources = first;
+          if (retryOf !== undefined) {
+            const [followed] = rowsOf<{ sources: StoredSourceSet | null }>(
+              await tx.execute(sql`
+                SELECT t.sources FROM conversation_turns t
+                JOIN conversation_turn_queue q ON q.turn_id = t.id
+                JOIN conversation_turn_permits p ON p.turn_id = t.id
+                WHERE t.id = ${retryOf}::uuid AND t.state = 'no_decision'
+                  AND p.refusal = 'concurrency' AND q.state = 'ended'
+                  AND coalesce(q.outcome ->> 'reason', '') NOT IN
+                    ('emergency_stopped', 'rollout_lowered', 'dm_turned_off')`),
+            );
+            if (followed?.sources == null) return { outcome: "duplicate" };
+            sources = followed.sources;
+          }
           // The posts' mark locks first, as a mention's turn takes its own: a
           // delete under way refuses the turn, one after it finds it.
           const deleted = await lockedDeletedSource(tx, {
@@ -895,17 +922,22 @@ export function createPostgresConversationCalls(
                 AND agent_id = ${input.agentId}::uuid
                 -- A post a session's turn took already is the session's to
                 -- answer: of a bound thread, only a reply of work done that
-                -- none took (v1-b/U1 B), or one of work going on that none
-                -- took and whose work closed while it waited (94S-2506),
-                -- never one of work still going on. A session that takes the
-                -- post after this turn is not barred here: work done
-                -- (closing, closed) takes no turn, and the receive path
-                -- sends no answered hold to the work.
+                -- none took (v1-b/U1 B), one of work going on that none
+                -- took and whose work closed while it waited (94S-2506), or
+                -- one of work going on that none took and that only asks
+                -- (By The Way), never another of work still going on. A session that takes
+                -- the post after this turn is refused by the answered
+                -- judgment (takeSlackTurnInput), and the receive path sends
+                -- no answered hold to the work.
                 AND (grade IN ('buffer_m1', 'm1_engaged')
                   OR (grade = 'm1' AND ${untaken})
-                  OR (grade = 'm1_to_task' AND ${untaken} AND ${workClosed}))
+                  OR (grade = 'm1_to_task' AND ${untaken}
+                    AND (task_reply_kind = 'btw' OR ${workClosed})))
                 AND decision = 'speak' AND target_ts IS NOT NULL
-                AND turn_id IS NULL AND answer IS NULL
+                -- A try again moves the judgment off the try it follows,
+                -- once: a second pass finds it moved.
+                AND turn_id IS NOT DISTINCT FROM ${retryOf ?? null}::uuid
+                AND answer IS NULL
                 -- One unasked turn a reply: the same post held again (a
                 -- second event of it) is not answered twice. The post's
                 -- mark, locked above, orders two such issues.
@@ -1160,7 +1192,7 @@ export function createPostgresConversationCalls(
         .where(eq(conversationTurnPermits.turnId, turnId));
     },
 
-    endTurnAtomic({ turnId, limitReached }) {
+    endTurnAtomic({ turnId, limitReached, endedFor }) {
       return db.transaction(async (tx) => {
         const p = conversationTurnPermits;
         // The permit first, as a call on it takes it.
@@ -1200,6 +1232,7 @@ export function createPostgresConversationCalls(
           };
         }
         const limit = limitReached?.(refusal, toolCallRefused) ?? null;
+        const end = endedFor?.(refusal) ?? null;
         await tx
           .update(conversationTurns)
           .set({
@@ -1207,6 +1240,8 @@ export function createPostgresConversationCalls(
             endedAt: DB_NOW,
             limitReached: limit?.limit ?? null,
             limitReachedBy: limit?.by ?? null,
+            endReason: end?.reason ?? null,
+            endDetail: end?.detail ?? null,
           })
           .where(eq(conversationTurns.id, turnId));
         // Its thread's failure line is the Slack role's to post.

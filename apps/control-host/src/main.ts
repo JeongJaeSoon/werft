@@ -16,6 +16,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { queueDatabaseUrl } from "./database-url.ts";
 import type {
+  PassAnswer,
   PassLoopLogger,
   PassLoopRoleName,
   PassWakeup,
@@ -89,7 +90,7 @@ if (role === "api") {
     }
     stop = controller.signal;
   }
-  process.exitCode = await runOnce(role, stop);
+  process.exitCode = (await runOnce(role, stop)).code;
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => runOnce(role, stop), {
@@ -102,13 +103,13 @@ if (role === "api") {
 async function runOnce(
   role: PassLoopRoleName,
   stop: AbortSignal | undefined,
-): Promise<number> {
+): Promise<PassAnswer> {
   if (role === "reconciler") {
     // No SIGTERM handler: every write is a transaction re-judged under row
     // locks, so ending the pass anywhere loses nothing.
     const { main } = await import("./reconciler/main.ts");
     await main();
-    return 0;
+    return { code: 0 };
   }
   if (role === "slack") {
     // No SIGTERM handler either: an event claimed by a pass that ends early
@@ -117,12 +118,10 @@ async function runOnce(
     // Every pass, the loop's or one run by hand, passes the startup gate.
     await slackRoleStartup(process.env);
     await main();
-    return 0;
+    return { code: 0 };
   }
-  const { exitCodeFor, main } = await import("./scheduler/main.ts");
-  return exitCodeFor(
-    await main(process.env, stop === undefined ? {} : { stop }),
-  );
+  const { answerFor, main } = await import("./scheduler/main.ts");
+  return answerFor(await main(process.env, stop === undefined ? {} : { stop }));
 }
 
 async function supervise(role: PassLoopRoleName): Promise<number> {

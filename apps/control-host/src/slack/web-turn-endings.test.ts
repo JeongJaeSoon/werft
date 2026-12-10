@@ -189,8 +189,16 @@ function harness(
       },
     },
     agents: {
-      get: async () => ({
-        agent: { status: "active" },
+      get: async (_workspaceId: string, agentId: string) => ({
+        agent: {
+          status: "active",
+          dm_enabled: (
+            await client.query<{ dm_enabled: boolean }>(
+              "SELECT dm_enabled FROM agents WHERE id = $1",
+              [agentId],
+            )
+          ).rows[0]?.dm_enabled,
+        },
         active_release: release,
       }),
     } as never,
@@ -222,6 +230,7 @@ function harness(
       retry: noSlack("retry"),
       retryWeb: (turnId, queuing) => webTurns.retry(turnId, queuing),
       requeueWeb: (turnId) => webTurns.requeue(turnId),
+      retryUnasked: noSlack("retryUnasked"),
       setStatus: noSlack("setStatus"),
       takeMs: OPERATOR_TURN_TAKE_MS,
       claimMs: 60_000,
@@ -311,10 +320,11 @@ test("every course of a web input's tries ends where the try table says: three t
             turnId: leased.turn_id,
             leaseId: leased.lease_id,
             runtimeId,
+            // A failure of the model's own: one outside it goes by time.
             result:
               how === "answered"
                 ? { outcome: "completed", text: "" }
-                : { outcome: "failed", reason: "engine_failed" },
+                : { outcome: "failed", reason: "runtime_failed" },
             now: clock,
           });
         }
@@ -384,6 +394,101 @@ test("a web DM try with no runtime waits 30 min in its queue, as a mention's: no
   const ended = [{ state: "no_decision", queue: "ended", marked: true }];
   expect(await at(1_800_001)).toEqual(ended);
   expect(await at(3_600_000)).toEqual(ended);
+  expect(slack).toEqual([]);
+});
+
+test("a web input's engine failures are tried again 10 s, 30 s, 1 min and 2 min after each ended, past three tries, and the try whose next would come past 30 min from the first is given up as gave_up_after_retries, nothing said in Slack", async () => {
+  const asked = await world();
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  let clock = start;
+  const { queue, webTurns, pass, slack } = harness(() => clock);
+  const failAt = async (ms: number) => {
+    clock = new Date(start.getTime() + ms);
+    const leased = await queue.lease({
+      runtimeId,
+      now: clock,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
+    });
+    if (leased === null) throw new Error("not leased");
+    await queue.report({
+      turnId: leased.turn_id,
+      leaseId: leased.lease_id,
+      runtimeId,
+      result: { outcome: "failed", reason: "engine_failed" },
+      now: clock,
+    });
+  };
+  const triesAt = async (ms: number) => {
+    clock = new Date(start.getTime() + ms);
+    await pass();
+    return (await triesOf(asked.agentId)).length;
+  };
+
+  expect(await webTurns.start(asked)).toMatchObject({ outcome: "queued" });
+  await failAt(1_000);
+  expect([await triesAt(10_999), await triesAt(11_001)]).toEqual([1, 2]);
+  await failAt(12_000);
+  expect([await triesAt(41_999), await triesAt(42_001)]).toEqual([2, 3]);
+  await failAt(43_000);
+  expect([await triesAt(102_999), await triesAt(103_001)]).toEqual([3, 4]);
+  // Its next 2 min after 25 min: 27 min from the first try.
+  await failAt(25 * 60_000);
+  expect(await triesAt(27 * 60_000 + 1)).toBe(5);
+  // Its next 5 min after 28 min: past 30 min.
+  await failAt(28 * 60_000);
+  expect(await triesAt(33 * 60_000 + 1)).toBe(5);
+
+  const { rows } = await client.query<{ end_reason: string; marked: boolean }>(
+    `SELECT end_reason, slack_status_reset_at IS NOT NULL AS marked
+     FROM conversation_turns WHERE agent_id = $1 AND origin = 'm2'
+     ORDER BY created_at, id`,
+    [asked.agentId],
+  );
+  expect(rows).toEqual([
+    ...Array.from({ length: 4 }, () => ({
+      end_reason: "engine_failed",
+      marked: true,
+    })),
+    { end_reason: "gave_up_after_retries", marked: true },
+  ]);
+  expect(slack).toEqual([]);
+});
+
+test("a web input's try whose next comes after its agent's one-to-one conversations were turned off is let go: no next try, given up on with nothing said", async () => {
+  const asked = await world();
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  let clock = start;
+  const { queue, webTurns, pass, slack } = harness(() => clock);
+  expect(await webTurns.start(asked)).toMatchObject({ outcome: "queued" });
+  clock = new Date(start.getTime() + 1_000);
+  const leased = await queue.lease({
+    runtimeId,
+    now: clock,
+    leaseMs: CONVERSATION_TURN_LEASE_MS,
+    slots: CONVERSATION_SLOTS_DEFAULT,
+  });
+  if (leased === null) throw new Error("not leased");
+  await queue.report({
+    turnId: leased.turn_id,
+    leaseId: leased.lease_id,
+    runtimeId,
+    result: { outcome: "failed", reason: "engine_failed" },
+    now: clock,
+  });
+  await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+    asked.agentId,
+  ]);
+  clock = new Date(start.getTime() + 11_001);
+  expect(await pass()).toMatchObject({ retried: 0, gaveUp: 0 });
+  clock = new Date(start.getTime() + 60_000);
+  await pass();
+  const { rows } = await client.query<{ end_reason: string; marked: boolean }>(
+    `SELECT end_reason, slack_status_reset_at IS NOT NULL AS marked
+     FROM conversation_turns WHERE agent_id = $1 AND origin = 'm2'`,
+    [asked.agentId],
+  );
+  expect(rows).toEqual([{ end_reason: "engine_failed", marked: true }]);
   expect(slack).toEqual([]);
 });
 

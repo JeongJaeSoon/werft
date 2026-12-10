@@ -20,6 +20,7 @@ import {
 } from "./options.ts";
 import {
   fieldsOf,
+  keyOf,
   messageOf,
   type PassContext,
   pinnedTo,
@@ -31,6 +32,7 @@ import {
 } from "./pass-context.ts";
 import type {
   ExecutionObservation,
+  ManagedExecution,
   TerminateExecutionResult,
 } from "./ports/execution-backend.ts";
 import type {
@@ -102,7 +104,9 @@ export async function reconcileRows(ctx: PassContext): Promise<void> {
   const { backend, lock, logger, store, summary } = ctx;
   const active = await store.listActiveExecutions(backend.kind);
   summary.activeBefore = active.length;
+  const unchanged = await stillRunning(ctx, active);
   for (const execution of active) {
+    if (unchanged.has(execution)) continue;
     const ref = refOf(execution);
     try {
       await reconcile(ctx, execution);
@@ -120,6 +124,77 @@ export async function reconcileRows(ctx: PassContext): Promise<void> {
       });
     }
   }
+}
+
+/**
+ * The launches `reconcile` would only record as still running, told from one
+ * listing and one read of the kill requests, and recorded in one write: with
+ * thousands of workers up, three statements and a provider call for each is
+ * most of a pass. Only a claimed launch last recorded running, whose very
+ * resource the listing shows running under the current isolation contract,
+ * with nothing asked of it and nothing that would drain it. Every other one
+ * is inspected as before, so nothing is removed or rebuilt on a listing's
+ * word. One that ends after the listing is found by the next pass, as one
+ * that ends after its inspect is.
+ */
+async function stillRunning(
+  ctx: PassContext,
+  active: readonly ActiveExecution[],
+): Promise<Set<ActiveExecution>> {
+  const { backend, lock, logger, now, store } = ctx;
+  const unchanged = new Set<ActiveExecution>();
+  if (active.length === 0) return unchanged;
+  let managed: ManagedExecution[];
+  try {
+    managed = await backend.listManaged();
+  } catch (error) {
+    lock.throwIfAborted();
+    // Each inspect says what is wrong with the provider, row by row.
+    logger.warn("Listing execution resources failed; each is inspected", {
+      error: messageOf(error),
+    });
+    return unchanged;
+  }
+  const observedAt = now();
+  const listed = new Map<string, ManagedExecution | null>();
+  for (const resource of managed) {
+    const key = keyOf(resource);
+    // Two under one launch: neither is taken at the listing's word.
+    listed.set(key, listed.has(key) ? null : resource);
+  }
+  // Read after the listing, as each row's is after its inspect: a terminate
+  // that committed while the pass was out at the provider is seen.
+  const asked = new Set(
+    (await store.listKillRequests(backend.kind)).map(keyOf),
+  );
+  for (const execution of active) {
+    const resource = listed.get(keyOf(execution));
+    if (
+      resource == null ||
+      resource.state !== "running" ||
+      !resource.current ||
+      resource.providerRef !== execution.providerRef ||
+      execution.backend !== backend.kind ||
+      !execution.claimed ||
+      execution.observedState !== "running" ||
+      execution.desiredState === "terminated" ||
+      asked.has(keyOf(execution)) ||
+      execution.capacityWaitSince !== null ||
+      // Its limits are on the resource alone, which only an inspect reads.
+      (execution.resources?.workerLimits == null &&
+        ctx.workerLimits !== null) ||
+      limitsChanged(ctx, execution) ||
+      (await runsRetracted(ctx, execution))
+    ) {
+      continue;
+    }
+    unchanged.add(execution);
+  }
+  if (unchanged.size > 0) {
+    lock.throwIfAborted();
+    await store.recordStillRunning([...unchanged].map(refOf), observedAt);
+  }
+  return unchanged;
 }
 
 async function reconcile(
@@ -368,9 +443,10 @@ async function reconcile(
     // The failure is fenced on that credential and revokes it, so the same
     // dead resource is never counted twice.
     // One whose image or engine left the configuration since it was
-    // reserved exits because there is nothing it can claim, not because it
-    // fails: it is cleared and given back as its rebuild would be, so that
-    // exit never counts toward quarantine and its queued input is kept.
+    // reserved, or whose session was marked for a takeover since, exits
+    // because there is nothing it can claim, not because it fails: it is
+    // cleared and given back as its rebuild would be, so that exit never
+    // counts toward quarantine and its queued input is kept.
     const stored = storedIntentOf(execution);
     if (
       stored !== null &&

@@ -642,6 +642,7 @@ describe("the read tools' store on PostgreSQL", () => {
       threads: {} as never,
       door: {} as never,
       contexts: {} as never,
+      events: {} as never,
     });
   const FOUR: ConversationDecision[] = [
     { tool: "reply", body: "답", reason: "asked" },

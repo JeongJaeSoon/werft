@@ -688,7 +688,6 @@ export function createPostgresSlackAppStore(
           action === "allow"
             ? [...new Set([...before, botUserId])]
             : before.filter((id) => id !== botUserId);
-        if (after.length > input.max) return "too_many" as const;
         await tx
           .update(agents)
           .set({ slackAllowedBotUserIds: after })

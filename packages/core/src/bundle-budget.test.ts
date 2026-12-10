@@ -158,13 +158,39 @@ const BUDGET_BYTES: Record<string, number> = {
   // 169,272 (56 over), so each takes 128 bytes more. The conversation
   // runtime's turns at once, told with its poll and shown in the
   // installation settings, put ./schemas 24 bytes over main's 172,281 (17
-  // over its budget), so it takes 128 bytes more; ./forms fits. A
-  // workspace's allowed addresses (their list, request and answers, and two
-  // receipt operations) put ./schemas 161 bytes over main's 172,312 (57 over
-  // its budget), so it takes 128 bytes more, and ./forms 182 bytes over
-  // main's 169,336 (174 over its budget), so it takes 256 bytes more.
-  "./schemas": 168 * 1024 + 512,
-  "./forms": 165 * 1024 + 640,
+  // over its budget), so it takes 128 bytes more; ./forms fits. A tool
+  // result's mark for a call that never ran (`not_run`) with its reader,
+  // and the reason and event of a turn that went on after a long run, put
+  // ./forms 45 bytes over main's 169,336 (37 over its budget), so it takes
+  // 128 bytes more; ./schemas, at 172,350, fits. A session's refused egress
+  // destinations (their read, its page, the read action and whether a
+  // detail's reader may read them) put ./schemas at 172,455 (39 over) and
+  // ./forms at 169,494 (22 over), so each takes 128 bytes more. Why a
+  // conversation turn ended with no decision (its reason values and the
+  // turn item's end_reason and end_detail) put ./schemas 130 bytes over
+  // main's 172,487 (73 over its budget) and ./forms 131 bytes over main's
+  // 169,515 (46 over its budget), so each takes 128 bytes more. A turn
+  // read's Slack message whose record is gone (its place alone) and the two
+  // session wait notices set right put ./schemas 47 bytes over main's
+  // 172,628 (3 over its budget), so it takes 128 bytes more; ./forms, at
+  // 169,660, fits. The web DM's write and mirror resend schemas put ./forms
+  // 110 bytes over main's 169,695 (77 over its budget), so it takes 128
+  // bytes more; ./schemas, at 172,778, fits. The body check refusing a NUL
+  // or a lone surrogate and the im:write bot scope then put ./schemas 32
+  // bytes over that, at 172,810 (10 over its budget), so it takes 128 bytes
+  // more; ./forms, at 169,836, fits. A DM topic's task session, for a topic
+  // started in Slack that no conversation turn took, put ./forms 29 bytes
+  // over main's 169,829 (2 over its budget), so it takes 128 bytes more;
+  // ./schemas, at 172,926, fits. Workspace MCP servers sized rather than
+  // counted (the session's byte measure, the servers left out and why, and
+  // each server's `session_left_out`) with the web DM turn's Slack mirror
+  // put ./schemas at 173,034 (106 over) and ./forms at 169,985 (1 over), so
+  // each takes 128 bytes more. A workspace's allowed addresses (their list,
+  // request and answers, and two receipt operations) put ./schemas 128 bytes
+  // over main's 173,053 (125 over its budget) and ./forms 178 bytes over
+  // main's 169,969 (35 over its budget), so each takes 128 bytes more.
+  "./schemas": 169 * 1024 + 128,
+  "./forms": 166 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {

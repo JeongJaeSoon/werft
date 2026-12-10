@@ -77,7 +77,6 @@ import {
   type RuntimeKind,
   repositoryInstructionsOn,
   sanitizeToolDecision,
-  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import { messageOf } from "@werft-ai/runtime-core";
@@ -188,6 +187,7 @@ import type {
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import {
   appendNew,
   legacyConfigsFromRow,
@@ -212,10 +212,7 @@ import {
   type PackageRegistry,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
-import {
-  controlIntentOf,
-  pendingControlInputOf,
-} from "./pending-control-wire.ts";
+import { controlIntentOf, pollPendingControl } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -1169,13 +1166,6 @@ export function createWorkerGateway(deps: {
     }
   }
 
-  // A hint like hasUndelivered: a failed read waits for the next beat.
-  async function attachmentsWaiting(sessionId: string): Promise<boolean> {
-    if (deps.attachments === undefined) return false;
-    const rows = await deps.attachments.pending(sessionId).catch(() => []);
-    return rows.length > 0;
-  }
-
   // The pending attachments a worker of the session fetches next, at the
   // catalog's URL; one that left the catalog is settled failed rather than
   // handed out forever.
@@ -1248,6 +1238,9 @@ export function createWorkerGateway(deps: {
     ...(deps.githubMcp === undefined ? {} : { github: deps.githubMcp }),
     ...(deps.werftMcp === undefined ? {} : { werft: deps.werftMcp }),
   });
+  const unfingerprinted = new Set(
+    builtinMcp.flatMap((server) => (server.fingerprinted ? [] : [server.name])),
+  );
   const decideMcpRoute = createMcpEgressRoute({
     builtin: builtinMcp,
     audit: {
@@ -1447,15 +1440,13 @@ export function createWorkerGateway(deps: {
     >,
     current: RuntimeConfig,
     providerToken: string,
-    // The session's servers but the built-in `werft`, which is in no
-    // checkpoint fingerprint: the worker that is given it leaves it out, so
-    // no config here names it.
+    // The session's servers but a built-in one in no checkpoint fingerprint
+    // (`werft`): the worker given it leaves it out, so no config names it.
     before: readonly ClaimedMcpServer[],
     mcpToken: string,
   ): { restore_runtime_configs?: RuntimeConfig[] } {
-    // A workspace server registered as `werft` before the name was reserved
-    // is no longer claimed: the name is the built-in server's.
-    const mcp = before.filter((server) => server.name !== WERFT_MCP_SERVER);
+    // A workspace server that held such a name before it was reserved: dropped.
+    const mcp = before.filter((server) => !unfingerprinted.has(server.name));
     const squatted = mcp.length === before.length ? undefined : before;
     // First, ahead of the cap: what the session ran before its limit removed
     // a tool is the config its own checkpoints carry.
@@ -2195,9 +2186,12 @@ export function createWorkerGateway(deps: {
   }
 
   return {
-    async authenticate(token: string | null): Promise<WorkerPrincipal> {
+    async authenticate(
+      token: string | null,
+      lane?: "heartbeat",
+    ): Promise<WorkerPrincipal> {
       const principal = token
-        ? await work.resolveCredential(hashWorkerToken(token))
+        ? await work.resolveCredential(hashWorkerToken(token), lane)
         : null;
       if (!principal) {
         throw new WorkerGatewayError(
@@ -2274,21 +2268,7 @@ export function createWorkerGateway(deps: {
         },
         leaseTtlMs,
         now: at,
-        ...(request.capabilities?.user_env === true
-          ? { userEnv: true as const }
-          : {}),
-        ...(request.capabilities?.workspace_mcp === true
-          ? { workspaceMcp: true as const }
-          : {}),
-        ...(request.capabilities?.workspace_mcp_wide === true
-          ? { workspaceMcpWide: true as const }
-          : {}),
-        ...(request.capabilities?.qualified_extension_names === true
-          ? { qualifiedExtensionNames: true as const }
-          : {}),
-        ...(request.capabilities?.renamed_extension_plugins === true
-          ? { renamedExtensionPlugins: true as const }
-          : {}),
+        ...claimCapabilitiesOf(request.capabilities),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2327,49 +2307,16 @@ export function createWorkerGateway(deps: {
             "CATALOG_MISMATCH",
             "The session this launch was reserved for runs on a connection, model or repository this host's catalog no longer holds; the session was failed",
           );
-        // Retryable, and nothing was consumed: the session waits for a worker
-        // that announces `user_env`. It never runs without its variables.
         case "user_env_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session holds variables and this worker does not carry them yet",
-            true,
-          );
-        // Retryable, nothing consumed: the session waits for a worker that
-        // announces `workspace_mcp`, so it never runs without those servers.
         case "workspace_mcp_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has workspace MCP servers and this worker does not carry them yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `workspace_mcp_wide`.
         case "workspace_mcp_wide_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has more workspace MCP servers than this worker carries yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `qualified_extension_names`.
+        case "workspace_mcp_ordered_unsupported":
         case "qualified_extension_names_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has a repository skill named <source>:<name> and this worker does not take such names yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `renamed_extension_plugins`.
         case "renamed_extension_plugins_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
-            "The session's skills need a plugin renamed and this worker does not rename plugins yet",
+            UNCARRIED_CLAIMS[result.outcome],
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.
@@ -2428,6 +2375,10 @@ export function createWorkerGateway(deps: {
                 // Only for a worker that announced `user_env` (the claim
                 // refused otherwise), and absent when there are none.
                 ...(binding.env === undefined ? {} : { env: binding.env }),
+                // Likewise only for one that announced `workspace_mcp_ordered`.
+                ...(binding.workspaceMcpLeftOut === undefined
+                  ? {}
+                  : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
                 // Only for a worker that announced `response_language`: an
                 // older one refuses the field, so it runs without the language
                 // rather than not at all. Outside every fingerprint.
@@ -3336,14 +3287,7 @@ export function createWorkerGateway(deps: {
       return {
         lease_expires_at: result.leaseExpiresAt.toISOString(),
         lease_remaining_ms: result.leaseRemainingMs,
-        // A hint, read after the fenced write: the worker's pendingControl
-        // poll is what actually hands anything over. A failed read must not
-        // turn the lease already renewed into an error the worker reads as
-        // lost; the next beat reads it again.
-        control_pending:
-          ((await pending?.hasUndelivered(fence).catch(() => false)) ??
-            false) ||
-          (await attachmentsWaiting(fence.sessionId)),
+        control_pending: result.controlPending,
       };
     },
 
@@ -3518,9 +3462,7 @@ export function createWorkerGateway(deps: {
       request: PendingControlRequest,
     ): Promise<PendingControlResponse> {
       const fence = requireScope(principal, request);
-      const result = await requirePending().pendingControlAtomic(
-        pendingControlInputOf(fence, request),
-      );
+      const result = await pollPendingControl(requirePending(), fence, request);
       if (result.outcome !== "ok") return rejected(result);
       if (request.attached !== undefined && deps.attachments !== undefined) {
         // Not in the poll's transaction: a report that arrives after the

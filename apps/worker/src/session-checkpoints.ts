@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, mkdtemp, rm, symlink, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { performance } from "node:perf_hooks";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
@@ -82,6 +81,7 @@ import {
 import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
 import { isObjectStoreOutage } from "./object-store.ts";
+import { StageTimer } from "./stage-timer.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
@@ -89,13 +89,13 @@ import {
   workerScratch,
 } from "./workspace.ts";
 import {
-  type BundleBase,
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type InstructionsPin,
   type UntrackedCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
+  workspaceRefusal,
 } from "./workspace-capture.ts";
 import {
   indexOutputs,
@@ -105,12 +105,6 @@ import {
 } from "./workspace-outputs.ts";
 
 const UPLOAD_CONCURRENCY = 8;
-/**
- * Times one upload is sent again after a 503, the egress proxy's answer when
- * the bodies it holds for every worker leave no room: 1 s, doubling, about
- * 30 s in all. The store's own retries come first and do not wait.
- */
-const UPLOAD_BUSY_RETRIES = 5;
 /** Twenty short names and a count fit many times over. */
 const IGNORED_PATHS_MAX_BYTES = 64 * 1024;
 /** One read of an untracked part on its way to the store. */
@@ -122,7 +116,7 @@ const DOWNLOAD_CONCURRENCY = 8;
  * 30s, until the startup budget (`WORKER_STARTUP_TIMEOUT_SEC`) stops it.
  */
 const STORE_RETRY_FIRST_MS = 1_000;
-const STORE_RETRY_MAX_MS = 30_000;
+const LONGEST_RETRY_WAIT_MS = 30_000;
 const UNSETTLED =
   "a transcript batch failed to mirror and has not been written since";
 
@@ -153,10 +147,9 @@ export type SessionCheckpointsOptions = {
   /** The provisioned root the engine runs in, and the manifest's `cwd`. */
   workspaceRoot: string;
   /**
-   * The engine's state directory. Its transcripts are moved onto the
-   * workspace volume and a restore writes the resumed one there; absent, the
-   * engine keeps them where it would and a resume hands it the transcript
-   * through the store.
+   * The engine's state directory. Its transcripts are moved onto the workspace
+   * volume and a restore writes the resumed one there; absent, the engine keeps
+   * them where it would and a resume hands it the transcript through the store.
    */
   engineStateDir?: string;
   /**
@@ -175,16 +168,7 @@ export type SessionCheckpointsOptions = {
    */
   instructionsCommit?: () => string | null;
   /** Swapped in by tests that need a workspace refused or captured slowly. */
-  captureWorkspace?: (input: {
-    root: string;
-    bundlePath: string;
-    signal: AbortSignal;
-    limits?: WorkspaceCaptureLimits;
-    instructions?: InstructionsPin;
-    base?: BundleBase;
-    markNewFiles?: boolean;
-    keepBranches?: boolean;
-  }) => Promise<WorkspaceCaptureResult>;
+  captureWorkspace?: typeof captureWorkspace;
   limits?: WorkspaceCaptureLimits;
   /** `DEFAULT_OUTPUT_LIMITS` unless a test sets smaller ones. */
   outputLimits?: OutputLimits;
@@ -200,6 +184,7 @@ export type SessionCheckpointsOptions = {
    * `signal` aborts.
    */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  random?: () => number;
 };
 
 type Bound = {
@@ -314,10 +299,9 @@ function isTranscriptLimit(reason: RejectedCheckpoint["reason"]): boolean {
  * overwritten, and a publish that stops half way leaves orphans rather than
  * a manifest that names something missing.
  *
- * The caller holds the run's checkpoint lease for the whole of it, so no
- * tool the engine runs writes between the verdict and the commit. What the
- * engine does not run — a process a command detached from it — is not held
- * back.
+ * The caller holds the run's checkpoint lease for the whole of it, so no tool
+ * the engine runs writes between the verdict and the commit. What the engine
+ * does not run — a process a command detached from it — is not held back.
  *
  * A claim that names a checkpoint is restored from it before the engine
  * starts; see `restorePlan`.
@@ -326,6 +310,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly #options: SessionCheckpointsOptions;
   readonly #codec: CheckpointCodec;
   #bound: Bound | undefined;
+  #lastCaptureMs: number | undefined;
 
   constructor(options: SessionCheckpointsOptions) {
     if (!options.objectPrefix.endsWith("/")) {
@@ -384,7 +369,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           if (!signal.aborted && isRestoreOutage(caught)) {
             const retryInMs = Math.min(
               STORE_RETRY_FIRST_MS * 2 ** retries,
-              STORE_RETRY_MAX_MS,
+              LONGEST_RETRY_WAIT_MS,
             );
             this.#options.logger.warn("worker.checkpoint.restore_unavailable", {
               reason: describe(caught),
@@ -459,7 +444,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         if (signal.aborted || !isObjectStoreOutage(caught)) throw caught;
         const retryInMs = Math.min(
           STORE_RETRY_FIRST_MS * 2 ** retries,
-          STORE_RETRY_MAX_MS,
+          LONGEST_RETRY_WAIT_MS,
         );
         this.#options.logger.warn("worker.checkpoint.store_unavailable", {
           reason: describe(caught),
@@ -478,10 +463,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    *
    * What needs no disk runs first, while the workspace is untouched: the
    * gateway's plan (whose fingerprint verdict is made against this worker's
-   * recomputed one, ), the manifest the claim pinned by digest — the
-   * authority for everything else — checked against the claim, this runtime
-   * and this workspace root, and the inherited transcript parts read and
-   * parsed.
+   * recomputed one, ), the manifest the claim pinned by digest — the authority
+   * for everything else — checked against the claim, this runtime and this
+   * workspace root, and the inherited transcript parts read and parsed.
    *
    * Then the old tree is cleared, to make room on the one disk the worker
    * has, and every object the manifest names is downloaded there and held to
@@ -598,13 +582,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     await store.ready();
     await store.verifyInherited(signal);
 
-    // On the workspace volume, the only disk a worker has, and so only once
-    // the tree it replaces is gone: the volume's quota must not have to hold
-    // both. Nothing reads that tree after a restore has a plan — this one
-    // replaces it, and so does any restore after one that fails from here.
-    // The restore moves the spool into the new `.git`, where its staged
-    // repository outlives it: later captures take the instructions commit's
-    // objects from it.
+    // On the workspace volume, the only disk a worker has, and so only once the
+    // tree it replaces is gone: the volume's quota must not have to hold both.
+    // Nothing reads that tree after a restore has a plan — this one replaces
+    // it, and so does any restore after one that fails from here. The restore
+    // moves the spool into the new `.git`, where its staged repository outlives
+    // it: later captures take the instructions commit's objects from it.
     signal.throwIfAborted();
     await clearWorkspace(workspaceRoot, signal);
     signal.throwIfAborted();
@@ -749,16 +732,15 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   /**
-   * Where the engine keeps its transcripts (its runtime module says where
-   * under its state directory), moved onto the workspace volume: HOME is a
-   * tmpfs paid for out of the worker's
-   * memory, and a transcript is bounded by `MAX_TRANSCRIPT_BYTES`, not by
-   * that. A link into a `workerScratch` directory, made again on every call,
-   * since a restore that started over cleared the directory it pointed at.
-   * Left alone when it is a directory of its own, and when the workspace has
-   * no `.git` to hold one. The engine runs as this worker's user and can move
-   * the link or what it points at; that only misplaces its own transcript,
-   * whose copy of record is the mirror.
+   * Where the engine keeps its transcripts (its runtime module says where under
+   * its state directory), moved onto the workspace volume: HOME is a tmpfs paid
+   * for out of the worker's memory, and a transcript is bounded by
+   * `MAX_TRANSCRIPT_BYTES`, not by that. A link into a `workerScratch`
+   * directory, made again on every call, since a restore that started over
+   * cleared the directory it pointed at. Left alone when it is a directory of
+   * its own, and when the workspace has no `.git` to hold one. The engine runs
+   * as this worker's user and can move the link or what it points at; that only
+   * misplaces its own transcript, whose copy of record is the mirror.
    */
   async #transcriptsDirectory(): Promise<string | undefined> {
     const { engineStateDir, runtime, workspaceRoot } = this.#options;
@@ -997,13 +979,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       }
       return null;
     } finally {
+      const timed = timer.resultFields();
+      // Only a capture that got to the publish says how long one takes.
+      if (revision !== null) this.#lastCaptureMs = timed.duration_ms;
       log.info("worker.checkpoint.result", {
         message: "Checkpoint capture finished",
         operation: "checkpoint_capture",
         outcome,
         reason_code: reasonCode,
         revision,
-        ...timer.resultFields(),
+        ...timed,
       });
     }
   }
@@ -1068,6 +1053,21 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     }
     if (sizes === null) return undefined;
     return transcriptSizeProblem(sizes, this.#limits())?.detail;
+  }
+
+  lastCaptureMs(): number | undefined {
+    return this.#lastCaptureMs;
+  }
+
+  async workspaceRefused(): Promise<string | undefined> {
+    return workspaceRefusal({
+      root: this.#options.workspaceRoot,
+      signal: new AbortController().signal,
+      limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+      // The capture marks a repository-less session's new files tracked
+      // first, so no limit on untracked files applies to them.
+      untracked: this.#bound?.claim.workspace.repository !== null,
+    });
   }
 
   async finalizeRefused(detail: string, scope: WorkerScope): Promise<void> {
@@ -1203,9 +1203,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   /**
-   * One put, sent again after a backoff while the store (or the proxy in
-   * front of it) answers 503 for want of room. A given-up attempt stops
-   * waiting at once: nothing it writes after that can count.
+   * One put, sent again for as long as the store (or the egress proxy in
+   * front of it, whose bodies for every worker leave no room) answers 503:
+   * after its retry-after and up to a second more, else a backoff. A bundle
+   * waits in this worker's spool, untracked parts are read again from the
+   * workspace and outputs stay in memory. The store's own retries come first
+   * and do not wait. A given-up attempt stops waiting at once: nothing it
+   * writes after that can count.
    */
   async #putUnlessBusy(
     context: CheckpointCaptureContext,
@@ -1219,17 +1223,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       try {
         return await objects.putImmutable(key, body, options);
       } catch (caught) {
-        if (
-          retries >= UPLOAD_BUSY_RETRIES ||
-          !answeredBusy(caught) ||
-          given.aborted
-        ) {
-          throw caught;
-        }
-        const retryInMs = Math.min(
-          STORE_RETRY_FIRST_MS * 2 ** retries,
-          STORE_RETRY_MAX_MS,
-        );
+        if (!answeredBusy(caught) || given.aborted) throw caught;
+        const retryInMs =
+          retryAfterMs(caught, this.#options.random ?? Math.random) ??
+          Math.min(STORE_RETRY_FIRST_MS * 2 ** retries, LONGEST_RETRY_WAIT_MS);
         this.#captureLogger(context).warn("worker.checkpoint.upload_busy", {
           key,
           retries,
@@ -1346,6 +1343,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             ? { markNewFiles: true }
             : {}),
           keepBranches: true,
+          instructionFiles: this.#options.instructionFiles,
           ...(previous === undefined
             ? {}
             : {
@@ -1728,84 +1726,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 }
 
-/**
- * How long each stage of one capture took, for its log line: a
- * capture that runs long says which stage it spent the time in. A stage
- * that failed is timed up to its failure; one never reached is absent.
- */
-class StageTimer {
-  readonly #started = performance.now();
-  readonly #stages: Record<string, number> = {};
-  #conflictCount = 0;
-  #manifestBytes = 0;
-  #putCount = 0;
-  #reusedCount = 0;
-  #uploadedBytes = 0;
-
-  async time<T>(stage: string, work: () => Promise<T>): Promise<T> {
-    const started = performance.now();
-    try {
-      return await work();
-    } finally {
-      this.#stages[stage] = Math.round(performance.now() - started);
-    }
-  }
-
-  fields(): { durations_ms: Record<string, number>; total_ms: number } {
-    return {
-      durations_ms: { ...this.#stages },
-      total_ms: Math.round(performance.now() - this.#started),
-    };
-  }
-
-  startedPut(): void {
-    this.#putCount += 1;
-  }
-
-  finishedPut(
-    body: Uint8Array | ImmutableObjectSource,
-    outcome: "created" | "duplicate" | "conflict",
-  ): void {
-    if (outcome === "created") {
-      this.#uploadedBytes +=
-        body instanceof Uint8Array ? body.byteLength : body.bytes;
-    } else if (outcome === "duplicate") {
-      this.#reusedCount += 1;
-    } else {
-      this.#conflictCount += 1;
-    }
-  }
-
-  reused(count: number): void {
-    this.#reusedCount += count;
-  }
-
-  manifest(bytes: number): void {
-    this.#manifestBytes = bytes;
-  }
-
-  resultFields(): {
-    conflict_count: number;
-    duration_ms: number;
-    durations_ms: Record<string, number>;
-    manifest_bytes: number;
-    put_count: number;
-    reused_count: number;
-    uploaded_bytes: number;
-  } {
-    const { durations_ms, total_ms } = this.fields();
-    return {
-      conflict_count: this.#conflictCount,
-      duration_ms: total_ms,
-      durations_ms,
-      manifest_bytes: this.#manifestBytes,
-      put_count: this.#putCount,
-      reused_count: this.#reusedCount,
-      uploaded_bytes: this.#uploadedBytes,
-    };
-  }
-}
-
 /** The fenced identity a claim runs under, before any turn. */
 function claimScope(claim: BootstrapClaimResponse): WorkerScope {
   return {
@@ -1974,6 +1894,19 @@ function answeredBusy(error: unknown): boolean {
     (error as { $metadata?: { httpStatusCode?: unknown } } | null)?.$metadata
       ?.httpStatusCode === 503
   );
+}
+
+/**
+ * A 503's retry-after in whole seconds and up to a second more that `draw`
+ * picks, never past the longest wait, since the store's own value may be a
+ * day. The Node handler lowercases header names. A 0 takes the backoff instead.
+ */
+function retryAfterMs(error: unknown, draw: () => number) {
+  const value = (error as { $response?: { headers?: Record<string, string> } })
+    .$response?.headers?.["retry-after"];
+  if (!/^[1-9]\d*$/.test(value ?? "")) return undefined;
+  const spread = Math.floor(draw() * 1000);
+  return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
 }
 
 function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {

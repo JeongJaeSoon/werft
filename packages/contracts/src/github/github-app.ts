@@ -9,6 +9,7 @@ import {
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
+import { GITHUB_PERMISSION_RANK } from "./github-rules.ts";
 import { githubAppRoleSchema } from "./github-settings.ts";
 import { githubWebhookUpdateSchema } from "./github-webhook-settings.ts";
 
@@ -112,26 +113,6 @@ export const githubAppPermissionsSchema = z.record(
 );
 export type GitHubAppPermissions = z.infer<typeof githubAppPermissionsSchema>;
 
-const RANK: Record<GitHubAppPermissionLevel, number> = {
-  read: 1,
-  write: 2,
-  admin: 3,
-};
-
-/** The permissions `asked` names that `granted` does not hold at that level. */
-export function githubPermissionsMissing(
-  granted: GitHubAppPermissions,
-  asked: GitHubAppPermissions,
-): string[] {
-  return Object.entries(asked)
-    .filter(([name, level]) => {
-      const held = granted[name];
-      return held === undefined || RANK[held] < RANK[level];
-    })
-    .map(([name]) => name)
-    .sort();
-}
-
 /**
  * The most each role's App is told to hold:
  * the author's defaults plus its optional features, the reviewer's three.
@@ -171,7 +152,10 @@ export function githubAppWarnings(
   return Object.entries(permissions ?? {})
     .filter(([name, level]) => {
       const guided = guidance[name];
-      return guided === undefined || RANK[level] > RANK[guided];
+      return (
+        guided === undefined ||
+        GITHUB_PERMISSION_RANK[level] > GITHUB_PERMISSION_RANK[guided]
+      );
     })
     .map(([permission, level]) => ({
       permission,

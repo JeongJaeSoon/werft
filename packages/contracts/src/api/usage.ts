@@ -40,6 +40,17 @@ const unknownPriceFiguresSchema = z
 export const STORAGE_ACCOUNTED_CONTENT_VALUES = ["input_messages"] as const;
 
 /**
+ * Where the execution slot count came from: the operator's own number, the
+ * built-in one, or the server's size.
+ */
+export const EXECUTION_SEATS_BASIS_VALUES = [
+  "configured",
+  "default",
+  "computed",
+] as const;
+export type ExecutionSeatsBasis = (typeof EXECUTION_SEATS_BASIS_VALUES)[number];
+
+/**
  * GET /v1/limits: the limits the installation runs under and how
  * much of the installation-wide ones is in use. Every figure under `usage`
  * is summed across all owners, so none of them compares against a
@@ -52,6 +63,8 @@ export const installationLimitsResponseSchema = z
     limits: z
       .object({
         execution_slot_limit: countSchema,
+        // Absent from an older server.
+        execution_seats_basis: z.enum(EXECUTION_SEATS_BASIS_VALUES).optional(),
         queued_input_limit_per_session: countSchema,
         storage_limit_bytes: countSchema,
         max_turn_seconds: countSchema,
@@ -399,12 +412,22 @@ export const USAGE_TOOL_FINDING_KIND_VALUES = [
   "slowest",
 ] as const;
 
+const usageToolFiguresShape = {
+  calls: countSchema,
+  failed: countSchema,
+  total_ms: countSchema,
+  median_ms: countSchema,
+  max_ms: countSchema,
+};
+
 /**
  * Calls per tool name, the most-called first. A call is timed from its
  * tool_use to its paired tool_result; one without a result yet, or with
  * either time missing, counts in `calls` but in no `_ms` figure. `failed`
- * counts results with `is_error: true` only. Each finding names a row of
- * `tools`, whose figures it reads.
+ * counts results with `is_error: true` only. Findings are chosen among every
+ * tool called in the period, so one may name a tool `tools` does not list;
+ * its `figures` are that tool's, as a row of `tools` would give them. A
+ * server older than `figures` sends none and names only tools it lists.
  */
 export const usageToolsResponseSchema = z
   .object({
@@ -413,11 +436,7 @@ export const usageToolsResponseSchema = z
         z
           .object({
             name: z.string().min(1),
-            calls: countSchema,
-            failed: countSchema,
-            total_ms: countSchema,
-            median_ms: countSchema,
-            max_ms: countSchema,
+            ...usageToolFiguresShape,
             // From an MCP server, as its tools were listed at session start;
             // built-in tools have none.
             description: z.string().min(1).nullable(),
@@ -430,6 +449,7 @@ export const usageToolsResponseSchema = z
         .object({
           kind: z.enum(USAGE_TOOL_FINDING_KIND_VALUES),
           name: z.string().min(1),
+          figures: z.object(usageToolFiguresShape).strict().optional(),
         })
         .strict(),
     ),

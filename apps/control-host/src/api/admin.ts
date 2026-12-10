@@ -19,7 +19,11 @@ import { open, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { emailSchema, normalizeEmail } from "@werft-ai/contracts";
-import { closeSessionAsOperator, type OperatorCloseResult } from "@werft-ai/db";
+import {
+  closeSessionAsOperator,
+  DatabaseIdentityStore,
+  type OperatorCloseResult,
+} from "@werft-ai/db";
 import {
   createLogger,
   type LogRecord,
@@ -28,11 +32,7 @@ import {
 } from "@werft-ai/observability";
 import { type IdentityStore, messageOf } from "@werft-ai/platform";
 import { withJobDatabase } from "../job-database.ts";
-import {
-  DatabaseIdentityStore,
-  issueSetupToken,
-  setupLinkPath,
-} from "./auth.ts";
+import { issueSetupToken, setupLinkPath } from "./auth.ts";
 import { consoleOriginFrom } from "./slack-config.ts";
 
 export const ADMIN_USAGE = `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>

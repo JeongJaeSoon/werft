@@ -440,43 +440,82 @@ integration("neutral field fill on PostgreSQL", () => {
       );
     }
     const total = SESSIONS * PER_SESSION;
-
-    // A writer appending throughout the fill: each insert's latency shows
-    // whether a batch holds a lock it waits on.
-    let writing = true;
-    const writes: number[] = [];
-    const writer = (async () => {
-      while (writing) {
-        const started = performance.now();
-        await pool.query(
-          "INSERT INTO events (session_id, type, payload) VALUES ($1, 'status', '{\"phase\":\"running\"}')",
-          [ids[0]],
-        );
-        writes.push(performance.now() - started);
+    const BATCH = 5_000;
+    const fillAll = async () => {
+      let filled = 0;
+      for (;;) {
+        const pass = await fill({ batchSize: BATCH, budgetMs: 10_000 });
+        filled += pass.filled;
+        if (pass.caughtUp) return filled;
       }
-    })();
+    };
 
-    const started = performance.now();
-    let filled = 0;
-    let batches = 0;
-    for (;;) {
-      const pass = await fill({ batchSize: 5_000, budgetMs: 10_000 });
-      filled += pass.filled;
-      batches += pass.batches;
-      if (pass.caughtUp) break;
+    // The gate holds a row of the third batch, so the fill stops inside that
+    // batch with two behind it; the writer then acts while it is held there.
+    const gate = new Client({ connectionString: database.url });
+    const writer = new Client({ connectionString: database.url });
+    await gate.connect();
+    await writer.connect();
+    let filling: Promise<number> | undefined;
+    try {
+      const nth = async (offset: number) =>
+        (
+          await writer.query<{ id: string }>(
+            "SELECT id FROM events ORDER BY id OFFSET $1 LIMIT 1",
+            [offset],
+          )
+        ).rows[0]?.id;
+      const behind = await nth(2 * BATCH - 1);
+      // By id: FOR UPDATE with OFFSET would lock the skipped rows too.
+      await gate.query("BEGIN");
+      const [held] = (
+        await gate.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid FROM events WHERE id = $1 FOR UPDATE",
+          [await nth(2 * BATCH)],
+        )
+      ).rows;
+      let settled = false;
+      filling = fillAll().finally(() => {
+        settled = true;
+      });
+      const waitingOnGate = async () =>
+        (
+          await writer.query(
+            "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            [held?.pid],
+          )
+        ).rowCount !== 0;
+      while (!(await waitingOnGate())) {
+        if (settled) {
+          await filling;
+          throw new Error("the fill ended without reaching the held row");
+        }
+        await Bun.sleep(5);
+      }
+
+      // The second batch committed and let go of its rows: a writer that
+      // updates one gets its lock at once (NOWAIT fails if a batch still
+      // holds it) and sees it filled.
+      const taken = await writer.query<{ filled: boolean }>(
+        "SELECT neutral IS NOT NULL AS filled FROM events WHERE id = $1 FOR NO KEY UPDATE NOWAIT",
+        [behind],
+      );
+      expect(taken.rows).toEqual([{ filled: true }]);
+      // An append waits on no lock of the open batch. lock_timeout counts
+      // lock waits only, so it names a lock wait instead of the test timing
+      // out; a slow machine does not reach it.
+      await writer.query("SET lock_timeout = '5s'");
+      await writer.query(
+        "INSERT INTO events (session_id, type, payload) VALUES ($1, 'status', '{\"phase\":\"running\"}')",
+        [ids[0]],
+      );
+    } finally {
+      await gate.end();
+      await writer.end();
+      // A failed check must not leave the fill running past the pool's end.
+      await filling?.catch(() => undefined);
     }
-    const elapsed = performance.now() - started;
-    writing = false;
-    await writer;
-
-    writes.sort((a, b) => a - b);
-    const p99 = writes[Math.floor(writes.length * 0.99)] ?? 0;
-    console.log(
-      `neutral fill: ${total} events, ${filled} filled in ${batches} batches, ` +
-        `${Math.round(elapsed)}ms; concurrent inserts ${writes.length}, ` +
-        `p99 ${p99.toFixed(1)}ms, max ${(writes.at(-1) ?? 0).toFixed(1)}ms`,
-    );
-    expect(filled).toBe(total);
+    expect(await filling).toBe(total);
     const [left] = rowsOf<{ n: string }>(
       await db.execute(sql`
         SELECT count(*) AS n FROM events
@@ -484,7 +523,5 @@ integration("neutral field fill on PostgreSQL", () => {
            OR (type = 'assistant' AND NOT coalesce(neutral, '{}') ? 'text')`),
     );
     expect(Number(left?.n)).toBe(0);
-    // A batch takes no lock on events beyond the rows it updates.
-    expect(writes.at(-1) ?? 0).toBeLessThan(1_000);
   }, 120_000);
 });

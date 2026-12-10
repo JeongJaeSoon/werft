@@ -1,4 +1,11 @@
 export {
+  AGENT_GITHUB_ACTIONS_ALLOW_MAX,
+  AGENT_GITHUB_REF_MAX_LENGTH,
+  AGENT_GITHUB_WORKFLOW_FILE,
+  githubPermissionsMissing,
+  githubRefNamesAgentBranch,
+} from "@werft-ai/contracts/github-rules";
+export {
   administeredAgentsQuery,
   agentAdminsQuery,
   agentCountsQuery,
@@ -31,6 +38,7 @@ export {
   queryScopeOf,
   refetchWhilePending,
   scopedKey,
+  sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
   sessionOutcomesQuery,
   sessionQuery,

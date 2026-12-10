@@ -2693,8 +2693,71 @@
     {
       "idx": 479,
       "version": "7",
-      "when": 1796683077424,
-      "tag": "0479_workspace_egress_destinations",
+      "when": 1796680897488,
+      "tag": "0479_execution_seats",
+      "breakpoints": true
+    },
+    {
+      "idx": 480,
+      "version": "7",
+      "when": 1796700320912,
+      "tag": "0480_egress_denials_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 481,
+      "version": "7",
+      "when": 1796713252298,
+      "tag": "0481_task_reply_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 482,
+      "version": "7",
+      "when": 1796727884708,
+      "tag": "0482_slack_member_list_whole",
+      "breakpoints": true
+    },
+    {
+      "idx": 483,
+      "version": "7",
+      "when": 1796728818417,
+      "tag": "0483_conversation_turn_end_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 484,
+      "version": "7",
+      "when": 1796731268748,
+      "tag": "0484_btw_stop_word",
+      "breakpoints": true
+    },
+    {
+      "idx": 485,
+      "version": "7",
+      "when": 1796771606306,
+      "tag": "0485_drop_retired_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 486,
+      "version": "7",
+      "when": 1796788437926,
+      "tag": "0486_workspace_mcp_tools_incomplete",
+      "breakpoints": true
+    },
+    {
+      "idx": 487,
+      "version": "7",
+      "when": 1796796086332,
+      "tag": "0487_input_not_started_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 488,
+      "version": "7",
+      "when": 1796910907806,
+      "tag": "0488_workspace_egress_destinations",
       "breakpoints": true
     }
   ]

@@ -19,7 +19,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -102,6 +102,7 @@ class ClaimingBackend implements ExecutionBackend {
     const nonce = await intent.issueBootstrapNonce();
     const providerRef = `ctr-${intent.executionId}`;
     this.running.set(intent.executionId, {
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef,
@@ -731,6 +732,10 @@ integration("claim against a catalog that dropped the pair", () => {
         unsettledRepositoryIds?: ReadonlySet<string>;
         runtimeVersions?: ClaimCatalog["runtimeVersions"];
         imageRuntime?: ImageRuntime;
+        /** The connection's list, when it is not the session's own model. */
+        models?: readonly string[];
+        /** The claiming host's clock. */
+        now?: Date;
       } = {},
     ) {
       return createPostgresWorkerUnitOfWork(db).claimAtomic({
@@ -739,7 +744,10 @@ integration("claim against a catalog that dropped the pair", () => {
         unsettledRepositoryIds: settings.unsettledRepositoryIds ?? new Set(),
         unsettledConnectionIds,
         runnable: {
-          ...catalogAt(REGISTERED),
+          ...testClaimCatalog(
+            [{ repositoryId: "sample-app", url: REGISTERED, branch: "main" }],
+            settings.models,
+          ),
           runtimeVersions: settings.runtimeVersions ?? null,
         },
         budget: { costUsd: costLimitUsd, tokens: null },
@@ -763,7 +771,7 @@ integration("claim against a catalog that dropped the pair", () => {
           }),
         },
         leaseTtlMs: 60_000,
-        now: new Date(),
+        now: settings.now ?? new Date(),
       });
     }
 
@@ -998,6 +1006,127 @@ integration("claim against a catalog that dropped the pair", () => {
       ).toBe("no_session");
       await untouched(session.session_id, launch.ref);
       expect((await claim(launch)).outcome).toBe("catalog_mismatch");
+    });
+
+    /** What the session's input and its stream say after a claim. */
+    async function inputOf(session: {
+      session_id: string;
+      receipt_id: string;
+    }) {
+      const queued = await db
+        .select({ status: turns.status })
+        .from(turns)
+        .where(eq(turns.sessionId, session.session_id));
+      const [receipt] = await db
+        .select({ status: receipts.status })
+        .from(receipts)
+        .where(eq(receipts.id, session.receipt_id));
+      const stops = (
+        await db
+          .select({ payload: events.payload })
+          .from(events)
+          .where(eq(events.sessionId, session.session_id))
+          .orderBy(asc(events.id))
+      )
+        .map((event) => event.payload as Record<string, unknown>)
+        .filter((payload) => payload.code === "MODEL_NOT_ALLOWED")
+        .map((payload) => payload.cause);
+      return {
+        status: (await sessionRow(session.session_id))?.status,
+        turns: queued.map((turn) => turn.status),
+        receipt: receipt?.status,
+        stops,
+      };
+    }
+
+    type InputState = Awaited<ReturnType<typeof inputOf>>;
+    const WAITING: InputState = {
+      status: "queued",
+      turns: ["queued"],
+      receipt: "accepted",
+      stops: [],
+    };
+    const MODEL_STOPPED: InputState = {
+      status: "failed",
+      turns: ["queued"],
+      receipt: "accepted",
+      stops: ["model_removed"],
+    };
+
+    // Taken from its requester between the reservation and the claim. A
+    // takeover has no end, so the session is not left to wait for it.
+    test("a session whose model left its list and that awaits a takeover since its launch was reserved stops for the model's removal at once", async () => {
+      const session = await queuedSession();
+      const launch = await reserved(session.session_id);
+      await db
+        .update(sessions)
+        .set({ takeoverRequiredAt: new Date() })
+        .where(eq(sessions.id, session.session_id));
+      expect(
+        (await claim(launch, 1_000, new Set(), { models: [NEWER] })).outcome,
+      ).toBe("catalog_mismatch");
+      expect(await inputOf(session)).toEqual(MODEL_STOPPED);
+    });
+
+    test("a session whose model left its list and whose restore backoff runs past the database clock is left in line, though the claiming host's clock is past the backoff's end", async () => {
+      const session = await queuedSession();
+      const launch = await reserved(session.session_id);
+      await db
+        .update(sessions)
+        .set({ restoreRetryAt: sql`clock_timestamp() + interval '1 hour'` })
+        .where(eq(sessions.id, session.session_id));
+      expect(
+        (
+          await claim(launch, 1_000, new Set(), {
+            models: [NEWER],
+            now: new Date(Date.now() + 2 * 3_600_000),
+          })
+        ).outcome,
+      ).toBe("no_session");
+      await untouched(session.session_id, launch.ref);
+      expect(await inputOf(session)).toEqual(WAITING);
+    });
+
+    test("a session whose model left its list and whose restore backoff began after its launch was reserved, until the backoff is over; then it stops for the model's removal", async () => {
+      const session = await queuedSession();
+      const launch = await reserved(session.session_id);
+      await db
+        .update(sessions)
+        .set({ restoreRetryAt: sql`clock_timestamp() + interval '1 hour'` })
+        .where(eq(sessions.id, session.session_id));
+      const modelOff = { models: [NEWER] };
+      expect((await claim(launch, 1_000, new Set(), modelOff)).outcome).toBe(
+        "no_session",
+      );
+      await untouched(session.session_id, launch.ref);
+      expect(await inputOf(session)).toEqual(WAITING);
+
+      await db
+        .update(sessions)
+        .set({ restoreRetryAt: sql`clock_timestamp() - interval '1 second'` })
+        .where(eq(sessions.id, session.session_id));
+      expect((await claim(launch, 1_000, new Set(), modelOff)).outcome).toBe(
+        "catalog_mismatch",
+      );
+      expect(await inputOf(session)).toEqual(MODEL_STOPPED);
+    });
+
+    test("a session whose model is listed and that awaits a takeover since its launch was reserved, until the takeover ends; then its launch claims it", async () => {
+      const session = await queuedSession();
+      const launch = await reserved(session.session_id);
+      await db
+        .update(sessions)
+        .set({ takeoverRequiredAt: new Date() })
+        .where(eq(sessions.id, session.session_id));
+      expect((await claim(launch)).outcome).toBe("no_session");
+      await untouched(session.session_id, launch.ref);
+      expect(await inputOf(session)).toEqual(WAITING);
+
+      await db
+        .update(sessions)
+        .set({ takeoverRequiredAt: null })
+        .where(eq(sessions.id, session.session_id));
+      expect((await claim(launch)).outcome).toBe("claimed");
     });
 
     test("a session the catalog allows that has spent its budget", async () => {

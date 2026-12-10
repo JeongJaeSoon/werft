@@ -7,6 +7,7 @@ import { StructuredLogger } from "@werft-ai/observability";
 import {
   authenticatedIdentity,
   createAuthorizationPolicy,
+  createEgressDenialReadService,
   createGitHubWorkService,
   createInterruptService,
   createMemberService,
@@ -38,6 +39,7 @@ import {
 } from "./routes/github/github-work.ts";
 import { registerSessionAchievementRoutes } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
+import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
@@ -232,6 +234,13 @@ function app(reached: Record<string, unknown> = {}) {
         router,
         createPendingRequestService({ authorization, store: store("pending") }),
       );
+      registerSessionEgressDenialRoutes(
+        router,
+        createEgressDenialReadService({
+          authorization,
+          store: store("egressDenials"),
+        }),
+      );
       registerPushRequestRoutes(router, pushes);
       registerPullRequestRoutes(
         router,
@@ -321,6 +330,7 @@ const ROUTES: Record<string, Call> = {
   listSessionGitHubRefusals: {},
   listSessionOutcomes: {},
   listSessionAchievements: {},
+  listSessionEgressDenials: {},
   rejudgeSession: { body: {} },
   submitPullRequestReview: { body: { event: "APPROVE", commit_id: COMMIT } },
   interruptSession: { body: { target_turn_id: "1" } },

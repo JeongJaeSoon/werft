@@ -9,9 +9,9 @@ import {
   type Caller,
   type LoginSettingsRecord,
   type LoginSettingsStore,
+  requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { requireSignInAdmin } from "./provider-admin.ts";
 
 type Refusal =
   | "no_provider"

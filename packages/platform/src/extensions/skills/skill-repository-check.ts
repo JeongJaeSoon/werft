@@ -19,9 +19,10 @@ import type {
   SkillRepositorySync,
   SkillRepositoryTrigger,
 } from "../ports/skill-repository-store.ts";
-import type {
-  GitHubSkillRepository,
-  GitHubSkillTree,
+import {
+  type GitHubSkillRepository,
+  type GitHubSkillTree,
+  SKILL_DAILY_INTERVAL_MS,
 } from "./skill-github-reader.ts";
 import { pluginSlugOf, skillDirectoryOf } from "./skill-names.ts";
 import type { SkillRepositoryServiceDeps } from "./skill-repositories.ts";
@@ -108,6 +109,10 @@ function skillTrigger(
 }
 
 const MAX_ISSUES = 20;
+
+/** When GitHub's rate limit, which refused the read, lets the next through. */
+const retryAtOf = (error: unknown): Date | undefined =>
+  error instanceof GitHubAppCheckError ? error.retryAt : undefined;
 
 /** The checker's issues by their path inside the skill. */
 function bundleIssues(root: string, issues: BundleIssue[]): SkillSyncIssue[] {
@@ -414,6 +419,8 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
       }
     } catch (error) {
       if (!(error instanceof GitHubAppCheckError)) throw error;
+      // No failure of the skill's: the repository waits for the reset.
+      if (error.retryAt !== undefined) throw error;
       return record("github_unavailable");
     }
     if (tree.kind === "missing") return record("source_missing");
@@ -512,15 +519,44 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
       commit: string | null,
       issues: SkillSyncIssue[] = [],
       read: SkillRepositoryRead | null = null,
+      retryAt?: Date,
     ) =>
       store.record({
         workspaceId,
         id,
         token,
         generation: repository.generation,
-        sync: { at, trigger, commit, result, issues },
+        sync: {
+          at,
+          trigger,
+          commit,
+          result,
+          issues,
+          ...(retryAt === undefined ? {} : { retryAt }),
+        },
         read,
+        // The daily pass takes it once the limit resets, not a day on.
+        ...(retryAt === undefined
+          ? {}
+          : { dayFrom: new Date(retryAt.getTime() - SKILL_DAILY_INTERVAL_MS) }),
       });
+    /**
+     * GitHub's rate limit is not a failure: it is read again once it resets. A
+     * reset more than a day off does not push the schedule past the usual
+     * daily read, and the time shown is that read's.
+     */
+    const unavailable = (error: unknown, commit: string | null) => {
+      const reset = retryAtOf(error);
+      if (reset === undefined) return record("github_unavailable", commit);
+      const usualDay = new Date(at.getTime() + SKILL_DAILY_INTERVAL_MS);
+      return record(
+        "github_waiting",
+        commit,
+        [],
+        null,
+        reset > usualDay ? usualDay : reset,
+      );
+    };
     const app = (await deps.apps(workspaceId)).find(
       (one) => one.id === repository.connectionId,
     );
@@ -529,7 +565,7 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
     const reached = await reach(app, repository);
     switch (reached.kind) {
       case "unavailable":
-        return record("github_unavailable", null);
+        return unavailable(reached.error, null);
       case "access_lost":
       case "access_changed":
       case "source_missing":
@@ -556,7 +592,7 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
     );
     switch (listing.kind) {
       case "unavailable":
-        return record("github_unavailable", listing.commit);
+        return unavailable(listing.error, listing.commit);
       case "missing":
         return record(
           listing.what === "repository" && repository.access === "installation"
@@ -578,6 +614,7 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
     }
     let held = true;
     let failure: { error: unknown } | null = null;
+    let waiting: { error: unknown } | null = null;
     const skipped: string[] = [];
     for (const skill of await store.skills(workspaceId, id)) {
       const { grantId } = skill;
@@ -602,6 +639,11 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
         });
         if (!kept) held = false;
       } catch (error) {
+        // The rate limit holds the skills after it too: all wait for it.
+        if (retryAtOf(error) !== undefined) {
+          waiting = { error };
+          break;
+        }
         // One skill failing off GitHub leaves the others their check.
         failure ??= { error };
       }
@@ -617,6 +659,12 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
         commit: listing.read.commit,
         paths: skipped,
       });
+    }
+    if (
+      waiting !== null &&
+      !(await unavailable(waiting.error, listing.read.commit))
+    ) {
+      return false;
     }
     if (failure !== null) throw failure.error;
     return held;

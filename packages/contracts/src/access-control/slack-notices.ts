@@ -19,7 +19,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   credentialUnbound:
     "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
   failed: "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
-  capacityWait: "작업 자리를 기다리는 중이에요. 자리가 나면 바로 시작해요",
+  capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
   progressQueued: "곧 시작해요",
   progressRunning: "작업하고 있어요",
   // A running turn whose model provider said to wait: fixed words, no model.
@@ -191,7 +191,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention's turn that ended with no decision: said once as it
   // is tried again, and once when its last try ends with none either.
   mentionRetrying: "지금 답하지 못했어요. 다시 해 볼게요",
-  mentionFailed: "세 번 시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+  mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
   // A mention's try no runtime took for its whole wait: said once, with
@@ -245,6 +245,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // answer or a person's input carries it on.
   approvalWaitExpired:
     "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
+  // A task the agent proposed on its own: its [Start] button, and what the
+  // presser alone is told when the press starts nothing.
+  proposalStart: "시작",
+  proposalExpired:
+    "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+  proposalAlreadyStarted:
+    "이 제안은 이미 시작됐어요. 스레드의 진행 글을 봐 주세요",
+  proposalUnavailable:
+    "지금은 이 제안을 시작할 수 없어요. 잠시 뒤 다시 눌러 주세요",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -268,7 +277,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "接続設定が変更されたため、開始できませんでした。エージェントの管理者にお問い合わせください",
     failed:
       "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください",
-    capacityWait: "作業の空きを待っています。空きが出しだい始めます",
+    capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
     progressQueued: "まもなく始めます",
     progressRunning: "作業しています",
     progressProviderWait: "モデル提供元の上限に達したため、少し待っています",
@@ -391,7 +400,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routeStandalone: "作業として始めました",
     mentionRetrying: "今はお答えできませんでした。もう一度やってみます",
     mentionFailed:
-      "3回試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
+      "試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionExpired:
@@ -426,6 +435,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
       "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
+    proposalStart: "開始",
+    proposalExpired:
+      "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
+    proposalAlreadyStarted:
+      "この提案はすでに始まっています。スレッドの進行メッセージをご覧ください",
+    proposalUnavailable:
+      "今はこの提案を開始できません。しばらくしてからもう一度押してください",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -440,7 +456,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
     failed: "We couldn't process the request right now. Try again shortly",
     capacityWait:
-      "Waiting for room to run this. It starts as soon as room frees up",
+      "Waiting for free server capacity. It starts as soon as capacity frees up",
     progressQueued: "Starting soon",
     progressRunning: "Working on it",
     progressProviderWait:
@@ -562,7 +578,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routeStandalone: "Started this as a task",
     mentionRetrying: "I couldn't answer just now. I'll try again.",
     mentionFailed:
-      "I tried three times but couldn't answer. Please mention me again in a moment.",
+      "I tried but couldn't answer. Please mention me again in a moment.",
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
     mentionExpired:
@@ -597,6 +613,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
       "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
+    proposalStart: "Start",
+    proposalExpired:
+      "This proposal expired and is closed. Mention me to ask again if you still need it",
+    proposalAlreadyStarted:
+      "This proposal has already started. See the progress message in the thread",
+    proposalUnavailable:
+      "This proposal can't start right now. Press again in a moment",
   },
 };
 

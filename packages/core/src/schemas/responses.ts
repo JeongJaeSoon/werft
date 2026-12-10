@@ -116,6 +116,7 @@ import {
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
+  listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
   listSessionOutcomesResponseSchema,
   listSessionOutputsResponseSchema,
@@ -140,6 +141,7 @@ import {
   openPullRequestResponseSchema,
   passwordResetResponseSchema,
   pickAgentGitHubRepositoryResponseSchema,
+  postDmMessageResponseSchema,
   postSessionAnswerResponseSchema,
   postSessionMessageResponseSchema,
   providerLoginCallbackResponseSchema,
@@ -178,6 +180,7 @@ import {
   rejudgeSessionResponseSchema,
   removeSkillRepositoryResponseSchema,
   rerunWorkflowResponseSchema,
+  resendDmMirrorResponseSchema,
   resolveSlackBindingResponseSchema,
   resumeSessionResponseSchema,
   retryGitHubWebhookUpdatesResponseSchema,
@@ -437,6 +440,8 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/github/attribution": sessionGitHubAttributionSchema,
   "GET /v1/sessions/{id}/github/refusals":
     listSessionGitHubRefusalsResponseSchema,
+  "GET /v1/sessions/{id}/egress-denials":
+    listSessionEgressDenialsResponseSchema,
   "GET /v1/sessions/{id}/outcomes": listSessionOutcomesResponseSchema,
   "GET /v1/sessions/{id}/achievements": listSessionAchievementsResponseSchema,
   "POST /v1/sessions/{id}/achievement-judgments": rejudgeSessionResponseSchema,
@@ -547,6 +552,9 @@ export const responseSchemas = {
     readConversationTurnResponseSchema,
   "GET /v1/agents/{id}/dm/topics": listDmTopicsResponseSchema,
   "GET /v1/agents/{id}/dm/topics/{topic_id}": readDmTopicResponseSchema,
+  "POST /v1/agents/{id}/dm/messages": postDmMessageResponseSchema,
+  "POST /v1/agents/{id}/dm/messages/{message_id}/mirror":
+    resendDmMirrorResponseSchema,
   "GET /v1/agents/{id}/memory/refusals":
     listMemoryHarvestRefusalsResponseSchema,
   "GET /v1/agents/{id}/memory/held": listMemoryHeldRevisionsResponseSchema,

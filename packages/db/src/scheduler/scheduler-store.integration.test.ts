@@ -145,6 +145,65 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
     );
   }, 60_000);
 
+  test("recordStillRunning does not wait on a row another transaction holds, and the next call records it", async () => {
+    const store = createPostgresSchedulerStore(db, {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      connectForLock: () => pool.connect(),
+    });
+    const held = `exec-${crypto.randomUUID()}`;
+    const free = `exec-${crypto.randomUUID()}`;
+    for (const id of [held, free]) {
+      const sessionId = crypto.randomUUID();
+      await db.insert(sessions).values({
+        id: sessionId,
+        ownerId: "race",
+        repoUrl: "https://example.invalid/repo.git",
+        branch: `session/${sessionId}`,
+      });
+      await db.insert(executions).values({
+        backend: "local_docker",
+        desiredState: "running",
+        generation: 1,
+        id,
+        observedState: "running",
+        sessionId,
+      });
+    }
+    const refs = [held, free].map((executionId) => ({
+      executionId,
+      generation: 1,
+    }));
+    const observedAtOf = async (id: string) =>
+      (
+        await db
+          .select({ observedAt: executions.observedAt })
+          .from(executions)
+          .where(eq(executions.id, id))
+      )[0]?.observedAt;
+    const first = new Date("2026-12-08T03:00:00.000Z");
+    const second = new Date("2026-12-08T03:00:10.000Z");
+
+    // A worker's heartbeat, or a kill, mid-transaction on its own row.
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM executions WHERE id = $1 FOR UPDATE", [
+        held,
+      ]);
+      // Waiting on the held row would run this test into its timeout.
+      await store.recordStillRunning(refs, first);
+      expect(await observedAtOf(free)).toEqual(first);
+      expect(await observedAtOf(held)).toBeNull();
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+
+    await store.recordStillRunning(refs, second);
+    expect(await observedAtOf(free)).toEqual(second);
+    expect(await observedAtOf(held)).toEqual(second);
+  }, 30_000);
+
   /** One reserved launch with a credential issued, ready to be replaced. */
   async function reservedLaunch() {
     const store = createPostgresSchedulerStore(db, {

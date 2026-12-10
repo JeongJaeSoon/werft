@@ -2,14 +2,22 @@ import { flowJa, formsJa, sessionsJa } from "@werft-ai/react";
 import { achievementRulesJa } from "./achievement-rules.ts";
 import { achievementsJa } from "./achievements.ts";
 import { agentAccessJa } from "./agent-access.ts";
+import { agentAdminsJa } from "./agent-admins.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
+import { agentCredentialsJa } from "./agent-credentials.ts";
 import { agentGitHubJa } from "./agent-github.ts";
+import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
-import { agentsJa } from "./agents.ts";
+import { agentNewJa } from "./agent-new.ts";
+import { agentOverviewJa } from "./agent-overview.ts";
+import { agentReleasesJa } from "./agent-releases.ts";
+import { agentSettingsJa } from "./agent-settings.ts";
+import { agentSkillsJa } from "./agent-skills.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
 import { commonJa } from "./common.ts";
+import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
@@ -30,7 +38,12 @@ import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
 import { shellJa } from "./shell.ts";
-import { skillsJa } from "./skills.ts";
+import { skillLibraryJa } from "./skill-library.ts";
+import { skillRepositoriesJa } from "./skill-repositories.ts";
+import { skillRepositoryJa } from "./skill-repository.ts";
+import { skillRepositorySkillsJa } from "./skill-repository-skills.ts";
+import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
+import { skillReviewJa } from "./skill-review.ts";
 import { teamBudgetJa } from "./team-budget.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
@@ -74,8 +87,14 @@ export const slackJa = {
   "agent.tabs.slack": "Slack",
   "agents.flow.channels": "チャンネル接続",
   "slack.app": "Slack アプリ",
-  "slack.verifyNeeded":
-    "アプリはインストール済みですが、イベント登録の確認が必要です。管理者に確認してください。",
+  "slack.installLeft.eventsUrl":
+    "アプリはインストール済みですが、イベントを受け取る https アドレスがないため Slack イベントを登録できませんでした。ワークスペースの Slack 設定にイベントアドレスを保存してから、Slack タブで再確認を押してください。",
+  "slack.installLeft.finalize":
+    "アプリはインストール済みですが、イベント登録とチャンネル参加を終えられませんでした。Slack タブでイベントアドレスを再確認し、チャンネルの状態を確認してください。",
+  "slack.installLeft.configError":
+    "アプリはインストール済みですが、Slack がアプリのトークンまたは権限を拒否したため、チャンネルを確認できませんでした。Slack タブのチャンネル一覧で理由を確認してください。",
+  "slack.installLeft.joinFailed":
+    "アプリはインストール済みですが、ボットがチャンネルに参加できませんでした。Slack タブのチャンネル一覧で理由を確認してください。",
   "slack.joinHintAuto":
     "公開チャンネルは応答をオンにするとボットが自動で参加します。非公開チャンネルには /invite でボットを招待してください。",
   "slack.appId": "アプリ ID",
@@ -159,7 +178,6 @@ export const slackJa = {
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
   "slack.channelConnected": "チャンネルを接続しました。",
-  "slack.dmSaved": "DM の設定を保存しました。",
   "slack.mentionOnlySavedOn": "@メンションされたときだけ応答します。",
   "slack.mentionOnlySavedOff": "メンションがなくても応答します。",
   "slack.home": "ホームチャンネル",
@@ -189,7 +207,7 @@ export const slackJa = {
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
   "slack.appMenu": "Slack アプリのメニュー",
-  "slack.basicHint": "このエージェントが DM とメンションにどう反応するかです。",
+  "slack.basicHint": "このエージェントがメンションにどう反応するかです。",
   "slack.rolloutSection": "会話スイッチ",
   "slack.rollout": "会話の方式",
   "slack.rolloutHint":
@@ -314,9 +332,6 @@ export const slackJa = {
   "slack.mentionOnlyHint":
     "オンにすると @メンションされたときだけ、オフにするとメンションがなくてもチャンネルへの投稿に応答します。どちらでも、すでに会話中のスレッドの返信にはメンションなしで応答します。",
   "slack.dm": "ダイレクトメッセージ",
-  "slack.dmSetting": "DM を受け取る",
-  "slack.dmHint":
-    "Slack アプリのメッセージタブで1対1の会話を受け取ります。Slack アカウントを連携したメンバーだけが使えます。",
   "slack.public": "公開",
   "slack.private": "非公開",
   "slack.off": "オフ",
@@ -336,6 +351,9 @@ export const slackJa = {
   "slack.botsSave": "保存",
   "slack.botsSaved": "応答するボットを保存しました。",
   "slack.botGone": "Slack から削除済み",
+  "slack.botUnverified": "未確認",
+  "slack.botsUnverifiedHint":
+    "Slack ワークスペースが大きいため、「未確認」のボットは今は確認できませんでした。保存されており、そのまま動作します。",
   "slack.botsTruncated":
     "ワークスペースが大きく、Slack の一覧を最後まで読めませんでした。上にないボットは Slack ユーザー ID で追加してください。追加するとすぐに保存されます。",
   "slack.botAddById": "Slack ユーザー ID で追加",
@@ -345,6 +363,17 @@ export const slackJa = {
     "U または W で始まる Slack ユーザー ID を入力してください。",
   "slack.search": "チャンネルを検索",
   "slack.privateInvite": "/invite が必要",
+  "slack.joinFailed": "参加失敗",
+  "slack.joinFailedWhy":
+    "アーカイブされたチャンネルか、ワークスペースのポリシーがボットの参加を止めました。",
+  "slack.joinFailedRetry":
+    "アーカイブを解除するかポリシーを変えてから、このチャンネルの使用をオフにしてオンに戻すと、もう一度参加します。",
+  "slack.configError": "チャンネル設定の確認が必要",
+  "slack.configErrorWhy":
+    "Slack がアプリのトークンまたは権限を拒否したため、ボットがチャンネルにいるか分かりません。",
+  "slack.configErrorRetry":
+    "Slack アプリを再インストールすると、もう一度確認して参加します。",
+  "slack.slackErrorCode": "(Slack エラー: {code})",
   "slack.pendingApproval": "承認待ち",
   "slack.pendingApprovalHint":
     "エージェントの管理者が承認するまで、このチャンネルのメッセージには返信しません。",
@@ -419,7 +448,13 @@ export const ja: Record<MessageKey, string> = {
   ...membersJa,
   ...teamsJa,
   ...teamBudgetJa,
-  ...agentsJa,
+  ...agentListJa,
+  ...agentNewJa,
+  ...agentSettingsJa,
+  ...agentReleasesJa,
+  ...agentCredentialsJa,
+  ...agentOverviewJa,
+  ...agentAdminsJa,
   ...modelsJa,
   ...settingsJa,
   ...sessionsJa,
@@ -429,6 +464,7 @@ export const ja: Record<MessageKey, string> = {
   ...loginMethodsJa,
   ...loginProvidersJa,
   ...loginSessionsJa,
+  ...dmJa,
   ...executionLimitsJa,
   ...auditLogJa,
   ...outputsJa,
@@ -436,7 +472,13 @@ export const ja: Record<MessageKey, string> = {
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceMcpJa,
-  ...skillsJa,
+  ...skillLibraryJa,
+  ...skillRepositoriesJa,
+  ...skillRepositoryJa,
+  ...skillRepositorySkillsJa,
+  ...skillReviewJa,
+  ...agentSkillsJa,
+  ...skillRepositoryWaitJa,
   ...githubJa,
   ...githubUserLinkJa,
   ...agentGitHubJa,

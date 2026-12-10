@@ -17,6 +17,7 @@ export {
 export {
   dropInputMirror,
   expireUnmirroredInputs,
+  replyAwaitsMirror,
   threadTopicInputs,
   unmirroredWebInputs,
 } from "./conversation-inputs.ts";
@@ -32,12 +33,20 @@ export {
   countedTries,
   keptTurnRequest,
   lockTurnTopic,
+  outsideTry,
+  placeRefusedTry,
   releaseKeptTurnRequest,
   tellSlotFreed,
+  turnGoneUntaken,
   turnOutOnTopic,
   turnOutOnTopicSince,
+  withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
-export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
+export {
+  lockedTurnReadDeleted,
+  markTurnGaveUp,
+  turnThreads,
+} from "./conversation-turns.ts";
 export {
   channelMarksSettledAt,
   directSourceDeletedAt,
@@ -53,15 +62,12 @@ export {
 export { postEngaged } from "./engagements.ts";
 export { linkInputAlias } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
-export {
-  batchWaitingUntil,
-  dropWaitedOutInputs,
-  lockJudgingBatch,
-} from "./judgment-batches.ts";
+export { batchWaitingUntil, lockJudgingBatch } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
   dropBufferedMessage,
   dropTopicIfEmpty,
+  dropUnjudgedInputs,
   dropUnlistenedBuffer,
   editBufferedMessage,
   holdBufferedInput,

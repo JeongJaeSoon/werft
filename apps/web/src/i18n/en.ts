@@ -2,14 +2,22 @@ import { flowEn, formsEn, sessionsEn } from "@werft-ai/react";
 import { achievementRulesEn } from "./achievement-rules.ts";
 import { achievementsEn } from "./achievements.ts";
 import { agentAccessEn } from "./agent-access.ts";
+import { agentAdminsEn } from "./agent-admins.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
+import { agentCredentialsEn } from "./agent-credentials.ts";
 import { agentGitHubEn } from "./agent-github.ts";
+import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
-import { agentsEn } from "./agents.ts";
+import { agentNewEn } from "./agent-new.ts";
+import { agentOverviewEn } from "./agent-overview.ts";
+import { agentReleasesEn } from "./agent-releases.ts";
+import { agentSettingsEn } from "./agent-settings.ts";
+import { agentSkillsEn } from "./agent-skills.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
 import { commonEn } from "./common.ts";
+import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
@@ -30,7 +38,12 @@ import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
 import { shellEn } from "./shell.ts";
-import { skillsEn } from "./skills.ts";
+import { skillLibraryEn } from "./skill-library.ts";
+import { skillRepositoriesEn } from "./skill-repositories.ts";
+import { skillRepositoryEn } from "./skill-repository.ts";
+import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
+import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
+import { skillReviewEn } from "./skill-review.ts";
 import { teamBudgetEn } from "./team-budget.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
@@ -74,8 +87,14 @@ export const slackEn = {
   "agent.tabs.slack": "Slack",
   "agents.flow.channels": "Connect channels",
   "slack.app": "Slack app",
-  "slack.verifyNeeded":
-    "The app is installed, but event registration needs verification. Contact your administrator.",
+  "slack.installLeft.eventsUrl":
+    "The app is installed, but with no https address to receive events, Slack events were not registered. Save an events address in the workspace Slack settings, then press Recheck on the Slack tab.",
+  "slack.installLeft.finalize":
+    "The app is installed, but event registration and channel joins did not finish. Recheck the events address on the Slack tab and look at the channel states.",
+  "slack.installLeft.configError":
+    "The app is installed, but Slack refused the app's token or permissions, so the channels could not be checked. See why in the Slack tab's channel list.",
+  "slack.installLeft.joinFailed":
+    "The app is installed, but the bot could not join a channel. See why in the Slack tab's channel list.",
   "slack.joinHintAuto":
     "The bot automatically joins public channels when responses are enabled. Invite the bot to private channels with /invite.",
   "slack.appId": "App ID",
@@ -159,7 +178,6 @@ export const slackEn = {
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
   "slack.channelConnected": "Channel connected.",
-  "slack.dmSaved": "DM setting saved.",
   "slack.mentionOnlySavedOn": "Responds only when @mentioned.",
   "slack.mentionOnlySavedOff": "Responds without a mention too.",
   "slack.home": "Home channel",
@@ -188,7 +206,7 @@ export const slackEn = {
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
-  "slack.basicHint": "How this agent answers direct messages and mentions.",
+  "slack.basicHint": "How this agent answers mentions.",
   "slack.rolloutSection": "Conversation switch",
   "slack.rollout": "Conversation mode",
   "slack.rolloutHint":
@@ -312,9 +330,6 @@ export const slackEn = {
   "slack.mentionOnlyHint":
     "On: responds only when @mentioned. Off: responds to posts in the channel without a mention too. Either way, replies in a thread it is already talking in get an answer without a mention.",
   "slack.dm": "Direct messages",
-  "slack.dmSetting": "Receive DMs",
-  "slack.dmHint":
-    "Receive one-to-one conversations in the Slack app's Messages tab. Only members who linked their Slack account can use it.",
   "slack.public": "Public",
   "slack.private": "Private",
   "slack.off": "Off",
@@ -334,6 +349,9 @@ export const slackEn = {
   "slack.botsSave": "Save",
   "slack.botsSaved": "Bots to answer saved.",
   "slack.botGone": "Gone from Slack",
+  "slack.botUnverified": "Not checked",
+  "slack.botsUnverifiedHint":
+    "The Slack workspace is too large to check bots marked “Not checked” now. They are saved and still work.",
   "slack.botsTruncated":
     "The workspace is too large to read Slack's whole list. Add a bot missing above by its Slack user ID; it is saved at once.",
   "slack.botAddById": "Add by Slack user ID",
@@ -342,6 +360,16 @@ export const slackEn = {
   "slack.botIdInvalid": "Enter a Slack user ID that starts with U or W.",
   "slack.search": "Find channels",
   "slack.privateInvite": "/invite required",
+  "slack.joinFailed": "Join failed",
+  "slack.joinFailedWhy":
+    "The channel is archived, or a workspace policy kept the bot out.",
+  "slack.joinFailedRetry":
+    "Unarchive it or change the policy, then turn this channel's use off and on to join again.",
+  "slack.configError": "Check channel settings",
+  "slack.configErrorWhy":
+    "Slack refused the app's token or permissions, so whether the bot is in the channel is unknown.",
+  "slack.configErrorRetry": "Reinstall the Slack app to check and join again.",
+  "slack.slackErrorCode": "(Slack error: {code})",
   "slack.pendingApproval": "Awaiting approval",
   "slack.pendingApprovalHint":
     "The bot does not answer in this channel until one of the agent's admins approves it.",
@@ -416,7 +444,13 @@ export const en: Record<MessageKey, string> = {
   ...membersEn,
   ...teamsEn,
   ...teamBudgetEn,
-  ...agentsEn,
+  ...agentListEn,
+  ...agentNewEn,
+  ...agentSettingsEn,
+  ...agentReleasesEn,
+  ...agentCredentialsEn,
+  ...agentOverviewEn,
+  ...agentAdminsEn,
   ...modelsEn,
   ...settingsEn,
   ...sessionsEn,
@@ -426,6 +460,7 @@ export const en: Record<MessageKey, string> = {
   ...loginMethodsEn,
   ...loginProvidersEn,
   ...loginSessionsEn,
+  ...dmEn,
   ...executionLimitsEn,
   ...auditLogEn,
   ...outputsEn,
@@ -433,7 +468,13 @@ export const en: Record<MessageKey, string> = {
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,
-  ...skillsEn,
+  ...skillLibraryEn,
+  ...skillRepositoriesEn,
+  ...skillRepositoryEn,
+  ...skillRepositorySkillsEn,
+  ...skillReviewEn,
+  ...agentSkillsEn,
+  ...skillRepositoryWaitEn,
   ...githubEn,
   ...githubUserLinkEn,
   ...agentGitHubEn,

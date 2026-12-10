@@ -10,8 +10,10 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   clientMessageIdSchema,
+  storesAsSent,
   type UserId,
 } from "@werft-ai/contracts";
+import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type {
   ConversationInputStore,
   WebInputReceipt,
@@ -65,6 +67,8 @@ export type WebInputTurnStart =
   | { outcome: "unknown_input" }
   // Paused or archived.
   | { outcome: "agent_inactive" }
+  // The agent's one-to-one conversations are off.
+  | { outcome: "dm_off" }
   | { outcome: "rollout_off" }
   | { outcome: "no_active_release" }
   | { outcome: "connection_unavailable" }
@@ -72,14 +76,15 @@ export type WebInputTurnStart =
 
 /**
  * Why a web input's turn does not start, the first that holds in this order
- * the one given: the agent deleted, archived, paused, its switch not on, no
- * active release, its connection gone or a runtime this build does not run,
- * the text past a turn's input.
+ * the one given: the agent deleted, archived, paused, its one-to-one
+ * conversations off, its switch not on, no active release, its connection
+ * gone or a runtime this build does not run, the text past a turn's input.
  */
 export const WEB_INPUT_TURN_REFUSAL_ORDER = [
   "unknown_agent",
   "archived",
   "paused",
+  "dm_off",
   "rollout_off",
   "no_active_release",
   "connection_unavailable",
@@ -91,7 +96,11 @@ export type WebInputTurnRefusal = (typeof WEB_INPUT_TURN_REFUSAL_ORDER)[number];
 /** What a web input's turn start knows of its agent, release and text. */
 export type WebInputTurnStanding = {
   /** Null once the agent is deleted. */
-  agent: { status: AgentStatus; rollout: ConversationRollout } | null;
+  agent: {
+    status: AgentStatus;
+    rollout: ConversationRollout;
+    dmEnabled: boolean;
+  } | null;
   release: boolean;
   /** The release's connection is there, and this build runs its runtime. */
   connection: boolean;
@@ -107,6 +116,7 @@ export function webInputTurnRefusal(
     unknown_agent: agent === null,
     archived: agent?.status === "archived",
     paused: agent?.status === "paused",
+    dm_off: agent !== null && !agent.dmEnabled,
     rollout_off: agent !== null && agent.rollout !== "on",
     no_active_release: !standing.release,
     connection_unavailable: !standing.connection,
@@ -197,31 +207,45 @@ export type ReceiveWebInputResult =
         | "not_member"
         // A channel input needs a Slack account in the channel's team.
         | "unlinked"
-        | "topic_not_found";
+        | "topic_not_found"
+        // A DM to an agent whose one-to-one conversations are off: not kept,
+        // so turning them on again answers nothing written meanwhile.
+        | "dm_off";
     }
   | { outcome: "invalid"; field: "client_message_id" | "body" };
+
+/**
+ * The checks `receive` makes of the message itself, for a caller to make
+ * before it writes any row of its own.
+ */
+export function invalidWebInputField(
+  input: Pick<ReceiveWebInput, "clientMessageId" | "body">,
+): "client_message_id" | "body" | null {
+  if (!clientMessageIdSchema.safeParse(input.clientMessageId).success) {
+    return "client_message_id";
+  }
+  // Longer than a turn's input could never be answered: not kept either.
+  if (
+    input.body.length === 0 ||
+    input.body.length > CONVERSATION_TURN_TEXT_MAX ||
+    !storesAsSent(input.body)
+  ) {
+    return "body";
+  }
+  return null;
+}
 
 export function createWebInputService(deps: {
   conversations: Pick<ConversationStore, "findOrCreateConversation">;
   inputs: ConversationInputStore;
   turns: WebInputTurns;
+  agents: Pick<AgentStore, "get">;
 }) {
   async function receive(
     input: ReceiveWebInput,
   ): Promise<ReceiveWebInputResult> {
-    const clientMessageId = clientMessageIdSchema.safeParse(
-      input.clientMessageId,
-    );
-    if (!clientMessageId.success) {
-      return { outcome: "invalid", field: "client_message_id" };
-    }
-    // Longer than a turn's input could never be answered: not kept either.
-    if (
-      input.body.length === 0 ||
-      input.body.length > CONVERSATION_TURN_TEXT_MAX
-    ) {
-      return { outcome: "invalid", field: "body" };
-    }
+    const field = invalidWebInputField(input);
+    if (field !== null) return { outcome: "invalid", field };
     if (
       input.grant?.action !== "conversation.post" ||
       input.grant.decision.outcome !== "allow"
@@ -256,13 +280,23 @@ export function createWebInputService(deps: {
     ) {
       return { outcome: "refused", reason: "not_allowed" };
     }
+    // After the grant's conversation is matched, so one granted another
+    // conversation learns nothing of this agent. Read without a lock: a
+    // turn-off after this is caught where the turn is written. An agent gone
+    // is the turn start's to refuse.
+    if (place.kind === "dm") {
+      const record = await deps.agents.get(input.workspaceId, input.agentId);
+      if (record !== null && !record.agent.dm_enabled) {
+        return { outcome: "refused", reason: "dm_off" };
+      }
+    }
     const taken = await deps.inputs.takeWebInput({
       workspaceId: input.workspaceId,
       agentId: input.agentId,
       requesterUserId: input.requesterUserId,
       conversationId: conversation.id,
       topicId: input.topicId,
-      clientMessageId: clientMessageId.data,
+      clientMessageId: clientMessageIdSchema.parse(input.clientMessageId),
       body: input.body,
     });
     switch (taken.outcome) {
@@ -280,6 +314,7 @@ export function createWebInputService(deps: {
         return { ...taken, turn };
       }
       case "body_mismatch":
+      case "topic_mismatch":
         return { outcome: "conflict" };
       case "not_member":
       case "unlinked":

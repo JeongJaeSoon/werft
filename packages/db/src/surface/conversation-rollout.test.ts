@@ -6,7 +6,6 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   DEFAULT_SURFACE_CEILING,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
@@ -151,18 +150,6 @@ async function rolloutNow(): Promise<string> {
   return rows[0]?.r ?? "";
 }
 
-/** An approval row as the retired approval wrote them; nothing reads it now. */
-async function storedApproval(revoked: boolean) {
-  await client.query(
-    `INSERT INTO slack_notice_approvals
-       (id, workspace_id, agent_id, slack_team_id, notice_version, approved_by,
-        revoked_at, revoked_by)
-     VALUES ($1, $2, $3, $4, 1, $5,
-       CASE WHEN $6 THEN now() END, CASE WHEN $6 THEN $5::uuid END)`,
-    [randomUUID(), ws.id, agentId, TEAM, ws.admin, revoked],
-  );
-}
-
 /** Holds one unmentioned message for the agent; returns whether it was held. */
 async function post(): Promise<string> {
   const ts = `200.${String(++tsSeq).padStart(6, "0")}`;
@@ -176,7 +163,6 @@ async function post(): Promise<string> {
         ts,
         buffered: { slackUserId: "U0PERSON", body: "chatter" },
       },
-      JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
     ),
   );
   return held.outcome;
@@ -206,10 +192,8 @@ async function rolloutReceipts() {
 
 // docs/architecture/state-machines.md, 4. rollout 스위치: every cell of the
 // value held × the value asked × who asks, each on an agent of its own in one
-// database. A stored approval and a revoked install vary across the cells and
-// are asked about by none of them. The approval row turns apart from the
-// caller, so each caller meets none, a revoked and a live one, and an admin
-// asks off → shadow with none.
+// database. A revoked install varies across the cells and is asked about by
+// none of them.
 describe("the conversation switch", () => {
   const VALUES = ["off", "shadow", "on"] as const;
   type Value = (typeof VALUES)[number];
@@ -246,14 +230,6 @@ describe("the conversation switch", () => {
           const name = `${from} → ${to} by ${caller}`;
           await newAgent(`A0CELL${cell}`);
           await forceRollout(from);
-          // 0 none, 1 revoked, 2 live.
-          const approval =
-            (VALUES.indexOf(from) +
-              VALUES.indexOf(to) +
-              CALLERS.indexOf(caller) +
-              2) %
-            3;
-          if (approval > 0) await storedApproval(approval === 1);
           // Turns first: a message not held drops its topic while it is empty.
           const turns = {
             queued: await slackTurn("queued"),
@@ -533,6 +509,14 @@ async function turnNow(id: string) {
   return rows[0];
 }
 
+async function endReasonOf(id: string) {
+  const { rows } = await client.query<{ end_reason: string | null }>(
+    "SELECT end_reason FROM conversation_turns WHERE id = $1",
+    [id],
+  );
+  return rows[0]?.end_reason;
+}
+
 // docs/architecture/state-machines.md, 4. rollout 스위치: what leaving on cancels.
 describe("lowering from on", () => {
   test("a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", async () => {
@@ -566,6 +550,9 @@ describe("lowering from on", () => {
       outcome: "failed",
       reason: "rollout_lowered",
     });
+    // Kept on the turn, as the queue's line goes once its time is up.
+    expect(await endReasonOf(unqueued)).toBe("rollout_lowered");
+    expect(await endReasonOf(queued)).toBe("rollout_lowered");
   });
 
   test("a turn ended before the change is left as it ended", async () => {
@@ -587,6 +574,7 @@ describe("lowering from on", () => {
       outcome: "failed",
       reason: "not_taken",
     });
+    expect(await endReasonOf(id)).toBeNull();
   });
 });
 
@@ -965,25 +953,20 @@ describe("the conversation gate", () => {
   });
 });
 
-// What a deploy of this change does to agents as they stand: the switch is
-// read as stored, and nothing lowers or raises it by itself any more.
-describe("agents as the retired approval left them", () => {
-  test("an agent at off, approved or not, stays off and does not listen", async () => {
-    for (const approval of [null, true, false] as const) {
-      if (approval !== null) await storedApproval(approval);
-      expect(await rolloutNow()).toBe("off");
-      expect(await conversationGate(db, place())).toEqual({
-        open: false,
-        reason: "rollout_off",
-      });
-      expect(await post()).toBe("not_held");
-      expect(await unnoticedSlackChannels(db, { limit: 10 })).toEqual([]);
-    }
+// The switch is read as stored, and nothing lowers or raises it by itself.
+describe("agents as the switch holds them", () => {
+  test("an agent at off stays off and does not listen", async () => {
+    expect(await rolloutNow()).toBe("off");
+    expect(await conversationGate(db, place())).toEqual({
+      open: false,
+      reason: "rollout_off",
+    });
+    expect(await post()).toBe("not_held");
+    expect(await unnoticedSlackChannels(db, { limit: 10 })).toEqual([]);
     expect(await rolloutReceipts()).toEqual([]);
   });
 
-  test("an approved agent at shadow stays at shadow and keeps listening", async () => {
-    await storedApproval(false);
+  test("an agent at shadow stays at shadow and keeps listening", async () => {
     await forceRollout("shadow");
     expect(await conversationGate(db, place())).toEqual({
       open: true,
@@ -992,84 +975,6 @@ describe("agents as the retired approval left them", () => {
     expect(await post()).toBe("held");
     expect(await rolloutNow()).toBe("shadow");
     expect(await rolloutReceipts()).toEqual([]);
-  });
-
-  test("a revoked approval row neither closes the gate nor lowers a raised switch", async () => {
-    await set("shadow");
-    await storedApproval(true);
-    expect(await rolloutNow()).toBe("shadow");
-    expect((await conversationGate(db, place())).open).toBe(true);
-  });
-});
-
-describe("the pre-deploy check for raised agents the approval held closed", () => {
-  const check = async () => {
-    const text = await Bun.file(
-      new URL("./raised-without-notice-approval.sql", import.meta.url),
-    ).text();
-    const { rows } = await client.query<{ agent_id: string }>(text);
-    return rows.map((row) => row.agent_id);
-  };
-
-  test("counts only an approval of the published version, as the retired judgment did", async () => {
-    await forceRollout("shadow");
-    await client.query(
-      `INSERT INTO slack_notice_approvals
-         (id, workspace_id, agent_id, slack_team_id, notice_version, approved_by)
-       VALUES ($1, $2, $3, $4, 2, $5)`,
-      [randomUUID(), ws.id, agentId, TEAM, ws.admin],
-    );
-    expect(await check()).toEqual([agentId]);
-    await storedApproval(false);
-    expect(await check()).toEqual([]);
-  });
-
-  test("lists an agent whose only install was revoked, and leaves out a deleted one", async () => {
-    await forceRollout("shadow");
-    await storedApproval(false);
-    expect(await check()).toEqual([]);
-    await client.query(
-      "UPDATE slack_installations SET status = 'revoked', revoked_at = now() WHERE workspace_id = $1",
-      [ws.id],
-    );
-    expect(await check()).toEqual([agentId]);
-    await client.query(
-      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
-      [agentId, ws.admin],
-    );
-    expect(await check()).toEqual([]);
-  });
-
-  test("lists a raised agent with no approval, a revoked one, an unapproved second team or no live install; not an approved or off one", async () => {
-    expect(await check()).toEqual([]); // off, no approval
-    await forceRollout("shadow");
-    expect(await check()).toEqual([agentId]); // raised, no approval
-    await storedApproval(true);
-    expect(await check()).toEqual([agentId]); // only a revoked one
-    await storedApproval(false);
-    expect(await check()).toEqual([]); // approved for its one team
-    const second = randomUUID();
-    await client.query(
-      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0ROLLOUT', 'T0SECOND')",
-      [second, ws.id],
-    );
-    const identity = randomUUID();
-    await client.query(
-      `INSERT INTO agent_identities
-         (id, workspace_id, agent_id, provider, installation_id, external_principal_id, credential_ref)
-       VALUES ($1, $2, $3, 'slack_bot', $4, 'U0SECOND', 'slack/rollout-bot-2')`,
-      [identity, ws.id, agentId, second],
-    );
-    expect(await check()).toEqual([agentId]); // a second team nobody approved
-    await client.query(
-      "UPDATE agent_identities SET status = 'revoked', revoked_at = now() WHERE agent_id = $1",
-      [agentId],
-    );
-    expect(await check()).toEqual([agentId]); // no live install left
-    await forceRollout("on");
-    expect(await check()).toEqual([agentId]);
-    await forceRollout("off");
-    expect(await check()).toEqual([]);
   });
 });
 
@@ -1123,8 +1028,11 @@ describe("the agent's one-to-one conversations", () => {
     return { conversation: dm.id, topic: await threadTopic(threadTs, dm.id) };
   };
   /** A DM try that ended with no decision and keeps its input to be tried again. */
-  const waitingTry = async (at: { conversation: string; topic: string }) => {
-    const id = await slackTurn("none", "slack", at);
+  const waitingTry = async (
+    at: { conversation: string; topic: string },
+    from: "slack" | "web" = "slack",
+  ) => {
+    const id = await slackTurn("none", from, at);
     await client.query(
       "UPDATE conversation_turns SET state = 'no_decision', ended_at = now() WHERE id = $1",
       [id],
@@ -1208,7 +1116,7 @@ describe("the agent's one-to-one conversations", () => {
     ]);
   });
 
-  test("off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn, the channel's turns and a web input's DM turn", async () => {
+  test("off ends the DM turns not started and the tries waiting, a web input's as a Slack message's, tells each DM thread once, and leaves the leased DM turns and the channel's turns", async () => {
     const first = await dmThread("400.000000");
     const queued = await slackTurn("queued", "slack", first);
     const unqueued = await slackTurn("none", "slack", first);
@@ -1216,32 +1124,43 @@ describe("the agent's one-to-one conversations", () => {
     const second = await dmThread("500.000000");
     const waiting = await waitingTry(second);
     const channel = await slackTurn("queued");
+    const webChannel = await slackTurn("queued", "web");
     const web = await slackTurn("queued", "web", first);
+    const webUnqueued = await slackTurn("none", "web", first);
+    const webLeased = await slackTurn("leased", "web", first);
+    const webWaiting = await waitingTry(first, "web");
     expect(await setDm(false)).toMatchObject({ outcome: "saved" });
     expect(await settingNow()).toBe(false);
-    for (const id of [queued, unqueued]) {
+    for (const id of [queued, unqueued, web, webUnqueued]) {
       expect(await turnNow(id)).toMatchObject({
         state: "no_decision",
         permit_open: false,
       });
+      expect(await endReasonOf(id)).toBe("dm_turned_off");
     }
-    expect(await turnNow(queued)).toMatchObject({
-      queue: "ended",
-      outcome: { outcome: "failed", reason: "dm_turned_off" },
-      sealed: false,
-    });
-    expect(await turnNow(waiting)).toMatchObject({
-      state: "no_decision",
-      queue: "ended",
-      outcome: { outcome: "failed", reason: "dm_turned_off" },
-      sealed: false,
-    });
-    expect(await turnNow(leased)).toMatchObject({
-      state: "running",
-      queue: "leased",
-      permit_open: true,
-    });
-    for (const id of [channel, web]) {
+    for (const id of [queued, web]) {
+      expect(await turnNow(id)).toMatchObject({
+        queue: "ended",
+        outcome: { outcome: "failed", reason: "dm_turned_off" },
+        sealed: false,
+      });
+    }
+    for (const id of [waiting, webWaiting]) {
+      expect(await turnNow(id)).toMatchObject({
+        state: "no_decision",
+        queue: "ended",
+        outcome: { outcome: "failed", reason: "dm_turned_off" },
+        sealed: false,
+      });
+    }
+    for (const id of [leased, webLeased]) {
+      expect(await turnNow(id)).toMatchObject({
+        state: "running",
+        queue: "leased",
+        permit_open: true,
+      });
+    }
+    for (const id of [channel, webChannel]) {
       expect(await turnNow(id)).toMatchObject({
         state: "running",
         queue: "queued",
@@ -1278,7 +1197,8 @@ describe("the agent's one-to-one conversations", () => {
       {
         dm_enabled_before: true,
         dm_enabled_after: false,
-        cancelled_turns: 3,
+        // A web turn has no Slack thread to tell, so is no untold one.
+        cancelled_turns: 6,
         untold_threads: 0,
       },
     ]);

@@ -140,6 +140,72 @@ describe("createShutdown", () => {
     expect(exits).toEqual([1]);
   });
 
+  test("an answer says keep-alive while running and close once shutdown has started", async () => {
+    const { steps, logger, exit } = recorder();
+    const shutdown = createShutdown({ logger, exit, drainMs: 60_000 });
+    const fetch = shutdown.front(() => new Response("ok"));
+    const ask = (headers: Record<string, string> = {}) =>
+      fetch(new Request("http://api.test/x", { headers }));
+
+    expect((await ask()).headers.get("connection")).toBe("keep-alive");
+    expect((await ask({ connection: "close" })).headers.get("connection")).toBe(
+      null,
+    );
+    const server = listener(steps);
+    const done = shutdown.run("SIGTERM", [server], []);
+    expect((await ask()).headers.get("connection")).toBe("close");
+    server.finish();
+    await done;
+  });
+
+  test("a request that came in after Bun's drain answers before any resource closes, and one after that gets a retryable 503 without reaching the handler", async () => {
+    const { steps, logger, exits, exit } = recorder();
+    const shutdown = createShutdown({ logger, exit, drainMs: 60_000 });
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let handled = 0;
+    const fetch = shutdown.front(async () => {
+      handled += 1;
+      await answered;
+      return new Response("ok");
+    });
+    // On a kept-alive connection, which Bun's stop leaves open and serves.
+    const late = fetch(new Request("http://api.test/x"));
+    const done = shutdown.run("SIGTERM", [], [resource(steps, "pool")]);
+    await Bun.sleep(5);
+    expect(steps).not.toContain("close: pool");
+
+    answer();
+    expect((await late).headers.get("connection")).toBe("close");
+    await done;
+    expect(steps).toContain("close: pool");
+    expect(exits).toEqual([0]);
+
+    const refused = await fetch(new Request("http://api.test/x"));
+    expect(handled).toBe(1);
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("connection")).toBe("close");
+    expect(refused.headers.get("retry-after")).toBe("1");
+    expect(await refused.json()).toMatchObject({
+      error: { code: "BACKEND_UNAVAILABLE", retryable: true },
+    });
+  });
+
+  test("a handler still running at the drain deadline does not hold the resources open", async () => {
+    const { steps, logger, exits, exit } = recorder();
+    const shutdown = createShutdown({ logger, exit, drainMs: 10 });
+    const fetch = shutdown.front(() => new Promise<Response>(() => {}));
+    void fetch(new Request("http://api.test/x"));
+    await shutdown.run("SIGTERM", [], [resource(steps, "pool")]);
+    expect(steps).toContain(
+      "warn: Drain deadline passed; closing open connections",
+    );
+    expect(steps).toContain("close: pool");
+    expect(exits).toEqual([0]);
+  });
+
   test("a second signal exits at once without waiting for the drain", async () => {
     const { steps, logger, exits, exit } = recorder();
     const shutdown = createShutdown({ logger, exit, drainMs: 60_000 });

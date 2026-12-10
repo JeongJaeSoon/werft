@@ -1,20 +1,18 @@
 import type { Caller } from "../../access-control/index.ts";
-import { SessionServiceError } from "../../access-control/index.ts";
+import {
+  consoleSessionRequired,
+  consoleUserOf,
+  SessionServiceError,
+} from "../../access-control/index.ts";
 
 /**
  * What both retired writes of pull request settings answer, whatever their
  * body, until the routes are removed. They stay console-only.
  */
 export function refuseRetiredPullRequestSettings(caller: Caller): never {
-  if (
-    caller.subject.surface.kind !== "web" ||
-    caller.subject.principal?.kind !== "user"
-  ) {
-    throw new SessionServiceError(
-      "FORBIDDEN",
+  if (consoleUserOf(caller) === null) {
+    throw consoleSessionRequired(
       "Pull request settings were saved from a signed-in console session, not with an API key",
-      undefined,
-      { reason_code: "web_session_required" },
     );
   }
   throw new SessionServiceError(

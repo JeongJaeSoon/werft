@@ -1,10 +1,8 @@
 import {
-  QUEUE_LONG_SESSION_SEC_DEFAULT,
   QUEUE_LONG_TURN_SEC_DEFAULT,
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
   type SessionId,
-  TURN_YIELD_AFTER_SEC_DEFAULT,
   TURN_YIELD_ENABLED_DEFAULT,
 } from "@werft-ai/contracts";
 import type {
@@ -30,16 +28,26 @@ export const SEAT_RULES = {
   ownerSharePercent: QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   /** How long a slot is kept before its session competes for it again. */
   slotHoldSec: QUEUE_SLOT_HOLD_SEC_DEFAULT,
-  /** A turn that ran this long before it yielded is carried on as long work. */
+  /**
+   * A session whose last turn ran this long is long work, and a running
+   * turn past it is one a yield may be asked of: the turn that yields is
+   * then carried on as long work, never as short work that asks again.
+   */
   longTurnSec: QUEUE_LONG_TURN_SEC_DEFAULT,
-  /** A session whose turns ran this long in the window is long work. */
-  longSessionSec: QUEUE_LONG_SESSION_SEC_DEFAULT,
-  /** The window a session's run time is summed over. */
-  longSessionWindowSec: 86_400,
+  /** A last turn that ended longer ago than this tells nothing. */
+  longWorkWindowSec: 86_400,
   /** Whether a turn that ran long is asked to give its slot up. */
   turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
-  /** How long a turn runs before it may be asked to. */
-  turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
+  /**
+   * How long a short session waits before a running turn is asked for it:
+   * a slot a turn's end gives back meanwhile stops no one.
+   */
+  yieldAskAfterWaitMs: 10_000,
+  /**
+   * How long a session that yielded stands behind the others a yield may
+   * be asked of: a yield spread over owners' work, not piled on one.
+   */
+  yieldedRecentlyMs: 30 * 60_000,
   /**
    * How long a slot a turn yielded is kept for the short session it was
    * asked for: about one scheduler pass.
@@ -68,7 +76,12 @@ export type WaitingSession = {
   since: Date;
   /** When the session last gave a slot back; null when it never held one. */
   releasedAt: Date | null;
-  /** Its turns ran past the long-session time in the window. */
+  /**
+   * How long it has waited from the later of `since` and `releasedAt`, on
+   * the storage clock.
+   */
+  waitedMs: number;
+  /** Its last turn ran the long-turn time, within the window. */
   long: boolean;
   /**
    * Its last launch gave its slot back after waiting for room, less than
@@ -76,8 +89,8 @@ export type WaitingSession = {
    */
   returnedForRoom?: boolean;
   /**
-   * It waits to carry on a long turn that gave its slot up: long work while
-   * it waits, so it is back once no short session waits. Not while
+   * It waits to carry on a long turn that gave its slot up: back once no
+   * short session waits, ahead of other long work (`lineOrderOf`). Not while
    * `returnedForRoom`.
    */
   carriesYield?: boolean;
@@ -88,6 +101,22 @@ export type WaitingSession = {
    */
   gaveSlotByYield?: boolean;
 };
+
+/**
+ * Where a waiting session stands ahead of the line's own order, lowest
+ * first: short work, then a session back to carry on a turn that gave its
+ * slot up, then other long work. A session that carries one on is that
+ * whatever else it has queued, a person's turn ahead of the carried one
+ * included. `planLaunches` picks by it and the line is read by it
+ * (`readLineFacts`), so both go by this one answer.
+ */
+export function lineOrderOf(session: {
+  long: boolean;
+  carriesYield?: boolean;
+}): number {
+  if (session.carriesYield === true) return 1;
+  return session.long ? 2 : 0;
+}
 
 /**
  * A session that gave its slot up by a yield within `yieldEntrustMs` of
@@ -127,7 +156,8 @@ export type OwnerFacts = {
  * from `at` behind every other. Within `holdMs` of `at` no seat is traded
  * between owners who would then run the same, and another session of the
  * same owner is a candidate only once it has waited `holdMs`. A long
- * session waits there as long work: behind every short session in line.
+ * session waits there as long work: behind every short session in line, and
+ * behind every session back to carry a yielded turn on.
  */
 export type Vacate = {
   sessionId: SessionId;
@@ -159,10 +189,11 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * by `SEAT_RULES.humanTieAdvanceMs` — then by key; within that owner the
  * source after the one it was last picked for, and in that source the
  * session in line longest. Every pick counts as one more run by its owner.
- * Short work goes first: while a short session waits, each pick is among
- * the short sessions, and long work — a turn carried back included — takes
- * the seats they leave. The first `entrusted` seats are picked among the
- * short sessions that could have asked for a yield while any waits.
+ * Each pick is among the sessions `lineOrderOf` puts first of those left:
+ * short work while any waits, then the sessions back to carry a yielded
+ * turn on, and other long work takes the seats they leave. The first
+ * `entrusted` seats are picked among the short sessions that could have
+ * asked for a yield while any waits.
  */
 export function planLaunches(input: {
   seats: number;
@@ -208,7 +239,7 @@ export function planLaunches(input: {
   const { vacate } = input;
   let waiting = input.waiting.map((session) => ({
     ...session,
-    long: session.long || session.carriesYield === true,
+    order: lineOrderOf(session),
     line: later(session.since, session.releasedAt),
   }));
   if (vacate !== undefined) {
@@ -234,7 +265,9 @@ export function planLaunches(input: {
       source: vacate.source,
       since: vacate.at,
       releasedAt: vacate.at,
+      waitedMs: 0,
       long: vacate.long,
+      order: lineOrderOf(vacate),
       line: vacate.at,
     });
   }
@@ -257,25 +290,30 @@ export function planLaunches(input: {
   };
 
   const planned: PlannedLaunch[] = [];
+  const SHORT = lineOrderOf({ long: false });
   // A slot a turn yielded is the short session's it was asked for, and a
   // session that gave its slot back for room just now asked no turn to
   // yield: `asked` leaves it out.
-  const shortLine = (asked: boolean) => {
-    const short = new Map<QueueOwnerKey, typeof waiting>();
+  const lineOf = (order: number, asked = false) => {
+    const found = new Map<QueueOwnerKey, typeof waiting>();
     for (const [owner, sessions] of byOwner) {
       const mine = sessions.filter(
         (session) =>
-          !session.long && !(asked && session.returnedForRoom === true),
+          session.order === order &&
+          !(asked && session.returnedForRoom === true),
       );
-      if (mine.length > 0) short.set(owner, mine);
+      if (mine.length > 0) found.set(owner, mine);
     }
-    return short;
+    return found;
   };
   while (planned.length < input.seats) {
     if (byOwner.size === 0) break;
-    const asked = planned.length < entrusted ? shortLine(true) : null;
-    const short = asked !== null && asked.size > 0 ? asked : shortLine(false);
-    const line = short.size > 0 ? short : byOwner;
+    const asked = planned.length < entrusted ? lineOf(SHORT, true) : null;
+    let first = Number.POSITIVE_INFINITY;
+    for (const sessions of byOwner.values()) {
+      for (const session of sessions) first = Math.min(first, session.order);
+    }
+    const line = asked !== null && asked.size > 0 ? asked : lineOf(first);
     let best: { owner: QueueOwnerKey; running: number; line: number } | null =
       null;
     for (const [owner, sessions] of line) {

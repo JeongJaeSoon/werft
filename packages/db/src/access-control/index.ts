@@ -28,8 +28,12 @@ export {
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
-export { expireByAuditRetention } from "./authz-decisions.ts";
-export { plainEnvOf } from "./env-variables.ts";
+export {
+  expireByAuditRetention,
+  pastAuditRetention,
+} from "./authz-decisions.ts";
+export { dmTopicLinkedSince } from "./dm-topic-links.ts";
+export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,
@@ -50,7 +54,7 @@ export {
   type Requester,
 } from "./requester-locks.ts";
 export {
-  approverCandidates,
+  approverCandidatePages,
   behindPrivateChannel,
   channelKindOf,
   createPostgresSessionShareStore,

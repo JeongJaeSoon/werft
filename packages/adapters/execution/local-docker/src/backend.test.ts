@@ -2050,12 +2050,39 @@ describe("LocalDockerBackend.listManaged", () => {
 
     expect(await backend.listManaged()).toEqual([
       {
+        current: true,
         executionId: ours.executionId,
         generation: 1,
         providerRef: expect.any(String),
         sessionId: ours.sessionId,
         state: "running",
       },
+    ]);
+  });
+
+  test("a container from an older or a newer isolation contract is listed as not current", async () => {
+    const older = intentFor({ executionId: "exec-older" });
+    const olderBody = await createBodyOf(older);
+    olderBody.Labels[LABELS.isolation] = "1";
+    docker.add(containerNameFor(older, "test-a"), olderBody);
+    const newer = intentFor({ executionId: "exec-newer" });
+    const newerBody = await createBodyOf(newer);
+    newerBody.Labels[LABELS.isolation] = "9:0123456789abcdef";
+    docker.add(containerNameFor(newer, "test-a"), newerBody);
+    const unlabelled = intentFor({ executionId: "exec-unlabelled" });
+    const unlabelledBody = await createBodyOf(unlabelled);
+    delete unlabelledBody.Labels[LABELS.isolation];
+    docker.add(containerNameFor(unlabelled, "test-a"), unlabelledBody);
+
+    const listed = await backend.listManaged();
+    expect(
+      listed
+        .map(({ current, executionId }) => `${executionId}:${current}`)
+        .sort(),
+    ).toEqual([
+      "exec-newer:false",
+      "exec-older:false",
+      "exec-unlabelled:false",
     ]);
   });
 });

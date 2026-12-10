@@ -15,10 +15,8 @@ import {
 import {
   type AgentIdentityRecord,
   type AgentIdentityStore,
-  type BufferedInputReceipt,
   type ConfigTokenSummary,
   type CreatedSurfaceApp,
-  type InboundInputReceipt,
   lastFour,
   type RotatedConfigToken,
   type SecretAudit,
@@ -33,6 +31,7 @@ import {
   type SurfaceInboundEventInput,
   type SurfaceInboundEventStore,
   type SurfaceInboundFence,
+  type SurfaceInboundReceipt,
   type SurfaceInstallState,
   type SurfaceInstallStore,
   secretOwnerRef,
@@ -443,7 +442,6 @@ export function createMemorySlackAppStore(input: {
         action === "allow"
           ? [...new Set([...before, botUserId])]
           : before.filter((id) => id !== botUserId);
-      if (after.length > change.max) return "too_many";
       allowedBots.set(change.agentId, after);
       return { before, after };
     },
@@ -1111,7 +1109,7 @@ export function createMemorySlackInboundEventStore(
   const lease = new Map<string, MemoryInboundRow>();
   const calls = { seen: 0, record: 0 };
   /** What each completion took, in order. */
-  const inputs: (InboundInputReceipt | BufferedInputReceipt)[] = [];
+  const inputs: SurfaceInboundReceipt[] = [];
   const faults = { record: 0 };
   const held = (fence: SurfaceInboundFence) => {
     const row = [...lease.values()].find((r) => r.id === fence.id);

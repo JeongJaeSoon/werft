@@ -9,13 +9,16 @@ import {
 } from "@werft-ai/contracts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import {
+  type ConversationReplyEffect,
   endMentionTurns,
-  MENTION_TURN_ATTEMPTS,
-  MENTION_TURN_PLACE_RETRY_MS,
-  type MentionTurnAttempt,
   type MentionTurnDue,
   type WebInputTurnDue,
 } from "./conversation-turns.ts";
+import {
+  MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_PLACE_RETRY_MS,
+  type MentionTurnAttempt,
+} from "./mention-turn-retry-store.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
 
 const quiet = { info: () => {}, warn: () => {} };
@@ -38,6 +41,8 @@ function pass(
     ended?: "recorded" | "already_ended";
     /** How the turn ended; no decision unless said. */
     state?: ConversationTurnState;
+    /** What posting its answer does; nothing to post unless said. */
+    replied?: ConversationReplyEffect;
   },
 ) {
   const calls: string[] = [];
@@ -69,7 +74,12 @@ function pass(
         releaseThread: async () => {},
       },
       queue: { outcome: async () => options.queued },
-      replies: { post: log("reply") },
+      replies: {
+        post: async (turnId) => {
+          calls.push(`reply ${turnId}`);
+          return options.replied ?? "none";
+        },
+      },
       reactions: { react: log("react") },
       tasks: { spawn: log("spawn"), route: log("route") },
       calls: {
@@ -87,6 +97,9 @@ function pass(
           inputId: conversationInputIdSchema.parse(randomUUID()),
           attempt: 1,
           counted: 1,
+          outsideTries: 0,
+          firstTriedAt: new Date(Date.now() - HOUR_MS),
+          placeHeldMs: 0,
           // Ended long ago: no wait between tries is left.
           endedAt: new Date(Date.now() - HOUR_MS),
           wentOut: false,
@@ -102,6 +115,9 @@ function pass(
         },
         letGo: async (turnId) => {
           calls.push(`letGo ${turnId}`);
+        },
+        gaveUp: async (turnId) => {
+          calls.push(`gaveUp ${turnId}`);
         },
         waitedPast: async (waitMs) => {
           calls.push(`waitedPast ${waitMs}`);
@@ -139,6 +155,10 @@ function pass(
         return outcome === "queued"
           ? { outcome, turnId }
           : ({ outcome } as WebInputTurnRetryStart);
+      },
+      retryUnasked: async (turnId) => {
+        calls.push(`retryUnasked ${turnId}`);
+        return { outcome: "rollout_off" };
       },
       setStatus: async (turn) => {
         calls.push(`setStatus ${turn.thread.threadTs}`);
@@ -292,18 +312,35 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     }
   });
 
-  test("a try that ended untaken before a mention's take time, as an older slack role queued it, is tried again and counted as before: no line to call again", async () => {
+  test("a try that ended untaken before a mention's take time, as an older slack role queued it, is tried again by time, not by its tries: no line to call again", async () => {
     const tried = [];
-    for (const counted of [1, 2, MENTION_TURN_ATTEMPTS]) {
+    for (const [outsideTries, firstAgoMs] of [
+      [1, 60_000],
+      [MENTION_TURN_ATTEMPTS, 2 * 60_000],
+      // Ended 5 min ago, its next 30 s after: 31 min 30 s from the first.
+      [MENTION_TURN_ATTEMPTS, 36 * 60_000],
+    ] as const) {
       const turn = dueOf();
       const { run, calls } = pass([turn], {
         queued: untaken,
-        attempt: { attempt: counted, counted, waitedOut: false },
+        attempt: {
+          attempt: outsideTries,
+          counted: 0,
+          outsideTries,
+          firstTriedAt: new Date(Date.now() - firstAgoMs),
+          endedAt: new Date(Date.now() - 5 * 60_000),
+          waitedOut: false,
+        },
       });
       await run();
       tried.push(
         calls
-          .filter((call) => call.startsWith("tell") || call.startsWith("retry"))
+          .filter(
+            (call) =>
+              call.startsWith("tell") ||
+              call.startsWith("retry") ||
+              call.startsWith("gaveUp"),
+          )
           .map((call) => call.replace(` ${turn.turnId}`, "")),
       );
     }
@@ -311,7 +348,7 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     expect(tried).toEqual([
       ["tell retrying", "retry"],
       ["tell retrying", "retry"],
-      ["tell failed"],
+      ["gaveUp", "tell failed"],
     ]);
   });
 
@@ -374,6 +411,53 @@ describe("endMentionTurns and a web input's turn", () => {
     expect(result).toMatchObject({ ended: 1, reset: 0, retried: 0 });
   });
 
+  test("a web turn whose answer waits for its topic's mirror is left due, unmarked; once the mirror is placed, the next pass posts it and marks it done", async () => {
+    const turn = webDueOf();
+    const decided = {
+      queued: { outcome: "completed", text: "answer" },
+      state: "decided",
+    } as const;
+    const waiting = pass([turn], { ...decided, replied: "mirror_pending" });
+
+    const first = await waiting.run();
+
+    expect(waiting.calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+    expect(first).toMatchObject({ replied: 0, retried: 0 });
+
+    const placed = pass([turn], {
+      ...decided,
+      ended: "already_ended",
+      replied: "enqueued",
+    });
+    expect(await placed.run()).toMatchObject({ replied: 1 });
+    expect(placed.calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+  });
+
+  test("a web turn whose topic's mirror failed, or went nowhere, ends with no answer posted: marked done", async () => {
+    const turn = webDueOf();
+    const { run, calls } = pass([turn], {
+      queued: { outcome: "completed", text: "answer" },
+      state: "decided",
+      replied: "no_thread",
+    });
+    expect(await run()).toMatchObject({ replied: 0 });
+    expect(calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+  });
+
   test("a web turn that ended with no decision is tried again with its input, the next attempt, and no line goes to Slack", async () => {
     const turn = webDueOf();
     const { run, calls } = pass([turn], {
@@ -394,7 +478,7 @@ describe("endMentionTurns and a web input's turn", () => {
   test("a web turn's third try that ended with no decision is the last: no fourth, and it is marked done", async () => {
     const turn = webDueOf();
     const { run, calls } = pass([turn], {
-      queued: untaken,
+      queued: { outcome: "completed", text: "" },
       attempt: { attempt: 3, counted: MENTION_TURN_ATTEMPTS },
     });
 

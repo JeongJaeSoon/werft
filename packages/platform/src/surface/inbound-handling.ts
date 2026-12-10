@@ -141,7 +141,9 @@ export function tableHandling(
     return work === "open" ? "to_task" : "m2";
   }
   if (input === "mention") {
-    if (work === "open") return "to_task";
+    // Judged first, as a reply is: a By The Way one is answered apart from
+    // the work. Where the channel listens to nothing, the work hears it.
+    if (work === "open") return off ? "to_task" : "m1_to_task";
     return off ? "drop_with_off_notice" : "m2";
   }
   if (input === "top_level") {

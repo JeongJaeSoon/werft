@@ -24,11 +24,13 @@ import type { Database } from "../queries.ts";
 import {
   firstTurnSources,
   fromSessions,
+  newestEventsCursor,
   sessionAlias,
   shareScopeOf,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { threadLinkSession } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
@@ -443,6 +445,55 @@ export function createPostgresConversationReadToolStore(
           createdAt: new Date(row.created_at),
         };
       });
+    },
+
+    async threadTask({ turn, viewer, events }) {
+      if (turn.thread === null || turn.installationId === null) return null;
+      const sessionId = await threadLinkSession(db, {
+        workspaceId: turn.workspaceId,
+        agentId: turn.agentId,
+        installationId: turn.installationId,
+        channelId: turn.thread.channelId,
+        threadTs: turn.thread.ts,
+      });
+      if (sessionId === null) return null;
+      // Seen by the viewer as openTasks sees it, ended or not.
+      const s = sessionAlias("sessions");
+      const visible =
+        viewer === null
+          ? sql`${shareScopeOf("sessions")} IN ('workspace', 'private_channel')`
+          : sessionVisibleTo(db, viewer);
+      const [row] = rowsOf<{
+        id: string;
+        owner_id: string;
+        title: string | null;
+        title_sources: unknown;
+        status: string;
+        created_at: Date | string;
+      }>(
+        await db.execute(sql`
+          SELECT ${s}.id, ${s}.owner_id, ${servedTitle("sessions")} AS title,
+            CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
+              ${firstTurnSources("sessions")}
+            ) END AS title_sources,
+            ${s}.status, ${s}.created_at
+          ${fromSessions("sessions")}
+          WHERE ${s}.id = ${sessionId}::uuid
+            AND ${s}.workspace_id = ${turn.workspaceId}::uuid
+            AND ${visible}`),
+      );
+      if (row === undefined) return null;
+      const set = sourceSetOf(row.title_sources);
+      const shown = row.title !== null && !set.overflow;
+      return {
+        sessionId: row.id,
+        ownerId: row.owner_id,
+        title: shown ? row.title : null,
+        titleSources: shown ? [...set.direct, ...set.inherited] : [],
+        status: row.status,
+        createdAt: new Date(row.created_at),
+        eventsAfter: await newestEventsCursor(db, row.id, events),
+      };
     },
 
     async previousTurn({ workspaceId, topicId, turnId }) {

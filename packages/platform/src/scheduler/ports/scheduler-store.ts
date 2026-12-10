@@ -43,11 +43,8 @@ export type SchedulerDemand = {
   truncated: boolean;
 };
 
-/**
- * What makes work long: a turn that ran `turnSec`, or a session whose turns
- * ran `sessionSec` in the last day.
- */
-export type LongWorkTimes = { turnSec: number; sessionSec: number };
+/** What makes work long: a last turn that ran `turnSec`. */
+export type LongWorkTimes = { turnSec: number };
 
 export type ReserveLaunchInput = {
   backend: ExecutionBackendKind;
@@ -409,6 +406,12 @@ export interface SchedulerStore {
     checkpointRevision: number;
     runtimeKind: string | null;
   }>;
+  /**
+   * Whether a reservation now refuses the session for the takeover it awaits
+   * and for nothing before it. No worker claims it until a takeover or its
+   * release clears the mark, and no reservation is made for it meanwhile.
+   */
+  awaitsTakeover(sessionId: string): Promise<boolean>;
   /** Every recorded image refusal (`WorkerImageRefusal`). */
   workerImageRefusals(): Promise<WorkerImageRefusal[]>;
   /**
@@ -630,6 +633,18 @@ export interface SchedulerStore {
     ref: ExecutionRef,
     observation: ExecutionObservation,
   ): Promise<void>;
+  /**
+   * `recordObservation` for every launch a listing showed still running, in
+   * one write: `observedAt` moves on each row last recorded `running`, and a
+   * row that has left that state since is left as it is. A row another
+   * transaction holds is not waited on; the next pass records it.
+   */
+  recordStillRunning(refs: ExecutionRef[], observedAt: Date): Promise<void>;
+  /**
+   * The open launches of `backend` asked to go (`desiredState` terminated),
+   * as the rows stand now: `desiredStateOf` for all of them in one read.
+   */
+  listKillRequests(backend: ExecutionBackendKind): Promise<ExecutionRef[]>;
   /**
    * Keeps a worker's own word that it gave its lease up
    * (`WORKER_LEASE_LOST_END_REASON`) on the launch's attempts, before the

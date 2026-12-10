@@ -763,6 +763,8 @@ describe("an agent's conversation turns, for its admins", () => {
         "cost_usd",
         "decision",
         "decision_reason",
+        "end_detail",
+        "end_reason",
         "ended_at",
         "id",
         "input_tokens",
@@ -946,6 +948,50 @@ describe("an agent's conversation turns, for its admins", () => {
       cost_usd: "0.003603",
       unpriced_calls: 2,
     });
+  });
+
+  test("names why a turn ended with no decision and the engine's word; a turn ended before these were kept, or decided, names none", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const at = (second: number) => ({
+      conversationId,
+      topicId: place.id,
+      at: `2026-11-25 10:00:0${second}+00`,
+    });
+    const failed = await turn(at(1));
+    const older = await turn(at(2));
+    const decided = await turn(at(3));
+    await client.query(
+      `UPDATE conversation_turns SET state = 'no_decision', decision = NULL,
+        end_reason = 'engine_failed', end_detail = 'api_error'
+       WHERE id = $1`,
+      [failed],
+    );
+    // As a turn ended before the columns came: no reason was written.
+    await client.query(
+      `UPDATE conversation_turns SET state = 'no_decision', decision = NULL
+       WHERE id = $1`,
+      [older],
+    );
+    const page = await read();
+    const ends = new Map(
+      page.items.map((item) => [
+        item.id as string,
+        { reason: item.end_reason, detail: item.end_detail },
+      ]),
+    );
+    expect(ends.get(failed)).toEqual({
+      reason: "engine_failed",
+      detail: "api_error",
+    });
+    expect(ends.get(older)).toEqual({ reason: null, detail: null });
+    expect(ends.get(decided)).toEqual({ reason: null, detail: null });
+    expect(
+      listConversationTurnsResponseSchema.parse({
+        items: page.items.map((item) => ({ ...item, withheld: false })),
+        next_cursor: page.nextCursor,
+      }).items,
+    ).toHaveLength(3);
   });
 
   test("each side of initiator keeps its root kinds, and the two add up to every turn", async () => {
@@ -1183,6 +1229,7 @@ describe("one conversation turn, with what it answered", () => {
       sentAt: "2026-11-25T10:00:00.000Z",
       post: { channelId: PUBLIC, ts: "1764000100.000200" },
     });
+    expect(row?.slackOnly).toBeNull();
     expect(row?.item.id as string).toBe(turnId);
     // Another agent's view of it is none.
     expect(await detail(turnId, OTHER_AGENT)).toBeNull();
@@ -1206,6 +1253,7 @@ describe("one conversation turn, with what it answered", () => {
     const row = await detail(turnId);
     expect(row?.thread).toBeNull();
     expect(row?.message).toMatchObject({ source: "web", post: null });
+    expect(row?.slackOnly).toBeNull();
     expect(row?.closed).toBe(true);
     expect(JSON.stringify(row)).not.toContain("배포");
 
@@ -1219,6 +1267,81 @@ describe("one conversation turn, with what it answered", () => {
       inputs: new Map(),
       answer: null,
     });
+  });
+
+  test("a Slack turn whose input row is gone names its own Slack message from its sources, the queued input's first, and holds no text", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const turnId = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+      requester: { kind: "agent", id: AGENT },
+    });
+    await client.query(
+      "UPDATE conversation_turns SET decision = 'reply' WHERE id = $1",
+      [turnId],
+    );
+    const goneInput = randomUUID();
+    await client.query(
+      `UPDATE conversation_turns SET slack_installation_id = $2,
+        sources = $3::jsonb WHERE id = $1`,
+      [
+        turnId,
+        randomUUID(),
+        JSON.stringify({
+          direct: [
+            { team_id: TEAM, channel_id: PUBLIC, ts: "1764000100.000100" },
+            {
+              input_id: goneInput,
+              team_id: TEAM,
+              channel_id: PUBLIC,
+              ts: "1764000100.000300",
+            },
+          ],
+          inherited: [
+            { team_id: TEAM, channel_id: PUBLIC, ts: "1764000000.000001" },
+          ],
+        }),
+      ],
+    );
+    await queued(turnId, goneInput, place.id);
+    const row = await detail(turnId);
+    expect(row?.message).toBeNull();
+    expect(row?.slackOnly).toEqual({
+      post: { channelId: PUBLIC, ts: "1764000100.000300" },
+    });
+
+    // With no queued input among them, the first direct place.
+    await client.query(
+      "UPDATE conversation_turn_queue SET input_id = $2 WHERE turn_id = $1",
+      [turnId, randomUUID()],
+    );
+    expect((await detail(turnId))?.slackOnly).toEqual({
+      post: { channelId: PUBLIC, ts: "1764000100.000100" },
+    });
+
+    // Sources that name no place: the message is still Slack's, unlinked.
+    await client.query(
+      "UPDATE conversation_turns SET sources = NULL WHERE id = $1",
+      [turnId],
+    );
+    expect((await detail(turnId))?.slackOnly).toEqual({ post: null });
+  });
+
+  test("an operator's turn, whose input is in no row, is no Slack message", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const turnId = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+      requester: { kind: "operator", id: "ops@host" },
+    });
+    await queued(turnId, randomUUID(), place.id);
+    const row = await detail(turnId);
+    expect(row?.message).toBeNull();
+    expect(row?.slackOnly).toBeNull();
   });
 
   test("a web input's holder row and an unknown id are no turn", async () => {
