@@ -24,10 +24,11 @@ Send the address to `POST /v1/workspace/egress-destinations`.
 - `host` is one exact name or IP address. A wildcard, scheme, path, port or zone id in it is 400 `host_invalid`.
 - `port` left out is 443.
 - `agent_id` left out or null allows the address for the whole workspace; an agent id allows it for that agent only. An id that is no agent of this workspace is 404 `agent_not_found`.
-- An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 `credential_route_host`. Agents reach it only through that route.
+- A host and port a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 `credential_route_host`; the host and the port are judged together. Agents reach that host and port only through that route.
 - Every address the name resolves to is judged. Metadata, loopback, link-local, multicast, reserved and unspecified addresses, this installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`.
 - When every address is private (the internal network), it is added as `private` only with `"acknowledge_private": true`; without it, 400 `private_address_unacknowledged`. Agents' code reaches an internal address with no credential and no request check, so send it only once you have checked they should.
 - A name that does not resolve is 503 `unreachable`, and nothing is saved.
+- When this installation's own host list is not yet known or cannot be read, it is 503 `installation_hosts_pending` or `installation_hosts_unavailable`, and nothing is saved. A `retry` to try again soon is attached only when the cause is not yet known.
 - When the same `host:port` is already allowed for the same scope, the answer is 200 with that row as it is. A new address is 201 and leaves a receipt (`allow_egress_destination`).
 - The number of addresses is not counted.
 

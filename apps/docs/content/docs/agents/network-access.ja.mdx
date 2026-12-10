@@ -24,10 +24,11 @@ egress proxy はまだこの表を読まない。表にアドレスを足して�
 - `host` は正確な名前か IP アドレス1つである。ワイルドカード、scheme、パス、ポート、zone id が入っていると 400 `host_invalid` である。
 - `port` を省くと 443 である。
 - `agent_id` を省くか null にするとワークスペース全体に、エージェントの id を入れるとそのエージェントだけに許可する。このワークスペースのエージェントでなければ 404 `agent_not_found` である。
-- 認証情報が載って届くアドレス(モデル接続の endpoint、ワークスペース MCP サーバー、パッケージレジストリ、運用者が認証情報の許可リストに置いた host)は 400 `credential_route_host` である。エージェントはそのアドレスにその経路でだけ届く。
+- 認証情報が載って届く host と port(モデル接続の endpoint、ワークスペース MCP サーバー、パッケージレジストリ、運用者が認証情報の許可リストに置いた host)は、host と port を合わせて見て 400 `credential_route_host` である。エージェントはその host と port にその経路でだけ届く。
 - 名前を解決して出たアドレスをすべて判定する。metadata、loopback、link-local、multicast、予約済み、未指定のアドレス、このインストール自身の host、公開とプライベートが混ざった答えは 400 `address_not_allowed` である。
 - すべてのアドレスがプライベート(内部ネットワーク)なら、`"acknowledge_private": true` を一緒に送ったときだけ `private` として足される。なければ 400 `private_address_unacknowledged` である。内部ネットワークのアドレスには、エージェントのコードが認証情報もリクエストの検査もなしに届くことになるため、それでよいか確かめてから送る。
 - 名前が解決できなければ 503 `unreachable` で、何も保存しない。
+- この設置自身の host 一覧をまだ知らないか読めないときは 503 `installation_hosts_pending` または `installation_hosts_unavailable` で、何も保存しない。原因がまだ分からないときだけ、すぐ再試行を促す `retry` が付く。
 - 同じ範囲に同じ `host:port` が既にあれば、200 でその行をそのまま返す。新しく足すと 201 で、receipt(`allow_egress_destination`)が残る。
 - アドレスの数は数えない。
 
