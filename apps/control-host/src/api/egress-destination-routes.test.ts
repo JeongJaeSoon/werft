@@ -249,6 +249,20 @@ describe("adding an allowed address", () => {
     ).toEqual({ code: "NOT_FOUND", reason: "agent_not_found" });
     expect(await rowCount()).toBe(0);
   });
+
+  // The agent foreign key already keeps another workspace's agent out; only
+  // the store's own check refuses this workspace's archived one.
+  test("an archived agent of this workspace is no agent either", async () => {
+    await pool.query("UPDATE agents SET status = 'archived' WHERE id = $1", [
+      agentsOf.a,
+    ]);
+    expect(
+      await refusal(
+        service.add(admin(), { host: "api.example.com", agent_id: agentsOf.a }),
+      ),
+    ).toEqual({ code: "NOT_FOUND", reason: "agent_not_found" });
+    expect(await rowCount()).toBe(0);
+  });
 });
 
 describe("addresses on the internal network", () => {
