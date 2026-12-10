@@ -261,19 +261,18 @@ const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
  */
 const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
 /**
- * Request body bytes the object store's exchanges together may hold, and
- * as many again model calls'; the other routes have their own room
- * (request-bodies.ts). Bun takes a body off the socket as fast as the
- * client sends it, read or not, so a body is held from the moment its
- * request arrives, waiting for a slot or not, until its exchange ends: the
- * upstream answers from its head, while the body may still be going out.
- * Each request reserves its declared length on arrival, and one that does
- * not fit is answered at once, before Bun has taken any of it: waiting
- * would hold the same bytes. A chunked body reserves as it arrives. The
- * rooms are counted apart, so bundles going to the object store (two of
- * the largest fit) leave a model call its room. main solves the three from
- * the container's memory (bodyRoomsFor); this is the room when no memory
- * is set.
+ * Request body bytes the object store's exchanges together may hold, and as
+ * many again model calls'; the other routes have their own room
+ * (request-bodies.ts). Bun takes a body off the socket as fast as the client
+ * sends it, read or not, so a body is held from the moment its request arrives,
+ * waiting for a slot or not, until its exchange ends: the upstream answers from
+ * its head, while the body may still be going out. Each request reserves its
+ * declared length on arrival, and one that does not fit is answered at once,
+ * before Bun has taken any of it: waiting would hold the same bytes. A chunked
+ * body reserves as it arrives. The rooms are counted apart, so bundles going to
+ * the object store (two of the largest fit) leave a model call its room. main
+ * solves the three from the container's memory (bodyRoomsFor); this is the room
+ * when no memory is set.
  */
 export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
 /**
@@ -971,10 +970,9 @@ export function registeredPrivate(
 }
 
 /**
- * Whether the grant's upstream, if it is dialled under the public rules,
- * is held off the installation's own hosts its grant names: an API judged
- * the name before it granted, and the name may answer this proxy with
- * another address.
+ * Whether the grant's upstream, if it is dialled under the public rules, is
+ * held off the installation's own hosts its grant names: an API judged the name
+ * before it granted, and the name may answer this proxy with another address.
  */
 export function registeredPublicDeny(
   purpose: EgressPurpose,
@@ -989,9 +987,8 @@ export function registeredPublicDeny(
 }
 
 /**
- * Why an upstream under the public rules is not dialled at `addresses`:
- * its name or one of them is in `installation`, in any spelling. Null
- * when none is.
+ * Why an upstream under the public rules is not dialled at `addresses`: its
+ * name or one of them is in `installation`, in any spelling. Null when none is.
  */
 export function installationRefusal(
   host: string,
@@ -1817,16 +1814,13 @@ export function startCredentialProxy(
       // A refusal is an answer about the report, and asking again would get
       // the same one; only an authorizer that could not answer is retried.
       const backoff = usageBackoffMs[tried];
-      if ((status === null || status >= 500) && backoff !== undefined) {
-        try {
-          await untilEnded(Bun.sleep(backoff), stopped.signal);
-          continue;
-        } catch {}
+      if ((status !== null && status < 500) || backoff === undefined) {
+        // The call's ledger row stays and goes on counting its reserve, so
+        // the session's later calls are still judged against it.
+        logger.error("Provider usage went unreported", { ...fields, status });
+        return;
       }
-      // The call's ledger row stays and goes on counting its reserve, so
-      // the session's later calls are still judged against it.
-      logger.error("Provider usage went unreported", { ...fields, status });
-      return;
+      await untilEnded(Bun.sleep(backoff), stopped.signal).catch(() => {});
     }
   }
 
@@ -4210,11 +4204,10 @@ function tracked(
 }
 
 /**
- * A body read through `meter`, which is settled once however the exchange
- * ends: the body in full, broken or cancelled, or the exchange cut, which is
- * all a worker that hung up leaves behind (Bun neither reads nor cancels the
- * body after that, ). A cut stream was still billed for what the
- * upstream had done.
+ * A body read through `meter`, which is settled once however the exchange ends:
+ * the body in full, broken or cancelled, or the exchange cut, which is all a
+ * worker that hung up leaves behind (Bun neither reads nor cancels the body
+ * after that, ). A cut stream was still billed for what the upstream had done.
  */
 function metered(
   body: ReadableStream<Uint8Array> | null,
