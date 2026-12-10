@@ -22,9 +22,10 @@ import {
   type JudgmentContexts,
   renderContext,
 } from "./context-assembler.ts";
-import type {
-  ConversationCallExecutor,
-  ConversationCallResult,
+import {
+  type ConversationCallExecutor,
+  type ConversationCallResult,
+  providerLimited,
 } from "./conversation-call-executor.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
@@ -514,9 +515,7 @@ export function createM1Judge(deps: Deps) {
         if ("callId" in result) {
           attempts += 1;
           modelCalled = true;
-          if (!(result.outcome === "provider_error" && result.status === 429)) {
-            streak = 0;
-          }
+          if (!providerLimited(result)) streak = 0;
         }
         switch (result.outcome) {
           case "answered": {
@@ -544,7 +543,7 @@ export function createM1Judge(deps: Deps) {
           case "timed_out":
           case "unreachable":
           case "provider_error":
-            if (result.outcome === "provider_error" && result.status === 429) {
+            if (providerLimited(result)) {
               // Nobody waits on M1: its next call does not take back at once
               // the room a person's turn is waiting for, and its slot and
               // thread are given back while it waits. Wait as the provider

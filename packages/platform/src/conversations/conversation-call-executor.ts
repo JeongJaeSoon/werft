@@ -244,6 +244,21 @@ export type ConversationCallExecutor = ReturnType<
 >;
 
 /**
+ * Whether the provider turned the call away for its limits, which is waited
+ * out and never counted as a try: a 429, or a 529 (overloaded). A 503 says
+ * nothing more here, since a 5xx reaches the executor as its status alone,
+ * so it stays a failure.
+ */
+export function providerLimited<T>(
+  result: ConversationCallResult<T>,
+): result is Extract<ConversationCallResult<T>, { outcome: "provider_error" }> {
+  return (
+    result.outcome === "provider_error" &&
+    (result.status === 429 || result.status === 529)
+  );
+}
+
+/**
  * How far ahead a 429's `retry-after` or reset is read: a wait past it is
  * read as this, so a far one still comes to a date.
  */
