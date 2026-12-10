@@ -1430,7 +1430,7 @@ export async function a2Statements(
       enqueueEmergencyStopNotice(tx, {
         ...haltPlace,
         receiptId: haltReceipt,
-        text: "stopped",
+        stoppedBy: person,
       }),
     ),
   );

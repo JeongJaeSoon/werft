@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { SLACK_EMERGENCY_STOP_TEXT } from "@werft-ai/contracts";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type { Pool } from "pg";
 import {
   Chaos,
@@ -430,15 +430,11 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       channelPosts.map(({ method, threadTs, text }) => ({
         method,
         threadTs,
-        text,
+        said: Object.values(SLACK_NOTICE_MESSAGES).some(
+          (line) => line.emergencyStop === text,
+        ),
       })),
-    ).toEqual([
-      {
-        method: "chat.postMessage",
-        threadTs: null,
-        text: SLACK_EMERGENCY_STOP_TEXT,
-      },
-    ]);
+    ).toEqual([{ method: "chat.postMessage", threadTs: null, said: true }]);
     expect(channelUpdates).toEqual([]);
   }, 600_000);
 

@@ -395,6 +395,7 @@
     "UPDATE slack_outbox SET error_code = $1 WHERE (agent_id = $2::uuid AND installation_id IN ($3::uuid)) AND channel_id = $4 AND status = 'sending' AND kind <> 'emergency_stop_notice'"
   ],
   "enqueueEmergencyStopNotice": [
+    "SELECT coalesce( (SELECT nr.runtime_config_snapshot ->> 'language' FROM agent_releases nr WHERE nr.id = (SELECT a.active_release_id FROM agents a WHERE a.id = $1::uuid) AND nr.runtime_config_snapshot ->> 'language' IN ('ko', 'en', 'ja')), (SELECT u.locale FROM users u WHERE u.id = $2::uuid) ) AS locale",
     "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, created_at) SELECT $1::uuid, $2::uuid, $3::uuid, a.id, i.id, 'emergency_stop_notice', $4, '', $5::jsonb, $6, clock_timestamp() FROM slack_installations i JOIN slack_apps a ON a.app_id = i.app_id WHERE i.id = $7::uuid ON CONFLICT (dedupe_key) DO NOTHING",
     "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],

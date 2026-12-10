@@ -670,7 +670,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       bindingId: first.binding.id,
       reason: "a leak suspected",
-      text: "stopped",
       managerRoles: MANAGERS,
     });
     expect(stopped.outcome).toBe("stopped");
@@ -749,7 +748,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       bindingId,
       reason: "a leak suspected",
-      text: "stopped",
       managerRoles: MANAGERS,
     });
     expect(stopped.outcome).toBe("stopped");

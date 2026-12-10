@@ -255,7 +255,7 @@ export const slackEn = {
   "slack.judgments.hintOn":
     "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
   "slack.judgments.knobs":
-    "If judgments come too often or too rarely, adjust the channel's listening, its judgments per hour, or the agent instructions in the repository (AGENTS.md).",
+    "If judgments come too often or too rarely, adjust the channel's listening or the agent instructions in the repository (AGENTS.md). The cost of judgments is set by the team's monthly budget.",
   "slack.judgments.forbidden":
     "Only workspace admins and this agent's admins see its judgments.",
   "slack.judgments.loading": "Loading judgments",
@@ -312,7 +312,8 @@ export const slackEn = {
   "slack.judgments.reason.invalid_target": "No message to answer",
   "slack.judgments.reason.budget_refused": "Budget refused",
   "slack.judgments.reason.concurrency_limited": "Concurrency limit",
-  "slack.judgments.reason.rate_limited": "Over the hourly cap",
+  "slack.judgments.reason.rate_limited":
+    "Over the hourly cap of an earlier version",
   "slack.judgments.reason.input_too_large": "Input too large",
   "slack.judgments.reason.no_active_release": "No active release",
   "slack.judgments.reason.model_unavailable": "Model unavailable",
@@ -325,6 +326,7 @@ export const slackEn = {
   "slack.homeChannel": "Home channel",
   "slack.homeUnset": "Not selected",
   "slack.channelId": "Channel ID: {id}",
+  "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
   "slack.mentionOnlyHint":

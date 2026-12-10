@@ -261,7 +261,7 @@ export const slackKo = {
   "slack.judgments.hintOn":
     "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
-    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 시간당 판단 상한, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다.",
+    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 팀의 월 예산으로 정합니다.",
   "slack.judgments.forbidden":
     "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
@@ -317,7 +317,7 @@ export const slackKo = {
   "slack.judgments.reason.invalid_target": "답할 글을 고르지 못함",
   "slack.judgments.reason.budget_refused": "예산 거절",
   "slack.judgments.reason.concurrency_limited": "동시 호출 상한",
-  "slack.judgments.reason.rate_limited": "시간당 상한 넘김",
+  "slack.judgments.reason.rate_limited": "이전 판의 시간당 상한 넘김",
   "slack.judgments.reason.input_too_large": "입력이 너무 큼",
   "slack.judgments.reason.no_active_release": "활성 릴리스 없음",
   "slack.judgments.reason.model_unavailable": "모델을 쓸 수 없음",
@@ -330,6 +330,7 @@ export const slackKo = {
   "slack.homeChannel": "홈 채널",
   "slack.homeUnset": "선택 안 됨",
   "slack.channelId": "채널 ID: {id}",
+  "slack.archivedChannel": "#{name} (보관됨)",
   "slack.channelsLoading": "채널을 불러오는 중입니다",
   "slack.botId": "봇 ID",
   "slack.mentionOnlyHint":

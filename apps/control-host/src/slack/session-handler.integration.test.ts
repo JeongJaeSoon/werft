@@ -46,7 +46,6 @@ import {
   DEFAULT_SURFACE_CEILING,
   GITHUB_CEILING_NONE,
   SESSION_SCOPE_VALUES,
-  SLACK_EMERGENCY_STOP_TEXT,
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
@@ -8564,7 +8563,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -8667,7 +8665,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -8729,7 +8726,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -8941,7 +8937,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -9020,7 +9015,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -9072,7 +9066,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                text: SLACK_EMERGENCY_STOP_TEXT,
                 managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
@@ -9194,7 +9187,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                text: SLACK_EMERGENCY_STOP_TEXT,
                 managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
@@ -15244,7 +15236,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );

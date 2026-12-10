@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
-  RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   type SessionEventPayload,
   SLACK_DM_THREAD_REQUIRED_CODE,
@@ -160,6 +159,7 @@ import {
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
+import { noticeLocale } from "./notice-locale.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -268,25 +268,6 @@ const starterLocale = sql<UserLocale | null>`(
     ${sessionLinks.createdBy}
   )
 )`;
-
-/**
- * The language a Slack thread's notice is written in: the agent card's, as
- * the release given fixed it, else, its card following the user, the Werft
- * language of the person given (whoever started the session or the turn).
- * Null for neither; the reader falls back to English.
- */
-export function noticeLocale(
-  release: SQL,
-  person: SQL,
-): SQL<UserLocale | null> {
-  return sql<UserLocale | null>`coalesce(
-  (SELECT nr.runtime_config_snapshot ->> 'language'
-   FROM agent_releases nr
-   WHERE nr.id = ${release}
-     AND nr.runtime_config_snapshot ->> 'language' IN (${sqlLiterals(RESPONSE_LANGUAGE_VALUES)})),
-  ${person}
-)`;
-}
 
 // The language the agent answers in, as its worker is told: its release's fixed
 // response language, else, following the user, the thread's. What the work
