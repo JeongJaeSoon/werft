@@ -2560,6 +2560,29 @@ describe("startCredentialProxy", () => {
       expect(auth.reported).toHaveLength(3);
     });
 
+    test("a stopped proxy sends no report again, and says the report went unsent", async () => {
+      const up = upstream(() =>
+        Response.json({ model: "m", usage: { input_tokens: 1 } }),
+      );
+      const auth = authorizer(
+        provider(up),
+        () => new Response(null, { status: 503 }),
+      );
+      const lines: string[] = [];
+      const server = proxy(auth.url, up.port, {
+        usageReportBackoffMs: [50, 50],
+        logger: createProxyLogger("warn", (line) => lines.push(line)),
+      });
+      await (await messages(server.port)).text();
+      await until(() => auth.reported.length === 1);
+      server.stop();
+      await Bun.sleep(300);
+      expect(auth.reported).toHaveLength(1);
+      expect(
+        lines.filter((line) => line.includes("Provider usage went unreported")),
+      ).toHaveLength(1);
+    });
+
     test("a call whose report was given up on stays in the ledger, and the proxy leaves the session's next call to it", async () => {
       const up = upstream(() =>
         Response.json({ model: "m", usage: { input_tokens: 1 } }),
