@@ -334,6 +334,7 @@ domains:
       - tests/receipt-writes.
       - tests/server-file-read.
       - tests/server-auth-wiring.
+      - tests/server-heartbeat-wiring.
       - tests/shell-early-close.
       - tests/no-owner-role.
       - tests/codex-purge-setting.

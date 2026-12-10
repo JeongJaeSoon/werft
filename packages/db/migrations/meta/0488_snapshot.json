@@ -1,5 +1,5 @@
 {
-  "id": "d7f77691-e639-42f8-aa83-444d6deeb727",
+  "id": "15b174d9-183f-4eb9-b64c-57b0da42b1ee",
   "prevId": "6c4f4fd3-6454-46c0-bc22-e40f17e88b3d",
   "version": "7",
   "dialect": "postgresql",
@@ -7634,6 +7634,12 @@
         },
         "input_kept_until": {
           "name": "input_kept_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input_unanswered_at": {
+          "name": "input_unanswered_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -24986,98 +24992,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.workspace_egress_destinations": {
-      "name": "workspace_egress_destinations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "host": {
-          "name": "host",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "port": {
-          "name": "port",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "network": {
-          "name": "network",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "workspace_egress_destinations_workspace_id_workspaces_id_fk": {
-          "name": "workspace_egress_destinations_workspace_id_workspaces_id_fk",
-          "tableFrom": "workspace_egress_destinations",
-          "tableTo": "workspaces",
-          "columnsFrom": ["workspace_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "workspace_egress_destinations_agent_fk": {
-          "name": "workspace_egress_destinations_agent_fk",
-          "tableFrom": "workspace_egress_destinations",
-          "tableTo": "agents",
-          "columnsFrom": ["workspace_id", "agent_id"],
-          "columnsTo": ["workspace_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "workspace_egress_destinations_scope_host_key": {
-          "name": "workspace_egress_destinations_scope_host_key",
-          "nullsNotDistinct": true,
-          "columns": ["workspace_id", "agent_id", "host", "port"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "workspace_egress_destinations_value_check": {
-          "name": "workspace_egress_destinations_value_check",
-          "value": "\"workspace_egress_destinations\".\"port\" BETWEEN 1 AND 65535 AND \"workspace_egress_destinations\".\"network\" IN ('public', 'private') AND \"workspace_egress_destinations\".\"host\" <> '' AND \"workspace_egress_destinations\".\"host\" = lower(\"workspace_egress_destinations\".\"host\") AND \"workspace_egress_destinations\".\"host\" !~ '[*/ ]'"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.workspace_mcp_connections": {

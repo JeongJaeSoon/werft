@@ -50,6 +50,7 @@ import {
   leaseChoices,
   leaseRequester,
 } from "./turn-lease-order.ts";
+import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
 
 // A lease taken now would come after the turn's `leaseBy`.
@@ -949,7 +950,8 @@ export async function endMentionTurns(deps: {
         if (line === "budget") result.budgetRefused += 1;
         else result.gaveUp += 1;
       }
-      await deps.retries.letGo(turnId);
+      // Unanswered: its input stays its days, for no try after it.
+      await deps.retries.keepUnanswered(turnId, at);
       if (told === "silent") return "none" as const;
       return "told" as const;
     };
@@ -1251,6 +1253,8 @@ export async function endMentionTurns(deps: {
       });
     }
   }
+  if (Date.now() >= deps.deadline) return result;
+  result.failed += await letGoUnansweredInputs({ ...deps, at: now() });
   if (Date.now() >= deps.deadline) return result;
   for (const thread of await deps.statuses.claimThreads(
     deps.limit,
