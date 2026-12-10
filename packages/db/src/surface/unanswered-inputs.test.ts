@@ -384,5 +384,4 @@ describe("an unanswered input and what else lets inputs go", () => {
       unansweredAt: "2026-12-20T03:00:00.000Z",
     });
   });
-
 });
