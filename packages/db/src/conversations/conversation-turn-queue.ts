@@ -27,7 +27,16 @@ import {
   sealWithKey,
   slotFree,
 } from "@werft-ai/platform";
-import { and, eq, inArray, isNotNull, max, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { topicCallInProgress } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -251,6 +260,8 @@ export async function keptTurnRequest(
       and(
         eq(queue.turnId, turnId),
         sql`${queue.inputKeptUntil} > clock_timestamp()`,
+        // Given up: kept to be seen, never for a try after it.
+        isNull(queue.inputUnansweredAt),
       ),
     );
   if (row?.nonce == null || row.ciphertext == null) return null;
@@ -292,6 +303,75 @@ export async function releaseKeptTurnRequest(
     .update(queue)
     .set({ turnNonce: null, turnCiphertext: null, inputKeptUntil: null })
     .where(and(eq(queue.turnId, turnId), isNotNull(queue.inputKeptUntil)));
+}
+
+/** How long the input of a message never answered is kept after its tries. */
+export const UNANSWERED_INPUT_KEPT_DAYS = 7;
+
+/**
+ * Keeps the input of a try whose retries were given up with no answer for
+ * UNANSWERED_INPUT_KEPT_DAYS from `at`, in place of letting it go. No next
+ * try reads it. A try that kept none, or one already kept so, is left as it is.
+ */
+export async function keepUnansweredInput(
+  tx: Database,
+  turnId: ConversationTurnId,
+  at: Date,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversation_turn_queue
+    SET input_unanswered_at = ${at.toISOString()}::timestamptz,
+      input_kept_until = ${at.toISOString()}::timestamptz
+        + make_interval(days => ${UNANSWERED_INPUT_KEPT_DAYS}::int)
+    WHERE turn_id = ${turnId}::uuid AND turn_ciphertext IS NOT NULL
+      AND input_unanswered_at IS NULL`);
+}
+
+/** Lets go at once of the unanswered inputs of a message Slack deleted. */
+export async function dropUnansweredInputsOf(
+  tx: Database,
+  message: {
+    workspaceId: string;
+    teamId: string;
+    channelId: string;
+    ts: string;
+  },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversation_turn_queue q
+    SET turn_nonce = NULL, turn_ciphertext = NULL,
+      input_kept_until = NULL, input_unanswered_at = NULL
+    FROM conversation_inputs i
+    WHERE i.id = q.input_id AND q.input_unanswered_at IS NOT NULL
+      AND i.workspace_id = ${message.workspaceId}::uuid
+      AND i.slack_team_id = ${message.teamId}
+      AND i.slack_channel_id = ${message.channelId}
+      AND i.slack_ts = ${message.ts}`);
+}
+
+/**
+ * Lets go of up to `limit` unanswered inputs kept past their days by `at`;
+ * answers how many. A try still queued, running or waiting for its next try
+ * holds no mark, so none of those goes here.
+ */
+export async function forgetUnansweredInputs(
+  tx: Database,
+  at: Date,
+  limit: number,
+): Promise<number> {
+  return rowsOf(
+    await tx.execute(sql`
+      UPDATE conversation_turn_queue
+      SET turn_nonce = NULL, turn_ciphertext = NULL,
+        input_kept_until = NULL, input_unanswered_at = NULL
+      WHERE turn_id IN (
+        SELECT turn_id FROM conversation_turn_queue
+        WHERE input_unanswered_at IS NOT NULL
+          AND input_kept_until <= ${at.toISOString()}::timestamptz
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED)
+      RETURNING turn_id`),
+  ).length;
 }
 
 /**
@@ -649,7 +729,11 @@ export function createPostgresConversationTurnQueue(
         .update(queue)
         .set({ turnNonce: null, turnCiphertext: null, inputKeptUntil: null })
         .where(
-          sql`${queue.inputKeptUntil} <= ${now.toISOString()}::timestamptz`,
+          and(
+            sql`${queue.inputKeptUntil} <= ${now.toISOString()}::timestamptz`,
+            // An unanswered input's own pass counts what it lets go.
+            isNull(queue.inputUnansweredAt),
+          ),
         ),
     );
   }

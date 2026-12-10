@@ -21,7 +21,6 @@ import {
 } from "./mention-turn-retry-store.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
 
-const quiet = { info: () => {}, warn: () => {} };
 const HOUR_MS = 60 * 60_000;
 
 /** One pass over `due`, each turn's queue answering `queued`. */
@@ -43,9 +42,22 @@ function pass(
     state?: ConversationTurnState;
     /** What posting its answer does; nothing to post unless said. */
     replied?: ConversationReplyEffect;
+    /** How many unanswered inputs the pass lets go; none unless said. */
+    forgetUnanswered?: number | "throws";
   },
 ) {
   const calls: string[] = [];
+  const kept: Date[] = [];
+  const forgetLimits: number[] = [];
+  const logged: { level: string; message: string; fields: unknown }[] = [];
+  const logger = {
+    info: (message: string, fields?: Record<string, unknown>) => {
+      logged.push({ level: "info", message, fields });
+    },
+    warn: (message: string, fields?: Record<string, unknown>) => {
+      logged.push({ level: "warn", message, fields });
+    },
+  };
   // A web turn has no Slack thread, so its store says no line goes out.
   const web = new Set(
     due.filter((turn) => "web" in turn).map((turn) => turn.turnId),
@@ -116,6 +128,15 @@ function pass(
         letGo: async (turnId) => {
           calls.push(`letGo ${turnId}`);
         },
+        keepUnanswered: async (turnId, at) => {
+          calls.push(`keepUnanswered ${turnId}`);
+          kept.push(at);
+        },
+        forgetUnanswered: async (_at, limit) => {
+          forgetLimits.push(limit);
+          if (options.forgetUnanswered === "throws") throw new TypeError();
+          return options.forgetUnanswered ?? 0;
+        },
         gaveUp: async (turnId) => {
           calls.push(`gaveUp ${turnId}`);
         },
@@ -168,9 +189,9 @@ function pass(
       claimMs: 60_000,
       limit: 10,
       deadline: Date.now() + 10_000,
-      logger: quiet,
+      logger,
     });
-  return { run, calls };
+  return { run, calls, kept, forgetLimits, logged };
 }
 
 const dueOf = (
@@ -287,7 +308,7 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
   });
 
-  test("a try that waited out its take time untaken ends on the line to call again: no try after it, its input let go, its thread set back", async () => {
+  test("a try that waited out its take time untaken ends on the line to call again: no try after it, its input kept unanswered, its thread set back", async () => {
     // Its first try, and one its thread was told a line of while it waited
     // (under a key read as going out): neither is tried again.
     for (const attempt of [
@@ -306,7 +327,8 @@ describe("endMentionTurns and a turn that waits for its place", () => {
         `tell expired ${turn.turnId}`,
       ]);
       expect(calls).not.toContain(`retry ${turn.turnId}`);
-      expect(calls).toContain(`letGo ${turn.turnId}`);
+      expect(calls).toContain(`keepUnanswered ${turn.turnId}`);
+      expect(calls).not.toContain(`letGo ${turn.turnId}`);
       expect(calls).toContain("setStatus 1.2");
       expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
     }
@@ -653,5 +675,91 @@ describe("a try its writer never queued", () => {
       ]);
       expect(result).toMatchObject({ unfinished: 0 });
     }
+  });
+});
+
+describe("endMentionTurns and a message given up unanswered", () => {
+  const modelEnd = { outcome: "failed", reason: "runtime_failed" } as const;
+
+  test("each way a message is given up keeps its input unanswered at the pass's time, never let go: its tries used, its budget refused, its call too large, its take time waited out", async () => {
+    const cases = [
+      ["tries used", { counted: MENTION_TURN_ATTEMPTS }, undefined, "failed"],
+      ["budget", {}, "budget", "budget"],
+      ["too large", { callTooLarge: true }, undefined, "too_large"],
+      ["waited out", { waitedOut: true }, undefined, "expired"],
+    ] as const;
+    for (const [name, attempt, refusal, line] of cases) {
+      const turn = dueOf();
+      const before = Date.now();
+      const { run, calls, kept } = pass([turn], {
+        queued: name === "waited out" ? untaken : modelEnd,
+        attempt,
+        ...(refusal === undefined ? {} : { refusal }),
+      });
+
+      await run();
+
+      expect([name, calls]).toEqual([
+        name,
+        expect.arrayContaining([
+          `tell ${line} ${turn.turnId}`,
+          `keepUnanswered ${turn.turnId}`,
+        ]),
+      ]);
+      expect([name, calls]).toEqual([
+        name,
+        expect.not.arrayContaining([`letGo ${turn.turnId}`]),
+      ]);
+      expect(kept).toHaveLength(1);
+      expect(kept[0]?.getTime()).toBeGreaterThanOrEqual(before);
+      expect(kept[0]?.getTime()).toBeLessThanOrEqual(Date.now());
+    }
+  });
+
+  test("a try followed by its next try lets its input go and keeps nothing unanswered", async () => {
+    const turn = dueOf();
+    const { run, calls } = pass([turn], {
+      queued: modelEnd,
+      attempt: { counted: 1 },
+    });
+
+    await run();
+
+    expect(calls).toContain(`retry ${turn.turnId}`);
+    expect(calls).toContain(`letGo ${turn.turnId}`);
+    expect(calls).not.toContain(`keepUnanswered ${turn.turnId}`);
+  });
+
+  test("the pass lets go of unanswered inputs past their keep and logs how many, one line with the count alone; none let go, no line", async () => {
+    const some = pass([], { queued: "pending", forgetUnanswered: 3 });
+    await some.run();
+    expect(some.forgetLimits).toEqual([10]);
+    expect(some.logged).toEqual([
+      {
+        level: "info",
+        message: "Unanswered inputs let go past their keep",
+        fields: { forgotten: 3 },
+      },
+    ]);
+
+    const none = pass([], { queued: "pending", forgetUnanswered: 0 });
+    await none.run();
+    expect(none.forgetLimits).toEqual([10]);
+    expect(none.logged).toEqual([]);
+  });
+
+  test("a failure letting go of unanswered inputs is counted and warned of by its error's name, and the pass goes on", async () => {
+    const failing = pass([], { queued: "pending", forgetUnanswered: "throws" });
+
+    const result = await failing.run();
+
+    expect(result).toMatchObject({ failed: 1 });
+    expect(failing.logged).toEqual([
+      {
+        level: "warn",
+        message: "Unanswered inputs not let go; tried again",
+        fields: { error_name: "TypeError" },
+      },
+    ]);
   });
 });

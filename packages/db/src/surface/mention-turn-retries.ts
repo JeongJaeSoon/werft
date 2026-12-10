@@ -33,7 +33,9 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import {
   countedTries,
+  forgetUnansweredInputs,
   inputTexts,
+  keepUnansweredInput,
   keptTurnRequest,
   markTurnGaveUp,
   outsideTry,
@@ -322,6 +324,14 @@ export function createPostgresMentionTurnRetries(
 
     async letGo(turnId) {
       await releaseKeptTurnRequest(db, turnId);
+    },
+
+    async keepUnanswered(turnId, at) {
+      await keepUnansweredInput(db, turnId, at);
+    },
+
+    forgetUnanswered(at, limit) {
+      return forgetUnansweredInputs(db, at, limit);
     },
 
     async gaveUp(turnId) {
