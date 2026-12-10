@@ -26,6 +26,7 @@ On the agent's **Access** tab, under **Skills**, choose **Attach a skill** and p
 | **Forbidden** | Keeps the skill out of that agent's sessions |
 
 - A skill is only on or off for each agent. A session started from the web, Slack or the API gets the same skills.
+- Skills are used only in task sessions. A short conversation turn that answers a Slack mention or DM, or a [one-to-one conversation](/agents/dm) in the web console, right away carries no skill, so the agent answers that the skill is not in its list. For work that needs a skill, write something like "Start this as a new task" so the agent opens a new task ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 - A repository's skill shows in the agent screens only after an admin switches it on in the repository screen. Only the attachment is made agent by agent. An uploaded skill that is attached to the workspace as required goes to every agent.
 - A pinned attachment stays on the version you picked. Attach again to use a new version. An attachment made with `follow: true` (in the web, "follows the current version") follows whichever version is current.
 
@@ -35,7 +36,7 @@ With **default install** on for a skill, each agent created afterwards starts wi
 
 - A skill with no current version (its versions are only pending, rejected or archived), a repository skill that is switched off or whose repository was removed, and a name the workspace already attaches or forbids are not attached to a new agent even when default install is on.
 - The way to turn it on or off is the API. With the session of a workspace admin signed in to the console, send `{"default_install": true}` or `false` to `PUT /v1/workspace/skills/{name}/default-install`. An API key is refused with 403 `web_session_required`. A name that was never registered is a 404. A change leaves a receipt. The current value is `default_install` on each skill in `GET /v1/workspace/skills`.
-- The default install of a workspace MCP server is set the same way with `PUT /v1/workspace/mcp-servers/{id}/default-install`. A server starts on; turning it off makes new agents start with that server off ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
+- The default install of a workspace MCP server is set the same way with `PUT /v1/workspace/mcp-servers/{id}/default-install`. A server starts on; turning it off makes new agents start with that server off. A server that needs authentication (OAuth or a static token), though, starts off for new agents while the workspace's connection to it is not active (`active`), even with its default install on ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 
 What is attached by default can be taken off agent by agent. On the agent's **Access** tab, the **Skills** section shows that agent's skill attachments; a skill added by default install shows as one the agent attached itself, and **Remove** takes it off. The **Workspace MCP servers** section has an on/off switch for each server (`Turn on <server name>`), so a server that is on by default can be turned off for that agent alone. Changing a default install does not change this choice for agents that already exist.
 
