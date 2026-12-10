@@ -118,6 +118,7 @@ import { apiDatabases } from "../../apps/control-host/src/api/databases.ts";
 import { createApiPool } from "../../apps/control-host/src/api/pool.ts";
 import { registerWorkerRoutes } from "../../apps/control-host/src/api/routes/workers/worker.ts";
 import { PostgresSessionNotifier } from "../../apps/control-host/src/api/session-notifier.ts";
+import { createShutdown } from "../../apps/control-host/src/api/shutdown.ts";
 import { withRoleDatabase } from "../../apps/control-host/src/job-database.ts";
 import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
 import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
@@ -1065,11 +1066,21 @@ try {
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: (request, bun) =>
-      app.fetch(request, {
-        setIdleTimeout: (seconds: number) => bun.timeout(request, seconds),
-        clientAddress: bun.requestIP(request)?.address ?? "127.0.0.1",
-      }),
+    // The product's front: it puts `connection: keep-alive` on every answer,
+    // which the egress proxy needs to reuse its upstream connections.
+    fetch: createShutdown({ logger: silent }).front(
+      (
+        request: Request,
+        bun: {
+          timeout(r: Request, seconds: number): void;
+          requestIP(r: Request): { address: string } | null;
+        },
+      ) =>
+        app.fetch(request, {
+          setIdleTimeout: (seconds: number) => bun.timeout(request, seconds),
+          clientAddress: bun.requestIP(request)?.address ?? "127.0.0.1",
+        }),
+    ),
   });
   const apiPort = Number(server.port);
   // Each second: the proxy's RSS, against the links the workers last said
