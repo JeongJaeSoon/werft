@@ -311,7 +311,7 @@ export const slackEn = {
   "slack.judgments.reason.unclear": "Unclear",
   "slack.judgments.reason.invalid_target": "No message to answer",
   "slack.judgments.reason.budget_refused": "Budget refused",
-  "slack.judgments.reason.concurrency_limited": "Concurrency limit",
+  "slack.judgments.reason.concurrency_limited": "Deferred to wait its turn",
   "slack.judgments.reason.rate_limited":
     "Over the hourly cap of an earlier version",
   "slack.judgments.reason.input_too_large": "Input too large",

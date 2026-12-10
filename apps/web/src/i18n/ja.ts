@@ -313,7 +313,7 @@ export const slackJa = {
   "slack.judgments.reason.unclear": "はっきりしない",
   "slack.judgments.reason.invalid_target": "答える投稿がない",
   "slack.judgments.reason.budget_refused": "予算で拒否",
-  "slack.judgments.reason.concurrency_limited": "同時呼び出しの上限",
+  "slack.judgments.reason.concurrency_limited": "順番待ちのため見送り",
   "slack.judgments.reason.rate_limited": "以前の版の1時間の上限超え",
   "slack.judgments.reason.input_too_large": "入力が大きすぎる",
   "slack.judgments.reason.no_active_release": "有効なリリースなし",

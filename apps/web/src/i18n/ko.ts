@@ -316,7 +316,7 @@ export const slackKo = {
   "slack.judgments.reason.unclear": "분명하지 않음",
   "slack.judgments.reason.invalid_target": "답할 글을 고르지 못함",
   "slack.judgments.reason.budget_refused": "예산 거절",
-  "slack.judgments.reason.concurrency_limited": "동시 호출 상한",
+  "slack.judgments.reason.concurrency_limited": "순서를 기다려 미룸",
   "slack.judgments.reason.rate_limited": "이전 판의 시간당 상한 넘김",
   "slack.judgments.reason.input_too_large": "입력이 너무 큼",
   "slack.judgments.reason.no_active_release": "활성 릴리스 없음",
