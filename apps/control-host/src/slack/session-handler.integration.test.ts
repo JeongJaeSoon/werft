@@ -6880,9 +6880,18 @@ describe.each(ENGINES)(
         [0, 1],
         [0, 0],
       ]);
-      // Its input let go as it ended: nothing is kept for a next try.
-      expect(await queuedOf(fixture)).toEqual([
-        { state: "ended", keptUntil: null },
+      // Its input kept unanswered 7 days from when it was given up, for no
+      // next try.
+      expect(
+        (await queuedOf(fixture)).map((row) => [
+          row.state,
+          row.keptUntil?.toISOString(),
+        ]),
+      ).toEqual([
+        [
+          "ended",
+          new Date(past.getTime() + 7 * 24 * 60 * MINUTE_MS).toISOString(),
+        ],
       ]);
       expect((await mentionTurnsOf(fixture)).map((turn) => turn.state)).toEqual(
         ["no_decision"],
@@ -6975,8 +6984,16 @@ describe.each(ENGINES)(
 
       expect(passes.reduce((sum, pass) => sum + pass.gaveUp, 0)).toBe(1);
       expect(passes.reduce((sum, pass) => sum + pass.retried, 0)).toBe(0);
-      expect(await queuedOf(fixture)).toEqual([
-        { state: "ended", keptUntil: null },
+      expect(
+        (await queuedOf(fixture)).map((row) => [
+          row.state,
+          row.keptUntil?.toISOString(),
+        ]),
+      ).toEqual([
+        [
+          "ended",
+          new Date(past.getTime() + 7 * 24 * 60 * MINUTE_MS).toISOString(),
+        ],
       ]);
       slack.messages.length = 0;
       await sendOutbox();
@@ -7279,11 +7296,13 @@ describe.each(ENGINES)(
         line(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
-      // Its kept input is let go with it.
-      expect(await taskOfTurn(turn.turn_id)).toMatchObject({
-        nonce: null,
-        keptUntil: null,
-      });
+      // Unanswered: its kept input stays 7 days from that pass, for no try
+      // after it.
+      const kept = await taskOfTurn(turn.turn_id);
+      expect(kept?.nonce).not.toBeNull();
+      const left = (kept?.keptUntil?.getTime() ?? 0) - Date.now();
+      expect(left).toBeGreaterThan(7 * 24 * 60 * 60_000 - 5 * 60_000);
+      expect(left).toBeLessThanOrEqual(7 * 24 * 60 * 60_000);
     });
 
     // Holds the topic's one place with a call of another turn of it.
@@ -8725,7 +8744,7 @@ describe.each(ENGINES)(
       expect(postsIn("100.000100")).toEqual([]);
     });
 
-    test("an account's line written before its input could not go is counted", async () => {
+    test("an account's line written before its input could not go or be kept unanswered is counted", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -8738,7 +8757,9 @@ describe.each(ENGINES)(
       await db.execute(sql`
         CREATE FUNCTION refuse_let_go() RETURNS trigger AS $$
         BEGIN
-          IF OLD.turn_ciphertext IS NOT NULL AND NEW.turn_ciphertext IS NULL THEN
+          IF (OLD.turn_ciphertext IS NOT NULL AND NEW.turn_ciphertext IS NULL)
+            OR (OLD.input_unanswered_at IS NULL
+              AND NEW.input_unanswered_at IS NOT NULL) THEN
             RAISE EXCEPTION 'let go refused';
           END IF;
           RETURN NEW;

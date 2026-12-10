@@ -1,6 +1,6 @@
 {
-  "id": "6c4f4fd3-6454-46c0-bc22-e40f17e88b3d",
-  "prevId": "0fe66608-1a4d-4ce6-b162-da8c4a672b07",
+  "id": "15b174d9-183f-4eb9-b64c-57b0da42b1ee",
+  "prevId": "6c4f4fd3-6454-46c0-bc22-e40f17e88b3d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7634,6 +7634,12 @@
         },
         "input_kept_until": {
           "name": "input_kept_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input_unanswered_at": {
+          "name": "input_unanswered_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

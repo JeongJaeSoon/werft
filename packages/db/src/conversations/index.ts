@@ -31,6 +31,9 @@ export {
 } from "./conversation-store.ts";
 export {
   countedTries,
+  dropUnansweredInputsOf,
+  forgetUnansweredInputs,
+  keepUnansweredInput,
   keptTurnRequest,
   lockTurnTopic,
   outsideTry,
