@@ -90,6 +90,30 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     ).toBe("true");
   });
 
+  test("a server on for the agent but left out of its session says why; one that is off or rides says nothing", async () => {
+    const items = [
+      server(1, { on: true, session_left_out: "session_full" }),
+      server(2, { on: false, session_left_out: "session_full" }),
+      server(3, { on: true }),
+    ];
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items }),
+    });
+    const mcp = await section();
+    await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
+    const row = (name: string) =>
+      within(mcp)
+        .getAllByRole("listitem")
+        .find((item) => item.textContent?.includes(name)) as HTMLElement;
+    expect(row("srv-1").textContent).toContain(
+      "서버를 2 MiB까지 차례대로 싣는데, 이 서버 앞에서 가득 차 이번 세션에는 빠집니다.",
+    );
+    expect(row("srv-2").textContent).not.toContain("2 MiB");
+    expect(row("srv-3").textContent).not.toContain("2 MiB");
+  });
+
   test("every server is on by default; turning one off sends the rest", async () => {
     const items = [1, 2, 3].map((n) => server(n, { on: true }));
     const { api } = renderAt(ACCESS, {

@@ -586,7 +586,7 @@ describe("스킬 저장소 추가", () => {
           },
         ],
       }),
-      "저장소의 skill 목록을 읽을 수 없습니다. 스킬 디렉터리가 너무 많습니다. A repository lists at most 200 skill directories",
+      "저장소의 skill 목록을 읽을 수 없습니다. 이전 판 API가 스킬 디렉터리 수 때문에 읽지 못했다고 알렸습니다. 지금 판은 스킬을 세지 않습니다. A repository lists at most 200 skill directories",
     ],
     [
       "marketplace.json이 틀림",
@@ -3988,7 +3988,7 @@ describe("행과 경고의 표시", () => {
     await rowOf("pdf");
     expect(
       screen.getByText(
-        "스킬 디렉터리가 너무 많습니다. A repository lists at most 200 skill directories",
+        "이전 판 API가 스킬 디렉터리 수 때문에 읽지 못했다고 알렸습니다. 지금 판은 스킬을 세지 않습니다. A repository lists at most 200 skill directories",
       ),
     ).toBeDefined();
   });

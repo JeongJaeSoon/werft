@@ -4,6 +4,7 @@ import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   DiscoverWorkspaceMcpServerResponse,
   PutWorkspaceMcpToolsRequest,
+  WorkspaceMcpLeftOutReason,
   WorkspaceMcpServer,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -41,7 +42,12 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
-import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import {
+  isMessageKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
@@ -83,6 +89,13 @@ export const MCP_STATE_BADGE = {
   active: "green",
   needs_reauth: "amber",
 } as const;
+
+/** Why a server is not in a session, as its message; the agent's MCP tab uses it too. */
+export const MCP_LEFT_OUT_MESSAGE = {
+  server_too_large: "workspaceMcp.leftOut.server_too_large",
+  tools_unfinished: "workspaceMcp.leftOut.tools_unfinished",
+  session_full: "workspaceMcp.leftOut.session_full",
+} as const satisfies Record<WorkspaceMcpLeftOutReason, MessageKey>;
 
 type Dialogs =
   | { readonly kind: "disconnect" | "delete" | "token" | "client" }
@@ -395,6 +408,13 @@ function ServerRow({
             <Code>{`mcp__${name}__*`}</Code>
           </Text>
         </RowLines>
+        {server.session_left_out ? (
+          <Alert variant="amber">
+            <AlertDescription>
+              {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {reauth ? (
           <Alert variant="amber">
             <AlertDescription>{reauth}</AlertDescription>

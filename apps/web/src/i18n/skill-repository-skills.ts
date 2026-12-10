@@ -41,7 +41,8 @@ export const skillRepositorySkillsKo = {
     "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 다시 켜면 지금 보이는 이름으로 켜집니다.",
   "skills.repos.issue.tree_truncated":
     "GitHub가 저장소의 파일 목록을 다 주지 않았습니다.",
-  "skills.repos.issue.too_many_skills": "스킬 디렉터리가 너무 많습니다.",
+  "skills.repos.issue.too_many_skills":
+    "이전 판 API가 스킬 디렉터리 수 때문에 읽지 못했다고 알렸습니다. 지금 판은 스킬을 세지 않습니다.",
   "skills.repos.issue.path_too_long": "스킬 디렉터리의 경로가 너무 깁니다.",
   "skills.repos.issue.listing_too_large": "SKILL.md 파일의 합이 너무 큽니다.",
   "skills.repos.tag.updateHeld": "업데이트 막힘",
@@ -228,7 +229,8 @@ export const skillRepositorySkillsEn = {
     "SKILL.md no longer names the skill it was switched on as, so the switch was turned off. Switched on again, it goes by the name it shows now.",
   "skills.repos.issue.tree_truncated":
     "GitHub did not return the repository's whole file list.",
-  "skills.repos.issue.too_many_skills": "Too many skill directories.",
+  "skills.repos.issue.too_many_skills":
+    "An older API reported that it could not read this because of the number of skill directories. This version does not count skills.",
   "skills.repos.issue.path_too_long": "A skill directory's path is too long.",
   "skills.repos.issue.listing_too_large":
     "The SKILL.md files are too large together.",
@@ -420,7 +422,8 @@ export const skillRepositorySkillsJa = {
     "SKILL.md の名前がオンにしたときの名前と違うため、スイッチをオフにしました。もう一度オンにすると、現在表示されている名前でオンになります。",
   "skills.repos.issue.tree_truncated":
     "GitHub がリポジトリのファイル一覧をすべては返しませんでした。",
-  "skills.repos.issue.too_many_skills": "スキルディレクトリが多すぎます。",
+  "skills.repos.issue.too_many_skills":
+    "古い版の API が、スキルディレクトリの数のため読み取れなかったと伝えました。この版はスキルを数えません。",
   "skills.repos.issue.path_too_long": "スキルディレクトリのパスが長すぎます。",
   "skills.repos.issue.listing_too_large":
     "SKILL.md ファイルの合計が大きすぎます。",

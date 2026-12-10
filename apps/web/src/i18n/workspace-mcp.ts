@@ -28,7 +28,13 @@ export const workspaceMcpKo = {
   "workspaceMcp.reauth.expired":
     "token이 만료됐고 갱신할 수 없습니다. 다시 연결하세요.",
   "workspaceMcp.tools": "도구 {count}개",
-  "workspaceMcp.toolsSkipped": "{count}개 제외(이름이 맞지 않거나 상한 초과)",
+  "workspaceMcp.toolsSkipped": "{count}개 제외(이름이 맞지 않거나 겹침)",
+  "workspaceMcp.leftOut.server_too_large":
+    "도구 목록이 2 MiB를 넘어 이 서버는 어느 세션에도 실리지 않습니다.",
+  "workspaceMcp.leftOut.tools_unfinished":
+    "도구 목록을 끝까지 읽지 못해 이 서버는 어느 세션에도 실리지 않습니다.",
+  "workspaceMcp.leftOut.session_full":
+    "서버를 2 MiB까지 차례대로 싣는데, 이 서버 앞에서 가득 차 이번 세션에는 빠집니다.",
   "workspaceMcp.toolsReadAt": "{at}에 읽음",
   "workspaceMcp.namespace": "도구 이름 {namespace}",
   "workspaceMcp.actingAs.title": "이 계정으로 동작함",
@@ -127,7 +133,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.error.ALREADY_EXISTS":
     "이미 쓰는 이름입니다. 이 워크스페이스의 다른 서버가 쓰고 있습니다.",
   "workspaceMcp.error.MCP_SERVER_QUOTA_EXCEEDED":
-    "MCP 설정이 세션 하나가 실어 갈 수 있는 크기(서버 64개)를 넘습니다. 쓰지 않는 서버를 지운 뒤 등록하세요.",
+    "이전 판 API가 서버 수 때문에 등록을 거절했다고 알렸습니다. 지금 판은 서버를 세지 않고, 세션에는 서버를 2 MiB까지 차례대로 싣습니다.",
   "workspaceMcp.error.name_reserved":
     "github, browser, memory, werft는 쓸 수 없는 이름입니다.",
   "workspaceMcp.error.url_invalid":
@@ -302,7 +308,13 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.reauth.expired":
     "The token expired and cannot be refreshed. Reconnect.",
   "workspaceMcp.tools": "{count} tools",
-  "workspaceMcp.toolsSkipped": "{count} left out (bad name or over the limit)",
+  "workspaceMcp.toolsSkipped": "{count} left out (bad or repeated name)",
+  "workspaceMcp.leftOut.server_too_large":
+    "Its tool list is over 2 MiB, so no session carries this server.",
+  "workspaceMcp.leftOut.tools_unfinished":
+    "Its tool list was not read to the end, so no session carries this server.",
+  "workspaceMcp.leftOut.session_full":
+    "Servers ride in order up to 2 MiB, and the servers before this one filled it, so it is left out of this session.",
   "workspaceMcp.toolsReadAt": "read {at}",
   "workspaceMcp.namespace": "Tool names {namespace}",
   "workspaceMcp.actingAs.title": "Runs as this account",
@@ -400,7 +412,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.ALREADY_EXISTS":
     "That name is taken by another server of this workspace.",
   "workspaceMcp.error.MCP_SERVER_QUOTA_EXCEEDED":
-    "The MCP settings would be larger than one session can carry (64 servers). Delete a server you no longer use first.",
+    "An older API reported that it refused the registration because of the number of servers. This version does not count servers; a session carries servers in order up to 2 MiB.",
   "workspaceMcp.error.name_reserved":
     "github, browser, memory and werft cannot be used as names.",
   "workspaceMcp.error.url_invalid":
@@ -576,7 +588,13 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.reauth.expired":
     "token の期限が切れ、更新できません。再接続してください。",
   "workspaceMcp.tools": "ツール {count} 個",
-  "workspaceMcp.toolsSkipped": "{count} 個を除外（名前が不正か上限超過）",
+  "workspaceMcp.toolsSkipped": "{count} 個を除外（名前が不正か重複）",
+  "workspaceMcp.leftOut.server_too_large":
+    "ツール一覧が 2 MiB を超えるため、このサーバーはどのセッションにも載りません。",
+  "workspaceMcp.leftOut.tools_unfinished":
+    "ツール一覧を最後まで読めなかったため、このサーバーはどのセッションにも載りません。",
+  "workspaceMcp.leftOut.session_full":
+    "サーバーは 2 MiB まで順に載せます。このサーバーより前で埋まったため、今回のセッションには載りません。",
   "workspaceMcp.toolsReadAt": "{at} に読み込み",
   "workspaceMcp.namespace": "ツール名 {namespace}",
   "workspaceMcp.actingAs.title": "このアカウントで動作",
@@ -677,7 +695,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.ALREADY_EXISTS":
     "この名前はこのワークスペースの別のサーバーが使っています。",
   "workspaceMcp.error.MCP_SERVER_QUOTA_EXCEEDED":
-    "MCP の設定が、1 つのセッションが持てる大きさ(サーバー 64 個)を超えます。使わないサーバーを削除してから登録してください。",
+    "古い版の API が、サーバーの数のため登録を拒否したと伝えました。この版はサーバーを数えず、セッションにはサーバーを 2 MiB まで順に載せます。",
   "workspaceMcp.error.name_reserved":
     "github、browser、memory、werft は名前に使えません。",
   "workspaceMcp.error.url_invalid":
