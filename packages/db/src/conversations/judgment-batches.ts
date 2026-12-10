@@ -23,11 +23,11 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { judgmentCellFree } from "./conversation-cells.ts";
 import {
   engagedJudgmentsInWindow,
   heldForReply,
 } from "./conversation-judgments.ts";
-import { judgmentSlotFree } from "./conversation-slots.ts";
 import { tellSlotFreed } from "./conversation-turn-queue.ts";
 import { channelMarksSettledAt } from "./deleted-sources.ts";
 import { bufferedBytes, rowColumns, stillListened } from "./judgment-buffer.ts";
@@ -306,7 +306,7 @@ async function openBatch(
 
 /**
  * Until when (a time in SQL) a judging batch's judge waits, on the
- * provider's limit or in line for a slot, holding no slot (`slotsInUse`).
+ * provider's limit or in line for a slot, holding no slot (`cellsInUse`).
  * Taking its slot back it writes the time it did: from then it holds one
  * again, and its judge's deadline is counted (`failOverdue`).
  */
@@ -377,7 +377,7 @@ export function createPostgresJudgmentBatchStore(
         let free: Promise<boolean> | undefined;
         const slotFree = () => {
           if (slots === undefined) return Promise.resolve(true);
-          free ??= judgmentSlotFree(tx, at, slots);
+          free ??= judgmentCellFree(tx, at, slots);
           return free;
         };
         await failOverdue(tx, at);

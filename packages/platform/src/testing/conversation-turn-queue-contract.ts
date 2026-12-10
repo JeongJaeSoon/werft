@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationInputId,
   type ConversationRuntimeTurn,
@@ -42,12 +42,12 @@ const done: ConversationTurnResult = { outcome: "completed", text: "answer" };
 /** The runtime's side over the subject's queue, on a clock the test moves. */
 function harness(
   subject: ConversationTurnQueueSubject,
-  slots = CONVERSATION_SLOTS_DEFAULT,
+  cells = CONVERSATION_CELLS_DEFAULT,
 ) {
   let clock = START.getTime();
   const turns = createConversationRuntimeTurns({
     queue: subject.queue,
-    slots,
+    cells,
     now: () => new Date(clock),
     // A waiting poll moves the clock instead of the test's time.
     sleep: async (ms) => {
@@ -741,7 +741,7 @@ export function conversationTurnQueueContract(
               [...heads.values()],
               counts,
               inUse,
-              CONVERSATION_SLOTS_DEFAULT,
+              CONVERSATION_CELLS_DEFAULT,
             )[0] ?? null
           );
         };

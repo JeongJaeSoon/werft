@@ -1,5 +1,5 @@
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -1317,10 +1317,10 @@ export function createConversationRuntimeTurns(deps: {
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
   /**
-   * The installation's slots, read at each lease; left out, the setting's
+   * The installation's cells, read at each lease; left out, the setting's
    * default. A read that fails hands out no turn.
    */
-  slots?: Setting<number>;
+  cells?: Setting<number>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1412,7 +1412,7 @@ export function createConversationRuntimeTurns(deps: {
               slots,
             });
           const slots = await readSetting(
-            deps.slots ?? CONVERSATION_SLOTS_DEFAULT,
+            deps.cells ?? CONVERSATION_CELLS_DEFAULT,
           ).catch(async (error: unknown) => {
             // With no slot nothing goes out, but the queue still hears a
             // runtime ask: its waiting turns wait on, not ended untaken. The

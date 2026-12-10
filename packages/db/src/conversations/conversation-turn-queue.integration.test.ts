@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
@@ -29,7 +29,7 @@ import {
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
-import { slotsInUse } from "./conversation-slots.ts";
+import { cellsInUse } from "./conversation-cells.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -39,7 +39,7 @@ const now = new Date("2026-11-24T00:00:00.000Z");
 const lease = {
   now,
   leaseMs: CONVERSATION_TURN_LEASE_MS,
-  slots: CONVERSATION_SLOTS_DEFAULT,
+  slots: CONVERSATION_CELLS_DEFAULT,
 };
 const entry = (
   attempt = 1,
@@ -792,7 +792,7 @@ integration(
             runtimeId: runtime(),
             now,
             leaseMs: 1_000,
-            slots: CONVERSATION_SLOTS_DEFAULT,
+            slots: CONVERSATION_CELLS_DEFAULT,
           })
         )?.turn_id,
       ).toBe(expiring.turn_id);
@@ -819,7 +819,7 @@ integration(
             runtimeId: runtime(),
             now: later,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            slots: CONVERSATION_SLOTS_DEFAULT,
+            slots: CONVERSATION_CELLS_DEFAULT,
           })
         )?.turn_id,
       ).toBe(next.turn_id);
@@ -930,7 +930,7 @@ integration("the installation's slots across API processes", () => {
       // Whatever else holds a slot while they wait, and one slot more.
       const held = await a.db.transaction(
         async (tx) =>
-          (await slotsInUse(tx, sql`${at(5_000).toISOString()}::timestamptz`))
+          (await cellsInUse(tx, sql`${at(5_000).toISOString()}::timestamptz`))
             .total,
       );
       const back = await Promise.all(
@@ -977,7 +977,7 @@ integration("the installation's slots across API processes", () => {
       // Room for the turn and the judgment both: the thread is what one of
       // them must leave to the other.
       const slots =
-        (await a.db.transaction(async (tx) => slotsInUse(tx, sql`now()`)))
+        (await a.db.transaction(async (tx) => cellsInUse(tx, sql`now()`)))
           .total + 2;
 
       let elapsed = 0;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationJudgmentId,
   type ConversationTopicId,
@@ -1700,7 +1700,7 @@ describe("an unasked turn its topic's place was refused, tried again", () => {
         runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        slots: CONVERSATION_SLOTS_DEFAULT,
+        slots: CONVERSATION_CELLS_DEFAULT,
       });
 
     expect(await lease()).toBeNull();

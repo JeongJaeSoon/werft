@@ -135,7 +135,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 - limit を読めないとき（cgroup の外で動くとき、limit がないとき）は 8 とし、起動ログ `conversation_runtime.turns_at_once` に理由を残します。
 - 計算が 1 未満なら 1 とし、ターンは一つずつ順に動きます。推奨の最小は 762Mi（1 ターン）で、既定の 2560Mi を推奨します。
 
-同時に動かすターンを増やすには、`conversationRuntime.resources` の request と limit を一緒に上げます。たとえば 8Gi なら 30 ターン、15Gi なら 59 ターンです。Compose の環境では、`conversation-runtime` サービスの `mem_limit` が同じ limit として入り、同じ計算に従います。Web コンソールの実行制限の画面では、会話の枠の下にランタイムが伝えた同時ターン数が表示されます。会話の枠（`conversation_slots`）がそれより大きいと、超える枠は判断だけが使います。
+同時に動かすターンを増やすには、`conversationRuntime.resources` の request と limit を一緒に上げます。たとえば 8Gi なら 30 ターン、15Gi なら 59 ターンです。Compose の環境では、`conversation-runtime` サービスの `mem_limit` が同じ limit として入り、同じ計算に従います。Web コンソールの実行制限の画面では、会話の枠の下にランタイムが伝えた同時ターン数が表示されます。会話の枠（`conversation_cells`）がそれより大きいと、超える枠は判断だけが使います。
 
 <a id="지원되는-변경-선택" />
 #### 変更方法の選択と対応状況

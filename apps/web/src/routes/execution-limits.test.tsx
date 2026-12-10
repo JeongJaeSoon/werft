@@ -63,7 +63,7 @@ const DEFAULTS: InstallationConfig = {
   queue_long_session_sec: entry(1200),
   turn_yield_enabled: entry(true),
   turn_yield_after_sec: entry(1800),
-  conversation_slots: entry(16),
+  conversation_cells: entry(16),
   session_archive: { available: true, reason: null },
 };
 
@@ -730,7 +730,7 @@ describe("설정 › 실행 한도의 세션 기록 보관", () => {
 
 describe("설정 › 실행 한도의 대화 칸", () => {
   const REPORTED_AT = "2026-12-08T03:00:00.000Z";
-  const slotsOf = (
+  const cellsOf = (
     turns: number | null | undefined,
     reportedAt: string | null = turns == null ? null : REPORTED_AT,
   ): InstallationConfig => ({
@@ -743,14 +743,13 @@ describe("설정 › 실행 한도의 대화 칸", () => {
         }),
   });
   const TURNS_OVER =
-    "대화 런타임은 메모리에 맞춰 대화 턴을 8개까지 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다.";
-  const UNKNOWN =
-    "대화 런타임이 대화 턴을 몇 개까지 함께 돌리는지 아직 모릅니다.";
+    "대화 런타임은 메모리에 맞춰 대화 턴을 8개 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다.";
+  const UNKNOWN = "대화 런타임이 대화 턴을 몇 개 함께 돌리는지 아직 모릅니다.";
 
   test("칸이 런타임이 함께 돌리는 턴보다 많으면 그 수와 넘는 칸은 판단만 쓴다는 것을 적는다", async () => {
     renderAt(
       PAGE,
-      routes(() => slotsOf(8)),
+      routes(() => cellsOf(8)),
     );
     const area = await sectionOf("대화 칸");
     await waitFor(() => expect(area.textContent).toContain(TURNS_OVER));
@@ -759,12 +758,11 @@ describe("설정 › 실행 한도의 대화 칸", () => {
   test("칸이 그 수 이하이면 수만 적고, 고쳐 쓰는 칸 값을 따라 바뀐다", async () => {
     renderAt(
       PAGE,
-      routes(() => slotsOf(30)),
+      routes(() => cellsOf(30)),
     );
     const user = await setupUser();
     const area = await sectionOf("대화 칸");
-    const turns =
-      "대화 런타임은 메모리에 맞춰 대화 턴을 30개까지 함께 돌립니다.";
+    const turns = "대화 런타임은 메모리에 맞춰 대화 턴을 30개 함께 돌립니다.";
     await waitFor(() => expect(area.textContent).toContain(turns));
     expect(area.textContent).not.toContain("판단만 씁니다");
     await user.clear(field(area, "대화 칸 (개)"));
@@ -775,17 +773,17 @@ describe("설정 › 실행 한도의 대화 칸", () => {
   const unknownShown = async (turns: null | undefined) => {
     renderAt(
       PAGE,
-      routes(() => slotsOf(turns)),
+      routes(() => cellsOf(turns)),
     );
     const area = await sectionOf("대화 칸");
     await waitFor(() => expect(area.textContent).toContain(UNKNOWN));
-    expect(area.textContent).not.toContain("개까지 함께 돌립니다");
+    expect(area.textContent).not.toContain("개 함께 돌립니다");
   };
 
   test("런타임이 마지막으로 알린 수와 그 시각을 적는다(턴이 모두 오래 돌아 받으러 오지 않는 동안에도)", async () => {
     renderAt(
       PAGE,
-      routes(() => slotsOf(8)),
+      routes(() => cellsOf(8)),
     );
     const area = await sectionOf("대화 칸");
     await waitFor(() =>
@@ -803,6 +801,39 @@ describe("설정 › 실행 한도의 대화 칸", () => {
   test("옛 API가 수를 보내지 않아도 모른다고 적는다", async () => {
     await unknownShown(undefined);
   });
+
+  const COPY = [
+    ["ko", executionLimitsKo, "대화 칸", "칸", /최대|상한|한도/],
+    [
+      "en",
+      executionLimitsEn,
+      "Conversation cells",
+      "cells",
+      /\b(cap|limit|max|maximum|up to)\b/i,
+    ],
+    ["ja", executionLimitsJa, "会話の枠", "枠", /上限|最大/],
+  ] as const;
+
+  for (const [locale, copy, title, unit, capWords] of COPY) {
+    test(`${locale} 화면 문구는 대화 칸 이름과 단위로 읽히고 상한을 뜻하는 말이 없다`, () => {
+      expect(copy["limits.conversationCells.title"]).toBe(title);
+      expect(copy["limits.conversationCells.unit"]).toBe(unit);
+      expect(copy["limits.conversationCells.value"]).toContain(unit);
+      const names = Object.keys(copy).filter((key) =>
+        key.startsWith("limits.conversationCells."),
+      );
+      expect(names).toHaveLength(14);
+      for (const key of names) {
+        const text = copy[key as keyof typeof copy].replace(/\{[a-z]+\}/g, "");
+        expect(text).not.toMatch(capWords);
+      }
+      expect(
+        Object.keys(copy).filter((key) =>
+          key.startsWith("limits.conversationSlots."),
+        ),
+      ).toEqual([]);
+    });
+  }
 });
 
 describe("설정 › 실행 한도의 한 번 저장", () => {

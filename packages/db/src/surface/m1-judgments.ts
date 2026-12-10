@@ -32,7 +32,7 @@ import {
   dropTopicIfEmpty,
   dropUnjudgedInputs,
   JUDGMENT_BUFFER_TTL_MS,
-  judgmentSlotFree,
+  judgmentCellFree,
   lockedReadChanges,
   lockJudgingBatch,
   lockTurnTopic,
@@ -468,7 +468,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               SELECT 1 FROM conversation_judgments j
               WHERE ${claimedThreadOf(on.reply)} FOR UPDATE OF j`);
           }
-          if (!(await judgmentSlotFree(tx, at, line.slots))) {
+          if (!(await judgmentCellFree(tx, at, line.slots))) {
             // A lease that counted it back in its slot meanwhile looks again.
             await tellSlotFreed(tx);
             return "waiting";
@@ -785,7 +785,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             if ([head, ...rest].some((row) => row.grade === "m1_engaged")) {
               await lockChannelWindow(tx, head);
             }
-            if (!(await judgmentSlotFree(tx, at, options.slots))) return null;
+            if (!(await judgmentCellFree(tx, at, options.slots))) return null;
           }
           const thread = [head, ...rest];
           // A person's reply is judged whatever the channel's window holds;

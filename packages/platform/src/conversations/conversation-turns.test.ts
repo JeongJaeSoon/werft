@@ -239,7 +239,7 @@ describe("a poll while the slots setting cannot be read", () => {
     const turns = createConversationRuntimeTurns({
       queue: createMemoryConversationTurnQueue(),
       now: () => new Date(clock),
-      slots: async () => {
+      cells: async () => {
         if (!readable) throw new InstallationConfigUnavailableError(null);
         return 1;
       },
@@ -273,7 +273,7 @@ describe("a poll while the slots setting cannot be read", () => {
         },
       },
       now: () => START,
-      slots: async () => {
+      cells: async () => {
         throw new InstallationConfigUnavailableError(null);
       },
     });

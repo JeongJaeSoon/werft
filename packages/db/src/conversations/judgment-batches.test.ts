@@ -29,7 +29,7 @@ import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
-import { slotsInUse } from "./conversation-slots.ts";
+import { cellsInUse } from "./conversation-cells.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import {
@@ -1013,7 +1013,7 @@ describe("judgment batches", () => {
     test("a judging batch is counted as a slot taken, until it ends", async () => {
       const inUse = (ms: number) =>
         db.transaction((tx) =>
-          slotsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
+          cellsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
         );
       await post(0);
       const closed = await close(15 * SEC, 2);
@@ -1110,7 +1110,7 @@ describe("judgment batches", () => {
             run: (async () => {
               calls.push(elapsed);
               inUse.push(
-                (await db.transaction((tx) => slotsInUse(tx, sql`now()`)))
+                (await db.transaction((tx) => cellsInUse(tx, sql`now()`)))
                   .total,
               );
               const next = answers.shift() ?? "limit";
@@ -1143,7 +1143,7 @@ describe("judgment batches", () => {
           judge: createM1BatchJudge({
             judge,
             store: createPostgresM1JudgmentStore(db),
-            slots: SLOTS,
+            cells: SLOTS,
           }),
           logger: quiet,
           deadline: Number.POSITIVE_INFINITY,
@@ -1257,7 +1257,7 @@ describe("judgment batches", () => {
         expect(await heldTs()).toEqual([ts]);
         expect(await crowded()).toEqual({});
         expect(
-          (await db.transaction((tx) => slotsInUse(tx, sql`now()`))).total,
+          (await db.transaction((tx) => cellsInUse(tx, sql`now()`))).total,
         ).toBe(2);
       }, 60_000);
 
@@ -1277,7 +1277,7 @@ describe("judgment batches", () => {
         const inUse = async (ms: number) =>
           (
             await db.transaction((tx) =>
-              slotsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
+              cellsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
             )
           ).total;
 
@@ -1436,7 +1436,7 @@ describe("judgment batches", () => {
           store: createPostgresM1JudgmentStore(db),
           judge,
           logger: { info() {}, warn() {} },
-          slots: SLOTS,
+          cells: SLOTS,
           clock: () => base + elapsed,
           recheckMs: 5,
         }).start(10);
@@ -1487,7 +1487,7 @@ describe("judgment batches", () => {
           midway = {
             calls: [...scene.calls],
             states: await states(),
-            inUse: (await db.transaction((tx) => slotsInUse(tx, sql`now()`)))
+            inUse: (await db.transaction((tx) => cellsInUse(tx, sql`now()`)))
               .total,
           };
           scene.limit.on = false;
@@ -1536,7 +1536,7 @@ describe("judgment batches", () => {
           midway = {
             calls: [...scene.calls].sort(),
             states: await states(),
-            inUse: (await db.transaction((tx) => slotsInUse(tx, sql`now()`)))
+            inUse: (await db.transaction((tx) => cellsInUse(tx, sql`now()`)))
               .total,
           };
           await scene.advance(OVERHEARD_FRESH_MS - 16 * SEC);

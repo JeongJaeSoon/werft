@@ -11,12 +11,16 @@ import { rowsOf } from "../statement-rows.ts";
 import { judgedReplyThreads, repliesJudgedOnTopic } from "../surface/index.ts";
 
 /**
- * The one lock a pick of the installation's slots holds while it counts them
+ * The one lock a pick of the installation's cells holds while it counts them
  * and takes one: a turn's lease, a batch's close, a thread's claim. Taken last
  * in its transaction, and nothing is waited for after it, so it is short and
  * in no deadlock with the topic, channel and row locks taken before it.
+ *
+ * The lock's name stays `conversation_slots`: during a rolling upgrade an
+ * older process takes the lock under that name, and two names would let a
+ * lease and a judgment count the cells at once.
  */
-export async function lockSlots(tx: Database): Promise<void> {
+export async function lockCells(tx: Database): Promise<void> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('conversation_slots'))`,
   );
@@ -25,15 +29,15 @@ export async function lockSlots(tx: Database): Promise<void> {
 const deadline = sql`make_interval(secs => ${JUDGMENT_BATCH_DEADLINE_MS / 1000})`;
 
 /**
- * The slots taken at `at`: turns leased and not run out, batches judging and
+ * The cells taken at `at`: turns leased and not run out, batches judging and
  * threads whose replies are being judged, before their judge's deadline (a
  * batch's from its wait's end, when it waited) and not waiting on a 429 or
  * in line, and what holds calls of unknown end. A thread's
- * replies are judged one after another, so a thread is one slot. A call is
+ * replies are judged one after another, so a thread is one cell. A call is
  * marked unknown only past the provider exchange lease (5 min), when no
  * judgment counts it any more; a turn still leased is counted once, as leased.
  */
-export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
+export async function cellsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
   const stillLeased = (turnId: SQL) => sql`EXISTS (
     SELECT 1 FROM conversation_turn_queue l
     WHERE l.turn_id = ${turnId} AND l.state = 'leased'
@@ -62,7 +66,7 @@ export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
  * none, as an older API image queued it) or `engaged`, whose wait is not
  * over. A topic whose one call place is taken (a call in progress, its
  * replies judged) is left out, as a lease passes it by: its turn could not
- * run, and no slot is kept for it.
+ * run, and no cell is kept for it.
  */
 async function waitingAhead(tx: Database, at: SQL): Promise<number> {
   const [row] = rowsOf<{ waiting: number }>(
@@ -94,17 +98,17 @@ async function waitingAhead(tx: Database, at: SQL): Promise<number> {
 }
 
 /**
- * Whether a judgment may take one of the installation's `slots` at `at`, as
- * `slotFree` shares them. Takes the slots' lock, held until the caller's
- * transaction ends: the caller takes its slot in the same transaction.
+ * Whether a judgment may take one of the installation's `cells` at `at`, as
+ * `slotFree` shares them. Takes the cells' lock, held until the caller's
+ * transaction ends: the caller takes its cell in the same transaction.
  */
-export async function judgmentSlotFree(
+export async function judgmentCellFree(
   tx: Database,
   at: SQL,
   slots: number,
 ): Promise<boolean> {
-  await lockSlots(tx);
-  const inUse = await slotsInUse(tx, at);
+  await lockCells(tx);
+  const inUse = await cellsInUse(tx, at);
   return slotFree(
     { kind: "judgment", waitingAhead: await waitingAhead(tx, at) },
     inUse,

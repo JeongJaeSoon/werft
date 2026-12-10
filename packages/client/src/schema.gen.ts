@@ -6829,7 +6829,7 @@ export interface components {
             queue_long_session_sec?: number;
             turn_yield_enabled?: boolean;
             turn_yield_after_sec?: number;
-            conversation_slots?: number;
+            conversation_cells?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -10571,7 +10571,7 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            conversation_slots: {
+            conversation_cells: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -10755,7 +10755,7 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            conversation_slots: {
+            conversation_cells: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -26309,7 +26309,7 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "conversation_slots": {
+                     *       "conversation_cells": {
                      *         "value": 8,
                      *         "default": 8,
                      *         "saved": false,
@@ -26572,7 +26572,7 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "conversation_slots": {
+                     *       "conversation_cells": {
                      *         "value": 8,
                      *         "default": 8,
                      *         "saved": false,

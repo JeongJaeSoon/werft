@@ -28,7 +28,7 @@ import {
   holdChannelSummary,
 } from "../conversations/channel-summaries.ts";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
-import { slotsInUse } from "../conversations/conversation-slots.ts";
+import { cellsInUse } from "../conversations/conversation-cells.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
@@ -799,7 +799,7 @@ integration("M1 judgment records", () => {
   test("a thread being judged takes a slot: with none left the next thread is not claimed, and is once the first ends", async () => {
     const store = createPostgresM1JudgmentStore(db);
     // Judgments the tests before left running count too: one slot past them.
-    const before = await db.transaction((tx) => slotsInUse(tx, sql`now()`));
+    const before = await db.transaction((tx) => cellsInUse(tx, sql`now()`));
     const slots = before.total + 1;
     const first = await channel();
     const second = await channel();

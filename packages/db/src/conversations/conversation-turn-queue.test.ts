@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationCallIdSchema,
   conversationCallKeySchema,
@@ -40,7 +40,7 @@ import {
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
-import { judgmentSlotFree, slotsInUse } from "./conversation-slots.ts";
+import { cellsInUse, judgmentCellFree } from "./conversation-cells.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
@@ -133,7 +133,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      slots: CONVERSATION_CELLS_DEFAULT,
     });
     expect(taken?.provider).toEqual(turn.provider);
     // What stays while it runs is its input alone, for a task it may ask
@@ -167,7 +167,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      slots: CONVERSATION_CELLS_DEFAULT,
     });
     // An older image's lease-expired sweep, which clears no ciphertext.
     await client.query(
@@ -199,7 +199,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      slots: CONVERSATION_CELLS_DEFAULT,
     });
     expect(taken?.turn_id).toBe(second.turn_id);
     expect(await queue.outcome(first.turn_id, now)).toEqual({
@@ -218,7 +218,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      slots: CONVERSATION_CELLS_DEFAULT,
     });
     if (taken === null) throw new Error("not taken");
     await queue.report({
@@ -267,7 +267,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      slots: CONVERSATION_CELLS_DEFAULT,
     };
 
     const reported = await fixture.turn();
@@ -320,7 +320,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      slots: CONVERSATION_CELLS_DEFAULT,
     };
 
     const reported = await fixture.turn();
@@ -373,7 +373,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      slots: CONVERSATION_CELLS_DEFAULT,
     });
     const leaseEnd = CONVERSATION_TURN_LEASE_MS;
     expect(await queue.nextTimedChange?.()).toEqual(at(leaseEnd));
@@ -424,7 +424,7 @@ describe("a turn that waits for a place another holds", () => {
   const leaseAt = (
     queue: ReturnType<typeof createPostgresConversationTurnQueue>,
     ms: number,
-    slots = CONVERSATION_SLOTS_DEFAULT,
+    slots = CONVERSATION_CELLS_DEFAULT,
   ) =>
     queue.lease({
       runtimeId,
@@ -485,7 +485,7 @@ describe("a turn that waits for a place another holds", () => {
       runtimeId,
       now: leasedAt,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      slots: CONVERSATION_CELLS_DEFAULT,
     });
     const permit = await client.query<{ expires_at: Date; lapsed: boolean }>(
       "SELECT expires_at, expires_at <= now() AS lapsed FROM conversation_turn_permits WHERE turn_id = $1",
@@ -596,7 +596,7 @@ describe("a turn that waits for a place another holds", () => {
     const queue = createPostgresConversationTurnQueue(db, key());
     const judgmentFree = (slots: number) =>
       db.transaction((tx) =>
-        judgmentSlotFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
+        judgmentCellFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
       );
     // A thread M1 judges, one slot, with its called turn waiting.
     const judged = await fixture.turn();
@@ -760,7 +760,7 @@ describe("calls of unknown end take the installation's slots", () => {
   }
   const judgmentFree = (db: Database, slots: number) =>
     db.transaction((tx) =>
-      judgmentSlotFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
+      judgmentCellFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
     );
 
   test("with every slot held by calls of unknown end, a turn and a judgment wait; a slot frees when one is settled", async () => {
@@ -816,14 +816,14 @@ describe("calls of unknown end take the installation's slots", () => {
   test("calls of unknown end one to an agent fill every default slot, and the reconciler's count by agent warns of none", async () => {
     const { db } = await database();
     const queue = createPostgresConversationTurnQueue(db, key());
-    for (let n = 0; n < CONVERSATION_SLOTS_DEFAULT; n++) {
+    for (let n = 0; n < CONVERSATION_CELLS_DEFAULT; n++) {
       const fixture = await conversationTurnQueueFixture(db);
       await unknownCall(db, await fixture.turn(), "no_turn");
     }
     const fixture = await conversationTurnQueueFixture(db);
     await queue.enqueue(await fixture.turn(), entry());
-    expect(await queue.lease(leaseOf(CONVERSATION_SLOTS_DEFAULT))).toBeNull();
-    expect(await judgmentFree(db, CONVERSATION_SLOTS_DEFAULT)).toBe(false);
+    expect(await queue.lease(leaseOf(CONVERSATION_CELLS_DEFAULT))).toBeNull();
+    expect(await judgmentFree(db, CONVERSATION_CELLS_DEFAULT)).toBe(false);
     expect(
       await createPostgresCallLedger(db).unknownByAgent({
         atLeast: CONVERSATION_CALL_UNKNOWN_WARN_AT,
@@ -985,7 +985,7 @@ describe("M1 waiting out a 429 holds no slot and no thread", () => {
     const taken = (ms: number) =>
       db.transaction(async (tx) => {
         const at = new Date(now.getTime() + ms).toISOString();
-        return (await slotsInUse(tx, sql`${at}::timestamptz`)).total;
+        return (await cellsInUse(tx, sql`${at}::timestamptz`)).total;
       });
 
     expect(await taken(1_000)).toBe(1);
@@ -1058,7 +1058,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
             ms === undefined
               ? sql`now()`
               : sql`${at(ms).toISOString()}::timestamptz`;
-          return (await slotsInUse(tx, when)).total;
+          return (await cellsInUse(tx, when)).total;
         }),
       /** A thread with a reply held for its judgment. */
       async repliedThread() {
@@ -1324,7 +1324,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         },
         logger: { warn: () => {}, info: () => {} },
         deadline,
-        slots: SLOTS,
+        cells: SLOTS,
       });
     const recorded = async (input: string) =>
       (

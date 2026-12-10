@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   conversationIdSchema,
   conversationInputIdSchema,
   conversationJudgmentIdSchema,
@@ -307,7 +307,7 @@ describe("createM1BatchJudge", () => {
           return lines.length === 1 ? "waiting" : true;
         },
       },
-      slots: async () => 3,
+      cells: async () => 3,
     }).judge(batch);
     expect(lines).toEqual([
       [{ batch: batch.id }, { slots: 3, until: new Date(7_000) }],
@@ -1237,7 +1237,7 @@ describe("createM1JudgmentRunner", () => {
       store: { ...store, dropCaughtUp: async () => 0 },
       judge,
       logger: quietLogger,
-      slots: async () => 1,
+      cells: async () => 1,
       diskBytes: 5 * 1024 * 1024,
     });
     const { batches: run } = await runner.runOnce();
@@ -1274,7 +1274,7 @@ describe("createM1JudgmentRunner", () => {
       judge: judgeOf(async (subject) => judgedQuiet(subject)),
       logger: quietLogger,
       clock: () => 0,
-      slots: async () => settings.shift() ?? 0,
+      cells: async () => settings.shift() ?? 0,
     });
 
     await runner.runOnce();
@@ -1308,8 +1308,8 @@ describe("createM1JudgmentRunner", () => {
     });
     await runner.runOnce();
     expect(asked.sort()).toEqual([
-      ["batch", CONVERSATION_SLOTS_DEFAULT],
-      ["reply", CONVERSATION_SLOTS_DEFAULT],
+      ["batch", CONVERSATION_CELLS_DEFAULT],
+      ["reply", CONVERSATION_CELLS_DEFAULT],
     ]);
   });
 
@@ -1334,8 +1334,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: one for each slot.
-      slots: 4,
+      // Four places: one for each cell.
+      cells: 4,
     }).runOnce();
     const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
     await settle();
@@ -1387,8 +1387,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: one for each slot.
-      slots: 4,
+      // Four places: one for each cell.
+      cells: 4,
     }).runOnce();
     await settle();
     expect(judge.subjects.map((subject) => subject.grade)).toEqual([
@@ -1418,8 +1418,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: one for each slot.
-      slots: 4,
+      // Four places: one for each cell.
+      cells: 4,
     }).runOnce();
     await settle();
     expect(judge.subjects.map((subject) => subject.channelId)).toEqual([
@@ -1493,8 +1493,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: one for each slot.
-      slots: 4,
+      // Four places: one for each cell.
+      cells: 4,
     }).runOnce();
     expect(most).toBe(1);
     expect(replies.judged).toBe(2);
@@ -1604,7 +1604,7 @@ describe("createM1JudgmentRunner", () => {
         judge,
         logger: quietLogger,
         clock: () => 0,
-        slots: 1,
+        cells: 1,
       });
 
       const first = await Promise.race([runner.runOnce(), held()]);
@@ -1647,7 +1647,7 @@ describe("createM1JudgmentRunner", () => {
         judge,
         logger: quietLogger,
         clock: () => 0,
-        slots: 1,
+        cells: 1,
       });
       const judgedTs = () =>
         judge.subjects.map((subject) => subject.posts[0]?.ts);
@@ -1686,7 +1686,7 @@ describe("createM1JudgmentRunner", () => {
         judge,
         logger: { info: () => {}, warn: (message) => warned.push(message) },
         clock: () => 0,
-        slots: 1,
+        cells: 1,
       });
 
       const first = await Promise.race([runner.runOnce(), held()]);
@@ -1715,7 +1715,7 @@ describe("createM1JudgmentRunner", () => {
         store: waitingStore(store),
         judge,
         logger: quietLogger,
-        slots: 1,
+        cells: 1,
       }).start(1);
       while (judge.subjects.length === 0) await settle(1);
       // Passes go on meanwhile, with nothing to take.

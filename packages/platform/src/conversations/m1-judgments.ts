@@ -1,5 +1,5 @@
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   type ConversationId,
   type ConversationInputId,
   type ConversationJudgmentId,
@@ -439,8 +439,8 @@ export function createM1BatchJudge(deps: {
   folder?: Pick<SummaryFolder, "fold">;
   speaker?: M1Speaker;
   logger?: VoidLogger;
-  /** The installation's slots, which a judgment back from a wait asks for. */
-  slots?: Setting<number>;
+  /** The installation's cells, which a judgment back from a wait asks for. */
+  cells?: Setting<number>;
   onWait?: M1WaitBegun;
   clock?: () => number;
 }): JudgmentBatchJudge {
@@ -512,7 +512,7 @@ export function createM1BatchJudge(deps: {
         const wait = waitOn(
           deps.store,
           { batch: batch.id },
-          deps.slots,
+          deps.cells,
           batchFreshTill(batch),
           deps.onWait,
         );
@@ -703,8 +703,8 @@ type ReplyJudgmentDeps = {
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   } & VoidLogger;
-  /** The installation's slots, which a judgment back from a wait asks for. */
-  slots?: Setting<number>;
+  /** The installation's cells, which a judgment back from a wait asks for. */
+  cells?: Setting<number>;
   onWait?: M1WaitBegun;
 };
 
@@ -726,7 +726,7 @@ async function judgeReply(
     const wait = waitOn(
       deps.store,
       { reply: claimed.id },
-      deps.slots,
+      deps.cells,
       claimed.freshTill,
       deps.onWait,
     );
@@ -878,9 +878,9 @@ export const M1_POLL_INTERVAL_MS = 5_000;
 export const M1_RUN_BUDGET_MS = 30_000;
 /**
  * Judges what is due on every replica. A pass has as many places as the
- * installation's slots, read at its start; how many judgments run at once
+ * installation's cells, read at its start; how many judgments run at once
  * over every replica is the
- * stores' to hold, each taking a slot under the slots' lock. Each
+ * stores' to hold, each taking a cell under the cells' lock. Each
  * time a place frees, a thread's waiting replies go before the buffer's
  * batches, so batches that fill the pass do not starve a reply; but while a
  * batch waits, threads take one place fewer, so replies do not starve it
@@ -891,9 +891,9 @@ export const M1_RUN_BUDGET_MS = 30_000;
  * Each batch and each reply is taken by one replica alone.
  *
  * A judgment that begins a wait, on the provider's limit or in line for a
- * slot, leaves its pass for the runner's waiting line: its place takes other
+ * cell, leaves its pass for the runner's waiting line: its place takes other
  * work, and the pass ends without it, so the next one is not put off. Having
- * given its slot back, it takes one again under the slots' lock when its
+ * given its cell back, it takes one again under the cells' lock when its
  * wait is over, and judges out of any pass. Its channel is not taken again
  * meanwhile, and it is counted in the pass it ends in or before.
  */
@@ -908,8 +908,8 @@ export function createM1JudgmentRunner(deps: {
     info(message: string, fields?: Readonly<Record<string, unknown>>): void;
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
-  /** The installation's slots; left out, the setting's default. */
-  slots?: Setting<number>;
+  /** The installation's cells; left out, the setting's default. */
+  cells?: Setting<number>;
   /** The bytes of overheard text the buffer may hold (JUDGMENT_BUFFER_DISK_MB). */
   diskBytes?: number;
   clock?: () => number;
@@ -922,14 +922,14 @@ export function createM1JudgmentRunner(deps: {
     failed: 0,
   });
   const recheckMs = deps.recheckMs ?? M1_RECHECK_MS;
-  const slotsSetting = deps.slots ?? CONVERSATION_SLOTS_DEFAULT;
+  const cellsSetting = deps.cells ?? CONVERSATION_CELLS_DEFAULT;
   // By batch or reply: takes the work whose judgment began a wait out of its pass.
   const leaves = new Map<string, () => void>();
   const onWait: M1WaitBegun = (on) =>
     leaves.get("batch" in on ? on.batch : on.reply)?.();
   const batchJudge = createM1BatchJudge({
     ...deps,
-    slots: slotsSetting,
+    cells: cellsSetting,
     onWait,
   });
   const replyDeps: ReplyJudgmentDeps = {
@@ -937,7 +937,7 @@ export function createM1JudgmentRunner(deps: {
     judge: deps.judge,
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
     logger: deps.logger,
-    slots: slotsSetting,
+    cells: cellsSetting,
     onWait,
   };
   const batchDeps = {
@@ -953,7 +953,7 @@ export function createM1JudgmentRunner(deps: {
   const batches = noBatches();
   const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
   async function runOnce(stopped: () => boolean = () => false) {
-    const slots = await readSetting(slotsSetting);
+    const slots = await readSetting(cellsSetting);
     const places = slots;
     const deadline = clock() + M1_RUN_BUDGET_MS;
     // A stop ends the pass after the judgments in hand.

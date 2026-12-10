@@ -50,7 +50,7 @@ export const TURN_YIELD_ENABLED_DEFAULT = true;
 /** Read by nothing; kept with its key for two releases. */
 export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
 /** The model calls conversations hold at once over the installation. */
-export const CONVERSATION_SLOTS_DEFAULT = 8;
+export const CONVERSATION_CELLS_DEFAULT = 8;
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
@@ -311,12 +311,15 @@ export const INSTALLATION_CONFIG = {
   },
   /**
    * How many conversation turns and judgments run at once over the whole
-   * installation. Any of them may take a free slot; while they run short, a
+   * installation. Any of them may take a free cell; while they run short, a
    * turn a person called takes the next one first.
+   *
+   * Called `conversation_slots` before: the settings source reads a row saved
+   * under that key while this key has none.
    */
-  conversation_slots: {
+  conversation_cells: {
     schema: z.number().int().min(2).max(1024),
-    default: CONVERSATION_SLOTS_DEFAULT,
+    default: CONVERSATION_CELLS_DEFAULT,
   },
 } as const;
 
@@ -416,7 +419,7 @@ export const installationConfigEntriesSchema = z
     queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
     turn_yield_enabled: entrySchema(rule("turn_yield_enabled")),
     turn_yield_after_sec: entrySchema(rule("turn_yield_after_sec")),
-    conversation_slots: entrySchema(rule("conversation_slots")),
+    conversation_cells: entrySchema(rule("conversation_cells")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -425,7 +428,7 @@ export const installationConfigSchema = installationConfigEntriesSchema
     session_archive: sessionArchiveStatusSchema,
     /**
      * How many turns the conversation runtime runs at once, worked out from
-     * its memory, as it last said when asking for a turn: conversation slots
+     * its memory, as it last said when asking for a turn: conversation cells
      * past it are used by judgments alone. Null when no runtime ever asked,
      * or the last one is older than this field; absent from an API older
      * than it.
@@ -479,7 +482,7 @@ export const updateInstallationConfigRequestSchema = z
     queue_long_session_sec: rule("queue_long_session_sec").optional(),
     turn_yield_enabled: rule("turn_yield_enabled").optional(),
     turn_yield_after_sec: rule("turn_yield_after_sec").optional(),
-    conversation_slots: rule("conversation_slots").optional(),
+    conversation_cells: rule("conversation_cells").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

@@ -39,7 +39,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { repliesJudgedOnTopic } from "../surface/index.ts";
-import { lockSlots, slotsInUse } from "./conversation-slots.ts";
+import { cellsInUse, lockCells } from "./conversation-cells.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
   lease_id: true,
@@ -827,7 +827,7 @@ export function createPostgresConversationTurnQueue(
         const held: ConversationTopicId[] = [];
         let stopped = false;
         const first = await inQueue(async (tx) => {
-          const inUse = await slotsInUse(tx, at);
+          const inUse = await cellsInUse(tx, at);
           const out = await turnsOut(tx);
           // Each topic with none out, by its first waiting turn not too late
           // to hand out. Which of a topic's turns goes is read under its
@@ -944,11 +944,11 @@ export function createPostgresConversationTurnQueue(
             await keepInputAlone(tx, row.turnId);
             continue;
           }
-          // Counted last, under the slots' lock, so two leases at once never
-          // both count the last slot free: one takes it, the other reads the
+          // Counted last, under the cells' lock, so two leases at once never
+          // both count the last cell free: one takes it, the other reads the
           // order again.
-          await lockSlots(tx);
-          const inUse = await slotsInUse(tx, at);
+          await lockCells(tx);
+          const inUse = await cellsInUse(tx, at);
           if (!slotFree({ kind: "turn" }, inUse, slots)) return "denied";
           const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
           const expiresAt = new Date(now.getTime() + leaseMs);
