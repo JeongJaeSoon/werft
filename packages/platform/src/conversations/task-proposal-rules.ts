@@ -11,8 +11,23 @@ export type TaskProposalThread = { channelId: string; threadTs: string };
 
 export type RecordedTaskProposal = {
   thread: TaskProposalThread;
+  /** The ts of the message the proposal was made from. */
+  sourceTs: string;
   state: TaskProposalState;
+  openedAt: number;
   expiresAt: number;
+};
+
+export type OpenTaskWork = { thread: TaskProposalThread; startedAt: number };
+
+/**
+ * A message in the thread asking that work be split off on its own, with its
+ * author as the thread read judged it: an agent's post is a bot's.
+ */
+export type TaskSplitRequest = {
+  ts: string;
+  postedAt: number;
+  author: { kind: "person" | "bot" };
 };
 
 export function taskProposalExpiresAt(input: {
@@ -40,23 +55,42 @@ export type TaskProposalSkip =
  * the message that prompts the proposal was posted; after an expired
  * proposal only a message posted once it expired is a new signal. A row still
  * `open` past its time counts as expired, before any pass closes it.
+ *
+ * A `splitRequest` lets a new proposal through all of these when a person
+ * posted it after every proposal and every open work in the thread, and no
+ * proposal there was made from it yet: one request, one proposal. Otherwise
+ * it changes nothing.
  */
 export function taskProposalSkip(input: {
   thread: TaskProposalThread;
   signalAt: number;
   now: number;
   proposals: readonly RecordedTaskProposal[];
-  openWorkThreads: readonly TaskProposalThread[];
+  openWork: readonly OpenTaskWork[];
+  splitRequest?: TaskSplitRequest | null;
 }): TaskProposalSkip | null {
   const here = (thread: TaskProposalThread) =>
     thread.channelId === input.thread.channelId &&
     thread.threadTs === input.thread.threadTs;
+  const proposals = input.proposals.filter((p) => here(p.thread));
+  const work = input.openWork.filter((w) => here(w.thread));
 
-  if (input.openWorkThreads.some(here)) return "open_work";
+  const split = input.splitRequest;
+  if (
+    split &&
+    split.author.kind === "person" &&
+    proposals.every(
+      (p) => p.openedAt < split.postedAt && p.sourceTs !== split.ts,
+    ) &&
+    work.every((w) => w.startedAt < split.postedAt)
+  ) {
+    return null;
+  }
+
+  if (work.length > 0) return "open_work";
 
   let lastExpiry: number | null = null;
-  for (const proposal of input.proposals) {
-    if (!here(proposal.thread)) continue;
+  for (const proposal of proposals) {
     const expired =
       proposal.state === "expired" ||
       (proposal.state === "open" &&
