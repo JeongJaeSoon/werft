@@ -110,7 +110,7 @@ export type MentionTurnAttempt = {
 
 /**
  * A thread line of a mention's try: `waiting` once per input, as a try still
- * waits for its slot, unless `retrying` came first; `retrying` once per input, as it is tried again;
+ * waits for its cell, unless `retrying` came first; `retrying` once per input, as it is tried again;
  * `failed` once its last try ended with no decision; `budget`, the account's
  * refusal, `too_large`, a call larger than all its provider gives, and
  * `expired`, no runtime there for its whole wait, each with no try again;

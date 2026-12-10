@@ -193,7 +193,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
       logger: { info: () => {}, warn: () => {} },
     });
 
-  test("with no batch waiting and no turn out, replies are judged eight at once: every one of the default eight slots", async () => {
+  test("with no batch waiting and no turn out, replies are judged eight at once: every one of the default eight cells", async () => {
     for (let n = 0; n < 10; n += 1) await reply();
     const { judge, most, calls } = slowJudge(300);
     const { replies } = await runnerOf(judge).runOnce();

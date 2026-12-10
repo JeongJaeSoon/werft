@@ -1085,7 +1085,7 @@ describe("M1 after a 429 from the provider", () => {
   });
 });
 
-describe("M1 back from its 429 wait asks for its slot again", () => {
+describe("M1 back from its 429 wait asks for its cell again", () => {
   // The posts were heard at 0: worth a judgment for three minutes.
   const till = new Date(OVERHEARD_FRESH_MS);
   const back = MENTION_TURN_RETRY_DELAYS_MS[1];
@@ -1094,7 +1094,7 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
   const ONCE_ENDED_AT =
     JUDGMENT_BATCH_DEADLINE_MS / 2 - CONVERSATION_CALL_TIMEOUT_MS;
 
-  test("with no slot free it waits in line: given back till its posts are three minutes old, it asks again each second and calls again once one is free, a minute after it began", async () => {
+  test("with no cell free it waits in line: given back till its posts are three minutes old, it asks again each second and calls again once one is free, a minute after it began", async () => {
     const time = virtualTime();
     const asked: { at: number; until: number }[] = [];
     const called: number[] = [];
@@ -1127,7 +1127,7 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
     expect(judged.record?.attempts).toBe(2);
   });
 
-  test("with no slot free till its posts are three minutes old, it has waited them out: it asks no more, calls no more and records nothing, failed or other", async () => {
+  test("with no cell free till its posts are three minutes old, it has waited them out: it asks no more, calls no more and records nothing, failed or other", async () => {
     const time = virtualTime();
     const asked: number[] = [];
     const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
@@ -1138,7 +1138,7 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
       wait: {
         till,
         start: async () => {},
-        // A slot is never free.
+        // A cell is never free.
         resume: async () => {
           asked.push(time.clock());
           return "waiting";

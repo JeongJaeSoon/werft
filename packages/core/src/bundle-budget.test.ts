@@ -131,7 +131,7 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./forms 193 bytes over main's 168,218 (91 over that), so it takes 128
   // bytes more. The turn yield settings and the two session events of a
   // yield put ./forms 55 bytes over main's 168,411 (18 over that), so it
-  // takes 128 bytes more. On top of the conversation slots setting they put
+  // takes 128 bytes more. On top of the conversation cells setting they put
   // ./schemas at 171,269, 5 bytes over that, so it takes 128 bytes more;
   // ./forms, at 168,512, fits. The home timeline's query and items (their
   // kinds and outcomes) put ./schemas 182 bytes over that 171,269 (59 over

@@ -79,7 +79,7 @@ export type NumberLimit = {
     | "share"
     | "hold"
     | "longTurn"
-    | "conversationSlots"
+    | "conversationCells"
     | "storage"
     | "checkpoint"
     | "stopped"
@@ -178,8 +178,8 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     whole: true,
   },
   {
-    key: "conversation_slots",
-    name: "conversationSlots",
+    key: "conversation_cells",
+    name: "conversationCells",
     env: undefined,
     min: 2,
     aboveMin: false,
@@ -530,7 +530,7 @@ function Limits({
               limit={limit}
               entry={config[limit.key]}
               typed={drafts[limit.key] ?? `${config[limit.key].value}`}
-              {...(limit.key === "conversation_slots"
+              {...(limit.key === "conversation_cells"
                 ? {
                     turnsAtOnce: config.conversation_turns_at_once ?? null,
                     turnsReportedAt:
@@ -621,7 +621,7 @@ function NumberRow({
   readonly limit: NumberLimit;
   readonly entry: InstallationConfig[NumberKey];
   readonly typed: string;
-  /** The conversation slots' row only: null while the runtime has not said. */
+  /** The conversation cells' row only: null while the runtime has not said. */
   readonly turnsAtOnce?: number | null;
   /** When the runtime last said it; null when it never asked. */
   readonly turnsReportedAt?: string | null;
@@ -643,18 +643,18 @@ function NumberRow({
   // Slots past what the runtime runs at once go to judgments alone.
   const turnsLines = (turns: number | null, slots: number) =>
     turns === null
-      ? [t("limits.conversationSlots.turnsUnknown")]
+      ? [t("limits.conversationCells.turnsUnknown")]
       : [
           t(
             slots > turns
-              ? "limits.conversationSlots.turnsOver"
-              : "limits.conversationSlots.turns",
+              ? "limits.conversationCells.turnsOver"
+              : "limits.conversationCells.turns",
             { turns: new Intl.NumberFormat(locale).format(turns) },
           ),
           ...(turnsReportedAt == null
             ? []
             : [
-                t("limits.conversationSlots.turnsReportedAt", {
+                t("limits.conversationCells.turnsReportedAt", {
                   at: formatTimestamp(turnsReportedAt, locale),
                 }),
               ]),

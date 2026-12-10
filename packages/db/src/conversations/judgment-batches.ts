@@ -23,12 +23,12 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { judgmentCellFree } from "./conversation-cells.ts";
 import {
   engagedJudgmentsInWindow,
   heldForReply,
 } from "./conversation-judgments.ts";
-import { judgmentSlotFree } from "./conversation-slots.ts";
-import { tellSlotFreed } from "./conversation-turn-queue.ts";
+import { tellCellFreed } from "./conversation-turn-queue.ts";
 import { channelMarksSettledAt } from "./deleted-sources.ts";
 import { bufferedBytes, rowColumns, stillListened } from "./judgment-buffer.ts";
 
@@ -149,15 +149,15 @@ async function failOverdue(tx: Database, at: SQL) {
 /**
  * Closes one channel's batch under its lock, or returns null when the
  * channel is not due after all: another caller closed it, its judgment is
- * still running, it stopped being heard, or the installation has no slot for
- * its judgment (`slotFree`, asked last). `catchUp`: a catch-up batch of the
+ * still running, it stopped being heard, or the installation has no cell for
+ * its judgment (`cellFree`, asked last). `catchUp`: a catch-up batch of the
  * rows `behind` (`pressed`: the buffer is past half its disk).
  */
 async function closeChannel(
   tx: Database,
   channel: Channel,
   at: SQL,
-  slotFree: () => Promise<boolean>,
+  cellFree: () => Promise<boolean>,
   catchUp: { pressed: boolean } | null,
 ): Promise<ClosedJudgmentBatch | null> {
   const [locked] = rowsOf<{ locked: boolean }>(
@@ -223,7 +223,7 @@ async function closeChannel(
       FOR UPDATE OF i SKIP LOCKED`),
   );
   if (catchUp !== null) {
-    if (rows.length === 0 || !(await slotFree())) return null;
+    if (rows.length === 0 || !(await cellFree())) return null;
     return openBatch(tx, channel, agent.release_id, keys, rows, "catch_up", at);
   }
   const fresh = rows.filter((row) => !row.rate_limited);
@@ -246,10 +246,10 @@ async function closeChannel(
   );
   // Messages an earlier release held back go with the next batch at once.
   const taken = freshDue || fresh.length < rows.length ? rows : [];
-  // Its messages wait in the buffer for the place, then for a slot.
+  // Its messages wait in the buffer for the place, then for a cell.
   if (place?.taken === true) return null;
   if (taken.length === 0) return null;
-  if (!(await slotFree())) return null;
+  if (!(await cellFree())) return null;
   return openBatch(tx, channel, agent.release_id, keys, taken, "judging", at);
 }
 
@@ -306,8 +306,8 @@ async function openBatch(
 
 /**
  * Until when (a time in SQL) a judging batch's judge waits, on the
- * provider's limit or in line for a slot, holding no slot (`slotsInUse`).
- * Taking its slot back it writes the time it did: from then it holds one
+ * provider's limit or in line for a cell, holding no cell (`cellsInUse`).
+ * Taking its cell back it writes the time it did: from then it holds one
  * again, and its judge's deadline is counted (`failOverdue`).
  */
 export async function batchWaitingUntil(
@@ -322,9 +322,9 @@ export async function batchWaitingUntil(
 
 /**
  * Locks a batch's row to the end of `tx`. Its judge takes it before the
- * slots' lock, so what it writes of the batch under that lock waits on
+ * cells' lock, so what it writes of the batch under that lock waits on
  * nothing: a close that fails the batch overdue holds the row, then asks
- * for the slots' lock.
+ * for the cells' lock.
  */
 export async function lockJudgingBatch(
   tx: Database,
@@ -366,18 +366,18 @@ export function createPostgresJudgmentBatchStore(
               ),
               sql`, `,
             )})`;
-      const { slots } = options;
+      const { cells } = options;
       // Read apart from the close: one that cannot be read presses nothing.
       const bytes = await bufferedBytes(db);
       const pressed =
         bytes !== null &&
         bytes * 2 >= (options.diskBytes ?? JUDGMENT_BUFFER_DISK_BYTES_DEFAULT);
       const closed = await db.transaction(async (tx) => {
-        // Asked once: the slots' lock is held from then until the close ends.
+        // Asked once: the cells' lock is held from then until the close ends.
         let free: Promise<boolean> | undefined;
-        const slotFree = () => {
-          if (slots === undefined) return Promise.resolve(true);
-          free ??= judgmentSlotFree(tx, at, slots);
+        const cellFree = () => {
+          if (cells === undefined) return Promise.resolve(true);
+          free ??= judgmentCellFree(tx, at, cells);
           return free;
         };
         await failOverdue(tx, at);
@@ -425,7 +425,7 @@ export function createPostgresJudgmentBatchStore(
               sql`${m1WindowUsed(columns, at)}, max(i.received_at) DESC`,
             );
         for (const channel of channels) {
-          const closed = await closeChannel(tx, channel, at, slotFree, null);
+          const closed = await closeChannel(tx, channel, at, cellFree, null);
           if (closed !== null) return closed;
         }
         // Then the channels behind, on their own look, the one waiting
@@ -437,7 +437,7 @@ export function createPostgresJudgmentBatchStore(
           sql`min(i.received_at)`,
         );
         for (const channel of behindChannels) {
-          const closed = await closeChannel(tx, channel, at, slotFree, {
+          const closed = await closeChannel(tx, channel, at, cellFree, {
             pressed,
           });
           if (closed !== null) return closed;
@@ -467,7 +467,7 @@ export function createPostgresJudgmentBatchStore(
             RETURNING id`),
         );
         if (ended.length === 0) return "late";
-        await tellSlotFreed(tx);
+        await tellCellFreed(tx);
         if (result.left.length > 0) {
           await tx.execute(sql`
             UPDATE conversation_inputs SET judgment_batch_id = NULL
@@ -486,7 +486,7 @@ export function createPostgresJudgmentBatchStore(
         await tx.execute(sql`
           UPDATE judgment_batches SET state = 'failed', ended_at = ${atOf(options.now)}
           WHERE id = ${id}::uuid AND state = 'judging'`);
-        await tellSlotFreed(tx);
+        await tellCellFreed(tx);
       });
     },
   };

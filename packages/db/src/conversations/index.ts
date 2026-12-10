@@ -14,6 +14,7 @@ export {
   endWaitingDmTries,
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
+export { judgmentCellFree } from "./conversation-cells.ts";
 export {
   dropInputMirror,
   expireUnmirroredInputs,
@@ -22,7 +23,6 @@ export {
   unmirroredWebInputs,
 } from "./conversation-inputs.ts";
 export { engagedJudgmentsInWindow } from "./conversation-judgments.ts";
-export { judgmentSlotFree } from "./conversation-slots.ts";
 export {
   channelConversationIdOf,
   conversationChannelOf,
@@ -39,7 +39,7 @@ export {
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
-  tellSlotFreed,
+  tellCellFreed,
   turnGoneUntaken,
   turnOutOnTopic,
   turnOutOnTopicSince,

@@ -9,6 +9,7 @@ import {
 import {
   createPostgresInstallationConfigStore,
   type Database,
+  INSTALLATION_CONFIG_LEGACY_KEYS,
   type InstallationConfigStore,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -144,8 +145,11 @@ function entryOf<K extends InstallationConfigKey>(
   all: Record<string, unknown>,
   key: K,
 ): Entry<K> {
-  if (!(key in all)) return { kind: "default" };
-  const parsed = INSTALLATION_CONFIG[key].schema.safeParse(all[key]);
+  const legacy = INSTALLATION_CONFIG_LEGACY_KEYS[key];
+  const savedKey =
+    key in all ? key : legacy !== undefined && legacy in all ? legacy : null;
+  if (savedKey === null) return { kind: "default" };
+  const parsed = INSTALLATION_CONFIG[key].schema.safeParse(all[savedKey]);
   return parsed.success
     ? { kind: "saved", value: parsed.data as InstallationConfigValues[K] }
     : { kind: "blocked" };

@@ -1,5 +1,5 @@
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -241,7 +241,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return "queued";
     },
 
-    async lease({ runtimeId, now, leaseMs, slots }) {
+    async lease({ runtimeId, now, leaseMs, cells }) {
       restartWaits(now, true);
       sweep(now);
       // One turn of a topic at a time: the next waits for the one out to end.
@@ -271,7 +271,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         if (busy.has(topicId) || heads.has(topicId)) continue;
         heads.set(topicId, { ...entry.order, id });
       }
-      const [first] = leaseChoices([...heads.values()], out, inUse, slots);
+      const [first] = leaseChoices([...heads.values()], out, inUse, cells);
       const entry = first === undefined ? undefined : entries.get(first.id);
       if (first === undefined || entry === undefined) return null;
       const lease: Lease = {
@@ -784,7 +784,7 @@ export type MentionTurnEndings = {
    * topic's place, their next try queued in the same class, uncounted.
    */
   placedAgain: number;
-  /** Mention tries still waiting for a slot whose thread was told so. */
+  /** Mention tries still waiting for a cell whose thread was told so. */
   waiting: number;
   /** Mention turns tried again, their next try queued. */
   retried: number;
@@ -1321,10 +1321,10 @@ export function createConversationRuntimeTurns(deps: {
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
   /**
-   * The installation's slots, read at each lease; left out, the setting's
+   * The installation's cells, read at each lease; left out, the setting's
    * default. A read that fails hands out no turn.
    */
-  slots?: Setting<number>;
+  cells?: Setting<number>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1408,23 +1408,23 @@ export function createConversationRuntimeTurns(deps: {
         lastPollAt = at;
         const change = watch("next", input.stop);
         try {
-          const lease = (slots: number) =>
+          const lease = (cells: number) =>
             deps.queue.lease({
               runtimeId: input.runtimeId,
               now: at,
               leaseMs,
-              slots,
+              cells,
             });
-          const slots = await readSetting(
-            deps.slots ?? CONVERSATION_SLOTS_DEFAULT,
+          const cells = await readSetting(
+            deps.cells ?? CONVERSATION_CELLS_DEFAULT,
           ).catch(async (error: unknown) => {
-            // With no slot nothing goes out, but the queue still hears a
+            // With no cell nothing goes out, but the queue still hears a
             // runtime ask: its waiting turns wait on, not ended untaken. The
             // setting's failure is the one answered, whatever this ask meets.
             await lease(0).catch(() => {});
             throw error;
           });
-          const turn = await lease(slots);
+          const turn = await lease(cells);
           if (turn !== null) {
             const handed =
               deps.topicSessions === undefined

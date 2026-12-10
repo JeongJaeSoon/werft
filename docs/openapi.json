@@ -2748,7 +2748,7 @@
             "minimum": 60,
             "maximum": 604800
           },
-          "conversation_slots": {
+          "conversation_cells": {
             "type": "integer",
             "minimum": 2,
             "maximum": 1024
@@ -20392,7 +20392,7 @@
             ],
             "additionalProperties": false
           },
-          "conversation_slots": {
+          "conversation_cells": {
             "type": "object",
             "properties": {
               "value": {
@@ -20501,7 +20501,7 @@
           "queue_long_session_sec",
           "turn_yield_enabled",
           "turn_yield_after_sec",
-          "conversation_slots",
+          "conversation_cells",
           "session_archive"
         ],
         "additionalProperties": false
@@ -21303,7 +21303,7 @@
             ],
             "additionalProperties": false
           },
-          "conversation_slots": {
+          "conversation_cells": {
             "type": "object",
             "properties": {
               "value": {
@@ -21417,7 +21417,7 @@
           "queue_long_session_sec",
           "turn_yield_enabled",
           "turn_yield_after_sec",
-          "conversation_slots",
+          "conversation_cells",
           "session_archive"
         ],
         "additionalProperties": false
@@ -71531,7 +71531,7 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "conversation_slots": {
+                  "conversation_cells": {
                     "value": 8,
                     "default": 8,
                     "saved": false,
@@ -71880,7 +71880,7 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "conversation_slots": {
+                  "conversation_cells": {
                     "value": 8,
                     "default": 8,
                     "saved": false,

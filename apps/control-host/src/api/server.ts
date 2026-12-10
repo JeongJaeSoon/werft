@@ -1791,7 +1791,7 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        slots: () => installationConfig.get("conversation_slots"),
+        cells: () => installationConfig.get("conversation_cells"),
         // A judgment that spoke, under the rollout on: the agent's own turn.
         speaker: createUnsolicitedTurnSpeaker({
           start: createUnsolicitedConversationTurns({
@@ -1983,7 +1983,7 @@ const conversationTurns = createConversationRuntimeTurns({
       until: new Date(turn.lease_expires_at),
     }),
   topicSessions: topicSessionChecks,
-  slots: () => installationConfig.get("conversation_slots"),
+  cells: () => installationConfig.get("conversation_cells"),
 });
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({

@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { installationConfig, receipts, workspaces } from "../schema.ts";
+import { createPostgresInstallationConfigStore } from "./installation-config.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const workspaceId = crypto.randomUUID();
+const userId = crypto.randomUUID();
+const audit = () => ({
+  userId,
+  workspaceId,
+  receiptId: crypto.randomUUID(),
+  requestId: crypto.randomUUID(),
+});
+
+const previousOf = async (): Promise<unknown[]> => {
+  const rows = await db
+    .select({ result: receipts.result })
+    .from(receipts)
+    .where(eq(receipts.operation, "update_installation_config"))
+    .orderBy(receipts.createdAt);
+  return rows.map((row) => (row.result as { previous: unknown }).previous);
+};
+
+test("the first save of conversation_cells names the conversation_slots value it replaces in the receipt's previous", async () => {
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
+  await db
+    .insert(installationConfig)
+    .values({ key: "conversation_slots", value: 6 });
+  const store = createPostgresInstallationConfigStore(db);
+
+  await store.setValues({ values: { conversation_cells: 9 }, audit: audit() });
+  expect(await previousOf()).toEqual([{ conversation_cells: 6 }]);
+
+  // Now the new key has its own row, which previous names, not the old one.
+  await store.setValues({ values: { conversation_cells: 12 }, audit: audit() });
+  expect(await previousOf()).toEqual([
+    { conversation_cells: 6 },
+    { conversation_cells: 9 },
+  ]);
+});
+
+test("a save of conversation_cells with no row under either key has a previous of null", async () => {
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
+  const store = createPostgresInstallationConfigStore(db);
+
+  await store.setValues({ values: { conversation_cells: 9 }, audit: audit() });
+  expect(await previousOf()).toEqual([{ conversation_cells: null }]);
+});

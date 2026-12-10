@@ -9,7 +9,7 @@ import * as schema from "@werft-ai/db";
 import {
   type Database,
   resolveUnknownBudget,
-  tellSlotFreed,
+  tellCellFreed,
   UNKNOWN_BUDGET_RESOLVE_MAX,
   type UnknownBudgetResolveLine,
   unknownBudgetByAccount,
@@ -266,7 +266,7 @@ async function run(
       dryRun: command.dryRun,
       runId,
     },
-    { unknownEnded: tellSlotFreed },
+    { unknownEnded: tellCellFreed },
   );
   if (result.outcome === "not_admin") {
     return {
