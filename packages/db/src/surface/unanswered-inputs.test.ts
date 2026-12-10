@@ -317,6 +317,7 @@ describe("an unanswered input and what else lets inputs go", () => {
       ts: "1765000000.000200",
       channel: "CKEEP",
     });
+    const sameTs = await givenUp(NOW, { ts: deletedTs, channel: "COTHER" });
 
     await createPostgresSlackSourceMarkStore(db).markDeleted({
       workspaceId: workspace,
@@ -332,6 +333,11 @@ describe("an unanswered input and what else lets inputs go", () => {
       unansweredAt: null,
     });
     expect((await rowOf(kept)).sealed).toBe(true);
+    expect(await rowOf(sameTs)).toEqual({
+      sealed: true,
+      keptUntil: "2026-12-27T03:00:00.000Z",
+      unansweredAt: "2026-12-20T03:00:00.000Z",
+    });
   });
 
   test("turning one-to-one conversations off ends a DM try waiting for its next try, not one already given up unanswered", async () => {
@@ -379,24 +385,4 @@ describe("an unanswered input and what else lets inputs go", () => {
     });
   });
 
-  test("a message Slack deleted leaves the unanswered input of a message with the same ts in another channel of the team", async () => {
-    const ts = "1765000000.000300";
-    const deleted = await givenUp(NOW, { ts, channel: "CDELSAME" });
-    const sameTs = await givenUp(NOW, { ts, channel: "COTHERSAME" });
-
-    await createPostgresSlackSourceMarkStore(db).markDeleted({
-      workspaceId: workspace,
-      teamId: "T1",
-      channelId: "CDELSAME",
-      ts,
-      at: NOW,
-    });
-
-    expect((await rowOf(deleted)).sealed).toBe(false);
-    expect(await rowOf(sameTs)).toEqual({
-      sealed: true,
-      keptUntil: "2026-12-27T03:00:00.000Z",
-      unansweredAt: "2026-12-20T03:00:00.000Z",
-    });
-  });
 });
