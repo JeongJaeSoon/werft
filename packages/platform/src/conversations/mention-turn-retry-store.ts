@@ -152,6 +152,13 @@ export interface MentionTurnRetryStore {
   ): Promise<ConversationTurnId[]>;
   /** Lets go of the input the try kept for one after it. */
   letGo(turnId: ConversationTurnId): Promise<void>;
+  /**
+   * Keeps the input of a try whose message is given up unanswered for its
+   * days from `at`, for no try after it.
+   */
+  keepUnanswered(turnId: ConversationTurnId, at: Date): Promise<void>;
+  /** Lets go of up to `limit` unanswered inputs past their days; how many. */
+  forgetUnanswered(at: Date, limit: number): Promise<number>;
   /** Writes on the try's row that its input's tries were given up with it. */
   gaveUp(turnId: ConversationTurnId): Promise<void>;
 }

@@ -195,6 +195,8 @@ export async function endWaitingDmTries(
     JOIN conversations c ON c.id = ct.conversation_id
     WHERE q.turn_id = ct.id AND q.state = 'ended'
       AND q.turn_ciphertext IS NOT NULL
+      -- Given up already: kept unanswered, no try left to stop.
+      AND q.input_unanswered_at IS NULL
       AND ct.origin = 'm2' AND ct.state = 'no_decision'
       AND ct.requester_kind <> 'operator'
       AND ct.agent_id = ${agentId}::uuid AND c.kind = 'dm'
@@ -233,6 +235,8 @@ async function endWaitingMentionTries(
     JOIN conversations c ON c.id = ct.conversation_id
     WHERE q.turn_id = ct.id AND q.state = 'ended'
       AND (q.turn_ciphertext IS NOT NULL OR ${here})
+      -- Given up already: kept unanswered, no try left to stop.
+      AND q.input_unanswered_at IS NULL
       AND ct.origin = 'm2' AND ct.state = 'no_decision'
       -- A Slack mention's, not an operator's: its report stays as it came.
       AND ct.slack_installation_id IS NOT NULL
