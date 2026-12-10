@@ -33,6 +33,11 @@ export const SLACK_INTERACTION_ACTIONS = {
   /** Closes the task of a progress message; `r` is its session link. */
   taskComplete: "task.complete",
   taskCancel: "task.cancel",
+  /**
+   * [Start] on a task an agent proposed: the presser asks for it. Its value
+   * is a {@link slackProposalValueSchema}, not a session's.
+   */
+  proposalStart: "proposal.start",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -57,6 +62,9 @@ export const slackInteractionValueSchema = z
     o: z.string().min(1).max(512).optional(),
   })
   .strict();
+
+/** A proposal's [Start] value: the proposal; no session exists before it. */
+export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 
 /** What a modal carries back: its request and the card to update. */
 export const slackQuestionViewMetadataSchema = z
@@ -134,6 +142,7 @@ export const slackInteractionResponseSchema = z.union([
 ]);
 
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
+export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackQuestionViewMetadata = z.infer<
   typeof slackQuestionViewMetadataSchema
 >;

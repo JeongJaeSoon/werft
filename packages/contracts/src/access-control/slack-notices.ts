@@ -245,6 +245,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // answer or a person's input carries it on.
   approvalWaitExpired:
     "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
+  // A task the agent proposed on its own: its [Start] button, and what the
+  // presser alone is told when the press starts nothing.
+  proposalStart: "시작",
+  proposalExpired:
+    "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+  proposalAlreadyStarted:
+    "이 제안은 이미 시작됐어요. 스레드의 진행 글을 봐 주세요",
+  proposalUnavailable:
+    "지금은 이 제안을 시작할 수 없어요. 잠시 뒤 다시 눌러 주세요",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -426,6 +435,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
       "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
+    proposalStart: "開始",
+    proposalExpired:
+      "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
+    proposalAlreadyStarted:
+      "この提案はすでに始まっています。スレッドの進行メッセージをご覧ください",
+    proposalUnavailable:
+      "今はこの提案を開始できません。しばらくしてからもう一度押してください",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -597,6 +613,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
       "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
+    proposalStart: "Start",
+    proposalExpired:
+      "This proposal expired and is closed. Mention me to ask again if you still need it",
+    proposalAlreadyStarted:
+      "This proposal has already started. See the progress message in the thread",
+    proposalUnavailable:
+      "This proposal can't start right now. Press again in a moment",
   },
 };
 
