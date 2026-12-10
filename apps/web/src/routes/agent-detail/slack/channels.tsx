@@ -63,6 +63,7 @@ import {
 import {
   slackKey,
   useSlackBindings,
+  useSlackChannelNames,
   useSlackChannels,
   useSlackNotice,
 } from "./queries.ts";
@@ -93,6 +94,9 @@ function awaitsInvite(
     : listed?.private;
   return Boolean(isPrivate && listed && !listed.member);
 }
+
+/** Slack's error code for joining an archived channel. */
+const ARCHIVED_ERROR = "is_archived";
 
 const JOIN_TROUBLE = {
   join_failed: {
@@ -387,6 +391,16 @@ export function SlackChannels({
     refusedRow?.id === row.id && update.variables?.kind === kind;
   const rows =
     bindings.data?.items.filter((row) => row.surface_kind !== "dm") ?? [];
+  // Slack's channel list leaves an archived channel out, so its name comes
+  // from a lookup by id.
+  const archivedIds = rows.flatMap((row) =>
+    row.membership?.error === ARCHIVED_ERROR &&
+    row.external_surface_id &&
+    !names[row.external_surface_id]
+      ? [row.external_surface_id]
+      : [],
+  );
+  const archivedNames = useSlackChannelNames(agentId, archivedIds);
   const listed = [
     ...new Map(
       channels.data?.pages.flatMap((page) =>
@@ -628,14 +642,25 @@ export function SlackChannels({
                   const known = row.external_surface_id
                     ? names[row.external_surface_id]
                     : undefined;
+                  const archivedName =
+                    row.membership?.error === ARCHIVED_ERROR
+                      ? (known?.name ??
+                        archivedNames.data?.items.find(
+                          (item) =>
+                            item.id === row.external_surface_id &&
+                            item.state === "known",
+                        )?.name)
+                      : undefined;
                   const name =
                     row.surface_kind === "dm"
                       ? t("slack.dm")
-                      : known
-                        ? `#${known.name}`
-                        : t("slack.channelId", {
-                            id: row.external_surface_id ?? "",
-                          });
+                      : archivedName
+                        ? t("slack.archivedChannel", { name: archivedName })
+                        : known
+                          ? `#${known.name}`
+                          : t("slack.channelId", {
+                              id: row.external_surface_id ?? "",
+                            });
                   const trouble = joinTroubleOf(row);
                   const meta =
                     row.status === "gone" ? (

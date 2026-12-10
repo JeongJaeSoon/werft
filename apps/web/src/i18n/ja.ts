@@ -257,7 +257,7 @@ export const slackJa = {
   "slack.judgments.hintOn":
     "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
   "slack.judgments.knobs":
-    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、1時間の判断上限、リポジトリのエージェント指示(AGENTS.md)で調整します。",
+    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはチームの月間予算で決まります。",
   "slack.judgments.forbidden":
     "判断の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
@@ -313,8 +313,8 @@ export const slackJa = {
   "slack.judgments.reason.unclear": "はっきりしない",
   "slack.judgments.reason.invalid_target": "答える投稿がない",
   "slack.judgments.reason.budget_refused": "予算で拒否",
-  "slack.judgments.reason.concurrency_limited": "同時呼び出しの上限",
-  "slack.judgments.reason.rate_limited": "1時間の上限超え",
+  "slack.judgments.reason.concurrency_limited": "順番待ちのため見送り",
+  "slack.judgments.reason.rate_limited": "以前の版の1時間の上限超え",
   "slack.judgments.reason.input_too_large": "入力が大きすぎる",
   "slack.judgments.reason.no_active_release": "有効なリリースなし",
   "slack.judgments.reason.model_unavailable": "モデルを使えない",
@@ -327,6 +327,7 @@ export const slackJa = {
   "slack.homeChannel": "ホームチャンネル",
   "slack.homeUnset": "未選択",
   "slack.channelId": "チャンネル ID: {id}",
+  "slack.archivedChannel": "#{name}(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
   "slack.mentionOnlyHint":

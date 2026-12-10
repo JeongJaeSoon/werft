@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
+  DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
   TURN_EMERGENCY_STOPPED_REASON,
+  type UserLocale,
 } from "@werft-ai/contracts";
-import type { EmergencyStopCounts } from "@werft-ai/platform";
+import { asWerftNotice, type EmergencyStopCounts } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { agentIdentityOfInstall } from "../access-control/index.ts";
 import {
@@ -21,6 +24,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind } from "./channel-scope.ts";
+import { noticeLocale } from "./notice-locale.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
 
@@ -304,17 +308,32 @@ export async function endChannelStop(
   });
 }
 
-/** The channel's one line that its agent was stopped, once per stop. */
+/**
+ * The channel's one line that its agent was stopped, once per stop, in the
+ * language of the agent's active release, else of the admin who stopped it.
+ */
 export async function enqueueEmergencyStopNotice(
   tx: Database,
-  place: ChannelWorkPlace & { receiptId: string; text: string },
+  place: ChannelWorkPlace & { receiptId: string; stoppedBy: string },
 ): Promise<void> {
+  const [said] = rowsOf<{ locale: UserLocale | null }>(
+    await tx.execute(sql`
+      SELECT ${noticeLocale(
+        sql`(SELECT a.active_release_id FROM agents a WHERE a.id = ${place.agentId}::uuid)`,
+        sql`(SELECT u.locale FROM users u WHERE u.id = ${place.stoppedBy}::uuid)`,
+      )} AS locale`),
+  );
+  const locale = said?.locale ?? DEFAULT_USER_LOCALE;
+  const body = asWerftNotice({
+    text: SLACK_NOTICE_MESSAGES[locale].emergencyStop,
+    locale,
+  });
   await tx.execute(sql`
     INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
       installation_id, kind, channel_id, thread_ts, body, dedupe_key, created_at)
     SELECT ${randomUUID()}::uuid, ${place.workspaceId}::uuid,
       ${place.agentId}::uuid, a.id, i.id, 'emergency_stop_notice',
-      ${place.channelId}, '', ${JSON.stringify({ text: place.text })}::jsonb,
+      ${place.channelId}, '', ${JSON.stringify(body)}::jsonb,
       ${`emergency-stop:${place.receiptId}`},
       -- When it is written, not when the stop began: a mention turn that
       -- ended while the stop waited for its locks reads it as after its end.

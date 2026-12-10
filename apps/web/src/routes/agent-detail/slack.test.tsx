@@ -1295,8 +1295,10 @@ describe("Slack management", () => {
             BADGES.filter((badge) => within(scope).queryByText(badge)),
           ).toEqual([each.badge]);
         };
+        const archived =
+          each.membership.error === "is_archived" ? " (보관됨)" : "";
         said(
-          (await within(list).findByText("#trouble")).closest(
+          (await within(list).findByText(`#trouble${archived}`)).closest(
             "[role=row]",
           ) as HTMLElement,
         );
@@ -1309,6 +1311,41 @@ describe("Slack management", () => {
             "[data-slot=setting-row], li",
           ) as HTMLElement,
         );
+      });
+    }
+
+    for (const lookedUp of [
+      {
+        name: "an archived channel Slack's list leaves out shows its looked-up name and 보관됨",
+        item: { id: "C123", name: "old-launch", state: "known" },
+        shown: "#old-launch (보관됨)",
+      },
+      {
+        name: "an archived channel with no name to look up still shows its id",
+        item: { id: "C123", name: "unknown", state: "unknown" },
+        shown: "채널 ID: C123",
+      },
+    ] as const) {
+      test(lookedUp.name, async () => {
+        renderAt(DETAIL, {
+          ...routes(APP, true),
+          [`GET ${PATH}/slack-bindings`]: () =>
+            json(200, {
+              items: [
+                HOME_ROW,
+                {
+                  ...BINDING,
+                  surface_kind: "public_channel",
+                  home: false,
+                  membership: { state: "join_failed", error: "is_archived" },
+                },
+              ],
+            }),
+          [`GET ${PATH}/slack-channels`]: () =>
+            json(200, { items: [lookedUp.item] }),
+        });
+        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        expect(await within(list).findByText(lookedUp.shown)).toBeDefined();
       });
     }
 
@@ -4149,6 +4186,19 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(document.body.textContent).toContain(
       "M1 지침: 릴리스 2026-10-11_10:01:00, commit abcdef0",
     );
+  });
+
+  test("the judgments' note names the listening setting, the instructions and the team's monthly budget, with no hourly limit", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
+    });
+    await screen.findByRole("table", { name: "채널별 판단" });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(
+      "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 팀의 월 예산으로 정합니다.",
+    );
+    expect(text).not.toContain("시간당 판단 상한");
   });
 
   test("the hint says nothing is posted while the switch is shadow", async () => {

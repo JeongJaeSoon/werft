@@ -22,10 +22,8 @@ import { agents, memberships, users } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import {
-  createPostgresSlackOutboxStore,
-  noticeLocale,
-} from "./slack-outbox.ts";
+import { noticeLocale } from "./notice-locale.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
   type ConversationGate,

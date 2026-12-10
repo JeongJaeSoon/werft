@@ -111,9 +111,6 @@ export const resolveSlackBindingResponseSchema = z
   })
   .strict();
 
-/** What the channel is told when its agent is stopped in an emergency. */
-export const SLACK_EMERGENCY_STOP_TEXT = "관리자가 이 에이전트를 멈췄어요";
-
 /** Why the agent is stopped in the channel: required, kept in the receipt. */
 export const emergencyStopSlackBindingRequestSchema = z
   .object({ reason: z.string().trim().min(1).max(500) })

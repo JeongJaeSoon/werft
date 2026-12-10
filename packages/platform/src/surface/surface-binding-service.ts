@@ -12,7 +12,6 @@ import {
   SLACK_BINDING_LIST_LIMIT,
   SLACK_BINDING_MESSAGES,
   SLACK_BINDING_REASON_CODES,
-  SLACK_EMERGENCY_STOP_TEXT,
   type SurfaceBinding,
   WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
@@ -301,7 +300,6 @@ export function createSurfaceBindingService(deps: {
         agentId,
         bindingId,
         reason: request.reason,
-        text: SLACK_EMERGENCY_STOP_TEXT,
         managerRoles: MANAGERS,
       });
       switch (result.outcome) {
