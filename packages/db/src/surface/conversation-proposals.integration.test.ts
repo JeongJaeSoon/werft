@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import {
+  type ConversationTurnId,
+  TASK_PROPOSAL_OPEN_FOR_MS,
+} from "@werft-ai/contracts";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -163,7 +166,10 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
     return { topicId, turns };
   }
 
-  const proposals = () => createPostgresConversationProposals(db);
+  const proposals = () =>
+    createPostgresConversationProposals(db, {
+      openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+    });
 
   /** What the thread holds once both effects ran. */
   async function threadNow(thread: {

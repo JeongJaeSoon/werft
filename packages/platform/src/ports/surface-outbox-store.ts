@@ -10,6 +10,7 @@ import type {
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
   TaskProposalId,
+  TaskProposalState,
   UserLocale,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
@@ -834,7 +835,8 @@ export interface SurfaceCardSettleStore {
   /**
    * Marks `due` the sent cards whose request moved on from what they show:
    * answered or closed (web, expiry, session close), a push closed, a
-   * turn's notice whose turn waits no more. Returns how many.
+   * turn's notice whose turn waits no more, a task proposal that expired.
+   * Returns how many.
    */
   markDue(): Promise<number>;
   /** Marks one card `due` (its press), unless abandoned. */
@@ -866,6 +868,11 @@ export interface SurfaceCardSettleStore {
   card(claim: SurfaceCardClaim): Promise<SurfacePromptCard | null>;
   /** True while the card is a turn's notice whose turn still waits. */
   turnWaits(claim: SurfaceCardClaim): Promise<boolean>;
+  /**
+   * The state of the proposal a `task_proposal` card names; null for any
+   * other card, or a proposal that is gone.
+   */
+  proposalState(claim: SurfaceCardClaim): Promise<TaskProposalState | null>;
   /** The edit's start, or null when the lease is lost or nearly over. */
   beginSend(
     fence: SurfaceCardFence,

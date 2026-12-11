@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.10",
-  "commit": "084b918d768675b03334a932b996d04258a7d165",
+  "release": "v0.6.11",
+  "commit": "810c22304bfdbe27c406d27bcccb723bad6ad4e2",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -2155,7 +2155,7 @@
                         "const": "tool_result"
                       },
                       "data": {
-                        "description": "Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead. An object here carries the engine-neutral `tool_result` field: { tool_call_id, is_error, text }."
+                        "description": "Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead. An object here carries the engine-neutral `tool_result` field: { tool_call_id, is_error, text, not_run? }. `not_run` is `true` when the call never ran."
                       },
                       "source_sequence": {
                         "type": "integer",
