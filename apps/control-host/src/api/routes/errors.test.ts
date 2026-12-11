@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ApiErrorCode } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   InstallationConfigUnavailableError,
@@ -9,6 +10,7 @@ import {
 } from "@werft-ai/platform";
 
 import { ApiHttpError, createInternalApiApp } from "../app.ts";
+import { buildOpenApiDocument } from "../openapi.ts";
 import { mapped } from "./errors.ts";
 
 describe("the variable errors a session start can answer", () => {
@@ -170,24 +172,25 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   VARIABLE_VALUE_INVALID: 400,
   VARIABLE_VALUE_TOO_LARGE: 400,
   VERSION_MISMATCH: 412,
-  // No service error carries these codes on a /v1 route today: they are
-  // answered elsewhere (a status written where the error is made, the app
-  // itself, a session event) or made nowhere. Through mapped() they are 500.
-  BOOTSTRAP_DONE: 500,
-  BUDGET_EXCEEDED: 500,
+  // No service error carries these codes on a /v1 route: they are answered
+  // elsewhere (a status written where the error is made, the app itself) or
+  // made nowhere. Through mapped() they answer the code table's status.
+  BOOTSTRAP_DONE: 409,
+  BUDGET_EXCEEDED: 403,
   INTERNAL_ERROR: 500,
-  LAUNCH_FAILED: 500,
-  LEASE_EXPIRED: 500,
-  LOGIN_LINK_REQUIRED: 500,
-  NOT_READY: 500,
+  LAUNCH_FAILED: 409,
+  LEASE_EXPIRED: 409,
+  LOGIN_LINK_REQUIRED: 409,
+  NOT_READY: 503,
+  PAYLOAD_TOO_LARGE: 413,
+  PERMISSION_WAIT_ABOVE_LIMIT: 400,
+  REQUEST_TIMEOUT: 408,
+  STALE_EPOCH: 409,
+  UNAUTHORIZED: 401,
+  VARIABLE_QUOTA_EXCEEDED: 409,
+  // Session event codes, never an HTTP answer: 500 as before.
   NO_CAPACITY: 500,
   PAUSE_CANCELLED: 500,
-  PAYLOAD_TOO_LARGE: 500,
-  PERMISSION_WAIT_ABOVE_LIMIT: 500,
-  REQUEST_TIMEOUT: 500,
-  STALE_EPOCH: 500,
-  UNAUTHORIZED: 500,
-  VARIABLE_QUOTA_EXCEEDED: 500,
   WORKER_OWNERSHIP_LOST: 500,
   WORKSPACE_QUOTA_EXCEEDED: 500,
 };
@@ -388,5 +391,54 @@ describe("the answer to each service error code, pinned byte for byte", () => {
       }),
     );
     expect(answer.errorNames).toEqual(["TypeError"]);
+  });
+});
+
+describe("the API reference and the code table", () => {
+  test("list each code under the table's status, but for two routes that answer it otherwise", () => {
+    const differs = new Set<string>();
+    for (const [path, operations] of Object.entries(
+      buildOpenApiDocument().paths,
+    )) {
+      for (const raw of Object.values(operations as object)) {
+        const { responses } = raw as {
+          responses: Record<
+            string,
+            {
+              content?: {
+                "application/json"?: {
+                  schema?: {
+                    allOf?: Array<{
+                      properties?: {
+                        error?: {
+                          properties?: { code?: { enum?: ApiErrorCode[] } };
+                        };
+                      };
+                    }>;
+                  };
+                };
+              };
+            }
+          >;
+        };
+        for (const [status, response] of Object.entries(responses)) {
+          if (Number(status) < 400 || status === "500") continue;
+          const codes =
+            response.content?.["application/json"]?.schema?.allOf?.[1]
+              ?.properties?.error?.properties?.code?.enum ?? [];
+          for (const code of codes)
+            if (String(API_ERROR_DEFINITIONS[code].status) !== status)
+              differs.add(
+                `${code} ${status}${code === "CURSOR_EXPIRED" ? ` ${path}` : ""}`,
+              );
+        }
+      }
+    }
+    expect([...differs].sort()).toEqual([
+      // The session events stream answers its own expired cursor.
+      "CURSOR_EXPIRED 410 /v1/sessions/{id}/events",
+      // githubRefusalStatus: a policy refusal.
+      "GITHUB_REFUSED 403",
+    ]);
   });
 });
