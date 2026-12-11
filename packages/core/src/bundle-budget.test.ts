@@ -15,9 +15,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // On main at 5c6c109c, 1.4.5 gives ./schemas 107,695 and ./forms 104,752.
   // Each budget sits a few bytes over its measure, rounded up to a multiple
   // of 128; a change that puts an entry over takes 128 bytes more, and says
-  // by how much it went over.
-  "./schemas": 105 * 1024 + 256,
-  "./forms": 102 * 1024 + 384,
+  // by how much it went over. Two installation keys for task proposal expiry
+  // (how long a proposal is open, how many a pass closes) put ./schemas at
+  // 107,791 (15 over) and ./forms at 104,844 (12 over) on tree 4049ac2a, so
+  // each takes 128 bytes more.
+  "./schemas": 105 * 1024 + 384,
+  "./forms": 102 * 1024 + 512,
 };
 
 test("every entry has a budget", () => {
