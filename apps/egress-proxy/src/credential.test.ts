@@ -231,17 +231,17 @@ describe("mcpCallOf", () => {
 
 describe("bodyReservation", () => {
   const headers = (entries: Record<string, string>) => new Headers(entries);
-  test("reserves the declared length, and nothing yet for a chunked body, which reserves as it arrives", () => {
+  test("reserves the declared length, and the route's largest, 32 MiB, for a chunked body", () => {
     expect(bodyReservation(headers({}), "repository")).toEqual({ bytes: 0 });
     expect(
       bodyReservation(headers({ "content-length": "13" }), "provider"),
     ).toEqual({ bytes: 13 });
     expect(
       bodyReservation(headers({ "transfer-encoding": "chunked" }), "provider"),
-    ).toEqual({ bytes: 0, chunked: true });
+    ).toEqual({ bytes: 32 * 1024 * 1024 });
     expect(
       bodyReservation(headers({ "transfer-encoding": "chunked" }), "mcp"),
-    ).toEqual({ bytes: 0, chunked: true });
+    ).toEqual({ bytes: 32 * 1024 * 1024 });
   });
 
   test("refuses what could never fit, and an object body with no length", () => {
@@ -4602,8 +4602,6 @@ describe("startCredentialProxy", () => {
       const { up, letGo } = gatedUpstream();
       const auth = granted(up.port);
       const server = proxy(auth.url, up.port, {
-        // Not a model call's wait: that is its hold.
-        admissionWaitMs: 10_000,
         lineHoldMs: { first: 200, second: 200 },
         bodyRooms: { stored: 100, called: 100 },
         maxExchanges: 1,
@@ -4628,10 +4626,12 @@ describe("startCredentialProxy", () => {
       expect((await fits).status).toBe(200);
     });
 
-    test("a client's exchange past thirty-two is not refused, however long it waits past the wait set for others: it is served once one of its own ends", async () => {
+    test("a client's exchange past thirty-two is not refused, however long it waits past the hold set for the line: it is served once one of its own ends", async () => {
       const { up, letGo } = gatedUpstream();
       const auth = granted(up.port);
-      const server = proxy(auth.url, up.port, { admissionWaitMs: 200 });
+      const server = proxy(auth.url, up.port, {
+        lineHoldMs: { conversation: 200, first: 200, second: 200 },
+      });
       const held = Array.from({ length: 32 }, (_, n) =>
         call(server.port, `held-${n}`),
       );
@@ -4650,29 +4650,27 @@ describe("startCredentialProxy", () => {
       );
     }, 20_000);
 
-    test("exchanges waiting are held to the same counts, and past them the 503 is at once", async () => {
-      const { up, letGo } = gatedUpstream();
+    test("however many of one client's exchanges wait past its count, none is refused: they are served in arrival order", async () => {
+      const { up, models, letGo } = gatedUpstream();
       const auth = granted(up.port);
-      const server = proxy(auth.url, up.port, {
-        admissionWaitMs: 10_000,
-        maxExchangesPerClient: 1,
-      });
+      const server = proxy(auth.url, up.port, { maxExchangesPerClient: 1 });
       const held = call(server.port, "held");
       while (up.seen.length === 0) await Bun.sleep(5);
+      // Past the old refusal: as many waiting as may be open, and one more.
       const waiting = call(server.port, "waiting");
-      await Bun.sleep(50);
-      const started = performance.now();
-      const third = await call(server.port, "third");
-      expect(third.status).toBe(503);
-      expect(await third.text()).toBe("too many exchanges from this client\n");
-      expect(performance.now() - started).toBeLessThan(2_000);
+      await Bun.sleep(20);
+      const third = call(server.port, "third");
+      await Bun.sleep(100);
+      expect(up.seen).toHaveLength(1);
       await letGo("held", held);
       while (up.seen.length < 2) await Bun.sleep(5);
-      await letGo("waiting", waiting);
-      expect((await waiting).status).toBe(200);
+      expect(await letGo("waiting", waiting)).toBe(200);
+      while (up.seen.length < 3) await Bun.sleep(5);
+      expect(await letGo("third", third)).toBe(200);
+      expect(models()).toEqual(["held", "waiting", "third"]);
     });
 
-    test("one client that fills its place to wait as well does not hold back another client", async () => {
+    test("a client holding its count with sixty-four more waiting does not hold back another client", async () => {
       const { up, models, letGo } = gatedUpstream();
       const auth = granted(up.port);
       const server = proxy(auth.url, up.port, {
@@ -4681,22 +4679,21 @@ describe("startCredentialProxy", () => {
       });
       const mine = call(server.port, "mine");
       while (up.seen.length === 0) await Bun.sleep(5);
-      const mineWaiting = call(server.port, "mine-waiting");
-      await Bun.sleep(50);
-      // Its one place to wait is taken: its next is told no at once.
-      const minePast = await call(server.port, "mine-past");
-      expect(minePast.status).toBe(503);
-      expect(await minePast.text()).toBe(
-        "too many exchanges from this client\n",
+      const mineWaiting = Array.from({ length: 64 }, (_, n) =>
+        call(server.port, `mine-${n}`),
       );
+      await Bun.sleep(100);
+      expect(up.seen).toHaveLength(1);
       const theirs = call(server.port, "theirs", "[::1]");
       while (up.seen.length < 2) await Bun.sleep(5);
       expect(models()).toEqual(["mine", "theirs"]);
-      await letGo("theirs", theirs);
+      expect(await letGo("theirs", theirs)).toBe(200);
       await letGo("mine", mine);
-      while (up.seen.length < 3) await Bun.sleep(5);
-      await letGo("mine-waiting", mineWaiting);
-    });
+      for (const [n, one] of mineWaiting.entries()) {
+        while (up.seen.length < n + 3) await Bun.sleep(5);
+        expect(await letGo(`mine-${n}`, one)).toBe(200);
+      }
+    }, 20_000);
 
     test("a client that hangs up while waiting past its own count gives its place back at once", async () => {
       const { up, letGo } = gatedUpstream();
@@ -4895,7 +4892,11 @@ describe("startCredentialProxy", () => {
     expect(up.seen[0]?.headers["content-length"]).toBe("13");
   });
 
-  test("holds request bodies to one budget across exchanges, and frees it as each goes upstream", async () => {
+  /** "waiting" when `answer` has not settled after `ms`. */
+  const stillWaiting = (answer: Promise<unknown>, ms = 100) =>
+    Promise.race([answer, Bun.sleep(ms).then(() => "waiting")]);
+
+  test("holds request bodies to one budget across exchanges: one past it waits, and goes once the budget frees", async () => {
     const up = upstream(() => Response.json({ ok: true }));
     const auth = authorizer(
       granting(`http://upstream.test:${up.port}`, [
@@ -4914,23 +4915,17 @@ describe("startCredentialProxy", () => {
       body.slice(0, 2),
     );
     await Bun.sleep(50);
-    const over = await messages(server.port, {
+    const over = messages(server.port, {
       body: `{"model":"${"m".repeat(18)}"}`,
     });
-    expect(over.status).toBe(503);
-    expect(over.headers.get("retry-after")).toBe("1");
-    expect(await over.text()).toBe("too many request bytes in flight\n");
+    expect(await stillWaiting(over)).toBe("waiting");
     // Nothing of it reached the authorizer: only the held one was asked.
     expect(auth.asked).toHaveLength(1);
     held.socket.write(body.slice(2));
     expect(await held.answered()).toStartWith("HTTP/1.1 200");
     held.socket.end();
     // Its reservation goes with the exchange, once the answer has ended.
-    await Bun.sleep(50);
-    const next = await messages(server.port, {
-      body: `{"model":"${"m".repeat(18)}"}`,
-    });
-    expect(next.status).toBe(200);
+    expect((await over).status).toBe(200);
     expect(up.seen.map((seen) => seen.body.length)).toEqual([80, 30]);
   });
 
@@ -4966,14 +4961,13 @@ describe("startCredentialProxy", () => {
       body: `{"model":"${"m".repeat(68)}"}`,
     });
     expect(held.status).toBe(200);
-    const over = await messages(server.port, {
+    const over = messages(server.port, {
       body: `{"model":"${"m".repeat(18)}"}`,
     });
-    expect(over.status).toBe(503);
+    expect(await stillWaiting(over)).toBe("waiting");
     release();
     await held.text();
-    await Bun.sleep(50);
-    const next = await messages(server.port);
+    const next = await over;
     expect(next.status).toBe(200);
     await next.text();
   });

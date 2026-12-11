@@ -245,11 +245,14 @@ export async function startEgressProxy(
   // One worker must not be able to spend the global budget on its own, and
   // no work at all may stand between a worker and the control API. Neither
   // line sets a wait: a connection stands until a slot frees or it hangs up.
+  // A waiting connection holds a descriptor, so each line lets as many wait
+  // as the work line may open.
   const lines: Record<Lane, ReturnType<typeof createAdmission>> = {
     work: createAdmission({ total: maxConnections, perClient: maxPerClient }),
     control: createAdmission({
       total: Number.POSITIVE_INFINITY,
       perClient: maxPerClient,
+      waitRoom: maxConnections,
     }),
   };
   const stood: Record<Lane, { connections: number; longestMs: number }> = {
@@ -405,25 +408,13 @@ export async function startEgressProxy(
   }
 
   /**
-   * Answers a connection past the counts that protect the file descriptors,
-   * in the words it always had: as many of its client's already wait as may
-   * be open, or as many in all.
+   * Answers a connection past the waiting that protects the file
+   * descriptors: as many already wait in all as may be open.
    */
   function refuse(socket: Socket<ClientState>): void {
-    const state = socket.data;
-    const line = lines[state.lane];
-    // Every slot taken is the proxy's own limit, said first as it always was.
-    if (!line.taken() && line.full(state.remote)) {
-      logger.warn("Refusing connection over this client's cap", {
-        client: state.remote,
-        lane: state.lane,
-        max_per_client: maxPerClient,
-      });
-      reply(socket, 503, "too many connections from this client");
-      return;
-    }
     logger.warn("Refusing connection over the concurrency cap", {
       max_connections: maxConnections,
+      lane: socket.data.lane,
     });
     reply(socket, 503, "proxy is at its connection limit");
   }
