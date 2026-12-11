@@ -21,6 +21,7 @@ import {
   GitHubGateError,
   type GitHubGrant,
   priceProviderUsage,
+  providerExchangesOf,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
@@ -212,12 +213,15 @@ async function topology(): Promise<Topology> {
     fetch: createEgressAuthorizer({
       gateway,
       // As server.ts wires it: a billed call waits for its open.
-      exchanges: createProviderExchangeLedger(db, {
-        admits: async () =>
-          admitsReservations({
-            costUsd: SESSION_COST_LIMIT_USD,
-            tokens: null,
-          }),
+      exchanges: providerExchangesOf({
+        ledger: createProviderExchangeLedger(db, {
+          admits: async () =>
+            admitsReservations({
+              costUsd: SESSION_COST_LIMIT_USD,
+              tokens: null,
+            }),
+        }),
+        logger: createLogger({ sinks: [] }),
       }),
       logger: createLogger({ sinks: [] }),
       token: AUTHORIZER_BEARER,

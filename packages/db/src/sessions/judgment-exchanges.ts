@@ -223,7 +223,8 @@ async function expiredJudgmentExchanges(
  * it will not be reported. Judged again under the exchange's lock, so a
  * report or another pass that came meanwhile settles it once; a report
  * after this one is refused as a conflict and adds nothing. Then deletes
- * rows released more than PROVIDER_EXCHANGE_KEEP_DAYS ago. A dry run says
+ * rows released more than PROVIDER_EXCHANGE_KEEP_DAYS ago, and as long past
+ * their lease those another judgment's report left. A dry run says
  * what would be settled and changes nothing.
  */
 export async function settleExpiredJudgmentExchanges(
@@ -254,12 +255,21 @@ export async function settleExpiredJudgmentExchanges(
     settled.push(line);
     input.onSettled?.(line);
   }
-  const old = sql`${achievementJudgmentExchanges.releasedAt} < clock_timestamp() - make_interval(days => ${PROVIDER_EXCHANGE_KEEP_DAYS}::int)`;
+  // A row whose exchange another judgment's report settled is never settled:
+  // the id's usage row is taken, which only a bug or a forged id brings
+  // about. It is kept as long as a released row, for an operator to see.
+  const keptSince = sql`clock_timestamp() - make_interval(days => ${PROVIDER_EXCHANGE_KEEP_DAYS}::int)`;
+  const old = sql`(${achievementJudgmentExchanges.releasedAt} < ${keptSince}
+    OR (${achievementJudgmentExchanges.leaseExpiresAt} < ${keptSince}
+      AND EXISTS (
+        SELECT 1 FROM ${achievementJudgmentUsage}
+        WHERE ${achievementJudgmentUsage.exchangeId} = ${achievementJudgmentExchanges.exchangeId}
+          AND ${achievementJudgmentUsage.judgmentId} <> ${achievementJudgmentExchanges.judgmentId})))`;
   const oldIds = sql`
     SELECT ${achievementJudgmentExchanges.exchangeId}
     FROM ${achievementJudgmentExchanges}
     WHERE ${old}
-    ORDER BY ${achievementJudgmentExchanges.releasedAt}
+    ORDER BY COALESCE(${achievementJudgmentExchanges.releasedAt}, ${achievementJudgmentExchanges.leaseExpiresAt})
     LIMIT ${input.limit}`;
   const deleted = input.dryRun
     ? rowsOf(await db.execute(oldIds)).length

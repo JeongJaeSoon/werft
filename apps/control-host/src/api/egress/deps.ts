@@ -1,10 +1,9 @@
-import type { BudgetOwnerKind, SessionRefusedLimit } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
-  BudgetChoice,
   BuiltinMcpGrant,
   JsonRpcResponse,
-  ProviderExchangeLedger,
+  JudgmentExchangeLedger,
+  ProviderExchanges,
   ProviderLineAnswer,
   WerftMcpResponse,
   WorkerGateway,
@@ -35,38 +34,9 @@ export type EgressAuthorizerDeps = {
   >;
   logger: StructuredLogger;
   /** Absent, the exchanges route answers 404 as an older API does. */
-  exchanges?: ProviderExchangeLedger;
-  /**
-   * The budget account an open also holds its call on; undefined, or this
-   * absent, the session's limit alone. A release frees what the open held.
-   */
-  budgetOf?: (call: {
-    exchangeId: string;
-    sessionId: string;
-    attemptId: string;
-    title?: boolean;
-  }) => Promise<{ choice: BudgetChoice | undefined; turnId: string | null }>;
-  /**
-   * Keeps an open a budget account refused on its session, where the
-   * session's attention and its Slack thread read it. Absent, the log alone.
-   */
-  recordAccountRefusal?: (refusal: {
-    sessionId: string;
-    attemptId: string;
-    /** The public id of the turn the call was chosen for, as logged. */
-    turnId: string | null;
-    owner: BudgetOwnerKind | null;
-  }) => Promise<string>;
-  /**
-   * Keeps an open one of the session's own limits refused on the session,
-   * where its attention reads it. Absent, the log alone.
-   */
-  recordSessionRefusal?: (refusal: {
-    sessionId: string;
-    attemptId: string;
-    turnId: string | null;
-    limit: SessionRefusedLimit;
-  }) => Promise<string>;
+  exchanges?: ProviderExchanges;
+  /** Absent, a judgment's exchange answers 404 as an older API does. */
+  judgmentExchanges?: JudgmentExchangeLedger;
   /**
    * Keeps a provider's 429 on the connection and model of the call it
    * answered. Absent, the 429 is not kept; a report's answer is the same.
