@@ -36,6 +36,11 @@ export const pushRequestWaiting = (requestId: SQL, sessionId: SQL) => sql`
       AND p.session_id = ${sessionId}
       AND p.state = 'requested'`;
 
+/** Whether a push request of session `sessionId` waits on a decision (boolean SQL). */
+export const pushRequestUndecided = (sessionId: SQL) => sql`EXISTS (
+    SELECT 1 FROM push_requests p
+    WHERE p.session_id = ${sessionId} AND p.state = 'requested')`;
+
 /**
  * The kind of principal that decided push request `requestId`; null for an
  * undecided request or no such request.

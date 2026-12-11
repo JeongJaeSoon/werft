@@ -329,6 +329,25 @@ export async function keepUnansweredInput(
       AND input_unanswered_at IS NULL`);
 }
 
+/**
+ * Whether the topic of a Slack thread still keeps the input of a message
+ * never answered (boolean SQL): its mark, not its days, so one past its days
+ * holds until the pass that lets it go has.
+ */
+export const threadTopicKeepsUnansweredInput = (thread: {
+  agentId: SQL;
+  teamId: SQL;
+  channelId: SQL;
+  threadTs: SQL;
+}) => sql`EXISTS (
+  SELECT 1 FROM conversation_topics tp
+  JOIN conversation_turn_queue q ON q.topic_id = tp.id
+  WHERE tp.agent_id = ${thread.agentId}
+    AND tp.slack_team_id = ${thread.teamId}
+    AND tp.slack_channel_id = ${thread.channelId}
+    AND tp.slack_thread_ts = ${thread.threadTs}
+    AND q.input_unanswered_at IS NOT NULL)`;
+
 /** Lets go at once of the unanswered inputs of a message Slack deleted. */
 export async function dropUnansweredInputsOf(
   tx: Database,
