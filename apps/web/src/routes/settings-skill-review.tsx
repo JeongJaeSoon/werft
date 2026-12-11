@@ -43,8 +43,12 @@ import { DIFF_LINE } from "../components/revision-diff.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { formatBytes } from "./session-outputs.tsx";
 import { triggerText } from "./settings-skill-detail.tsx";
-import { issuesOf, useSkillWrite } from "./settings-skills.tsx";
-import { gateFindingsOf, gateRuleText } from "./skill-repositories-data.ts";
+import { useSkillWrite } from "./settings-skills.tsx";
+import {
+  gateFindingsOf,
+  gateRuleText,
+  issuesOf,
+} from "./skill-repositories-data.ts";
 import {
   CHECK_RULE_LABEL,
   CHECK_RULE_WHY,
