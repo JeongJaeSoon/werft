@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@werft-ai/db";
 import { sessions } from "@werft-ai/db";
+import { hashJudgmentToken } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -125,5 +126,81 @@ integration("reconciler process on PostgreSQL", () => {
     const snapshot = await staleSnapshot();
     expect(snapshot).toMatchObject({ entries: [{ name: "STALE_ONE" }] });
     expect(JSON.stringify(snapshot)).not.toContain("stale-value");
+  });
+
+  test("settles a judgment call whose lease ran out with no report at the estimate, in one pass", async () => {
+    const workspaceId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const judgmentId = crypto.randomUUID();
+    const exchangeId = crypto.randomUUID();
+    await db.insert(schema.workspaces).values({
+      id: workspaceId,
+      slug: `judge-${workspaceId.slice(0, 8)}`,
+      name: "judge",
+    });
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId: "reconciler-owner",
+      workspaceId,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: `session/${sessionId}`,
+    });
+    await db.insert(schema.achievementJudgments).values({
+      id: judgmentId,
+      workspaceId,
+      ownerId: "reconciler-owner",
+      sessionId,
+      trigger: "evidence",
+      status: "running",
+      nextAttemptAt: new Date(),
+      leaseToken: crypto.randomUUID(),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      tokenHash: hashJudgmentToken(crypto.randomUUID()),
+    });
+    // A request of 40,000 bytes: the estimate is a quarter of it.
+    await db.insert(schema.achievementJudgmentExchanges).values({
+      exchangeId,
+      judgmentId,
+      reserve: {
+        model: "gpt-6-luna",
+        inputTokens: 40_000,
+        outputTokens: 1_000,
+        cacheCreationInputTokens: 0,
+        cacheCreation1hInputTokens: 0,
+        cacheReadInputTokens: 0,
+        speed: "standard",
+        inferenceGeo: "unknown",
+        webSearchRequests: 0,
+        webFetchRequests: 0,
+        codeExecutionRequests: 0,
+        estimated: true,
+      },
+      leaseExpiresAt: new Date(Date.now() - 1_000),
+    });
+
+    const { exitCode, stdout, stderr } = await runChild({});
+
+    expect(exitCode, stderr).toBe(0);
+    expect(stdout).toContain("Judgment exchange settled as estimated");
+    expect(stdout).toContain(exchangeId);
+    const [judgment] = await db
+      .select({
+        calls: schema.achievementJudgments.calls,
+        inputTokens: schema.achievementJudgments.inputTokens,
+        estimatedCalls: schema.achievementJudgments.estimatedCalls,
+      })
+      .from(schema.achievementJudgments)
+      .where(eq(schema.achievementJudgments.id, judgmentId));
+    expect(judgment).toEqual({
+      calls: 1,
+      inputTokens: 10_000,
+      estimatedCalls: 1,
+    });
+    expect(
+      await db
+        .select()
+        .from(schema.achievementJudgmentExchanges)
+        .where(eq(schema.achievementJudgmentExchanges.exchangeId, exchangeId)),
+    ).toEqual([]);
   });
 });

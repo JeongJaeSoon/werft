@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { BudgetAccountId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  createJudgmentExchangeLedger,
   createPostgresJudgmentEgress,
   createPostgresWorkerUnitOfWork,
   createProviderExchangeLedger,
@@ -12,8 +13,10 @@ import {
   admitsReservations,
   createWorkerGateway,
   hashJudgmentToken,
+  type ProviderExchangeDeps,
   type ProviderExchangeInput,
   type ProviderExchangeLedger,
+  providerExchangesOf,
   type SessionBudget,
   WorkerGatewayError,
 } from "@werft-ai/platform";
@@ -502,13 +505,17 @@ describe("the provider exchange ledger route", () => {
     throttles = [];
     keeping = [];
     keepThrottle = (throttle) => schema.recordProviderThrottle(db, throttle);
+    const logger = createLogger({
+      sinks: [{ write: (record) => void records.push(record) }],
+    });
     withLedger = createEgressAuthorizer({
       gateway,
-      logger: createLogger({
-        sinks: [{ write: (record) => void records.push(record) }],
-      }),
-      exchanges: createProviderExchangeLedger(db, {
-        admits: async () => admitsReservations(budget),
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: createProviderExchangeLedger(db, {
+          admits: async () => admitsReservations(budget),
+        }),
+        logger,
       }),
       recordThrottle: (throttle) => {
         throttles.push(throttle);
@@ -689,6 +696,33 @@ describe("the provider exchange ledger route", () => {
     });
     expect(conflict.status).toBe(409);
     expect(await ledgerRows()).toHaveLength(1);
+  });
+
+  test("a release of another owner's exchange id is 409 and the row stays the opener's", async () => {
+    const opener = await claimed(db, gateway);
+    const exchangeId = crypto.randomUUID();
+    await send({
+      op: "open",
+      exchange_id: exchangeId,
+      session_id: opener.session_id,
+      attempt_id: opener.attempt_id,
+      reserve,
+    });
+    const other = await claimed(db, gateway);
+    const conflict = await send({
+      op: "release",
+      exchange_id: exchangeId,
+      session_id: other.session_id,
+      attempt_id: other.attempt_id,
+      reserve,
+    });
+    expect(conflict.status).toBe(409);
+    const rows = await ledgerRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      exchangeId,
+      sessionId: opener.session_id,
+    });
   });
 
   test("a usage report deletes the row; a late open then answers settled and makes none", async () => {
@@ -1305,6 +1339,256 @@ describe("the judgment route", () => {
   });
 });
 
+describe("the judgment exchange route", () => {
+  // A request of 40,000 bytes: the estimate is a quarter of it.
+  const reserve = {
+    model: "gpt-6-luna",
+    input_tokens: 40_000,
+    output_tokens: 1_000,
+    cache_creation_input_tokens: 0,
+    cache_creation_1h_input_tokens: 0,
+    cache_read_input_tokens: 0,
+    estimated: true,
+  };
+  let records: LogRecord[];
+  let withLedgers: (request: Request) => Promise<Response>;
+
+  beforeEach(() => {
+    records = [];
+    const logger = createLogger({
+      sinks: [{ write: (record) => void records.push(record) }],
+    });
+    withLedgers = createEgressAuthorizer({
+      gateway,
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: createProviderExchangeLedger(db, {
+          admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+        }),
+        logger,
+      }),
+      judgmentExchanges: createJudgmentExchangeLedger(db),
+      token: AUTHORIZER_TOKEN,
+    });
+  });
+
+  function send(body: unknown) {
+    return withLedgers(
+      new Request(`http://authorizer.invalid${EGRESS_EXCHANGES_PATH}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${AUTHORIZER_TOKEN}`,
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
+  async function judgment() {
+    const claim = await claimed(db, gateway);
+    const workspaceId = crypto.randomUUID();
+    await db.insert(schema.workspaces).values({
+      id: workspaceId,
+      slug: `judge-${workspaceId.slice(0, 8)}`,
+      name: "judge",
+    });
+    await db
+      .update(schema.sessions)
+      .set({ workspaceId })
+      .where(eq(schema.sessions.id, claim.session_id));
+    const judgmentId = crypto.randomUUID();
+    await db.insert(schema.achievementJudgments).values({
+      id: judgmentId,
+      workspaceId,
+      ownerId: TEST_OWNER,
+      sessionId: claim.session_id,
+      trigger: "evidence",
+      status: "running",
+      nextAttemptAt: new Date(),
+      leaseToken: crypto.randomUUID(),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      tokenHash: hashJudgmentToken(crypto.randomUUID()),
+    });
+    return judgmentId;
+  }
+
+  async function rows() {
+    return db
+      .select({
+        exchangeId: schema.achievementJudgmentExchanges.exchangeId,
+        judgmentId: schema.achievementJudgmentExchanges.judgmentId,
+        released: sql<boolean>`${schema.achievementJudgmentExchanges.releasedAt} IS NOT NULL`,
+      })
+      .from(schema.achievementJudgmentExchanges);
+  }
+
+  async function totals(judgmentId: string) {
+    const [row] = await db
+      .select({
+        calls: schema.achievementJudgments.calls,
+        inputTokens: schema.achievementJudgments.inputTokens,
+        estimatedCalls: schema.achievementJudgments.estimatedCalls,
+      })
+      .from(schema.achievementJudgments)
+      .where(eq(schema.achievementJudgments.id, judgmentId));
+    return row;
+  }
+
+  test("an open makes the judgment's row once and repeating it extends it, without a session's ledger row", async () => {
+    const judgmentId = await judgment();
+    const open = {
+      op: "open",
+      exchange_id: crypto.randomUUID(),
+      judgment_id: judgmentId,
+      reserve,
+    };
+    const created = await send(open);
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ state: "open" });
+    const again = await send(open);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ state: "open" });
+    expect(await rows()).toEqual([
+      { exchangeId: open.exchange_id, judgmentId, released: false },
+    ]);
+    expect(await db.select().from(schema.providerExchanges)).toEqual([]);
+  });
+
+  test("an unknown judgment is 404, another judgment's id 409, and a body of both owners 400", async () => {
+    const judgmentId = await judgment();
+    const exchangeId = crypto.randomUUID();
+    const missing = await send({
+      op: "open",
+      exchange_id: exchangeId,
+      judgment_id: crypto.randomUUID(),
+      reserve,
+    });
+    expect(missing.status).toBe(404);
+    expect(
+      (
+        await send({
+          op: "open",
+          exchange_id: exchangeId,
+          judgment_id: judgmentId,
+          reserve,
+        })
+      ).status,
+    ).toBe(201);
+    const other = await judgment();
+    expect(
+      (
+        await send({
+          op: "open",
+          exchange_id: exchangeId,
+          judgment_id: other,
+          reserve,
+        })
+      ).status,
+    ).toBe(409);
+    const both = await send({
+      op: "open",
+      exchange_id: crypto.randomUUID(),
+      judgment_id: judgmentId,
+      session_id: crypto.randomUUID(),
+      attempt_id: "att-1",
+      reserve,
+    });
+    expect(both.status).toBe(400);
+    expect(
+      (
+        await send({
+          op: "renew",
+          exchange_id: exchangeId,
+          judgment_id: judgmentId,
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  test("a release charges nothing; a cut settles the call at once as estimated and logs it, once", async () => {
+    const judgmentId = await judgment();
+    const released = {
+      exchange_id: crypto.randomUUID(),
+      judgment_id: judgmentId,
+      reserve,
+    };
+    await send({ op: "open", ...released });
+    const release = await send({ op: "release", ...released });
+    expect(release.status).toBe(200);
+    expect(await release.json()).toEqual({ state: "released" });
+
+    const call = { ...released, exchange_id: crypto.randomUUID() };
+    await send({ op: "open", ...call });
+    const cut = await send({ op: "cut", ...call });
+    expect(cut.status).toBe(200);
+    expect(await cut.json()).toEqual({ state: "estimated" });
+    expect(await totals(judgmentId)).toEqual({
+      calls: 1,
+      inputTokens: 10_000,
+      estimatedCalls: 1,
+    });
+    const logged = records.filter(
+      (record) =>
+        record.message ===
+        "Judgment exchange cut before its answer settled as estimated",
+    );
+    expect(logged.map((record) => record.fields)).toEqual([
+      {
+        exchange_id: call.exchange_id,
+        judgment_id: judgmentId,
+        cost_usd: 0.001,
+      },
+    ]);
+    const again = await send({ op: "cut", ...call });
+    expect(await again.json()).toEqual({ state: "settled" });
+    expect((await totals(judgmentId))?.calls).toBe(1);
+    expect(await rows()).toEqual([
+      { exchangeId: released.exchange_id, judgmentId, released: true },
+    ]);
+  });
+
+  test("an API without the judgment ledger answers a judgment's exchange 404, a session's as before", async () => {
+    const judgmentId = await judgment();
+    const logger = createLogger({ sinks: [] });
+    const sessionOnly = createEgressAuthorizer({
+      gateway,
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: createProviderExchangeLedger(db, {
+          admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+        }),
+        logger,
+      }),
+      token: AUTHORIZER_TOKEN,
+    });
+    const post = (body: unknown) =>
+      sessionOnly(
+        new Request(`http://authorizer.invalid${EGRESS_EXCHANGES_PATH}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${AUTHORIZER_TOKEN}`,
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const judged = await post({
+      op: "open",
+      exchange_id: crypto.randomUUID(),
+      judgment_id: judgmentId,
+      reserve,
+    });
+    expect(judged.status).toBe(404);
+    expect(await rows()).toEqual([]);
+    const renewed = await post({
+      op: "renew",
+      exchange_id: crypto.randomUUID(),
+    });
+    expect(await renewed.json()).toEqual({ state: "gone" });
+  });
+});
+
 describe("egressAuthorizerConfigFromEnv", () => {
   test("is off without both variables and refuses half a pair or a weak token", () => {
     expect(egressAuthorizerConfigFromEnv({})).toBeNull();
@@ -1795,12 +2079,8 @@ describe("the budget account an open holds its call on", () => {
   function authorizerWith(
     open: ProviderExchangeLedger["open"],
     records: LogRecord[] = [],
-    recordAccountRefusal?: Parameters<
-      typeof createEgressAuthorizer
-    >[0]["recordAccountRefusal"],
-    recordSessionRefusal?: Parameters<
-      typeof createEgressAuthorizer
-    >[0]["recordSessionRefusal"],
+    recordAccountRefusal?: ProviderExchangeDeps["recordAccountRefusal"],
+    recordSessionRefusal?: ProviderExchangeDeps["recordSessionRefusal"],
   ) {
     const seen: { op: string; input: ProviderExchangeInput }[] = [];
     const asked: {
@@ -1809,32 +2089,36 @@ describe("the budget account an open holds its call on", () => {
       attemptId: string;
       title?: boolean;
     }[] = [];
+    const logger = createLogger({
+      sinks: [{ write: (record) => void records.push(record) }],
+    });
     const handle = createEgressAuthorizer({
       gateway,
-      logger: createLogger({
-        sinks: [{ write: (record) => void records.push(record) }],
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: {
+          open: async (input) => {
+            seen.push({ op: "open", input });
+            return open(input);
+          },
+          renew: async () => "open",
+          release: async (input) => {
+            seen.push({ op: "release", input });
+            return "released";
+          },
+          cut: async (input) => {
+            seen.push({ op: "cut", input });
+            return { outcome: "estimated", costUsd: 0.25 };
+          },
+        },
+        logger,
+        budgetOf: async (call) => {
+          asked.push(call);
+          return { choice, turnId: "3" };
+        },
+        ...(recordAccountRefusal === undefined ? {} : { recordAccountRefusal }),
+        ...(recordSessionRefusal === undefined ? {} : { recordSessionRefusal }),
       }),
-      exchanges: {
-        open: async (input) => {
-          seen.push({ op: "open", input });
-          return open(input);
-        },
-        renew: async () => "open",
-        release: async (input) => {
-          seen.push({ op: "release", input });
-          return "released";
-        },
-        cut: async (input) => {
-          seen.push({ op: "cut", input });
-          return { outcome: "estimated", costUsd: 0.25 };
-        },
-      },
-      budgetOf: async (call) => {
-        asked.push(call);
-        return { choice, turnId: "3" };
-      },
-      ...(recordAccountRefusal === undefined ? {} : { recordAccountRefusal }),
-      ...(recordSessionRefusal === undefined ? {} : { recordSessionRefusal }),
       token: proxyAuth,
     });
     const send = (body: unknown, extra: Record<string, string> = {}) =>
