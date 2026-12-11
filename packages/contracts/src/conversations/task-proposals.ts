@@ -1,4 +1,5 @@
-import type { z } from "zod";
+import { z } from "zod";
+import { CONVERSATION_PROPOSAL_EFFECT_VALUES } from "../domain/task.ts";
 
 // A task an agent proposes in a thread on its own. It starts only when a
 // person starts it; until then it is open, and it ends started, expired, or
@@ -38,6 +39,26 @@ export const TASK_PROPOSAL_START_RESULT_VALUES = [
 ] as const;
 export type TaskProposalStartResult =
   (typeof TASK_PROPOSAL_START_RESULT_VALUES)[number];
+
+/** The results the console can name; nothing records `ignored` yet. */
+export const taskProposalResultSchema = z
+  .enum(TASK_PROPOSAL_OUTCOME_VALUES)
+  .exclude(["ignored"]);
+
+/**
+ * A turn's proposal as the console shows it. `effect` is null until the
+ * decision's effect ran; `state` is null when it posted no proposal. `result`
+ * is null while the proposal is open, once it is withdrawn, and when there is
+ * none.
+ */
+export const taskProposalViewSchema = z
+  .object({
+    effect: z.enum(CONVERSATION_PROPOSAL_EFFECT_VALUES).nullable(),
+    state: z.enum(TASK_PROPOSAL_STATE_VALUES).nullable(),
+    result: taskProposalResultSchema.nullable(),
+  })
+  .strict();
+export type TaskProposalView = z.infer<typeof taskProposalViewSchema>;
 
 /** How long a proposal stays open by default before it expires: 24 hours. */
 export const TASK_PROPOSAL_OPEN_FOR_MS = 24 * 60 * 60 * 1000;

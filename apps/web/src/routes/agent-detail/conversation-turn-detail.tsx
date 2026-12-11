@@ -2,8 +2,11 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
+  ConversationProposalEffect,
   ConversationTurnBodyState,
   ReadConversationTurnResponse,
+  TaskProposalState,
+  TaskProposalView,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Markdown } from "@werft-ai/react/components";
@@ -42,6 +45,65 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   list_open_tasks: "agent.conversations.tool.list_open_tasks",
   read_task_progress: "agent.conversations.tool.read_task_progress",
 };
+
+const PROPOSAL_RESULT_LABEL = {
+  started: "agent.conversations.proposal.result.started",
+  expired: "agent.conversations.proposal.result.expired",
+  completed: "agent.conversations.proposal.result.completed",
+  failed: "agent.conversations.proposal.result.failed",
+} as const satisfies Record<
+  NonNullable<TaskProposalView["result"]>,
+  MessageKey
+>;
+
+const PROPOSAL_STATE_LABEL = {
+  open: "agent.conversations.proposal.state.open",
+  started: "agent.conversations.proposal.result.started",
+  expired: "agent.conversations.proposal.result.expired",
+  withdrawn: "agent.conversations.proposal.state.withdrawn",
+} as const satisfies Record<TaskProposalState, MessageKey>;
+
+const PROPOSAL_EFFECT_LABEL = {
+  proposed: "agent.conversations.proposal.effect.proposed",
+  open_proposal: "agent.conversations.proposal.effect.open_proposal",
+  open_work: "agent.conversations.proposal.effect.open_work",
+  expired_without_new_signal:
+    "agent.conversations.proposal.effect.expired_without_new_signal",
+  rollout_not_on: "agent.conversations.proposal.effect.rollout_not_on",
+  no_thread: "agent.conversations.proposal.effect.no_thread",
+} as const satisfies Record<ConversationProposalEffect, MessageKey>;
+
+/** A label table's key for a value a later server release may have added. */
+function labelKey(
+  table: Readonly<Record<string, MessageKey>>,
+  value: string | null | undefined,
+): MessageKey | undefined {
+  return value && Object.hasOwn(table, value) ? table[value] : undefined;
+}
+
+/** A proposal result as people say it; one a later release added, as named. */
+export function proposalResultLabel(t: Translate, result: string): string {
+  const key = labelKey(PROPOSAL_RESULT_LABEL, result);
+  return key ? t(key) : result;
+}
+
+/**
+ * Where a proposal stands: its result, else its state, else what its effect
+ * did. A value this screen does not know falls to the next one down, and the
+ * last unknown one shows as named.
+ */
+export function proposalStatus(
+  t: Translate,
+  proposal: TaskProposalView,
+): string {
+  const key =
+    labelKey(PROPOSAL_RESULT_LABEL, proposal.result) ??
+    labelKey(PROPOSAL_STATE_LABEL, proposal.state) ??
+    labelKey(PROPOSAL_EFFECT_LABEL, proposal.effect);
+  if (key) return t(key);
+  const named = proposal.effect ?? proposal.state ?? proposal.result;
+  return named ?? t("agent.conversations.proposal.pending");
+}
 
 /** A read tool's name as people say it; one a later release added, as named. */
 export function toolLabel(t: Translate, tool: string): string {
@@ -149,6 +211,7 @@ function TurnBody({ read }: { readonly read: ReadConversationTurnResponse }) {
   const { t, locale } = useI18n();
   const { turn, messages, answer } = read;
   const slackOnly = read.slack_only ?? null;
+  const proposal = read.proposal ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {turn.withheld ? <Missing state="withheld" /> : null}
@@ -220,8 +283,19 @@ function TurnBody({ read }: { readonly read: ReadConversationTurnResponse }) {
               : turn.read_tools.map((tool) => toolLabel(t, tool)).join(", ")}
         </Text>
       </Part>
+      {proposal ? (
+        <Part title={t("agent.conversations.detail.proposal")}>
+          <Text variant="sub">{proposalStatus(t, proposal)}</Text>
+        </Part>
+      ) : null}
       {answer && !turn.withheld ? (
-        <Part title={t("agent.conversations.detail.answer")}>
+        <Part
+          title={t(
+            turn.decision === "propose_task"
+              ? "agent.conversations.detail.proposalText"
+              : "agent.conversations.detail.answer",
+          )}
+        >
           {answer.body !== null ? (
             <Markdown text={answer.body} className="wrap-anywhere" />
           ) : answer.body_state ? (
