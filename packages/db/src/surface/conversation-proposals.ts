@@ -69,12 +69,9 @@ export function createPostgresConversationProposals(
                   AND sa.agent_id = t.agent_id) AS slack_app_id,
               tp.slack_channel_id AS channel_id,
               tp.slack_thread_ts AS thread_ts,
-              -- The post the turn was made of: a batch's named one, or the
-              -- reply judged on its own.
-              (SELECT coalesce(j.target_ts, ji.slack_ts)
-                FROM conversation_judgments j
-                LEFT JOIN conversation_inputs ji ON ji.id = j.input_id
-                WHERE j.turn_id = t.id LIMIT 1) AS source_ts,
+              -- The post the turn was made of, as its judgment named it.
+              (SELECT j.target_ts FROM conversation_judgments j
+                WHERE j.turn_id = t.id) AS source_ts,
               (SELECT a.conversation_rollout FROM agents a
                 WHERE a.id = t.agent_id) AS rollout,
               ${noticeLocale(

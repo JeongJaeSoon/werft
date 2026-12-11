@@ -16367,7 +16367,7 @@ export interface components {
                 }) | {
                     kind: string;
                 };
-                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply") | null;
+                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
                 models: string[];
                 input_tokens: number;
                 output_tokens: number;
@@ -16427,7 +16427,7 @@ export interface components {
                 }) | {
                     kind: string;
                 };
-                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply") | null;
+                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
                 models: string[];
                 input_tokens: number;
                 output_tokens: number;
@@ -16492,7 +16492,7 @@ export interface components {
                 last_turn: {
                     /** @enum {string} */
                     state: "waiting" | "running" | "ended";
-                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply") | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                 } | null;
                 slack_thread: {
@@ -16551,7 +16551,7 @@ export interface components {
                     /** Format: date-time */
                     started_at: string;
                     ended_at: string | null;
-                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply") | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     answer: string | null;
                 }[];

@@ -148,6 +148,12 @@ const decisionReasonSchema = z
   .string()
   .min(1)
   .max(CONVERSATION_TURN_REASON_MAX);
+// A task as a turn drafts it, to start now or to propose.
+const taskDraftShape = {
+  goal: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
+  done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
+  repository: z.string().min(1).max(128).optional(),
+};
 /**
  * The one decision a turn's model makes, as its decision tool was called. The
  * reply's body is kept as the turn's answer, and a new task's goal, end and
@@ -174,9 +180,7 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
   z
     .object({
       tool: z.literal("spawn_task"),
-      goal: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
-      done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
-      repository: z.string().min(1).max(128).optional(),
+      ...taskDraftShape,
       reason: decisionReasonSchema,
     })
     .strict(),
@@ -189,9 +193,7 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
       // What the thread is told, above the proposal's [Start].
       body: z.string().trim().min(1).max(CONVERSATION_PROPOSAL_TEXT_MAX),
       // The task a person may start, drafted as spawn_task drafts its own.
-      goal: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
-      done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
-      repository: z.string().min(1).max(128).optional(),
+      ...taskDraftShape,
       // The messages it rests on, by the ts a read gave: places, never text.
       evidence: z
         .array(slackTsSchema)

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   type ConversationJudgmentId,
-  type ConversationProposalEffect,
   type ConversationTurnId,
   conversationIdSchema,
   conversationInputIdSchema,
@@ -566,8 +565,6 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
     state: "decided" | "no_decision",
     refusal: "budget" | "concurrency" | null = null,
     told: "enqueued" | "duplicate" | "no_thread" | "silent" = "silent",
-    // What the proposal effect answers; undefined: the pass has no such store.
-    proposal?: ConversationProposalEffect | "none",
   ) {
     const calls: string[] = [];
     const log = (name: string) => async (turnId: ConversationTurnId) => {
@@ -600,16 +597,6 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
             return "enqueued";
           },
         },
-        ...(proposal === undefined
-          ? {}
-          : {
-              proposals: {
-                propose: async (turnId) => {
-                  calls.push(`propose ${turnId}`);
-                  return proposal;
-                },
-              },
-            }),
         reactions: { react: log("react") },
         tasks: { spawn: log("spawn"), route: log("route") },
         calls: {
@@ -696,49 +683,6 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
       });
     });
   }
-
-  test("its proposal's effect runs once, after its answer's and before its end is written on the judgment, and counts only a proposal made", async () => {
-    for (const [effect, counted] of [
-      ["proposed", 1],
-      ["open_proposal", 0],
-      ["open_work", 0],
-      ["expired_without_new_signal", 0],
-      ["rollout_not_on", 0],
-      ["no_thread", 0],
-      ["none", 0],
-    ] as const) {
-      const turn = dueOf(true);
-      const { run, calls } = endingsOf(
-        [turn],
-        "decided",
-        null,
-        "silent",
-        effect,
-      );
-      const result = await run();
-      expect(calls).toEqual([
-        `reply ${turn.turnId}`,
-        `propose ${turn.turnId}`,
-        `answer ${turn.turnId}`,
-        `confirmReset ${turn.turnId}`,
-      ]);
-      expect(result).toMatchObject({ proposed: counted, unasked: 1 });
-    }
-  });
-
-  test("a person's mention turn runs no proposal effect", async () => {
-    const turn = dueOf(false);
-    const { run, calls } = endingsOf(
-      [turn],
-      "decided",
-      null,
-      "silent",
-      "proposed",
-    );
-    const result = await run();
-    expect(calls).not.toContain(`propose ${turn.turnId}`);
-    expect(result.proposed).toBe(0);
-  });
 
   test("a budget's refusal with no decision is told once, as a mention's is; the store says whether to whom", async () => {
     for (const [told, counted] of [

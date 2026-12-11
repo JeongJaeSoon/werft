@@ -49079,7 +49079,8 @@
                         "reply",
                         "route_to_task",
                         "spawn_task",
-                        "no_reply"
+                        "no_reply",
+                        "propose_task"
                       ]
                     },
                     {
@@ -49455,7 +49456,8 @@
                       "reply",
                       "route_to_task",
                       "spawn_task",
-                      "no_reply"
+                      "no_reply",
+                      "propose_task"
                     ]
                   },
                   {
@@ -49855,7 +49857,8 @@
                                 "reply",
                                 "route_to_task",
                                 "spawn_task",
-                                "no_reply"
+                                "no_reply",
+                                "propose_task"
                               ]
                             },
                             {
@@ -50237,7 +50240,8 @@
                               "reply",
                               "route_to_task",
                               "spawn_task",
-                              "no_reply"
+                              "no_reply",
+                              "propose_task"
                             ]
                           },
                           {

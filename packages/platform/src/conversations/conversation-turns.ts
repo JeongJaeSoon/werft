@@ -5,7 +5,6 @@ import {
   type ConversationId,
   type ConversationInputId,
   type ConversationJudgmentId,
-  type ConversationProposalEffect,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
   type ConversationTopicId,
@@ -667,12 +666,12 @@ export interface MentionTurnStatusStore {
 }
 
 /**
- * What a turn's "reply" decision did: `enqueued` its answer's outbox row;
- * `duplicate` when an earlier run did; `none` when the turn holds no reply
- * decision (another one, none, or voided by a delete); `no_thread` when its
- * topic has no Slack thread, or the agent no Slack app, to answer in;
- * `mirror_pending` when a web turn's topic has no thread yet but a mirror
- * of its input on its way will place it: nothing is enqueued yet.
+ * What a turn's "reply" decision did: `enqueued` its answer's outbox row, as
+ * a "propose_task" decision's proposal is with its post; `duplicate` when an
+ * earlier run did; `none` when the turn holds neither (another decision, none,
+ * a delete, or a proposal not made); `no_thread` when its topic has no Slack
+ * thread, or the agent no app, to answer in; `mirror_pending` when a web
+ * turn's topic has no thread yet but its input's mirror will place it.
  */
 export type ConversationReplyEffect =
   | "enqueued"
@@ -683,23 +682,10 @@ export type ConversationReplyEffect =
 
 export interface ConversationReplyStore {
   /**
-   * Enqueues the turn's answer as the server recorded it, in its topic's
-   * thread: where it goes is never read from the model's text.
+   * Enqueues the turn's answer, or the proposal it made with its [Start], as
+   * the server recorded it, in its topic's thread: never where the text says.
    */
   post(turnId: ConversationTurnId): Promise<ConversationReplyEffect>;
-}
-
-export interface ConversationProposalStore {
-  /**
-   * Runs an ended turn's propose_task decision, once: opens its proposal
-   * under the thread's rule and enqueues its post with the [Start], together
-   * or not at all, or writes on the turn why nothing was said. While the
-   * agent's rollout is not `on` the decision is all that is kept. `none` when
-   * the turn made no such decision, or its effect was written before.
-   */
-  propose(
-    turnId: ConversationTurnId,
-  ): Promise<ConversationProposalEffect | "none">;
 }
 
 /**
@@ -785,10 +771,8 @@ export type MentionTurnRetryStart =
 
 export type MentionTurnEndings = {
   ended: number;
-  /** Turns whose reply decision enqueued its answer. */
+  /** Turns whose answer, or the proposal they made, was enqueued. */
   replied: number;
-  /** Unasked turns whose propose_task decision opened and posted its proposal. */
-  proposed: number;
   /** Turns whose spawn_task decision opened its task. */
   spawned: number;
   /** Turns whose route_to_task decision handed the message to its task. */
@@ -840,11 +824,6 @@ export async function endMentionTurns(deps: {
   statuses: MentionTurnStatusStore;
   queue: Pick<ConversationTurnQueue, "outcome">;
   replies: ConversationReplyStore;
-  /**
-   * The effect of an unasked turn's propose_task decision. Without it such a
-   * decision stays on its turn and nothing is said.
-   */
-  proposals?: ConversationProposalStore;
   reactions: ConversationReactionStore;
   /** The effects of a spawn_task and a route_to_task decision. */
   tasks: {
@@ -912,7 +891,6 @@ export async function endMentionTurns(deps: {
   const result: MentionTurnEndings = {
     ended: 0,
     replied: 0,
-    proposed: 0,
     spawned: 0,
     routed: 0,
     reacted: 0,
@@ -1151,16 +1129,13 @@ export async function endMentionTurns(deps: {
           ? { turn_failure: outcome.reason }
           : {}),
       });
-      // An unasked turn answers, proposes a task or keeps quiet: no 👀, task
-      // or status to set back, no try again but for a place refused, and no
-      // line at its end but a person's reply's budget refusal. Each step is
-      // keyed: run again, it adds nothing.
+      // An unasked turn answers or keeps quiet: no 👀, task or status to set
+      // back, no try again but for a place refused, and no line at its end
+      // but a person's reply's budget refusal. Each step is keyed: run
+      // again, it adds nothing.
       if (!("web" in turn) && turn.unsolicited === true) {
         if ((await deps.replies.post(turn.turnId)) === "enqueued") {
           result.replied += 1;
-        }
-        if ((await deps.proposals?.propose(turn.turnId)) === "proposed") {
-          result.proposed += 1;
         }
         if (ended.refusal === "budget" && ended.state === "no_decision") {
           const told = await deps.retries.tell(turn.turnId, "budget");
