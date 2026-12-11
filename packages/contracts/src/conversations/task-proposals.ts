@@ -3,7 +3,7 @@ import { CONVERSATION_PROPOSAL_EFFECT_VALUES } from "../domain/task.ts";
 
 // A task an agent proposes in a thread on its own. It starts only when a
 // person starts it; until then it is open, and it ends started, expired, or
-// withdrawn (its source message went away).
+// withdrawn (its source message went away, or other work took its thread).
 
 export type TaskProposalId = string & z.core.$brand<"TaskProposalId">;
 
@@ -14,6 +14,17 @@ export const TASK_PROPOSAL_STATE_VALUES = [
   "withdrawn",
 ] as const;
 export type TaskProposalState = (typeof TASK_PROPOSAL_STATE_VALUES)[number];
+
+/**
+ * Why a proposal was withdrawn: its source message was deleted, or work was
+ * opened in its thread by another way than its [Start].
+ */
+export const TASK_PROPOSAL_WITHDRAWN_REASON_VALUES = [
+  "source_deleted",
+  "thread_work",
+] as const;
+export type TaskProposalWithdrawnReason =
+  (typeof TASK_PROPOSAL_WITHDRAWN_REASON_VALUES)[number];
 
 /** What came of a proposal, recorded with no score. */
 export const TASK_PROPOSAL_OUTCOME_VALUES = [
