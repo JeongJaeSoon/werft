@@ -192,9 +192,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // propose_task decision of an agent's own turn (its schema, what became of
   // it, and the decision tools a runtime says it knows) put ./schemas at
   // 173,302 (118 over its budget), so it takes 128 bytes more; ./forms, at
-  // 170,187, fits.
-  "./schemas": 169 * 1024 + 256,
-  "./forms": 166 * 1024 + 256,
+  // 170,187, fits. The worker's start bind key, with the worker capabilities
+  // moved to a module of their own, put ./schemas 26 bytes over 173,308 (22
+  // over its budget) and ./forms 64 bytes over 170,191 (15 over its budget),
+  // so each takes 128 bytes more.
+  "./schemas": 169 * 1024 + 384,
+  "./forms": 166 * 1024 + 384,
 };
 
 test("every entry has a budget", () => {

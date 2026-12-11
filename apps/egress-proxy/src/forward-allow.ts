@@ -61,8 +61,16 @@ export type ForwardRules = {
   privateRefusal: typeof privateRefusal;
 };
 
+/** A worker's bind of its token to the peer this proxy saw it at. */
+export type ForwardBindQuestion = { token: string; client: string };
+
+/** `unread`: no answer that can be acted on, so the worker may ask again. */
+export type ForwardBound = "bound" | "refused" | "unread";
+
 export type ForwardAllow = {
   ask(question: ForwardQuestion): Promise<ForwardAnswer>;
+  /** Asked once, never remembered: binding is the authorizer's alone. */
+  bind(question: ForwardBindQuestion): Promise<ForwardBound>;
   /**
    * The judge of the grant's addresses by what is known now; null when the
    * authorizer's own addresses are not known and the grant is private.
@@ -194,7 +202,9 @@ export function createForwardAllow(options: {
   };
 
   /** One POST, tried again once only when it failed before any answer. */
-  async function post(question: ForwardQuestion): Promise<Response> {
+  async function post(
+    question: ForwardQuestion | (ForwardBindQuestion & { start: true }),
+  ): Promise<Response> {
     const signal = AbortSignal.timeout(askMs);
     const send = () =>
       fetch(forwardUrl, {
@@ -491,8 +501,33 @@ export function createForwardAllow(options: {
     };
   }
 
+  async function bind(question: ForwardBindQuestion): Promise<ForwardBound> {
+    let status: number | null = null;
+    let bound: ForwardBound = "unread";
+    try {
+      const response = await post({ ...question, start: true });
+      status = response.status;
+      if (status === 200) {
+        const body: unknown = await response.json().catch(() => null);
+        const said = (body as { bound?: unknown } | null)?.bound;
+        if (said === true) bound = "bound";
+        else if (said === false) bound = "refused";
+      } else {
+        await response.body?.cancel();
+      }
+    } catch {}
+    const fields = { outcome: bound, status };
+    if (bound === "unread") {
+      logger.warn("Egress token bind could not be asked", fields);
+    } else {
+      logger.info("Egress token bind asked", fields);
+    }
+    return bound;
+  }
+
   return {
     ask,
+    bind,
     judge,
     deniedNow,
     watch,

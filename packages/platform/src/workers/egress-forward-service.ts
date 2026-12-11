@@ -147,7 +147,12 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       // off its worker, whatever it asks for. Neither side can be told from
       // the other, so the attempt loses its allowed addresses altogether.
       const bound = await deps.binding.bind({ tokenHash, client });
-      if (bound.outcome === "gone") return stale;
+      // Unbound, it waits for its worker's own bind: whoever asks first is
+      // not told apart from the worker, so it opens nothing and is held to
+      // no one.
+      if (bound.outcome === "gone" || bound.outcome === "unbound") {
+        return stale;
+      }
       if (bound.outcome === "moved") {
         const revocation = await deps.binding.revoke({
           tokenHash,
@@ -196,6 +201,20 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(found.network === "private" ? { recheck: true as const } : {}),
         },
       };
+    },
+
+    /**
+     * The worker's own bind, through the proxy that saw `client`, before its
+     * engine holds the token. It opens nothing itself, so one from a second
+     * address is refused and left to that address's first question, which
+     * revokes the token.
+     */
+    async start(question: {
+      tokenHash: Uint8Array;
+      client: EgressClientAddress;
+    }): Promise<{ bound: boolean }> {
+      const found = await deps.binding.start(question);
+      return { bound: found.outcome === "held" };
     },
   };
 }

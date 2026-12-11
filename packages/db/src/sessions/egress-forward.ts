@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type {
+  ClaimInput,
   EgressForwardBinding,
   EgressForwardRead,
   EgressForwardRevocation,
 } from "@werft-ai/platform";
 import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
-import { DB_NOW } from "../db-clock.ts";
+import { DB_NOW, type fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -22,6 +23,39 @@ import { insertSystemReceipt } from "./receipt-writes.ts";
 
 /** Why a token was revoked, as its receipt and the audit line say it. */
 export const SOURCE_ADDRESS_CHANGED = "source_address_changed";
+
+/**
+ * The binding of an `egress_report` token issued to a worker that binds it
+ * itself (`egress_start_bind`): no address and no session id, so no
+ * `/forward` question binds it or is held to it.
+ */
+export const EGRESS_START_BIND_PENDING = "start_bind_pending";
+
+/**
+ * The attempt's `egress_report` row, none when the caller issues no token.
+ * Its binding is the session's id, which the first `/forward` question
+ * replaces with its address; for a worker that binds it itself, the value
+ * only that worker's bind replaces.
+ */
+export function egressReportCredentials(
+  input: Pick<ClaimInput, "egress" | "egressStartBind">,
+  attemptId: string,
+  sessionId: string,
+  expiresAt: ReturnType<typeof fromDbNow>,
+) {
+  const tokenHash = input.egress.reportHash;
+  if (tokenHash === undefined) return [];
+  return [
+    {
+      tokenHash,
+      attemptId,
+      purpose: "egress_report" as const,
+      binding:
+        input.egressStartBind === true ? EGRESS_START_BIND_PENDING : sessionId,
+      expiresAt,
+    },
+  ];
+}
 
 /**
  * The egress proxy's question about one destination, read and never locked:
@@ -89,7 +123,8 @@ export function createPostgresEgressForwardRead(
  * The `egress_report` token held to the address of the first `/forward` that
  * named it. Issued, its binding is the session's id; the first question
  * writes its address there, so every proxy replica and every API process
- * sees one first address. Binding locks the token's row alone; a heartbeat
+ * sees one first address. A token issued to a worker that binds it itself
+ * waits for that bind (`start`) instead, and no question stands in for it. Binding locks the token's row alone; a heartbeat
  * locks it last, after the attempt and the session.
  */
 export function createPostgresEgressForwardBinding(
@@ -129,9 +164,58 @@ export function createPostgresEgressForwardBinding(
         .where(byToken(tokenHash))
         .limit(1);
       if (!token?.live || token.binding === null) return { outcome: "gone" };
+      if (token.binding === EGRESS_START_BIND_PENDING) {
+        return { outcome: "unbound" };
+      }
       return token.binding === client
         ? { outcome: "held" }
         : { outcome: "moved", first: token.binding };
+    },
+
+    async start({ tokenHash, client }) {
+      const token = and(
+        eq(workerCredentials.tokenHash, tokenHash),
+        eq(workerCredentials.purpose, "egress_report"),
+      );
+      const live = and(
+        isNull(workerCredentials.revokedAt),
+        gt(workerCredentials.expiresAt, DB_NOW),
+      );
+      const bound = await db
+        .update(workerCredentials)
+        .set({ binding: client })
+        .where(
+          and(
+            token,
+            live,
+            eq(workerCredentials.binding, EGRESS_START_BIND_PENDING),
+          ),
+        )
+        .returning({ binding: workerCredentials.binding });
+      if (bound.length > 0) return { outcome: "held" };
+      // A bind sent again, after an answer that never reached the worker,
+      // finds its own address.
+      const [found] = await db
+        .select({
+          binding: workerCredentials.binding,
+          live: sql<boolean>`${live}`,
+          session: attempts.sessionId,
+        })
+        .from(workerCredentials)
+        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+        .where(token)
+        .limit(1);
+      if (
+        !found?.live ||
+        found.binding === null ||
+        found.binding === EGRESS_START_BIND_PENDING ||
+        found.binding === found.session
+      ) {
+        return { outcome: "gone" };
+      }
+      return found.binding === client
+        ? { outcome: "held" }
+        : { outcome: "moved", first: found.binding };
     },
 
     revoke({ tokenHash, first, host, port }) {

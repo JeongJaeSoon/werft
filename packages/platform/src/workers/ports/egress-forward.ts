@@ -34,7 +34,12 @@ export type EgressForwardBindFinding =
   /** Bound to another address: the token is the attempt's no longer. */
   | { outcome: "moved"; first: string }
   /** Unknown, revoked, expired, or a token of another purpose. */
-  | { outcome: "gone" };
+  | { outcome: "gone" }
+  /**
+   * Waiting for its worker's own bind (`start`), which a question never
+   * stands in for: nothing is bound and nothing opens.
+   */
+  | { outcome: "unbound" };
 
 export type EgressForwardRevocation =
   | { revoked: true; attemptId: string; sessionId: string }
@@ -42,11 +47,23 @@ export type EgressForwardRevocation =
   | { revoked: false };
 
 export type EgressForwardBinding = {
-  /** Binds an unbound token to `client`, else compares the two. */
+  /**
+   * Binds a token issued unbound to `client`, else compares the two; a token
+   * waiting for its worker's own bind is left so (`unbound`).
+   */
   bind(input: {
     tokenHash: Uint8Array;
     client: string;
   }): Promise<EgressForwardBindFinding>;
+  /**
+   * The worker's own bind, before its engine holds the token: binds only a
+   * token waiting for it, else compares as `bind` does. A token issued to
+   * be bound by the first question is not bound here (`gone`).
+   */
+  start(input: {
+    tokenHash: Uint8Array;
+    client: string;
+  }): Promise<Exclude<EgressForwardBindFinding, { outcome: "unbound" }>>;
   /**
    * Revokes the token still bound to `first`, puts host:port on the
    * session's refused list and writes the receipt, in one transaction.

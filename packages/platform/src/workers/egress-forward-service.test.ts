@@ -53,6 +53,10 @@ function service(
         bound.push(client);
         return bindFinding;
       },
+      async start() {
+        calls.push("start");
+        return { outcome: "held" };
+      },
       async revoke({ first, host, port }) {
         calls.push("revoke");
         revokes.push({ first, host, port });
@@ -299,6 +303,21 @@ describe("the token held to the address that first asked", () => {
     expect(bound).toEqual([]);
   });
 
+  test("a token waiting for its worker's bind is bound by no question", async () => {
+    const { answer, calls, recorded, revokes, moves } = service(
+      LISTED("public"),
+      {},
+      { outcome: "unbound" },
+    );
+    expect(await answer("api.example.com", 443, address("10.0.9.9"))).toEqual(
+      STALE,
+    );
+    expect(calls).toEqual(["find", "bind"]);
+    expect(recorded).toEqual([]);
+    expect(revokes).toEqual([]);
+    expect(moves).toEqual([]);
+  });
+
   test("an IPv4 peer is one address however the proxy listens", () => {
     expect(egressClientAddressOf("10.244.1.7")).toBe(address("10.244.1.7"));
     expect(egressClientAddressOf("::ffff:10.244.1.7")).toBe(
@@ -312,5 +331,104 @@ describe("the token held to the address that first asked", () => {
     for (const text of ["", "undefined", "host.example", "fe80::1%eth0"]) {
       expect(egressClientAddressOf(text)).toBeNull();
     }
+  });
+});
+
+/**
+ * One token's binding as the database keeps it: waiting for its worker's
+ * bind, an address, or revoked.
+ */
+function startBoundToken() {
+  let binding: "pending" | "revoked" | string = "pending";
+  const revokes: string[] = [];
+  const moves: EgressForwardMove[] = [];
+  const compare = (client: string): EgressForwardBindFinding =>
+    binding === "revoked"
+      ? { outcome: "gone" }
+      : binding === client
+        ? { outcome: "held" }
+        : { outcome: "moved", first: binding };
+  const deps: EgressForwardServiceDeps = {
+    read: {
+      async find() {
+        return binding === "revoked"
+          ? { outcome: "invalid_token" }
+          : LISTED("public");
+      },
+    },
+    binding: {
+      async bind({ client }) {
+        return binding === "pending" ? { outcome: "unbound" } : compare(client);
+      },
+      async start({ client }) {
+        if (binding === "pending") binding = client;
+        const found = compare(client);
+        return found.outcome === "unbound" ? { outcome: "gone" } : found;
+      },
+      async revoke({ first }) {
+        if (binding !== first) return { revoked: false };
+        binding = "revoked";
+        revokes.push(first);
+        return { revoked: true, attemptId: ATTEMPT, sessionId: SESSION };
+      },
+    },
+    revoked: (move) => moves.push(move),
+    credentialRoute: async () => false,
+    credentialHosts: async () => [],
+    installationHosts: async () => ["db.internal"],
+    recordDenial: async () => {},
+    recordFailed: () => {},
+  };
+  const forward = createEgressForwardService(deps);
+  const tokenHash = crypto.getRandomValues(new Uint8Array(32));
+  return {
+    start: (client: string) =>
+      forward.start({ tokenHash, client: address(client) }),
+    answer: (client: string) =>
+      forward.answer({
+        tokenHash,
+        host: "api.example.com",
+        port: 443,
+        client: address(client),
+      }),
+    revokes,
+    moves,
+  };
+}
+
+describe("the token its worker binds at the attempt's start", () => {
+  test("after the worker's bind, a thief's first question revokes the token", async () => {
+    const token = startBoundToken();
+    expect(await token.start("10.0.3.2")).toEqual({ bound: true });
+    expect(await token.answer("10.0.9.9")).toEqual(STALE);
+    expect(token.revokes).toEqual(["10.0.3.2"]);
+    expect(token.moves).toMatchObject([
+      { firstAddress: "10.0.3.2", otherAddress: "10.0.9.9" },
+    ]);
+    // Revoked, the worker's own questions open nothing either.
+    expect(await token.answer("10.0.3.2")).toEqual(STALE);
+  });
+
+  test("before the worker's bind, a question opens nothing and binds nothing", async () => {
+    const token = startBoundToken();
+    expect(await token.answer("10.0.9.9")).toEqual(STALE);
+    expect(token.revokes).toEqual([]);
+    // The worker's bind still takes it, and its own questions are judged.
+    expect(await token.start("10.0.3.2")).toEqual({ bound: true });
+    expect(await token.answer("10.0.3.2")).toMatchObject({
+      answer: { decision: "allow" },
+    });
+  });
+
+  test("a bind sent again from the same address holds; from another it is refused", async () => {
+    const token = startBoundToken();
+    expect(await token.start("10.0.3.2")).toEqual({ bound: true });
+    expect(await token.start("10.0.3.2")).toEqual({ bound: true });
+    expect(await token.start("10.0.9.9")).toEqual({ bound: false });
+    // A bind opens nothing, so it revokes nothing: that address's first
+    // question does.
+    expect(token.revokes).toEqual([]);
+    expect(await token.answer("10.0.9.9")).toEqual(STALE);
+    expect(token.revokes).toEqual(["10.0.3.2"]);
   });
 });

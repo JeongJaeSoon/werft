@@ -26,7 +26,9 @@ function setup(
     },
   }),
   deadlineMs?: number,
+  start: () => Promise<{ bound: boolean }> = async () => ({ bound: true }),
 ) {
+  const started: Array<{ tokenHash: Uint8Array; client: string }> = [];
   const asked: Array<{
     tokenHash: Uint8Array;
     host: string;
@@ -39,6 +41,10 @@ function setup(
       asked.push(question);
       return answer();
     },
+    start: async (question) => {
+      started.push(question);
+      return start();
+    },
   };
   const handler = createEgressForwardHandler({
     service,
@@ -48,7 +54,7 @@ function setup(
     token: proxyBearer,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { asked, handler, lines };
+  return { asked, handler, lines, started };
 }
 
 const attemptToken = `wed_${crypto.randomUUID()}`;
@@ -178,6 +184,66 @@ describe("the proxy's question about a destination off its lists", () => {
       expect((await handler(post({ ...question, client }))).status).toBe(400);
     }
     expect(asked).toHaveLength(1);
+  });
+});
+
+describe("a worker's bind of its token, sent on by the proxy", () => {
+  const report = `wed_${crypto.randomUUID()}`;
+  const bind = { token: report, client: "::ffff:172.18.0.5", start: true };
+
+  test("is bound by the token's hash at the peer in one spelling", async () => {
+    const { asked, handler, lines, started } = setup();
+    const response = await handler(post(bind));
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { bound: true },
+    ]);
+    expect(started).toEqual([
+      { tokenHash: hashToken(report), client: "172.18.0.5" },
+    ]);
+    expect(asked).toEqual([]);
+    expect(lines.join("\n")).not.toContain(report);
+  });
+
+  test("a refusal is answered as one, saying nothing of why", async () => {
+    const { handler } = setup(undefined, undefined, async () => ({
+      bound: false,
+    }));
+    const response = await handler(post(bind));
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { bound: false },
+    ]);
+  });
+
+  test("a bind of any other shape is refused, and none is a question", async () => {
+    const { asked, handler, started } = setup();
+    for (const body of [
+      { ...bind, start: false },
+      { ...bind, client: "worker" },
+      { ...bind, host: "api.example.com" },
+      { token: report, start: true },
+    ]) {
+      expect((await handler(post(body))).status).toBe(400);
+    }
+    expect(started).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  test("a store that fails or a slow answer is 503 with retry-after", async () => {
+    for (const start of [
+      async (): Promise<{ bound: boolean }> => {
+        throw new Error("connection refused");
+      },
+      () => new Promise<{ bound: boolean }>(() => {}),
+    ]) {
+      const { handler } = setup(undefined, 20, start);
+      const response = await handler(post(bind));
+      expect([response.status, response.headers.get("retry-after")]).toEqual([
+        503,
+        "1",
+      ]);
+    }
   });
 });
 
