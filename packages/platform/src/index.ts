@@ -123,6 +123,7 @@ export * from "./conversations/ports/direct-message-read-store.ts";
 export * from "./conversations/ports/thread-post-texts.ts";
 export * from "./conversations/thread-post-texts.ts";
 export * from "./conversations/task-proposal-rules.ts";
+export * from "./conversations/task-proposal-expiry.ts";
 export * from "./conversations/ports/task-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
