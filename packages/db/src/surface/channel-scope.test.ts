@@ -90,7 +90,6 @@ describe("planChannelScope", () => {
   });
 
   test("going public widens only the channel's own sessions: another channel's parent or no conversation is skipped", () => {
-    // Before, both were moved to workspace whatever their parent was.
     const rows = [
       row("s-other", "private_channel", {
         parentConversationId: "019a0000-0000-7000-8000-00000000dddd",

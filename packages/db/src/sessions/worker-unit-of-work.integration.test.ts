@@ -1562,7 +1562,7 @@ integration("worker gateway on PostgreSQL", () => {
     expect(extended).toBeGreaterThanOrEqual(floor + LEASE_TTL_MS);
     expect(extended).toBeLessThanOrEqual(ceiling + LEASE_TTL_MS);
     expect(extended).toBeGreaterThan(before);
-    // The answer stopped echoing auth_revision (94S-1038); the row holds it.
+    // The answer does not echo auth_revision; the row holds it.
     expect(beat).not.toHaveProperty("auth_revision");
     const [attempt] = await db
       .select()
@@ -3863,7 +3863,7 @@ integration("worker gateway on PostgreSQL", () => {
       ...scopeOf(second),
       attempt_state: "running",
     });
-    // The answer stopped echoing auth_revision (94S-1038); the row holds it.
+    // The answer does not echo auth_revision; the row holds it.
     expect(beat).not.toHaveProperty("auth_revision");
     const [renewed] = await db
       .select({ authRevision: attempts.authRevision })

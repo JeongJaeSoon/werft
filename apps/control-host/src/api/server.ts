@@ -473,6 +473,7 @@ import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
+import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -2225,9 +2226,7 @@ if (authorizerListener === undefined) {
     {},
   );
 } else {
-  logger.info("Egress authorizer listening", {
-    port: authorizerListener.port,
-  });
+  logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
 
 const identity = new DatabaseIdentityStore(db);
@@ -2373,6 +2372,10 @@ const app = createApiApp({
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
     registerSessionOutputRoutes(router, sessionOutputs);
+    registerTurnToolCallRoutes(router, {
+      authorization,
+      reader: sessionReader,
+    });
     registerSessionShareRoutes(router, shares, sessions);
     registerTimelineRoutes(
       router,
@@ -2437,10 +2440,7 @@ const app = createApiApp({
     });
     registerMemberRoutes(router, members, invites);
     registerAgentRoutes(router, agents);
-    registerAgentIdentityRoutes(router, {
-      service: agentIdentities,
-      logger,
-    });
+    registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
       logger,
