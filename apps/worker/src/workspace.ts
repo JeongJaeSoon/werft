@@ -29,6 +29,7 @@ import {
   gitCommand,
   gitConfigEnv,
   killProcessGroup,
+  REDACTED,
   SecretScrubber,
   UNTRUSTED_GIT_CONFIG,
   UNTRUSTED_GIT_ENV,
@@ -1503,7 +1504,7 @@ function redactor(
   return (text) =>
     scrubber
       .scrub(text.split(url).join("<repository>"))
-      .replace(/(\/\/)[^/@\s]+@/g, "$1<redacted>@");
+      .replace(/(\/\/)[^/@\s]+@/g, `$1${REDACTED}@`);
 }
 
 function isMissing(error: unknown): boolean {

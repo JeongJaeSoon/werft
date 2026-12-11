@@ -58,7 +58,7 @@ describe("pull request text", () => {
     expect(emoji).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
   });
 
-  test("hides fine-grained PATs, Slack tokens and whole private key blocks the shared redactor misses", () => {
+  test("hides fine-grained PATs and Slack tokens by the shared shapes, whatever the redactor, and private key blocks whole", () => {
     const pat = `github${"_pat_"}${"A1".repeat(20)}`;
     const slack = `xox${"b-"}${"1".repeat(12)}-abc`;
     const pem = (edge: string) => `-----${edge} RSA PRIVATE KEY-----`;
@@ -74,15 +74,16 @@ describe("pull request text", () => {
     expect(cleanBody(body, 1000, keep)).toBe(
       [
         "before",
-        "[REDACTED]",
-        "[REDACTED]",
+        "token [REDACTED]",
+        "slack [REDACTED]",
         "[REDACTED]",
         "[REDACTED]",
         "[REDACTED]",
         "after",
       ].join("\n"),
     );
-    expect(cleanTitle(`Fix ${pat}`, keep)).toBe("[REDACTED]");
+    expect(cleanTitle(`Fix ${pat}`, keep)).toBe("Fix [REDACTED]");
+    expect(cleanTitle(`Fix ${pem("BEGIN")}`, keep)).toBe("[REDACTED]");
   });
 
   test("a title is one line, cleaned, at most 256 characters", () => {

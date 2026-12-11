@@ -1,3 +1,5 @@
+import { REDACTED } from "./redaction.ts";
+
 /**
  * A value this short is replaced only where it stands alone: the local
  * object store's key is `test`, and replacing it inside every word would
@@ -15,10 +17,7 @@ export class SecretScrubber {
   private readonly secrets: string[];
   private readonly shortSecrets: RegExp | null;
 
-  constructor(
-    values: ReadonlyArray<string | null | undefined>,
-    private readonly marker = "<redacted>",
-  ) {
+  constructor(values: ReadonlyArray<string | null | undefined>) {
     const known = [
       ...new Set(
         values.filter(
@@ -48,10 +47,10 @@ export class SecretScrubber {
   private text(value: string): string {
     let out = value;
     for (const secret of this.secrets) {
-      if (out.includes(secret)) out = out.split(secret).join(this.marker);
+      if (out.includes(secret)) out = out.split(secret).join(REDACTED);
     }
     if (this.shortSecrets !== null) {
-      out = out.replace(this.shortSecrets, this.marker);
+      out = out.replace(this.shortSecrets, REDACTED);
     }
     return out;
   }

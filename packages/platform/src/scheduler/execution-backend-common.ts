@@ -64,7 +64,7 @@ export function withoutSecrets(
   secrets: readonly string[],
 ): unknown {
   if (!(error instanceof Error)) return error;
-  const scrubber = new SecretScrubber(secrets, "[redacted]");
+  const scrubber = new SecretScrubber(secrets);
   error.message = scrubber.scrub(error.message);
   if (error instanceof BackendApiError) {
     // `body` is a readonly field in the type, not in the object.

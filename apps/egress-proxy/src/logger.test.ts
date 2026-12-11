@@ -34,7 +34,7 @@ describe("the proxy's log", () => {
       fields: {
         authorization: "[REDACTED]",
         url: "https://[REDACTED]@fake-git:3000/a.git",
-        error: "[REDACTED]",
+        error: "upstream said: Bearer [REDACTED]",
         host: "fake-git",
       },
     });
