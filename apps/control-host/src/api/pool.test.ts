@@ -1,7 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_POOL_MAX, HEARTBEAT_LOCK_TIMEOUT_MS } from "@werft-ai/db/pool";
-import { createLogger } from "@werft-ai/observability";
 import {
+  WORKER_HEARTBEAT_INTERVAL_MS,
+  WORKER_LEASE_SAFETY_MARGIN_MS,
+} from "@werft-ai/contracts";
+import {
+  DEFAULT_POOL_MAX,
+  HEARTBEAT_BATCH_STATEMENT_MS,
+  HEARTBEAT_GATHER_WAIT_MS,
+  HEARTBEAT_LOCK_TIMEOUT_MS,
+  HEARTBEAT_SINGLE_STATEMENT_MS,
+} from "@werft-ai/db/pool";
+import { createLogger } from "@werft-ai/observability";
+import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
+import {
+  API_POOL_TIMEOUTS,
   createApiPool,
   createBeatPool,
   createProbePool,
@@ -59,5 +71,30 @@ describe("pool configuration", () => {
       void api.end();
       void beat.end();
     }
+  });
+
+  test("a heartbeat's worst path through the API lands before the worker gives the lease up", () => {
+    // The worker gives its lease up the safety margin before the lease it
+    // was last granted runs out, and sends the next beat an interval after
+    // the one that renewed it: that beat has the rest.
+    const allowed =
+      DEFAULT_LEASE_TTL_MS -
+      WORKER_LEASE_SAFETY_MARGIN_MS -
+      WORKER_HEARTBEAT_INTERVAL_MS;
+    // Waiting for a heartbeat connection to take it, getting that connection,
+    // the batch statement, then on its own: getting an API connection and
+    // its own statement, which waits on a row no longer than the lock_timeout.
+    const worst =
+      HEARTBEAT_GATHER_WAIT_MS +
+      API_POOL_TIMEOUTS.connectMs +
+      HEARTBEAT_BATCH_STATEMENT_MS +
+      API_POOL_TIMEOUTS.connectMs +
+      HEARTBEAT_SINGLE_STATEMENT_MS;
+    expect(HEARTBEAT_LOCK_TIMEOUT_MS).toBeLessThanOrEqual(
+      HEARTBEAT_SINGLE_STATEMENT_MS,
+    );
+    expect(worst).toBe(16_000);
+    expect(allowed).toBe(18_000);
+    expect(worst).toBeLessThanOrEqual(allowed);
   });
 });

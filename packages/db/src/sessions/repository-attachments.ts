@@ -10,7 +10,16 @@ import type {
   RepositoryAttachmentStore,
   RepositoryPinStore,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   agentGitHubSettingsRowOf,
@@ -67,9 +76,15 @@ function rowOf(row: {
 }
 
 /** The attachments a worker of the session has still to fetch. */
-export function pendingAttachmentWhere(rawSessionId: string) {
+// A column in place of the id is compared as it is: uuid equality ignores case.
+export function pendingAttachmentWhere(rawSessionId: string | SQL) {
   return and(
-    eq(sessionRepositoryAttachments.sessionId, rawSessionId.toLowerCase()),
+    eq(
+      sessionRepositoryAttachments.sessionId,
+      typeof rawSessionId === "string"
+        ? rawSessionId.toLowerCase()
+        : rawSessionId,
+    ),
     eq(sessionRepositoryAttachments.status, "pending"),
   );
 }

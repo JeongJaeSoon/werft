@@ -238,7 +238,8 @@ import {
   SESSION_STATUS_BY_TERMINAL,
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
-import { heartbeat, leaseRemainingMs } from "./heartbeat.ts";
+import { leaseRemainingMs } from "./heartbeat.ts";
+import { heartbeatLane } from "./heartbeat-batch.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
@@ -2297,12 +2298,12 @@ export function createPostgresWorkerUnitOfWork(
   sources: WorkerSources,
   options: {
     logger?: StructuredLogger;
-    // Connections of the heartbeat's own, whose lock_timeout bounds its
-    // wait on the session row.
+    // The heartbeat's own connections: see heartbeatLane.
     heartbeatDb?: Database;
   } = {},
 ): WorkerUnitOfWork {
   const beatDb = options.heartbeatDb ?? db;
+  const writeBeat = heartbeatLane(db, options);
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
   return {
@@ -3078,8 +3079,7 @@ export function createPostgresWorkerUnitOfWork(
     },
 
     heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult> {
-      const own = options.heartbeatDb !== undefined;
-      return heartbeat(beatDb, input, own ? "connection" : "transaction");
+      return writeBeat(input);
     },
 
     commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult> {
