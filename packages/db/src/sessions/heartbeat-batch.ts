@@ -29,8 +29,9 @@ type Waiting = {
   // for again and again.
   skips: number;
   // A beat of its key came while it was out in a batch, whether that beat
-  // still stands in line or already went in a batch of its own: back from a
-  // batch that skipped it, it counts as fresh, as if that beat had replaced it.
+  // stands in line, replaced another one there, or already went in a batch
+  // of its own: back from a batch that skipped it, it counts as fresh, as if
+  // that beat had replaced it.
   overtaken: boolean;
 };
 
@@ -159,11 +160,11 @@ export function createBeatBatcher(options: {
         return;
       }
       const key = `${input.fence.attemptId}:${Buffer.from(input.tokenHash).toString("hex")}`;
+      for (const taken of out) {
+        if (taken.key === key) taken.overtaken = true;
+      }
       let queued = queue.find((waiting) => waiting.key === key);
       if (queued === undefined) {
-        for (const taken of out) {
-          if (taken.key === key) taken.overtaken = true;
-        }
         queued = {
           key,
           input,

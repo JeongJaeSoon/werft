@@ -193,6 +193,60 @@ describe("the heartbeat batcher", () => {
     expect(h.batches).toHaveLength(4);
   });
 
+  test("a skipped beat out in a batch while a newer beat revives another of its attempt still in line goes again on its own, and is answered", async () => {
+    const h = harness(2);
+    const [sessionId, attemptId, hash] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      tokenHash(),
+    ];
+    const [one, two] = [
+      input(sessionId, attemptId, hash),
+      input(sessionId, attemptId, hash),
+    ];
+    const first = h.beat(one);
+    await settled();
+    const second = h.beat(two);
+    await settled();
+    expect(h.batches.map((batch) => batch.inputs)).toEqual([[one], [two]]);
+    h.batches[0]?.answer([undefined]);
+    await settled();
+    expect(h.batches[2]?.inputs).toEqual([one]);
+    h.batches[1]?.answer([undefined]);
+    await settled();
+    expect(h.batches[3]?.inputs).toEqual([two]);
+    // The first goes out once more, skipped once; the second, skipped twice,
+    // waits in line.
+    h.batches[2]?.answer([undefined]);
+    await settled();
+    expect(h.batches[4]?.inputs).toEqual([one]);
+    h.batches[3]?.answer([undefined]);
+    await settled();
+    await settled();
+    expect(h.batches).toHaveLength(5);
+    expect(h.waiting()).toBe(1);
+    // The newer beat takes the second's place in line and goes out with it.
+    const newer = input(sessionId, attemptId, hash);
+    const third = h.beat(newer);
+    await settled();
+    expect(h.batches[5]?.inputs).toEqual([newer]);
+    h.batches[4]?.answer([undefined]);
+    await settled();
+    h.batches[5]?.answer([OK]);
+    expect(await Promise.all([second, third])).toEqual([OK, OK]);
+    await settled();
+    expect(h.batches[6]?.inputs).toEqual([one]);
+    h.batches[6]?.answer([OK]);
+    expect(
+      await Promise.race([
+        first,
+        new Promise((resolve) => setTimeout(resolve, 500, "still waiting")),
+      ]),
+    ).toEqual(OK);
+    expect(h.waiting()).toBe(0);
+    expect(h.batches).toHaveLength(7);
+  });
+
   test("a second beat of a session already taken waits for the next batch", async () => {
     const h = harness(1);
     const busy = h.beat(input());
