@@ -12,8 +12,18 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { receipts, sessionShares, sessions, workspaces } from "../schema.ts";
+import {
+  conversations,
+  memberships,
+  receipts,
+  sessionShares,
+  sessions,
+  users,
+  workspaces,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   type CleanupState,
   seedSessionCleanup,
@@ -349,5 +359,58 @@ describe("the admin's list of the cleanup", () => {
       scope: "private_channel",
     });
     expect(await title()).toEqual([null]);
+  });
+
+  test("withholds the title of a session started in a DM, on the told list and the deleted one", async () => {
+    const at = await sessionIn("notified");
+    const { workspaceId } = at;
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+    const person = randomUUID();
+    await db.insert(users).values({
+      id: person,
+      email: `${person}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "person",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: person, role: "member" });
+    const agentId = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "dm-agent",
+      name: "dm agent",
+    });
+    const dm = randomUUID();
+    await db.insert(conversations).values({
+      id: dm,
+      workspaceId,
+      agentId,
+      kind: "dm",
+      personUserId: person,
+    });
+    await db
+      .update(sessions)
+      .set({ workspaceId, title: "Quarterly plan", titleSource: "user" })
+      .where(eq(sessions.id, at.sessionId));
+    const titles = async (list: "notified" | "deleted") =>
+      (
+        await admin().list({ workspaceId, list, cursor: undefined, limit: 10 })
+      ).items.map((item) => item.title);
+    expect(await titles("notified")).toEqual(["Quarterly plan"]);
+    await db
+      .update(sessions)
+      .set({ parentConversationId: dm })
+      .where(eq(sessions.id, at.sessionId));
+    expect(await titles("notified")).toEqual([null]);
+    await seedSessionCleanup(db, {
+      sessionId: at.sessionId,
+      workspaceId,
+      state: "deleted",
+    });
+    expect(await titles("deleted")).toEqual([null]);
   });
 });

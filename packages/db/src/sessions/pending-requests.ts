@@ -60,6 +60,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
   type ControlStageMeasure,
@@ -579,6 +580,9 @@ function openRows(
         // A request of a turn whose instruction Slack deleted shows its
         // input to no one, so it is not listed.
         sql`${sources.directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
+        // The cleanup of unused sessions keeps out only a request still
+        // before its expiry: one held past it can stand on a hidden session.
+        sql`NOT ${sessionCleanedUp(sql`${sessions.id}`)}`,
       ),
     )
     .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
