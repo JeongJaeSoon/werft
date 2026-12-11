@@ -497,7 +497,7 @@ describe("outbox policy wiring without SQL", () => {
   test.each([
     ["Add a test", "Add a test", "owner (웹 콘솔)\nAdd a test"],
     [
-      // G7: a group mention leaves a person's instruction too.
+      // A group mention leaves a person's instruction too.
       "owner (웹 콘솔)\nAdd a test, <!here>",
       "owner (웹 콘솔)\nAdd a test,",
       "owner (웹 콘솔)\nAdd a test,",
