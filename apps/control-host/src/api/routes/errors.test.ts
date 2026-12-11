@@ -361,7 +361,7 @@ describe("the answer to each service error code, pinned byte for byte", () => {
     );
   });
 
-  test("a service error a route did not pass through mapped() is 500 INTERNAL_ERROR, logged by name alone", async () => {
+  test("a service error a route did not pass through mapped() is 500 INTERNAL_ERROR, logged by its class name alone", async () => {
     const answer = await answerOf(async () => {
       throw new SessionServiceError("NOT_FOUND", "pinned");
     });
@@ -374,7 +374,7 @@ describe("the answer to each service error code, pinned byte for byte", () => {
         details: null,
       }),
     );
-    expect(answer.errorNames).toEqual(["Error"]);
+    expect(answer.errorNames).toEqual(["SessionServiceError"]);
   });
 
   test("any other thrown error is the same 500, logged by its class name", async () => {
