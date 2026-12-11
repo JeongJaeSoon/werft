@@ -556,4 +556,44 @@ describe("asking again about an open connection", () => {
     await Bun.sleep(50);
     expect(authorizer.asked).toEqual([]);
   });
+
+  test("an exchange that is over leaves unasked and is never ended", async () => {
+    let answer: Served = { status: 200, body: ALLOW };
+    const authorizer = fakeAuthorizer(() => answer);
+    servers.push(authorizer.server);
+    const { allow } = forwardAllowAt(authorizer.url, {
+      recheckIntervalMs: 10,
+    });
+    const grant = forwardAnswerOf(ALLOW, denyOf);
+    if (grant?.kind !== "allow") throw new Error("no grant");
+    const ended: string[] = [];
+    allow.watch(
+      { ...question(), port: 8443 },
+      grant.grant,
+      "93.184.216.34",
+      (r) => ended.push(`gone ${r}`),
+      () => false,
+    );
+    await Bun.sleep(50);
+    expect(authorizer.asked).toEqual([]);
+    let over = false;
+    const asked = question();
+    allow.watch(
+      asked,
+      grant.grant,
+      "93.184.216.34",
+      (r) => ended.push(`over ${r}`),
+      () => !over,
+    );
+    allow.watch(asked, grant.grant, "93.184.216.35", (r) =>
+      ended.push(`open ${r}`),
+    );
+    over = true;
+    answer = { status: 200, body: { decision: "deny", reason: "not_listed" } };
+    const until = Date.now() + 2_000;
+    while (ended.length === 0 && Date.now() < until) await Bun.sleep(5);
+    await Bun.sleep(30);
+    expect(ended).toEqual(["open its row is gone"]);
+    allow.stop();
+  });
 });

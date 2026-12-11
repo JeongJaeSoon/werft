@@ -2,12 +2,9 @@ import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission } from "./admission.ts";
+import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
-import type {
-  ForwardAllow,
-  ForwardGrant,
-  ForwardQuestion,
-} from "./forward-allow.ts";
+import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -43,6 +40,7 @@ import {
   MAX_CLIENT_HELLO_BYTES,
   parseClientHelloSni,
 } from "./tls.ts";
+import { createUnlisted, type UnlistedOpen } from "./unlisted.ts";
 import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
 
 /**
@@ -154,15 +152,11 @@ export type EgressProxyOptions = {
   selfAddresses?: () => readonly string[];
   /**
    * Told of each destination refused as not allowlisted, when the request
-   * carried an `egress_report` token. Called after the refusal is answered;
-   * it must not throw or wait.
+   * carried an `egress_report` token. Called with the refusal's answer; it
+   * must not throw or wait.
    */
   reportDenial?: (denial: EgressDenial) => void;
-  /**
-   * Asked about a destination off the lists when the request carried an
-   * `egress_report` token: the workspace's allowed addresses, through the
-   * authorizer. Unset, the lists alone decide.
-   */
+  /** Asked about such a destination first (unlisted.ts); unset, it is not. */
   forwardAllow?: ForwardAllow;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
@@ -285,24 +279,14 @@ type ClientState = {
   /** Bytes owed to the upstream; flushed from the upstream's drain. */
   toUpstream: Queue;
   upstream: Socket<undefined> | null;
-  /** Stops asking about an exchange opened on a workspace's allowed address. */
-  unwatch: (() => void) | null;
 };
-
-/** A destination off the lists that the workspace's allowed addresses open. */
-type Forwarded = {
-  question: ForwardQuestion;
-  grant: ForwardGrant;
-  addresses: string[];
-};
-
-const UNREAD = "allow list could not be read";
 
 export async function startEgressProxy(
   options: EgressProxyOptions,
 ): Promise<EgressProxyServer> {
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
+  const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
@@ -376,7 +360,6 @@ export async function startEgressProxy(
     socket: {
       close(socket) {
         socket.data.wait?.abort();
-        unwatch(socket.data);
         release(socket);
         socket.data.phase = "closed";
         forget(socket.data);
@@ -405,7 +388,6 @@ export async function startEgressProxy(
       error(socket, error) {
         logger.warn("Client connection failed", { error: error.message });
         socket.data.wait?.abort();
-        unwatch(socket.data);
         release(socket);
         // Nothing more is queued for it, whether or not a close follows.
         socket.data.phase = "closed";
@@ -443,7 +425,6 @@ export async function startEgressProxy(
           toUpstream: { bytes: 0, chunks: [] },
           tunnelHost: null,
           upstream: null,
-          unwatch: null,
           waitingSince: performance.now(),
         };
         // With all other work, until its head says otherwise.
@@ -612,8 +593,6 @@ export async function startEgressProxy(
       return;
     }
     clearStallTimer(state);
-    // The next request on it is judged afresh, and asked about if need be.
-    unwatch(state);
     state.body = null;
     state.buffer = new Uint8Array(0);
     state.early = [];
@@ -794,15 +773,12 @@ export async function startEgressProxy(
       return;
     }
     if (closed()) return;
-    let forwarded: Forwarded | null = null;
+    let opened: UnlistedOpen | null = null;
     if (!decision.allowed) {
-      const unresolved = decision.failure === "unresolved";
-      const destination = { host: request.host, port: request.port };
       // A CONNECT authority is only split at its last colon, so a malformed
       // one can carry a path or userinfo, and an absolute-form URL can name
       // port 0; neither is echoed, reported or asked about.
       const unlisted =
-        !unresolved &&
         decision.reason === NOT_ALLOWLISTED &&
         nameable(request.host) &&
         request.port >= 1 &&
@@ -810,30 +786,21 @@ export async function startEgressProxy(
       const token = unlisted
         ? reportTokenOf(request.proxyAuthorization())
         : undefined;
-      // The lists first: a destination on them is never asked about, so the
-      // worker gateway's calls never wait on the authorizer.
-      const asked =
-        token === undefined || options.forwardAllow === undefined
-          ? "unasked"
-          : await askForward(
-              socket,
-              request,
-              options.forwardAllow,
-              { token, ...destination, client: state.remote },
-              left,
-            );
-      if (asked === "answered") return;
-      if (typeof asked === "object") {
-        forwarded = asked;
-        decision = {
-          allowed: true,
-          addresses: asked.addresses,
-          scope: asked.grant.network,
-        };
-      } else {
-        refuseUnlisted(socket, request, decision, unlisted, asked, token);
+      const verdict = await judgeUnlisted(
+        request,
+        decision,
+        token,
+        refusalWords(request, decision.reason, unlisted),
+        state.remote,
+        left,
+      );
+      if (closed()) return;
+      if (verdict.kind === "reply") {
+        reply(socket, verdict.status, verdict.message, verdict.head);
         return;
       }
+      opened = verdict;
+      decision = verdict.decision;
     }
     // Not a destination: a request sent through this proxy to one of its
     // own listeners would arrive there as the proxy's, not as the client's.
@@ -927,7 +894,6 @@ export async function startEgressProxy(
         method: request.kind,
         port: request.port,
         scope: decision.scope,
-        ...(forwarded === null ? {} : { list: "workspace" }),
       });
       upstream = attempt;
       dialled = address;
@@ -937,37 +903,19 @@ export async function startEgressProxy(
       reply(socket, 502, `upstream connection failed: ${lastError}`);
       return;
     }
-    if (forwarded !== null) {
-      const fa = options.forwardAllow;
-      if (fa === undefined) return;
-      // A private row's address is judged once more by the installation's
-      // hosts as told now, before the client is written anything: a
-      // component may have taken it between the answer and the connect.
-      if (forwarded.grant.recheck) {
-        const refusal = await privateAgain(fa, forwarded, dialled);
-        if (closed()) {
-          upstream.abandon();
-          return;
-        }
-        if (refusal !== null) {
-          upstream.abandon();
-          refuseForwarded(socket, request, refusal);
-          return;
-        }
-      }
-      state.unwatch = fa.watch(
-        forwarded.question,
-        forwarded.grant,
+    if (opened !== null) {
+      const piped = upstream.socket;
+      const refusal = await opened.settle(
         dialled,
-        (reason) => {
-          logger.warn("Egress cut: the workspace no longer allows it", {
-            host: request.host,
-            port: request.port,
-            reason,
-          });
-          drop(socket);
-        },
+        () => drop(socket),
+        () => !closed() && socket.data.upstream === piped,
       );
+      if (closed() || refusal !== null) upstream.abandon();
+      if (closed()) return;
+      if (refusal !== null) {
+        reply(socket, refusal.status, refusal.message, refusal.head);
+        return;
+      }
     }
     state.upstream = upstream.socket;
     if (request.kind === "connect") {
@@ -1009,203 +957,17 @@ export async function startEgressProxy(
   }
 
   /**
-   * A destination off the lists, refused: answered with the lists' words,
-   * and told to the authorizer's old denial path when no `/forward` answer
-   * already put it on the session's refused list.
+   * The lists' 403 text. The host and port are the client's own words back;
+   * the reason's text stays first for whoever matches it.
    */
-  function refuseUnlisted(
-    socket: Socket<ClientState>,
-    request: ProxyRequest & { kind: "connect" | "forward" },
-    decision: { failure: "denied" | "unresolved"; reason: string },
-    unlisted: boolean,
-    asked: "unasked" | "older" | "denied",
-    token: string | undefined,
-  ): void {
-    const unresolved = decision.failure === "unresolved";
-    logger.warn(unresolved ? "Egress lookup failed" : "Egress denied", {
-      ...loggedHost(request.host, { reason: decision.reason }),
-      method: request.kind,
-      port: request.port,
-      ...(asked === "unasked" ? {} : { asked }),
-    });
-    if (unresolved) {
-      reply(socket, 502, decision.reason);
-      return;
-    }
-    const destination = { host: request.host, port: request.port };
-    // npm falls back from a GitHub tarball to `git clone` only on an
-    // HTTP error, so a refusal answers rather than drops
-    // (npm-git-dependency.test.ts). The host and port are the client's own
-    // words back; the reason's text stays first for whoever matches it.
-    reply(
-      socket,
-      403,
-      unlisted
-        ? `egress denied: ${decision.reason} (${describe(destination)})`
-        : `egress denied: ${decision.reason}`,
-    );
-    // Only off a refused request, and only for the one refusal the
-    // allowlist decides: an address the proxy never dials is no one's to
-    // add. A `/forward` refusal was recorded where it was answered.
-    if (
-      token === undefined ||
-      asked === "denied" ||
-      options.reportDenial === undefined
-    ) {
-      return;
-    }
-    try {
-      options.reportDenial({ token, ...destination });
-    } catch (error) {
-      logger.warn("Egress denial report failed", {
-        ...destination,
-        error: messageOf(error),
-      });
-    }
-  }
-
-  /**
-   * Asks the workspace's allowed addresses about a destination off the
-   * lists and judges it by the answer: the row's network alone, then the
-   * installation's own hosts and the credential routes' addresses. A
-   * destination it opens comes back; "answered" when the client has its
-   * answer already.
-   */
-  async function askForward(
-    socket: Socket<ClientState>,
-    request: ProxyRequest & { kind: "connect" | "forward" },
-    fa: ForwardAllow,
-    question: ForwardQuestion,
-    left: () => number,
-  ): Promise<Forwarded | "answered" | "older" | "denied"> {
-    const closed = (): boolean => socket.data.phase === "closed";
-    const destination = { host: request.host, port: request.port };
-    let answer: Awaited<ReturnType<ForwardAllow["ask"]>>;
-    try {
-      answer = await withDeadline(fa.ask(question), left(), "asking timed out");
-    } catch (error) {
-      answer = { kind: "unread", reason: messageOf(error) };
-    }
-    if (closed()) return "answered";
-    if (answer.kind === "older") return "older";
-    if (answer.kind === "deny") return "denied";
-    if (answer.kind === "unread") {
-      // Not a verdict on the destination: the client may ask again.
-      reply(socket, 503, UNREAD, { "retry-after": "1" });
-      return "answered";
-    }
-    const { grant } = answer;
-    const only = [destination];
-    let decision: Awaited<ReturnType<typeof decideEgress>>;
-    try {
-      // The row's network and nothing else: a public row's name must answer
-      // public addresses, a private row's private ones.
-      decision = await withDeadline(
-        decideEgress(
-          grant.network === "public"
-            ? { allow: only, allowPrivate: [] }
-            : { allow: [], allowPrivate: only },
-          destination,
-          resolve,
-        ),
-        left(),
-        `looking up ${request.host} timed out`,
-      );
-    } catch (error) {
-      if (!closed()) reply(socket, 504, messageOf(error));
-      return "answered";
-    }
-    if (closed()) return "answered";
-    if (!decision.allowed) {
-      const unresolved = decision.failure === "unresolved";
-      logger.warn(unresolved ? "Egress lookup failed" : "Egress denied", {
-        ...loggedHost(request.host, { reason: decision.reason }),
-        method: request.kind,
-        port: request.port,
-        list: "workspace",
-      });
-      reply(
-        socket,
-        unresolved ? 502 : 403,
-        unresolved ? decision.reason : `egress denied: ${decision.reason}`,
-      );
-      return "answered";
-    }
-    let judge: Awaited<ReturnType<ForwardAllow["judge"]>>;
-    try {
-      judge = await withDeadline(
-        fa.judge(question, grant),
-        left(),
-        "judging timed out",
-      );
-    } catch {
-      judge = null;
-    }
-    if (closed()) return "answered";
-    if (judge === null) {
-      logger.warn("Egress denied", {
-        host: request.host,
-        port: request.port,
-        reason: "the authorizer's addresses are unknown",
-      });
-      reply(socket, 503, UNREAD, { "retry-after": "1" });
-      return "answered";
-    }
-    for (const address of decision.addresses) {
-      const refusal = judge(address);
-      if (refusal !== null) {
-        refuseForwarded(socket, request, refusal);
-        return "answered";
-      }
-    }
-    return { question, grant, addresses: decision.addresses };
-  }
-
-  /** Why the private row's dialled address is refused now; null if not. */
-  async function privateAgain(
-    fa: ForwardAllow,
-    forwarded: Forwarded,
-    address: string,
-  ): Promise<string | null> {
-    const denied = await fa.deniedNow();
-    if (denied === null) return UNREAD;
-    const judge = await fa.judge(forwarded.question, {
-      ...forwarded.grant,
-      deny: denied,
-    });
-    return judge === null
-      ? "the authorizer's addresses are unknown"
-      : judge(address);
-  }
-
-  /** An allowed address the installation or a credential route holds. */
-  function refuseForwarded(
-    socket: Socket<ClientState>,
-    request: ProxyRequest & { kind: "connect" | "forward" },
+  function refusalWords(
+    destination: EgressDestination,
     reason: string,
-  ): void {
-    logger.warn("Egress denied", {
-      host: request.host,
-      method: request.kind,
-      port: request.port,
-      reason,
-      list: "workspace",
-    });
-    if (reason === UNREAD) {
-      reply(socket, 503, UNREAD, { "retry-after": "1" });
-      return;
-    }
-    // The reason names addresses inside the installation: logged, not said.
-    reply(
-      socket,
-      403,
-      `egress denied: the destination is not reachable directly (${describe({ host: request.host, port: request.port })})`,
-    );
-  }
-
-  function unwatch(state: ClientState): void {
-    state.unwatch?.();
-    state.unwatch = null;
+    unlisted: boolean,
+  ): string {
+    return unlisted
+      ? `egress denied: ${reason} (${describe(destination)})`
+      : `egress denied: ${reason}`;
   }
 
   /** Hands the client's early bytes to the upstream once it may have them. */
@@ -1560,22 +1322,6 @@ export async function startEgressProxy(
     });
   }
 
-  /** Bounds a promise that has no deadline of its own; the loser is dropped. */
-  function withDeadline<T>(
-    pending: Promise<T>,
-    ms: number,
-    message: string,
-  ): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), Math.max(0, ms));
-      timer.unref();
-    });
-    return Promise.race([pending, deadline]).finally(() => {
-      if (timer !== undefined) clearTimeout(timer);
-    });
-  }
-
   /**
    * A queue past its cap means one side is slower than the other. Stop
    * reading from the fast side rather than dropping the pair: the bytes
@@ -1703,7 +1449,7 @@ export async function startEgressProxy(
     socket: Socket<ClientState>,
     status: number,
     message: string,
-    headers: Readonly<Record<string, string>> = {},
+    head = "",
   ): void {
     const body = `${message}\n`;
     socket.data.phase = "closed";
@@ -1711,9 +1457,7 @@ export async function startEgressProxy(
     socket.end(
       `HTTP/1.1 ${status} ${reasonPhrase(status)}\r\n` +
         "content-type: text/plain; charset=utf-8\r\n" +
-        Object.entries(headers)
-          .map(([name, value]) => `${name}: ${value}\r\n`)
-          .join("") +
+        head +
         `content-length: ${new TextEncoder().encode(body).byteLength}\r\n` +
         "connection: close\r\n\r\n" +
         body,

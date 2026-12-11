@@ -465,4 +465,25 @@ describe("an open connection on an allowed row", () => {
     expect(again).toStartWith("HTTP/1.1 403");
     expect(dialled).toEqual(["93.184.216.34"]);
   });
+
+  test("a kept connection's next exchange elsewhere is not cut with the row", async () => {
+    authority.forward = () => ({ status: 200, body: PUBLIC });
+    const auth = `proxy-authorization: ${basic(`wed_${crypto.randomUUID()}`)}`;
+    const kept = await client(proxy.port);
+    const first = await kept.send(
+      `GET http://api.example.com/ HTTP/1.1\r\nhost: api.example.com\r\nconnection: keep-alive\r\n${auth}`,
+    );
+    expect(first).toStartWith("HTTP/1.1 200");
+    const second = await kept.send(
+      `GET http://gateway.internal:8080/ HTTP/1.1\r\nhost: gateway.internal:8080\r\nconnection: keep-alive\r\n${auth}`,
+    );
+    expect(second).toStartWith("HTTP/1.1 200");
+    authority.forward = () => ({ status: 200, body: NOT_LISTED });
+    await Bun.sleep(150);
+    expect(kept.closed()).toBe(false);
+    expect(authority.asked.map((asked) => asked.host)).toEqual([
+      "api.example.com",
+    ]);
+    expect(dialled).toEqual(["93.184.216.34", "10.0.0.2"]);
+  });
 });

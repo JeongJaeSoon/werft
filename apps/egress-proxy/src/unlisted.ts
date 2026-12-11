@@ -1,0 +1,317 @@
+import { withDeadline } from "./deadline.ts";
+import type { EgressDenial } from "./denial-report.ts";
+import type {
+  ForwardAllow,
+  ForwardAnswer,
+  ForwardGrant,
+  ForwardQuestion,
+} from "./forward-allow.ts";
+import type { ProxyLogger } from "./logger.ts";
+import { messageOf } from "./message-of.ts";
+import {
+  decideEgress,
+  type EgressDecision,
+  type EgressResolver,
+} from "./policy.ts";
+import { describe, loggedHost } from "./proxy-words.ts";
+import type { ProxyAuthorization } from "./request.ts";
+
+/**
+ * A destination the forward proxy's lists refused: answered with the lists'
+ * words, or asked about in the workspace's allowed addresses, which may open
+ * it. The proxy writes what comes back; the judging and its logs are here.
+ */
+
+const UNREAD = "allow list could not be read";
+
+/** The client's answer; logged, and reported where that is due, already. */
+export type UnlistedReply = {
+  kind: "reply";
+  status: number;
+  message: string;
+  /** Header lines to add, each ending in CRLF. */
+  head?: string;
+};
+
+/** A destination the workspace's allowed addresses open. */
+export type UnlistedOpen = {
+  kind: "open";
+  decision: Extract<EgressDecision, { allowed: true }>;
+  /**
+   * Once the upstream connection stands at `address`, before the client is
+   * written anything: a refusal, or null once the exchange is watched. `cut`
+   * ends it when the workspace no longer allows it; `alive` is false once
+   * the exchange is over.
+   */
+  settle(
+    address: string,
+    cut: () => void,
+    alive: () => boolean,
+  ): Promise<UnlistedReply | null>;
+};
+
+export type UnlistedRequest = {
+  kind: "connect" | "forward";
+  host: string;
+  port: number;
+  proxyAuthorization: ProxyAuthorization;
+};
+
+/**
+ * `token` is the request's `egress_report` token, read only off a destination
+ * that may be echoed and reported; `words` is the lists' 403 text.
+ */
+export type Unlisted = (
+  request: UnlistedRequest,
+  refused: Extract<EgressDecision, { allowed: false }>,
+  token: string | undefined,
+  words: string,
+  client: string,
+  left: () => number,
+) => Promise<UnlistedReply | UnlistedOpen>;
+
+export function createUnlisted(options: {
+  logger: ProxyLogger;
+  resolve: EgressResolver;
+  reportDenial?: (denial: EgressDenial) => void;
+  forwardAllow?: ForwardAllow;
+}): Unlisted {
+  const { logger, resolve, forwardAllow } = options;
+  const unread: UnlistedReply = {
+    kind: "reply",
+    status: 503,
+    message: UNREAD,
+    head: "retry-after: 1\r\n",
+  };
+
+  /**
+   * The lists' refusal, told to the authorizer's old denial path when no
+   * `/forward` answer already put it on the session's refused list.
+   */
+  function refuse(
+    request: UnlistedRequest,
+    refused: Extract<EgressDecision, { allowed: false }>,
+    words: string,
+    asked: "unasked" | "older" | "denied",
+    token: string | undefined,
+  ): UnlistedReply {
+    const unresolved = refused.failure === "unresolved";
+    logger.warn(unresolved ? "Egress lookup failed" : "Egress denied", {
+      ...loggedHost(request.host, { reason: refused.reason }),
+      method: request.kind,
+      port: request.port,
+      ...(asked === "unasked" ? {} : { asked }),
+    });
+    if (unresolved) {
+      return { kind: "reply", status: 502, message: refused.reason };
+    }
+    const destination = { host: request.host, port: request.port };
+    // Only off a refused request, and only for the one refusal the
+    // allowlist decides: an address the proxy never dials is no one's to
+    // add. A `/forward` refusal was recorded where it was answered.
+    if (
+      token !== undefined &&
+      asked !== "denied" &&
+      options.reportDenial !== undefined
+    ) {
+      try {
+        options.reportDenial({ token, ...destination });
+      } catch (error) {
+        logger.warn("Egress denial report failed", {
+          ...destination,
+          error: messageOf(error),
+        });
+      }
+    }
+    // npm falls back from a GitHub tarball to `git clone` only on an
+    // HTTP error, so a refusal answers rather than drops
+    // (npm-git-dependency.test.ts).
+    return { kind: "reply", status: 403, message: words };
+  }
+
+  /** An allowed address the installation or a credential route holds. */
+  function refuseForwarded(
+    request: UnlistedRequest,
+    reason: string,
+  ): UnlistedReply {
+    logger.warn("Egress denied", {
+      host: request.host,
+      method: request.kind,
+      port: request.port,
+      reason,
+      list: "workspace",
+    });
+    if (reason === UNREAD) return unread;
+    // The reason names addresses inside the installation: logged, not said.
+    return {
+      kind: "reply",
+      status: 403,
+      message: `egress denied: the destination is not reachable directly (${describe({ host: request.host, port: request.port })})`,
+    };
+  }
+
+  /** Why the private row's dialled address is refused now; null if not. */
+  async function privateAgain(
+    fa: ForwardAllow,
+    question: ForwardQuestion,
+    grant: ForwardGrant,
+    address: string,
+  ): Promise<string | null> {
+    const denied = await fa.deniedNow();
+    if (denied === null) return UNREAD;
+    const judge = await fa.judge(question, { ...grant, deny: denied });
+    return judge === null
+      ? "the authorizer's addresses are unknown"
+      : judge(address);
+  }
+
+  /**
+   * The allowed answer judged: the row's network alone, then the
+   * installation's own hosts and the credential routes' addresses.
+   */
+  async function open(
+    fa: ForwardAllow,
+    request: UnlistedRequest,
+    question: ForwardQuestion,
+    grant: ForwardGrant,
+    left: () => number,
+  ): Promise<UnlistedReply | UnlistedOpen> {
+    const destination = { host: request.host, port: request.port };
+    const only = [destination];
+    let decision: EgressDecision;
+    try {
+      // The row's network and nothing else: a public row's name must answer
+      // public addresses, a private row's private ones.
+      decision = await withDeadline(
+        decideEgress(
+          grant.network === "public"
+            ? { allow: only, allowPrivate: [] }
+            : { allow: [], allowPrivate: only },
+          destination,
+          resolve,
+        ),
+        left(),
+        `looking up ${request.host} timed out`,
+      );
+    } catch (error) {
+      logger.warn("Egress lookup timed out", {
+        ...loggedHost(request.host),
+        port: request.port,
+        list: "workspace",
+      });
+      return { kind: "reply", status: 504, message: messageOf(error) };
+    }
+    if (!decision.allowed) {
+      const unresolved = decision.failure === "unresolved";
+      logger.warn(unresolved ? "Egress lookup failed" : "Egress denied", {
+        ...loggedHost(request.host, { reason: decision.reason }),
+        method: request.kind,
+        port: request.port,
+        list: "workspace",
+      });
+      return unresolved
+        ? { kind: "reply", status: 502, message: decision.reason }
+        : {
+            kind: "reply",
+            status: 403,
+            message: `egress denied: ${decision.reason}`,
+          };
+    }
+    let judge: Awaited<ReturnType<ForwardAllow["judge"]>>;
+    try {
+      judge = await withDeadline(
+        fa.judge(question, grant),
+        left(),
+        "judging timed out",
+      );
+    } catch {
+      judge = null;
+    }
+    if (judge === null) {
+      logger.warn("Egress denied", {
+        host: request.host,
+        port: request.port,
+        reason: "the authorizer's addresses are unknown",
+        list: "workspace",
+      });
+      return unread;
+    }
+    for (const address of decision.addresses) {
+      const refusal = judge(address);
+      if (refusal !== null) return refuseForwarded(request, refusal);
+    }
+    const allowed = decision;
+    return {
+      kind: "open",
+      decision: allowed,
+      async settle(address, cut, alive) {
+        // A private row's address is judged once more by the installation's
+        // hosts as told now: a component may have taken it between the
+        // answer and the connect.
+        if (grant.recheck) {
+          let refusal: string | null;
+          try {
+            refusal = await privateAgain(fa, question, grant, address);
+          } catch {
+            refusal = UNREAD;
+          }
+          if (refusal !== null) return refuseForwarded(request, refusal);
+        }
+        logger.info("Egress allowed by the workspace", {
+          address,
+          host: request.host,
+          port: request.port,
+          scope: allowed.scope,
+        });
+        fa.watch(
+          question,
+          grant,
+          address,
+          (reason) => {
+            logger.warn("Egress cut: the workspace no longer allows it", {
+              host: request.host,
+              port: request.port,
+              reason,
+            });
+            cut();
+          },
+          alive,
+        );
+        return null;
+      },
+    };
+  }
+
+  return async (request, refused, token, words, client, left) => {
+    // The lists come first: a destination on them is never asked about, so
+    // the worker gateway's calls never wait on the authorizer.
+    if (token === undefined || forwardAllow === undefined) {
+      return refuse(request, refused, words, "unasked", token);
+    }
+    const question = {
+      token,
+      host: request.host,
+      port: request.port,
+      client,
+    };
+    let answer: ForwardAnswer;
+    try {
+      answer = await withDeadline(
+        forwardAllow.ask(question),
+        left(),
+        "asking timed out",
+      );
+    } catch (error) {
+      answer = { kind: "unread", reason: messageOf(error) };
+    }
+    if (answer.kind === "older") {
+      return refuse(request, refused, words, "older", token);
+    }
+    if (answer.kind === "deny") {
+      return refuse(request, refused, words, "denied", token);
+    }
+    // Not a verdict on the destination: the client may ask again.
+    if (answer.kind === "unread") return unread;
+    return open(forwardAllow, request, question, answer.grant, left);
+  };
+}

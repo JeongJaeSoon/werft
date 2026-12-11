@@ -77,13 +77,15 @@ export type ForwardAllow = {
    * Asks about an open connection again on a beat, together with every other
    * connection of the same attempt to the same destination, and calls `end`
    * once its row is gone, its address is refused, or no answer came for the
-   * grace. The returned function stops watching it.
+   * grace. It leaves, never ended, once `alive` is false or the returned
+   * function is called.
    */
   watch(
     question: ForwardQuestion,
     grant: ForwardGrant,
     address: string,
     end: (reason: string) => void,
+    alive?: () => boolean,
   ): () => void;
   stop(): void;
 };
@@ -178,6 +180,7 @@ export function createForwardAllow(options: {
         network: string;
         address: string;
         end: (r: string) => void;
+        alive: () => boolean;
       }>;
       lastAllow: number;
       timer: ReturnType<typeof setTimeout> | undefined;
@@ -402,12 +405,23 @@ export function createForwardAllow(options: {
     group.timer.unref?.();
   }
 
+  /** False once no member's exchange is still going; the group is gone then. */
+  function prune(key: string, group: { members: Set<{ alive(): boolean }> }) {
+    for (const member of group.members) {
+      if (!member.alive()) group.members.delete(member);
+    }
+    if (group.members.size > 0) return true;
+    watched.delete(key);
+    return false;
+  }
+
   async function recheck(key: string): Promise<void> {
     const group = watched.get(key);
     if (group === undefined) return;
     group.timer = undefined;
+    if (!prune(key, group)) return;
     const answer = await askNow(group.question);
-    if (watched.get(key) !== group) return;
+    if (watched.get(key) !== group || !prune(key, group)) return;
     const endAll = (reason: string) => {
       for (const member of group.members) member.end(reason);
       watched.delete(key);
@@ -426,7 +440,7 @@ export function createForwardAllow(options: {
     }
     group.lastAllow = now();
     const judged = await judge(group.question, answer.grant);
-    if (watched.get(key) !== group) return;
+    if (watched.get(key) !== group || !prune(key, group)) return;
     for (const member of [...group.members]) {
       const reason =
         member.network !== answer.grant.network
@@ -450,6 +464,7 @@ export function createForwardAllow(options: {
     grant: ForwardGrant,
     address: string,
     end: (reason: string) => void,
+    alive: () => boolean = () => true,
   ): () => void {
     const key = keyOf(question);
     let group = watched.get(key);
@@ -463,7 +478,7 @@ export function createForwardAllow(options: {
       watched.set(key, group);
       schedule(key);
     }
-    const member = { network: grant.network, address, end };
+    const member = { network: grant.network, address, end, alive };
     group.members.add(member);
     const mine = group;
     return () => {
