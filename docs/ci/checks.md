@@ -34,7 +34,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
 - 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 가이드를 바꿨으면 `quickstart (guides)`가, 사이트 내용을 바꿨으면 `docs`와 `pages`가 돈다.
-- main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `demo`, `ui-pack`은 하나씩 본다. PR run이 돌리지 않은 것은 main push가 돌린다.
+- main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. PR run이 돌리지 않은 것은 main push가 돌린다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
 - 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
 - 수동 run(`workflow_dispatch`)은 `only` 입력으로 job 하나를 고른다. 아래 표의 "도는 때"는 PR과 main push 기준이다.
@@ -47,13 +47,12 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | --- | --- | --- | --- |
 | `changes` | 바뀐 경로로 이 run의 계획을 낸다. PR은 checkout한 merge의 두 번째 부모가 PR head이면 첫 부모(그때의 main)와 diff하고, 아니면 전체 검증을 한다. 읽을 수 없는 base는 PR을 실패시킨다 | 항상 | 1분 / 3분 |
 | `check (static)` | `bun run typecheck`, `bun run lint`, 제3자 고지 파일이 lockfile과 맞는다, 가져온 UI의 이름이 제 폴더 밖에 없다 | 모든 PR. 재사용하지 않은 main push | 6분 / 9분 |
-| `baseline-ratchet` | `tests/architecture.baseline.ts`의 목록이 PR이 병합될 main보다 커지지 않았다. 커졌으면 PR에 `baseline-grows` label이 있어야 지나간다. label은 돌 때 읽으므로, label을 붙인 뒤 `gh run rerun <run id> --failed`로 이 job과 `check`만 다시 돌린다 | 모든 PR. PR이 아닌 run에서는 돌지 않고, `check`는 PR에서 이 job의 성공만, 그 밖에서는 생략만 받는다 | 1분 / 3분 |
+| `baseline-ratchet` | `tests/architecture.baseline.ts`의 목록이 PR이 병합될 main보다 커지지 않았다. `lineCap`에 있는 파일은 min(적힌 값, 그 main에서 잰 줄 수)를 넘지 않았다. 파일이 줄어도 `lineCap`은 고치지 않아도 된다. 커졌으면 PR에 `baseline-grows` label이 있어야 지나간다. label은 돌 때 읽으므로, label을 붙인 뒤 `gh run rerun <run id> --failed`로 이 job과 `check`만 다시 돌린다 | 모든 PR. PR이 아닌 run에서는 돌지 않고, `check`는 PR에서 이 job의 성공만, 그 밖에서는 생략만 받는다 | 1분 / 3분 |
 | `docs-checks` | `tests/`의 저장소 정책·문서 시험 | 문서만 바꾼 PR과 push | 6분 / 12분 |
 | `check (<묶음>)` | `surface` domain이 맡지 않는 시험을 여섯 묶음으로(`unit: packages`, `unit: db`, `unit: db sessions, conversations, scheduler`, `unit: worker, web`, `unit: control Slack`, `unit: other apps, tests`). 묶음은 바뀐 경로가 닿는 domain의 시험 파일이 든 것만 돈다. 이 선택은 integration domain을 고르는 `integration-jobs.ts select`를 그대로 쓴다. web 경로만 바뀌면 `db`·`sessions` domain에 닿지 않아 두 db 묶음은 돌지 않는다. 바뀐 경로를 읽지 못하면 모든 묶음이 돈다. main push는 묶음을 고르지 않고 다 돈다. 패키지 시험이 import 없이 `apps/`나 저장소 루트를 훑으면 이 선택이 못 보므로 그런 시험은 `tests/`에 둔다 | web console만 바꾼 PR과 push, `only: check`로 손으로 돌린 run(묶음을 고르지 않고 다 돈다) | 11분 / 20분 |
 | `integration (<domain>)` | [integration의 구성원](#integration의-구성원)과 같은 job이다. `check`도 읽는다 | 아래 | 아래 |
 | `docs` | 문서 사이트가 빌드되고 self-hosting URL 규칙을 지킨다 | PR에서만. 사이트가 빌드에 쓰는 경로(`ci-plan.sh`의 `is_site_path`)나 사이트 내용을 바꿨을 때 | 3분 / 10분 |
 | `pages` | Pages에 올릴 사이트의 구조와 크기 예산 | `docs` 뒤 | 1분 / 5분 |
-| `demo` | demo가 빌드된다 | demo가 빌드에 쓰는 경로(`is_demo_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
 | `ui-pack` | UI 패키지의 tarball 내용, 빈 앱에서의 설치·타입·빌드·렌더 | UI 패키지가 쓰는 경로(`is_ui_pack_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
 | `sdk-pack-smoke` | SDK 번들의 버전, 빈 프로젝트에서의 설치·타입·샘플 실행 | `packages/sdk`, `packages/client`, `packages/contracts`, `examples`, lockfile처럼 SDK를 받는 쪽에 닿는 것을 바꾼 PR과 push | 2분 / 15분 |
 | `workspace-quota` | quota가 되는 daemon에서 workspace 시험 | `docker` domain이 계획된 때 | 3분 / 15분 |

@@ -5,8 +5,10 @@ import {
   conversationCallIdSchema,
   conversationIdSchema,
   conversationInputIdSchema,
+  conversationTopicIdSchema,
   type JudgmentNotCalledReason,
   scopeKeyOf,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import type { ContextFragment } from "../ports/context-fragment-source.ts";
 import { fitContext } from "./context-assembler.ts";
@@ -699,9 +701,87 @@ describe("createM1Judge", () => {
           grade,
         );
         expect(record?.taskReplyKind).toBeUndefined();
-        expect(system).toBe(m1System(""));
-        expect(system).not.toContain('"kind"');
+        expect(system).toBe(m1System("", grade));
+        expect(system).not.toContain('"btw"');
       }
+      expect(m1System("", "m1")).toBe(m1System(""));
+      expect(m1System("")).not.toContain('"kind"');
+    });
+  });
+
+  describe("a reply in a thread with an open proposal (m1_engaged)", () => {
+    const proposalId = randomUUID() as TaskProposalId;
+    const proposal: ContextFragment = {
+      kind: "open_proposal",
+      scope: scopeKeyOf({
+        kind: "channel",
+        workspaceId: randomUUID(),
+        teamId: "T1",
+        channelId: "C1",
+      }),
+      sources: [
+        { inputId: null, place: { teamId: "T1", channelId: "C1", ts: "1.0" } },
+      ],
+      proposalId,
+      draft: {
+        goal: "fix the build",
+        doneWhen: "CI is green",
+        repository: null,
+      },
+      openedAt: new Date("2026-11-24T23:00:00Z"),
+    };
+    const judgedWith = async (
+      value: Record<string, unknown>,
+      options: {
+        grade?: M1Subject["grade"];
+        fragments?: ContextFragment[];
+      } = {},
+    ) => {
+      const { judge, runs } = judgeWith(
+        [{ outcome: "answered", callId: callId(), value }],
+        { fragments: options.fragments ?? [proposal] },
+      );
+      const judged = await judge.judge({
+        ...subjectOf(post("진행해", "1.1")),
+        grade: options.grade ?? "m1_engaged",
+        topicId: conversationTopicIdSchema.parse(randomUUID()),
+      });
+      return { record: judged.record, run: runs[0] };
+    };
+    const go = { decision: "speak", reason: "needs_agent", kind: "start" };
+
+    test("is shown the proposal and asked; a speak that says start records start and the proposal", async () => {
+      const { record, run } = await judgedWith(go);
+      expect(record?.taskReplyKind).toBe("start");
+      expect(record?.proposalId).toBe(proposalId);
+      expect(run?.system).toBe(m1System("", "m1_engaged"));
+      expect(run?.system).toContain('"start" only when it clearly does');
+      expect(JSON.stringify(run?.messages)).toContain(
+        "[open proposal] goal: fix the build | done when: CI is green",
+      );
+    });
+
+    test("any other word, or none, starts nothing", async () => {
+      for (const kind of ["other", "START", "go", undefined, null]) {
+        const { record } = await judgedWith({ ...go, kind });
+        expect(record?.verdict.outcome).toBe("judged");
+        expect(record?.taskReplyKind).toBeUndefined();
+        expect(record?.proposalId).toBeUndefined();
+      }
+    });
+
+    test("a quiet one, one with no proposal in its context, and one of another grade start nothing", async () => {
+      const quiet = await judgedWith({ ...go, decision: "quiet" });
+      expect(quiet.record?.taskReplyKind).toBeUndefined();
+      const none = await judgedWith(go, { fragments: [] });
+      expect(none.record?.taskReplyKind).toBeUndefined();
+      expect(none.record?.proposalId).toBeUndefined();
+      const held = await judgedWith(go, { grade: "m1" });
+      expect(held.record?.taskReplyKind).toBeUndefined();
+      // A reply of work going on reads start as an ask of its work.
+      const task = await judgedWith(go, { grade: "m1_to_task" });
+      expect(task.record?.taskReplyKind).toBe("tell");
+      expect(task.record?.proposalId).toBeUndefined();
     });
   });
 

@@ -9,6 +9,7 @@ import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
 import {
   type AuthorizationDecision,
   type AuthorizationRequest,
+  type ConversationJudgmentId,
   type ConversationTopicId,
   type ConversationTurnId,
   SLACK_INTERACTION_ACTIONS,
@@ -17,12 +18,14 @@ import {
 import {
   agentReleases,
   createPostgresConversationStore,
+  createPostgresLinkedAccountStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskProposalStore,
   createSessionUnitOfWorkWithoutSurface,
   type Database,
   linkedAccounts,
   memberships,
+  slackApps,
   slackInstallations,
   surfaceBindings,
   taskProposals,
@@ -36,12 +39,14 @@ import {
   type SlackInteractionsStageDeps,
   wireSlackInteractions,
 } from "../wiring/slack-api.ts";
+import { slackReplyProposalStarter } from "../wiring/slack-proposal-start.ts";
 
 const TEAM = "T0PRESS";
 const CHANNEL = "C0PRESS";
 const THREAD_TS = "1792800000.000100";
 const SOURCE_TS = "1792800000.000200";
 const CARD_TS = "1792800000.000300";
+export const REPLY_TS = "1792800000.000400";
 
 export const PROPOSAL_DRAFT = {
   goal: "fix the flaky checkout test",
@@ -129,6 +134,17 @@ export async function proposalPressStage(db: Database) {
     skip: () => null,
   });
   if (opened.outcome !== "opened") throw new Error(opened.outcome);
+  // The agent's app, which a reply's start finds the install's app by.
+  await db.insert(slackApps).values({
+    id: randomUUID(),
+    workspaceId,
+    agentId,
+    appId,
+    clientId: "1.2",
+    kind: "agent",
+    state: "created",
+    redirectUrl: "https://console.example/r",
+  });
 
   async function member(): Promise<{ userId: string; slackUserId: string }> {
     const userId = randomUUID();
@@ -162,6 +178,7 @@ export async function proposalPressStage(db: Database) {
     installationId,
     appId,
     proposalId,
+    topicId: topic.id as ConversationTopicId,
     member,
   };
 }
@@ -187,8 +204,17 @@ export function wiredProposalPresses(
   const byKey = new Map<string, string>();
   const ephemerals: { userId: string; text: string }[] = [];
   const asked: AuthorizationRequest[] = [];
+  /** The thread's posts as Slack gives them now. */
+  const thread: { ts: string; user?: string; text: string }[] = [];
+  /** What the next session to be created is refused with, once. */
+  let refuseNext: Error | null = null;
   const sessions = {
     async createSession(caller, input) {
+      if (refuseNext !== null) {
+        const error = refuseNext;
+        refuseNext = null;
+        throw error;
+      }
       let sessionId = byKey.get(input.idempotencyKey);
       if (sessionId === undefined) {
         const accepted = await createSessionUnitOfWorkWithoutSurface(
@@ -260,6 +286,17 @@ export function wiredProposalPresses(
         ephemerals.push({ userId: message.userId, text: message.text });
         return { ok: true };
       },
+      threadReplies: async (
+        _token: string,
+        ask: { oldest?: string; latest?: string },
+      ) => ({
+        messages: thread.filter(
+          (post) =>
+            (ask.oldest === undefined || post.ts >= ask.oldest) &&
+            (ask.latest === undefined || post.ts <= ask.latest),
+        ),
+        nextCursor: null,
+      }),
     } as unknown as SlackInteractionsStageDeps["botApi"],
     authorization: {
       authorize: async (request: AuthorizationRequest) => {
@@ -349,7 +386,43 @@ export function wiredProposalPresses(
     return handled().sort();
   }
 
-  return { press, results, created, ephemerals, asked };
+  const replies = slackReplyProposalStarter({
+    ...deps,
+    links: createPostgresLinkedAccountStore(db),
+  });
+  /**
+   * A reply of `slackUserId`'s in the thread, read as starting the proposal;
+   * `topicId` is the topic the reply was read in, the proposal's own by default.
+   */
+  const reply = (
+    slackUserId: string,
+    body: string,
+    topicId: ConversationTopicId = stage.topicId,
+  ) =>
+    replies.start({
+      judgmentId: randomUUID() as ConversationJudgmentId,
+      proposalId: stage.proposalId,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      topicId,
+      slackUserId,
+      reply: { ts: REPLY_TS, body },
+    });
+
+  return {
+    press,
+    reply,
+    results,
+    created,
+    ephemerals,
+    asked,
+    thread,
+    refuseNextSession: (error: Error) => {
+      refuseNext = error;
+    },
+  };
 }
 
 /** The proposal's row as a start leaves it. */
@@ -359,6 +432,7 @@ export async function proposalRow(db: Database, proposalId: TaskProposalId) {
       state: taskProposals.state,
       started_by_user_id: taskProposals.startedByUserId,
       started_session_id: taskProposals.startedSessionId,
+      start_reply_ts: taskProposals.startReplyTs,
     })
     .from(taskProposals)
     .where(eq(taskProposals.id, proposalId));
