@@ -5,7 +5,6 @@ import type {
 } from "@werft-ai/platform";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
-  lockSessionForControl,
   OPEN_TURN_STATUSES,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
@@ -13,6 +12,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessionStops, type sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { lockSessionForControl } from "./control-locks.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelQueuedInput, closeSessionRow } from "./recovery-control.ts";

@@ -3,11 +3,11 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createApiKey, findApiKey, touchApiKey } from "./queries.ts";
-import * as schema from "./schema.ts";
-import { apiKeys, memberships, users, workspaces } from "./schema.ts";
-import { fixtureAgent } from "./testing/fixture-agent.ts";
-import { fixtureTeam } from "./testing/fixture-team.ts";
+import * as schema from "../schema.ts";
+import { apiKeys, memberships, users, workspaces } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { createApiKey, findApiKey, touchApiKey } from "./api-key-records.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

@@ -24,7 +24,6 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { actorStillMember, leftWithoutAdmin } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -46,6 +45,7 @@ import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
+import { actorStillMember, leftWithoutAdmin } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 const TAKEOVER = "takeover";

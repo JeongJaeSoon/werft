@@ -32,7 +32,7 @@ import {
   type TeamActor,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
-import { lockPeople } from "../control-shared.ts";
+import { lockPeople } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/catalog-repositories.ts";
 import type { Database } from "../queries.ts";
 import {
