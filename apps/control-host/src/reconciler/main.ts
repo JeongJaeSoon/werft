@@ -3,6 +3,8 @@ import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
   createPostgresTaskCloses,
+  createPostgresTaskProposalMessages,
+  createPostgresTaskProposalStore,
   deleteExpiredWebSessions,
   expireAuthzDecisions,
   expireEgressDenials,
@@ -30,6 +32,7 @@ import {
 } from "@werft-ai/db";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
 import {
+  expireTaskProposals,
   INTERRUPT_RECEIPT_DEADLINE_MS,
   INTERRUPT_SETTLE_DEADLINE_MS,
   TERMINATE_DEADLINE_MS,
@@ -39,6 +42,7 @@ import { queueDatabaseUrl } from "../database-url.ts";
 import { withRoleDatabase } from "../job-database.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import { roleLogger } from "../role-logger.ts";
+import { installationConfigOf } from "../wiring/installation-config.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -50,8 +54,10 @@ import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
   type ReconcilerLogger,
   type ReconcilerRun,
+  reconcilerSettings,
   runReconciler,
 } from "./reconcile.ts";
+import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
 
 // Measured on 18M events (packages/db/bench/tool-calls.ts, deleted in
 // 06c9dc351; read it at 06c9dc351^): a batch of results alone took 4s at
@@ -119,6 +125,21 @@ export async function main(
         environment: setVariables(environment, ["RECONCILER_BATCH_SIZE"]),
         logger,
         unknownByAccount: (limit) => unknownBudgetByAccount(db, limit),
+      });
+      await runTaskProposalExpiry({
+        logger,
+        dryRun: reconcilerSettings(setVariables(environment, PASS_SETTINGS))
+          .dryRun,
+        closedPerPass: () =>
+          installationConfigOf(db, logger).get(
+            "task_proposals_closed_per_pass",
+          ),
+        expire: (options) =>
+          expireTaskProposals({
+            ...options,
+            store: createPostgresTaskProposalStore(db),
+            messages: createPostgresTaskProposalMessages(db),
+          }),
       });
     },
     { max: SEQUENTIAL_ROLE_POOL_MAX },

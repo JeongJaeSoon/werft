@@ -6880,6 +6880,8 @@ export interface components {
             turn_yield_enabled?: boolean;
             turn_yield_after_sec?: number;
             conversation_cells?: number;
+            task_proposal_open_sec?: number;
+            task_proposals_closed_per_pass?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -10627,6 +10629,18 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            task_proposal_open_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            task_proposals_closed_per_pass: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -10806,6 +10820,18 @@ export interface components {
                 blocked: boolean;
             };
             conversation_cells: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            task_proposal_open_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            task_proposals_closed_per_pass: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -26396,6 +26422,18 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "task_proposal_open_sec": {
+                     *         "value": 86400,
+                     *         "default": 86400,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "task_proposals_closed_per_pass": {
+                     *         "value": 50,
+                     *         "default": 50,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -26656,6 +26694,18 @@ export interface operations {
                      *       "conversation_cells": {
                      *         "value": 8,
                      *         "default": 8,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "task_proposal_open_sec": {
+                     *         "value": 86400,
+                     *         "default": 86400,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "task_proposals_closed_per_pass": {
+                     *         "value": 50,
+                     *         "default": 50,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

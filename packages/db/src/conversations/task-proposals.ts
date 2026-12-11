@@ -14,7 +14,7 @@ import {
   sessionWorkClosed,
   type TaskProposalStore,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
@@ -42,6 +42,11 @@ const closed = (row: ProposalRow): ClosedTaskProposal => ({
   topicId: row.topic_id,
   turnId: row.turn_id,
 });
+
+/** The state of the proposal a turn made, as a SQL value; null for none. */
+export const taskProposalStateOfTurn = (turnId: SQL) =>
+  sql<TaskProposalState | null>`(
+    SELECT p.state FROM task_proposals p WHERE p.turn_id = ${turnId})`;
 
 export function createPostgresTaskProposalStore(
   db: Database,

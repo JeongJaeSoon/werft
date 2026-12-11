@@ -9,6 +9,7 @@ import {
   conversationIdSchema,
   conversationRuntimeIdSchema,
   parseUserId,
+  TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
@@ -221,7 +222,9 @@ function harness(
       replies: schema.createPostgresConversationReplies(
         db,
         schema.createPostgresSlackOutboxStore(db),
-        schema.createPostgresConversationProposals(db),
+        schema.createPostgresConversationProposals(db, {
+          openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+        }),
       ),
       reactions: { react: noSlack("react") },
       tasks: { spawn: noSlack("spawn"), route: noSlack("route") },

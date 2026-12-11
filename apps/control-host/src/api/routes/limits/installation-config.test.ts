@@ -65,6 +65,8 @@ const CONFIG: InstallationConfig = {
   turn_yield_enabled: unsaved(true),
   turn_yield_after_sec: unsaved(900),
   conversation_cells: unsaved(16),
+  task_proposal_open_sec: unsaved(86_400),
+  task_proposals_closed_per_pass: unsaved(50),
   session_archive: { available: false, reason: "unversioned" },
 };
 

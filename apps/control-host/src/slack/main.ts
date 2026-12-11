@@ -595,7 +595,12 @@ export function slackMentionTurnEndings(deps: {
     replies: createPostgresConversationReplies(
       db,
       createPostgresSlackOutboxStore(db),
-      createPostgresConversationProposals(db),
+      createPostgresConversationProposals(db, {
+        openForMs: async () =>
+          (await installationConfigOf(db, deps.logger).get(
+            "task_proposal_open_sec",
+          )) * 1000,
+      }),
     ),
     tasks: deps.tasks,
     calls,

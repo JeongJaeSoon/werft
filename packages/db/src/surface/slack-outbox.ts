@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
-  DEFAULT_USER_LOCALE,
   type RuntimeKind,
   type SessionEventPayload,
   SLACK_DM_THREAD_REQUIRED_CODE,
@@ -10,6 +9,7 @@ import {
   type SlackNoticeVersionEntry,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
+  type TaskProposalState,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
   withStoredNeutralFields,
@@ -28,7 +28,6 @@ import type {
   SurfaceOutboxPostedAs,
   SurfaceOutboxStore,
   SurfacePendingPrompt,
-  SurfacePromptCard,
   SurfaceUnansweredTurn,
   SurfaceUnpostedInstruction,
   SurfaceWorkReportDue,
@@ -57,8 +56,6 @@ import {
 } from "drizzle-orm";
 import { approvalWaitRecipientHolds } from "../access-control/index.ts";
 import {
-  createPostgresPushRequests,
-  pushDeciderKind,
   pushIntentActorOf,
   pushRequesterOf,
   pushRequestWaiting,
@@ -66,13 +63,13 @@ import {
 import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
-  conversationSessionSourceParticipation,
   dropInputMirror,
   expireUnmirroredInputs,
   lockedDeletedSource,
   lockedTurnReadDeleted,
   outboxSources,
   servedTitle,
+  taskProposalStateOfTurn,
   unmirroredWebInputs,
 } from "../conversations/index.ts";
 import { providerThrottledNow } from "../limits/index.ts";
@@ -97,13 +94,11 @@ import {
   afterTurnResults,
   answerableRequest,
   answerableTurnAt,
-  answerSurfaceOf,
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
   capacityWaitMark,
   closedReasonMark,
-  createPostgresPendingRequests,
   executionsJoined,
   expression,
   firstAnswerableTurn,
@@ -175,6 +170,7 @@ import {
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
+import { promptCardOf } from "./slack-prompt-card.ts";
 import { ms, type Raw, released } from "./slack-shared.ts";
 import {
   createPostgresSlackThreadStatusStore,
@@ -315,8 +311,9 @@ const channelNotWaiting = (row: SQL) => sql`(
 // the link it names (a row from before the column: its session's link in its
 // thread) still taking it, and for an input notice its request still
 // waiting: a card's own request, or, for a turn's notice from before the
-// cards, any of its turn's. Checked again at claim, since a row can wait out
-// a backoff after any of it changed.
+// cards, any of its turn's; for a task proposal's post, its proposal not
+// expired. Checked again at claim, since a row can wait out a backoff after
+// any of it changed.
 const addressed = (
   db: Database,
   alias: "c" | '"slack_outbox"',
@@ -531,6 +528,8 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
 // An input notice's request still waits on a person: a card's own request,
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
+// A task proposal's [Start] stays up until its proposal expired; how it
+// started is not drawn here.
 const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   const row = outboxRow(alias);
   return sql`(
@@ -541,87 +540,16 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
+  WHEN ${row}.kind = 'task_proposal' THEN ${taskProposalStateOfTurn(
+    sql`${row}.conversation_turn_id`,
+  )} IS DISTINCT FROM 'expired'
   ELSE true END
 )`;
 };
 
-/**
- * A posted card's request as stored, for its redraw: in the card's own
- * language, with where and by whom it was decided. Null for a key that
- * names no card, or a request outside the owner's sessions.
- */
-async function promptCardOf(
-  db: Database,
-  row: {
-    ownerId: string;
-    workspaceId: string;
-    teamId: string;
-    dedupeKey: string;
-    body: unknown;
-    sessionId: string;
-  },
-): Promise<SurfacePromptCard | null> {
-  const [prefix, , ...rest] = row.dedupeKey.split(":");
-  const requestId = rest.join(":");
-  let display: SurfacePromptCard["display"] | null = null;
-  let decidedVia: SurfacePromptCard["decidedVia"] = null;
-  if (prefix === "push") {
-    const push = await createPostgresPushRequests(db).displayOf(
-      row.ownerId,
-      row.sessionId,
-      requestId,
-    );
-    if (push === null) return null;
-    display = { kind: "push", ...push };
-    const principal = await pushDeciderKind(db, requestId);
-    // A Slack press decides as the installation; anyone else is the web's.
-    decidedVia =
-      principal === null
-        ? null
-        : principal === "installation"
-          ? "slack"
-          : "web";
-  } else if (prefix === "prompt") {
-    display = await createPostgresPendingRequests(
-      db,
-      conversationSessionSourceParticipation,
-    ).displayOf(row.ownerId, row.sessionId, requestId);
-    if (display === null) return null;
-    const surface = await answerSurfaceOf(db, requestId, row.sessionId);
-    decidedVia =
-      surface === null ? null : surface === "slack" ? "slack" : "web";
-  }
-  if (display === null) return null;
-  let deciderSlackUserId: string | null = null;
-  if (display.decidedByUserId !== null) {
-    const [linked] = await db
-      .select({ slackUserId: linkedAccounts.externalUserId })
-      .from(linkedAccounts)
-      .where(
-        and(
-          eq(linkedAccounts.workspaceId, row.workspaceId),
-          eq(linkedAccounts.userId, display.decidedByUserId),
-          eq(linkedAccounts.provider, "slack"),
-          eq(linkedAccounts.externalTenant, row.teamId),
-          eq(linkedAccounts.status, "active"),
-        ),
-      )
-      .limit(1);
-    deciderSlackUserId = linked?.slackUserId ?? null;
-  }
-  const body = row.body as { locale?: UserLocale; link_url?: string };
-  return {
-    locale: body.locale ?? DEFAULT_USER_LOCALE,
-    linkUrl: body.link_url ?? null,
-    decidedVia,
-    deciderSlackUserId,
-    display,
-  };
-}
-
 // The sent cards a redraw may still be owed (slack_outbox_settle_idx).
 const SENT_CARD = sql`
-  o.kind = 'input_notice' AND o.status = 'sent' AND o.slack_ts IS NOT NULL
+  o.kind IN ('input_notice', 'task_proposal') AND o.status = 'sent' AND o.slack_ts IS NOT NULL
   AND o.settle_state IS DISTINCT FROM 'abandoned'`;
 
 // Every CardChoice: the card still waits on its request.
@@ -825,6 +753,14 @@ function createPostgresSlackCardSettleStore(
           FROM slack_outbox o WHERE o.id = ${claim.id}`),
       );
       return Boolean(row?.waits);
+    },
+
+    async proposalState(claim) {
+      const [row] = await rowsOf<Raw>(
+        await db.execute(sql`SELECT ${taskProposalStateOfTurn(sql`o.conversation_turn_id`)} AS state
+          FROM slack_outbox o WHERE o.id = ${claim.id} AND o.kind = 'task_proposal'`),
+      );
+      return (row?.state as TaskProposalState | null | undefined) ?? null;
     },
 
     async beginSend(fence, minLeaseLeftMs) {
