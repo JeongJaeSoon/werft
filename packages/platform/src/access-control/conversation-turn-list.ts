@@ -8,6 +8,7 @@ import {
   type ListConversationTurnsResponse,
   type ReadConversationTurnResponse,
   slackMessageUrl,
+  type TaskProposalView,
 } from "@werft-ai/contracts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { ThreadPostTexts } from "../conversations/ports/thread-post-texts.ts";
@@ -43,6 +44,8 @@ export type StoredConversationTurnDetail = StoredConversationTurn & {
    * the message is, or null when they name no place. Null for any other turn.
    */
   slackOnly: { post: { channelId: string; ts: string } | null } | null;
+  /** A `propose_task` turn's proposal, its result read; null for any other turn. */
+  proposal: TaskProposalView | null;
 };
 
 /** An agent's conversation turns, for its admins. */
@@ -168,7 +171,10 @@ export function createConversationTurnListService(deps: {
           id: row.conversationId,
         }));
       const { message } = row;
-      const replied = row.item.decision === "reply";
+      // A proposal's words are kept as a reply's answer is.
+      const replied =
+        row.item.decision === "reply" || row.item.decision === "propose_task";
+      const { proposal } = row;
       const link = message?.post
         ? {
             ts: message.post.ts,
@@ -202,6 +208,7 @@ export function createConversationTurnListService(deps: {
               ]
             : [],
           answer: replied ? { body: null, body_state: "withheld" } : null,
+          proposal,
         };
       }
       const texts = await store.texts({
@@ -252,6 +259,7 @@ export function createConversationTurnListService(deps: {
               body_state: texts.answer === null ? "unavailable" : null,
             }
           : null,
+        proposal,
       };
     },
   };

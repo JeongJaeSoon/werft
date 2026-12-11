@@ -10,6 +10,7 @@ import {
   createJudgmentReviewService,
   type JudgmentReviewItem,
   type JudgmentTallyRow,
+  type TaskProposalTallyRow,
 } from "./judgment-review.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000011";
@@ -57,13 +58,20 @@ const item = (n: number, channelId: string): JudgmentReviewItem => ({
   decision: "quiet",
   reason: "human_conversation",
   answer: null,
+  proposal: null,
   judgedAt: NOW,
 });
 
-function service(options: { tallies: JudgmentTallyRow[]; allow?: boolean }) {
+function service(options: {
+  tallies: JudgmentTallyRow[];
+  allow?: boolean;
+  proposals?: TaskProposalTallyRow[];
+  proposal?: JudgmentReviewItem["proposal"];
+}) {
   const listed: string[][] = [];
   const reasons: (string | undefined)[] = [];
   const answers: (string | undefined)[] = [];
+  const proposalReads: unknown[] = [];
   const review = createJudgmentReviewService({
     authorization: {
       authorize: async () =>
@@ -81,13 +89,18 @@ function service(options: { tallies: JudgmentTallyRow[]; allow?: boolean }) {
         listed.push(input.channels.map((channel) => channel.channelId));
         reasons.push(input.reason);
         answers.push(input.answer);
-        return input.channels.map((channel, index) =>
-          item(index + 1, channel.channelId),
-        );
+        return input.channels.map((channel, index) => ({
+          ...item(index + 1, channel.channelId),
+          proposal: options.proposal ?? null,
+        }));
+      },
+      proposalTallies: async (input) => {
+        proposalReads.push(input);
+        return options.proposals ?? [];
       },
     },
   });
-  return { review, listed, reasons, answers };
+  return { review, listed, reasons, answers, proposalReads };
 }
 
 describe("who sees M1's shadow records (a1/S3)", () => {
@@ -137,7 +150,47 @@ describe("who sees M1's shadow records (a1/S3)", () => {
         decision: "quiet",
         reason: "human_conversation",
         answer: null,
+        proposal: null,
         judged_at: NOW.toISOString(),
+      },
+    ]);
+    expect(read.proposals).toEqual({ count: 0, results: [] });
+  });
+
+  test("a proposing judgment carries its proposal and result; the window's proposals are counted by result, most first", async () => {
+    const { review, proposalReads } = service({
+      tallies: [tally("C0PUBLIC", "public_channel")],
+      proposal: {
+        effect: "proposed",
+        state: "started",
+        taskClosedReason: "failed",
+      },
+      proposals: [
+        { state: "open", taskClosedReason: null, count: 1 },
+        { state: "started", taskClosedReason: null, count: 1 },
+        { state: "started", taskClosedReason: "completed", count: 2 },
+        { state: "started", taskClosedReason: "abandoned", count: 1 },
+        { state: "expired", taskClosedReason: null, count: 2 },
+        { state: "withdrawn", taskClosedReason: null, count: 1 },
+      ],
+    });
+    const read = await review.getSlackJudgments(person, AGENT);
+    expect(read.recent.map((row) => row.proposal)).toEqual([
+      { effect: "proposed", state: "started", result: "failed" },
+    ]);
+    expect(read.proposals).toEqual({
+      count: 8,
+      results: [
+        { result: "started", count: 2 },
+        { result: "expired", count: 2 },
+        { result: "completed", count: 2 },
+      ],
+    });
+    expect(proposalReads).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        since: new Date("2026-11-18T00:00:00.000Z"),
       },
     ]);
   });
@@ -230,9 +283,10 @@ describe("who sees M1's shadow records (a1/S3)", () => {
   });
 
   test("a caller the policy refuses gets FORBIDDEN and nothing is read", async () => {
-    const { review, listed } = service({
+    const { review, listed, proposalReads } = service({
       tallies: [tally("C0PUBLIC", "public_channel")],
       allow: false,
+      proposals: [{ state: "open", taskClosedReason: null, count: 1 }],
     });
     const refused = await review
       .getSlackJudgments(person, AGENT)
@@ -240,5 +294,6 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     expect(refused).toBeInstanceOf(SessionServiceError);
     expect((refused as SessionServiceError).code).toBe("FORBIDDEN");
     expect(listed).toEqual([]);
+    expect(proposalReads).toEqual([]);
   });
 });

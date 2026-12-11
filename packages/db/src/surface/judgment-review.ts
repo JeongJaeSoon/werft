@@ -7,6 +7,8 @@ import type {
   JudgmentReviewItem,
   JudgmentReviewStore,
   JudgmentTallyRow,
+  StoredTaskProposal,
+  TaskProposalTallyRow,
 } from "@werft-ai/platform";
 import {
   and,
@@ -20,9 +22,17 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { turnProposal } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { conversationJudgments, surfaceBindings } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+type ProposalColumns = {
+  effect: StoredTaskProposal["effect"];
+  state: StoredTaskProposal["state"];
+  task_closed_reason: StoredTaskProposal["taskClosedReason"];
+};
 
 // A voided record has no result to show: its decision went with the message it
 // read.
@@ -131,6 +141,9 @@ export function createPostgresJudgmentReviewStore(
           decision: conversationJudgments.decision,
           reason: conversationJudgments.reason,
           answer: conversationJudgments.answer,
+          proposal: sql<ProposalColumns | null>`(
+            SELECT row_to_json(proposal)
+            FROM ${turnProposal(sql`${conversationJudgments.turnId}`)} proposal)`,
           judgedAt: conversationJudgments.judgedAt,
         })
         .from(conversationJudgments)
@@ -179,10 +192,36 @@ export function createPostgresJudgmentReviewStore(
           decision: row.decision,
           reason: row.reason,
           answer: row.answer,
+          proposal: row.proposal && {
+            effect: row.proposal.effect,
+            state: row.proposal.state,
+            taskClosedReason: row.proposal.task_closed_reason,
+          },
           judgedAt: row.judgedAt,
         });
       }
       return items;
+    },
+
+    async proposalTallies(input) {
+      const rows = rowsOf<{
+        state: TaskProposalTallyRow["state"];
+        task_closed_reason: TaskProposalTallyRow["taskClosedReason"];
+        count: number;
+      }>(
+        await db.execute(sql`
+          SELECT proposal.state, proposal.task_closed_reason,
+            count(*)::int AS count
+          FROM ${conversationJudgments}
+          CROSS JOIN LATERAL ${turnProposal(sql`${conversationJudgments.turnId}`)} proposal
+          WHERE ${judged(input)} AND proposal.state IS NOT NULL
+          GROUP BY proposal.state, proposal.task_closed_reason`),
+      );
+      return rows.map((row) => ({
+        state: row.state,
+        taskClosedReason: row.task_closed_reason,
+        count: Number(row.count),
+      }));
     },
   };
 }

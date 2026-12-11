@@ -200,6 +200,26 @@ describe("GET /v1/agents/{id}/conversation-turns/{turn_id}", () => {
     expect(asked).toEqual([[AGENT, TURN]]);
   });
 
+  test("answers a proposing turn's proposal and its result as given", async () => {
+    const proposing = {
+      ...READ,
+      turn: { ...READ.turn, decision: "propose_task" },
+      answer: { body: "이 오류를 고치는 작업을 열까요?", body_state: null },
+      proposal: { effect: "proposed", state: "started", result: "failed" },
+    } as const;
+    const response = await app(unusedList, async () => proposing).request(
+      `${path}/${TURN}`,
+      { headers: owner },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      ...READ,
+      turn: { ...READ.turn, decision: "propose_task" },
+      answer: { body: "이 오류를 고치는 작업을 열까요?", body_state: null },
+      proposal: { effect: "proposed", state: "started", result: "failed" },
+    });
+  });
+
   test("refuses a turn id that is no UUID before the service, and keeps its refusals", async () => {
     let called = false;
     const bad = await app(unusedList, async () => {

@@ -35,15 +35,16 @@ async function judgment(row: {
   refs?: string[];
   agent?: string;
   judgedAgo?: string;
+  turnId?: string;
 }) {
   await client.query(
     `INSERT INTO conversation_judgments (id, workspace_id, agent_id,
       conversation_id, grade, slack_team_id, slack_channel_id, refs,
       prompt_version, outcome, decision, reason, judged_at, rule_decision,
-      rule_reason, target_ts, answer)
+      rule_reason, target_ts, answer, turn_id)
      VALUES ($1, $2, $3, $4, $12, $5, $6, $7, 1, $8, $9, $10,
       CASE WHEN $8::text IS NULL THEN NULL ELSE now() - $11::interval END,
-      $13, $14, $15, $16)`,
+      $13, $14, $15, $16, $17)`,
     [
       randomUUID(),
       WORKSPACE,
@@ -63,8 +64,71 @@ async function judgment(row: {
       // An answer needs a target among the refs and a judged speak.
       row.answer === undefined ? null : (row.refs ?? ["100.000001"]).at(-1),
       row.answer ?? null,
+      row.turnId ?? null,
     ],
   );
+}
+
+/**
+ * An unasked turn that decided to propose, with `effect`, and its proposal
+ * in `state` when one was posted; a started one's task closed `closed` when
+ * given, open when null.
+ */
+async function proposingTurn(
+  effect: string,
+  proposal?: { state: string; closed?: string | null },
+) {
+  const turnId = randomUUID();
+  const conversationId = randomUUID();
+  const topicId = randomUUID();
+  await client.query(
+    `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+      conversation_id, topic_id, origin, state, requester_kind, requester_id,
+      decision, task_draft, answer_text, task_effect, ended_at)
+     VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'agent', $7, 'propose_task',
+      '{"goal":"g","done_when":"d"}'::jsonb, 'words', $6, now())`,
+    [turnId, WORKSPACE, AGENT, conversationId, topicId, effect, AGENT],
+  );
+  if (proposal === undefined) return turnId;
+  let sessionId: string | null = null;
+  if (proposal.closed !== undefined) {
+    sessionId = randomUUID();
+    await client.query(
+      `INSERT INTO sessions (id, workspace_id, owner_id, repository_mode,
+        admission_state, task_closed_reason)
+       VALUES ($1, $2, 'owner', 'none', $3, $4)`,
+      [
+        sessionId,
+        WORKSPACE,
+        proposal.closed === null ? "active" : "closed",
+        proposal.closed,
+      ],
+    );
+  }
+  const started = proposal.state === "started";
+  const ended = proposal.state === "expired" || proposal.state === "withdrawn";
+  await client.query(
+    `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+      topic_id, turn_id, source_ts, draft, state, opened_at, expires_at,
+      started_by_user_id, started_at, started_session_id, ended_at)
+     VALUES ($1, $2, $3, $4, $5, $6, '100.000001',
+      '{"goal":"g","done_when":"d"}'::jsonb, $7, now() - interval '2 hours',
+      now() + interval '22 hours', $8, $9, $10, $11)`,
+    [
+      randomUUID(),
+      WORKSPACE,
+      AGENT,
+      conversationId,
+      topicId,
+      turnId,
+      proposal.state,
+      started ? randomUUID() : null,
+      started ? new Date() : null,
+      sessionId,
+      ended ? new Date() : null,
+    ],
+  );
+  return turnId;
 }
 
 async function binding(channel: string, kind: string, cap?: number) {
@@ -224,10 +288,12 @@ test("the recent list is of the channels named only, newest first, the last mess
     "id",
     "judgedAt",
     "outcome",
+    "proposal",
     "reason",
     "teamId",
     "ts",
   ]);
+  expect(items.map((item) => item.proposal)).toEqual([null, null]);
   expect(
     await store.recent({
       workspaceId: WORKSPACE,
@@ -236,6 +302,109 @@ test("the recent list is of the channels named only, newest first, the last mess
       channels: [],
       limit: 50,
     }),
+  ).toEqual([]);
+});
+
+test("a judgment whose turn proposed carries the proposal, its state and the started task's close; the window's proposals are tallied by both", async () => {
+  const at = (ago: string, turnId: string, ts: string) =>
+    judgment({
+      channel: "C0PUBLIC",
+      outcome: "judged",
+      decision: "speak",
+      reason: "needs_agent",
+      answer: "no_reply",
+      refs: [ts],
+      judgedAgo: ago,
+      turnId,
+    });
+  await at("6 hours", await proposingTurn("open_work"), "100.000001");
+  await at(
+    "5 hours",
+    await proposingTurn("proposed", { state: "open" }),
+    "100.000002",
+  );
+  await at(
+    "4 hours",
+    await proposingTurn("proposed", { state: "started" }),
+    "100.000003",
+  );
+  await at(
+    "3 hours",
+    await proposingTurn("proposed", { state: "started", closed: null }),
+    "100.000004",
+  );
+  await at(
+    "2 hours",
+    await proposingTurn("proposed", { state: "started", closed: "failed" }),
+    "100.000005",
+  );
+  await at(
+    "1 hour",
+    await proposingTurn("proposed", { state: "expired" }),
+    "100.000006",
+  );
+  // Outside the window: listed nowhere, counted nowhere.
+  await at(
+    "8 days",
+    await proposingTurn("proposed", { state: "expired" }),
+    "100.000007",
+  );
+  // A judgment with no turn has no proposal.
+  await judgment({
+    channel: "C0PUBLIC",
+    outcome: "judged",
+    refs: ["100.000008"],
+  });
+  const store = createPostgresJudgmentReviewStore(db);
+  const input = { workspaceId: WORKSPACE, agentId: AGENT, since: since() };
+  const items = await store.recent({
+    ...input,
+    channels: [{ teamId: TEAM, channelId: "C0PUBLIC" }],
+    limit: 50,
+  });
+  expect(items.map((item) => [item.ts, item.proposal])).toEqual([
+    ["100.000008", null],
+    [
+      "100.000006",
+      { effect: "proposed", state: "expired", taskClosedReason: null },
+    ],
+    [
+      "100.000005",
+      { effect: "proposed", state: "started", taskClosedReason: "failed" },
+    ],
+    [
+      "100.000004",
+      { effect: "proposed", state: "started", taskClosedReason: null },
+    ],
+    [
+      "100.000003",
+      { effect: "proposed", state: "started", taskClosedReason: null },
+    ],
+    [
+      "100.000002",
+      { effect: "proposed", state: "open", taskClosedReason: null },
+    ],
+    [
+      "100.000001",
+      { effect: "open_work", state: null, taskClosedReason: null },
+    ],
+  ]);
+  const tallies = await store.proposalTallies(input);
+  expect(
+    [...tallies].sort((a, b) =>
+      `${a.state}${a.taskClosedReason}`.localeCompare(
+        `${b.state}${b.taskClosedReason}`,
+      ),
+    ),
+  ).toEqual([
+    { state: "expired", taskClosedReason: null, count: 1 },
+    { state: "open", taskClosedReason: null, count: 1 },
+    { state: "started", taskClosedReason: "failed", count: 1 },
+    { state: "started", taskClosedReason: null, count: 2 },
+  ]);
+  // Another agent's window holds none of them.
+  expect(
+    await store.proposalTallies({ ...input, agentId: OTHER_AGENT }),
   ).toEqual([]);
 });
 

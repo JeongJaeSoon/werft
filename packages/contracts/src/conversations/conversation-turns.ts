@@ -20,6 +20,7 @@ import {
 } from "../shared/ids.ts";
 import { timestampSchema } from "../shared/index.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+import { taskProposalViewSchema } from "./task-proposals.ts";
 
 // An agent's conversation turns as its admins read them: when, for whom, how
 // each ended and what it cost; what was said only where the reader may see
@@ -230,7 +231,10 @@ export const readConversationTurnResponseSchema = z
       .strict()
       .nullable()
       .optional(),
-    /** A `reply` decision's answer; null for any other turn. */
+    /**
+     * A `reply` decision's answer, or the words a `propose_task` decision
+     * proposed with; null for any other turn.
+     */
     answer: z
       .object({
         body: z.string().nullable(),
@@ -238,6 +242,11 @@ export const readConversationTurnResponseSchema = z
       })
       .strict()
       .nullable(),
+    /**
+     * A `propose_task` turn's proposal and what came of it; null for any
+     * other turn. Absent from an older server.
+     */
+    proposal: taskProposalViewSchema.nullable().optional(),
   })
   .strict();
 

@@ -4334,6 +4334,61 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(within(recent).getByText("없음")).toBeDefined();
   });
 
+  test("a proposing row names its proposal and result, and a line over the tables counts the window's proposals by result", async () => {
+    const [first] = JUDGMENTS.recent;
+    if (!first) throw new Error("fixture");
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          recent: [
+            {
+              ...first,
+              answer: "no_reply",
+              proposal: {
+                effect: "proposed",
+                state: "started",
+                result: "completed",
+              },
+            },
+            {
+              ...first,
+              id: "00000000-0000-4000-8000-0000000000b2",
+              answer: "no_reply",
+              proposal: { effect: "open_work", state: null, result: null },
+            },
+          ],
+          proposals: {
+            count: 3,
+            results: [
+              { result: "completed", count: 1 },
+              { result: "expired", count: 1 },
+            ],
+          },
+        }),
+    });
+    const recent = await screen.findByRole("table", { name: "최근 판단" });
+    expect(within(recent).getByText("작업 제안 · 완료됨")).toBeDefined();
+    expect(
+      within(recent).getByText("작업 제안 · 진행 중인 작업이 있어 내지 않음"),
+    ).toBeDefined();
+    expect(within(recent).queryByText("답하지 않기로 정함")).toBeNull();
+    expect(
+      screen.getByText("최근 7일 작업 제안 3건 · 완료됨 1건 · 만료됨 1건"),
+    ).toBeDefined();
+  });
+
+  test("no proposal line when the window has none or an older server sends no count", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, { ...JUDGMENTS, proposals: { count: 0, results: [] } }),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(document.body.textContent).not.toContain("작업 제안");
+  });
+
   test("picking an outcome asks the server for it, alone or with a reason, and keeps both in the URL", async () => {
     const { api, history } = renderAt(DETAIL, {
       ...routes(APP, true),

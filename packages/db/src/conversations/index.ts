@@ -100,7 +100,10 @@ export {
   standaloneTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
-export { createPostgresTaskProposalStore } from "./task-proposals.ts";
+export {
+  createPostgresTaskProposalStore,
+  turnProposal,
+} from "./task-proposals.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
   newTurnSources,

@@ -1,6 +1,9 @@
 import {
+  type ConversationProposalEffect,
   TASK_PROPOSAL_OPEN_FOR_MS,
+  type TaskClosedReason,
   type TaskProposalState,
+  type TaskProposalView,
 } from "@werft-ai/contracts";
 
 // When an agent may propose a task in a thread. Pure; times are epoch ms.
@@ -43,6 +46,54 @@ export function taskProposalExpired(input: {
   now: number;
 }): boolean {
   return input.now >= input.expiresAt;
+}
+
+/**
+ * What came of a proposal, as its record shows now: `expired`; started, and
+ * the task it started closed `completed` or `failed`, or else `started` (a
+ * task cancelled or abandoned has no result of its own). None while open or
+ * once withdrawn. Never `ignored`: nothing records it apart from expiry.
+ */
+export function taskProposalResult(input: {
+  state: TaskProposalState;
+  /** The started task's, once it closed; null with no task known. */
+  taskClosedReason: TaskClosedReason | null;
+}): TaskProposalView["result"] {
+  switch (input.state) {
+    case "expired":
+      return "expired";
+    case "started":
+      return input.taskClosedReason === "completed" ||
+        input.taskClosedReason === "failed"
+        ? input.taskClosedReason
+        : "started";
+    default:
+      return null;
+  }
+}
+
+/** A turn's proposal as stored: its effect, and its row when one was posted. */
+export type StoredTaskProposal = {
+  effect: ConversationProposalEffect | null;
+  /** Null when no proposal row was written. */
+  state: TaskProposalState | null;
+  /** The started task's, once it closed. */
+  taskClosedReason: TaskClosedReason | null;
+};
+
+/** The console's view of a stored proposal: its result read off its row. */
+export function taskProposalView(stored: StoredTaskProposal): TaskProposalView {
+  return {
+    effect: stored.effect,
+    state: stored.state,
+    result:
+      stored.state === null
+        ? null
+        : taskProposalResult({
+            state: stored.state,
+            taskClosedReason: stored.taskClosedReason,
+          }),
+  };
 }
 
 export type TaskProposalSkip =
