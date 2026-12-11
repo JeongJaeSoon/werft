@@ -88,7 +88,6 @@ const pass = (over: Partial<YieldFacts>): YieldFacts => ({
   owners: [],
   waiting: [],
   turns: [],
-  perPassCap: 10,
   now: at(NOW_S),
   ...over,
 });
@@ -452,20 +451,28 @@ describe("yieldsWanted", () => {
     expect(verdict.ask).toHaveLength(1);
   });
 
-  test("no more new turns are asked in one pass than the cap", () => {
-    const turns = [1, 2, 3, 4].map((n) => turn("agent:me", AFTER_S + n));
+  test("twenty short sessions waiting ask twenty turns in one pass", () => {
+    const turns = Array.from({ length: 20 }, (_, n) =>
+      turn("agent:me", AFTER_S + n),
+    );
+    const waiting = Array.from({ length: 20 }, (_, n) =>
+      waits(`agent:w${n}`, 60),
+    );
     const verdict = yieldsWanted(
       pass({
-        perPassCap: 2,
-        owners: [runs("agent:me", 10)],
-        waiting: ["a", "b", "c", "d"].map((who) => waits(`agent:${who}`, 60)),
+        slotLimit: 20,
+        owners: [runs("agent:me", 20)],
+        waiting,
         turns,
       }),
     );
-    expect(verdict.ask).toHaveLength(2);
+    expect(verdict.ask).toHaveLength(20);
+    expect(new Set(verdict.ask)).toEqual(
+      new Set(turns.map((t) => t.sessionId)),
+    );
   });
 
-  test("a turn asked before stands while it is still wanted, ahead of any other, and is not counted against the cap", () => {
+  test("a turn asked before stands while it is still wanted, ahead of any other", () => {
     const was = turn("agent:me", AFTER_S + 1, { asked: true });
     const longer = turn("agent:me", AFTER_S + 900);
     const one = pass({
@@ -474,12 +481,10 @@ describe("yieldsWanted", () => {
       turns: [longer, was],
     });
     expect(yieldsWanted(one)).toEqual(NOTHING);
-    // A second session waits: the asked turn stands and one more is asked,
-    // even with the pass's cap spent on nothing new.
+    // A second session waits: the asked turn stands and one more is asked.
     expect(
       yieldsWanted({
         ...one,
-        perPassCap: 1,
         waiting: [...one.waiting, waits("agent:newer", 50)],
       }),
     ).toEqual({ ask: [longer.sessionId], withdraw: [] });

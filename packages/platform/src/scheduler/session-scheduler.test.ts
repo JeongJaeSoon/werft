@@ -1269,7 +1269,6 @@ function harness(
   options: {
     drainDeadlineMs?: number;
     engineOfKind?: (kind: string) => string | undefined;
-    idleStopsPerPass?: number;
     imageRuntime?: ImageRuntime;
     longWork?: () => Promise<LongWorkSettings>;
     now?: () => Date;
@@ -1282,7 +1281,6 @@ function harness(
     stop?: AbortSignal;
     stopDeadlineMs?: number;
     turnYield?: () => Promise<TurnYieldSettings>;
-    turnYieldsPerPass?: number;
     workerLimits?: () => Promise<WorkerLimits>;
     workspaceGc?: boolean;
     workspaceTtls?: () => Promise<WorkspaceTtls>;
@@ -1324,9 +1322,6 @@ function harness(
       ...(options.drainDeadlineMs === undefined
         ? {}
         : { drainDeadlineMs: options.drainDeadlineMs }),
-      ...(options.idleStopsPerPass === undefined
-        ? {}
-        : { idleStopsPerPass: options.idleStopsPerPass }),
       ...(options.stopDeadlineMs === undefined
         ? {}
         : { stopDeadlineMs: options.stopDeadlineMs }),
@@ -1340,9 +1335,6 @@ function harness(
       ...(options.turnYield === undefined
         ? {}
         : { turnYield: options.turnYield }),
-      ...(options.turnYieldsPerPass === undefined
-        ? {}
-        : { turnYieldsPerPass: options.turnYieldsPerPass }),
       store,
     });
   const reclaim = () =>
@@ -7316,33 +7308,20 @@ describe("a full slot limit", () => {
     expect(reserved).toEqual([short1, back]);
   });
 
-  test("asks ten at most in one pass, and the rest on the next", async () => {
-    const h = harness(12);
-    const workers = Array.from({ length: 12 }, (_, i) =>
+  test("thirty sessions waiting ask thirty idle workers to stop in one pass, the ones idle longest, and leave the thirty-first", async () => {
+    const h = harness(31);
+    const workers = Array.from({ length: 31 }, (_, i) =>
       idleWorker(h, `idle-${String(i).padStart(2, "0")}`, 1_000 + i),
     );
-    h.store.addUnassigned(12);
+    h.store.addUnassigned(30);
 
     const first = await h.run();
     expect(first.idleWorkersStopped).toEqual(
-      workers.slice(0, 10).map((w) => w.ref),
+      workers.slice(0, 30).map((w) => w.ref),
     );
-    const second = await h.run();
-    expect(second.idleWorkersStopped).toEqual(
-      workers.slice(10).map((w) => w.ref),
-    );
-  });
-
-  test("the per-pass cap is the scheduler's option", async () => {
-    const h = harness(5, { idleStopsPerPass: 3 });
-    const workers = Array.from({ length: 5 }, (_, i) =>
-      idleWorker(h, `idle-${i}`, 1_000 + i),
-    );
-    h.store.addUnassigned(5);
-
-    expect((await h.run()).idleWorkersStopped).toEqual(
-      workers.slice(0, 3).map((w) => w.ref),
-    );
+    expect(workers[30]?.row.drainRequestedAt).toBeUndefined();
+    // All thirty are on their way: the next pass asks for no more.
+    expect((await h.run()).idleWorkersStopped).toEqual([]);
   });
 
   test("never asks a worker with a turn open, nor one whose checkpoint leaves a turn uncovered; the next idle one goes instead", async () => {
@@ -7449,31 +7428,12 @@ describe("a full slot limit", () => {
     expect(h.store.held.size).toBe(0);
   });
 
-  test("rejects a per-pass cap that cannot be honoured", async () => {
-    const { backend, store } = harness();
-    const { logger } = recordingLogger();
-    for (const idleStopsPerPass of [-1, 1.5]) {
-      await expect(
-        runScheduler({
-          backend,
-          idleStopsPerPass,
-          image: "worker:test",
-          logger,
-          resources: RESOURCES,
-          slotLimit: 1,
-          store,
-        }),
-      ).rejects.toThrow("idleStopsPerPass");
-    }
-  });
-
   type Step = "input" | "pass" | "exit" | "claim" | "busy" | "idle";
 
-  test("model check: across inputs, passes, exits, claims and turns, each pass asks only idle workers, no more than the cap or the demand, none while a slot is free, and every input launches in the end", async () => {
+  test("model check: across inputs, passes, exits, claims and turns, each pass asks only idle workers, no more than the demand, none while a slot is free, and every input launches in the end", async () => {
     await assertProperty(
       fc.asyncProperty(
         fc.integer({ min: 1, max: 4 }),
-        fc.integer({ min: 1, max: 3 }),
         // Long enough that more sessions wait than there are slots.
         fc.array(
           fc.constantFrom<Step>(
@@ -7486,8 +7446,8 @@ describe("a full slot limit", () => {
           ),
           { minLength: 10, maxLength: 60, size: "max" },
         ),
-        async (slotLimit, cap, steps) => {
-          const h = harness(slotLimit, { idleStopsPerPass: cap });
+        async (slotLimit, steps) => {
+          const h = harness(slotLimit);
           const rows = () => [...h.store.executions.values()];
           const live = () => rows().filter((r) => !r.slotReleased);
           const inputs: string[] = [];
@@ -7510,7 +7470,6 @@ describe("a full slot limit", () => {
               const row = h.store.executions.get(ref.executionId);
               expect(row && busyBefore.has(row.sessionId)).toBe(false);
             }
-            expect(asked.length).toBeLessThanOrEqual(cap);
             if (after.length < slotLimit) expect(asked).toEqual([]);
             if (asked.length > 0) {
               const stopping = after.filter(
@@ -7816,22 +7775,20 @@ describe("turns asked to yield", () => {
     ).toHaveLength(1);
   });
 
-  test("the per-pass cap of new asks is the scheduler's option, and must be a whole number", async () => {
-    const h = harness(3, {
-      turnYield: async () => YIELD,
-      turnYieldsPerPass: 1,
-    });
-    const turns = [1, 2, 3].map((n) => runningTurn(h, `busy-${n}`, LONG_S + n));
-    h.store.addUnassigned(3);
+  test("twenty short sessions waiting with every slot taken ask twenty turns to yield in one pass", async () => {
+    const h = harness(20, { turnYield: async () => YIELD });
+    const turns = Array.from({ length: 20 }, (_, n) =>
+      runningTurn(h, `busy-${String(n).padStart(2, "0")}`, LONG_S + n),
+    );
+    h.store.addUnassigned(20);
 
-    expect((await h.run()).yieldsRequested).toHaveLength(1);
-    expect((await h.run()).yieldsRequested).toHaveLength(1);
-    expect(turns.filter((turn) => turn.asked)).toHaveLength(2);
+    const first = await h.run();
 
-    for (const turnYieldsPerPass of [-1, 1.5]) {
-      const bad = harness(1, { turnYieldsPerPass });
-      await expect(bad.run()).rejects.toThrow("turnYieldsPerPass");
-    }
+    expect(first.launched).toEqual([]);
+    expect(first.yieldsRequested).toHaveLength(20);
+    expect(turns.filter((turn) => turn.asked)).toHaveLength(20);
+    // All twenty are asked and still wanted: the next pass asks no more.
+    expect((await h.run()).yieldsRequested).toEqual([]);
   });
 
   test("with no turn that ran the yield time, the line is not read again", async () => {
@@ -7921,6 +7878,38 @@ describe("turns that hold a slot while they wait on a person", () => {
     ]);
     // Their room is on its way: the next pass asks for no more.
     expect((await h.run()).parksHastened).toEqual([]);
+  });
+
+  test("thirty sessions waiting, ten idle workers and twenty-five turns on a person: one pass stops the ten and brings twenty parks forward, those asked longest ago", async () => {
+    const h = harness(35);
+    const idle = Array.from({ length: 10 }, (_, i) => {
+      const executionId = `idle-${String(i).padStart(2, "0")}`;
+      const row = h.store.seedActive({
+        claimed: true,
+        executionId,
+        image: "worker:test",
+        observedState: "running",
+      });
+      h.backend.containers.set(`${executionId}#1`, {
+        exited: false,
+        generation: 1,
+        operationId: row.operationId ?? "op",
+        sessionId: row.sessionId,
+      });
+      h.store.idleSince.set(row.sessionId, 1_000 + i);
+      return { executionId, generation: 1 };
+    });
+    const waits = Array.from({ length: 25 }, (_, i) =>
+      waitingTurn(h, `wait-${String(i).padStart(2, "0")}`, 10_000 + i),
+    );
+    h.store.addUnassigned(30);
+
+    const summary = await h.run();
+
+    expect(summary.launched).toEqual([]);
+    expect(summary.idleWorkersStopped).toEqual(idle);
+    expect(summary.parksHastened).toEqual(waits.slice(0, 20).map(refOf));
+    expect(h.store.personWaiting.later).toEqual(waits.slice(20));
   });
 
   test("a free slot or nobody in line brings no park forward", async () => {
