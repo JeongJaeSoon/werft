@@ -1,0 +1,440 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionViewer } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, type SQL, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresSessionFleet,
+  createPostgresSessionReader,
+} from "./index.ts";
+import type { Database } from "./queries.ts";
+import * as schema from "./schema.ts";
+import {
+  agentReleases,
+  attempts,
+  channelContexts,
+  conversations,
+  deletedSources,
+  executions,
+  memberships,
+  pendingRequests,
+  sessionShares,
+  sessions,
+  slackInstallations,
+  surfaceBindings,
+  turns,
+  users,
+  workspaces,
+} from "./schema.ts";
+import { joinFixtureTeam } from "./testing/fixture-team.ts";
+import { makeFixtureRelease, sessionPinColumns } from "./testing/spec-pins.ts";
+
+// The fleet's reads (94S-2349) count only what GET /v1/sessions shows the
+// same viewer: a session behind someone else's private share, behind a
+// private channel the viewer is not confirmed in, or of an agent the viewer
+// is not inside adds no cost, no current task and no open request.
+describe("the fleet reads the sessions the list shows", () => {
+  let client: PGlite;
+  let db: Database;
+  const ws = randomUUID();
+  const requester = randomUUID();
+  const member = randomUUID();
+  // In the workspace, outside the fixture team that manages both agents.
+  const stranger = randomUUID();
+  const privConv = randomUUID();
+  let agentA = "";
+  let agentB = "";
+  const ids = {
+    open: randomUUID(),
+    mine: randomUUID(),
+    priv: randomUUID(),
+    edgeIn: randomUUID(),
+    edgeOut: randomUUID(),
+    other: randomUUID(),
+  };
+  const windowStart = sql`date_trunc('day', now(), 'UTC') - interval '30 days'`;
+
+  const viewerOf = (
+    userId: string,
+    privateChannels: string[] = [],
+  ): SessionViewer => ({ userId, apiKeyId: null, privateChannels });
+
+  async function openRequest(sessionId: string) {
+    const [turn] = await db
+      .insert(turns)
+      .values({ message: "go", sequence: 1, sessionId, status: "queued" })
+      .returning({ id: turns.id });
+    if (!turn) throw new Error("turn missing");
+    await db.insert(executions).values({
+      id: `exec-${sessionId}`,
+      sessionId,
+      backend: "local_docker",
+      generation: 0,
+      desiredState: "stopped",
+      observedState: "stopped",
+    });
+    await db.insert(attempts).values({
+      id: `att-${sessionId}`,
+      sessionId,
+      executionId: `exec-${sessionId}`,
+      leaseEpoch: 0,
+      executionGeneration: 0,
+      authRevision: 0,
+      state: "exited",
+      leaseExpiresAt: new Date(0),
+    });
+    await db.insert(pendingRequests).values({
+      requestId: `req-${sessionId}`,
+      sessionId,
+      turnId: turn.id,
+      attemptId: `att-${sessionId}`,
+      kind: "question",
+      payload: {},
+      inputHash: "h",
+      parkedAt: new Date(),
+      expiresAt: sql`now() + interval '1 day'`,
+    });
+  }
+
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    await db
+      .insert(workspaces)
+      .values({ id: ws, slug: "ws-fleet", name: "ws" });
+    for (const id of [requester, member, stranger]) {
+      await db.insert(users).values({
+        id,
+        email: `${id}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "person",
+      });
+      await db
+        .insert(memberships)
+        .values({ workspaceId: ws, userId: id, role: "member" });
+    }
+    const releaseA = await makeFixtureRelease(db, { workspaceId: ws });
+    const releaseB = await makeFixtureRelease(db, { workspaceId: ws });
+    for (const id of [requester, member]) await joinFixtureTeam(db, ws, id);
+    const agentOf = async (releaseId: string) => {
+      const [row] = await db
+        .select({ agentId: agentReleases.agentId })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, releaseId));
+      if (!row) throw new Error("release missing");
+      return row.agentId;
+    };
+    agentA = await agentOf(releaseA);
+    agentB = await agentOf(releaseB);
+
+    const installationId = randomUUID();
+    await db.insert(slackInstallations).values({
+      id: installationId,
+      workspaceId: ws,
+      appId: "A0FLEET",
+      teamId: "T0FLEET",
+    });
+    await db.insert(surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      agentId: agentA,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: "C0PRIV",
+      surfaceKind: "private_channel",
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+    });
+    await db.insert(channelContexts).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      teamId: "T0FLEET",
+      channelId: "C0PRIV",
+    });
+    await db.insert(conversations).values({
+      id: privConv,
+      workspaceId: ws,
+      agentId: agentA,
+      kind: "channel",
+      teamId: "T0FLEET",
+      channelId: "C0PRIV",
+    });
+
+    const rows: [
+      string,
+      string,
+      string,
+      "running" | "needs_input" | "idle",
+      SQL,
+      string | null,
+    ][] = [
+      [
+        ids.open,
+        releaseA,
+        "1",
+        "running",
+        sql`now() - interval '1 hour'`,
+        null,
+      ],
+      [
+        ids.mine,
+        releaseA,
+        "2",
+        "running",
+        sql`now() - interval '1 minute'`,
+        null,
+      ],
+      [
+        ids.priv,
+        releaseA,
+        "4",
+        "needs_input",
+        sql`now() - interval '2 minutes'`,
+        privConv,
+      ],
+      [ids.edgeIn, releaseA, "8", "idle", windowStart, null],
+      [
+        ids.edgeOut,
+        releaseA,
+        "16",
+        "idle",
+        sql`${windowStart} - interval '1 second'`,
+        null,
+      ],
+      [
+        ids.other,
+        releaseB,
+        "32",
+        "idle",
+        sql`now() - interval '3 hours'`,
+        null,
+      ],
+    ];
+    for (const [id, agentReleaseId, cost, status, createdAt, parent] of rows) {
+      await db.insert(sessions).values({
+        id,
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        createdByUserId: requester,
+        agentReleaseId,
+        ...sessionPinColumns(),
+        status,
+        title: `task ${id.slice(0, 4)}`,
+        costUsd: Number(cost),
+        createdAt,
+        parentConversationId: parent,
+      });
+    }
+    for (const [sessionId, scope] of [
+      [ids.mine, "private"],
+      [ids.priv, "private_channel"],
+    ] as const) {
+      await db
+        .insert(sessionShares)
+        .values({ sessionId, ownerId: ws, workspaceId: ws, scope });
+    }
+    for (const id of [ids.open, ids.mine, ids.priv, ids.other])
+      await openRequest(id);
+  }, 60_000);
+
+  afterAll(() => client.close());
+
+  const fleet = () => createPostgresSessionFleet(db);
+  const requested = async (viewer: SessionViewer, agentIds?: string[]) =>
+    (await fleet().openRequests(ws, {}, viewer, 100, agentIds))
+      .map((ref) => ref.sessionId)
+      .sort();
+  const sorted = (...list: string[]) => [...list].sort();
+
+  test("a private share reaches only its creator", async () => {
+    const creator = viewerOf(requester);
+    expect(await fleet().costOf(ws, {}, creator)).toBe("43.000000");
+    expect(await requested(creator)).toEqual(
+      sorted(ids.open, ids.mine, ids.other),
+    );
+    const byAgent = await fleet().agentFleet(ws, [agentA, agentB], creator);
+    expect(byAgent.get(agentA)).toEqual({
+      costUsd: "11.000000",
+      currentTask: {
+        session_id: ids.mine,
+        title: `task ${ids.mine.slice(0, 4)}`,
+      },
+    });
+
+    const other = viewerOf(member, [privConv]);
+    expect(await requested(other)).not.toContain(ids.mine);
+    expect((await fleet().agentFleet(ws, [agentA], other)).get(agentA)).toEqual(
+      {
+        costUsd: "13.000000",
+        currentTask: {
+          session_id: ids.priv,
+          title: `task ${ids.priv.slice(0, 4)}`,
+        },
+      },
+    );
+  });
+
+  test("a private channel's session counts only for a confirmed member", async () => {
+    const confirmed = viewerOf(member, [privConv]);
+    expect(await fleet().costOf(ws, {}, confirmed)).toBe("45.000000");
+    expect(await requested(confirmed)).toEqual(
+      sorted(ids.open, ids.priv, ids.other),
+    );
+    // The requester made it but is not in the channel: behind its door.
+    expect(await requested(viewerOf(requester))).not.toContain(ids.priv);
+  });
+
+  test("a channel still under its membership check is hidden and not counted", async () => {
+    const checking = viewerOf(member);
+    expect(await fleet().costOf(ws, {}, checking)).toBe("41.000000");
+    expect(await requested(checking)).toEqual(sorted(ids.open, ids.other));
+    expect(
+      (await fleet().agentFleet(ws, [agentA], checking)).get(agentA),
+    ).toEqual({
+      costUsd: "9.000000",
+      currentTask: {
+        session_id: ids.open,
+        title: `task ${ids.open.slice(0, 4)}`,
+      },
+    });
+  });
+
+  test("someone outside the agents sees no cost, task or request", async () => {
+    const outside = viewerOf(stranger);
+    expect(await fleet().costOf(ws, {}, outside)).toBe("0");
+    expect(await requested(outside)).toEqual([]);
+    const byAgent = await fleet().agentFleet(ws, [agentA, agentB], outside);
+    expect([...byAgent]).toEqual([
+      [agentA, { costUsd: "0", currentTask: null }],
+      [agentB, { costUsd: "0", currentTask: null }],
+    ]);
+  });
+
+  test("an agent whose sessions are all idle has no current task", async () => {
+    const creator = viewerOf(requester);
+    const byAgent = await fleet().agentFleet(ws, [agentA, agentB], creator);
+    // Both agents have cost; only the one with a session running has a task.
+    expect(byAgent.get(agentA)?.currentTask?.session_id).toBe(ids.mine);
+    expect(byAgent.get(agentB)).toEqual({
+      costUsd: "32.000000",
+      currentTask: null,
+    });
+
+    // needs_input is in flight too: a viewer who sees only that session.
+    const inChannel = viewerOf(member, [privConv]);
+    expect(
+      (await fleet().agentFleet(ws, [agentA], inChannel)).get(agentA)
+        ?.currentTask?.session_id,
+    ).toBe(ids.priv);
+  });
+
+  // Its session is idle and costs nothing, so the sums and tasks the other
+  // tests read stay as they are.
+  test("a request of a turn whose instruction Slack deleted is not counted", async () => {
+    const [release] = await db
+      .select({ id: agentReleases.id })
+      .from(agentReleases)
+      .where(eq(agentReleases.agentId, agentA))
+      .limit(1);
+    if (!release) throw new Error("release missing");
+    const sessionId = randomUUID();
+    const place = { team_id: "T0FLEET", channel_id: "C0OPEN", ts: "1.000100" };
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId: ws,
+      workspaceId: ws,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      createdByUserId: requester,
+      agentReleaseId: release.id,
+      ...sessionPinColumns(),
+      status: "idle",
+      title: "asked in Slack",
+    });
+    await openRequest(sessionId);
+    await db
+      .update(turns)
+      .set({ sources: { direct: [place], inherited: [] } as never })
+      .where(eq(turns.sessionId, sessionId));
+
+    const creator = viewerOf(requester);
+    const listed = async (agentIds?: string[]) =>
+      (await fleet().openRequests(ws, {}, creator, 100, agentIds)).map(
+        (ref) => ref.sessionId,
+      );
+    // Both reads, the fleet's header and an agent's card, list it first.
+    expect(await listed()).toContain(sessionId);
+    expect(await listed([agentA])).toContain(sessionId);
+
+    await db.insert(deletedSources).values({
+      workspaceId: ws,
+      teamId: place.team_id,
+      channelId: place.channel_id,
+      ts: place.ts,
+      deletedAt: new Date(),
+    });
+    expect(await listed()).not.toContain(sessionId);
+    expect(await listed([agentA])).not.toContain(sessionId);
+  });
+
+  test("every read agrees with the list for each viewer", async () => {
+    const reader = createPostgresSessionReader(db);
+    const [edge] = await db
+      .select({ at: sql<string>`(${windowStart})::text` })
+      .from(sql`(SELECT 1) one`);
+    if (!edge) throw new Error("window start missing");
+    for (const viewer of [
+      viewerOf(requester),
+      viewerOf(member, [privConv]),
+      viewerOf(member),
+      viewerOf(stranger),
+    ]) {
+      const listed = (await reader.listSessions(ws, { limit: 100 }, viewer))
+        .items;
+      const shown = new Set(listed.map((item) => item.id));
+      for (const id of await requested(viewer)) expect(shown).toContain(id);
+      const inWindow = listed.filter(
+        (item) => Date.parse(item.created_at) >= Date.parse(edge.at),
+      );
+      const total = inWindow.reduce(
+        (sum, item) => sum + Number(item.cost_usd),
+        0,
+      );
+      expect(Number(await fleet().costOf(ws, {}, viewer))).toBe(total);
+    }
+  });
+
+  test("the counts' filters narrow the fleet's reads as they narrow the list", async () => {
+    const confirmed = viewerOf(member, [privConv]);
+    expect(await fleet().costOf(ws, { relation: "started" }, confirmed)).toBe(
+      "0",
+    );
+    expect(
+      await fleet().openRequests(ws, { relation: "started" }, confirmed, 100),
+    ).toEqual([]);
+    expect(await requested(confirmed, [agentB])).toEqual([ids.other]);
+    expect(await requested(confirmed, [])).toEqual([]);
+    expect(await fleet().openRequests(ws, {}, confirmed, 1)).toHaveLength(1);
+  });
+
+  test("a summary carries the conversation that opened it and its cost", async () => {
+    const listed = (
+      await createPostgresSessionReader(db).listSessions(
+        ws,
+        { limit: 100 },
+        viewerOf(member, [privConv]),
+      )
+    ).items;
+    const priv = listed.find((item) => item.id === ids.priv);
+    expect(priv?.parent_conversation_id as string | undefined).toBe(privConv);
+    expect(priv?.cost_usd).toBe("4.000000");
+    const open = listed.find((item) => item.id === ids.open);
+    expect(open?.parent_conversation_id).toBeNull();
+    expect(open?.cost_usd).toBe("1.000000");
+  });
+});
