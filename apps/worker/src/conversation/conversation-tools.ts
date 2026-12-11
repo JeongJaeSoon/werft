@@ -1,4 +1,6 @@
 import {
+  CONVERSATION_PROPOSAL_EVIDENCE_MAX,
+  CONVERSATION_PROPOSAL_TEXT_MAX,
   CONVERSATION_READ_TOOL_VALUES,
   CONVERSATION_TOOL_SERVER,
   CONVERSATION_TURN_REASON_MAX,
@@ -8,6 +10,7 @@ import {
   type ConversationRuntimeTurn,
   type ConversationTurnDecision,
   conversationDecisionSchema,
+  SLACK_TS_PATTERN,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
 import type { LocalTool, LocalToolServer } from "@werft-ai/runtime-core";
@@ -38,6 +41,7 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   route_to_task: `Hands this message to one of the conversation's open tasks, by the \`task_id\` list_open_tasks gives, and says why. ${ENDS_TURN}`,
   spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
   no_reply: `Stays quiet: nothing is said, and \`reason\` says why. ${ENDS_TURN}`,
+  propose_task: `Proposes a task nobody asked for, in this thread: \`body\` is what the thread is told, \`goal\` and \`done_when\` draft the task, and, when it is not the agent's usual one, \`repository\` is where it would work. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
 };
 
 const text = (maxLength: number) => ({
@@ -76,6 +80,21 @@ export const DECISION_INPUT_SCHEMAS: Record<
     { repository: text(128) },
   ),
   no_reply: takes({}),
+  propose_task: takes(
+    {
+      body: text(CONVERSATION_PROPOSAL_TEXT_MAX),
+      goal: text(TASK_INTERPRETATION_TEXT_MAX),
+      done_when: text(TASK_INTERPRETATION_TEXT_MAX),
+    },
+    {
+      repository: text(128),
+      evidence: {
+        type: "array",
+        items: { type: "string", pattern: SLACK_TS_PATTERN.source },
+        maxItems: CONVERSATION_PROPOSAL_EVIDENCE_MAX,
+      },
+    },
+  ),
 };
 
 type HeldTurn = Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">;

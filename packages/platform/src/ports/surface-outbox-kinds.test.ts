@@ -27,6 +27,7 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "reaction",
     "conversation_reply",
     "emergency_stop_notice",
+    "task_proposal",
   ]);
 });
 
