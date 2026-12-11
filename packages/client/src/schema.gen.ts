@@ -16351,9 +16351,22 @@ export interface components {
                 /** @enum {string} */
                 reason: "not_for_agent" | "human_conversation" | "already_handled" | "out_of_scope" | "needs_agent" | "unclear" | "invalid_target" | "budget_refused" | "concurrency_limited" | "rate_limited" | "input_too_large" | "no_active_release" | "model_unavailable" | "timed_out" | "unreachable" | "provider_error" | "malformed";
                 answer: ("replied" | "no_reply" | "no_decision" | "budget_refused" | "source_deleted" | "channel_stopped" | "not_started") | null;
+                proposal?: {
+                    effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread") | null;
+                    state: ("open" | "started" | "expired" | "withdrawn") | null;
+                    result: ("started" | "expired" | "completed" | "failed") | null;
+                } | null;
                 /** Format: date-time */
                 judged_at: string;
             }[];
+            proposals?: {
+                count: number;
+                results: {
+                    /** @enum {string} */
+                    result: "started" | "expired" | "completed" | "failed";
+                    count: number;
+                }[];
+            };
         };
         ListConversationTurnsResponse: {
             items: {
@@ -16498,6 +16511,11 @@ export interface components {
             answer: {
                 body: string | null;
                 body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted") | null;
+            } | null;
+            proposal?: {
+                effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread") | null;
+                state: ("open" | "started" | "expired" | "withdrawn") | null;
+                result: ("started" | "expired" | "completed" | "failed") | null;
             } | null;
         };
         ListDmTopicsResponse: {

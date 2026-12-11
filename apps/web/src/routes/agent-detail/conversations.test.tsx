@@ -469,15 +469,24 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     ...over,
   });
 
-  function serve(items: ConversationTurnItem[], read: unknown) {
-    return renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      [`GET ${TURNS}`]: () => json(200, { items, next_cursor: null }),
-      [`GET ${TURNS}/${id(1)}`]: () => json(200, read),
-    });
+  function serve(
+    items: ConversationTurnItem[],
+    read: unknown,
+    validate: "strict" | "warn" = "strict",
+  ) {
+    return renderAt(
+      TAB,
+      {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/members": () =>
+          json(200, memberPage({ items: [owner], next_cursor: null })),
+        [`GET ${TURNS}`]: () => json(200, { items, next_cursor: null }),
+        [`GET ${TURNS}/${id(1)}`]: () => json(200, read),
+      },
+      "ko",
+      validate,
+    );
   }
 
   test("a row shows the agent's reason and what it read; a closed one says whose it is", async () => {
@@ -597,6 +606,60 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     expect(dialog.textContent).toContain(
       "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
     );
+  });
+
+  test("a proposing turn shows its proposal's result and its words under the proposal's title", async () => {
+    const proposing = turn(1, { decision: "propose_task" });
+    serve(
+      [proposing],
+      detail(1, {
+        turn: proposing,
+        answer: { body: "이 오류를 고치는 작업을 열까요?", body_state: null },
+        proposal: { effect: "proposed", state: "expired", result: "expired" },
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await within(await table()).findByRole("button", {
+        name: /대화 턴 자세히 보기/,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+    const part = (
+      await within(dialog).findByRole("heading", {
+        name: "작업 제안",
+      })
+    ).closest("section");
+    expect(part?.textContent).toBe("작업 제안만료됨");
+    const words = within(dialog)
+      .getByRole("heading", { name: "제안 글" })
+      .closest("section");
+    expect(words?.textContent).toContain("이 오류를 고치는 작업을 열까요?");
+    expect(dialog.textContent).not.toContain("에이전트 답");
+  });
+
+  test("a proposal whose effect this screen does not know still shows under the proposal's title, as named", async () => {
+    const proposing = turn(1, { decision: "propose_task" });
+    serve(
+      [proposing],
+      detail(1, {
+        turn: proposing,
+        proposal: { effect: "some_new_skip", state: null, result: null },
+      }),
+      // Production only warns on a value a later release added.
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await within(await table()).findByRole("button", {
+        name: /대화 턴 자세히 보기/,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+    const part = (
+      await within(dialog).findByRole("heading", { name: "작업 제안" })
+    ).closest("section");
+    expect(part?.textContent).toBe("작업 제안some_new_skip");
   });
 
   test.each([

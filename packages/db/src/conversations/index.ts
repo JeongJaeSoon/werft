@@ -103,6 +103,7 @@ export {
 export {
   createPostgresTaskProposalStore,
   taskProposalStateOfTurn,
+  turnProposal,
 } from "./task-proposals.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
