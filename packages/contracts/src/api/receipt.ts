@@ -342,6 +342,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // An earlier revision's text erased by a person: the file's id and the
   // revision, nothing of what it said.
   "erase_memory_revision",
+  // A session long unused deleted by the cleanup, with no actor: hidden and
+  // kept whole until its purge time. The period, the times, how its notice
+  // went and the admission state it was hidden in; no title or text.
+  "delete_inactive_session",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked
