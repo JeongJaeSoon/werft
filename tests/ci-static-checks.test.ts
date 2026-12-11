@@ -213,7 +213,6 @@ test("required check only accepts verified product or documentation results", ()
     "integration-domain",
     "docs-checks",
     "docs",
-    "demo",
     "ui-pack",
     "sdk-pack-smoke",
     "workspace-quota",
@@ -283,7 +282,6 @@ const plannedConsumers = [
   "k8s-smoke",
   "docs",
   "pages",
-  "demo",
   "ui-pack",
   "sdk-pack-smoke",
   "workspace-quota",
@@ -299,7 +297,6 @@ function productNeeds() {
         sdk_pack: "true",
         site: "true",
         product: "true",
-        demo: "true",
         ui_pack: "true",
         domains:
           '["db","sessions","api","surface","storage","docker","egress","worker"]',
@@ -313,7 +310,6 @@ function productNeeds() {
     "k8s-smoke": { result: "success" },
     docs: { result: "success" },
     pages: { result: "success" },
-    demo: { result: "success" },
     "ui-pack": { result: "success" },
     "sdk-pack-smoke": { result: "success" },
     "workspace-quota": { result: "success" },
@@ -365,7 +361,6 @@ test("product results bind named jobs to the plan and selection", () => {
     sdk_pack: "false",
     site: "false",
     product: "false",
-    demo: "false",
     ui_pack: "false",
     domains: "[]",
   });
@@ -397,7 +392,7 @@ test.each(plannedConsumers)(
   },
 );
 
-test.each(["helm", "k8s", "sdk_pack", "site", "product", "demo", "ui_pack"])(
+test.each(["helm", "k8s", "sdk_pack", "site", "product", "ui_pack"])(
   "the %s plan accepts only explicit boolean strings",
   (flag) => {
     for (const value of ["", "TRUE", "unknown", true, false, null, undefined]) {
@@ -408,7 +403,6 @@ test.each(["helm", "k8s", "sdk_pack", "site", "product", "demo", "ui_pack"])(
         sdk_pack: ["sdk-pack-smoke"],
         site: ["docs", "pages"],
         product: ["workspace-quota"],
-        demo: ["demo"],
         ui_pack: ["ui-pack"],
       } as const;
       for (const job of consumers[flag as keyof typeof consumers])
@@ -435,7 +429,6 @@ test("omitted consumers must be skipped and workspace requires a product Docker 
       sdk_pack: "false",
       site: "false",
       product: "false",
-      demo: "false",
       ui_pack: "false",
       domains: "[]",
     });

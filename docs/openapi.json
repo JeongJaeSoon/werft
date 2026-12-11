@@ -2778,6 +2778,16 @@
             "type": "integer",
             "minimum": 2,
             "maximum": 1024
+          },
+          "task_proposal_open_sec": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 2592000
+          },
+          "task_proposals_closed_per_pass": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
           }
         },
         "additionalProperties": false
@@ -5162,6 +5172,21 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "cost_usd": {
+            "description": "What the counted sessions created since 00:00 UTC 30 days ago cost. Absent from a server older than the field.",
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "awaiting_me": {
+            "description": "The open question and permission requests of the counted sessions the caller may answer, judged over the oldest 100. Absent from a server older than the field.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "awaiting_me_more": {
+            "description": "True when more than 100 were open, so `awaiting_me` counts only the oldest.",
+            "type": "boolean"
+          },
           "private_channels_pending": {
             "description": "Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.",
             "type": "boolean",
@@ -5632,6 +5657,24 @@
             "default": false,
             "description": "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
             "type": "boolean"
+          },
+          "parent_conversation_id": {
+            "description": "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cost_usd": {
+            "description": "What the session has cost so far. Absent from a server older than the field.",
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$"
           },
           "last_event_at": {
             "anyOf": [
@@ -6230,6 +6273,24 @@
             "default": false,
             "description": "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
             "type": "boolean"
+          },
+          "parent_conversation_id": {
+            "description": "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cost_usd": {
+            "description": "What the session has cost so far. Absent from a server older than the field.",
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$"
           },
           "last_event_at": {
             "anyOf": [
@@ -15944,7 +16005,8 @@
               "release_memory_file",
               "erase_memory_revision",
               "delete_inactive_session",
-              "restore_inactive_session"
+              "restore_inactive_session",
+              "purge_inactive_session"
             ]
           },
           "target_ref": {
@@ -18637,6 +18699,26 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "waiting"
+              },
+              "ahead": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "description": "How many exports of this workspace go before this one."
+              }
+            },
+            "required": [
+              "kind",
+              "ahead"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "enum": [
                   "decision",
                   "receipt"
@@ -18777,27 +18859,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "truncated": {
-                "type": "boolean"
-              },
-              "next_cursor": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
               "kind",
-              "rows",
-              "truncated",
-              "next_cursor"
+              "rows"
             ],
             "additionalProperties": false
           }
@@ -20695,6 +20761,62 @@
             ],
             "additionalProperties": false
           },
+          "task_proposal_open_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2592000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2592000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "task_proposals_closed_per_pass": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -20777,6 +20899,8 @@
           "turn_yield_enabled",
           "turn_yield_after_sec",
           "conversation_cells",
+          "task_proposal_open_sec",
+          "task_proposals_closed_per_pass",
           "session_archive"
         ],
         "additionalProperties": false
@@ -21606,6 +21730,62 @@
             ],
             "additionalProperties": false
           },
+          "task_proposal_open_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2592000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2592000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "task_proposals_closed_per_pass": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -21693,6 +21873,8 @@
           "turn_yield_enabled",
           "turn_yield_after_sec",
           "conversation_cells",
+          "task_proposal_open_sec",
+          "task_proposals_closed_per_pass",
           "session_archive"
         ],
         "additionalProperties": false
@@ -28911,6 +29093,92 @@
         ],
         "additionalProperties": false
       },
+      "ListTurnToolCallsResponse": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "turn_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "edit",
+                    "run",
+                    "search",
+                    "web",
+                    "other"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "target": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "is_error": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "started_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "duration_ms": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "target",
+                "is_error",
+                "started_at",
+                "duration_ms"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "session_id",
+          "turn_id",
+          "items"
+        ],
+        "additionalProperties": false
+      },
       "ListAgentsResponse": {
         "type": "object",
         "properties": {
@@ -29189,6 +29457,47 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "cost_usd": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)?$"
+                    },
+                    "current_task": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "session_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "title": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "session_id",
+                            "title"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "awaiting_me_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "awaiting_me_more": {
+                      "description": "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
+                      "type": "boolean"
                     },
                     "slack_action": {
                       "anyOf": [
@@ -55920,7 +56229,7 @@
           "Audit log"
         ],
         "summary": "List or export the workspace's audit log (admin only)",
-        "description": "Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The last line is `{\"kind\":\"end\",\"rows\":N,\"truncated\":bool,\"next_cursor\":…}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the export ran 10 minutes) and resumes with the `cursor` of the last row received. One export holds at most 100,000 rows; past that `truncated` is true and `next_cursor` continues it. One export per workspace runs at a time.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{\"kind\":\"end\",\"rows\":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{\"kind\":\"waiting\",\"ahead\":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -56028,7 +56337,7 @@
         ],
         "responses": {
           "200": {
-            "description": "One page of audit rows, or with `Accept: application/x-ndjson` the export: one row per line and the end line last.",
+            "description": "One page of audit rows, or with `Accept: application/x-ndjson` the export: any waiting lines first, then one row per line and the end line last.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -56167,44 +56476,6 @@
                               "type": "string",
                               "enum": [
                                 "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "- `RATE_LIMITED`: Too many requests; wait for `Retry-After` and retry. An export of this workspace is already running; `Retry-After` is 60.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "RATE_LIMITED"
                               ]
                             }
                           }
@@ -71995,6 +72266,18 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "task_proposal_open_sec": {
+                    "value": 86400,
+                    "default": 86400,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "task_proposals_closed_per_pass": {
+                    "value": 50,
+                    "default": 50,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "session_archive": {
                     "available": true,
                     "reason": null
@@ -72341,6 +72624,18 @@
                   "conversation_cells": {
                     "value": 8,
                     "default": 8,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "task_proposal_open_sec": {
+                    "value": 86400,
+                    "default": 86400,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "task_proposals_closed_per_pass": {
+                    "value": 50,
+                    "default": 50,
                     "saved": false,
                     "blocked": false
                   },
@@ -81327,6 +81622,245 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/TurnDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. Also when `turn_id` names no turn of the session.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/turns/{turn_id}/tool-calls": {
+      "get": {
+        "operationId": "listSessionTurnToolCalls",
+        "tags": [
+          "Messages & turns"
+        ],
+        "summary": "The tool calls of one turn, one line each",
+        "description": "Lists the tool calls the turn's events record, oldest first, subagents' calls included, each once. Read from the events whenever asked; nothing is stored for it. `kind` is what the call did (`read`, `edit`, `run`, `search`, `web`), as the codec of the session's runtime tells it from the tool's name and input; a tool it does not know, an input it cannot read, or a session whose runtime no installed codec reads is `other` with a null `target`. `name` is the engine's own tool name. `target` is the one thing the call is about, cut at 200 characters: a file path, a search pattern or query, a URL without its login, query or fragment (also when it has no scheme), and for `run` only the command's name (its first word that is not a `NAME=value` setting; null when that word still holds an `=`), never the rest of the command line, which may carry a key. A turn whose Slack message was deleted keeps `kind` and `name` with a null `target`. `is_error` and `duration_ms` are null until the call's result arrives, and `is_error` stays null when the engine said neither; `duration_ms` runs from `started_at`, when the call was published, to its result. Whoever may read the turn (`GET /v1/sessions/{id}/turns/{turn_id}`) may read them and is refused alike. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "x-scope": "sessions:read",
+        "security": [
+          {
+            "bearerApiKey": [
+              "sessions:read"
+            ]
+          },
+          {
+            "cookieSession": [
+              "sessions:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "description": "The turn's id.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The turn's tool calls as its events stand now.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                  "turn_id": "1",
+                  "items": [
+                    {
+                      "kind": "read",
+                      "name": "Read",
+                      "target": "src/server.ts",
+                      "is_error": false,
+                      "started_at": "2026-10-11T08:00:07Z",
+                      "duration_ms": 42
+                    },
+                    {
+                      "kind": "run",
+                      "name": "Bash",
+                      "target": "bun",
+                      "is_error": true,
+                      "started_at": "2026-10-11T08:00:09Z",
+                      "duration_ms": 5310
+                    },
+                    {
+                      "kind": "other",
+                      "name": "TodoWrite",
+                      "target": null,
+                      "is_error": null,
+                      "started_at": "2026-10-11T08:00:15Z",
+                      "duration_ms": null
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListTurnToolCallsResponse"
                 }
               }
             }

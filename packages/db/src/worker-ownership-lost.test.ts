@@ -42,7 +42,7 @@ import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
- * A turn whose worker lost its lease (94S-2212). The turn fails with
+ * A turn whose worker lost its lease. The turn fails with
  * `worker_ownership_lost` and the session stays, only when both halves are
  * there: the scheduler saw the worker exit as one that gave its lease up, and
  * that lease has run out. With either half missing nothing changes from

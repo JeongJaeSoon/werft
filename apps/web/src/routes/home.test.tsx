@@ -1926,7 +1926,7 @@ describe("statusPageQuery", () => {
     const client = withQueryScope({} as ApiClient, SCOPE);
     type Pace = (query: { state: { data: unknown } }) => unknown;
     const waiting = waitingSessionsQuery(client).refetchInterval as Pace;
-    // 94S-2270: all three read again sooner, together, while pending.
+    // All three read again sooner, together, while pending.
     for (const data of [{ items: [] }, { private_channels_pending: true }])
       for (const status of ["running", "idle"] as const)
         expect(

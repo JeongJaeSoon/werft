@@ -349,6 +349,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // That session brought back by an admin, as it was before: when it was
   // deleted and when restored.
   "restore_inactive_session",
+  // A deleted session purged once its restore days ran out, with no actor:
+  // the times and how many rows and objects went; no title or text.
+  "purge_inactive_session",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

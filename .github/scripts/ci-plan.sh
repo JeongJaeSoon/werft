@@ -7,7 +7,6 @@ all_domains='["db","sessions","api","surface","storage","docker","egress","worke
 
 tests=true
 product=true
-demo=true
 ui_pack=true
 site=true
 quickstart=true
@@ -119,15 +118,6 @@ is_ui_pack_path() {
     *) return 1 ;;
   esac
 }
-# demo: the web console and the workspace packages it bundles.
-is_demo_path() {
-  is_ci_core_path "$1" && return 0
-  case "$1" in
-    apps/web/* | packages/ui/* | packages/react/* | packages/core/* | packages/client/* | \
-      packages/contracts/*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
 
 # What a main push also runs the kind jobs for (k8s-smoke, and chart-main in
 # images.yml): the rest of what the published images and chart are made of.
@@ -226,7 +216,6 @@ if [ -n "$base" ]; then
     k8s_path=false
     site_path=false
     helm_path=false
-    demo_path=false
     ui_pack_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
@@ -246,7 +235,6 @@ if [ -n "$base" ]; then
       fi
       is_site_path "$path" && site_path=true
       is_helm_path "$path" && helm_path=true
-      is_demo_path "$path" && demo_path=true
       is_ui_pack_path "$path" && ui_pack_path=true
       if is_k8s_path "$path" || { [ "$event" = push ] && is_publish_path "$path"; }; then
         k8s_path=true
@@ -258,7 +246,6 @@ if [ -n "$base" ]; then
     elif [ "$docs_only" = true ]; then
       tests=false
       product=false
-      demo=false
       ui_pack=false
       quickstart=$guide
       helm=false
@@ -290,14 +277,13 @@ if [ -n "$base" ]; then
       # on a PR: quickstart, e2e, integration or check failed in the same run.
       # A commit a release needs runs them whatever it touches (below).
       [ "$k8s_path" = true ] || k8s=false
-      # A pull request runs the docs site, the chart checks, the demo build and
-      # the packed UI library only when a path it builds from changed. A main
-      # push keeps them all; ci-reuse.sh takes each from the PR run of the
-      # same tree where that run passed it.
+      # A pull request runs the docs site, the chart checks and the packed UI
+      # library only when a path it builds from changed. A main push keeps them
+      # all; ci-reuse.sh takes each from the PR run of the same tree where that
+      # run passed it.
       if [ "$event" = pull_request ]; then
         site=$site_path
         helm=$helm_path
-        demo=$demo_path
         ui_pack=$ui_pack_path
       fi
       # A pull request runs the integration domains its changed paths reach,
@@ -334,7 +320,7 @@ fi
 
 # ci.yml's main group cancels a push run, waiting or going, for a newer push.
 # The jobs a main push plans by path (the kind jobs, a publish path included,
-# the chart checks, the demo, the packed UI library and SDK, the SDK
+# the chart checks, the packed UI library and SDK, the SDK
 # compatibility probe) then never saw what the dropped commits changed, so
 # ci.yml's push (PLAN_DROPPED=true) also plans them for those changes, by the
 # lists a pull request uses plus the publish paths, from the newest earlier
@@ -390,7 +376,6 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
     echo "::warning::cannot read which earlier main commits lack a passed push run; planning every job a main push plans by path"
     k8s=true
     helm=true
-    demo=true
     ui_pack=true
     dropped_code=true
   elif [ -n "$dropped" ]; then
@@ -398,7 +383,6 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
     while IFS= read -r -d '' path; do
       if is_k8s_path "$path" || is_publish_path "$path"; then k8s=true; fi
       if is_helm_path "$path"; then helm=true; fi
-      if is_demo_path "$path"; then demo=true; fi
       if is_ui_pack_path "$path"; then ui_pack=true; fi
       is_doc_path "$path" || dropped_code=true
     done <"$dropped_paths"
@@ -427,7 +411,6 @@ fi
 printf '%s\n' \
   "tests=$tests" \
   "product=$product" \
-  "demo=$demo" \
   "ui_pack=$ui_pack" \
   "site=$site" \
   "quickstart=$quickstart" \
@@ -438,4 +421,4 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product demo=$demo ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"

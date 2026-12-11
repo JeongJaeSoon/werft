@@ -665,8 +665,8 @@ describe("sessions list", () => {
     expect(listReads(api.calls)).toEqual(["?limit=15"]);
   });
 
-  // 94S-2270: the server leaves out private channels it is still
-  // confirming and says so; the screen says it is checking, with no count.
+  // The server leaves out private channels it is still confirming and says
+  // so; the screen says it is checking, with no count.
   test("a list that left out private channels still being confirmed says it is checking", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -5079,7 +5079,7 @@ describe("세션 상세 레이아웃", () => {
   });
 
   // happy-dom lays nothing out, so this pins what keeps the boxes still; the
-  // PR measured the positions in a browser at 390 to 1920px.
+  // positions were measured in a browser at 390 to 1920px.
   test.each([
     ["1280 이상", true],
     ["390", false],

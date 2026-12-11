@@ -267,7 +267,7 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   spec: SpecSource | null;
   // What the session has spent; the service turns it into `attention`
   // against the current limit, so a changed limit applies at once.
-  cost_usd: number;
+  spent_usd: number;
   provider_tokens: number;
   // What the claim matches against the catalog, so the service can say the
   // catalog no longer allows it. Never exposed: the URL may embed
@@ -376,6 +376,9 @@ export type ReadEventsQuery = {
   after?: string;
   limit: number;
   maxBytes: number;
+  // Only the events of this turn; the page is null when the session has no
+  // such turn.
+  turnId?: string;
 };
 
 export type EventPage = {

@@ -9,6 +9,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { forgetUnansweredInputs } from "../conversations/conversation-turn-queue.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionLinks, sessions, slackOutbox, turns } from "../schema.ts";
@@ -734,7 +735,7 @@ describe("closing a deleted session as its restore days run out", () => {
   async function keptPastItsDays(
     keep: (sessionId: string) => Promise<unknown>,
     counted: "waiting" | "held",
-  ) {
+  ): Promise<string> {
     const sessionId = await deleted("paused");
     await pass(7 * DAY + HOUR);
     await keep(sessionId);
@@ -747,10 +748,37 @@ describe("closing a deleted session as its restore days run out", () => {
     });
     expect(await admissionOf(sessionId)).toBe(kept);
     expect((await rowOf(sessionId))?.state).toBe("deleted");
+    return sessionId;
   }
 
   test("a deleted session waiting on a person's answer is not closed when its restore days ran out", async () => {
     await keptPastItsDays(askedOfAPerson, "waiting");
+  });
+
+  test("a deleted session kept past its restore days by a person's answer is closed by the next run once the answer comes", async () => {
+    const sessionId = await keptPastItsDays(askedOfAPerson, "waiting");
+    await db.execute(sql`
+      UPDATE pending_requests SET resolved_at = now()
+      WHERE session_id = ${sessionId}::uuid`);
+    expect(await run(30)).toMatchObject({ closed: 1, waiting: 0 });
+    expect(await admissionOf(sessionId)).toBe("closed");
+  });
+
+  test("a deleted session kept by an input never answered is closed once that input's seven days end and its pass lets it go, not before", async () => {
+    const sessionId = await keptPastItsDays(
+      (sessionId) =>
+        fixtureUnansweredInput(db, sessionId, new Date(Date.now() + DAY)),
+      "waiting",
+    );
+    // Its days not over: the pass keeps the mark, and the run still waits.
+    expect(await forgetUnansweredInputs(db, new Date(), 10)).toBe(0);
+    expect(await run(30)).toMatchObject({ closed: 0, waiting: 1 });
+
+    expect(
+      await forgetUnansweredInputs(db, new Date(Date.now() + DAY + HOUR), 10),
+    ).toBe(1);
+    expect(await run(30)).toMatchObject({ closed: 1, waiting: 0 });
+    expect(await admissionOf(sessionId)).toBe("closed");
   });
 
   test("a deleted session with work running is not closed when its restore days ran out", async () => {

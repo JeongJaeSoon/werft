@@ -2,6 +2,7 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
+export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
@@ -24,6 +25,11 @@ export {
   attemptStartedAt,
   holdAttemptFence,
 } from "./fence.ts";
+export {
+  type HiddenSession,
+  hiddenSession,
+  sessionHidden,
+} from "./hidden-session.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { secretOwnerWorkspace } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";

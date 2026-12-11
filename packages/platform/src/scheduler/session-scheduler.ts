@@ -55,20 +55,6 @@ export async function runScheduler(
   if (!Number.isInteger(launchFailureLimit) || launchFailureLimit < 1) {
     throw new Error("launchFailureLimit must be a positive integer");
   }
-  const idleStopsPerPass = options.idleStopsPerPass;
-  if (
-    idleStopsPerPass !== undefined &&
-    (!Number.isInteger(idleStopsPerPass) || idleStopsPerPass < 0)
-  ) {
-    throw new Error("idleStopsPerPass must be a non-negative integer");
-  }
-  const turnYieldsPerPass = options.turnYieldsPerPass;
-  if (
-    turnYieldsPerPass !== undefined &&
-    (!Number.isInteger(turnYieldsPerPass) || turnYieldsPerPass < 0)
-  ) {
-    throw new Error("turnYieldsPerPass must be a non-negative integer");
-  }
   for (const [name, value] of [
     ["launchRetryBaseMs", options.launchRetryBaseMs],
     ["launchRetryCapMs", options.launchRetryCapMs],

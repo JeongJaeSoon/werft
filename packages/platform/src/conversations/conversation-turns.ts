@@ -845,8 +845,10 @@ export async function endMentionTurns(deps: {
   retries: MentionTurnRetryStore;
   /** Where an unasked turn's end is written on its judgment. */
   answers: Pick<JudgmentAnswerStore, "ended">;
-  /** Writes and queues the next try of the turn's input. */
-  /** `queuing` runs once the next try is written, before a runtime can take it. */
+  /**
+   * Writes and queues the next try of the turn's input. `queuing` runs once
+   * the next try is written, before a runtime can take it.
+   */
   retry(
     turnId: ConversationTurnId,
     queuing: () => Promise<void>,
