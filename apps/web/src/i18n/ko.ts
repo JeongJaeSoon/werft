@@ -274,6 +274,8 @@ export const slackKo = {
   "slack.judgments.speakOf": "{percent}% ({speak}건)",
   "slack.judgments.reasons": "이유 코드",
   "slack.judgments.reasonCount": "{reason} {count}",
+  "slack.judgments.proposals": "최근 {days}일 작업 제안 {count}건",
+  "slack.judgments.proposalResultCount": "{result} {count}건",
   "slack.judgments.recent": "최근 판단",
   "slack.judgments.when": "판단 시각",
   "slack.judgments.decision": "판단",

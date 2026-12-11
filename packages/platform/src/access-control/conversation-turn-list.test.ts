@@ -205,6 +205,7 @@ function turnRow(conversationId: string): StoredConversationTurnDetail {
       post: { channelId, ts: "1764000000.000100" },
     },
     slackOnly: null,
+    proposal: null,
   };
 }
 
@@ -287,7 +288,7 @@ function world() {
     if (!row) throw new Error("no row");
     return { id: row.item.id, conversationId };
   };
-  return { list, turn, textReads, slackAsked, recorded };
+  return { list, turn, rows, textReads, slackAsked, recorded };
 }
 
 async function code(promise: Promise<unknown>) {
@@ -448,6 +449,53 @@ describe("a turn's text, by who reads it", () => {
     expect(slackAsked.map((asked) => (asked as { dm: boolean }).dm)).toEqual([
       false,
     ]);
+  });
+
+  test("a proposing turn: its proposal and result for every reader of the tab, its words as the answer's are", async () => {
+    const proposing = (row: StoredConversationTurnDetail) => ({
+      ...row,
+      item: { ...row.item, decision: "propose_task" as const },
+      proposal: {
+        effect: "proposed" as const,
+        state: "started" as const,
+        result: "completed" as const,
+      },
+    });
+    const PROPOSAL = {
+      effect: "proposed",
+      state: "started",
+      result: "completed",
+    };
+    for (const [who, place, answer] of [
+      ["admin", PUBLIC, { body: "SECRET ANSWER", body_state: null }],
+      ["admin", PRIVATE, { body: null, body_state: "withheld" }],
+      ["channelMember", PRIVATE, { body: "SECRET ANSWER", body_state: null }],
+    ] as const) {
+      const { list, turn, rows } = world();
+      const row = rows.get(place);
+      if (!row) throw new Error("no row");
+      rows.set(place, proposing(row));
+      const read = await list.readConversationTurn(
+        caller(who),
+        AGENT,
+        turn(place).id,
+      );
+      expect<unknown>({
+        who,
+        answer: read.answer,
+        proposal: read.proposal,
+      }).toEqual({ who, answer, proposal: PROPOSAL });
+    }
+  });
+
+  test("a turn with no proposal answers none", async () => {
+    const { list, turn } = world();
+    const read = await list.readConversationTurn(
+      caller("admin"),
+      AGENT,
+      turn(PUBLIC).id,
+    );
+    expect(read.proposal).toBeNull();
   });
 
   test("a turn no list would show is 404", async () => {
