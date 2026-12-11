@@ -15,7 +15,8 @@ const BUDGET_BYTES: Record<string, number> = {
   // Each budget sits a few bytes over its measure, rounded up to a multiple
   // of 128; a change that puts an entry over takes 128 bytes more, and says
   // by how much it went over. The session checkpoint list and the files each
-  // checkpoint changed put ./schemas 124 and ./forms 83 bytes over.
+  // checkpoint changed put ./schemas 124 and ./forms 83 bytes over, measured
+  // at 107,900 and 104,915 on tree bfb16ed07874c5ef4901de8f2e90543731add017.
   "./schemas": 105 * 1024 + 384,
   "./forms": 102 * 1024 + 512,
 };

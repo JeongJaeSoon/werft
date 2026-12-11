@@ -108,6 +108,26 @@ describe("checkpointChangesOf", () => {
     expect(changes.additions).toBe(1);
   });
 
+  test("a count past INT4 is stored as INT4's largest, per file as in the totals", () => {
+    const INT4_MAX = 2_147_483_647;
+    const huge = { ...tracked("generated.json"), additions: 3_000_000_000 };
+    const changes = checkpointChangesOf({
+      baseRevision: 1,
+      baseUntracked: [],
+      diff: {
+        additions: 3_000_000_001,
+        deletions: 4_000_000_000,
+        files: [{ ...huge, deletions: 4_000_000_000 }],
+        filesChanged: 1,
+      },
+      untracked: [],
+    });
+    expect(changes.additions).toBe(INT4_MAX);
+    expect(changes.deletions).toBe(INT4_MAX);
+    expect(changes.files[0]?.additions).toBe(INT4_MAX);
+    expect(changes.files[0]?.deletions).toBe(INT4_MAX);
+  });
+
   test("cuts a long path and a renamed file's old one at 512 characters, never inside one", () => {
     const long = `${"a".repeat(511)}😀tail`;
     const changes = checkpointChangesOf({

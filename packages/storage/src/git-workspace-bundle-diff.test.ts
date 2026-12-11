@@ -196,6 +196,44 @@ describe("git workspace bundle verifier: what a commit changed", () => {
     },
   );
 
+  test("a git that cannot be started for the count is not counted, and the bundle stays restorable", async () => {
+    const gitRunner: GitCommandRunner = (args, options) =>
+      args.includes("diff")
+        ? Promise.reject(new Error("spawn git ENOENT"))
+        : defaultGitRunner(args, options);
+    expect(await verify(withUpstream, { commit: parent }, gitRunner)).toEqual({
+      status: "restorable",
+      diff: null,
+    });
+  });
+
+  test("the merge-base, the totals and the listing share one clock: past it the rest is not run, and the bundle stays restorable", async () => {
+    const counted: string[] = [];
+    const gitRunner: GitCommandRunner = async (args, options) => {
+      const step = ["merge-base", "--shortstat", "--numstat"].find(
+        (word) => args.includes(word) || args[0] === word,
+      );
+      if (step === undefined) return defaultGitRunner(args, options);
+      counted.push(step);
+      await Bun.sleep(40);
+      return defaultGitRunner(args, options);
+    };
+    const verifier = createGitWorkspaceBundleVerifier({
+      diffTimeoutMs: 50,
+      gitRunner,
+      tempRoot,
+    });
+    expect(
+      await verifier.verify({
+        ...(await spooled(withUpstream)),
+        commit: child,
+        diffFrom: { upstream: true },
+        key: "k",
+      }),
+    ).toEqual({ status: "restorable", diff: null });
+    expect(counted).not.toContain("--numstat");
+  });
+
   test("the counting git runs on its own clock, with no diff driver or text conversion", async () => {
     const seen: Array<{ args: string[]; timeoutMs: number | undefined }> = [];
     const gitRunner: GitCommandRunner = (args, options) => {
@@ -216,7 +254,9 @@ describe("git workspace bundle verifier: what a commit changed", () => {
     const counting = seen.filter((call) => call.args[0] === "diff");
     expect(counting).toHaveLength(2);
     for (const call of counting) {
-      expect(call.timeoutMs).toBe(1234);
+      // What is left of the one clock, which starts at 1234.
+      expect(call.timeoutMs).toBeGreaterThan(0);
+      expect(call.timeoutMs).toBeLessThanOrEqual(1234);
       expect(call.args).toEqual(
         expect.arrayContaining(["--no-ext-diff", "--no-textconv"]),
       );

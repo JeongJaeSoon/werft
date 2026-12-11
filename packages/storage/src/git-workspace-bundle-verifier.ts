@@ -30,8 +30,8 @@ import {
 
 export type GitWorkspaceBundleVerifierOptions = {
   /**
-   * Ceiling for each git that counts a commit's changes. Past it the
-   * changes are not counted; the verdict stands.
+   * Ceiling for all the gits that count a commit's changes together. Past
+   * it the changes are not counted; the verdict stands.
    */
   readonly diffTimeoutMs?: number;
   readonly gitRunner?: GitCommandRunner;
@@ -388,14 +388,22 @@ export function createGitWorkspaceBundleVerifier(
         );
         if (walk.exitCode !== 0) return refused("git rev-list", walk);
         if (diffFrom === undefined) return { status: "restorable" };
-        const counting = (args: readonly string[]) =>
-          gitRunner(args, {
+        // One clock for all the gits that count: each gets what is left of
+        // it, and a count that has used it up stops before the next git.
+        const countingDeadline = Date.now() + diffTimeoutMs;
+        const counting = (args: readonly string[]) => {
+          const left = countingDeadline - Date.now();
+          if (left <= 0) {
+            throw new Error("the count used up the time allowed for it");
+          }
+          return gitRunner(args, {
             clearGitEnvironment: true,
             cwd: repository,
             env,
-            limits: gitLimits(total, objects, diffTimeoutMs, bases.length > 0),
-            timeoutMs: diffTimeoutMs,
+            limits: gitLimits(total, objects, left, bases.length > 0),
+            timeoutMs: left,
           });
+        };
         return {
           status: "restorable",
           diff: await countChanges(

@@ -132,9 +132,9 @@ export function checkpointChangesOf(input: {
   );
   const files: CheckpointFileChangeRecord[] = [
     ...input.diff.files.map((file) => ({
-      additions: file.additions,
+      additions: file.additions === null ? null : clampCount(file.additions),
       binary: file.binary,
-      deletions: file.deletions,
+      deletions: file.deletions === null ? null : clampCount(file.deletions),
       path: cutChangePath(file.path),
       previousPath:
         file.previousPath === null ? null : cutChangePath(file.previousPath),
@@ -150,10 +150,13 @@ export function checkpointChangesOf(input: {
     })),
   ].slice(0, CHECKPOINT_CHANGE_FILES_MAX);
   return {
-    additions: Math.min(input.diff.additions, INT4_MAX),
+    additions: clampCount(input.diff.additions),
     baseRevision: input.baseRevision,
-    deletions: Math.min(input.diff.deletions, INT4_MAX),
+    deletions: clampCount(input.diff.deletions),
     files,
-    filesChanged: Math.min(input.diff.filesChanged + added.length, INT4_MAX),
+    filesChanged: clampCount(input.diff.filesChanged + added.length),
   };
 }
+
+/** Every count is stored in an INT4 column. */
+const clampCount = (count: number) => Math.min(count, INT4_MAX);
