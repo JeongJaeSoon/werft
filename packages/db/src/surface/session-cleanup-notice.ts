@@ -7,12 +7,17 @@ import type { SessionCleanupNotices } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
+const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
+
 /**
  * The outbox key of the line telling a thread its session is about to be
- * deleted, before the notice's id: a new id each time a session is told, so
- * one told again after its notice was let go gets a new line.
+ * deleted, as SQL: the prefix, then the notice's id. A new id each time a
+ * session is told, so one told again after its notice was let go gets a new
+ * line. The id is cast to a uuid, so nothing a person wrote can be in a key.
+ * The line is written and read back by this one spelling.
  */
-export const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
+const cleanupNoticeKey = (noticeId: SQL) =>
+  sql`(${SESSION_CLEANUP_NOTICE_KEY_PREFIX} || (${noticeId})::uuid::text)`;
 
 /**
  * Whether outbox row `row` is that line. A muted thread, and one told of no
@@ -56,7 +61,7 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
         }),
         locale,
       },
-      dedupeKey: `${SESSION_CLEANUP_NOTICE_KEY_PREFIX}${notice.noticeId}`,
+      dedupeKey: cleanupNoticeKey(sql`${notice.noticeId}`),
     });
     await wakeSlack(tx, "outbox");
     return true;
@@ -69,6 +74,6 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
         ELSE 'failed' END
       FROM (SELECT 1) one
       LEFT JOIN slack_outbox o
-        ON o.dedupe_key = ${SESSION_CLEANUP_NOTICE_KEY_PREFIX} || ${noticeId}::text)`;
+        ON o.dedupe_key = ${cleanupNoticeKey(noticeId)})`;
   },
 };
