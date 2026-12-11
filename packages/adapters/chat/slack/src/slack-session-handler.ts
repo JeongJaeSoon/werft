@@ -196,19 +196,6 @@ class SlackLeaseLost extends Error {
   }
 }
 
-/** At most this many posts are read for the replies a stop left unheard. */
-export const SLACK_HELD_REPLY_MAX = 50;
-
-/** Whether Slack ts `a` is before `b`: `<seconds>.<micros>`, past a double's digits. */
-function slackTsBefore(a: string, b: string): boolean {
-  const [aSec = "0", aMicro = ""] = a.split(".");
-  const [bSec = "0", bMicro = ""] = b.split(".");
-  const [x, y] = [BigInt(aSec), BigInt(bSec)];
-  return x === y
-    ? BigInt(aMicro.padEnd(6, "0")) < BigInt(bMicro.padEnd(6, "0"))
-    : x < y;
-}
-
 /**
  * A task closed by a stop before its first turn: the first cancelled input
  * is the task's request, the rest waited behind it.
