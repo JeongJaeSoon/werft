@@ -281,6 +281,7 @@ export const pathFixed: readonly string[] = [
   "apps/control-host/src/cli/grants.ts",
   "apps/control-host/src/cli/keys.ts",
   "apps/control-host/src/cli/session-archive.ts",
+  "apps/control-host/src/cli/session-purge.ts",
   "apps/control-host/src/cli/settings.ts",
   "apps/control-host/src/cli/slack-app.ts",
   "apps/control-host/src/cli/slack-install.ts",

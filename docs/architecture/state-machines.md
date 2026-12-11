@@ -2104,9 +2104,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `purging`, `purged` | 완전히 지우는 중, 완전히 지움 |
 | `restored` | 되살림. 지우기 전 상태로 돌아왔고, 되살린 때부터 기간을 새로 잰다 |
 
-지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. 완전히 지우기는 DB 쪽 세 걸음(`createPostgresSessionPurge`, `packages/db/src/sessions/cleanup-purge.ts`)이 있다: 잡기(`claim`), 행 지우기(`rows`), 끝내기(`finish`). 이 걸음을 차례로 부르고 그 사이에 객체를 지우는 job은 아직 없어서, 제품에서는 어떤 세션도 `purging`으로 가지 않는다. `deleted` 세션을 읽기 길과 Slack 스레드에서 가리는 일과 되살리기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. 완전히 지우기는 DB 쪽 세 걸음(`createPostgresSessionPurge`, `packages/db/src/sessions/cleanup-purge.ts`)이 있다: 잡기(`claim`), 행 지우기(`rows`), 끝내기(`finish`). 이 걸음을 차례로 부르는 것은 one-shot job(`apps/control-host/src/cli/session-purge.ts`)이고, 순서는 `purgeDeletedSessions`(`packages/platform/src/sessions/session-purge.ts`)가 정한다: 잡기 → 객체 → 행 → 끝내기. Helm에서는 CronJob(`sessionPurge.schedule`)이 날마다, compose에서는 `maintenance`가 다른 두 job 뒤에 주마다 돌린다. job은 설정을 읽지 않는다. 지움 표시가 정리가 켜진 동안에만 생기므로, 꺼진 설치에서는 잡을 세션이 없다. 이미 지움 표시된 세션은 그 뒤 설정이 어떻게 바뀌든 완전히 지운다(C11). `deleted` 세션을 읽기 길과 Slack 스레드에서 가리는 일과 되살리기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
 
 완전히 지울 때 표마다 하는 일은 `SESSION_TABLES_ON_PURGE`(`packages/db/src/sessions/cleanup-tables.ts`)가 정한다: 지우거나(`purge`) 남긴다(`keep`). 세션 행과 그 turn, 거절된 permission 요청은 지우지 않고 뼈대로 남긴다(`packages/db/src/sessions/cleanup-skeleton.ts`). 뼈대는 상태, 시각, id, 수, 비용을 남기고 사람이나 모델이 쓴 글, 출처, trace, 설정, 지운 것을 가리키는 값을 비운다. 사용량과 지표가 turn과 세션 행을 읽을 때마다 세기 때문이다. DELETE trigger가 남은 행을 다시 세는 표(`tool_calls`, `provider_usage`)는 지우면 합계가 줄어서 남긴다.
+
+객체는 행보다 먼저 지운다(`purgeSession`, `packages/platform/src/checkpoints/checkpoint-collector.ts`). 지우는 것은 세션 prefix(`sessions/<세션 id>/`) 아래의 모든 버전과 delete marker, 그리고 보관한 이벤트(`session-archive/<세션 id>/`)다. 다시 복원할 일이 없는 세션이라 남길 것을 고르지 않고 manifest도 읽지 않는다. 지우기 전에 그 세션의 checkpoint 행에 수거와 같은 표시(`collected_at`)를 남기고, 모두 지운 뒤 `objects_purged_at`을 적는다. 객체 지움이 실패하면 그 세션의 행은 하나도 지우지 않는다. 저장 바이트를 세는 행이 남아 계속 세고, claim을 넘겨받은 run이 객체부터 다시 한다. `unversioned`이거나 객체 저장소가 꺼진 설치는 지울 버전을 가리킬 이름이 없어 객체를 그대로 두고 행만 지운다. 이때 receipt의 `objects_left`는 `not_counted`이고, job이 끝날 때 남기는 줄의 `objects_not_counted_count`가 그런 세션의 수다. 이벤트 보관(`archiveSessionEvents`, `packages/db/src/sessions/session-event-archives.ts`)은 `deleted`와 `purging` 세션을 건너뛴다. 완전히 지우기가 객체를 한 번 나열하므로, 그 뒤에 쓴 보관 객체는 지워지지 않고 남기 때문이다.
 
 ### 값
 
@@ -2170,6 +2172,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `purging`이 아닌 세션의 행을 지운다 | 행 지우기가 첫 문장 전에 상태를 보고 거절한다 | `cleanup-purge.test.ts`의 "the rows of a session not being purged are refused, and none goes" |
 | 남길 표의 행이나 `sessions` 행을 지운다 | 지우는 표는 분류표의 `purge`뿐이고, `PURGED_BY`가 그 표를 빠짐없이 적는다(빠지면 compile되지 않는다) | `cleanup-purge.test.ts`의 "a kept table loses no row, and the sessions row stays", "no row of the session is left in a purged table, and another session's rows stay" |
 | 한 지움에 receipt가 둘 생긴다, receipt 없이 `purged`가 된다 | 상태 바꿈과 receipt가 한 transaction이고 `purging`에서만 나간다 | `cleanup-purge.test.ts`의 "a purge ended twice writes one receipt", `cleanup-purge.integration.test.ts`의 "two runs on two connections claim a session once, and it ends with one receipt" |
+| 객체를 지우지 못한 세션의 행을 지운다 | 순서가 객체 → 행이고, 객체 걸음이 실패하면 그 세션은 거기서 멈춘다. 다음 세션은 이어서 한다 | `packages/platform/src/sessions/session-purge.test.ts`의 "a session whose objects could not be deleted keeps every row, and the next session is purged", `apps/control-host/src/cli/session-purge.test.ts`의 "a session whose objects could not be deleted keeps every row, and the run exits 1" |
+| 다른 세션의 객체나 prefix 밖의 객체를 지운다 | 나열하는 곳은 그 세션의 prefix 둘뿐이고, 둘 다 세션 id 뒤에 `/`로 끝난다 | `packages/platform/src/checkpoints/checkpoint-collector.test.ts`의 "loses every object under its prefix and its archived events, and no other session's" |
+| hold를 수거기 밖에서 푼다 | 객체를 지우는 호출은 `checkpoint-collector.ts` 한 곳에만 있다 | `packages/platform/src/checkpoints/hold-release-paths.test.ts`의 "the one command that lifts a hold is the store's purge, and only the collector calls purge" |
+| 완전히 지우기가 객체를 나열한 뒤 보관 객체가 새로 생긴다 | 이벤트 보관이 `deleted`·`purging` 세션을 건너뛴다. 지움 표시와 완전히 지우기 사이의 7일이 쓰던 chunk가 끝나기에 충분하다 | `session-event-archives.test.ts`의 "leaves a session deleted as long unused, or being purged, as it is, and archives one restored" |
+| `unversioned`이거나 객체 저장소가 꺼진 설치에서 객체 저장소를 건드린다 | job이 저장소에 묻지 않고, 수거기도 `locked`가 아니면 아무것도 하지 않는다 | `checkpoint-collector.test.ts`의 "an unversioned deployment's objects are left where they are, and no row is marked" |
 
 ### 지킬 성질
 
@@ -2187,6 +2194,8 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 세션을 가리키는 표는 모두 `purge`나 `keep`으로 분류되어 있고, 뼈대로 남는 세 표의 열은 모두 남김이나 비움으로 분류되어 있다. 표나 열을 더하면서 분류를 빠뜨리면 시험이 실패한다. 지울 표에 DELETE trigger가 새로 붙어도 실패한다. 시험: `cleanup-tables.test.ts`의 "every table that names a session or points at a purged table is classed purge or keep, and the classes name no other table", "a table with a trigger on delete that keeps a count is kept", `cleanup-skeleton.test.ts`의 "every column of sessions is classed kept or emptied, and the classes name no other".
 - 완전히 지우기의 걸음은 다시 해도 결과가 같다. 저장 사용량은 비운 글과 놓은 출력만큼만, 한 번만 준다. 시험: `cleanup-purge.test.ts`의 "the stored bytes fall by the text emptied and the outputs no longer kept, once", "a purge stopped before its last step leaves no receipt and is finished by the next run with one".
 - 세션이 연 pull request는 목록에 남는다. push 요청만 지워지고, pull request 행은 그 요청을 더는 가리키지 않는다. 시험: `cleanup-purge.test.ts`의 "a pull request the session opened stays listed, no longer naming its push request".
+- 완전히 지우는 job의 로그에는 수만 있고 세션 id가 없다. 한 세션이 실패해도 나머지를 계속 하고, 실패가 하나라도 있으면 exit 1이다. 시험: `apps/control-host/src/cli/session-purge.test.ts`의 "a due session loses its objects and rows and keeps one receipt, and no line names it", "a session whose objects could not be deleted keeps every row, and the run exits 1".
+- 객체 지움이 중간에 멈춰도 다시 하면 남은 것만 지운다. checkpoint 행의 표시는 객체보다 먼저, 지운 표시는 모두 지운 뒤에만 남는다. 시험: `checkpoint-collector.test.ts`의 "stopped by a delete that failed, its rows stay counted, and the next call deletes the rest".
 
 ### 알려진 한계
 
@@ -2196,6 +2205,10 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 한 시간에 200개씩 알리므로, 처음 켠 설치의 오래된 세션 5만 개는 열흘쯤 걸린다.
 - 기한이 된 알림과 닫을 세션은 run마다 무작위로 200개씩 고른다. 계속 남는 세션(`held`, `waiting`)이 다른 세션을 밀어내지 않게 하려는 것이다.
 - 복구 결정을 기다리는 세션 가운데 작업이 아닌 것, 그리고 닫으면 일을 잃는 세션은 정리되지 않고 남는다. 작업의 시간 규칙에서도 남는 세션이다.
-- 넘겨받은 지움의 receipt는 끝낸 run이 지운 수만 적는다(`taken_over`). 멈춘 run이 이미 지운 행은 수에 없다.
+- 넘겨받은 지움의 receipt는 끝낸 run이 지운 수만 적는다(`taken_over`). 멈춘 run이 이미 지운 행과 객체는 수에 없다.
+- 완전히 지우는 job은 백업과 겹치면 안 된다. 객체가 먼저 없어지고 행이 뒤따르므로, 그 사이에 뜬 백업의 DB는 백업에 없는 객체를 가리킬 수 있다. compose에서는 `scripts/backup.sh`가 `maintenance`가 떠 있는 동안 시작하지 않아 겹치지 않는다. 그 밖의 설치에서 겹침을 막는 것은 일정뿐이다: `backup.sh`가 checkpoint 수거의 겹침을 알아내는 검사(`collected_at`)는 완전히 지우기가 표시한 행까지 지우므로 여기에는 걸리지 않는다.
+- 객체를 지우다 멈춘 세션은 다음 run이 넘겨받을 때까지 `purging`으로 남는다. 그 사이 그 세션의 보관 이벤트 행은 없는 객체를 가리킬 수 있고, 그동안의 백업은 그 객체를 읽지 못해 실패한다. compose에서는 다음 run이 최대 한 주 뒤다(`docker compose exec maintenance bun run apps/control-host/src/cli/session-purge.ts`로 바로 돌릴 수 있다).
+- compose에서는 job이 주마다 돌아서, 완전히 지우는 때가 되살리기 기간의 끝보다 최대 한 주 늦다. 이르지는 않다.
+- `unversioned`이거나 객체 저장소가 꺼진 설치에서는 완전히 지운 세션의 객체가 버킷에 남는다. 세지 않으므로 몇 개인지는 receipt에 없다.
 - 완전히 지우기 전에 outcome이 없던 pull request는 지울 때 outcome을 얻는다. 새 outcome은 성과 판정 하나를 줄에 넣는데, 그 세션의 기록은 이미 없다.
 - turn의 저장 바이트는 지금 글의 크기만큼 뺀다. counter가 0 아래로 가지는 않는다.

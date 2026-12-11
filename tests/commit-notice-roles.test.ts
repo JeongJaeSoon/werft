@@ -66,6 +66,7 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
     "operator command",
   ],
   "apps/control-host/src/cli/session-archive.ts": [1, "one-shot job"],
+  "apps/control-host/src/cli/session-purge.ts": [2, "one-shot job"],
   "apps/control-host/src/cli/settings.ts": [1, "operator command"],
   "apps/control-host/src/cli/slack-app.ts": [1, "operator command"],
   "apps/control-host/src/cli/slack-inbound-payloads.ts": [

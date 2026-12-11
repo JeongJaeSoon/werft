@@ -891,6 +891,10 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const script = maintenance?.command?.join(" ") ?? "";
     expect(script).toContain("apps/control-host/src/cli/checkpoint-gc.ts");
     expect(script).toContain("apps/control-host/src/cli/session-archive.ts");
+    // After both: the purge lets go of objects the other two may still list.
+    expect(script).toEndWith(
+      "bun run apps/control-host/src/cli/session-purge.ts; done",
+    );
     // A restart keeps the weekly slot instead of starting a fresh week.
     expect(script).toMatch(/% \$\$\{MAINTENANCE_INTERVAL_SEC\}/);
     expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toEndWith(

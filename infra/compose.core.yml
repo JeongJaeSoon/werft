@@ -724,7 +724,9 @@ services:
         condition: service_healthy
 
   # The weekly jobs: checkpoint GC, then the session event archive, whose
-  # days and dry run are the console's.
+  # days and dry run are the console's, then the purge of sessions deleted as
+  # long unused, which so runs up to a week after their restore days, never
+  # before.
   # It sleeps to the next multiple of the
   # interval since the Unix epoch, so restarts neither run them at once nor
   # push them back; `docker compose exec maintenance bun run <job>` runs one
@@ -741,6 +743,7 @@ services:
         while sleep "$$(( $${MAINTENANCE_INTERVAL_SEC} - $$(date +%s) % $${MAINTENANCE_INTERVAL_SEC} ))"; do
         bun run apps/control-host/src/cli/checkpoint-gc.ts;
         bun run apps/control-host/src/cli/session-archive.ts;
+        bun run apps/control-host/src/cli/session-purge.ts;
         done
     restart: unless-stopped
     environment:
