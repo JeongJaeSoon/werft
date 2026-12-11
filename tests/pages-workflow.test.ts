@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -85,6 +91,38 @@ describe("pages.yml", () => {
     expect(onMain).toBeLessThan(firstUpload);
   });
 
+  test("a stalled Pages deployment is abandoned early and tried once more inside the job limit", () => {
+    const deploy = pages.jobs.deploy;
+    const steps = deploy?.steps ?? [];
+    const attempts = steps.filter((s) =>
+      s.uses?.startsWith("actions/deploy-pages@"),
+    );
+    expect(attempts.map((s) => s.id)).toEqual(["deploy", "retry"]);
+    expect(attempts[0]?.["continue-on-error"]).toBe(true);
+    expect(attempts[1]?.if).toBe("steps.deploy.outcome == 'failure'");
+    const waitMs = attempts.map((s) => Number(s.with?.timeout));
+    // Healthy deploys take under 30s; both attempts plus the ~2 min of
+    // assembly before them must fit the job limit.
+    // The action replaces a zero or negative value with its 10 minute default.
+    for (const ms of waitMs) expect(ms).toBe(180_000);
+    // The last attempt must fail the job when it fails.
+    expect(attempts[1]?.["continue-on-error"]).toBeUndefined();
+    const total = waitMs.reduce((a, b) => a + b, 0) / 60_000 + 3;
+    expect(total).toBeLessThan(deploy?.["timeout-minutes"] ?? 0);
+  });
+
+  test("assembles the site with the script ci.yml uses", () => {
+    const runs = (jobs: typeof pages.jobs, name: string) =>
+      (jobs[name]?.steps ?? []).map((step) => step.run ?? "").join("\n");
+    expect(runs(pages.jobs, "deploy")).toContain(
+      "scripts/pages-site.sh docs-out _site",
+    );
+    expect(runs(ci.jobs, "pages")).toContain(
+      "scripts/pages-site.sh docs-out _site",
+    );
+    expect(existsSync(join(root, "scripts/pages-site.sh"))).toBe(true);
+  });
+
   test("the assembled site holds the specification the API reference reads", () => {
     const work = mkdtempSync(join(tmpdir(), "pages-site-"));
     try {
@@ -109,6 +147,19 @@ describe("pages.yml", () => {
 });
 
 describe("ci.yml and the Pages deploy", () => {
+  test("the deploy and its upload are gone from ci.yml", () => {
+    const text = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+    expect(text).not.toContain("deploy-pages");
+    expect(text).not.toContain("name: pages-site");
+    expect(text).not.toContain("PAGES_ENABLED");
+  });
+
+  test("a main push builds no site job; a pull request still does", () => {
+    expect(ci.jobs.docs?.if).toContain("github.event_name != 'push'");
+    // `pages` needs it, so it is skipped with it.
+    expect(ci.jobs.pages?.needs).toEqual(["docs"]);
+  });
+
   test("the check verdict consumes planned PR site proofs; main builds stay delegated", () => {
     expect(ci.jobs.check?.needs).toEqual(
       expect.arrayContaining(["docs", "pages"]),
@@ -118,4 +169,14 @@ describe("ci.yml and the Pages deploy", () => {
       for (const site of ["docs", "pages"]) expect(needs).not.toContain(site);
     }
   });
+});
+
+// A main writer would build the site on every push that changes it to save
+// the 26 s a warm Next cache takes off a 74 s build (2026-11-28), and the
+// restore alone never hit: no step keeps a Next cache.
+test("the docs builds keep no Next cache", () => {
+  for (const steps of [ci.jobs.docs?.steps ?? [], pages.jobs.docs?.steps ?? []])
+    expect(steps.filter((s) => s.uses?.startsWith("actions/cache"))).toEqual(
+      [],
+    );
 });

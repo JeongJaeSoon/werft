@@ -39,6 +39,23 @@ describe("install rehearsal workflow", () => {
     for (const use of uses) expect(use).toMatch(/@[0-9a-f]{40}$/);
   });
 
+  test("installs only what the release publishes", () => {
+    // No image is built and no chart is packaged from this checkout.
+    expect(text).not.toMatch(
+      /docker (buildx )?build|chart-package|deploy\/helm/,
+    );
+    expect(text).not.toMatch(/local\.sh/);
+    const compose = workflow.jobs.compose;
+    const checkout = compose?.steps.find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkout).toBeDefined();
+    expect(text).toContain("ref: ${{ needs.release.outputs.commit }}");
+    const kind = workflow.jobs.kind?.steps.map((step) => step.run ?? "") ?? [];
+    expect(kind.some((run) => run.includes("helm pull"))).toBe(true);
+    expect(kind.some((run) => run.includes("CHART_PACKAGE="))).toBe(true);
+  });
+
   test("the pull steps run with a Docker and Helm config that holds no login", () => {
     const runs = Object.values(workflow.jobs).flatMap((job) =>
       job.steps.map((step) => step.run ?? ""),
@@ -51,10 +68,19 @@ describe("install rehearsal workflow", () => {
       expect(run).toContain('DOCKER_CONFIG="$RUNNER_TEMP/no-login"');
   });
 
+  test("pulls no image of the Codex engine, which no control host runs beside", () => {
+    expect(text).not.toContain("worker-codex");
+  });
+
   test("passes the dispatch inputs through env, not into the script text", () => {
     expect(text).not.toMatch(/run:[^\n]*\$\{\{ *github\.event\.inputs/);
     const read = workflow.jobs.release?.steps.find((step) => step.run);
     expect(read?.run).not.toContain("${{");
+  });
+
+  test("the compose job's readiness check requires a 200", () => {
+    expect(text).toContain("/readyz");
+    expect(text).toContain('[ "$code" = 200 ]');
   });
 });
 
