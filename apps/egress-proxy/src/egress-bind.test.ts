@@ -129,12 +129,17 @@ describe("a worker's POST /egress-bind", () => {
     expect(dialled).toEqual([]);
   });
 
-  test("a refusal is 403, and nothing is dialled", async () => {
-    authority.forward = () => ({ status: 200, body: { bound: false } });
-    const answer = await bind(proxy, {
-      "proxy-authorization": basic(reportToken()),
-    });
-    expect(answer.status).toBe(403);
+  test("a refusal is 403, a revoke for another address's bind 409, and nothing is dialled", async () => {
+    for (const [body, status] of [
+      [{ bound: false, elsewhere: false }, 403],
+      [{ bound: false, elsewhere: true }, 409],
+    ] as const) {
+      authority.forward = () => ({ status: 200, body });
+      const answer = await bind(proxy, {
+        "proxy-authorization": basic(reportToken()),
+      });
+      expect(answer.status).toBe(status);
+    }
     expect(dialled).toEqual([]);
   });
 

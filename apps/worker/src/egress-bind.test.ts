@@ -6,6 +6,7 @@ import {
   claimWithBoundToken,
   createEgressBind,
   EGRESS_BIND_PATH,
+  EGRESS_BIND_REVOKED_REASON,
   type EgressBindOutcome,
   egressProxyOf,
   sendBind,
@@ -187,20 +188,22 @@ describe("the bind through the egress proxy", () => {
     expect(answers).toEqual([]);
   });
 
-  test("a refusal ends it at once", async () => {
-    let sent = 0;
-    const bind = createEgressBind({
-      proxy: new URL("http://egress-proxy:3128"),
-      send: async () => {
-        sent += 1;
-        return 403;
-      },
-    });
-    expect(await bind(reportToken())).toEqual({
-      bound: false,
-      reason: "the egress proxy answered 403",
-    });
-    expect(sent).toBe(1);
+  test("a refusal ends it at once, and a revoke for a bind from elsewhere has a reason of its own", async () => {
+    for (const [status, reason] of [
+      [403, "the egress proxy answered 403"],
+      [409, EGRESS_BIND_REVOKED_REASON],
+    ] as const) {
+      let sent = 0;
+      const bind = createEgressBind({
+        proxy: new URL("http://egress-proxy:3128"),
+        send: async () => {
+          sent += 1;
+          return status;
+        },
+      });
+      expect(await bind(reportToken())).toEqual({ bound: false, reason });
+      expect(sent).toBe(1);
+    }
   });
 
   test("a proxy that never answers fails once the time is spent", async () => {

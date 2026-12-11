@@ -4,6 +4,7 @@ import type {
   EgressClientAddress,
   EgressForwardBinding,
   EgressForwardRead,
+  EgressRevokeEntrance,
 } from "./ports/egress-forward.ts";
 
 /**
@@ -33,15 +34,13 @@ export type EgressForwardOutcome =
   /** Not judged: the installation's own hosts are not told yet. */
   | { kind: "unavailable"; reasonCode: "installation_hosts_pending" };
 
-/** A token asked about from an address it was not bound to, revoked. */
+/** A token asked about or bound from an address it was not bound to, revoked. */
 export type EgressForwardMove = {
   attemptId: string;
   sessionId: string;
   firstAddress: EgressClientAddress;
   otherAddress: EgressClientAddress;
-  host: string;
-  port: number;
-};
+} & EgressRevokeEntrance;
 
 export type EgressForwardServiceDeps = {
   read: EgressForwardRead;
@@ -118,6 +117,30 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     return { kind: "answer", answer: { decision: "deny", reason } };
   }
 
+  // Neither address can be told from the other, so the attempt loses its
+  // allowed addresses altogether.
+  async function revokeMoved(
+    tokenHash: Uint8Array,
+    first: EgressClientAddress,
+    other: EgressClientAddress,
+    entrance: EgressRevokeEntrance,
+  ): Promise<void> {
+    const revocation = await deps.binding.revoke({
+      tokenHash,
+      first,
+      entrance,
+    });
+    if (revocation.revoked) {
+      deps.revoked({
+        attemptId: revocation.attemptId,
+        sessionId: revocation.sessionId,
+        firstAddress: first,
+        otherAddress: other,
+        ...entrance,
+      });
+    }
+  }
+
   return {
     async answer(question: {
       tokenHash: Uint8Array;
@@ -140,8 +163,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         return stale;
       }
       // Before the row: a token asked about from a second address was taken
-      // off its worker, whatever it asks for. Neither side can be told from
-      // the other, so the attempt loses its allowed addresses altogether.
+      // off its worker, whatever it asks for.
       const bound = await deps.binding.bind({ tokenHash, client });
       // Unbound, it waits for its worker's own bind: whoever asks first is
       // not told apart from the worker, so it opens nothing and is held to
@@ -150,22 +172,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         return stale;
       }
       if (bound.outcome === "moved") {
-        const revocation = await deps.binding.revoke({
-          tokenHash,
-          first: bound.first,
+        await revokeMoved(tokenHash, bound.first, client, {
+          via: "forward",
           host: host ?? question.host,
           port,
         });
-        if (revocation.revoked) {
-          deps.revoked({
-            attemptId: revocation.attemptId,
-            sessionId: revocation.sessionId,
-            firstAddress: bound.first,
-            otherAddress: client,
-            host: host ?? question.host,
-            port,
-          });
-        }
         return stale;
       }
       if (host === null || found.outcome === "unlisted") {
@@ -201,16 +212,22 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
 
     /**
      * The worker's own bind, through the proxy that saw `client`, before its
-     * engine holds the token. It opens nothing itself, so one from a second
-     * address is refused and left to that address's first question, which
-     * revokes the token.
+     * engine holds the token. One from a second address revokes the token as
+     * a question from one does: whoever bound it first is not the worker, or
+     * the worker's token is held elsewhere too.
      */
     async start(question: {
       tokenHash: Uint8Array;
       client: EgressClientAddress;
-    }): Promise<{ bound: boolean }> {
+    }): Promise<{ bound: true } | { bound: false; elsewhere: boolean }> {
       const found = await deps.binding.start(question);
-      return { bound: found.outcome === "held" };
+      if (found.outcome === "held") return { bound: true };
+      if (found.outcome === "moved") {
+        await revokeMoved(question.tokenHash, found.first, question.client, {
+          via: "start_bind",
+        });
+      }
+      return { bound: false, elsewhere: found.outcome === "moved" };
     },
   };
 }

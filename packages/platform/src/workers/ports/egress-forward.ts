@@ -49,6 +49,14 @@ export type EgressForwardBindFinding =
    */
   | { outcome: "unbound" };
 
+/**
+ * Where a token was revoked: a question about host:port, or its worker's
+ * bind at the attempt's start, which asks about none.
+ */
+export type EgressRevokeEntrance =
+  | { via: "forward"; host: string; port: number }
+  | { via: "start_bind" };
+
 export type EgressForwardRevocation =
   | { revoked: true; attemptId: string; sessionId: string }
   /** Another question revoked it first, or it was revoked otherwise. */
@@ -73,13 +81,13 @@ export type EgressForwardBinding = {
     client: EgressClientAddress;
   }): Promise<Exclude<EgressForwardBindFinding, { outcome: "unbound" }>>;
   /**
-   * Revokes the token still bound to `first`, puts host:port on the
-   * session's refused list and writes the receipt, in one transaction.
+   * Revokes the token still bound to `first` and writes the receipt, in one
+   * transaction; a question's host:port goes on the session's refused list
+   * too.
    */
   revoke(input: {
     tokenHash: Uint8Array;
     first: EgressClientAddress;
-    host: string;
-    port: number;
+    entrance: EgressRevokeEntrance;
   }): Promise<EgressForwardRevocation>;
 };

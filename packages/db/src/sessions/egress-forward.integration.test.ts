@@ -285,6 +285,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
         sessionId: worker.sessionId,
         firstAddress: peer(WORKER),
         otherAddress: peer(THIEF),
+        via: "forward",
         host: "api.example.com",
         port: 443,
       },
@@ -299,6 +300,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
         result: {
           attempt_id: attemptId,
           reason: "source_address_changed",
+          via: "forward",
           host: "api.example.com",
           port: 443,
         },

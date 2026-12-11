@@ -52,6 +52,8 @@ export function reasonPhrase(status: number): string {
       return "Not Found";
     case 408:
       return "Request Timeout";
+    case 409:
+      return "Conflict";
     case 431:
       return "Request Header Fields Too Large";
     case 502:

@@ -64,8 +64,11 @@ export type ForwardRules = {
 /** A worker's bind of its token to the peer this proxy saw it at. */
 export type ForwardBindQuestion = { token: string; client: string };
 
-/** `unread`: no answer that can be acted on, so the worker may ask again. */
-export type ForwardBound = "bound" | "refused" | "unread";
+/**
+ * `revoked`: another address had bound it first, and the bind revoked it.
+ * `unread`: no answer that can be acted on, so the worker may ask again.
+ */
+export type ForwardBound = "bound" | "refused" | "revoked" | "unread";
 
 export type ForwardAllow = {
   ask(question: ForwardQuestion): Promise<ForwardAnswer>;
@@ -509,9 +512,11 @@ export function createForwardAllow(options: {
       status = response.status;
       if (status === 200) {
         const body: unknown = await response.json().catch(() => null);
-        const said = (body as { bound?: unknown } | null)?.bound;
-        if (said === true) bound = "bound";
-        else if (said === false) bound = "refused";
+        const said = body as { bound?: unknown; elsewhere?: unknown } | null;
+        if (said?.bound === true) bound = "bound";
+        else if (said?.bound === false) {
+          bound = said.elsewhere === true ? "revoked" : "refused";
+        }
       } else {
         await response.body?.cancel();
       }

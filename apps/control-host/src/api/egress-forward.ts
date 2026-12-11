@@ -90,8 +90,8 @@ export function egressTokenRevokedLine(
       session_id: move.sessionId,
       first_address: move.firstAddress,
       other_address: move.otherAddress,
-      host: move.host,
-      port: move.port,
+      via: move.via,
+      ...(move.via === "forward" ? { host: move.host, port: move.port } : {}),
       reason: SOURCE_ADDRESS_CHANGED,
     },
   ];
@@ -121,7 +121,8 @@ export function createEgressForwardHandler(deps: {
       );
     });
     try {
-      const { bound } = await Promise.race([
+      // `elsewhere`: bound from another address first, and revoked now.
+      const answer = await Promise.race([
         deps.service.start({
           tokenHash: hashToken(question.token),
           client: question.client,
@@ -129,10 +130,10 @@ export function createEgressForwardHandler(deps: {
         late,
       ]);
       deps.logger.info("Egress token bind answered", {
-        bound,
+        ...answer,
         answer_ms: Math.round(performance.now() - started),
       });
-      return Response.json({ bound });
+      return Response.json(answer);
     } catch (error) {
       deps.logger.warn("Egress token bind not answered", {
         error: error instanceof Error ? error.message : String(error),

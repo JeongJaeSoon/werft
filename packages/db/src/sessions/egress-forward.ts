@@ -221,7 +221,7 @@ export function createPostgresEgressForwardBinding(
         : { outcome: "moved", first };
     },
 
-    revoke({ tokenHash, first, host, port }) {
+    revoke({ tokenHash, first, entrance }) {
       return db.transaction(async (tx): Promise<EgressForwardRevocation> => {
         const [attempt] = await tx
           .select({
@@ -273,23 +273,26 @@ export function createPostgresEgressForwardBinding(
           .orderBy(desc(turns.id))
           .limit(1);
         // The one refusal the session's list gets: the token reports none
-        // after this, as no dead token does.
-        const [held] = await tx
-          .select({ n: count() })
-          .from(egressDenials)
-          .where(eq(egressDenials.attemptId, revoked.attemptId));
-        if ((held?.n ?? 0) < EGRESS_DENIALS_PER_ATTEMPT) {
-          await tx
-            .insert(egressDenials)
-            .values({
-              id: randomUUID(),
-              sessionId: attempt.sessionId,
-              attemptId: revoked.attemptId,
-              turnId: turn?.id ?? null,
-              host,
-              port,
-            })
-            .onConflictDoNothing();
+        // after this, as no dead token does. A bind asked about no
+        // destination, so it puts none there.
+        if (entrance.via === "forward") {
+          const [held] = await tx
+            .select({ n: count() })
+            .from(egressDenials)
+            .where(eq(egressDenials.attemptId, revoked.attemptId));
+          if ((held?.n ?? 0) < EGRESS_DENIALS_PER_ATTEMPT) {
+            await tx
+              .insert(egressDenials)
+              .values({
+                id: randomUUID(),
+                sessionId: attempt.sessionId,
+                attemptId: revoked.attemptId,
+                turnId: turn?.id ?? null,
+                host: entrance.host,
+                port: entrance.port,
+              })
+              .onConflictDoNothing();
+          }
         }
         // The session owner's list, where revoke_execution's goes too; the
         // addresses stay in the operator's audit line.
@@ -307,8 +310,7 @@ export function createPostgresEgressForwardBinding(
           result: {
             attempt_id: revoked.attemptId,
             reason: SOURCE_ADDRESS_CHANGED,
-            host,
-            port,
+            ...entrance,
           },
         });
         return {

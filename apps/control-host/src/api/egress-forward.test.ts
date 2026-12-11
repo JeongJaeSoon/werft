@@ -27,7 +27,7 @@ function setup(
     },
   }),
   deadlineMs?: number,
-  start: () => Promise<{ bound: boolean }> = async () => ({ bound: true }),
+  start: EgressForwardService["start"] = async () => ({ bound: true }),
 ) {
   const started: Array<{ tokenHash: Uint8Array; client: string }> = [];
   const asked: Array<{
@@ -44,7 +44,7 @@ function setup(
     },
     start: async (question) => {
       started.push(question);
-      return start();
+      return start(question);
     },
   };
   const handler = createEgressForwardHandler({
@@ -206,15 +206,18 @@ describe("a worker's bind of its token, sent on by the proxy", () => {
     expect(lines.join("\n")).not.toContain(report);
   });
 
-  test("a refusal is answered as one, saying nothing of why", async () => {
-    const { handler } = setup(undefined, undefined, async () => ({
-      bound: false,
-    }));
-    const response = await handler(post(bind));
-    expect([response.status, await response.json()]).toEqual([
-      200,
-      { bound: false },
-    ]);
+  test("a refusal is answered as one, saying whether another address had bound it first", async () => {
+    for (const elsewhere of [false, true]) {
+      const { handler } = setup(undefined, undefined, async () => ({
+        bound: false,
+        elsewhere,
+      }));
+      const response = await handler(post(bind));
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { bound: false, elsewhere },
+      ]);
+    }
   });
 
   test("a bind of any other shape is refused, and none is a question", async () => {
@@ -233,10 +236,10 @@ describe("a worker's bind of its token, sent on by the proxy", () => {
 
   test("a store that fails or a slow answer is 503 with retry-after", async () => {
     for (const start of [
-      async (): Promise<{ bound: boolean }> => {
+      async (): Promise<never> => {
         throw new Error("connection refused");
       },
-      () => new Promise<{ bound: boolean }>(() => {}),
+      () => new Promise<never>(() => {}),
     ]) {
       const { handler } = setup(undefined, 20, start);
       const response = await handler(post(bind));
@@ -263,6 +266,7 @@ describe("the security audit's line for a revoked token", () => {
       sessionId,
       firstAddress: address("10.0.3.2"),
       otherAddress: address("10.0.9.9"),
+      via: "forward",
       host: "api.example.com",
       port: 443,
     });
@@ -272,8 +276,30 @@ describe("the security audit's line for a revoked token", () => {
       session_id: sessionId,
       first_address: "10.0.3.2",
       other_address: "10.0.9.9",
+      via: "forward",
       host: "api.example.com",
       port: 443,
+      reason: "source_address_changed",
+    });
+  });
+
+  test("a worker's bind that revoked it says so, and names no destination", () => {
+    const attemptId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const [message, fields] = egressTokenRevokedLine({
+      attemptId,
+      sessionId,
+      firstAddress: address("10.0.9.9"),
+      otherAddress: address("10.0.3.2"),
+      via: "start_bind",
+    });
+    expect(message).toBe("Egress token revoked: its source address changed");
+    expect(fields).toEqual({
+      attempt_id: attemptId,
+      session_id: sessionId,
+      first_address: "10.0.9.9",
+      other_address: "10.0.3.2",
+      via: "start_bind",
       reason: "source_address_changed",
     });
   });

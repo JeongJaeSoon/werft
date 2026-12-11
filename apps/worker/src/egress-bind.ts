@@ -24,6 +24,13 @@ import { messageOf } from "./message-of.ts";
 /** The proxy's path; egress-proxy request.ts reads the same. */
 export const EGRESS_BIND_PATH = "/egress-bind";
 
+/**
+ * The reason of a bind the proxy answered 409: another address had bound the
+ * token first, and this bind revoked it. Every other reason is a failure.
+ */
+export const EGRESS_BIND_REVOKED_REASON =
+  "another address bound the token first, and it is revoked";
+
 export type EgressBindOutcome =
   | { bound: true }
   | { bound: false; reason: string };
@@ -96,6 +103,9 @@ export function createEgressBind(options: {
       try {
         const status = await send(proxy, token, Math.min(tryMs, left));
         if (status === 200) return { bound: true };
+        if (status === 409) {
+          return { bound: false, reason: EGRESS_BIND_REVOKED_REASON };
+        }
         reason = `the egress proxy answered ${status}`;
         if (status !== 503) return { bound: false, reason };
       } catch (error) {

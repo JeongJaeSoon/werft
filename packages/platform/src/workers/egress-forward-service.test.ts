@@ -11,6 +11,7 @@ import type {
   EgressForwardBindFinding,
   EgressForwardFinding,
   EgressForwardRevocation,
+  EgressRevokeEntrance,
 } from "./ports/egress-forward.ts";
 
 const WORKSPACE = crypto.randomUUID();
@@ -37,7 +38,7 @@ function service(
   const recorded: Array<{ host: string; port: number }> = [];
   const found: Array<{ host: string; port: number }> = [];
   const bound: string[] = [];
-  const revokes: Array<{ first: string; host: string; port: number }> = [];
+  const revokes: Array<{ first: string; entrance: EgressRevokeEntrance }> = [];
   const moves: EgressForwardMove[] = [];
   const deps: EgressForwardServiceDeps = {
     read: {
@@ -57,9 +58,9 @@ function service(
         calls.push("start");
         return { outcome: "held" };
       },
-      async revoke({ first, host, port }) {
+      async revoke({ first, entrance }) {
         calls.push("revoke");
-        revokes.push({ first, host, port });
+        revokes.push({ first, entrance });
         return revocation;
       },
     },
@@ -247,7 +248,10 @@ describe("the token held to the address that first asked", () => {
     );
     expect(calls).toEqual(["find", "bind", "revoke"]);
     expect(revokes).toEqual([
-      { first: "10.0.3.2", host: "api.example.com", port: 443 },
+      {
+        first: "10.0.3.2",
+        entrance: { via: "forward", host: "api.example.com", port: 443 },
+      },
     ]);
     // The revocation writes the session's refusal itself.
     expect(recorded).toEqual([]);
@@ -257,6 +261,7 @@ describe("the token held to the address that first asked", () => {
         sessionId: SESSION,
         firstAddress: address("10.0.3.2"),
         otherAddress: address("10.0.9.9"),
+        via: "forward",
         host: "api.example.com",
         port: 443,
       },
@@ -422,15 +427,39 @@ describe("the token its worker binds at the attempt's start", () => {
     });
   });
 
-  test("a bind sent again from the same address holds; from another it is refused", async () => {
+  test("a bind sent again from the same address holds and revokes nothing", async () => {
     const token = startBoundToken();
     expect(await token.start("10.0.3.2")).toEqual({ bound: true });
     expect(await token.start("10.0.3.2")).toEqual({ bound: true });
-    expect(await token.start("10.0.9.9")).toEqual({ bound: false });
-    // A bind opens nothing, so it revokes nothing: that address's first
-    // question does.
     expect(token.revokes).toEqual([]);
+    expect(await token.answer("10.0.3.2")).toMatchObject({
+      answer: { decision: "allow" },
+    });
+  });
+
+  test("a bind from another address revokes the token, and whoever bound it first is stale", async () => {
+    const token = startBoundToken();
+    // Whoever read the token bound it first; the worker's bind comes second.
+    expect(await token.start("10.0.9.9")).toEqual({ bound: true });
+    expect(await token.start("10.0.3.2")).toEqual({
+      bound: false,
+      elsewhere: true,
+    });
+    expect(token.revokes).toEqual(["10.0.9.9"]);
+    expect(token.moves).toEqual([
+      {
+        attemptId: ATTEMPT,
+        sessionId: SESSION,
+        firstAddress: address("10.0.9.9"),
+        otherAddress: address("10.0.3.2"),
+        via: "start_bind",
+      },
+    ]);
     expect(await token.answer("10.0.9.9")).toEqual(STALE);
-    expect(token.revokes).toEqual(["10.0.3.2"]);
+    expect(await token.start("10.0.9.9")).toEqual({
+      bound: false,
+      elsewhere: false,
+    });
+    expect(token.moves).toHaveLength(1);
   });
 });
