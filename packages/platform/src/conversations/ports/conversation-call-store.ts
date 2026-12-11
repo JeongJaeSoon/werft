@@ -333,6 +333,11 @@ export type ConversationMentionTurnInput = Omit<
    */
   retryOf?: ConversationTurnId;
   /**
+   * The mention's event row's traceparent, kept on the turn; a try again
+   * keeps the try it follows' instead.
+   */
+  traceContext?: string;
+  /**
    * Posts behind the mention in its thread, released with it and taken into
    * its one turn: the mentions among them are engaged by this turn, and
    * their inbox rows end with it. A try again carries none.

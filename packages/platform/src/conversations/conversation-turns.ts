@@ -394,6 +394,11 @@ export type MentionTurnRequest = {
     mentions: readonly string[];
     inboundEventIds: readonly string[];
   };
+  /**
+   * The mention's event row's traceparent, kept on the turn for the session
+   * turn its task or route writes. A try again keeps the first try's.
+   */
+  traceContext?: string;
 };
 
 export type MentionTurnStart =

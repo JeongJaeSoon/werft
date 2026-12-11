@@ -365,6 +365,9 @@ export const conversationTurns = pgTable(
     }),
     // When the turn-ending pass queued this unqueued web try again, once.
     requeuedAt: timestamp("requeued_at", { withTimezone: true }),
+    // A mention's turn: the traceparent its Slack event's row carried, handed
+    // on to the session turn its task or route writes. Null for other turns.
+    traceContext: text("trace_context"),
   },
   (table) => [
     foreignKey({

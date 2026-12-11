@@ -115,6 +115,10 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
 
+/** The event row's traceparent as a turn's input takes it; none for none. */
+const traceOf = (claim: SurfaceInboundClaim): { traceContext?: string } =>
+  claim.traceContext === null ? {} : { traceContext: claim.traceContext };
+
 // A message's place in the forms Slack gives it, which the session's origin
 // reads it in.
 const slackMessageSchema = z.object({
@@ -1580,6 +1584,7 @@ export function createSlackSessionHandler(
           text,
           surfaceSubject: slackSubject,
           ...(carried === undefined ? {} : { carried }),
+          ...traceOf(claim),
         },
         processing,
       );
@@ -2897,6 +2902,7 @@ export function createSlackSessionHandler(
             origin: messageOrigin(slackMessage, {
               topic: { topicId, engagement: openedAs },
             }),
+            ...traceOf(claim),
           },
           () => {
             accepted = true;
@@ -2913,6 +2919,8 @@ export function createSlackSessionHandler(
           body: { message: sent.text, mode: "enqueue" },
           // The decision asked Slack about this channel as the input came.
           placeObserved: [event.channel],
+          // The claim's own event's alone, whatever posts the turn carries.
+          ...traceOf(claim),
           origin: messageOrigin(slackMessage, {
             topic: {
               topicId,

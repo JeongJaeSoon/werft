@@ -5,7 +5,11 @@
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
 import { createPostgresLinkedAccountStore, type Database } from "@werft-ai/db";
-import type { StructuredLogger } from "@werft-ai/observability";
+import {
+  currentSpanContext,
+  formatTraceparent,
+  type StructuredLogger,
+} from "@werft-ai/observability";
 import type {
   AgentIdentityStore,
   ChannelMemberStore,
@@ -283,6 +287,26 @@ export interface SlackServicesStage {
   linkApps: ReturnType<typeof createSlackLinkAppService>;
 }
 
+/**
+ * The events route records each event under its request span: the row keeps
+ * that span's traceparent, so the turn the event becomes links back to it.
+ */
+export function inboxWithRequestTrace(
+  inbox: SlackServicesStageDeps["inbox"],
+): SlackServicesStageDeps["inbox"] {
+  return {
+    ...inbox,
+    record(event) {
+      const span = currentSpanContext();
+      return inbox.record(
+        span === undefined
+          ? event
+          : { ...event, traceContext: formatTraceparent(span) },
+      );
+    },
+  };
+}
+
 export function wireSlackServices(
   deps: SlackServicesStageDeps,
 ): SlackServicesStage {
@@ -322,7 +346,7 @@ export function wireSlackServices(
   const events = createSlackEventsService({
     signingSecrets,
     gate: deps.eventsGate,
-    inbox: deps.inbox,
+    inbox: inboxWithRequestTrace(deps.inbox),
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
     apps: appStore,

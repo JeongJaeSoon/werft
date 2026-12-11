@@ -178,6 +178,30 @@ test("a mention's task opened in a thread withdraws the agent's open proposal th
   });
 });
 
+test("a task reads its mention turn's trace context; a turn written with none reads null", async () => {
+  const tasks = createPostgresConversationTasks(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const traced = await mentionTurn({
+    dm: false,
+    channelId: "C1",
+    kind: "public_channel",
+  });
+  const traceparent = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+  await client.query(
+    "UPDATE conversation_turns SET trace_context = $1 WHERE id = $2",
+    [traceparent, traced],
+  );
+  const untraced = await mentionTurn({
+    dm: false,
+    channelId: "C2",
+    kind: "public_channel",
+  });
+  expect((await tasks.pending(traced))?.traceContext).toBe(traceparent);
+  expect((await tasks.pending(untraced))?.traceContext).toBeNull();
+});
+
 test("a task's line goes out as the agent's app on the turn's install", async () => {
   const tasks = createPostgresConversationTasks(
     db,
