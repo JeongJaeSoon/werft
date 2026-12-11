@@ -18,6 +18,7 @@ export const SESSION_TABLES_ON_PURGE = {
   attempts: "purge",
   authz_decisions: "keep",
   checkpoint_bundle_verdicts: "purge",
+  checkpoint_file_changes: "purge",
   checkpoint_output_objects: "purge",
   checkpoint_outputs: "purge",
   checkpoint_restore_check: "purge",

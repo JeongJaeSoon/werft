@@ -252,6 +252,25 @@ export function decodeTurnCursor(value: string): TurnCursor {
   );
 }
 
+// A session's checkpoints page newest first; the cursor is the last
+// revision a page showed.
+export type CheckpointCursor = { revision: number };
+
+export function encodeCheckpointCursor(cursor: CheckpointCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeCheckpointCursor(value: string): CheckpointCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.revision === "number" &&
+    Number.isInteger(parsed.revision) &&
+    parsed.revision >= 0 &&
+    parsed.revision <= SEQUENCE_MAX
+      ? { revision: parsed.revision }
+      : undefined,
+  );
+}
+
 // A tool's calls page newest or slowest first, ties on (use_event_id, ord).
 // `at` is text for the same reason; `ms` is null past the timed calls.
 export type ToolCallCursor =

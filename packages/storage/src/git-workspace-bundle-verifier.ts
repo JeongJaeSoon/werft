@@ -2,7 +2,12 @@ import { createReadStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { WorkspaceBundleVerifier } from "@werft-ai/platform";
+import type {
+  WorkspaceBundleVerifier,
+  WorkspaceDiff,
+  WorkspaceDiffBase,
+  WorkspaceDiffFile,
+} from "@werft-ai/platform";
 import {
   checkpointBundleRefs,
   gitBundleOffersFrom,
@@ -24,6 +29,11 @@ import {
 } from "@werft-ai/system";
 
 export type GitWorkspaceBundleVerifierOptions = {
+  /**
+   * Ceiling for each git that counts a commit's changes. Past it the
+   * changes are not counted; the verdict stands.
+   */
+  readonly diffTimeoutMs?: number;
   readonly gitRunner?: GitCommandRunner;
   /**
    * Address space each git process may use. What bounds a bundle's cost is
@@ -55,6 +65,7 @@ export type GitWorkspaceBundleVerifierOptions = {
 };
 
 export const DEFAULT_GIT_VERIFY_TIMEOUT_MS = 60_000;
+export const DEFAULT_GIT_DIFF_TIMEOUT_MS = 20_000;
 /**
  * What `verify` checks and refuses, as a number. A pass is remembered only
  * under the version it was made with (`version`), so raise this with any
@@ -165,6 +176,7 @@ export function createGitWorkspaceBundleVerifier(
   const maxPackObjects = options.maxPackObjects ?? DEFAULT_MAX_PACK_OBJECTS;
   const maxGitMemoryBytes =
     options.maxGitMemoryBytes ?? DEFAULT_MAX_GIT_MEMORY_BYTES;
+  const diffTimeoutMs = options.diffTimeoutMs ?? DEFAULT_GIT_DIFF_TIMEOUT_MS;
   const policy = JSON.stringify({
     maxGitMemoryBytes,
     maxPackObjects,
@@ -196,7 +208,15 @@ export function createGitWorkspaceBundleVerifier(
         });
       return version;
     },
-    async verify({ bases = [], bytes, commit, key, path, sources = [] }) {
+    async verify({
+      bases = [],
+      bytes,
+      commit,
+      diffFrom,
+      key,
+      path,
+      sources = [],
+    }) {
       // The structural read is the cheap gate: no git process for bytes that
       // are not a whole chain of bundles offering the commit, and it hands
       // back the refs to fetch and the object count each pack declares.
@@ -239,22 +259,23 @@ export function createGitWorkspaceBundleVerifier(
         join(options.tempRoot ?? tmpdir(), "bundle-verify-"),
       );
       const total = links.reduce((sum, link) => sum + link.bytes, 0);
+      const env = {
+        // The verdict must not depend on whoever runs the control plane:
+        // no user config, no system config, no prompts, and git's
+        // messages in the one language `refused` below reads.
+        ...UNTRUSTED_GIT_ENV,
+        ...gitConfigEnv(UNTRUSTED_GIT_CONFIG),
+        LC_ALL: "C",
+        // Whatever git puts aside goes where the finally below removes it.
+        TMPDIR: directory,
+      };
       // Each fetch gets the time its own bundle earns, and the walk over the
       // whole history the time all of them do.
       const git = (args: readonly string[], cwd: string, budgetBytes = total) =>
         gitRunner(args, {
           clearGitEnvironment: true,
           cwd,
-          env: {
-            // The verdict must not depend on whoever runs the control plane:
-            // no user config, no system config, no prompts, and git's
-            // messages in the one language `refused` below reads.
-            ...UNTRUSTED_GIT_ENV,
-            ...gitConfigEnv(UNTRUSTED_GIT_CONFIG),
-            LC_ALL: "C",
-            // Whatever git puts aside goes where the finally below removes it.
-            TMPDIR: directory,
-          },
+          env,
           limits: gitLimits(
             total,
             objects,
@@ -366,7 +387,24 @@ export function createGitWorkspaceBundleVerifier(
           repository,
         );
         if (walk.exitCode !== 0) return refused("git rev-list", walk);
-        return { status: "restorable" };
+        if (diffFrom === undefined) return { status: "restorable" };
+        const counting = (args: readonly string[]) =>
+          gitRunner(args, {
+            clearGitEnvironment: true,
+            cwd: repository,
+            env,
+            limits: gitLimits(total, objects, diffTimeoutMs, bases.length > 0),
+            timeoutMs: diffTimeoutMs,
+          });
+        return {
+          status: "restorable",
+          diff: await countChanges(
+            counting,
+            diffFrom,
+            commit,
+            checked.refs.upstream?.commit ?? null,
+          ),
+        };
       } finally {
         await rm(directory, { force: true, recursive: true });
       }
@@ -520,4 +558,91 @@ function refused(
     return { status: "unusable", reason: message };
   }
   throw new Error(`${message} (not a refusal git is known to give a bundle)`);
+}
+
+const DIFF_ARGS = [
+  "diff",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-color",
+  "-M",
+];
+
+/**
+ * What `commit` changed against `from`, or null when git cannot say. The
+ * totals come from `--shortstat`, which counts every path whatever the
+ * listing kept; the listing is cut where git's output was.
+ */
+async function countChanges(
+  git: (args: readonly string[]) => Promise<GitCommandResult>,
+  from: WorkspaceDiffBase,
+  commit: string,
+  upstream: string | null,
+): Promise<WorkspaceDiff | null> {
+  const ok = (result: GitCommandResult) =>
+    result.exitCode === 0 && !result.timedOut && result.signal === undefined;
+  try {
+    let base: string;
+    if ("commit" in from) {
+      base = from.commit;
+    } else {
+      if (upstream === null) return null;
+      const shared = await git(["merge-base", upstream, commit]);
+      if (!ok(shared) || shared.truncated) return null;
+      base = shared.stdout.trim();
+      if (!/^[0-9a-f]{40,64}$/.test(base)) return null;
+    }
+    const range = [`${base}^{commit}`, `${commit}^{commit}`, "--"];
+    const totals = await git([...DIFF_ARGS, "--shortstat", ...range]);
+    if (!ok(totals) || totals.truncated) return null;
+    const count = (word: RegExp) =>
+      Number(word.exec(totals.stdout)?.[1] ?? "0");
+    const listing = await git([...DIFF_ARGS, "--numstat", "-z", ...range]);
+    if (!ok(listing)) return null;
+    return {
+      additions: count(/(\d+) insertions?\(\+\)/),
+      deletions: count(/(\d+) deletions?\(-\)/),
+      files: numstatFiles(listing.stdout),
+      filesChanged: count(/(\d+) files? changed/),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `--numstat -z` records: `added\tdeleted\tpath\0`, or for a rename
+ * `added\tdeleted\t\0old\0new\0`; `-\t-` for a binary file. A cut listing
+ * loses its last, partial record.
+ */
+export function numstatFiles(stdout: string): WorkspaceDiffFile[] {
+  const tokens = stdout.split("\0");
+  // The text after the last NUL is empty when whole, partial when cut; a
+  // rename cut between its names stops the loop below.
+  tokens.pop();
+  const files: WorkspaceDiffFile[] = [];
+  for (let at = 0; at < tokens.length; at += 1) {
+    const match = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/.exec(tokens[at] ?? "");
+    if (match === null) break;
+    const [, added = "-", deleted = "-", named = ""] = match;
+    let path = named;
+    let previousPath: string | null = null;
+    if (named === "") {
+      const old = tokens[at + 1];
+      const now = tokens[at + 2];
+      if (old === undefined || now === undefined) break;
+      previousPath = old;
+      path = now;
+      at += 2;
+    }
+    const binary = added === "-" || deleted === "-";
+    files.push({
+      additions: binary ? null : Number(added),
+      binary,
+      deletions: binary ? null : Number(deleted),
+      path,
+      previousPath,
+    });
+  }
+  return files;
 }

@@ -309,6 +309,7 @@ const ROUTES: Record<string, Call> = {
   getSessionUsage: {},
   listSessionOutputs: {},
   downloadSessionOutput: {},
+  listSessionCheckpoints: {},
   appendSessionMessage: { body: { message: "hello" } },
   listSessionTurns: {},
   getSessionTurn: {},
