@@ -233,6 +233,7 @@ import {
 import { gitleaksScanner } from "../wiring/gitleaks.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
+import { wireOutbound } from "../wiring/outbound.ts";
 import {
   wireBranchHeads,
   wireReleaseInstructions,
@@ -518,6 +519,7 @@ const otelTracer =
         tracingSettings,
       );
 const tracer: Tracer = otelTracer ?? noopTracer;
+const outbound = wireOutbound(tracer, slackApiUrlFrom(process.env));
 const settings = (() => {
   try {
     return apiSettingsFromEnv(process.env);
@@ -744,7 +746,7 @@ const slackAppStore = createPostgresSlackAppStore(db, secretKey);
 const { authorization, channelMembers: slackChannelMembers } =
   wireAuthorization({
     db,
-    apiUrl: slackApiUrlFrom(process.env),
+    ...outbound.slack,
     appStore: slackAppStore,
     secrets: slackSecretStore,
     logger,
@@ -757,7 +759,7 @@ const {
   welcome: slackWelcome,
   threads: slackThreads,
 } = wireSlackBot({
-  apiUrl: slackApiUrlFrom(process.env),
+  ...outbound.slack,
   appStore: slackAppStore,
   secrets: slackSecretStore,
   bindings: surfaceBindingStore,
@@ -768,7 +770,7 @@ const {
 // Asked for every turn a session takes, from the web, a key or Slack, and
 // by its MCP calls once Slack's word on a channel has grown old.
 const sessionPlace = wireSlackSessionPlace({
-  apiUrl: slackApiUrlFrom(process.env),
+  ...outbound.slack,
   appStore: slackAppStore,
   secrets: slackSecretStore,
   bindings: surfaceBindingStore,
@@ -902,7 +904,7 @@ for (const warning of githubApiEnvWarnings(process.env)) {
   logger.warn(warning, {});
 }
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
-  apiUrl: slackApiUrlFrom(process.env),
+  ...outbound.slack,
   tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
 });
 const consoleOrigin = consoleOriginFrom(process.env);
@@ -1488,6 +1490,7 @@ const githubAppStore = createPostgresGitHubAppStore(db, secretKey);
 const registeredGitHub = wireGitHubRegistry({
   appStore: githubAppStore,
   logger,
+  fetch: outbound.fetch,
 });
 const reloadRegisteredGitHub = (): Promise<void> => registeredGitHub.refresh();
 const githubPins = createPostgresGitHubPinStore(db);
@@ -1574,6 +1577,7 @@ const githubConnections = wireGitHubConnections({
   catalog,
   registry: registeredGitHub,
   logger,
+  fetch: outbound.fetch,
 });
 const githubResolver = createGitHubConnectionResolver({
   connections: githubConnections,
@@ -2235,12 +2239,14 @@ const providerLogin = createProviderLogin({
   admin: loginProviderAdminStore,
   consoleOrigin,
   flowKey: derivedSecretKey(secretKey, "login-flow-cookie"),
+  ...outbound.oidc,
 });
 const providerAdmin = createProviderAdmin({
   authorization,
   store: loginProviderAdminStore,
   login: providerLogin,
   consoleOrigin,
+  ...outbound.oidc,
 });
 const loginSettingsStore = createPostgresLoginSettingsStore(db);
 const loginSettingsAdmin = createLoginSettingsAdmin({
@@ -2412,7 +2418,7 @@ const app = createApiApp({
           : {
               issuer: slackIssuer,
               clients: slackLinkApps,
-              oidc: createSlackOidcTransport(slackIssuer),
+              oidc: createSlackOidcTransport(slackIssuer, outbound.oidc),
             },
       logger,
     });
