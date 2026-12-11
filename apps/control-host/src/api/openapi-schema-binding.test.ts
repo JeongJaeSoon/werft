@@ -27,14 +27,31 @@ type Use = {
 };
 type Skip = { operationId: string; kind: Kind; why: string };
 
-// Each entry: `<operationId> <kind> <schema identifier>`. Remove an entry once
-// its handler passes the declared object; the list must match exactly.
+// Each entry: `<operationId> <kind> <schema identifier> != <declared
+// components>`. Remove an entry once its handler passes the declared object;
+// the list must match exactly.
 const KNOWN_MISMATCHES: readonly string[] = [
-  // The union of the two declared bodies (OpenPullRequestResponse, ScheduledPullRequestResponse).
-  "openPullRequest response openPullRequestResultSchema",
-  // PutEnvVariableRequest without its value check, so the service answers VARIABLE_VALUE_* itself.
-  "putAgentVariable body putEnvVariableFieldsSchema",
-  "putWorkspaceVariable body putEnvVariableFieldsSchema",
+  // The union of the two declared bodies.
+  "openPullRequest response openPullRequestResultSchema != OpenPullRequestResponse|ScheduledPullRequestResponse",
+  // The declared request without its value check, so the service answers VARIABLE_VALUE_* itself.
+  "putAgentVariable body putEnvVariableFieldsSchema != PutEnvVariableRequest",
+  "putWorkspaceVariable body putEnvVariableFieldsSchema != PutEnvVariableRequest",
+];
+
+// Registered handlers that hand none of the helpers a schema, so the scan
+// checks nothing of theirs. Add one here only with a reason it cannot.
+const UNCHECKED_HANDLERS: readonly string[] = [
+  "deleteLoginProvider",
+  "downloadSessionOutput",
+  "getApiRoot",
+  "getOpenApiDocument",
+  "logout",
+  "putAgentPullRequestSettings",
+  "putGitHubPullRequestSettings",
+  "readViewMark",
+  "revokeInvite",
+  "revokeLoginSession",
+  "streamSessionEvents",
 ];
 
 const API_DIR = import.meta.dir;
@@ -88,6 +105,7 @@ function scanRoutes(path: string, source: string) {
   const exported = exportedNames(file);
   const uses: Use[] = [];
   const skips: Skip[] = [];
+  const routes: string[] = [];
 
   const collect = (node: ts.Node, operationId: string) => {
     if (
@@ -127,6 +145,7 @@ function scanRoutes(path: string, source: string) {
     ) {
       const operationId = node.arguments[1];
       if (operationId !== undefined && ts.isStringLiteral(operationId)) {
+        routes.push(operationId.text);
         for (const handler of node.arguments.slice(2)) {
           collect(handler, operationId.text);
         }
@@ -136,7 +155,7 @@ function scanRoutes(path: string, source: string) {
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return { uses, skips };
+  return { uses, skips, routes };
 }
 
 const declarations = new Map(
@@ -157,7 +176,7 @@ function declaredNames(route: RouteDeclaration, kind: Kind): string[] {
   ].filter((name) => name !== undefined);
 }
 
-/** `<operationId> <kind> <schema>` for every use whose object is not declared. */
+/** `<operationId> <kind> <schema> != <declared>` for every use whose object is not declared. */
 async function mismatches(uses: readonly Use[]): Promise<string[]> {
   const components = OPENAPI_COMPONENT_SCHEMAS as Record<string, unknown>;
   const found = new Set<string>();
@@ -169,7 +188,9 @@ async function mismatches(uses: readonly Use[]): Promise<string[]> {
       actual === undefined ||
       !declared.some((name) => components[name] === actual)
     ) {
-      found.add(`${use.operationId} ${use.kind} ${use.schema}`);
+      found.add(
+        `${use.operationId} ${use.kind} ${use.schema} != ${declared.join("|") || "nothing"}`,
+      );
     }
   }
   return [...found].sort();
@@ -179,6 +200,7 @@ async function scanApi() {
   const glob = new Bun.Glob("**/*.ts");
   const uses: Use[] = [];
   const skips: Skip[] = [];
+  const routes: string[] = [];
   for await (const name of glob.scan(API_DIR)) {
     if (name.endsWith(".test.ts")) continue;
     const path = join(API_DIR, name);
@@ -189,8 +211,11 @@ async function scanApi() {
     const scanned = scanRoutes(path, source);
     uses.push(...scanned.uses);
     skips.push(...scanned.skips);
+    routes.push(...scanned.routes);
   }
-  return { uses, skips };
+  const seen = new Set([...uses, ...skips].map((use) => use.operationId));
+  const unchecked = [...new Set(routes)].filter((id) => !seen.has(id)).sort();
+  return { uses, skips, unchecked };
 }
 
 const scanned = await scanApi();
@@ -212,6 +237,10 @@ describe("handler schemas and the OpenAPI declarations", () => {
     ]);
   });
 
+  test("the registered handlers that pass no schema at all are only these", () => {
+    expect(scanned.unchecked).toEqual([...UNCHECKED_HANDLERS]);
+  });
+
   test("the scan checks at least 400 handler schemas", () => {
     expect(scanned.uses.length).toBeGreaterThanOrEqual(400);
   });
@@ -229,7 +258,7 @@ describe("handler schemas and the OpenAPI declarations", () => {
        }`,
     );
     expect(await mismatches(uses)).toEqual([
-      "getUsageOutcomes response usageSummaryResponseSchema",
+      "getUsageOutcomes response usageSummaryResponseSchema != UsageOutcomesResponse",
     ]);
   });
 });
