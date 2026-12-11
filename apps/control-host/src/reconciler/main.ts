@@ -25,6 +25,7 @@ import {
   reconcileProviderExchanges,
   remindParkedGroups,
   settleEndedAttemptExchanges,
+  settleExpiredJudgmentExchanges,
   syncHandOffClosing,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
@@ -46,6 +47,7 @@ import {
 } from "./budget-unknown.ts";
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
+import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
   type ReconcilerLogger,
@@ -95,6 +97,11 @@ export async function main(
         environment: setVariables(environment, PASS_SETTINGS),
         logger,
         settle: (options) => settleEndedAttemptExchanges(db, options),
+      });
+      await runJudgmentExchangeSettle({
+        environment: setVariables(environment, PASS_SETTINGS),
+        logger,
+        settle: (options) => settleExpiredJudgmentExchanges(db, options),
       });
       await runProviderExchangeReconciler({
         environment: setVariables(environment, PASS_SETTINGS),

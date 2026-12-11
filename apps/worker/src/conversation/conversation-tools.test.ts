@@ -53,7 +53,12 @@ const callOf = (
 describe("ConversationTools", () => {
   test("gives each session the five read tools and the decision tools it was started with, in a fixed order, and nothing else", () => {
     const { t } = tools(() => ({ outcome: "read", text: "{}" }));
-    const server = t.server("key-1", ALL);
+    const server = t.server("key-1", [
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+    ]);
     expect(server.name).toBe("conversation");
     expect(server.tools.map((tool) => tool.name)).toEqual([
       "read_thread",
@@ -77,8 +82,17 @@ describe("ConversationTools", () => {
       "reply",
       "no_reply",
     ]);
+    // The agent's own turn, from a control host that hands it the proposal:
+    // still none to hand on or start work.
+    const proposing = t.server("key-3", ["reply", "no_reply", "propose_task"]);
+    expect(proposing.tools.map((tool) => tool.name).slice(5)).toEqual([
+      "reply",
+      "no_reply",
+      "propose_task",
+    ]);
     // Sessions given other tools are not the same server.
     expect(agent.binding).not.toBe(server.binding);
+    expect(proposing.binding).not.toBe(agent.binding);
     // The read tools take nothing; each decision tool its own input.
     expect(
       server.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
@@ -96,6 +110,7 @@ describe("ConversationTools", () => {
     // Fields a decision may leave out, each tool's own.
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
+      propose_task: ["repository", "evidence"],
     };
     for (const tool of ALL) {
       const schema = DECISION_INPUT_SCHEMAS[tool] as {

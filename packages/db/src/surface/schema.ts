@@ -1175,9 +1175,10 @@ export const slackOutbox = pgTable(
      */
     progressTs: text("progress_ts"),
     /**
-     * The conversation turn a `conversation_reply` row answers; set on it
-     * alone. No foreign key: deleting conversation records takes the turn
-     * and leaves what was already sent.
+     * The conversation turn a `conversation_reply` row answers, or a
+     * `task_proposal` row's proposal was made in; set on those alone. No
+     * foreign key: deleting conversation records takes the turn and leaves
+     * what was already sent.
      */
     conversationTurnId: uuid(
       "conversation_turn_id",
@@ -1243,13 +1244,14 @@ export const slackOutbox = pgTable(
     }),
     check(
       "slack_outbox_kind_check",
-      sql`${table.kind} IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm')`,
+      sql`${table.kind} IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal')`,
     ),
-    // A conversation's answer has a turn and no session, and always goes in
-    // a thread: never at the top of a channel.
+    // A conversation's answer, and a task the agent proposes in one, has a
+    // turn and no session, and always goes in a thread: never at the top of
+    // a channel.
     check(
       "slack_outbox_conversation_reply_check",
-      sql`(${table.kind} = 'conversation_reply') = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} <> 'conversation_reply' OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> ''))`,
+      sql`(${table.kind} IN ('conversation_reply', 'task_proposal')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> ''))`,
     ),
     check(
       "slack_outbox_progress_check",

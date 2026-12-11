@@ -18,6 +18,7 @@ import {
   mapCodeAndText,
 } from "./slack-presentation.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -317,6 +318,20 @@ export function slackOutboxPresentation(
     return { kind: "instruction", sender };
   }
   const { locale } = claim.body;
+  // A proposal's words over its [Start], as plain text that mentions no one.
+  // Without the button it is no proposal, so it never goes as text alone.
+  if (claim.kind === "task_proposal" && claim.body.proposal_id !== undefined) {
+    const { blocks } = slackTaskProposalMessage({
+      locale: locale ?? DEFAULT_USER_LOCALE,
+      proposalId: claim.body.proposal_id,
+      text: claim.body.text,
+    });
+    return {
+      kind: "blocks",
+      blocks: withSlackAiLabel(blocks, locale, label),
+      fallback: false,
+    };
+  }
   // A card's own blocks are far under a message's 50, the line included.
   if (claim.body.blocks !== undefined) {
     return {

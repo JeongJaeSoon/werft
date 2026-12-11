@@ -13,7 +13,11 @@ import { z } from "zod";
 import { answerWithinDeadline } from "./egress/answer.ts";
 import { serveBuiltinMcp } from "./egress/builtin-mcp.ts";
 import type { EgressAuthorizerDeps } from "./egress/deps.ts";
-import { exchangeRequestSchema, recordExchange } from "./egress/exchanges.ts";
+import {
+  exchangeRequestSchema,
+  recordExchange,
+  recordJudgmentExchange,
+} from "./egress/exchanges.ts";
 import {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
@@ -335,7 +339,14 @@ export function createEgressAuthorizer(
         return problem(
           400,
           "BAD_REQUEST",
-          "Expected {op: open | release | cut, exchange_id, session_id, attempt_id, reserve} or {op: renew, exchange_id}",
+          "Expected {op: open | release | cut, exchange_id, session_id, attempt_id, reserve}, {op: open | release | cut, exchange_id, judgment_id, reserve} or {op: renew, exchange_id}",
+        );
+      }
+      if ("judgment_id" in body) {
+        const judgment = body;
+        return answerWithin(
+          () => recordJudgmentExchange(deps, deps.judgmentExchanges, judgment),
+          { purpose: "exchange" },
         );
       }
       if (body.op === "release") {
@@ -349,9 +360,13 @@ export function createEgressAuthorizer(
       }
       const title =
         request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title";
-      return answerWithin(() => recordExchange(deps, exchanges, body, title), {
-        purpose: "exchange",
-      });
+      const session = body;
+      return answerWithin(
+        () => recordExchange(deps, exchanges, session, title),
+        {
+          purpose: "exchange",
+        },
+      );
     }
     let body: z.infer<typeof authorizeRequestSchema>;
     try {

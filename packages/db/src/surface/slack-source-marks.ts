@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import {
   conversationSessionSourceParticipation,
+  createPostgresTaskProposalStore,
   dropBufferedMessage,
   dropChannelSummaryLinesOf,
   dropUnansweredInputsOf,
@@ -111,6 +112,8 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
         await dropBufferedMessage(tx, mark);
         // Ahead of its days: a deleted message keeps no unanswered input.
         await dropUnansweredInputsOf(tx, mark);
+        // A task proposed from it, still open, is no longer one to start.
+        await createPostgresTaskProposalStore(tx).withdrawOfSource(mark);
         if (rowsOf(inserted).length === 0) return "duplicate";
         await tx.execute(stampedLast("deleted_sources", mark));
         return "recorded";

@@ -666,12 +666,12 @@ export interface MentionTurnStatusStore {
 }
 
 /**
- * What a turn's "reply" decision did: `enqueued` its answer's outbox row;
- * `duplicate` when an earlier run did; `none` when the turn holds no reply
- * decision (another one, none, or voided by a delete); `no_thread` when its
- * topic has no Slack thread, or the agent no Slack app, to answer in;
- * `mirror_pending` when a web turn's topic has no thread yet but a mirror
- * of its input on its way will place it: nothing is enqueued yet.
+ * What a turn's "reply" decision did: `enqueued` its answer's outbox row, as
+ * a "propose_task" decision's proposal is with its post; `duplicate` when an
+ * earlier run did; `none` when the turn holds neither (another decision, none,
+ * a delete, or a proposal not made); `no_thread` when its topic has no Slack
+ * thread, or the agent no app, to answer in; `mirror_pending` when a web
+ * turn's topic has no thread yet but its input's mirror will place it.
  */
 export type ConversationReplyEffect =
   | "enqueued"
@@ -682,8 +682,8 @@ export type ConversationReplyEffect =
 
 export interface ConversationReplyStore {
   /**
-   * Enqueues the turn's answer as the server recorded it, in its topic's
-   * thread: where it goes is never read from the model's text.
+   * Enqueues the turn's answer, or the proposal it made with its [Start], as
+   * the server recorded it, in its topic's thread: never where the text says.
    */
   post(turnId: ConversationTurnId): Promise<ConversationReplyEffect>;
 }
@@ -771,7 +771,7 @@ export type MentionTurnRetryStart =
 
 export type MentionTurnEndings = {
   ended: number;
-  /** Turns whose reply decision enqueued its answer. */
+  /** Turns whose answer, or the proposal they made, was enqueued. */
   replied: number;
   /** Turns whose spawn_task decision opened its task. */
   spawned: number;

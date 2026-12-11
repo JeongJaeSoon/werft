@@ -1,40 +1,165 @@
 import { describe, expect, test } from "bun:test";
+import { CONVERSATION_TURN_DECISION_VALUES } from "../domain/conversation.ts";
 import {
   CONVERSATION_DECISION_TOOL_NAMES,
+  CONVERSATION_PROPOSAL_EVIDENCE_MAX,
+  conversationDecisionSchema,
   conversationDecisionTools,
+  conversationNextTurnRequestSchema,
   conversationRuntimeTurnSchema,
 } from "./conversation-runtime.ts";
 
 describe("conversation decision tools by requester (G2)", () => {
-  test("a person and the operator's test turn get all four; an agent, and a kind not known, reply and no_reply alone", () => {
-    const all = ["reply", "route_to_task", "spawn_task", "no_reply"] as const;
+  // Every decision tool there is, as a runtime of this release says it knows.
+  const KNOWN = CONVERSATION_TURN_DECISION_VALUES;
+  const NOT_AGENT = [
+    "user",
+    "slack_user",
+    "operator",
+    "slack_bot",
+    "api_key",
+    "robot",
+    "",
+    "toString",
+    "__proto__",
+  ];
+
+  test("a person's turn and the operator's test turn get reply, route_to_task, spawn_task and no_reply, whatever the runtime knows", () => {
     for (const kind of ["user", "slack_user", "operator"]) {
-      expect([...conversationDecisionTools(kind)]).toEqual([...all]);
+      for (const place of ["channel", "dm"] as const) {
+        for (const knows of [undefined, [], KNOWN]) {
+          expect([...conversationDecisionTools(kind, place, knows)]).toEqual([
+            "reply",
+            "route_to_task",
+            "spawn_task",
+            "no_reply",
+          ]);
+        }
+      }
     }
-    for (const kind of [
-      "slack_bot",
-      "agent",
-      "api_key",
-      "robot",
-      "",
-      "toString",
-      "__proto__",
-    ]) {
-      expect([...conversationDecisionTools(kind)]).toEqual([
+  });
+
+  test("propose_task is an agent's own turn's alone: no other kind of requester is given it", () => {
+    for (const place of ["channel", "dm"] as const) {
+      expect([...conversationDecisionTools("agent", place, KNOWN)]).toEqual([
         "reply",
         "no_reply",
+        "propose_task",
       ]);
+      for (const kind of NOT_AGENT) {
+        expect(conversationDecisionTools(kind, place, KNOWN)).not.toContain(
+          "propose_task",
+        );
+      }
     }
-    // A DM's turn may open a task, as a channel's: the same tools.
-    expect([...conversationDecisionTools("user", "dm")]).toEqual([...all]);
-    expect([...conversationDecisionTools("operator", "dm")]).toEqual([...all]);
-    expect([...conversationDecisionTools("slack_bot", "dm")]).toEqual([
-      "reply",
-      "no_reply",
+  });
+
+  test("another agent's message, and a kind not known, get reply and no_reply alone", () => {
+    for (const kind of NOT_AGENT.slice(3)) {
+      for (const place of ["channel", "dm"] as const) {
+        expect([...conversationDecisionTools(kind, place, KNOWN)]).toEqual([
+          "reply",
+          "no_reply",
+        ]);
+      }
+    }
+  });
+
+  test("a runtime that did not say it knows propose_task is given reply and no_reply for the agent's own turn", () => {
+    for (const knows of [undefined, [], ["reply", "no_reply"], ["propose"]]) {
+      expect([...conversationDecisionTools("agent", "channel", knows)]).toEqual(
+        ["reply", "no_reply"],
+      );
+    }
+    // Saying it knows a tool gives a requester none that is not its own.
+    expect([
+      ...conversationDecisionTools("slack_bot", "channel", [
+        "propose_task",
+        "spawn_task",
+      ]),
+    ]).toEqual(["reply", "no_reply"]);
+  });
+
+  test("every decision has its engine name", () => {
+    expect(CONVERSATION_DECISION_TOOL_NAMES).toEqual([
+      "mcp__conversation__reply",
+      "mcp__conversation__route_to_task",
+      "mcp__conversation__spawn_task",
+      "mcp__conversation__no_reply",
+      "mcp__conversation__propose_task",
     ]);
-    expect(CONVERSATION_DECISION_TOOL_NAMES).toEqual(
-      all.map((tool) => `mcp__conversation__${tool}`),
-    );
+  });
+});
+
+describe("a propose_task decision", () => {
+  const proposal = {
+    tool: "propose_task",
+    body: "The nightly build has failed three times. I can look into it.",
+    goal: "Find why the nightly build fails",
+    done_when: "The cause is written up in the thread",
+    reason: "three people reported the same failure",
+  } as const;
+
+  test("takes its words, its draft and the ts of the messages it rests on", () => {
+    expect(conversationDecisionSchema.parse(proposal)).toEqual(proposal);
+    const evidence = ["1765400000.000100", "1765400001.000200"];
+    expect(
+      conversationDecisionSchema.parse({
+        ...proposal,
+        repository: "acme/build",
+        evidence,
+      }),
+    ).toEqual({ ...proposal, repository: "acme/build", evidence });
+  });
+
+  test("its evidence is places alone: a ts, never a message's text or any other key", () => {
+    for (const evidence of [
+      ["the build is red again"],
+      [{ ts: "1765400000.000100", text: "the build is red again" }],
+      ["1765400000.000100 the build is red again"],
+      Array.from(
+        { length: CONVERSATION_PROPOSAL_EVIDENCE_MAX + 1 },
+        (_, i) => `1765400000.${String(i).padStart(6, "0")}`,
+      ),
+    ]) {
+      expect(
+        conversationDecisionSchema.safeParse({ ...proposal, evidence }).success,
+      ).toBe(false);
+    }
+    expect(
+      conversationDecisionSchema.safeParse({
+        ...proposal,
+        evidence_text: ["the build is red again"],
+      }).success,
+    ).toBe(false);
+  });
+
+  test("without its words, its goal or its end it is no decision", () => {
+    for (const field of ["body", "goal", "done_when", "reason"] as const) {
+      const { [field]: _left, ...rest } = proposal;
+      expect(conversationDecisionSchema.safeParse(rest).success).toBe(false);
+      expect(
+        conversationDecisionSchema.safeParse({ ...proposal, [field]: " " })
+          .success,
+      ).toBe(field === "reason");
+    }
+  });
+});
+
+describe("what a runtime says it knows when it asks for a turn", () => {
+  const request = { runtime_id: crypto.randomUUID() };
+
+  test("a runtime from before the field sends none, and one of this release its decision tools by name", () => {
+    expect(
+      conversationNextTurnRequestSchema.parse(request).known_decision_tools,
+    ).toBeUndefined();
+    // By name, not by this release's list: a later runtime's tool is no error.
+    expect(
+      conversationNextTurnRequestSchema.parse({
+        ...request,
+        known_decision_tools: ["reply", "later_tool"],
+      }).known_decision_tools,
+    ).toEqual(["reply", "later_tool"]);
   });
 });
 

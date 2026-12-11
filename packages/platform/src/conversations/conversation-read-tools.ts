@@ -2,6 +2,7 @@ import {
   CONVERSATION_READ_LIST_LIMIT,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
   CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
+  CONVERSATION_TURN_DECISION_VALUES,
   type ConversationDecision,
   type ConversationDecisionToolResponse,
   type ConversationReadTool,
@@ -513,13 +514,34 @@ export function createConversationReadTools(deps: {
           return admitted;
       }
       const { turn } = admitted;
-      // A person's turn with no Slack installation is a web input's.
+      // A person's turn with no Slack installation is a web input's. Every
+      // tool of the requester's kind, whatever its runtime was handed: one it
+      // was not handed it cannot call.
       const allowed =
         turn.requester.kind === "user" && turn.installationId === null
           ? WEB_INPUT_TURN_DECISIONS
-          : conversationDecisionTools(turn.requester.kind, turn.place.kind);
+          : conversationDecisionTools(
+              turn.requester.kind,
+              turn.place.kind,
+              CONVERSATION_TURN_DECISION_VALUES,
+            );
       if (!allowed.includes(decision.tool)) {
         return { outcome: "refused", reason: "tool_not_allowed" };
+      }
+      // What a proposal says it rests on joins the turn's sources, as places
+      // in the topic's own channel: a delete of one voids the turn below, and
+      // withdraws the proposal made of it later.
+      if (decision.tool === "propose_task" && turn.thread !== null) {
+        const { thread } = turn;
+        const evidence = (decision.evidence ?? []).map((ts) =>
+          placeSource({ ...thread, ts }),
+        );
+        if (
+          evidence.length > 0 &&
+          !(await deps.store.addDirectSources(turn.turnId, evidence))
+        ) {
+          return { outcome: "not_holder" };
+        }
       }
       if (decision.tool === "route_to_task") {
         const member = await door(turn);

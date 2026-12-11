@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import {
   agentIdSchema,
   CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
+  CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationInputId,
@@ -813,7 +814,15 @@ export function createUnsolicitedConversationTurns(deps: {
             text: request.text,
           },
           fresh_input: { id: crypto.randomUUID(), text: request.text },
-          decision_tools: [...conversationDecisionTools("agent", issued.place)],
+          // Every tool the agent's own turn may use; the runtime that takes
+          // it is given those it said it knows.
+          decision_tools: [
+            ...conversationDecisionTools(
+              "agent",
+              issued.place,
+              CONVERSATION_TURN_DECISION_VALUES,
+            ),
+          ],
         },
         {
           inputId: request.target.inputId,
