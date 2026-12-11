@@ -2459,7 +2459,6 @@ describe("LocalDockerBackend worker networks", () => {
     const { worker } = await legacyWorker(intent);
     docker.containers.delete(worker.name);
 
-    // It used to be removed and made again with the host kept off it.
     await expect(backend.ensureExecution(intent)).rejects.toThrow(
       "gives the host an address on it",
     );
@@ -2475,7 +2474,6 @@ describe("LocalDockerBackend worker networks", () => {
     const intent = intentFor();
     const { worker } = await legacyWorker(intent);
 
-    // It used to keep the network until the teardown took both.
     await expect(backend.assertReplaceable(intent)).rejects.toThrow(
       "gives the host an address on it",
     );
@@ -2684,7 +2682,6 @@ describe("LocalDockerBackend worker networks", () => {
 
     const refusal = await backend.assertReplaceable(intent).catch((e) => e);
     expect(String(refusal)).toContain("is not on this daemon");
-    // It used to be taken off the shared network.
     expect(String(refusal)).not.toContain("taken off");
     expect(
       Object.keys(
@@ -3570,7 +3567,6 @@ describe("LocalDockerBackend workspace volumes", () => {
   });
 
   test("an unlabelled volume under the old derived name is not the session's workspace", async () => {
-    // It used to be found by that name and refused for its missing ceiling.
     docker.addVolume(legacyName, {});
     await backend.ensureExecution(intentFor());
     expect(
@@ -4044,7 +4040,6 @@ describe("LocalDockerBackend workspace GC", () => {
     docker.addVolume(legacyVolume, {});
     docker.addVolume("werft-ws-test-a-session-1", ours);
 
-    // The unlabelled one used to be listed by the session its name derives from.
     expect(
       (await backend.listWorkspaces()).map((w) => [w.id, w.sessionId]),
     ).toEqual([["werft-ws-test-a-session-1", "session-1"]]);
@@ -4077,7 +4072,6 @@ describe("LocalDockerBackend workspace GC", () => {
     expect(await backend.removeWorkspace(legacyVolume)).toEqual({
       outcome: "not_ours",
     });
-    // It used to be removed for the session its name derives from.
     expect(
       await backend.removeWorkspace(legacyVolume, { sessionId: legacySession }),
     ).toEqual({ outcome: "not_ours" });
