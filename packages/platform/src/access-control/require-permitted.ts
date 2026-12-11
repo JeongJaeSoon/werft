@@ -178,6 +178,17 @@ function refuse(
   ) {
     throw new SessionServiceError("NOT_FOUND", "Resource not found");
   }
+  if (decision?.reason_code === "cleaned_up") {
+    const at = decision.cleaned_up_at;
+    throw at === undefined
+      ? new SessionServiceError("NOT_FOUND", "Resource not found")
+      : new SessionServiceError(
+          "NOT_FOUND",
+          `This session was cleaned up on ${at.slice(0, 10)}`,
+          undefined,
+          { reason_code: "cleaned_up", cleaned_up_at: at },
+        );
+  }
   if (decision?.reason_code === "justification_required") {
     throw new SessionServiceError(
       "FORBIDDEN",

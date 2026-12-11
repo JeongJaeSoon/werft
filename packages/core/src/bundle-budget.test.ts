@@ -25,9 +25,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // cost, current task and awaiting count, and whether that count may be
   // short) put ./schemas at 108,211 (179 over main's budget) and ./forms at
   // 105,218 (258 over) on tree 65a20886, so ./schemas takes 256 bytes more
-  // and ./forms 384.
-  "./schemas": 105 * 1024 + 768,
-  "./forms": 102 * 1024 + 896,
+  // and ./forms 384. The admin's list and restore of the unused-session
+  // cleanup put ./schemas at 108,489 (201 over) and ./forms at 105,493 (149
+  // over) on tree 14065865, so each takes 256 bytes more.
+  "./schemas": 106 * 1024,
+  "./forms": 103 * 1024 + 128,
 };
 
 test("every entry has a budget", () => {
