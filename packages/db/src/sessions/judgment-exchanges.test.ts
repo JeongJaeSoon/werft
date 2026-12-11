@@ -264,7 +264,9 @@ describe("a judgment call's open row", () => {
       outcome: "estimated",
       costUsd: ESTIMATE.costUsd,
     });
+    expect(await openRows()).toEqual([]);
     expect(await ledger().cut(input)).toEqual({ outcome: "settled" });
+    await expire(exchangeId);
     expect(await settle()).toEqual({ settled: [], deleted: 0 });
     expect(await ledger().open(input)).toBe("settled");
     expect(await totals(judgmentId)).toEqual({
