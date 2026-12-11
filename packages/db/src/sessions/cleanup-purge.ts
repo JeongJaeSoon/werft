@@ -262,11 +262,13 @@ export function createPostgresSessionPurge(
             DELETE FROM pending_requests WHERE ${of} AND NOT ${DENIED}`);
         }
       }
+      // Any of its rows, in no order: asked for the lowest ids, a plan may
+      // walk every session's events by id to find them.
       for (;;) {
         const batch = await gone(sql`
           DELETE FROM events WHERE id IN (SELECT e.id FROM events e
             WHERE e.session_id = ${sessionId}::uuid
-            ORDER BY e.id LIMIT ${SESSION_PURGE_ROWS_PER_STATEMENT})`);
+            LIMIT ${SESSION_PURGE_ROWS_PER_STATEMENT})`);
         done.events += batch;
         if (batch < SESSION_PURGE_ROWS_PER_STATEMENT) break;
       }
