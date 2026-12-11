@@ -124,14 +124,18 @@ integration("a forward token's first questions on PostgreSQL", () => {
       .update(sessions)
       .set({ workspaceId: agent.workspaceId })
       .where(eq(sessions.id, worker.sessionId));
-    await db.insert(workspaceEgressDestinations).values({
-      id: crypto.randomUUID(),
-      workspaceId: agent.workspaceId,
-      agentId: null,
-      host: "api.example.com",
-      port: 443,
-      network: "public",
-    });
+    // Every claimed session here is the same fixture agent's: one row serves all.
+    await db
+      .insert(workspaceEgressDestinations)
+      .values({
+        id: crypto.randomUUID(),
+        workspaceId: agent.workspaceId,
+        agentId: null,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+      })
+      .onConflictDoNothing();
     const [credential] = await db
       .select({ tokenHash: workerCredentials.tokenHash })
       .from(workerCredentials)
