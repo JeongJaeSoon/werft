@@ -18,6 +18,7 @@ import { createObjectRouteSigner } from "@werft-ai/storage";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createEgressAuthorizer } from "../apps/control-host/src/api/egress-authorizer.ts";
+import { routeEgressReports } from "../apps/control-host/src/api/egress-forward.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   releaseIn,
@@ -40,12 +41,16 @@ import {
 type ObjectRouteSession = {
   sessionId: string;
   claim(): Promise<string>;
+  /** The last claim's `egress_report` token. */
+  reportToken(): string;
 };
 
 export type ObjectRouteFixture = {
   authorizerUrl: string;
   authorizerToken: string;
   openSession(): Promise<ObjectRouteSession>;
+  /** An internal address the sessions' workspace allows, for every agent. */
+  allowDestination(host: string, port: number): Promise<void>;
   /** The database goes away under a running authorizer, as in an outage. */
   stopDatabase(): Promise<void>;
   stop(): Promise<void>;
@@ -98,20 +103,29 @@ export async function startObjectRouteFixture(options: {
   const authorizer = Bun.serve({
     hostname: options.hostname ?? "127.0.0.1",
     port: options.port ?? 0,
-    fetch: createEgressAuthorizer({
-      gateway,
-      logger: createLogger({ sinks: [] }),
-      objectStore: createObjectRouteSigner({
-        bucket: options.objectStore.bucket,
-        credentials: {
-          accessKeyId: options.objectStore.accessKeyId,
-          secretAccessKey: options.objectStore.secretAccessKey,
-        },
-        endpoint: options.objectStore.endpoint,
-        region: options.objectStore.region,
+    fetch: routeEgressReports(
+      {
+        db: db as unknown as schema.Database,
+        logger: createLogger({ sinks: [] }),
+        token: authorizerToken,
+        installationHosts: async () => [],
+        listed: null,
+      },
+      createEgressAuthorizer({
+        gateway,
+        logger: createLogger({ sinks: [] }),
+        objectStore: createObjectRouteSigner({
+          bucket: options.objectStore.bucket,
+          credentials: {
+            accessKeyId: options.objectStore.accessKeyId,
+            secretAccessKey: options.objectStore.secretAccessKey,
+          },
+          endpoint: options.objectStore.endpoint,
+          region: options.objectStore.region,
+        }),
+        token: authorizerToken,
       }),
-      token: authorizerToken,
-    }),
+    ),
   });
 
   const sessions = createPostgresSessionUnitOfWork(db);
@@ -133,8 +147,10 @@ export async function startObjectRouteFixture(options: {
     if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
     const sessionId = accepted.response.session_id;
     let execution: string | null = null;
+    let report = "";
     return {
       sessionId,
+      reportToken: () => report,
       async claim() {
         if (execution !== null) {
           await confirmExecutionGone(db, execution);
@@ -161,6 +177,7 @@ export async function startObjectRouteFixture(options: {
         if (claim.session_id !== sessionId) {
           throw new Error(`claimed ${claim.session_id}, not ${sessionId}`);
         }
+        report = claim.egress_report?.token ?? "";
         return claim.object_store.access.token;
       },
     };
@@ -170,6 +187,15 @@ export async function startObjectRouteFixture(options: {
     authorizerUrl: `http://${authorizer.hostname}:${authorizer.port}`,
     authorizerToken,
     openSession,
+    async allowDestination(host, port) {
+      await db.insert(schema.workspaceEgressDestinations).values({
+        id: crypto.randomUUID(),
+        workspaceId: TEST_OWNER,
+        host,
+        port,
+        network: "private",
+      });
+    },
     stopDatabase: () => client.close(),
     async stop() {
       authorizer.stop(true);
