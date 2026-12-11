@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { egressHostOf } from "./egress-destinations-service.ts";
 import type {
+  EgressClientAddress,
   EgressForwardBinding,
   EgressForwardRead,
 } from "./ports/egress-forward.ts";
@@ -32,16 +33,11 @@ export type EgressForwardOutcome =
   /** Not judged: the installation's own hosts are not told yet. */
   | { kind: "unavailable"; reasonCode: "installation_hosts_pending" };
 
-declare const clientAddress: unique symbol;
-
-/** The proxy's peer in one spelling, the token's binding compared as is. */
-export type EgressClientAddress = string & { readonly [clientAddress]: true };
-
 /** A token asked about from an address it was not bound to, revoked. */
 export type EgressForwardMove = {
   attemptId: string;
   sessionId: string;
-  firstAddress: string;
+  firstAddress: EgressClientAddress;
   otherAddress: EgressClientAddress;
   host: string;
   port: number;

@@ -4,6 +4,7 @@ import type {
   EgressForwardRead,
   EgressForwardRevocation,
 } from "@werft-ai/platform";
+import { egressClientAddressOf } from "@werft-ai/platform";
 import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
@@ -128,10 +129,15 @@ export function createPostgresEgressForwardBinding(
         .from(workerCredentials)
         .where(byToken(tokenHash))
         .limit(1);
-      if (!token?.live || token.binding === null) return { outcome: "gone" };
-      return token.binding === client
+      // A binding that is no address is the session's id still: not bound.
+      const first =
+        token?.live && token.binding !== null
+          ? egressClientAddressOf(token.binding)
+          : null;
+      if (first === null) return { outcome: "gone" };
+      return first === client
         ? { outcome: "held" }
-        : { outcome: "moved", first: token.binding };
+        : { outcome: "moved", first };
     },
 
     revoke({ tokenHash, first, host, port }) {

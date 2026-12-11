@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   createEgressForwardService,
-  type EgressClientAddress,
   type EgressForwardMove,
   type EgressForwardServiceDeps,
   egressClientAddressOf,
   forwardHostOf,
 } from "./egress-forward-service.ts";
 import type {
+  EgressClientAddress,
   EgressForwardBindFinding,
   EgressForwardFinding,
   EgressForwardRevocation,
@@ -236,7 +236,7 @@ describe("the token held to the address that first asked", () => {
     const { answer, calls, recorded, revokes, moves } = service(
       LISTED("public"),
       {},
-      { outcome: "moved", first: "10.0.3.2" },
+      { outcome: "moved", first: address("10.0.3.2") },
     );
     expect(await answer("api.example.com", 443, address("10.0.9.9"))).toEqual(
       STALE,
@@ -251,7 +251,7 @@ describe("the token held to the address that first asked", () => {
       {
         attemptId: ATTEMPT,
         sessionId: SESSION,
-        firstAddress: "10.0.3.2",
+        firstAddress: address("10.0.3.2"),
         otherAddress: address("10.0.9.9"),
         host: "api.example.com",
         port: 443,
@@ -263,7 +263,7 @@ describe("the token held to the address that first asked", () => {
     const { answer, calls, recorded } = service(
       { outcome: "unlisted" },
       {},
-      { outcome: "moved", first: "10.0.3.2" },
+      { outcome: "moved", first: address("10.0.3.2") },
     );
     expect(await answer("API.example.com")).toEqual(STALE);
     expect(calls).toEqual(["find", "bind", "revoke"]);
@@ -274,7 +274,7 @@ describe("the token held to the address that first asked", () => {
     const { answer, moves } = service(
       LISTED("public"),
       {},
-      { outcome: "moved", first: "10.0.3.2" },
+      { outcome: "moved", first: address("10.0.3.2") },
       { revoked: false },
     );
     expect(await answer("api.example.com", 443, address("10.0.9.9"))).toEqual(
