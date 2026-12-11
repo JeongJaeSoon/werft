@@ -30,7 +30,7 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { hashWebSessionToken } from "./auth.ts";
+import { hashWebSessionToken } from "../api/auth.ts";
 import {
   LOGIN_RECOVERY_EXIT,
   type LoginRecoveryIo,

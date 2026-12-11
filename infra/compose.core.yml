@@ -138,7 +138,7 @@ services:
         # The first deploy of an empty installation only; the console keeps
         # the settings after.
         if [ -n "$$SETTINGS_DOCUMENT" ]; then
-          bun run apps/control-host/src/api/settings.ts seed --document "$$SETTINGS_DOCUMENT"
+          bun run apps/control-host/src/cli/settings.ts seed --document "$$SETTINGS_DOCUMENT"
         fi
     environment:
       # Always the compose postgres, never an ambient DATABASE_URL: `up`
@@ -330,7 +330,7 @@ services:
       # api-key, not none: in `none` mode /v1 takes any X-Owner-Id as the
       # caller's identity, so anything that reaches this port could act as
       # any owner. Issue a key with
-      # `docker compose exec api bun run apps/control-host/src/api/keys.ts create <owner>
+      # `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
       # --scopes sessions:read,sessions:write`.
       # /internal routes carry their own worker authentication either way.
       AUTH_MODE: ${AUTH_MODE:-api-key}
@@ -737,8 +737,8 @@ services:
       - -c
       - >-
         while sleep "$$(( $${MAINTENANCE_INTERVAL_SEC} - $$(date +%s) % $${MAINTENANCE_INTERVAL_SEC} ))"; do
-        bun run apps/control-host/src/api/checkpoint-gc.ts;
-        bun run apps/control-host/src/api/session-archive.ts;
+        bun run apps/control-host/src/cli/checkpoint-gc.ts;
+        bun run apps/control-host/src/cli/session-archive.ts;
         done
     restart: unless-stopped
     environment:

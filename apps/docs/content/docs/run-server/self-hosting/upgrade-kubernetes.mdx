@@ -324,7 +324,7 @@ kubectl -n werft exec deploy/werft-api -- env \
   WORKER_GATEWAY_URL='<WORKER_GATEWAY_URL of the scheduler of the target revision>' \
   WORKER_IMAGE='<worker image of the target revision>' WORKER_IMAGE_RUNTIME='<its runtime JSON>' \
   WORKER_IMAGE_PREVIOUS='<workerPrevious of that revision>' WORKER_IMAGE_PREVIOUS_RUNTIME='<its runtime JSON>' \
-  bun run apps/control-host/src/api/upgrade-check.ts
+  bun run apps/control-host/src/cli/upgrade-check.ts
 ```
 
 두 gateway 주소는 scheduler Deployment의 `WORKER_GATEWAY_URL`이다. 되돌릴 revision의 값은 `helm get manifest --revision <revision>`에 있다. 둘이 다르면 slot을 쥔 worker의 세션이 `worker_ends`로 오른다. 배포된 scheduler가 이미지 목록으로 돌면 `UPGRADE_DEPLOYED_WORKER_IMAGE`로 시작하는 네 값 대신 그 scheduler의 `WORKER_IMAGES`를 `UPGRADE_DEPLOYED_WORKER_IMAGES`로 넣는다. 그 설치의 api Pod도 `WORKER_IMAGES`를 가지므로, 단일 이미지 revision으로 되돌리는 검사는 `env -u WORKER_IMAGES`로 그 값을 빼고 돌린다. 빼지 않으면 `WORKER_IMAGES replaces WORKER_IMAGE`로 `check_failed`다. 되돌릴 revision을 runtime 없이 배포했다면 `WORKER_IMAGE_RUNTIME`은 그 릴리스 manifest의 `workerRuntime`에서 얻는다([이미지 목록 설치의 upgrade](#이미지-목록-설치의-upgrade)의 `KNOWN`과 같다). 비우면 `check_failed`다. 되돌릴 revision도 목록이면 `WORKER_IMAGE`로 시작하는 네 값 대신 그 revision의 scheduler가 받은 `WORKER_IMAGES`를 넣는다(`helm get manifest --revision <revision>`에 있다).

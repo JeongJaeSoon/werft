@@ -32,7 +32,7 @@ spec:
             - name: checkpoint-gc
               image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
               imagePullPolicy: {{ .Values.images.pullPolicy }}
-              args: ["bun", "run", "apps/control-host/src/api/checkpoint-gc.ts"]
+              args: ["bun", "run", "apps/control-host/src/cli/checkpoint-gc.ts"]
               env:
                 {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 16 }}
                 - name: CHECKPOINT_GC_DRY_RUN
