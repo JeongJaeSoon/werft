@@ -262,6 +262,32 @@ describe("the bind through the egress proxy", () => {
     });
     expect(proxy.heads).toHaveLength(1);
   });
+
+  test("a proxy that cannot be reached is logged by its error code alone, with no address", async () => {
+    for (const [proxy, code] of [
+      ["http://127.0.0.1:1", "ECONNREFUSED"],
+      ["http://egress-proxy.invalid:3128", "ENOTFOUND"],
+    ] as const) {
+      const time = clock();
+      const bind = createEgressBind({
+        proxy: new URL(proxy),
+        totalMs: 2_000,
+        now: time.now,
+        pause: time.pause,
+      });
+      const warned: Array<[string, Record<string, unknown>]> = [];
+      await claimWithBoundToken(
+        claimAnswer(reportToken()) as BootstrapClaimResponse,
+        bind,
+        (message, fields) => warned.push([message, fields]),
+      );
+      expect(warned.map(([, fields]) => fields.reason)).toEqual([code]);
+      const line = JSON.stringify(warned);
+      expect(line).not.toMatch(/\d{1,3}(?:\.\d{1,3}){3}:\d+/);
+      expect(line).not.toMatch(/[A-Za-z][\w.-]*:\d+/);
+      expect(line).not.toContain(new URL(proxy).hostname);
+    }
+  });
 });
 
 describe("the gateway client's claim", () => {

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { WorkerCapabilities } from "@werft-ai/contracts";
 import {
   createEgressForwardService,
   type EgressClientAddress,
@@ -102,13 +103,14 @@ integration("a forward token's first questions on PostgreSQL", () => {
 
   /**
    * A claimed attempt whose workspace allows api.example.com:443, its
-   * unbound forward token, and the API's answer to the proxy over the pool.
+   * unbound forward token, and the API's answers to the proxy over the pool.
    */
-  async function forwarding() {
+  async function forwarding(capabilities?: WorkerCapabilities) {
     const worker = await claimedSession(
       asDb(),
       testWorkerGateway(asDb(), CATALOG),
       OWNER,
+      capabilities === undefined ? {} : { capabilities },
     );
     const attemptId = worker.scope.attempt_id;
     const [agent] = await db
@@ -170,6 +172,8 @@ integration("a forward token's first questions on PostgreSQL", () => {
         ? "allow"
         : outcome.answer.reason;
     };
+    const start = (client: string) =>
+      service.start({ tokenHash, client: peer(client) });
     const report = async () => {
       const [row] = await db
         .select({
@@ -207,6 +211,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
       tokenHash,
       moves,
       answer,
+      start,
       report,
       revocations,
       refusals,
@@ -214,19 +219,25 @@ integration("a forward token's first questions on PostgreSQL", () => {
   }
 
   /**
-   * The first question's binding, written on its own connection and not
-   * committed until `end` is called: the token's row stays locked.
+   * The first question's binding, or the worker's bind at the start, written
+   * on its own connection and not committed until `end` is called: the
+   * token's row stays locked.
    */
   async function bindingHeld(
     tokenHash: Uint8Array,
     client: string,
+    by: "bind" | "start" = "bind",
   ): Promise<{ outcome: string; end(): Promise<void> }> {
     const connection: PoolClient = await pool.connect();
     await connection.query("BEGIN");
     try {
-      const bound = await createPostgresEgressForwardBinding(
+      const binding = createPostgresEgressForwardBinding(
         drizzle(connection, { schema }) as unknown as Database,
-      ).bind({ tokenHash, client: peer(client) });
+      );
+      const question = { tokenHash, client: peer(client) };
+      const bound = await (by === "start"
+        ? binding.start(question)
+        : binding.bind(question));
       return {
         outcome: bound.outcome,
         async end() {
@@ -332,5 +343,78 @@ integration("a forward token's first questions on PostgreSQL", () => {
     expect(moves).toEqual([]);
     expect(await revocations()).toEqual([]);
     expect(await refusals()).toEqual([]);
+  }, 20_000);
+
+  test("a start bind from another address waits on the first, reads moved, and revokes the token with no refused row", async () => {
+    const {
+      worker,
+      attemptId,
+      tokenHash,
+      moves,
+      answer,
+      start,
+      report,
+      revocations,
+      refusals,
+    } = await forwarding({ egress_start_bind: true });
+    const holder = await bindingHeld(tokenHash, THIEF, "start");
+    let started: ReturnType<typeof start> | undefined;
+    try {
+      expect(holder.outcome).toBe("held");
+      // One loser only: a second would read the token already revoked.
+      started = start(WORKER);
+      expect(await waits(started)).toBe("waited");
+      expect(await waitingOnLocks(1)).toBe(1);
+    } finally {
+      await holder.end();
+    }
+    expect(await started).toEqual({ bound: false, elsewhere: true });
+    expect(await report()).toEqual({ binding: THIEF, revoked: true });
+    expect(moves).toEqual([
+      {
+        attemptId,
+        sessionId: worker.sessionId,
+        firstAddress: peer(THIEF),
+        otherAddress: peer(WORKER),
+        via: "start_bind",
+      },
+    ]);
+    expect(await revocations()).toEqual([
+      {
+        targetRef: {
+          session_id: worker.sessionId,
+          turn_id: null,
+          request_id: null,
+        },
+        result: {
+          attempt_id: attemptId,
+          reason: "source_address_changed",
+          via: "start_bind",
+        },
+      },
+    ]);
+    expect(await refusals()).toEqual([]);
+    expect(await answer(WORKER)).toBe("stale");
+  }, 20_000);
+
+  test("start binds from the same address wait on the first and read held", async () => {
+    const { tokenHash, moves, answer, start, report, revocations, refusals } =
+      await forwarding({ egress_start_bind: true });
+    const holder = await bindingHeld(tokenHash, WORKER, "start");
+    let started: Promise<unknown[]> | undefined;
+    try {
+      expect(holder.outcome).toBe("held");
+      started = Promise.all([start(WORKER), start(`::ffff:${WORKER}`)]);
+      expect(await waits(started)).toBe("waited");
+      expect(await waitingOnLocks(2)).toBe(2);
+    } finally {
+      await holder.end();
+    }
+    expect(await started).toEqual([{ bound: true }, { bound: true }]);
+    expect(await report()).toEqual({ binding: WORKER, revoked: false });
+    expect(moves).toEqual([]);
+    expect(await revocations()).toEqual([]);
+    expect(await refusals()).toEqual([]);
+    expect(await answer(WORKER)).toBe("allow");
   }, 20_000);
 });

@@ -109,12 +109,24 @@ export function createEgressBind(options: {
         reason = `the egress proxy answered ${status}`;
         if (status !== 503) return { bound: false, reason };
       } catch (error) {
-        reason = messageOf(error);
+        reason = failureOf(error);
       }
       if (deadline - now() <= pauseMs) return { bound: false, reason };
       await pause(pauseMs);
     }
   };
+}
+
+/**
+ * A socket error's code (ECONNREFUSED, ENOTFOUND), never its message, which
+ * names the proxy's address. Errors without one are this file's own words.
+ */
+function failureOf(error: unknown): string {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? error.code
+      : undefined;
+  return typeof code === "string" && code !== "" ? code : messageOf(error);
 }
 
 /**
