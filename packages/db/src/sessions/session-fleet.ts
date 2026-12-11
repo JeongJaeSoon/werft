@@ -25,21 +25,19 @@ type FleetSources = Pick<
 
 const ID_PREFIX = /^[0-9a-f-]+$/;
 
-/**
- * The sessions the viewer may see, cleaned up or not: what money spent is
- * summed over, since a cleanup hides a session and does not unspend its cost.
- */
-function sessionScope(
+function filterSessions(
   db: Database,
   sources: Pick<FleetSources, "titleDeletedAt">,
   ownerId: string,
   query: CountSessionsQuery,
   viewer: SessionViewer,
+  hideCleanedUp: boolean,
 ) {
   const q = query.q?.toLowerCase();
   return and(
     eq(sessions.ownerId, ownerId),
     sessionVisibleTo(db, viewer),
+    hideCleanedUp ? not(sessionCleanedUp(sessions.id)) : undefined,
     query.relation === undefined || query.relation === "all"
       ? undefined
       : sessionRelationIs(db, viewer, query.relation),
@@ -67,10 +65,21 @@ export function sessionFilter(
   query: CountSessionsQuery,
   viewer: SessionViewer,
 ) {
-  return and(
-    sessionScope(db, sources, ownerId, query, viewer),
-    not(sessionCleanedUp(sessions.id)),
-  );
+  return filterSessions(db, sources, ownerId, query, viewer, true);
+}
+
+/**
+ * The sessions the viewer may see, cleaned up or not: what money spent is
+ * summed over, since a cleanup hides a session and does not unspend its cost.
+ */
+function sessionScope(
+  db: Database,
+  sources: Pick<FleetSources, "titleDeletedAt">,
+  ownerId: string,
+  query: CountSessionsQuery,
+  viewer: SessionViewer,
+) {
+  return filterSessions(db, sources, ownerId, query, viewer, false);
 }
 
 // From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
