@@ -478,6 +478,7 @@ export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-thread-bot-turns.ts";
+export * from "./surface/task-proposal-messages.ts";
 export * from "./usage/agent-usage.ts";
 export * from "./usage/metrics-reader.ts";
 export * from "./usage/usage-reader.ts";

@@ -102,6 +102,8 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 | Slack 이벤트 전체 (`slack_events_global_per_minute`, 화면 없음) | 1000 | 정수 1–100000. api 프로세스 하나가 1분에 받는 서명이 맞는 Slack 이벤트 수(모든 에이전트 합). 서명이 틀린 요청은 세지 않는다 | `429 RATE_LIMITED`와 `Retry-After`. Slack이 다시 보낸다 |
 | Slack 이벤트 에이전트 (`slack_events_agent_per_minute`, 화면 없음) | 600 | 정수 1–100000. 에이전트 하나에 온 사람의 글과 그 에이전트 앱 자신의 글을 1분에 센 수 | Slack 이벤트 전체와 같다 |
 | Slack 이벤트 봇 (`slack_events_bot_per_minute`, 화면 없음) | 120 | 정수 1–100000. 에이전트 하나에 온 다른 봇의 글을 1분에 센 수. 사람의 글과 따로 세므로 봇 글이 몰려도 사람의 멘션은 429를 받지 않는다 | Slack 이벤트 전체와 같다 |
+| 작업 제안이 열린 시간 (`task_proposal_open_sec`, 화면 없음) | 86400 (하루) | 정수 60–2592000초(30일). 에이전트가 Slack 스레드에 낸 작업 제안의 **시작** 버튼을 누를 수 있는 시간이다. 제안을 낼 때 읽으므로, 바꾸면 그 뒤에 낸 제안부터 닿는다 | reconciler가 제안을 `expired`로 닫고, Slack role이 그 글에서 **시작** 버튼을 지우고 기한이 지났다는 줄을 단다. 아직 Slack에 올리지 못한 제안은 올리지 않는다 |
+| pass마다 닫는 작업 제안 (`task_proposals_closed_per_pass`, 화면 없음) | 50 | 정수 1–10000. reconciler가 pass 하나(10초마다)에 닫는 기한 지난 제안의 수다. pass마다 읽는다 | 남은 제안은 다음 pass에서 닫는다. 그동안 **시작**을 누르면 기한이 지났다고 답한다 |
 
 세션은 받은 메시지를 몇 개든 그 세션의 줄에 받은 차례로 세운다. 앞 turn이 끝나면 다음 turn이 돈다. 쌓인 메시지가 쓰는 자리는 입력 보관 한도가 막는다. 옛 키 `queued_input_limit_per_session`(옛 env `QUEUED_INPUT_LIMIT_PER_SESSION`)은 화면에서 빠졌다. API는 이 키를 받아 저장하지만 어디에도 쓰지 않으며, 다음 릴리스에서 지운다.
 
