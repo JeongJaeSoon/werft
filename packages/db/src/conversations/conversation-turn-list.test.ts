@@ -1230,9 +1230,67 @@ describe("one conversation turn, with what it answered", () => {
       post: { channelId: PUBLIC, ts: "1764000100.000200" },
     });
     expect(row?.slackOnly).toBeNull();
+    expect(row?.proposal).toBeNull();
     expect(row?.item.id as string).toBe(turnId);
     // Another agent's view of it is none.
     expect(await detail(turnId, OTHER_AGENT)).toBeNull();
+  });
+
+  test("a proposing turn names its effect, its proposal's state and the result the started task's close gives", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const proposing = async (effect: string) => {
+      const turnId = await turn({
+        conversationId,
+        topicId: place.id,
+        at: "2026-11-25 10:00:01+00",
+        requester: { kind: "agent", id: AGENT },
+      });
+      await client.query(
+        `UPDATE conversation_turns SET decision = 'propose_task',
+          task_draft = '{"goal":"g","done_when":"d"}'::jsonb,
+          answer_text = 'words', task_effect = $2 WHERE id = $1`,
+        [turnId, effect],
+      );
+      return turnId;
+    };
+    const skipped = await proposing("open_proposal");
+    const proposed = await proposing("proposed");
+    const sessionId = randomUUID();
+    await client.query(
+      `INSERT INTO sessions (id, workspace_id, owner_id, repository_mode,
+        admission_state, task_closed_reason)
+       VALUES ($1, $2, 'owner', 'none', 'closed', 'completed')`,
+      [sessionId, WORKSPACE],
+    );
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+        topic_id, turn_id, source_ts, draft, state, expires_at,
+        started_by_user_id, started_at, started_session_id)
+       VALUES ($1, $2, $3, $4, $5, $6, '1764000100.000200',
+        '{"goal":"g","done_when":"d"}'::jsonb, 'started',
+        now() + interval '1 day', $7, now(), $8)`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        AGENT,
+        conversationId,
+        place.id,
+        proposed,
+        USER,
+        sessionId,
+      ],
+    );
+    // One that posted nothing is the judgments' list's, as an unanswered one is.
+    expect(await detail(skipped)).toBeNull();
+    expect((await read()).items.map((item) => item.id as string)).toEqual([
+      proposed,
+    ]);
+    expect((await detail(proposed))?.proposal).toEqual({
+      effect: "proposed",
+      state: "started",
+      result: "completed",
+    });
   });
 
   test("a web message's kept text and the answer, as written, read only when asked for", async () => {

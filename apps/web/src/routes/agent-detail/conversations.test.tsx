@@ -599,6 +599,36 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     );
   });
 
+  test("a proposing turn shows its proposal's result and its words under the proposal's title", async () => {
+    const proposing = turn(1, { decision: "propose_task" });
+    serve(
+      [proposing],
+      detail(1, {
+        turn: proposing,
+        answer: { body: "이 오류를 고치는 작업을 열까요?", body_state: null },
+        proposal: { effect: "proposed", state: "expired", result: "expired" },
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await within(await table()).findByRole("button", {
+        name: /대화 턴 자세히 보기/,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+    const part = (
+      await within(dialog).findByRole("heading", {
+        name: "작업 제안",
+      })
+    ).closest("section");
+    expect(part?.textContent).toBe("작업 제안만료됨");
+    const words = within(dialog)
+      .getByRole("heading", { name: "제안 글" })
+      .closest("section");
+    expect(words?.textContent).toContain("이 오류를 고치는 작업을 열까요?");
+    expect(dialog.textContent).not.toContain("에이전트 답");
+  });
+
   test.each([
     ["unavailable", "글을 불러오지 못했습니다"],
     [
