@@ -9,7 +9,6 @@ import {
   parseJsonBody,
 } from "../../app.ts";
 import type { LostCheckpointNoticesAdmin } from "../../lost-checkpoint-notices.ts";
-import { mapped } from "../errors.ts";
 
 /** The console's banner for checkpoints a test installation gave up at start. */
 export function registerLostCheckpointNoticeRoutes(
@@ -17,7 +16,7 @@ export function registerLostCheckpointNoticeRoutes(
   admin: LostCheckpointNoticesAdmin,
 ) {
   apiRoute(router, "listLostCheckpointNotices", async (context) => {
-    const read = await mapped(() => admin.read(context.get("caller")));
+    const read = await admin.read(context.get("caller"));
     return jsonWithSchema(context, lostCheckpointNoticesSchema, read);
   });
 
@@ -26,7 +25,7 @@ export function registerLostCheckpointNoticeRoutes(
       context,
       closeLostCheckpointNoticesRequestSchema,
     );
-    const left = await mapped(() => admin.close(context.get("caller"), body));
+    const left = await admin.close(context.get("caller"), body);
     return jsonWithSchema(context, lostCheckpointNoticesSchema, left);
   });
 }

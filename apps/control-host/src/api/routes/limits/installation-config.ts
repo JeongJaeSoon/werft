@@ -10,14 +10,13 @@ import {
   parseJsonBody,
 } from "../../app.ts";
 import type { InstallationConfigAdmin } from "../../installation-config.ts";
-import { mapped } from "../errors.ts";
 
 export function registerInstallationConfigRoutes(
   router: ApiRouter,
   admin: InstallationConfigAdmin,
 ) {
   apiRoute(router, "getInstallationConfig", async (context) => {
-    const read = await mapped(() => admin.read(context.get("caller")));
+    const read = await admin.read(context.get("caller"));
     return jsonWithSchema(context, installationConfigSchema, read);
   });
 
@@ -26,9 +25,7 @@ export function registerInstallationConfigRoutes(
       context,
       updateInstallationConfigRequestSchema,
     );
-    const changed = await mapped(() =>
-      admin.change(context.get("caller"), body),
-    );
+    const changed = await admin.change(context.get("caller"), body);
     return jsonWithSchema(
       context,
       updateInstallationConfigResponseSchema,
