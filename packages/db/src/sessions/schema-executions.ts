@@ -574,9 +574,9 @@ export const workerImageRefusals = pgTable(
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
 // worker's own calls, each egress purpose its egress proxy route (`mcp` only
-// for a session whose agent release names a server). `egress_report` opens
-// nothing: the engine's proxy variables carry it so the forward proxy can say
-// which attempt it turned away (`egress_denials`). All of them are issued,
+// for a session whose agent release names a server). `egress_report` carries
+// no credential: the forward proxy reads it to ask what the attempt may reach
+// and to name what it turned away (`egress_denials`). All of them are issued,
 // extended and revoked together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",

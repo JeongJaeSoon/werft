@@ -32,7 +32,10 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { connectionNetworkCheck } from "./connection-network.ts";
-import { egressCredentialRoute } from "./egress-credential-route.ts";
+import {
+  egressCredentialHosts,
+  egressCredentialRoute,
+} from "./egress-credential-route.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
 // credential-route check; only name resolution is a table.
@@ -66,6 +69,7 @@ let db: schema.Database;
 let service: EgressDestinationService;
 let deps: EgressDestinationServiceDeps;
 let store: ReturnType<typeof createPostgresEgressDestinationStore>;
+let mcpServersOfA: string[];
 const ws = { a: "", b: "" };
 const people = { admin: "", member: "", adminB: "" };
 const agentsOf = { a: "", b: "" };
@@ -202,6 +206,13 @@ beforeEach(async () => {
     origin: "import",
   });
   store = createPostgresEgressDestinationStore(db);
+  mcpServersOfA = ["https://mcp.example.com/v1/mcp"];
+  const sources = {
+    listed: { credential: ["github.com:443"], private: [] },
+    connectionEndpoints: () => store.connectionEndpoints(),
+    mcpServerUrls: async (workspaceId: string) =>
+      workspaceId === ws.a ? mcpServersOfA : [],
+  };
   deps = {
     authorization: createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
@@ -213,12 +224,10 @@ beforeEach(async () => {
       async () => ["postgres", "10.0.0.9"],
       lookup,
     ),
-    credentialRoute: egressCredentialRoute({
-      listed: { credential: ["github.com:443"], private: [] },
-      connectionEndpoints: () => store.connectionEndpoints(),
-      mcpServerUrls: async (workspaceId) =>
-        workspaceId === ws.a ? ["https://mcp.example.com/v1/mcp"] : [],
-    }),
+    credentialRoute: egressCredentialRoute(sources),
+    credentialHosts: egressCredentialHosts(sources),
+    resolve: async (host) =>
+      (await lookup(host)).map((answer) => answer.address),
   };
   service = createEgressDestinationService(deps);
 });
@@ -406,6 +415,36 @@ describe("what is never an allowed address", () => {
       (await service.add(admin(), { host: "github.com", port: 8443 }))
         .destination.port,
     ).toBe(8443);
+  });
+
+  test("an IP address a credential host answers at the same port", async () => {
+    expect(
+      await refusal(service.add(admin(), { host: "140.82.112.3" })),
+    ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("the same IP address at another port is added", async () => {
+    const { destination } = await service.add(admin(), {
+      host: "140.82.112.3",
+      port: 8443,
+    });
+    expect([destination.host, destination.port]).toEqual([
+      "140.82.112.3",
+      8443,
+    ]);
+  });
+
+  test("a row kept before its address became a credential host's stays", async () => {
+    mcpServersOfA = [];
+    await service.add(admin(), { host: "93.184.216.41" });
+    mcpServersOfA = ["https://mcp.example.com/v1/mcp"];
+    expect(
+      await refusal(service.add(admin(), { host: "93.184.216.41" })),
+    ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
+    expect(
+      (await service.list(admin())).items.map((row) => [row.host, row.port]),
+    ).toEqual([["93.184.216.41", 443]]);
   });
 });
 
