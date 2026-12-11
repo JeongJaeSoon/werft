@@ -114,6 +114,10 @@ describe("workerConfigFromEnv", () => {
       requestTimeoutMs: 30_000,
       startupTimeoutMs: 3_600_000,
     });
+    expect(workerConfigFromEnv(launched).attachLimits).toEqual({
+      maxBytes: 2_147_483_648,
+      timeoutMs: 300_000,
+    });
   });
 
   test("takes the turn tool call limit the scheduler passed, 500 otherwise", () => {

@@ -78,7 +78,9 @@ chmod 700 "$run"
 
 # The same overrides as tests/e2e/compose.yml: ephemeral loopback ports, so
 # this stack never fights another one (this machine's 3000 may be taken);
-# no service restarting on its own after a daemon crash; at most VERIFY_EXECUTION_NETWORK_LIMIT
+# no service restarting on its own after a daemon crash, but the scheduler,
+# reconciler and slack loops restarting on a failed exit, as the product's
+# do after three failed passes in a row; at most VERIFY_EXECUTION_NETWORK_LIMIT
 # worker networks on the daemon; idle workers that end after 120 seconds
 # unless WORKER_IDLE_TIMEOUT_SEC says otherwise (the reasons are in that
 # file).
@@ -104,7 +106,7 @@ services:
     ports: !override
       - "127.0.0.1:${console_port}:3000"
   scheduler:
-    restart: "no"
+    restart: on-failure
     environment:
       EXECUTION_NETWORK_LIMIT: "${VERIFY_EXECUTION_NETWORK_LIMIT:-$default_network_limit}"
       WORKER_IDLE_TIMEOUT_SEC: "${WORKER_IDLE_TIMEOUT_SEC:-120}"
@@ -113,11 +115,11 @@ services:
   conversation-runtime:
     restart: "no"
   reconciler:
-    restart: "no"
+    restart: on-failure
   maintenance:
     restart: "no"
   slack:
-    restart: "no"
+    restart: on-failure
 EOF
 
 {

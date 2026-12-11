@@ -22,8 +22,9 @@ import { docker } from "./docker.ts";
  * The slack loop passes every 2 s, so it fails three passes in a row in the
  * outage and exits; it comes back as the product's would, through its
  * restart policy (tests/e2e/compose.yml). Until it is back its name answers
- * nothing, and the API grants no egress while an installation host does not
- * answer. Its restart count and log are read the way postgres is stopped.
+ * nothing, and the API keeps granting egress against the addresses that name
+ * answered with in the last five minutes. Its restart count and log are read
+ * the way postgres is stopped.
  */
 const api = new Api(await e2eStack());
 const TIMEOUT = 600_000;
