@@ -74,8 +74,8 @@ Codex エンジン（種類 `openai_responses`）の接続はもう作れませ�
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/settings.ts export > settings.json
-docker exec -i "$API_CONTAINER" bun run apps/control-host/src/api/settings.ts import --document - --dry-run < settings.json
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts export > settings.json
+docker exec -i "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts import --document - --dry-run < settings.json
 ```
 
 API_CONTAINER はこの設置の status と project label で確認します。Kubernetes では、次の package script に設置バージョンのリポジトリ checkout とホストの Bun・kubectl が必要です。`bun run settings:k8s export` と `bun run settings:k8s import --document - --dry-run` に置き換えます。dry-run の追加項目とエラーを確認してから、同じコマンドから `--dry-run` を外して import します。既存の DB の行をファイルの内容で無条件に上書きするツールではありません。接続の `models` は新しい接続を加えるときに一緒に入り、既存の接続の一覧はコンソールで変えます。以前のバージョンが書き出したドキュメントの `model_families` は、読み込んで捨てます。資格情報は文書に `"stored": true` とだけ書き、値はコンソールで入れます。

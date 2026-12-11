@@ -43,6 +43,11 @@ export {
   enqueueWorkerImageReplacedNotices,
 } from "./model-cut-notices.ts";
 export {
+  actorStillMember,
+  lockActorAccount,
+  lockPeople,
+} from "./people-locks.ts";
+export {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,

@@ -21,7 +21,6 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { lockActorAccount } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   authzDecisions,
@@ -32,6 +31,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { lockActorAccount } from "./people-locks.ts";
 
 function decisionRow({ request, decision }: DecisionEntry) {
   const { subject, resource, access } = request;

@@ -47,6 +47,7 @@ export * from "./access-control/agent-authority.ts";
 export * from "./access-control/agent-caller-limits.ts";
 export * from "./access-control/agent-identities.ts";
 export * from "./access-control/agent-ownership.ts";
+export * from "./access-control/api-key-records.ts";
 export * from "./access-control/api-keys.ts";
 export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";

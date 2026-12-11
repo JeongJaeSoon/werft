@@ -30,4 +30,4 @@ fullname="${fullname:0:50}"
 fullname="${fullname%-}"
 
 exec kubectl -n "$NAMESPACE" exec "deploy/${fullname}-api" -i -c api -- \
-  bun run "apps/control-host/src/api/${cli}.ts" "$@"
+  bun run "apps/control-host/src/cli/${cli}.ts" "$@"

@@ -21,6 +21,7 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { CONVERSATION_TURN_EXIT, main } from "../cli/conversation-turn.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import {
   assertConversationTurnDispatch,
@@ -34,7 +35,6 @@ import {
   OPERATOR_TURN_TAKE_MS,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
-import { CONVERSATION_TURN_EXIT, main } from "./conversation-turn.ts";
 
 const CURRENT = ["runtime", "bearer", "current", "0123456789abcdef"].join("-");
 const PREVIOUS = ["runtime", "bearer", "previous", "0123456789abcdef"].join(

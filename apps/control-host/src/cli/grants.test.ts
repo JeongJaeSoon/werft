@@ -26,7 +26,7 @@ import {
 const SESSION = "0B9F1C2E-6A4D-4E8B-9C3F-1D2E3F4A5B6C";
 
 const GRANTS_USAGE =
-  "Usage: bun run apps/control-host/src/api/grants.ts revoke <session_id> --reason <text>";
+  "Usage: bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>";
 
 type GrantsCase = CliCase<GrantsCommand>;
 

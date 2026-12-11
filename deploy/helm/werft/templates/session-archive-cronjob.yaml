@@ -34,7 +34,7 @@ spec:
             - name: session-archive
               image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
               imagePullPolicy: {{ .Values.images.pullPolicy }}
-              args: ["bun", "run", "apps/control-host/src/api/session-archive.ts"]
+              args: ["bun", "run", "apps/control-host/src/cli/session-archive.ts"]
               env:
                 {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 16 }}
                 - name: LOG_LEVEL

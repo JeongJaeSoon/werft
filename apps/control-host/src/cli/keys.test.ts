@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
-import {
-  type ApiKeyWriter,
-  hashApiKey,
-  issueApiKey,
-  type KeysCommand,
-  parseKeysCommand,
-} from "./keys.ts";
+import { type ApiKeyWriter, hashApiKey, issueApiKey } from "../api/keys.ts";
+import { type KeysCommand, parseKeysCommand } from "./keys.ts";
 import {
   type CliCase,
   type CliOption,
@@ -103,7 +98,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USER = "019a0000-0000-7000-8000-0000000000c1";
 
 const KEYS_USAGE =
-  "Usage: bun run apps/control-host/src/api/keys.ts create <owner_id> --scopes <scope>[,<scope>...]";
+  "Usage: bun run apps/control-host/src/cli/keys.ts create <owner_id> --scopes <scope>[,<scope>...]";
 /** The vocabulary in its own order, which is the order a key stores. */
 const SCOPES = [
   "sessions:read",

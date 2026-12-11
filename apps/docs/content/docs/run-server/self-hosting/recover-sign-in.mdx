@@ -33,14 +33,14 @@ outcome: "SSO가 망가진 설치에 비상 관리자나 복구 명령으로 다
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts status
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts status
 ```
 
 Kubernetes에서는 다음을 쓴다. 아래 단계의 다른 명령도 `status` 자리만 바꿔 같은 방식으로 돌린다.
 
 ```bash
 kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/api/login-recovery.ts status
+  bun run apps/control-host/src/cli/login-recovery.ts status
 ```
 
 출력은 stdout의 JSON 한 줄이다.
@@ -65,9 +65,9 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 비상 관리자도 들어오지 못하면 명령으로 바꾼다. `<공급자 id>`는 1단계 `providers`의 `id`다.
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts disable-provider --id <provider-id>
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts disable-provider --all
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts enable-password
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --id <provider-id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --all
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
 | 명령 | 하는 일 |
@@ -85,7 +85,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts
 비밀번호를 아는 admin이 없으면(모든 admin이 공급자로만 들어왔거나 비상 관리자가 비밀번호를 잊었다) 한 admin에게 한 번 쓰는 재설정 token을 낸다.
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts reset-password --email owner@example.com
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
 - 대상은 계정이 켜져 있고 가장 오래된 살아 있는 멤버십이 admin인 사람이다(로그인은 그 멤버십으로 들어간다). 비밀번호가 없어도 된다.

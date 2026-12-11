@@ -147,7 +147,7 @@ First [check the installation's context, namespace, and fullname](/run-server/se
 
 ```bash
 kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/api/keys.ts create <owner_id> \
+  bun run apps/control-host/src/cli/keys.ts create <owner_id> \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
 ```
 
@@ -161,8 +161,8 @@ Tell users whom to contact to revoke a key. The operator CLI in the checkout pro
 ```bash
 scripts/test-ops.sh key revoke <key_id>
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/grants.ts revoke <session_id> --reason <text>
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/grants.ts restore <session_id> --reason <text>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
 ```
 
 Replace API_CONTAINER with the API container id identified from this installation's status and Docker project label. On Kubernetes, prepare a checkout matching the installed version and host Bun and kubectl, then use `keys:k8s` and `grants:k8s`. Both `NAMESPACE` and `RELEASE` default to werft.

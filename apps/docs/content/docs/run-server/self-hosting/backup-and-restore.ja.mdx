@@ -52,7 +52,7 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
 docker exec -e CHECKPOINT_GC_DRY_RUN=1 "$API_CONTAINER" \
-  bun run apps/control-host/src/api/checkpoint-gc.ts
+  bun run apps/control-host/src/cli/checkpoint-gc.ts
 ```
 
 API_CONTAINERを今回のstatusとproject labelで特定します。出力の保持・削除対象を確認してから、dry-run用の環境変数を外して実行します。既定Compose projectの他の設置を選ばないでください。Kubernetesはchartの `checkpointGc.schedule` を使います。

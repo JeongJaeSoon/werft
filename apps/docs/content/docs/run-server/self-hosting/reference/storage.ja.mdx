@@ -244,8 +244,8 @@ AWS での作成と最小権限は [bucket の準備](/run-server/self-hosting/p
 ワークスペースの管理者（admin）が求めたときに、チャンネル会話ひとつの記録を削除する運用者コマンドです。API route はありません。API コンテナーでコマンドを実行できる運用者が実行します。まず `--dry-run` で削除する行数を確かめます。
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
 ```
 
 - **会話 id。** エージェントとチャンネルで `conversations` 表から探します: `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';`
@@ -265,10 +265,10 @@ lease(5 分)以内に使用量の報告が来ず、終わりのわからない�
 終わったターンの予約は reconciler が自分で精算します。三つの条件がすべて満たされたときです: ターンが終わった(セッションのターンは `cancelled`・`failed`、会話ターンは `decided`・`no_decision`・`voided_by_delete`)、呼び出しの lease が切れた、呼び出しを開いてから provider 呼び出しの最大時間(1 時間)が過ぎた。セッションの呼び出しは自分のターンを記録しないので、その attempt に終わっていないか結果のわからない(`outcome_unknown`)ターンがあれば待ち、呼び出しを開いた時刻の前後 5 分にかかるその attempt のターンがすべて `cancelled`・`failed` でなければなりません。押さえた分を返すのではなく、使ったものとして確定し `resolution: "estimated"` と記録します。それ以外の行(決定を待つ `outcome_unknown` のターン、ターンのない判断・要約の呼び出し)はこのコマンドで解消します。
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts list --limit 20
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --call <call-id> --by admin@example.com
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
 ```
 
 - **`list`。** 終わりのわからない予約を最も多く押さえている口座と、すべての口座の合計を、reconciler のログ(`Budget reservations of unknown end held`・`... reported`)と同じ名前、同じ数で出します(`accounts` の `unknown_count`・`held_cost_usd`・`held_tokens`、`total`)。`lines` は予約ごとの行で、印の古いものから並びます。呼び出し id(`call_id`)、種類(`call_kind`: `session`・`conversation`、どちらの台帳にも行がなければ `unlinked`)、口座とその月、押さえている金額、セッション id またはエージェント・会話ターンの id です。`--account` で一つの口座の行だけを見て、`--limit`(既定 100、最大 1000)で数を決めます。何も書きません。
@@ -290,8 +290,8 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts
 - **対象.** 最後の活動が休止期間より古いセッションです。実行中の turn、回答を待つ承認・質問、開いている push リクエストがあるセッションは飛ばします。移している間にセッションが再び動けば、そのセッションはそのままにします。
 - **書き方.** イベント 1000 個または 8 MiB ごとに `session-archive/<session id>/` の下へ JSONL.gz の object を一つ create-only で書き、legal hold を掛け、読み直して照合した後にだけ DB の行を削除します。`locked` 保護モードでだけ動きます。worker はこの key を読むことも書くこともできません。
 - **読み取り.** イベント一覧 API、SSE と `Last-Event-ID`、セッション一覧の最後のイベント時刻は、保管した範囲もそのまま反映します。API が object を読むため、保管したセッションは API に checkpoint object store が設定されているときだけ読めます。
-- **日程.** compose では `maintenance` サービスが checkpoint GC の後に週 1 回実行します（`MAINTENANCE_INTERVAL_SEC`、既定 604800 秒）。すぐに一度実行するには `docker compose exec maintenance bun run apps/control-host/src/api/session-archive.ts` を使います。Kubernetes では CronJob（`sessionArchive.schedule`、既定 `0 5 * * 0`）が実行します。
-- **元に戻す.** `bun run apps/control-host/src/api/session-archive.ts restore <session id>` が、そのセッションのイベントを同じ id で DB に戻します。object は hold が掛かったまま残ります。まだ対象なら次の pass が再び移すため、DB に置き続けるには先に休止期間を延ばすか 0 で無効にします。
+- **日程.** compose では `maintenance` サービスが checkpoint GC の後に週 1 回実行します（`MAINTENANCE_INTERVAL_SEC`、既定 604800 秒）。すぐに一度実行するには `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts` を使います。Kubernetes では CronJob（`sessionArchive.schedule`、既定 `0 5 * * 0`）が実行します。
+- **元に戻す.** `bun run apps/control-host/src/cli/session-archive.ts restore <session id>` が、そのセッションのイベントを同じ id で DB に戻します。object は hold が掛かったまま残ります。まだ対象なら次の pass が再び移すため、DB に置き続けるには先に休止期間を延ばすか 0 で無効にします。
 - **設定を読めないとき.** 保存した値を読めなければ、job は何も移さず `Session archive refused: its settings cannot be read` を残して 1 で終わります。画面で値を保存し直すと解除されます。
 - **バックアップ.** 保管した object はそのイベントの唯一のコピーです。bucket は DB とともに正本なので、両方を守ります（[Kubernetes 設置](/run-server/self-hosting/backup-and-restore#kubernetes-설치)）。
 

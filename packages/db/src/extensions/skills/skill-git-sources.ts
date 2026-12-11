@@ -19,7 +19,7 @@ import type {
   SkillSyncTrigger,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
-import { lockActorAccount } from "../../control-shared.ts";
+import { lockActorAccount } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { memberships, skillGitSources, users } from "../../schema.ts";

@@ -22,7 +22,6 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  earliestUnknownTurn,
   INPUT_RECEIPT_OPERATIONS,
   OPEN_TURN_STATUSES,
 } from "../control-shared.ts";
@@ -42,6 +41,7 @@ import {
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
+import { earliestUnknownTurn } from "./control-locks.ts";
 import type { ControlResultEvent } from "./control-observability.ts";
 import { terminateReceiptResult } from "./control-unit-of-work.ts";
 import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";

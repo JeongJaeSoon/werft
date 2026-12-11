@@ -116,7 +116,6 @@
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
-| `worker_launches` | `sessions` | Kiel |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |
 | `achievement_judgment_usage` | `sessions` | Kiel |
@@ -171,6 +170,7 @@
 | `unassigned_sessions` | `sessions` | Kiel |
 | `worker_credentials` | `sessions` | Kiel |
 | `worker_image_refusals` | `sessions` | Kiel |
+| `worker_launches` | `sessions` | Kiel |
 | `workers` | `sessions` | Kiel |
 | `workspace_egress_destinations` | `sessions` | Kiel. 워크스페이스의 허용한 주소(host:port, 워크스페이스 전체 또는 에이전트 하나). 워크스페이스 owner·admin이 더하고 빼며 receipt를 남긴다(`sessions/egress-destinations.ts`) |
 | `conversation_judgments` | `surface` | Wache |
