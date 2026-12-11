@@ -52,7 +52,6 @@ import {
 } from "@werft-ai/platform";
 import type { Server } from "bun";
 import { z } from "zod";
-import { booleanFlag } from "../boolean-flag.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
 // A bearer an operator could type from memory is not a lock.
@@ -110,27 +109,6 @@ export function conversationRuntimeConfigFromEnv(
     socketPath:
       env.CONVERSATION_TURN_SOCKET || DEFAULT_CONVERSATION_TURN_SOCKET,
   };
-}
-
-/**
- * Whether conversation turns are dispatched from people's messages. The
- * switch exists so that turning it on over a queue held in one process's
- * memory stops the API at start rather than losing turns at its next
- * restart. The Slack role's mention turns (rollout `on`) are queued in the
- * database itself, whatever it says.
- */
-export function assertConversationTurnDispatch(
-  env: Record<string, string | undefined>,
-  queue: Pick<ConversationTurnQueue, "durable">,
-): void {
-  const value = env.CONVERSATION_TURN_DISPATCH;
-  if (value === undefined || value === "") return;
-  if (!booleanFlag(value, "CONVERSATION_TURN_DISPATCH")) return;
-  if (!queue.durable) {
-    throw new Error(
-      "CONVERSATION_TURN_DISPATCH is on, but conversation turns are queued in this process's memory: a restart loses them and a second API process does not see them. Leave it off until the queue is in the database.",
-    );
-  }
 }
 
 /** Whether a bearer is one of the runtime's, compared as digests. */

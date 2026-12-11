@@ -508,7 +508,6 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 |---|---|---|---|
 | `CONVERSATION_RUNTIME_TOKEN` | api、会話ランタイム（同じ値） | なし | 32 文字以上。ランタイムの 4 つの route（`/internal/conversation-runtime/next-turn`、`/internal/conversation-runtime/turn-result`、`/internal/conversation-runtime/read-tool`、`/internal/conversation-runtime/decision-tool`）だけを開く bearer です。ほかの `/internal` route に送ると 403 になります。api にない場合は 4 つの route と運用者コマンドが無効になり、ランタイムにない場合はランタイムが起動を拒否します。Helm では Secret の同名の key です |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | なし | 交換中の古い bearer。新しい値と並べて受け付けます。古い値をここに、新しい値を `CONVERSATION_RUNTIME_TOKEN` に置き、api とランタイムを再起動したあと、この値を削除します |
-| `CONVERSATION_TURN_DISPATCH` | api | `false` | 人のメッセージを会話ターンへ渡すスイッチ。無効のままにします。ターンの待ち行列がメモリ上にある間に有効にすると、api は起動を拒否します |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 運用者コマンドが api にターンを渡す unix socket のパス。同じコンテナ内からのみ到達できます |
 | `CONVERSATION_TOPICS_DIR` | 会話ランタイム | compose と chart では `/conversation` | トピックごとの一時ディレクトリを作る tmpfs のパス。必須です |
 | `CONVERSATION_STATUS_FILE` | 会話ランタイム | `/tmp/conversation-runtime-status.json` | ランタイムが最後に api へ到達した時刻を書くファイル。healthcheck（`main.ts --health`）が読み、200 秒より古いと unhealthy になります |
