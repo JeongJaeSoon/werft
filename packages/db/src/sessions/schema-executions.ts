@@ -576,8 +576,9 @@ export const workerImageRefusals = pgTable(
 // worker's own calls, each egress purpose its egress proxy route (`mcp` only
 // for a session whose agent release names a server). `egress_report` carries
 // no credential: the forward proxy reads it to ask what the attempt may reach
-// and to name what it turned away (`egress_denials`). All of them are issued,
-// extended and revoked together, and a token only ever works for its own purpose.
+// and to name what it turned away (`egress_denials`), bound to its first asker's
+// address: another revokes it alone. All are issued, extended and revoked
+// together otherwise, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
