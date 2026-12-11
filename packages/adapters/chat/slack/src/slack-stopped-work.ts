@@ -138,6 +138,17 @@ export function stoppedWorkNotice(stopped: StoppedWork): SlackNoticeMessage {
 }
 
 /**
+ * A task closed by a stop before its first turn: the first cancelled input
+ * is the task's request, the rest waited behind it.
+ */
+export function closedNotice(cancelled: number) {
+  const waiting = cancelled - 1;
+  return waiting > 0
+    ? { message: "taskStoppedBeforeStartQueued" as const, count: waiting }
+    : { message: "taskStoppedBeforeStart" as const };
+}
+
+/**
  * The language that line is written in: the one the work's release fixes for
  * its answers, else its reader's (the sink reads it), else the deployment's.
  * The one place it is chosen.

@@ -67,6 +67,7 @@ import {
   type SlackAudience,
   type SlackChannelQuestion,
 } from "./slack-audience.ts";
+import { type BotTalkDeps, botTalkWaits } from "./slack-bot-talk.ts";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -100,6 +101,7 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import {
+  closedNotice,
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
@@ -196,17 +198,6 @@ class SlackLeaseLost extends Error {
   }
 }
 
-/**
- * A task closed by a stop before its first turn: the first cancelled input
- * is the task's request, the rest waited behind it.
- */
-function closedNotice(cancelled: number) {
-  const waiting = cancelled - 1;
-  return waiting > 0
-    ? { message: "taskStoppedBeforeStartQueued" as const, count: waiting }
-    : { message: "taskStoppedBeforeStart" as const };
-}
-
 /** How long a reply of work going on waits for its judgment. */
 export const SLACK_TASK_REPLY_WAIT_MS = 30_000;
 /** How soon a reply waiting for its judgment is looked at again. */
@@ -218,7 +209,7 @@ export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
  */
 export const SLACK_CLOSED_WORK_MENTION_RECHECK_MS = 5_000;
 
-export type SlackSessionHandlerDeps = {
+export type SlackSessionHandlerDeps = BotTalkDeps & {
   inbox: Pick<SurfaceInboundEventStore, "renew" | "followers">;
   /** The lease each effect is held under, renewed just before it. */
   leaseMs: number;
@@ -2751,12 +2742,14 @@ export function createSlackSessionHandler(
       await waitOutClosedWork(found, sessionId);
     }
     // Work stopped or paused: no turn, and a line enqueued, unless this
-    // mention resumes it and goes on to ask for its turn.
+    // mention resumes it and goes on to ask for its turn. A bot's mention
+    // waits for a person where the bot talk loops or makes no progress.
     if (
       found !== null &&
       sessionId !== null &&
       found.openedByTs !== event.ts &&
-      (await stoppedWorkEnds(caller, found, sessionId))
+      ((await stoppedWorkEnds(caller, found, sessionId)) ||
+        (fromBot && (await botTalkWaits(deps, claim, found, sessionId))))
     ) {
       return;
     }

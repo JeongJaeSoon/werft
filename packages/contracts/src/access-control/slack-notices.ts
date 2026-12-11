@@ -108,6 +108,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskStoppedBeforeStartQueued:
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
   nothingToStop: "지금 멈출 작업이 없어요.",
+  // A bot's mention in a thread where bot talk repeated itself or made no
+  // progress with no person in it: no turn until a person writes there.
+  botTalkWaitsForPerson:
+    "사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
   stopNotPermitted: "작업을 맡긴 사람만 멈출 수 있어요",
   // The session refused the stop for good. Input queued before the refused
   // interrupt may already be cancelled, so the line does not promise either way.
@@ -367,6 +371,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskStoppedBeforeStartQueued:
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
+    botTalkWaitsForPerson:
+      "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
     stopNotPermitted: "作業を依頼した人だけが止められます",
     stopFailed:
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
@@ -557,6 +563,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskStoppedBeforeStartQueued:
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
+    botTalkWaitsForPerson:
+      "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
     stopNotPermitted: "Only the person who asked for this task can stop it",
     stopFailed:
       "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",

@@ -11,6 +11,7 @@ import {
   CommitNoticeSender,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
+  createPostgresBotTalkFacts,
   createPostgresBoundReplyStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
@@ -283,6 +284,7 @@ export function slackSessionHandler(deps: {
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
+    botTalk: createPostgresBotTalkFacts(db),
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),

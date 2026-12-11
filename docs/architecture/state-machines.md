@@ -454,6 +454,37 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - `bot_id` 없이 사용자로 글을 쓰는 봇은 인입에서 사람으로 분류된다(이 절이 바꾼 것이 아니다). 그런 계정의 글은 이 절에서도 사람의 글로 판정된다. 참고로 붙는 답글에서는 뺀다.
 - 롤링 업그레이드 중 앞선 image는 이 판정을 모른다. 앞선 image가 받아 세션 append까지 간 답글·멘션은 지금처럼 세션의 거절로 끝나고 일반 실패 문구가 본인에게만 간다(봇에게는 가지 않는다). 줄도 resume도 없다. 앞선 image가 resume 뒤 첫 Slack 턴을 넣으면 그 턴에는 맥락이 없고, 그 뒤 턴에도 붙지 않는다.
 
+### 봇과 되풀이하거나 진전 없는 스레드의 봇 멘션(Slack)
+
+전이가 아니다. 허용된 봇의 멘션이 turn이 되는 문 앞에서 판정하고, 기다리기로 하면 turn을 만들지 않고 inbox 행을 처리 끝으로 닫는다. 세션은 `active` 그대로이고, admission도 turn도 상태가 바뀌지 않는다. 사람의 글은 이 판정을 지나지 않는다. 판정은 `packages/platform/src/surface/ports/bot-talk.ts`의 `botTalkVerdict`(순수 함수), 사실 읽기는 `packages/db/src/surface/bot-talk-facts.ts`, 부르는 곳은 `packages/adapters/chat/slack/src/slack-bot-talk.ts`의 `botTalkWaits`다. 스레드에 묶인 세션이 있고 그 스레드를 연 글이 아닌 봇 멘션만 본다(스레드의 첫 봇 멘션은 늘 돈다). 멈춘 작업의 판정 뒤, 지금의 봇 turn 수 세기 앞이다.
+
+| 사람이 마지막으로 낀 뒤의 봇 turn | 판정 |
+| --- | --- |
+| 같은 꼴이 `BOT_TALK_SAME_SHAPE_TIMES`(3)번 이어짐 | 사람을 기다림(`same_shape`) |
+| 진전 뒤 첫 봇 turn이 끝난 지 `BOT_TALK_QUIET_MS`(30분) 이상 | 사람을 기다림(`no_progress`) |
+| 그 밖 | 돈다 |
+
+- 사람이 낀 때: 세션의 열린 스레드에 봇의 것이 아닌 글을 inbox가 받은 때, 봇이 시작하지 않은 turn이 생긴 때, 세션의 질문·승인에 답한 때, 보관된 events의 마지막 때 가운데 가장 늦은 것. 끝난 봇 turn 가운데 그 뒤에 생긴 것만 읽는다. 보관 구간을 사람이 낀 때로 치는 것은 그 구간에서 무엇을 했는지 읽지 않기 때문이다(모르면 돈다).
+- 같은 꼴: 기다리는 도구 밖의 도구 호출이 있는 turn은 봇 글과 호출마다 이름·입력·오류 여부·결과 글이다. 호출이 없는 turn은 봇 글과 에이전트 자신의 글(subagent의 글은 뺌)이다. 멘션·링크·공백은 빼고 숫자는 남긴다. 셋째 turn부터 앞 turn이나 그 앞 turn과 같으면 이어진 것으로 보고(A A A, A B A B A), 마지막 꼴이 그 안에서 몇 번 나왔는지 센다. 최근 `BOT_TALK_TURNS_READ`(12)개만 읽는다.
+- 진전: 기다리는 도구 밖의 도구를 부른 turn. 같은 호출과 같은 결과가 되풀이되어도 시계로는 진전이고, 되풀이는 같은 꼴로만 센다.
+- 기다리는 도구(`BOT_TALK_WAIT_TOOLS`: `get_ci_status`·`get_workflow_run`·`get_push_request`·`attach_repository`, 엔진 이름 `mcp__github__…` 포함)는 진전으로도 되풀이로도 세지 않는다. 그 도구만 부른 turn은 같은 꼴 셈에서 건너뛰고, 시계로는 말만 한 turn이다.
+- 처음 기다리는 멘션이 스레드에 Werft 안내(`botTalkWaitsForPerson`, 회색 한 줄, `failure_notice`) 하나를 넣는다. 키는 `<team>:<스레드>:bot_talk_wait:<세션의 마지막 turn 번호>`다. 기다리는 동안 turn이 생기지 않아 같은 멈춤의 멘션은 모두 같은 키라 줄은 하나다. 사람이 낀 뒤 다시 멈추면 turn 번호가 달라 새 줄이 달린다.
+
+지킬 성질:
+
+- 봇 멘션은 기다림을 풀지 못한다. 기다리는 동안에는 turn이 없어 읽는 사실이 바뀌지 않고, 시간은 앞으로만 간다. 푸는 것은 사람이 끼는 것뿐이다(`session-handler.integration.test.ts`의 `the same bot talk three times stops the next bot mention with one Werft line; a person's post lets the bot go on`).
+- 같은 꼴 두 번은 돌고 세 번은 기다린다. 29분 59초는 돌고 30분은 기다린다(`bot-talk.test.ts`의 `one short of the times runs; the times wait for a person`, `a second short of the time runs; the time waits for a person`).
+- 기다리는 도구만 부른 turn은 같은 꼴로 세지 않는다(`bot-talk.test.ts`의 `turns that only waited are no repeat: three alike run`). 진전이 아니므로 시계는 돈다(`bot-talk-facts.test.ts`의 `the talk's clock starts at the first bot turn after the last that worked; a turn that only waited is no work`).
+- 사람의 글은 봇의 글과 달리 처음부터 다시 세게 한다(`bot-talk-facts.test.ts`의 `a person's post in the thread starts it over; a bot's post does not`).
+
+알려진 한계:
+
+- 말을 조금씩 바꾸는 되풀이는 같은 꼴로 잡지 않는다. 30분이 받는다.
+- 결과에 시각이나 id가 섞이는 도구는 같은 꼴이 되지 않는다(더 도는 쪽).
+- 판정은 글을 받을 때 한 번이다. 줄에서 기다리다 끝난 turn이 늦게 끝나면 그 사이 받은 멘션은 그 turn을 읽지 못한 채 돈다.
+- 사실은 세션의 events를 세션 인덱스로 한 번 훑어 읽는다. 스레드에 묶인 세션이 있는 봇 멘션마다 한 번이다.
+- 롤링 업그레이드 중 앞선 image가 받은 봇 멘션은 이 판정 없이 지금의 봇 turn 수 세기만 지난다.
+
 ### 작업 내림(시간 규칙: 14일 방치, 상한 뒤 7일 답 없음)이 일으키는 전이
 
 작업 세션(`task_closing` 있음)에 시간 규칙을 거는 길이다(v1-b/C2). reconciler pass마다 한 번, 한 번에 50개까지(`TASK_TIME_CLOSES_PER_PASS`) 고르고, 넘치는 것은 뒤의 pass로 넘긴다(pass마다 무작위로 다시 뽑는다). 기한이 된 작업은 닫지 않고 **내린다**: admission은 그대로 두고 `sessions.dormant_since`에 DB 시계를 적는다. 내린 작업은 열린 작업이다. 스레드 링크는 열린 채 남고, checkpoint가 덮으면 작업 공간 volume을 회수한다. 그 세션에 turn이 줄에 들어오면 같은 트랜잭션에서 표시를 지운다(되살림). 내릴 때 스트림에 `system` 이벤트 하나(`subtype: task_dormant`, `rule: idle | quiet_after_limit`, actor `{kind: system, by: idle_rule}`)를 쓴다. 복구 결정을 기다리는 작업(`recovery_required`)만 지금처럼 C1과 같은 `closeAtomic`으로 닫는다. 사유는 `abandoned`이고, 닫기를 받아들인 status 이벤트의 actor는 `{kind: system, by: idle_rule}`이다. 판정은 `packages/db/src/sessions/dormant.ts`의 `timeRuleVerdict`(순수 함수), 쓰기는 `packages/db/src/sessions/task-close.ts`의 `applyTimeRules`다. 작업을 열 때 고정된 `task_closing.idleDays`·`quietAfterLimitDays`는 이제 내리는 날 수로 읽는다(이미 열린 작업에도 같다).
