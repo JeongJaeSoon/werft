@@ -210,11 +210,17 @@ export function createPostgresConversationTasks(
       });
     },
 
-    async dropUnopenedLink(link) {
-      await db.execute(sql`
-        DELETE FROM session_links
-        WHERE id = ${link.id}::uuid AND session_id IS NULL
-          AND opened_by_ts = ${link.openedByTs}`);
-    },
+    dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
   };
+}
+
+/** Takes back a thread's link a task reserved that never got its session. */
+export async function dropUnopenedSessionLink(
+  db: Database,
+  link: { id: string; openedByTs: string },
+): Promise<void> {
+  await db.execute(sql`
+    DELETE FROM session_links
+    WHERE id = ${link.id}::uuid AND session_id IS NULL
+      AND opened_by_ts = ${link.openedByTs}`);
 }

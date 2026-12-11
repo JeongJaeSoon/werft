@@ -38,6 +38,23 @@ export const INBOUND_INPUT_VALUES = [
 ] as const;
 export type InboundInput = (typeof INBOUND_INPUT_VALUES)[number];
 
+/**
+ * A binding not in use is one the bot is out of, as far as the handling
+ * table goes: left, gone, or never finished.
+ */
+export function lifecycleStopOf(
+  place: {
+    agentActive: boolean;
+    channelState: string;
+  },
+  live: { status: string },
+): LifecycleStop | null {
+  if (!place.agentActive) return "agent_inactive";
+  if (place.channelState !== "active") return "channel_archived";
+  if (live.status === "pending_approval") return "pending_approval";
+  return live.status !== "ready" ? "bot_removed" : null;
+}
+
 export type InboundCase = {
   place: "channel" | "dm";
   /** The work bound to the input's thread: none, open, or closed. */

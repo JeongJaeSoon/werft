@@ -27,12 +27,14 @@ export type TaskProposalOutcome = (typeof TASK_PROPOSAL_OUTCOME_VALUES)[number];
 
 /**
  * What a press on a proposal's [Start] came to: the task started, or why not
- * (past its time, someone started it first, or it cannot start now).
+ * (past its time, someone started it first, the presser may not ask for a
+ * task here and was told why, or it cannot start now).
  */
 export const TASK_PROPOSAL_START_RESULT_VALUES = [
   "started",
   "expired",
   "already_started",
+  "refused",
   "unavailable",
 ] as const;
 export type TaskProposalStartResult =
