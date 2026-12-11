@@ -256,6 +256,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 제안은 이미 시작됐어요. 스레드의 진행 글을 봐 주세요",
   proposalUnavailable:
     "지금은 이 제안을 시작할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // To its starter alone, when the task's session could not open yet.
+  proposalStartUnfinished:
+    "지금은 시작을 마치지 못했어요. 잠시 뒤 다시 누르면 이어서 열어요",
   // Once per notice in the thread of a session long unused, its {days} the
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
@@ -263,6 +266,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
   cleanupNoticeSession:
     "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+  // Once per deletion in the thread of a session the cleanup hides, for the
+  // first post there since: {time} the last moment it may be restored. It
+  // names nothing of the session, as anyone's post may bring it.
+  cleanupHiddenTask:
+    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 관리자가 되살릴 수 있어요.",
+  cleanupHiddenSession:
+    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 관리자가 되살릴 수 있어요.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -452,10 +462,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この提案はすでに始まっています。スレッドの進行メッセージをご覧ください",
     proposalUnavailable:
       "今はこの提案を開始できません。しばらくしてからもう一度押してください",
+    proposalStartUnfinished:
+      "今は開始を完了できませんでした。しばらくしてからもう一度押すと、続きから開きます",
     cleanupNoticeTask:
       "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
       "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+    cleanupHiddenTask:
+      "この作業セッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
+    cleanupHiddenSession:
+      "このセッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -635,10 +651,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This proposal has already started. See the progress message in the thread",
     proposalUnavailable:
       "This proposal can't start right now. Press again in a moment",
+    proposalStartUnfinished:
+      "Starting didn't finish just now. Press again in a moment to carry on",
     cleanupNoticeTask:
       "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
     cleanupNoticeSession:
       "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+    cleanupHiddenTask:
+      "This task session was deleted after going unused. An admin can restore it until {time}.",
+    cleanupHiddenSession:
+      "This session was deleted after going unused. An admin can restore it until {time}.",
   },
 };
 
@@ -699,19 +721,28 @@ export type SlackNotice = {
   message: SlackNoticeMessage;
   /** What a message's `{count}` stands for. */
   count?: number;
+  /** What a message's `{time}` stands for, as a Slack date. */
+  time?: Date;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
 
-/** A notice's words in one language, its `{count}` filled in. */
+/** A notice's words in one language, its `{count}` and `{time}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count">,
+  notice: Pick<SlackNotice, "message" | "count" | "time">,
 ): string {
-  const text = SLACK_NOTICE_MESSAGES[locale][notice.message];
-  return notice.count === undefined
-    ? text
-    : text.replaceAll("{count}", String(notice.count));
+  let text: string = SLACK_NOTICE_MESSAGES[locale][notice.message];
+  if (notice.count !== undefined) {
+    text = text.replaceAll("{count}", String(notice.count));
+  }
+  if (notice.time !== undefined) {
+    if (Number.isNaN(notice.time.getTime())) {
+      throw new RangeError("time must be a valid date");
+    }
+    text = text.replaceAll("{time}", slackDateTime(notice.time));
+  }
+  return text;
 }
 
 /**

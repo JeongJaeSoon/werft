@@ -52,6 +52,7 @@ import {
   isStopRequest,
   joinedSession,
   type LifecycleStop,
+  lifecycleStopOf,
   messageOrigin,
   RETRYABLE_SESSION_CODES,
   type SessionService,
@@ -78,7 +79,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
-import { SLACKBOT_USER_ID } from "./slack-events-service.ts";
+import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   SLACK_PERSON_RESET_SUBTYPES,
   SlackInboundDeferred,
@@ -99,6 +100,9 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import {
+  heldReplyPosts,
+  SLACK_HELD_REPLY_MAX,
+  slackTsBefore,
   stoppedWorkHandling,
   stoppedWorkLineKey,
   stoppedWorkLocale,
@@ -190,36 +194,6 @@ class SlackLeaseLost extends Error {
   constructor() {
     super("Slack event lease lost before its effects");
   }
-}
-
-/**
- * A binding not in use is one the bot is out of, as far as the handling
- * table goes: left, gone, or never finished.
- */
-function lifecycleStopOf(
-  place: {
-    agentActive: boolean;
-    channelState: string;
-  },
-  live: { status: string },
-): LifecycleStop | null {
-  if (!place.agentActive) return "agent_inactive";
-  if (place.channelState !== "active") return "channel_archived";
-  if (live.status === "pending_approval") return "pending_approval";
-  return live.status !== "ready" ? "bot_removed" : null;
-}
-
-/** At most this many posts are read for the replies a stop left unheard. */
-export const SLACK_HELD_REPLY_MAX = 50;
-
-/** Whether Slack ts `a` is before `b`: `<seconds>.<micros>`, past a double's digits. */
-function slackTsBefore(a: string, b: string): boolean {
-  const [aSec = "0", aMicro = ""] = a.split(".");
-  const [bSec = "0", bMicro = ""] = b.split(".");
-  const [x, y] = [BigInt(aSec), BigInt(bSec)];
-  return x === y
-    ? BigInt(aMicro.padEnd(6, "0")) < BigInt(bMicro.padEnd(6, "0"))
-    : x < y;
 }
 
 /**
@@ -1998,7 +1972,7 @@ export function createSlackSessionHandler(
 
     /**
      * The replies the work's stops left unheard, for the next turn it takes
-     * from the thread: a person's unmentioned replies the agent
+     * from the thread: the replies `heldReplyPosts` keeps that the agent
      * may hear, from the earliest the lines said since its last turn were
      * marked with (`holdFrom`) up to this post, oldest first, of at most
      * SLACK_HELD_REPLY_MAX posts read. Read from Slack as they are now: one
@@ -2021,7 +1995,7 @@ export function createSlackSessionHandler(
           threadTs,
           // The thread's first message comes with them.
           limit: SLACK_HELD_REPLY_MAX + 1,
-          oldest: from,
+          oldest: from.ts,
         });
       } catch (error) {
         deps.logger.warn("Slack replies a stop left unheard not read", {
@@ -2031,35 +2005,14 @@ export function createSlackSessionHandler(
         });
         return [];
       }
-      const own = new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]);
-      // The thread's first message aside, at most SLACK_HELD_REPLY_MAX of
-      // what Slack gave, oldest first, whatever order it gave them in.
-      const replies = posts.messages
-        .filter((post) => post.ts !== threadTs)
-        .sort((a, b) =>
-          slackTsBefore(a.ts, b.ts) ? -1 : slackTsBefore(b.ts, a.ts) ? 1 : 0,
-        )
-        .slice(0, SLACK_HELD_REPLY_MAX);
-      const written = replies.flatMap((post) => {
-        if (
-          own.has(post.ts) ||
-          slackTsBefore(post.ts, from) ||
-          !slackTsBefore(post.ts, event.ts) ||
-          post.user === undefined ||
-          post.botId !== undefined ||
-          (post.subtype !== undefined && post.subtype !== "thread_broadcast") ||
-          post.user === agent.botUserId ||
-          post.user === SLACKBOT_USER_ID ||
-          agent.werftBotUserIds.includes(post.user) ||
-          mentionsBot(post.text, agent.botUserId) ||
-          (approvedAt !== null && Number(post.ts) * 1000 < approvedAt.getTime())
-        ) {
-          return [];
-        }
-        const body = unescapeSlackText(post.text);
-        return messageTextSchema.safeParse(body).success && !isStopRequest(body)
-          ? [{ ts: post.ts, body, slackUserId: post.user }]
-          : [];
+      const written = heldReplyPosts(posts.messages, {
+        threadTs,
+        postTs: event.ts,
+        own: new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]),
+        from: from.ts,
+        hidden: from.hidden,
+        approvedAt,
+        agent,
       });
       // One with a delete mark Slack still gives (an admin's delete) is left
       // out here: the turn's transaction would refuse it each time.
@@ -2226,6 +2179,28 @@ export function createSlackSessionHandler(
         found.openedByTs === event.ts ? openedAs : "bound",
         found.openedByTs === event.ts ? {} : await replyJudgment(),
       );
+    }
+    // Before any stop, judgment or turn: a hidden session's thread hears none.
+    const hidden = await deps.boundReplies.hiddenWork(
+      agent.installationId,
+      surfaceRef,
+    );
+    if (hidden !== null) {
+      deps.logger.info("Slack input to hidden work", ids);
+      await tellHiddenWork(deps, {
+        ...agent,
+        hidden,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs,
+        surfaceRef,
+        ts: event.ts,
+        batchTs: (batch?.posts ?? []).map((p) => p.ts),
+        slackUserId: event.user,
+        fromBot,
+      });
+      return;
     }
     // Before the early returns below, which let most unmentioned talk go:
     // the event itself says the channel is private, so a binding made for a

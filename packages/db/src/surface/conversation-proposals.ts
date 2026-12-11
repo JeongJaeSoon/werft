@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import {
-  type ConversationId,
-  type ConversationProposalEffect,
-  type ConversationRollout,
-  type ConversationTopicId,
-  type ConversationTurnId,
-  TASK_PROPOSAL_OPEN_FOR_MS,
-  type TaskProposalId,
-  type UserLocale,
+import type {
+  ConversationId,
+  ConversationProposalEffect,
+  ConversationRollout,
+  ConversationTopicId,
+  ConversationTurnId,
+  TaskProposalId,
+  UserLocale,
 } from "@werft-ai/contracts";
 import {
   type ConversationProposalStore,
@@ -35,13 +34,17 @@ const postedAt = (ts: string) => Math.floor(Number(ts) * 1000);
  * the decision, or that alone. Everything is the server's: the words and
  * draft the decision recorded, the topic's channel and thread, the message
  * the turn was made of, and the turn's sources (checked for deletes at send).
+ * `openForMs`: how long a proposal opened now stays open, as the
+ * installation says.
  */
 export function createPostgresConversationProposals(
   db: Database,
+  options: { openForMs: () => Promise<number> },
 ): ConversationProposalStore {
   return {
-    propose: (turnId) =>
-      db.transaction(async (tx) => {
+    propose: async (turnId) => {
+      const openForMs = await options.openForMs();
+      return db.transaction(async (tx) => {
         const [turn] = rowsOf<{
           workspace_id: string;
           agent_id: string;
@@ -124,7 +127,7 @@ export function createPostgresConversationProposals(
           turnId,
           sourceTs: turn.source_ts,
           draft: turn.task_draft,
-          openForMs: TASK_PROPOSAL_OPEN_FOR_MS,
+          openForMs,
           skip: (seen) => taskProposalSkip({ thread, signalAt, ...seen }),
         });
         switch (opened.outcome) {
@@ -160,6 +163,7 @@ export function createPostgresConversationProposals(
           conversationTurnId: turnId,
         });
         return settle("proposed");
-      }),
+      });
+    },
   };
 }

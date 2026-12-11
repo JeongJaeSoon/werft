@@ -2752,6 +2752,16 @@
             "type": "integer",
             "minimum": 2,
             "maximum": 1024
+          },
+          "task_proposal_open_sec": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 2592000
+          },
+          "task_proposals_closed_per_pass": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
           }
         },
         "additionalProperties": false
@@ -15670,7 +15680,8 @@
               "revert_memory_file",
               "purge_memory_file",
               "release_memory_file",
-              "erase_memory_revision"
+              "erase_memory_revision",
+              "delete_inactive_session"
             ]
           },
           "target_ref": {
@@ -20425,6 +20436,62 @@
             ],
             "additionalProperties": false
           },
+          "task_proposal_open_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2592000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2592000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "task_proposals_closed_per_pass": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -20507,6 +20574,8 @@
           "turn_yield_enabled",
           "turn_yield_after_sec",
           "conversation_cells",
+          "task_proposal_open_sec",
+          "task_proposals_closed_per_pass",
           "session_archive"
         ],
         "additionalProperties": false
@@ -21336,6 +21405,62 @@
             ],
             "additionalProperties": false
           },
+          "task_proposal_open_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2592000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2592000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "task_proposals_closed_per_pass": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -21423,6 +21548,8 @@
           "turn_yield_enabled",
           "turn_yield_after_sec",
           "conversation_cells",
+          "task_proposal_open_sec",
+          "task_proposals_closed_per_pass",
           "session_archive"
         ],
         "additionalProperties": false
@@ -48829,6 +48956,74 @@
                     }
                   ]
                 },
+                "proposal": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "effect": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "proposed",
+                                "open_proposal",
+                                "open_work",
+                                "expired_without_new_signal",
+                                "rollout_not_on",
+                                "no_thread"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "state": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "started",
+                                "expired",
+                                "withdrawn"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "result": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "started",
+                                "expired",
+                                "completed",
+                                "failed"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "effect",
+                        "state",
+                        "result"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "judged_at": {
                   "type": "string",
                   "format": "date-time",
@@ -48850,6 +49045,48 @@
               ],
               "additionalProperties": false
             }
+          },
+          "proposals": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "started",
+                        "expired",
+                        "completed",
+                        "failed"
+                      ]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "count",
+              "results"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -49752,6 +49989,74 @@
                 "required": [
                   "body",
                   "body_state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "effect": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "proposed",
+                          "open_proposal",
+                          "open_work",
+                          "expired_without_new_signal",
+                          "rollout_not_on",
+                          "no_thread"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "state": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "open",
+                          "started",
+                          "expired",
+                          "withdrawn"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "result": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "started",
+                          "expired",
+                          "completed",
+                          "failed"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "effect",
+                  "state",
+                  "result"
                 ],
                 "additionalProperties": false
               },
@@ -71508,6 +71813,18 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "task_proposal_open_sec": {
+                    "value": 86400,
+                    "default": 86400,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "task_proposals_closed_per_pass": {
+                    "value": 50,
+                    "default": 50,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "session_archive": {
                     "available": true,
                     "reason": null
@@ -71854,6 +72171,18 @@
                   "conversation_cells": {
                     "value": 8,
                     "default": 8,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "task_proposal_open_sec": {
+                    "value": 86400,
+                    "default": 86400,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "task_proposals_closed_per_pass": {
+                    "value": 50,
+                    "default": 50,
                     "saved": false,
                     "blocked": false
                   },

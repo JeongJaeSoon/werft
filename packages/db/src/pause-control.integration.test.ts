@@ -269,7 +269,7 @@ integration("pause on PostgreSQL", () => {
     expect(pausing.leaseEpoch).toBe(before.leaseEpoch);
 
     // The worker learns of it through pendingControl, hinted by heartbeat.
-    const beat = await gateway.heartbeat(worker.principal, {
+    const beat = await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
     });
@@ -448,7 +448,7 @@ integration("pause on PostgreSQL", () => {
       reason: "pending_request",
     });
 
-    await gateway.heartbeat(worker.principal, {
+    await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
       transcript: { persisted_at: null, mirror_error: "batch 3 dropped" },

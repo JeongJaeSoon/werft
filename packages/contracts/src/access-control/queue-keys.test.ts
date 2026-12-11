@@ -66,6 +66,12 @@ describe("queue keys", () => {
         "chat",
       ],
       [
+        "a task a proposal's [Start] opened: the presser's, in chat",
+        { kind: "user", id: USER, auth: slackLink },
+        `user:${USER}`,
+        "chat",
+      ],
+      [
         "personal key",
         { kind: "user", id: USER, auth: personalKey },
         `user:${USER}`,

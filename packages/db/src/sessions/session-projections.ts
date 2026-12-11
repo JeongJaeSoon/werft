@@ -3,7 +3,7 @@ import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { CLOSE } from "./drain.ts";
-import type { SessionAlias } from "./session-fragments.ts";
+import { type SessionAlias, sessionAlias } from "./session-fragments.ts";
 
 // What a session row says, as another domain's statement reads it: one
 // statement, one snapshot. A builder statement over several tables names a
@@ -125,6 +125,16 @@ export const taskCloseReason = (session: SessionAlias) =>
               AND k.resource = ${session}.id::text
               AND r.status IN ('accepted', 'succeeded')
           ) THEN 'completed' ELSE 'abandoned' END`;
+
+/**
+ * Why the task session `sessionId` names closed, as `taskCloseReason` reads
+ * it; null while its work is open, and with no such session: a scalar
+ * subquery.
+ */
+export const closedTaskReasonOf = (sessionId: SQL) =>
+  sql`(SELECT CASE WHEN s.admission_state IN ('closing', 'closed')
+          THEN ${taskCloseReason(sessionAlias("s"))} END
+        FROM sessions s WHERE s.id = ${sessionId})`;
 
 /**
  * The direct sources of `sessionId`'s first message, when its title was cut

@@ -449,7 +449,7 @@ integration("session terminate on PostgreSQL", () => {
 
     expect(
       await failure(
-        gateway.heartbeat(principalOf(claimed), {
+        gateway.heartbeat(claimed.session_credential, {
           ...scopeOf(claimed),
           attempt_state: "running",
         }),

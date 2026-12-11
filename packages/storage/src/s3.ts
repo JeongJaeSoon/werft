@@ -256,26 +256,29 @@ function guardResponseBody(body: unknown, idleMs: number): void {
   const stream = body as GuardableBody | null;
   if (typeof stream?.destroy !== "function") return;
 
+  // Listening on the socket rather than the body: a `data` listener on the
+  // body would put it in flowing mode and eat the bytes its real consumer
+  // is waiting for. The socket is held here because a keep-alive socket
+  // outlives the response and the body no longer points at it once it ends
+  // (Bun 1.4), so the listener must come off the socket it went onto.
+  const socket = stream.socket;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const onData = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(onIdle, idleMs);
   };
   const onIdle = () => {
-    // Listening on the socket rather than the body: a `data` listener on the
-    // body would put it in flowing mode and eat the bytes its real consumer
-    // is waiting for.
-    stream.socket?.off?.("data", onData);
+    socket?.off?.("data", onData);
     stream.destroy?.(
       new BodyStallError(`S3 response body delivered nothing for ${idleMs}ms`),
     );
   };
   const settle = () => {
     if (timer) clearTimeout(timer);
-    stream.socket?.off?.("data", onData);
+    socket?.off?.("data", onData);
   };
 
-  stream.socket?.on?.("data", onData);
+  socket?.on?.("data", onData);
   stream.on?.("close", settle);
   stream.on?.("end", settle);
   timer = setTimeout(onIdle, idleMs);

@@ -309,7 +309,10 @@ describe("a repository attached mid-session", () => {
   test("a beat says so, the control poll hands it out until a report settles it", async () => {
     const w = wired();
     const beat = () =>
-      w.gateway.heartbeat(principal, { ...scope, attempt_state: "running" });
+      w.gateway.heartbeat(crypto.randomUUID(), {
+        ...scope,
+        attempt_state: "running",
+      });
     const poll = (attached?: unknown[]) =>
       w.gateway.pendingControl(principal, {
         ...scope,

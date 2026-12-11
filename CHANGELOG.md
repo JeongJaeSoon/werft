@@ -12,6 +12,156 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - 이 파일은 사람이 쓴다. 태그가 있다고 전제하고 쓰지 않는다.
 - `v0.1.1`·`v0.1.0` 절은 이 형식 이전에 쓴 것이라 다른 절(GitHub 작업, 게시 패키지 등)이 남아 있다.
 
+## v0.6.12
+
+- **깨지는 업그레이드 안내: control-host(api)를 먼저 올리고, 그다음 egress proxy와 conversation runtime을 올린다. `v0.6.11`의 "egress proxy와 api는 어느 순서로 올려도 된다"는 이 판부터 맞지 않는다**(JeongJaeSoon/werft#3164, JeongJaeSoon/werft#3154). 새 egress proxy는 판정 호출을 보내기 전에 api의 호출 장부를 열고, 새 conversation runtime은 next-turn 요청에 `known_decision_tools`를 싣는다. 옛 api는 둘 다 거절한다. 그동안 판정 호출은 `503`으로 막혀 1분, 5분, 30분 뒤에 다시 시도하고(약 36분 안에 api가 올라오지 않으면 그 판정은 실패), runtime의 요청은 `400`으로 거절된다. proxy를 먼저 올리면 api를 올릴 때까지 `503`이 나고, 검증 설치에서는 api를 올린 뒤 4분 9초 뒤에 회복했다. Compose 업그레이드 문서의 "2. control-host → egress proxy → worker 순서"도 이 순서로 바뀌었다.
+  - worker 이미지는 api와 egress proxy를 올린 뒤에 올린다. 옛 proxy는 새 worker의 `POST /egress-bind`에 `400`으로 답하고, 그 attempt는 허용 주소 없이 시작한다(JeongJaeSoon/werft#3165).
+  - api가 proxy보다 먼저 올라가 있어야 proxy가 뜨는 순간부터 워크스페이스 허용 주소 표가 쓰인다(JeongJaeSoon/werft#3144).
+  - 그 밖의 짝: api는 web보다 먼저 또는 함께 올린다(JeongJaeSoon/werft#3129, JeongJaeSoon/werft#3105, JeongJaeSoon/werft#3093). api를 worker보다 먼저 또는 함께 올린다(JeongJaeSoon/werft#3059, JeongJaeSoon/werft#3085). slack 역할은 한 번에 바꾸거나 한산한 때 올린다(JeongJaeSoon/werft#3054, JeongJaeSoon/werft#3058).
+- **운영자가 할 일: Slack 앱마다 관리자가 앱 설치를 한 번 다시 승인한다. 에이전트 Slack 앱이 bot scope `im:write`를 새로 요청한다**(JeongJaeSoon/werft#3065). 콘솔 Slack 탭이 "Slack 재승인 필요"로 알려 준다. 승인 전에는 열린 Slack DM이 있는 사람에게만 웹 DM 글이 비친다.
+- **운영자가 할 일: api와 reconciler에 `JUDGMENT_BUFFER_DISK_MB`를 같은 값으로 준다. DB 디스크에 맞춰 정하고, 주지 않으면 1024(MiB)다**(JeongJaeSoon/werft#3048). Compose와 chart(`config.judgmentBufferDiskMb`)는 이미 둘에 같은 값을 넘기므로, 자기 manifest나 Compose 파일로 두 역할을 띄우는 설치만 더한다. 1 이상의 정수가 아니면 api가 시작하지 않고 reconciler pass가 실패한다. `Judgment buffer over limit` 로그에 건 monitor는 치운다.
+- **운영자가 할 일: 운영자 CLI 경로가 `apps/control-host/src/api/`에서 `apps/control-host/src/cli/`로 바뀐다. 옛 경로는 다음 릴리스에서 지운다**(JeongJaeSoon/werft#3140). 함께 배포한 chart(checkpoint-gc·session-archive CronJob, upgrade-check Job)와 Compose(migrate의 settings seed, maintenance 루프)는 새 경로를 부른다. 스크립트, cron, runbook, 고쳐 쓴 Compose 파일이나 Helm 값에 적은 경로를 바꾼다.
+- **운영자가 할 일: Bun이 1.3.14에서 1.4.5로 오른다**(JeongJaeSoon/werft#3155). checkout으로 설치했으면 host의 Bun을 1.4.5로 바꾸고 `bun install --frozen-lockfile`을 다시 돌린다. conversation runtime은 `NODE_USE_ENV_PROXY=1`을 받는다(Compose `conversation-runtime`, chart `conversation-runtime.yaml`). 자기 manifest로 conversation runtime을 띄우면 이 값을 더한다. worker에는 scheduler가 넘긴다.
+- **운영자가 할 일: `PATCH /v1/installation-config`에 `conversation_slots`를 보내면 `400`이다. `conversation_cells`로 바꿔 보낸다**(JeongJaeSoon/werft#3129). 저장된 옛 값은 그대로 쓰인다.
+- **운영자가 할 일: egress proxy를 NodePort나 LoadBalancer로 worker에 내보냈다면 `externalTrafficPolicy: Local`일 때만 쓴다**(JeongJaeSoon/werft#3159). `Cluster`의 SNAT는 worker의 출발 주소를 연결마다 바꿔, 정상 worker의 표식도 거둔다. chart가 두는 ClusterIP Service로 닿는 설치는 할 일이 없다.
+- **운영자가 할 일: migration `0481`부터 `0493`까지 13개가 돈다. 표를 다시 쓰지 않는다. `0485`는 쓰지 않는 표 둘을 행째 지우므로, 그 행이 필요하면 올리기 전에 DB를 백업한다**(JeongJaeSoon/werft#3054, JeongJaeSoon/werft#3053, JeongJaeSoon/werft#3055, JeongJaeSoon/werft#3058, JeongJaeSoon/werft#3078, JeongJaeSoon/werft#3085, JeongJaeSoon/werft#3092, JeongJaeSoon/werft#3131, JeongJaeSoon/werft#3022, JeongJaeSoon/werft#3146, JeongJaeSoon/werft#3148, JeongJaeSoon/werft#3147, JeongJaeSoon/werft#3154). `lock_timeout`(30초)을 둔 migration은 그 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌린다. `0489`는 외래 키를 걸며 잠금을 기다리므로(`lock_timeout` 없음), 쓰기가 많은 때를 피해 올린다. 옛 image는 새 표와 칸을 읽지 않는다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 부른다. 다만 `0493` 뒤 앞선 이미지로 되돌릴 때는 보내지 않은 `task_proposal` Slack 글이 없을 때만 되돌린다.
+  - `0481_task_reply_kind`: `conversation_judgments`에 nullable 칸 `task_reply_kind`와 검사 하나를 더한다. 검사는 `NOT VALID`로 더한 뒤 따로 검증한다(`lock_timeout` 30초, transaction 없이, JeongJaeSoon/werft#3054).
+  - `0482_slack_member_list_whole`: `slack_channel_member_cache`의 크기 검사를 지운다. 행을 읽지 않는다(`lock_timeout` 30초, JeongJaeSoon/werft#3053).
+  - `0483_conversation_turn_end_reason`: `conversation_turns`에 nullable 칸 둘(`end_reason`, `end_detail`)과 검사 하나를 더한다. 검사는 `NOT VALID`로 더한 뒤 따로 검증한다(`lock_timeout` 30초, transaction 없이, JeongJaeSoon/werft#3055).
+  - `0484_btw_stop_word`: `slack_inbound_events`에 nullable 칸 둘(`stop_word`, `answer_wait_until`)을 더한다(`lock_timeout` 30초, JeongJaeSoon/werft#3058).
+  - `0485_drop_retired_tables`: `retired_agent_mcp_settings`와 `slack_notice_approvals`를 행째 지운다. 행이 있으면 migrate 로그 `db.migrate.notice`에 표마다 지운 행 수만 남는다. 외래 키를 지우느라 `agents`를 잠깐 잠근다(`lock_timeout` 30초, JeongJaeSoon/werft#3078).
+  - `0486_workspace_mcp_tools_incomplete`: `workspace_mcp_servers`의 도구 검사에서 200개 조건을 빼고, nullable 칸 `tools_incomplete`와 그 검사를 더한다(`lock_timeout` 30초, JeongJaeSoon/werft#3085).
+  - `0487_input_not_started_reason`: `conversation_inputs`에 nullable 칸 `not_started_reason`과 검사 하나를 더한다. 검사는 `NOT VALID`로 더한 뒤 따로 검증한다(`lock_timeout` 30초, transaction 없이, JeongJaeSoon/werft#3092).
+  - `0488_unanswered_input_kept`: `conversation_turn_queue`에 nullable 칸 `input_unanswered_at`을 더한다(`lock_timeout` 30초, transaction 없이, JeongJaeSoon/werft#3131).
+  - `0489_workspace_egress_destinations`: 워크스페이스 허용 주소를 두는 새 표 `workspace_egress_destinations`와 그 표의 외래 키 둘(`workspaces`, `agents`)을 만든다. `lock_timeout`은 없다. 외래 키를 더할 때 `workspaces`와 `agents`에 짧은 잠금을 잡지만, 새 표가 비어 있어 검사는 바로 끝나고 큰 표(`sessions`, `conversation_turns` 등)는 잠그지 않는다. 긴 트랜잭션이 `agents`를 쥐고 있으면 그 뒤에서 기다린다(JeongJaeSoon/werft#3022).
+  - `0490_judgment_exchanges`: 판정 호출 장부 새 표 `achievement_judgment_exchanges`와 그 색인을 만들고, `achievement_judgments`에 상수 기본값 칸 `estimated_calls`를 더한다(칸만 `lock_timeout` 30초, JeongJaeSoon/werft#3146).
+  - `0491_task_proposals`: 작업 제안 새 표 둘(`task_proposals`, `task_proposal_sources`)과 외래 키, 색인을 만든다. 외래 키가 `agents`, `conversations`, `conversation_topics`, `conversation_turns`, `sessions`를 잠깐 잠근다(`lock_timeout` 30초, JeongJaeSoon/werft#3148).
+  - `0492_session_cleanups`: 세션 정리 새 표 둘(`session_cleanups`, `session_cleanup_sweep`)과 색인을 만든다. `sessions`로 가는 외래 키만 `lock_timeout` 30초다(JeongJaeSoon/werft#3147). reconciler에는 오래 쓰지 않은 세션을 알리고 지움 표시한 뒤 되살리기 기간이 지나면 닫는 단계가 더해졌지만(JeongJaeSoon/werft#3156), 기간을 정하는 설정이 아직 없어 이 판에서는 꺼져 있다. 세션을 알리지도 지우지도 않으므로 표는 비어 있고 할 일은 없다.
+  - `0493_propose_task_decision`: `conversation_turns`와 `slack_outbox`의 검사 넷을 넓힌다. 각 검사는 `NOT VALID`로 다시 더한 뒤 따로 검증한다(`lock_timeout` 30초, transaction 없이, JeongJaeSoon/werft#3154).
+- **고친 것: Bun 1.4.5에서 S3 응답을 읽을 때 keep-alive 소켓에 리스너가 쌓여 요청이 느려지고 메모리가 늘던 것을 고쳤다**(JeongJaeSoon/werft#3178).
+
+이 판은 에이전트의 바깥 주소 접근을 워크스페이스가 정하게 한다. 워크스페이스가 허용 주소 표를 두고(JeongJaeSoon/werft#3022), egress proxy가 운영자 목록 밖 목적지를 그 표에 물어 열며(JeongJaeSoon/werft#3144), attempt 표식을 처음 물은 출발 주소와 worker가 시작 때 묶은 주소에 묶어 다른 주소에서 온 표식을 거둔다(JeongJaeSoon/werft#3159, JeongJaeSoon/werft#3165). 판정 호출은 보내기 전에 장부에 열어, 사용량을 알리지 않고 끝난 호출도 추정해 비용에 더한다(JeongJaeSoon/werft#3146, JeongJaeSoon/werft#3157, JeongJaeSoon/werft#3164). heartbeat는 여러 worker의 것을 한 문장으로 묶어 쓴다(JeongJaeSoon/werft#3153, JeongJaeSoon/werft#3166, JeongJaeSoon/werft#3171). 에이전트가 스스로 도는 대화 턴에서 작업을 제안하고 사람이 [시작]을 눌러 연다(JeongJaeSoon/werft#3154, JeongJaeSoon/werft#3163). 작업 스레드의 짧은 질문은 By The Way 턴이 바로 답하고(JeongJaeSoon/werft#3054, JeongJaeSoon/werft#3058, JeongJaeSoon/werft#3059), 콘솔에서 에이전트와 웹 DM을 주고받는다(JeongJaeSoon/werft#3063, JeongJaeSoon/werft#3065, JeongJaeSoon/werft#3066, JeongJaeSoon/werft#3070). 워크스페이스 MCP 서버·도구와 스킬, 답하는 bot 등의 개수 상한을 없앴고(JeongJaeSoon/werft#3085, JeongJaeSoon/werft#3105), 엿들은 글은 판단 없이 지우지 않으며(JeongJaeSoon/werft#3048), provider의 바쁜 429·529·503은 실패가 아니라 한도로 기다린다(JeongJaeSoon/werft#3142). Bun은 1.4.5로 오른다(JeongJaeSoon/werft#3155). 이 판에는 migration `0481`부터 `0493`까지가 있다. 위 안내와 아래 "운영자가 할 일"을 읽는다.
+
+### 보안
+
+- **egress proxy가 허용 주소를 묻는 attempt 표식을 그 표식으로 처음 물은 출발 주소에 묶고, 다른 주소에서 같은 표식이 오면 표식을 거둔다**(JeongJaeSoon/werft#3159). 거둔 attempt는 끝날 때까지 허용 주소를 하나도 열지 못하고, 다음 attempt는 새 표식으로 다시 연다. 세션에는 그때 물은 주소 하나가 막은 주소로, `revoke_egress_token` receipt(까닭 `source_address_changed`)가 남는다. api 로그에는 attempt와 두 출발 주소를 적은 `Egress token revoked: its source address changed` 줄이 남는다.
+  - 같은 proxy에 같은 표식으로 겹쳐 온 두 물음이 출발 주소가 달라도 한 답을 나눠 갖던 것을 고쳐, 주소마다 따로 묻는다.
+- **worker가 attempt를 시작할 때 엔진보다 먼저 자기 표식을 egress proxy의 `POST /egress-bind`로 자기 출발 주소에 묶는다**(JeongJaeSoon/werft#3165). 묶은 뒤 다른 주소에서 같은 표식으로 온 첫 물음이 표식을 거두고, worker의 묶기가 다른 주소에 먼저 묶인 표식을 만나도 거둔다. 묶기로 거둔 것은 물은 목적지가 없어 막은 주소 목록에 오르지 않고 receipt(`via`가 `start_bind`)와 감사 줄로만 남는다. worker가 묶기 전의 물음은 주소를 하나도 열지 않고 표식을 묶지도 않는다.
+  - 묶기가 실패하면 그 attempt는 표식 없이, 곧 허용 주소 없이 시작한다. worker 로그에는 세션 id, attempt id와 까닭을 적은 `worker.egress_bind.failed` 경고가 남고, 표식과 주소는 적지 않는다. 사람이 보는 화면과 Slack에는 남지 않는다.
+  - 이 묶기를 알리지 않는 옛 worker의 표식은 전처럼 그 표식으로 처음 물은 출발 주소에 묶인다.
+- **egress proxy가 운영자 목록에 없는 목적지를 워크스페이스 허용 주소 표에 묻고, 행이 있으면 연다.** 행이 있어도 metadata 주소, 설치 자신의 주소(`EGRESS_PRIVATE_DENY_HOSTS` 포함), 자격 길 host의 주소로는 나가지 않는다. 더한 주소는 길게는 5초 뒤 새 연결부터 열리고, 열린 연결은 30초마다 다시 물어 지운 행이면 끊는다. 표를 읽지 못하면 `503 allow list could not be read`와 `Retry-After: 1`로 답한다. 평문 포트(80 등)의 행은 평문으로 열린다.
+  - 허용 주소 API의 GET 설명에서 "proxy가 아직 이 표를 읽지 않는다"는 문장을 지우고, POST·DELETE 설명에 언제부터 적용되는지를 적었다.
+  - 허용 주소에 IP 주소를 더할 때, 자격 길 host가 같은 포트에서 그 주소로 풀리면 `400 credential_route_host`로 거절한다. 이미 저장된 행은 그대로 둔다.
+
+### 운영자가 할 일
+
+- **비공개 채널 멤버가 10,000명을 넘어도 목록을 통째로 읽어 남긴다**(JeongJaeSoon/werft#3053). migration 0482는 `slack_channel_member_cache`의 크기 제약을 `lock_timeout` 30초 안에서 지운다. 잠금을 얻지 못해 실패하면 그대로 다시 돌린다. 큰 채널은 행 하나가 커진다(100만 명이면 3~16 MB, 목록을 다시 읽을 때마다 행 전체를 다시 쓴다).
+- **proxy와 api를 함께 올린다.** 새 api는 옛 proxy가 보내는 출발 주소로도 묶고 거두지만, 옛 proxy는 같은 표식으로 겹쳐 온 다른 주소의 물음에 한 답을 나눠 준다.
+- **새 worker 이미지는 새 proxy와 api를 올린 뒤에 올린다.** 옛 proxy는 `POST /egress-bind`에 400으로 답하므로, 그 앞의 새 worker attempt는 허용 주소 없이 시작한다.
+- **worker가 egress proxy에 닿는 길은 클러스터 안 Service(ClusterIP)로만 둔다.** proxy를 NodePort나 LoadBalancer로 내보내 worker가 그 주소로 닿게 했다면 `externalTrafficPolicy: Local`일 때만 쓴다. `Cluster`의 SNAT 길에서는 정상 worker의 표식도 거둬져 허용 주소가 열리지 않는다.
+- **control-host(api)를 먼저 올리고, 그다음 egress proxy와 대화 runtime을 올린다. `v0.6.11`의 "egress proxy와 api는 어느 순서로 올려도 된다"는 이 판부터 맞지 않는다**(JeongJaeSoon/werft#3157, JeongJaeSoon/werft#3164). egress proxy는 성과 판정 호출을 보내기 전에 api의 호출 장부에 연다. 응답이 사용량을 알리지 않고 끝난 판정 호출은 장부가 남아, 일정 시간 뒤 보낸 요청 크기로 추정해 판정 비용에 더한다.
+  - 새 egress proxy가 앞선 api를 만나면 api가 판정 호출의 장부 열기를 거절하고, proxy는 그 호출을 보내지 않고 `503`으로 답한다. 판정은 1분, 5분, 30분 뒤에 다시 시도하므로 약 36분 안에 api가 올라오면 이어 가고, 그때까지 api가 올라오지 않으면 그 판정은 실패로 끝난다. 사용량을 잃지는 않는다.
+  - 앞선 egress proxy와 새 api는 예전처럼 돈다. 판정 호출은 장부 없이 나가고, 응답이 사용량을 알리지 않으면 그 호출의 비용은 남지 않는다.
+- **provider가 바쁘다고 답한 429(`retry-after`가 없어도), 529, 그리고 `retry-after`를 주거나 본문의 오류 종류가 `overloaded_error`·`rate_limit_error`인 503을 실패가 아니라 한도로 보고 기다린다. 그 밖의 503과 5xx는 전처럼 실패다**(JeongJaeSoon/werft#3142). migration은 없다. api를 egress-proxy보다 먼저, 또는 같이 올린다. 앞선 이미지로 되돌려도 된다.
+  - egress-proxy는 호출을 붙잡아 둔 동안 기다림이 끝나는 바쁜 답을 워커에 넘기지 않고, `retry-after` 초 뒤에, 없으면 1초 뒤에 줄에 다시 묻는다.
+  - 줄은 바쁜 답마다 `retry-after` 초만큼(연달아 두 번째부터는 적어도 10초), 없으면 10초에서 두 배씩 늘려 5분까지 기다린다. `werft_provider_throttled`와 `werft_provider_throttles_total`이 529와 바쁜 503도 센다.
+  - 새 egress-proxy와 앞선 api가 섞여 도는 동안에는 `retry-after` 없는 바쁜 답이 줄을 막지 않아, 붙잡힌 호출이 1초마다 다시 보내진다.
+- **api를 proxy보다 먼저 올린다.** 옛 api 옆의 새 proxy는 표를 묻는 길이 없다는 `404`를 받아 전처럼 막고, 새 api 옆의 옛 proxy는 표를 묻지 않는다. 어느 쪽도 막히던 연결을 열지 않지만, api가 먼저 올라가 있어야 proxy가 뜨는 순간부터 표가 쓰인다.
+- **결정 없이 끝난 대화 턴이 끝난 까닭을 턴 행에 남기고, 에이전트의 턴 목록·조회 API가 `end_reason`과 `end_detail`로 보인다**(JeongJaeSoon/werft#3055). api와 web은 어느 쪽을 먼저 올려도 된다.
+  - migration `0483_conversation_turn_end_reason`은 transaction 없이 `conversation_turns`에 비어 있어도 되는 칸 둘과 검사 하나를 더한다. 표를 다시 쓰지 않는다. 검사는 `NOT VALID`로 더한 뒤 따로 검증한다. `lock_timeout`(30초) 안에 잠금을 얻지 못하면 실패하므로, 그때는 migrate를 다시 돌린다.
+  - 올리기 전에 끝난 턴의 까닭은 비어 있다. 앞선 이미지로 되돌려도 된다. 앞선 이미지는 두 칸을 읽지도 쓰지도 않는다.
+  - 새 web과 옛 api가 섞여도 콘솔의 대화 턴 목록은 전처럼 보인다. 콘솔은 두 칸을 아직 읽지 않고, 응답에 두 칸이 없어도 검사는 경고만 남긴다.
+- **모델 밖에서 끝난 멘션·웹 입력 시도(`engine_failed`, `not_taken`, `lease_expired`)를 세 번 만에 그만두지 않고 10초, 30초, 1분, 2분, 5분, 그 뒤 5분마다 다시 시도하고, 다음 시도의 때가 첫 시도부터 30분을 넘으면 실패 문구로 끝낸다. 자리 거절로 기다린 시간은 빼고 잰다. 자리를 거절당한 청하지 않은 턴(사람의 답글과 엿들은 글)은 같은 등급의 줄에 다시 선다**(JeongJaeSoon/werft#3060). migration은 없다. api와 slack 역할을 모두 올린 뒤에야 온전하다. 앞선 이미지로 되돌려도 된다.
+  - 모델 안의 끝은 전처럼 세 번(간격 0초, 10초)까지다. 시도를 다 쓰고 끝난 마지막 턴의 `end_reason`은 `gave_up_after_retries`다.
+  - 실패 문구는 횟수를 말하지 않는다(ko `시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요`, en과 ja도 같다). 섞여 도는 동안 앞선 이미지의 pass는 옛 문구를 쓴다.
+  - 엔진이 오래 내려가 있으면 같은 글의 시도가 30분 동안 큐에 다시 들어온다. 다시 세운 청하지 않은 턴은 로그 `Unasked turn placed again`과 턴 끝내기 pass의 `placedAgain` 수로 보인다.
+  - 섞여 도는 동안 앞선 이미지의 pass가 끝낸 멘션은 전처럼 세 번 만에 실패 문구로 끝나고, 자리를 거절당한 청하지 않은 턴은 다시 서지 않는다.
+- **Slack 짧은 대화에 답하는 자리의 설정 이름이 `conversation_slots`에서 `conversation_cells`(대화 칸)로 바뀌었다**(JeongJaeSoon/werft#3129). api를 web보다 먼저 올린다. 옛 web이 새 api의 응답을, 새 web이 옛 api의 응답을 읽지 못하는 동안 설정 화면의 대화 칸이 열리지 않는다.
+  - 이미 `conversation_slots`로 저장한 값은 그대로 쓰인다. `conversation_cells`에 저장한 값이 없는 동안 옛 값이 적용되고, 콘솔에서 저장하면 새 이름으로 저장된다. 둘 다 저장되어 있으면 `conversation_cells`가 이긴다. 옛 값은 지우지 않아도 된다.
+  - 롤링 업그레이드 중에는 옛 api 프로세스가 `conversation_cells`를 읽지 않는다. 업그레이드가 끝난 뒤에 대화 칸 값을 저장한다.
+  - `PATCH /v1/installation-config`에 `conversation_slots`를 보내는 호출은 400으로 거절된다. `conversation_cells`로 바꿔 보낸다.
+  - 이 설정에는 환경 변수가 없고 migration도 바뀌지 않는다.
+- **엿들은 글은 판단 없이 지우지 않고, Slack 본문은 판단이 끝날 때(보통 1분 안)까지만 둔다**(JeongJaeSoon/werft#3048). 올릴 때 할 일은 DB 디스크에 맞춰 `JUDGMENT_BUFFER_DISK_MB`(chart는 `config.judgmentBufferDiskMb`, 기본 1024 MiB)를 api와 reconciler에 같은 값으로 주고, `Judgment buffer over limit` 로그에 건 monitor를 치우는 것이다. 마이그레이션은 없다. 되돌리면 앞 판처럼 3분 지난 묶음과 10분 지난 글을 판단 없이 지운다.
+  - 판단 버퍼의 글은 채널당 몇 개든, 시간이 얼마나 지났든 판단이나 따라잡기가 읽을 때까지 남는다. 받은 지 3분이 지난 글은 끼어들지 않고 채널 요약에만 읽어 넣는다(따라잡기, 호출 종류 `summary`). 판단이 실패한 묶음의 글도 1분 뒤 따라잡기가 읽는다. 3분 뒤에 끝난 판단은 끼어들지 않고 요약에만 넣는다.
+  - 버퍼에 담긴 글 본문이 `JUDGMENT_BUFFER_DISK_MB`의 절반을 넘으면 모든 채널을 곧바로 따라잡는다. 전부를 넘을 때만 reconciler가 판단 중이 아닌 가장 오래된 글부터 판단 없이 지우고, 그 수를 `Judgment buffer purged` 로그의 `disk_dropped_count`와 `judgment_channel_tallies.unjudged_count`에 남긴다. 버퍼의 양을 읽지 못한 pass는 지우지 않고 `Judgment buffer size not read; no overheard message removed for the disk` 경고를 남긴다. 값이 1 이상의 정수가 아니면 api가 뜨지 않는다.
+  - 3분이 지나 몰려 버린 글 수를 세던 `judgment_channel_tallies.crowded_count`는 더 늘지 않는다. 이 칸에 건 monitor는 `unjudged_count`로 옮긴다.
+  - 설치 설정 `judgment_buffer_limit_per_channel`은 이번 판에서 받고 저장하지만 어디에도 쓰지 않는다. `GET /v1/installation-config`도 값을 보이기만 한다. 다음 판에서 이 키를 계약에서 지우고, 그 뒤 버린 글 수를 적던 `judgment_buffer_overflows` 표를 migration으로 지운다. 이 키를 쓰는 스크립트는 그 전에 치운다.
+  - `Judgment buffer over limit` 로그는 더 나오지 않고, `judgment_buffer_overflows` 표에도 새 줄이 생기지 않는다.
+- **By The Way: 작업을 멈추지 않고 스레드의 짧은 질문에 바로 답합니다. 열린 작업 스레드에서 묻기만 하는 글은 대화 턴이 그 스레드에서 답하고, 작업의 입력에 들어가지 않습니다**(JeongJaeSoon/werft#3054). 마이그레이션 `0481_task_reply_kind`가 `conversation_judgments`에 열 하나와 제약 하나를 더한다. 잠금을 오래 쥐지 않고, 다시 돌려도 된다.
+  - 롤아웃이 `on`인 채널에서 열린 작업 스레드의 멘션은 세션에 바로 들어가지 않고 M1 판단을 먼저 기다린다(`SLACK_ROLE_TASK_REPLY_WAIT_SEC`, 기본 30초). 그만큼 멘션이 작업에 닿는 때가 늦어질 수 있다. 판단이 실패하거나 헷갈리면 작업이 받는다.
+  - By The Way 턴은 요청자가 에이전트이고, 호출은 에이전트를 맡은 팀 계정에 잡힌다. 답만 하고 작업을 열지 않는다.
+  - By The Way 턴은 멘션과 같은 차례로 줄에 선다. 같은 차례에서는 지금 도는 턴이 적은 요청자가 먼저인데, By The Way 턴은 에이전트의 턴으로 세므로 그 에이전트의 다른 질문이 돌고 있으면 사람의 멘션이 먼저 선다. 질문은 판단을 거친 뒤에 줄에 서므로, 판단하는 수 초 사이에 온 멘션도 먼저 선다.
+  - By The Way 턴이 답하지 못하고 끝나거나(실패, 시간 초과, 예산 거절, 멘션에 답하지 않기로 함) `SLACK_ROLE_TASK_REPLY_WAIT_SEC` 안에 runtime이 받지 않으면 그 글은 작업이 받는다. 받지 않은 턴은 그 뒤 돌지 않는다. 턴이 도는 동안에는 그 스레드의 뒤 글이 기다린다.
+  - slack 역할은 한 번에 바꾸거나 한산한 때 올린다. 롤링 업그레이드 중 옛 slack pod가 By The Way 턴을 기다리는 글의 이벤트를 집으면 옛 판처럼 그 글을 끝낸 것으로 본다. 그 턴이 답하지 못해도 그 글은 작업에 가지 않는다.
+  - M1 프롬프트 판이 3에서 4로 오른다. 롤링 업그레이드 중 옛 이미지가 남긴 판단은 작업에 알리는 글로 읽어, 이전처럼 작업이 받는다.
+- **작업 스레드에서 By The Way 턴이 도는 동안 쓴 멈추는 낱말은 그 턴을 기다리지 않고 바로 작업을 멈춘다**(JeongJaeSoon/werft#3058). 마이그레이션 `0484_btw_stop_word`가 `slack_inbound_events`에 null 열 둘을 더한다. 테이블을 다시 쓰지 않고 잠금은 30초까지만 기다리며, 다시 돌려도 된다.
+  - 답하는 턴이 난 뒤라면 아직 줄에 들지 않았어도 멈추는 낱말은 바로 작업을 멈춘다. 판단(M1)을 기다리거나, 판단이 났는데 답하는 턴이 나기를 기다리는 글 뒤의 멈추는 낱말은 전처럼 기다린다.
+  - 멈추는 낱말보다 앞에 쓴 글을 By The Way 턴이 답하지 못하면 그 글은 작업에 가지 않고 취소되며, 스레드에 멈춤 안내(기다리던 글 1개) 한 줄이 남는다. 세션은 열린 채로 둔다.
+  - 롤링 업그레이드 중 옛 slack pod가 기록하거나 미룬 행에는 표시가 없어, 그 뒤의 멈추는 낱말은 전처럼 기다린다.
+  - 롤링 업그레이드 중 새 pod가 멈춤을 먼저 처리한 뒤 옛 slack pod가 By The Way 행의 마지막 처리를 잡으면, 멈추는 낱말보다 앞에 쓴 글이 멈춤 뒤에 세션 턴이 될 수 있다. 피하려면 JeongJaeSoon/werft#3054의 운영자 줄처럼 slack 역할은 한 번에 바꾸거나 한산한 때 올린다.
+- **By The Way 턴이 그 스레드 작업의 상태와 마지막 진행을 읽고 답합니다. 대화 턴에 읽기 도구 `read_task_progress`가 더해집니다**(JeongJaeSoon/werft#3059). 도구는 읽기만 하고, 그 스레드의 작업 하나만 본다. 마이그레이션은 없다.
+  - api(control-host)를 worker보다 먼저 올린다. 새 worker가 옛 api에 `read_task_progress`를 부르면 api가 400으로 거절한다. 그 도구는 "The read did not arrive; go on without it."으로 끝나고, 턴은 그 도구 없이 이어 간다. 옛 worker는 이 도구를 부르지 않는다.
+- **개인 대화를 끄면 아직 시작하지 않은 웹 DM 턴도 끝나고, DM 읽기의 턴 `end_reason`에 `dm_turned_off`가 더해진다**(JeongJaeSoon/werft#3063). 올릴 때 할 일은 없다.
+  - 앞선 판은 끌 때 Slack DM 턴만 끝냈다. 이제 웹에서 쓴 DM의 턴도 같이 끝난다. 이미 돌고 있는 턴과 채널의 턴은 끝까지 간다.
+  - 끄기로 끝난 DM 턴은 `GET /v1/agents/{id}/dm/topics/{topic_id}`와 주제 목록에서 `failed`가 아니라 `dm_turned_off`로 보인다. 이 값을 열거형으로 받는 API 클라이언트는 새 `docs/openapi.json`으로 다시 생성한다.
+- **로그인한 사람이 API로 에이전트와의 웹 DM에 글을 쓰고(`POST /v1/agents/{id}/dm/messages`), 확인되지 않은 Slack 거울을 다시 보낸다(`POST /v1/agents/{id}/dm/messages/{message_id}/mirror`)**(JeongJaeSoon/werft#3065). 올릴 때 할 일은 아래 Slack 앱 재승인뿐이다. migration은 없다.
+  - 글은 그 사람의 DM 대화에 들어가 사람이 부른 턴으로 돈다. 개인 대화가 꺼진 에이전트에 쓰면 `409 AGENT_NOT_RUNNABLE`(`details.reason_code` `dm_off`)로 거절하고 아무것도 남기지 않는다. API key는 쓸 수 없다.
+  - 같은 `client_message_id`를 다른 `body`나 다른 `topic_id`로 다시 보내면 `409 IDEMPOTENCY_CONFLICT`로 거절하고 아무것도 남기지 않는다. 새 주제를 연 요청(`topic_id` null)과 그 주제의 id도 서로 다른 요청이다(JeongJaeSoon/werft#3081).
+  - 앞선 이미지로 되돌려도 된다. 되돌리면 두 route가 없어지고, 이미 쓴 글과 그 턴은 DM 읽기 API로 전처럼 읽힌다.
+  - 이 API를 쓰는 클라이언트는 새 `docs/openapi.json`으로 다시 생성한다.
+- **에이전트 Slack 앱이 bot scope `im:write`를 요청한다. 사람이 웹 DM에 먼저 글을 보냈을 때만 그 사람과의 Slack DM을 열어 글을 비춘다**(JeongJaeSoon/werft#3065).
+  - 이 판으로 올리면 Slack 앱마다 관리자가 앱 설치를 한 번 다시 승인해야 한다. 콘솔 Slack 탭이 "Slack 재승인 필요"로 알려 준다.
+  - 승인 전에는 열린 Slack DM이 있는 사람에게만 웹 글이 비친다. 열어야 할 DM의 글은 웹에만 남는다.
+  - Slack이 DM 열기에 답하지 않거나 5xx나 읽을 수 없는 답을 주면 10초부터 이어질 때마다 두 배로 최대 5분 기다렸다가 다시 연다.
+  - 다른 Slack 계정으로 다시 연결한 사람이 예전 주제에 쓴 글은 예전 계정의 DM thread로 가지 않고 지금 계정의 DM으로 간다.
+  - 앞선 이미지로 되돌려도 된다. 다시 승인한 설치에는 `im:write`가 그대로 남는다.
+- **`GET /v1/usable-agents`가 쓸 수 있는 에이전트를 201번째부터 빠뜨리지 않고 쪽으로 나눠 준다**(JeongJaeSoon/werft#3084). 지금까지는 오래된 200개를 먼저 자른 뒤 시작할 수 없는 에이전트를 걸러서, 가장 새 에이전트가 아무 신호 없이 빠졌다. 이제 거른 뒤 200개씩 나누고, 다음 쪽이 있을 때만 응답에 `next_cursor`를 넣는다. 그 값을 `cursor` query로 보내면 다음 쪽을 받는다. 올릴 때 할 일은 없고 되돌릴 수 있다.
+  - 쓸 수 있는 에이전트가 200개 이하이면 응답은 전과 같다. 그보다 많으면 첫 쪽에 `next_cursor`가 더해지므로, 응답의 모르는 칸을 거절하는 자체 클라이언트는 그 칸을 받아들이게 고친다.
+- **에이전트 GitHub 설정의 `start_repository_id`를 이제 아무것도 읽지 않는다**(JeongJaeSoon/werft#3067). 올릴 때 할 일은 없다.
+  - `PUT /v1/agents/{id}/github/settings`는 이 칸을 받아도 쓰지 않고, 빠진 요청도 받는다. 목록 밖 저장소를 `start_repository_outside`로 거절하지도 않는다. 저장하면 열에는 null이 들어간다.
+  - `GET /v1/agents/{id}/github`의 이 칸은 늘 null이다. 이 칸으로 세션을 시작하던 동작은 이미 없었다.
+  - 웹은 이 칸을 늘 null로 보낸다. 그래서 롤링 업그레이드 중 새 웹이 옛 API에 닿아도 저장된다.
+  - API를 직접 부르는 클라이언트는 이 칸을 빼도 된다. 칸과 열은 이 판 뒤 두 릴리스가 지나면 지운다.
+- **에이전트가 답하는 Slack bot(20개), 에이전트 사용 규칙의 팀(50개), 카드가 받는 변수 이름(32개)에 개수 상한이 없어진다**(JeongJaeSoon/werft#3105). 요청 본문 64 KiB만 남는다. 넘으면 지금처럼 `413 PAYLOAD_TOO_LARGE`다. 올릴 때 할 일은 없고 migration도 없다.
+  - 운영자 CLI의 `allow-bot`이 21번째 bot에 내던 `400`(`details.reason_code` `slack_bots_too_many`)도 없어진다.
+  - 사용자가 4,000명을 넘는 Slack에서 이미 고른 bot을 Slack(`users.info`)에 다시 묻지 않는다. 읽은 목록 밖의 bot은 `GET`·`PUT /v1/agents/{id}/slack/app/bots` 응답에서 `state: unverified`로 오고 그대로 답한다. Slack에 묻는 것은 새로 더하는 bot뿐이다. 그 확인이 Slack 한도에 걸리면 지금처럼 `Retry-After`를 단 503이고 아무것도 저장하지 않는다. Slack이 답하지 않아도 bot을 빼는 저장과 `disallow-bot`은 막히지 않는다(저장이 Slack 읽기보다 먼저 끝난다).
+  - 업그레이드 중에는 짧은 창이 있다. 업그레이드 전에 연 콘솔 탭이나 api를 replica 여러 개로 rolling하는 동안에는 옛 web이 `unverified`를 읽기 실패로 보일 수 있다. 새로고침하면 풀린다.
+  - api와 web을 함께 올린다. 옛 web은 `unverified`를 받으면 bot 목록을 읽기 실패로 보인다. `state`를 enum으로 엄격히 읽는 API 클라이언트는 새 값을 받아들이게 한다.
+  - 이 세 목록의 `maxItems`가 `docs/openapi.json`에서 빠진다. 개수를 미리 막던 API 클라이언트는 새 `docs/openapi.json`으로 다시 생성한다.
+  - 앞선 이미지로 되돌려도 된다. 다만 되돌린 판에서는 옛 개수를 넘는 목록을 그대로 다시 저장하면 `400`이다. 저장된 목록은 그대로 읽히고 쓰인다.
+- **워크스페이스 MCP 서버 64개, 서버마다 도구 200개, 스킬 저장소 하나의 스킬·plugin 200개를 세어 막던 것을 없애고, 세션 하나에 켜진 서버를 2 MiB까지 차례대로 통째로 싣는다**(JeongJaeSoon/werft#3085). 넘쳐서 빠진 서버는 세션의 첫 입력 앞에 이름과 까닭을 적고, API는 `session_left_out`으로 알린다. 플랫폼은 Claude 엔진의 tool search를 끄지 않는다.
+  - api와 worker를 함께 올린다. 새 worker는 `workspace_mcp_ordered`를 알린다. 켜진 서버가 64개를 넘거나 빠진 서버가 있는 세션은 그 worker만 받고, 옛 worker에는 503(retryable)으로 다른 worker를 기다리게 한다. 그런 세션은 새 worker가 뜰 때까지 시작하지 않는다. 그 밖의 세션은 옛 worker도 전처럼 받는다.
+  - migration `0486_workspace_mcp_tools_incomplete`는 `workspace_mcp_servers`의 검사에서 도구 200개 조건을 빼고, 비어도 되는 칸 `tools_incomplete`(`too_large` 또는 `unfinished`)를 더한다. 값이 없는 칸이라 표를 다시 쓰지 않는다. `lock_timeout`(30초) 안에 잠금을 얻지 못하면 실패하므로, 그때는 migrate를 다시 돌린다.
+  - 서버의 도구 목록 읽기는 쪽 전체를 합해 20초가 지나면 멈추고, 그 서버는 세션에 싣지 않는다(`session_left_out: "tools_unfinished"`). 등록은 그대로 된다. 도구 목록을 다시 읽어 끝나면 다시 실린다.
+  - 스킬 저장소 목록은 SKILL.md를 GitHub GraphQL로 100개씩 묶어 읽는다(GitHub Enterprise Server는 `/api/graphql`). GitHub App 권한은 그대로다. 바깥 요청을 경로로 거르는 proxy가 있으면 그 길을 연다. GitHub가 잘랐거나 바이너리로 둔 파일만 전처럼 REST로 읽는다.
+  - 앞선 이미지로 되돌릴 수 있다. 다만 옛 판은 켜진 서버가 64개를 넘는 에이전트의 세션에 워크스페이스 MCP 서버를 하나도 싣지 않고, 65번째 서버 등록을 다시 거절한다. 되돌리기 전에 서버를 64개 이하로 줄이거나 에이전트에서 끈다.
+  - 등록 API는 `409 MCP_SERVER_QUOTA_EXCEEDED`를, 스킬 저장소 목록은 `too_many_skills`를 더는 내지 않는다. 두 값은 옛 클라이언트를 위해 enum에 남는다.
+- **GitHub 한도(rate limit)가 스킬 저장소 읽기를 1분 넘게 막으면 실패로 두지 않고, 저장소를 `github_waiting`으로 두었다가 reset 뒤 다음 하루 확인(10분마다)에서 다시 읽는다**(JeongJaeSoon/werft#3093). 앞서 읽은 스킬 목록은 그대로 쓴다. migration은 없다.
+  - API의 `last_sync.result`에 `github_waiting`이 더해지고, 그때 `last_sync.retry_at`이 reset 시각을 말한다. 등록, ref 바꾸기, access 바꾸기는 전처럼 502 `GITHUB_UNAVAILABLE`로 답하되 `details.retry_at`을 더한다. 값을 enum으로 엄격히 읽는 API 클라이언트는 새 값을 받아들이게 한다.
+  - reset이 하루보다 멀면 그만큼 기다리지 않고 평소 하루 확인 시각에 다시 읽으며, `last_sync.retry_at`도 그 시각이다.
+  - api와 web을 함께 올린다. 옛 web은 `github_waiting`을 알 수 없는 결과로 보인다.
+  - 앞선 이미지로 되돌릴 수 있다. 옛 api는 `github_waiting`을 `github_unavailable`로 읽고, 기다리던 저장소는 reset 뒤 하루 확인에서 다시 읽힌다.
+- **운영자 CLI의 경로가 `apps/control-host/src/api/`에서 `apps/control-host/src/cli/`로 바뀐다. 옛 경로는 다음 릴리스에서 지운다**(JeongJaeSoon/werft#3140). 이번 릴리스에서는 옛 경로로 불러도 같은 명령이 돈다. 스크립트, cron, runbook에 적어 둔 `bun run apps/control-host/src/api/<명령>.ts`를 `apps/control-host/src/cli/<명령>.ts`로 바꾼다.
+  - 옛 경로가 남는 명령: `keys`, `grants`, `settings`, `slack-app`, `slack-install`, `slack-notice`, `slack-inbound-payloads`, `private-channel-sessions`, `login-recovery`, `budget-unknown`, `conversation-records`, `conversation-turn`, `checkpoint-gc`, `session-archive`, `forget-lost-checkpoints`, `upgrade-check`.
+  - 함께 배포한 Helm chart와 Compose 파일은 이미 새 경로를 부른다. 고쳐 쓴 Compose 파일이나 Helm 값에서 명령 경로를 직접 적은 곳만 바꾸면 된다.
+  - 앞선 이미지로 되돌려도 된다. 되돌린 판에는 새 경로가 없으니, 되돌리는 동안에는 옛 경로를 쓴다.
+- **이미지와 저장소가 쓰는 Bun을 1.3.14에서 1.4.5로 올린다**(JeongJaeSoon/werft#3155). 이미지로 설치했으면 새 이미지로 올리면 된다. checkout으로 설치했으면 host의 Bun을 1.4.5로 바꾼 뒤 `bun install --frozen-lockfile`을 다시 돌린다. migration은 없다. 앞선 이미지로 되돌려도 된다.
+  - worker와 conversation runtime은 `NODE_USE_ENV_PROXY=1`을 함께 받는다. Bun 1.4의 `node:http`와 `node:https`는 이 값이 있어야 `HTTP_PROXY`와 `HTTPS_PROXY`를 따른다. 세션 안의 스크립트가 직접 만든 `http.Agent`로 보내는 요청은 Node에서처럼 `proxyEnv`를 줘야 proxy를 지난다.
+  - egress proxy의 credential route가 본문을 보내기 전에 끊은 답(자격 증명이 되돌아온 답, grant가 끝난 교환)은 200과 빈 본문이 아니라 502 `upstream connection failed`로 온다. 본문을 보내기 시작한 뒤 끊으면 연결이 끊겨 손님은 읽기 오류를 본다. 전에는 잘린 본문이 온전한 200처럼 보였다.
+  - API가 멈추는 동안 이어 쓰던 연결로 온 요청은 Bun이 읽지 않고 닫는다. egress proxy는 control API(`WORKER_GATEWAY_URL`)로 가는 GET, HEAD, PUT, DELETE, OPTIONS 요청만 새 연결로 한 번 다시 보낸다(보낸 것이 16 KiB 안일 때). POST(worker의 poll과 heartbeat 포함)와 다른 곳으로 가는 요청은 다시 보내지 않고 502로 답하며, worker는 그 502를 스스로 다시 보낸다.
+  - control-host의 세션 성과물 내려받기, audit log 내보내기, 세션 이벤트 stream이 도중에 실패하면 연결이 끊긴다. 전에는 잘린 본문이 온전하게 끝난 것처럼 보였다. 받은 크기나 sha256이 목록과 다르면 다시 받는다.
+  - control-host에 `HTTP_PROXY`나 `HTTPS_PROXY`를 직접 준 설치에서는 object store 요청이 그 proxy를 지나지 않고 바로 간다. 1.3.14에서는 지났다.
+- **쓰지 않는 표 `retired_agent_mcp_settings`·`slack_notice_approvals`를 행째 지운다**(JeongJaeSoon/werft#3078). migration `0485_drop_retired_tables`가 지운다. 올릴 때 할 일은 없다.
+  - `retired_agent_mcp_settings`는 지운 카탈로그 MCP 선택의 사본이고, 마지막으로 읽은 판은 `v0.6.2`다. `slack_notice_approvals`는 Slack 고지 승인 기록이고, 마지막으로 읽고 쓴 판은 `v0.5.0`이다. 지원 창 안의 이미지는 두 표를 읽지 않는다.
+  - 행이 있으면 migrate 로그 `db.migrate.notice`에 표마다 지운 행 수만 남는다(`0485: dropped rows: …`). 그 행이 필요하면 올리기 전에 DB를 백업한다. 0485 아래로 스키마를 내려도 행은 돌아오지 않는다.
+  - `slack_notice_approvals`의 외래 키를 지우느라 `agents`를 잠깐 잠근다. 30초 안에 잠금을 얻지 못하면 migration이 실패하고, 다시 돌리면 된다.
+  - 되돌림 하한은 그대로 `v0.6.3`이다(`0427_drop_catalog_mcp`).
+  - `v0.5.0`에서 바로 올리는 설치가 쓰던 배포 전 점검 쿼리 `raised-without-notice-approval.sql`은 저장소에서 빠졌다. 필요하면 `v0.6.0` 태그의 파일을 올리기 전에 돌린다.
+- **에이전트가 스스로 도는 대화 턴에서 그 스레드에 작업을 제안할 수 있다(`propose_task`). 제안은 [시작] 버튼이 달린 Slack 글로 나가고, 사람이 누르기 전에는 아무 작업도 시작하지 않는다**(JeongJaeSoon/werft#3154). migration `0493_propose_task_decision`이 있다.
+  - control-host(api)를 먼저 올리고, 그다음 egress proxy와 대화 runtime(worker)을 올린다. 앞선 control-host는 새 runtime이 next-turn 요청에 싣는 `known_decision_tools`를 400으로 거절한다.
+  - 새 control-host는 이 필드를 보내지 않는 앞선 runtime에게 에이전트 턴의 결정 도구로 `reply`·`no_reply`만 준다. 그래서 runtime을 올리기 전에는 제안이 생기지 않는다.
+  - 앞선 control-host로 되돌리면 이미 줄에 쌓인 `task_proposal` Slack 글은 보내지 않는다.
+
 ## v0.6.11
 
 - **깨지는 업그레이드 안내: 역할마다 DB 연결이 하나씩 늘어, 모두 켠 설치의 연결 합 최악이 95가 된다. 그런 설치는 올리기 전에 Postgres `max_connections`를 120 이상으로 올린다**(JeongJaeSoon/werft#3042). 기본 `max_connections` 100에서 superuser 몫 3을 빼면 여유가 2뿐이라, psql이나 운영자 CLI를 하나만 더 붙여도 연결이 거절될 수 있다.

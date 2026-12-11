@@ -1187,4 +1187,95 @@ describe("/internal/worker bundles", () => {
     await own.shutdown();
     expect(exported).toEqual([turnTraceId(binding.session_id, 1)]);
   });
+
+  test("a heartbeat joins its turn's trace only once its beat is written, never on a refused token", async () => {
+    const exported: string[] = [];
+    const tracer = createOtelTracer({
+      serviceName: "werft-api-test",
+      sampler: { kind: "always_on", ratio: 1 },
+      headers: {},
+      tenantHeaders: () => ({}),
+      exporter: {
+        export(batch, done) {
+          for (const span of batch) exported.push(span.spanContext().traceId);
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
+    });
+    app = createApiApp({
+      authMode: "api-key",
+      tracer,
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, gateway, new RequestTracing(tracer)),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    const { binding: other } = await claimed((await seedSession()).session_id);
+    const beat = (token: string, of: BootstrapClaimResponse) =>
+      app.request("/internal/worker/heartbeat", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+          traceparent: formatTraceparent({
+            traceId: turnTraceId(of.session_id, 1),
+            spanId: "00f067aa0ba902b7",
+            sampled: true,
+          }),
+        },
+        body: JSON.stringify({ ...scope(of, "1"), attempt_state: "running" }),
+      });
+
+    // Another session's beat under this token, then this session's beat
+    // under a revoked token: neither is written, and neither is traced.
+    expect((await beat(binding.session_credential, other)).status).toBe(403);
+    await db
+      .update(schema.workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.workerCredentials.attemptId, other.attempt_id));
+    expect((await beat(other.session_credential, other)).status).toBe(401);
+    expect((await beat(binding.session_credential, binding)).status).toBe(200);
+    await tracer.shutdown();
+    expect(exported).toEqual([turnTraceId(binding.session_id, 1)]);
+  });
+
+  test("a heartbeat's token refusal is byte for byte the one any other call gets for that token", async () => {
+    const { nonce, binding } = await claimed((await seedSession()).session_id);
+    const { binding: revoked } = await claimed(
+      (await seedSession()).session_id,
+    );
+    await db
+      .update(schema.workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.workerCredentials.attemptId, revoked.attempt_id));
+    // Every byte but the request's own id.
+    const said = async (response: Response) => ({
+      status: response.status,
+      type: response.headers.get("content-type"),
+      body: (await response.text()).replace(
+        /"request_id":"[^"]+"/,
+        '"request_id":""',
+      ),
+    });
+    const tokens: [string, string | null, BootstrapClaimResponse][] = [
+      ["no token", null, binding],
+      ["an unknown token", "wsc_nope", binding],
+      ["a revoked token", revoked.session_credential, revoked],
+      ["the bootstrap nonce", nonce, binding],
+      ["a token on another binding", binding.session_credential, revoked],
+    ];
+    for (const [what, token, of] of tokens) {
+      const heartbeat = await said(
+        await post("heartbeat", token, {
+          ...scope(of),
+          attempt_state: "running",
+        }),
+      );
+      const nextInput = await said(
+        await post("next-input", token, { ...scope(of), wait_ms: 0 }),
+      );
+      expect({ what, ...heartbeat }).toEqual({ what, ...nextInput });
+      expect(heartbeat.status).not.toBe(200);
+    }
+  });
 });

@@ -8,7 +8,10 @@ import type {
   ReconciledLease,
   ToolCallProjection,
 } from "@werft-ai/db";
-import type { TaskTimeRulesApplied } from "@werft-ai/platform";
+import type {
+  SessionCleanupApplied,
+  TaskTimeRulesApplied,
+} from "@werft-ai/platform";
 
 import { booleanFlag } from "../boolean-flag.ts";
 
@@ -52,6 +55,9 @@ export type ReconcilerRun = {
   // What this pass's time rules did to open tasks; null on a dry run,
   // which sets aside and closes none.
   taskTimeRules: TaskTimeRulesApplied | null;
+  // What this pass's cleanup of sessions long unused did; null on a dry run,
+  // within the hour of the last run, or off with nothing to see to.
+  sessionCleanup: SessionCleanupApplied | null;
   ownership: OwnershipReconciled;
   // null on a dry run, which projects nothing.
   toolCalls: ToolCallProjection | null;
@@ -203,6 +209,10 @@ export async function runReconciler(input: {
   // Open tasks idle, or quiet past their limits, at most `limit` of them:
   // set aside, or closed as abandoned when left to a recovery decision.
   applyTaskTimeRules(limit: number): Promise<TaskTimeRulesApplied>;
+  // Sessions long unused: told, their notices let go, deleted, and the
+  // deleted closed as their restore days run out. After the time rules, so a
+  // task they closed this pass is read closed. Null when it did not run.
+  applySessionCleanup(): Promise<SessionCleanupApplied | null>;
   // Agents no one live administers get their ownerless mark; agents that
   // have someone again lose it.
   reconcileOwnership(options: {
@@ -403,6 +413,23 @@ export async function runReconciler(input: {
           held_count: taskTimeRules.held,
         }),
   });
+  const sessionCleanup = dryRun ? null : await input.applySessionCleanup();
+  if (sessionCleanup !== null) {
+    // Counts only: which session is in its receipt and the console's list.
+    input.logger.info("Inactive session cleanup applied", {
+      dry_run: dryRun,
+      period_days: sessionCleanup.periodDays,
+      notified_count: sessionCleanup.notified,
+      released_count: sessionCleanup.released,
+      deleted_count: sessionCleanup.deleted,
+      closed_count: sessionCleanup.closed,
+      // Due, but kept: their workspace holds work no checkpoint covers.
+      held_count: sessionCleanup.held,
+      // Due, but kept by what they wait on or what runs for them.
+      waiting_count: sessionCleanup.waiting,
+      failed_count: sessionCleanup.failed,
+    });
+  }
   const ownership = await input.reconcileOwnership({ dryRun, limit });
   input.logger.info("Agent ownership reconciled", {
     dry_run: dryRun,
@@ -454,6 +481,7 @@ export async function runReconciler(input: {
     slackMembersPurged,
     handOffClosing,
     taskTimeRules,
+    sessionCleanup,
     ownership,
     toolCalls,
   };

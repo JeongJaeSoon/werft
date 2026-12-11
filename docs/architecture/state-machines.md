@@ -1,6 +1,6 @@
 # 상태 기계
 
-일곱 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치, 기억 파일, 개인 대화 설정, 작업 제안)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
+여덟 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치, 기억 파일, 개인 대화 설정, 작업 제안, 안 쓰는 세션 정리)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
 
 절에는 세 가지를 적는다.
 
@@ -2004,7 +2004,26 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 결과 기록(`TaskProposalOutcome`)은 점수 없이 무엇이 되었는지만 적는다: `started`, `ignored`, `expired`, `completed`, `failed`. 이 기록은 다음 제안의 중복 판정에 쓰일 뿐, 문턱을 저절로 바꾸지 않는다. `completed`·`failed`는 제안의 전이가 아니라 시작된 작업 세션의 끝에서 읽은 값이다.
 
-지금 main에 있는 것은 낱말, 순수 규칙, 저장이다(`packages/contracts/src/conversations/task-proposals.ts`, `packages/platform/src/conversations/task-proposal-rules.ts`, 표 `task_proposals`·`task_proposal_sources`와 `packages/db/src/conversations/task-proposals.ts`). 저장은 상태를 옮기기만 한다: 열기(`openAtomic`), 시작(`startAtomic`), 만료(`expireDue`), 거둠(`withdrawOfSource`). 제안하는 결정(`propose_task`)과 그 효과도 있고(아래 "제안하는 결정"), 출처 글이 지워지면 그 지움을 적는 transaction이 열린 제안을 거둔다(`packages/db/src/surface/slack-source-marks.ts`의 `markDeleted`). [시작] 입구와 요청자 판정, "진행해" 읽기, 만료 pass, 거둔 제안의 Slack 글에서 버튼을 지우는 일은 아직 코드가 없다. 그래서 아래 표의 시험 칸에는 순수 규칙의 시험(`packages/platform/src/conversations/task-proposal-rules.test.ts`), "저장:"을 앞에 붙인 저장 시험(`packages/db/src/conversations/task-proposals.test.ts`), "효과:"를 앞에 붙인 효과 시험(`packages/db/src/surface/conversation-proposals.test.ts`)만 적고, 길이 없는 칸은 "없음"이다. 그 길을 만드는 변경이 행마다 성공 시험을, 막을 전이마다 거절 시험을 더하고 이 칸을 채운다.
+지금 main에 있는 것은 낱말, 순수 규칙, 저장이다(`packages/contracts/src/conversations/task-proposals.ts`, `packages/platform/src/conversations/task-proposal-rules.ts`, 표 `task_proposals`·`task_proposal_sources`와 `packages/db/src/conversations/task-proposals.ts`). 저장은 상태를 옮기기만 한다: 열기(`openAtomic`), 시작(`startAtomic`), 만료(`expireDue`), 거둠(`withdrawOfSource`). 제안하는 결정(`propose_task`)과 그 효과도 있고(아래 "제안하는 결정"), 출처 글이 지워지면 그 지움을 적는 transaction이 열린 제안을 거둔다(`packages/db/src/surface/slack-source-marks.ts`의 `markDeleted`). [시작] 입구와 요청자 판정도 있다(아래 "[시작] 입구"). "진행해" 읽기, 만료 pass, 거둔 제안의 Slack 글에서 버튼을 지우는 일은 아직 코드가 없다. 그래서 아래 표의 시험 칸에는 순수 규칙의 시험(`packages/platform/src/conversations/task-proposal-rules.test.ts`), "저장:"을 앞에 붙인 저장 시험(`packages/db/src/conversations/task-proposals.test.ts`), "효과:"를 앞에 붙인 효과 시험(`packages/db/src/surface/conversation-proposals.test.ts`), "입구:"를 앞에 붙인 [시작] 입구의 시험(`packages/platform/src/conversations/task-proposal-start.test.ts`), "배선:"을 앞에 붙인 API 역할 배선의 시험(PGlite는 `apps/control-host/src/wiring/slack-proposal-start.test.ts`, PostgreSQL은 `apps/control-host/src/wiring/slack-proposal-start.integration.test.ts`)만 적고, 길이 없는 칸은 "없음"이다. 그 길을 만드는 변경이 행마다 성공 시험을, 막을 전이마다 거절 시험을 더하고 이 칸을 채운다.
+
+### [시작] 입구
+
+[시작] 누름은 `startTaskProposal`(`packages/platform/src/conversations/task-proposal-start.ts`)이 받고, API 역할이 `apps/control-host/src/wiring/slack-proposal-start.ts`에서 Slack 누름에 잇는다. 차례는 이렇다:
+
+1. 제안과 그 스레드를 읽는다. 다른 워크스페이스·팀·채널·스레드의 누름은 `unavailable`이다.
+2. 처리 표(`packages/platform/src/surface/inbound-handling.ts`)에 `start_button`을 묻는다. `expire_start`이면 제안을 만료됨으로 옮기고 답은 `expired`다. `start_task`가 아닌 답(바인딩이 없음, rollout이 `on`이 아님, 봇이 채널에서 빠짐, 채널이 꺼짐)은 `unavailable`이고 제안은 열림 그대로다.
+3. 누른 사람을 그 채널의 멘션과 같은 판정(연결된 계정, 채널의 천장, 비공개 채널의 멤버)에 건 뒤, `spawn_task`의 요청자처럼 `task.spawn`으로 판정한다. 새 권한 이름은 없다. 거절이면 답은 `refused`이고, `spawn_task`의 거절과 같은 줄(`taskRefusalNotice`)을 누른 사람에게만 알린다. 제안은 열림 그대로다.
+4. 저장의 한 번뿐인 시작(`startAtomic`)으로 시작됨으로 옮긴다. 진 누름은 `already_started`다.
+5. 제안을 낳은 글에서 작업을 연다. 첫 메시지는 초안의 `goal`이고, 해석은 `goal`과 `doneWhen`이다. 작업은 누른 사람의 것이다. 연 세션의 id는 곧바로 `started_session_id`에 적는다(`recordSession`).
+
+비공개 채널에서 온 누름은 Slack이 서명한 그 채널의 누름이라 정책이 멤버로 읽는다. 그래서 멤버가 아닌 사람의 누름은 그 채널에서 생기지 않고, 다른 채널·스레드에서 온 누름은 1에서 `unavailable`이다.
+
+세션을 열다 기다리면 풀릴 거절(`RETRYABLE_SESSION_CODES`)을 받으면, 시작한 사람에게만 "지금은 시작을 마치지 못했다. 잠시 뒤 다시 누르면 이어서 연다"(`proposalStartUnfinished`)를 알린다. 제안은 시작됨 그대로이고 누름의 답은 `started`다.
+
+알려진 한계:
+
+- 시작됨으로 옮긴 뒤 세션을 열기 전에 프로세스가 멈추면 `started_session_id`가 빈 시작됨 행이 남는다. 같은 사람이 다시 누르면 세션 열기만 다시 하고(세션은 스레드 링크의 id로 열려 두 번 생기지 않는다), 다른 사람의 누름은 `already_started`다. 아무도 다시 누르지 않으면 빈 채로 남는다.
+- 세션을 여는 최종 거절(링크를 되돌림)로 그 사람이 `taskFailed` 같은 거절 줄을 받은 뒤에도, 같은 사람이 다시 누르면 새 링크로 다시 판정받고 열린다.
 
 ### 제안하는 결정
 
@@ -2031,10 +2050,10 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | (없음) | 열림 | 에이전트가 스스로 도는 턴에서 그 스레드에 일을 제안한다. 만료 시각은 연 시각 + 24시간이다(`taskProposalExpiresAt`, `TASK_PROPOSAL_OPEN_FOR_MS`) | 없음 | `taskProposalSkip`이 null이 아니면 열지 않는다(아래 "막을 전이"). 같은 스레드만 본다 | 없음 | 에이전트 | "by default a proposal opened at T0 expires at exactly T0 + 24 h", 저장: "a proposal opens open, expiring its open time plus the time given later, and engages its source as proactive", 저장: "skip reads the thread's proposals with the database's now, and its reason opens nothing", 효과: "opens its proposal and enqueues its post with that proposal's id, together and once, in the topic's thread", 효과: "while the agent's rollout is not on the decision is all that is kept: rollout_not_on, no proposal and no post, then or later" |
 | (없음) | 열림 | 열린 제안이나 시작된 제안(열린 작업)이 있는 스레드에서 사람이 일을 나눠 달라고 했다. 새 제안은 따로 된 일로 열리고, 기존 제안과 작업은 그대로다. 그 글이 `splitRequest`(`ts`, `postedAt`, `author.kind`)로 `taskProposalSkip`에 들어가 null(허락)이 나온다 | 없음 | 셋을 모두 지켜야 null이다: (1) `author.kind`가 `person`이다(에이전트의 글도 `bot`이다), (2) 그 스레드의 모든 제안의 `openedAt`과 모든 열린 작업(`openWork`)의 `startedAt`이 `postedAt`보다 앞선다(같은 시각은 안 된다. 제안은 상태를 가리지 않는다), (3) 그 스레드의 어떤 제안도 이 글(`ts`)에서 만들어지지 않았다(`sourceTs`가 `ts`와 다르다). 만료 시각은 첫 행과 같다 | 없음 | 에이전트(사람의 나눔 요청을 읽음) | "a person's request posted 1 ms after the open proposal and work lets a new proposal through", "a person's request after everything in this thread and made into no proposal there is let through, whatever there is" |
-| 열림 | 시작됨 | 사람이 [시작]을 누른다. 만료 시각 전이어야 한다. 누름의 답은 `started`(`TaskProposalStartResult`)다 | 누른 사람 | 만료 시각부터는 시작하지 않는다. 누른 사람이 요청자가 될 수 없으면 시작하지 않는다 | `started` | 사람 | 저장: "start moves an open proposal to started once; the second press is already_started"(상태와 누른 사람만 본다. [시작] 입구와 요청자 판정의 시험은 없음) |
+| 열림 | 시작됨 | 사람이 [시작]을 누른다. 만료 시각 전이어야 한다. 누름의 답은 `started`(`TaskProposalStartResult`)다 | 누른 사람 | 만료 시각부터는 시작하지 않는다. 누른 사람이 요청자가 될 수 없으면 시작하지 않는다 | `started` | 사람 | 저장: "start moves an open proposal to started once; the second press is already_started", 저장: "recordSession writes a started proposal's session once, and none on an open proposal", 입구: "starts it for the presser, judged on task.spawn, and opens one task of its draft from its source message", 배선: "a linked member's press starts the proposal once and opens its task as theirs, the session recorded on it" |
 | 열림 | 시작됨 | 제안이 열린 스레드에 사람이 멘션 없이 답했고, 에이전트가 그 답을 "시작하라는 말"로 읽었다 | 답한 사람 | 같음 | `started` | 사람(에이전트의 판단을 거침) | 없음 |
 | 열림 | 만료됨 | 만료 시각이 되었다. 그 시각부터 만료다(`taskProposalExpired`). pass가 닫기 전이라도 만료 시각을 지난 `open` 행은 만료된 것으로 센다 | 없음 | 없음 | `expired` 또는 `ignored`. 둘을 가르는 기준은 만료와 결과 기록을 만드는 변경(D6)에서 정한다 | 시스템 | "at 24 h less 1 ms it is open; at exactly 24 h and 1 ms past it is expired", "any time before the default 24 h is open, and any time from it on is expired", 저장: "expireDue closes open proposals at or past their expiry alone, the earliest first, as many as asked" |
-| 열림 | 만료됨 | 듣기가 꺼진 채널(`listen` `off`)에서 사람이 [시작]을 누른다. 처리 표(`packages/platform/src/surface/inbound-handling.ts`)가 `start_button`을 `expire_start`로 답한다. 누름의 답은 `expired`다 | 없음 | 없음 | 위 행과 같다 | 사람(처리 표를 거침) | `packages/platform/src/surface/inbound-handling.test.ts`의 "row 13 · off: the start button → expire_start"(처리 표의 답만 본다. 제안의 전이를 보는 시험은 없음) |
+| 열림 | 만료됨 | 듣기가 꺼진 채널(`listen` `off`)에서 사람이 [시작]을 누른다. 처리 표(`packages/platform/src/surface/inbound-handling.ts`)가 `start_button`을 `expire_start`로 답한다. 누름의 답은 `expired`다 | 없음 | 없음 | 위 행과 같다 | 사람(처리 표를 거침) | `packages/platform/src/surface/inbound-handling.test.ts`의 "row 13 · off: the start button → expire_start", 입구: "where the channel listens to nothing the press expires the proposal and starts nothing", 저장: "expireOnPress moves an open proposal to expired once, and leaves a started one" |
 | 열림 | 거둠 | 제안의 출처 글(제안을 낳은 글, 또는 그 turn의 출처 글) 하나가 지워졌다 | 없음 | 없음 | 기록하지 않는다. 결과 낱말 다섯(오너가 정한 Learn의 결과 목록과 `TaskProposalOutcome`)에 거둠이 없다 | 시스템 | 저장: "withdrawOfSource withdraws the open proposals with that message among their sources, in that channel alone", 효과: "a delete of a message the proposal rests on withdraws it while it is open, and of an unrelated message leaves it open" |
 
 ### 막을 전이
@@ -2047,9 +2066,9 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 나눔 요청이 그 스레드의 어떤 제안의 `openedAt`이나 열린 작업의 `startedAt`과 같거나 그보다 앞서 쓰였다 | 요청이 없을 때와 같은 결과다 | "a request posted at or before the proposal opened or the work started changes nothing", "a person's request posted at or before some proposal or work in this thread gives what no request gives" |
 | 나눔 요청이 이미 그 스레드의 제안 하나를 낳은 글이다(`sourceTs`가 `ts`와 같다. 그 제안의 `openedAt`이 글보다 앞서 읽혀도, 제안이 거둠이어도, 글이 얼마나 늦게 올라와도 같다) | 요청이 없을 때와 같은 결과다. 글 하나에서는 새 제안 하나만 열린다 | "a request a proposal in this thread was already made from changes nothing, even one read as opened before it", "a person's request a proposal in this thread was made from gives what no request gives, however late it was posted" |
 | 같은 스레드의 제안이 만료된 뒤, 그 만료 시각보다 앞선 글을 신호로 다시 제안한다 | 열지 않는다(`expired_without_new_signal`). 만료 시각이나 그 뒤에 올라온 글만 새 신호다. 만료된 제안이 여럿이면 가장 늦은 만료 시각이 기준이다 | "after an expired proposal only a message posted at or after its expiry is a new signal", "a row still open at its expiry counts as expired: 1 ms before it is open, at it an old message is no new signal", "the latest expiry in this thread decides what is new", 효과: "after an expired proposal only a message posted since is proposed on: expired_without_new_signal for an older one" |
-| 시작됨인 제안을 다시 시작한다(두 사람이 함께 누름 포함) | 작업을 더 열지 않는다. 누름의 답은 `already_started`다. 제안 하나에서 열리는 작업은 하나다 | 저장: "start moves an open proposal to started once; the second press is already_started", 저장: "two presses at once start it once" |
-| 만료 시각부터의 누름 | 작업을 열지 않는다. 누름의 답은 `expired`다 | 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable" |
-| 누른 사람이 요청자가 될 수 없는데 시작한다(`spawn_task`와 같은 판정: 연결된 계정, `task.spawn`, 비공개 채널의 멤버) | 작업을 열지 않는다. 누름의 답은 `unavailable`이고 제안은 열림 그대로다 | 없음 |
+| 시작됨인 제안을 다시 시작한다(두 사람이 함께 누름 포함) | 작업을 더 열지 않는다. 누름의 답은 `already_started`이고, 진 사람에게 "이미 시작됨"을 알린다. 제안 하나에서 열리는 작업은 하나다 | 저장: "start moves an open proposal to started once; the second press is already_started", 저장: "two presses at once start it once", 입구: "a second press, at once or later, is already_started and opens no second task", 배선: "another member pressing after the start opens nothing and is told it already started", 배선: "two members pressing at once open one task; the other is told it already started"(PostgreSQL) |
+| 만료 시각부터의 누름 | 작업을 열지 않는다. 누름의 답은 `expired`다 | 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable", 저장: "a press read on the database's clock at exactly the expiry is expired; a millisecond before it starts", 입구: "a press the store finds past the expiry is expired, and opens nothing" |
+| 누른 사람이 요청자가 될 수 없는데 시작한다(`spawn_task`와 같은 판정: 연결된 계정, `task.spawn`, 비공개 채널의 멤버) | 작업을 열지 않는다. 누름의 답은 `refused`이고 누른 사람에게만 까닭을 알린다. 제안은 열림 그대로다 | 입구: "a presser refused as their mention would be (%s) starts nothing and is told why alone"(연결된 계정 없음, 채널의 천장, 비공개 채널의 멤버 판정), 입구: "a presser without task.spawn starts nothing and is told so, the proposal left open", 배선: "a presser a mention of theirs would refuse starts nothing, though task.spawn would allow them: judged on the release, refused, no session, the proposal open" |
 | 거둠인 제안의 누름 | 작업을 열지 않는다. 누름의 답은 `unavailable`이고 제안은 거둠 그대로다 | 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable" |
 | 시작됨·만료됨·거둠에서 나가는 전이 | 없다. 끝 상태다. 저장의 세 길은 모두 `open` 행만 옮긴다 | 저장: "expireDue closes open proposals at or past their expiry alone, the earliest first, as many as asked"(시작됨은 그대로), 저장: "withdrawOfSource withdraws the open proposals with that message among their sources, in that channel alone"(시작됨은 그대로), 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable"(만료됨·거둠은 시작되지 않음) |
 
@@ -2067,8 +2086,101 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 다른 스레드나 채널의 열린 제안과 열린 작업은 이 스레드의 제안을 막지 않는다. 시험: "an open proposal or open work in another thread never stands in the way of this thread".
 - 시작됨·거둠인 제안은 그 자체로는 새 제안을 막지 않는다. 시작된 작업이 열려 있는 동안은 열린 작업이 막고, 작업이 끝나면 새 제안이 열릴 수 있다. 시험: "started and withdrawn proposals in this thread do not stand in the way".
 - 만료는 만료 시각부터다. 그 1 ms 전은 열림이다. 시험: "at 24 h less 1 ms it is open; at exactly 24 h and 1 ms past it is expired".
-- 제안 하나에서 열리는 작업은 많아야 하나다. 저장은 제안 하나를 한 번만 시작됨으로 옮긴다. 시험: 저장: "two presses at once start it once". 작업을 여는 입구의 시험은 없음.
+- 제안 하나에서 열리는 작업은 많아야 하나다. 저장은 제안 하나를 한 번만 시작됨으로 옮긴다. 시험: 저장: "two presses at once start it once", 입구: "a second press, at once or later, is already_started and opens no second task", 배선: "two members pressing at once open one task; the other is told it already started"(PostgreSQL).
 - 제안이 열려 있는 동안에는 작업 세션도 쓰기도 없다. 시험: 없음.
 - turn 하나는 제안을 많아야 하나 낸다. 시험: 저장: "a turn proposes once: its second proposal is a duplicate and writes nothing".
 - 제안과 출처 글 자리는 그 turn과 함께 지워진다. 시험: 저장: "an admin's delete of the conversation's records takes its turns, their proposals and their source refs".
 - 출처 글 자리에는 본문이 없다. 시험: 저장: "a proposal keeps as refs its message and its turn's Slack sources, once each, and no input or text".
+
+## 8. 안 쓰는 세션 정리
+
+설치가 정한 기간 동안 쓰지 않은 세션을 알리고, 가리고, 지우는 표시다. 세션의 admission이나 `dormant_since`와 따로 있다: 한 세션이 내려 둔 채 "알림됨"일 수 있다. 상태는 `session_cleanups.state`이고(`packages/db/src/sessions/schema-cleanups.ts`), 줄이 없으면 쓰는 세션이다.
+
+| 상태 | 뜻 |
+| --- | --- |
+| (줄 없음) | 쓰는 세션 |
+| `notified` | 알림됨. 지울 수 있는 때(`delete_after`)를 기다린다 |
+| `deleted` | 지워짐. 가려졌고 데이터는 그대로다. 세션은 닫히지 않는다: 열려 있던 세션은 열린 채, 닫혀 있던 세션은 닫힌 채다 |
+| `purging`, `purged` | 완전히 지우는 중, 완전히 지움 |
+| `restored` | 되살림. 지우기 전 상태로 돌아왔고, 되살린 때부터 기간을 새로 잰다 |
+
+지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. `deleted` 세션을 읽기 길에서 가리는 일, 되살리기, 완전히 지우기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+
+### 값
+
+| 이름 | 값 | 뜻 |
+| --- | --- | --- |
+| N | 0 또는 30~3650일 | 설치의 기간. 0은 꺼짐. 단계는 그 밖의 값을 문장 하나 돌리기 전에 거절한다 |
+| `SESSION_CLEANUP_NOTICE_DAYS` | 7 | 알림 결과가 확정된 때부터 지울 수 있는 때까지 |
+| `SESSION_CLEANUP_RESTORE_DAYS` | 7 | 지움 표시부터 되살릴 수 있는 기간의 끝까지 |
+| `SESSION_CLEANUP_RUN_EVERY_MS` | 1시간 | 단계가 도는 간격. 모든 replica를 통틀어 한 번 |
+| `SESSION_CLEANUPS_PER_RUN` | 200 | 한 번에 알리는 수, 한 번에 지움 표시하는 수(각각). 넘는 세션은 다음 run이 한다. 재기 전의 시작값이다 |
+
+"썼다" 시각 U는 작업의 시간 규칙이 쓰는 시계 하나다(`turnClock`, 1절 "작업 내림"). 정리는 닫힌 link의 스레드에 온 사람 글도 센다. 되살린 세션은 되살린 때를 바닥값으로 쓴다: U′ = greatest(U, `restored_at`). 알림 줄은 U에 들지 않는다.
+
+지우지 않는 세션(`cleanupKeep`, `packages/db/src/sessions/cleanup-keep.ts`): 사람의 답을 기다리는 세션(열린 요청, 결정을 기다리는 push 요청), 일이 도는 세션(queued·running turn, slot을 쥔 launch, 가라앉는 중인 admission), 복구 결정을 기다리는 세션, 답하지 못한 글을 남기는 중인 스레드의 세션. 닫으면 작업 공간에만 있는 일을 잃는 세션(checkpoint가 마지막 turn을 덮지 못한 `active`, 그대로 resume할 수 없는 `stopped`)도 알리지도 지움 표시하지도 않고 `held`로 센다.
+
+### 전이 표
+
+판정은 모두 세션을 잠근 뒤 같은 SQL로 다시 한다. 누가 일으키나는 모두 reconciler의 단계다(system, `inactive_cleanup`).
+
+| 번호 | 지금 상태 | 다음 상태 | 조건 | 시험(`packages/db/src/sessions/cleanup-sweep.test.ts`) |
+| --- | --- | --- | --- | --- |
+| C1 | (줄 없음) | `notified` | N > 0. U′ ≤ now − (N − 7일). 지우지 않는 세션이 아니다. 같은 transaction에서 줄을 넣고, 세션의 스레드가 있으면 알림 줄을 outbox에 넣는다(`slack_notice` `pending`). 스레드는 열린 primary link, 없으면 가장 늦게 닫힌 것이고, 철회된 link는 세지 않는다. 스레드가 없으면 `no_thread`로 넣고 `delete_after` = now + 7일. 세션 행은 잠그기만 하고 쓰지 않는다 | "the notice goes at the period less seven days, not five seconds before: its row, and one line to its thread", "a session with no thread is told on the console's list alone, and its days run from then", "a closed thread is told too: the line goes to the link closed last" |
+| C2 | `restored` | `notified` | C1과 같다. 같은 줄을 고치고 `notice_id`를 새로 만든다 | 없음(되살리기가 아직 없다. 판정은 `cleanup-verdict.test.ts`의 "a restored session is judged as one with no row, from when it was restored") |
+| C3 | `notified`(`pending`) | 그대로 | outbox 줄이 `sent`면 `sent`, 보낼 수 없게 끝났거나 줄이 없으면 `failed`. 확인한 때를 `notice_settled_at`에 적고 `delete_after` = 그때 + 7일. 아직 가는 중이면 그대로 | "seven days run from when the notice was seen sent, not from when it was queued", "a line that could not go is settled as failed, and its days run from then" |
+| C4 | `notified` | (줄 지움) | U가 줄의 `last_used_at`보다 늦다(알린 뒤 썼다) | "a session spoken to after its notice is let go, and told anew with a new line when it comes due again" |
+| C5 | `notified` | (줄 지움) | N = 0(설정 끔). 한 문장으로 모두 푼다 | "with the setting off nothing is told or deleted, and those told are let go" |
+| C6 | `notified` | (줄 지움) | 기간을 늘려 더는 기한이 아니다: U′ > now − (N − 7일) | "a longer period lets go the notices no longer due, and deletes none within it" |
+| C7 | `notified` | 그대로 | 기간을 줄였다. `delete_after`는 앞당겨지지 않는다 | "a shorter period never brings a notice's days forward" |
+| C8 | `notified` | 그대로 | `delete_after`가 지났지만 지우지 않는 세션이 되었다. `waiting`이나 `held`로 세고 다음 run이 다시 본다 | "a session something keeps is neither told nor deleted, whatever keeps it", "a session told whose workspace holds work no checkpoint covers is not deleted, and is counted held" |
+| C9 | `notified` | `deleted` | `delete_after` ≤ now. `slack_notice`가 `pending`이 아니다. N > 0이고 U′ ≤ now − N. 알린 뒤 쓴 것이 없다. 지우지 않는 세션이 아니다. `deleted_at` = now, `purge_after` = now + 7일, 같은 transaction에서 receipt `delete_inactive_session`. 세션은 닫지 않는다: admission, revision, `updated_at`, link가 그대로다 | "a session deleted is hidden and nothing of it is closed", "its receipt names the system, the period and the times, and nothing a person wrote" |
+| C11 | `deleted` | 그대로 | 설정을 끄거나 기간을 바꿨다. `purge_after`는 그대로 간다 | "the setting turned off does not stop it: a deleted session goes on to its close" |
+| C11b | `deleted` | 그대로(세션이 닫힌다) | `purge_after` ≤ now이고 세션이 열려 있다. 지우지 않는 세션이 아니다. 닫는 잠금 아래에서 상태가 여전히 `deleted`인지 다시 본다. 세션의 닫기(`closeAtomic`)를 actor `{kind: system, by: inactive_cleanup}`으로 부른다. 작업 세션에도 닫은 사유(`task_closed_reason`)는 쓰지 않는다. 닫기가 거절하면 `held`로 세고 다음 run이 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a deleted session already closed is left as it is" |
+
+### 막을 전이
+
+| 전이 | 막는 것 | 시험 |
+| --- | --- | --- |
+| N = 0에서 알리거나 지움 표시한다 | 판정이 꺼짐에서 `notify`와 `delete`를 내지 않는다. 꺼져 있고 볼 줄이 없으면 단계는 sweep 줄도 잡지 않는다 | "with the setting off nothing is told or deleted, and those told are let go", "with the setting off and nothing told or deleted, a run takes no hour and writes nothing" |
+| 기간이 0도 30~3650일도 아니다 | 문장 하나 돌리기 전에 거절한다 | "a period that is neither 0 nor 30 to 3650 whole days is refused before any statement" |
+| 지우지 않는 세션을 알리거나 지움 표시한다 | 잠금 아래 판정이 `wait`를 낸다 | "a session something keeps is neither told nor deleted, whatever keeps it", "a session whose workspace holds work no checkpoint covers is not told, and is counted held" |
+| 알리지 않은 세션을 지움 표시한다 | 판정이 `notified`에서만 `delete`를 낸다 | "a session never told is never deleted, however long unused", `cleanup-verdict.test.ts`의 "deletes only a session told before, never one with no row or restored" |
+| 알림 결과가 확정되기 전, 또는 확정 뒤 7일이 되기 전에 지움 표시한다 | `delete_after`는 확정 때에만 생기고 그때 + 7일이다 | "seven days run from when the notice was seen sent, not from when it was queued" |
+| 알린 뒤 쓴 세션을 지움 표시한다 | 잠금 아래 판정이 `release`를 낸다 | "a session spoken to after its notice is not deleted when its days are out: it is let go" |
+| 한 알림에 줄이 둘 나간다, 한 시간에 두 replica가 돈다 | sweep 줄을 한 문장으로 잡은 replica만 돈다. 줄과 outbox 줄은 한 transaction이고 `session_id`가 PK다 | "two runs at once tell a session once: one takes the hour, one row, one line", "a run within the hour of the last does nothing" |
+| receipt 없이 지움 표시한다 | 상태 바꿈과 receipt가 한 transaction이다 | "no session is deleted without its receipt in the same transaction" |
+| 알림 줄이 시계를 다시 시작한다 | 알림 줄은 U에 들지 않는다 | "the notice line does not start the clock again: a session told stays told" |
+| 되살리기 기간이 끝나기 전에, 또는 되살린 세션을 닫는다 | 닫는 잠금 아래에서 `deleted`이고 `purge_after` ≤ now인지 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a session restored before its days ran out is not closed" |
+| 닫으면 일을 잃는 세션을 닫는다 | 세션의 닫기가 거절한다 | "a deleted session a close would lose work of is left open, and counted held" |
+| 되살리기 기간이 끝났지만 그 사이 지우지 않는 세션이 된 것을 닫는다 | 닫는 잠금 아래에서 지우지 않는 세션인지 다시 보고, 그러면 `waiting`으로 세어 다음 run이 다시 본다. 복구 결정을 기다리는 세션은 세션의 닫기가 그보다 먼저 거절해 `held`로 센다 | "a deleted session waiting on a person's answer is not closed when its restore days ran out", "a deleted session with work running is not closed when its restore days ran out", "a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", "a deleted session waiting on a recovery decision is not closed either, and is counted held", "a deleted session kept past its restore days by a person's answer is closed by the next run once the answer comes", "a deleted session kept by an input never answered is closed once that input's seven days end and its pass lets it go, not before" |
+| dry run에서 무엇이든 쓴다 | reconciler가 dry run에서는 단계를 부르지 않는다 | `apps/control-host/src/reconciler/reconcile.test.ts`의 "a dry run asks every pass not to write and logs what it would do" |
+
+### 지킬 성질
+
+- 지우기 전에 늘 7일을 알린다. `deleted_at`은 `notice_settled_at` + 7일보다 이르지 않다. 시험: "a session is deleted only seven days or more after its notice settled"(쓰기·기다리기·기간 바꾸기·run의 임의 순서).
+- `delete_after`는 한 번 정해지면 움직이지 않는다. 시험: "a notice's delete time, once set, never moves", "a notice's days, once set, are not set again".
+- 지움 표시는 그 세션이 받은 알림 아래에서만 일어난다. 시험: "a session is deleted only under a notice it was seen told with".
+- 알림은 세션 행에 아무것도 쓰지 않는다. 시험: "telling a session writes nothing to its row".
+- 알림 줄은 음소거한 스레드와 turn을 알리지 않는 스레드에도 나간다. 세션은 스레드가 일을 듣든 말든 지워지기 때문이다. 예외는 이 줄 하나다: 같은 스레드의 답과 실패 알림은 지금처럼 나가지 않는다. 철회된 link는 줄을 받지 않는다. 시험: "the cleanup line goes to a thread muted or told of no turns", "no other line goes there: a turn's reply and its failure notice are closed as not addressed", "a thread revoked after its line was queued takes it no more, and the notice is settled as failed", "a session whose only thread was revoked has none to tell", `apps/control-host/src/slack/outbox.integration.test.ts`의 "a session cleanup notice goes to its thread once, muted as it is".
+- 지움 표시는 세션을 닫지 않는다. `deleted` 동안 세션의 행과 link는 그대로다. 시험: "a session deleted is hidden and nothing of it is closed".
+- 한 run이 알리는 수는 `SESSION_CLEANUPS_PER_RUN` 이하이고, 다음 run은 멈춘 곳에서 잇는다. 시험: "a run tells at most its number, and the next goes on from where it stopped".
+- receipt와 로그에는 id, 시각, 수만 있다. 제목, 글, 사람 이름이 없다. 로그 한 줄에는 세션 id도 없다. 시험: "its receipt names the system, the period and the times, and nothing a person wrote", `reconcile.test.ts`의 "runs one bounded batch and logs the affected session IDs"(정리 줄의 칸은 수뿐이다).
+- 판정 함수는 표의 모든 칸과 맞는다. 시험: `cleanup-verdict.test.ts`의 "answers as the transition table, row by row, for all 1920".
+- 가려진(`deleted`·`purging`) 세션의 Slack 스레드 글은 어떤 turn도 되지 않는다. 스레드의 마지막 link(열린 것, 없으면 가장 늦게 닫힌 것)가 가려진 세션이면, 받는 길이 stop, M1 판정, judgment buffer, 멘션 표보다 먼저 멈춘다. 세션 turn, 대화 turn queue, resume, stop을 만들지 않으므로 답하지 못한 글 표시도 남기지 않는다. 사람의 글이면 지움 한 번에 줄 하나("지워졌고 {되살릴 수 있는 끝}까지 관리자가 되살릴 수 있다")를 스레드에 넣고, 그 outbox 행에 가장 이른 글의 ts와 `held_kind` `hidden`을 적는다. 글 본문은 Werft에 두지 않는다. 되살린 뒤 열린 세션의 첫 Slack turn이 그 ts부터 Slack에서 다시 읽어 참고로 붙이고, 이때는 멘션 글도 넣는다(가려진 동안 아무것도 답하지 않았다). 봇의 글과 지움 표시가 있는 글에는 아무것도 하지 않는다. 시험: `apps/control-host/src/slack/session-handler.integration.test.ts`의 "a mention in a hidden session's thread leaves no unanswered mark and makes no turn (work open)", "a mention in a hidden session's thread leaves no unanswered mark and makes no turn (work closed)", "two posts in a hidden session's thread get one line, marked from the earlier", "the first turn after a restore reads the posts from the hidden days again from Slack, the mentions among them".
+- 가려진 세션은 작업의 PR 사건 닫기와 시간 규칙(내려놓기, 닫기)의 후보가 아니다. 되살리면 다시 후보다. 시험: `packages/db/src/sessions/task-close.test.ts`의 "pull request close: a hidden session is no candidate, and is one again once restored", "time rules: a hidden session is no candidate, and is one again once restored".
+
+### 알려진 한계
+
+- 스레드 글은 세션을 잠그지 않고 들어온다. 잠금 아래 판정 뒤에 커밋된 글은 막 지움 표시된 세션에 온 글이 된다. 데이터는 7일 남는다.
+- 알림이 풀린 뒤에도 이미 outbox에 든 줄은 나갈 수 있다. 기간을 늘리거나 꺼서 풀린 세션의 스레드에는 "지워져요" 줄이 그대로 남는다.
+- 알림 줄의 날짜는 줄을 넣은 때 + 7일이다. 실제로 지울 수 있는 때는 줄이 나간 것을 확인한 때 + 7일이라 그보다 이르지 않다.
+- 한 시간에 200개씩 알리므로, 처음 켠 설치의 오래된 세션 5만 개는 열흘쯤 걸린다.
+- 기한이 된 알림과 닫을 세션은 run마다 무작위로 200개씩 고른다. 계속 남는 세션(`held`, `waiting`)이 다른 세션을 밀어내지 않게 하려는 것이다.
+- 복구 결정을 기다리는 세션 가운데 작업이 아닌 것, 그리고 닫으면 일을 잃는 세션은 정리되지 않고 남는다. 작업의 시간 규칙에서도 남는 세션이다.
+- 가려진 세션의 스레드 줄은 권한 판정보다 앞에서 넣는다. 그래서 그 세션에 말할 권한이 없는 사람의 글에도 지움 한 번에 한 번 나갈 수 있다. 줄에는 지워졌다는 것과 되살릴 수 있는 끝만 있고 세션의 내용은 없다.
+- PR 사건 닫기와 시간 규칙은 후보 쿼리에서만 가려진 세션을 뺀다. 후보를 고른 뒤 잠그기 전에 지움 표시가 커밋되면 그 세션을 닫거나 내려놓을 수 있다.
+- Slack 받는 길이 가림을 본 뒤 세션에 글을 넣기 전에 지움 표시가 커밋되면 그 글은 turn이 된다. 세션이 가려진 세션의 새 turn을 거절하는 일은 읽기 길 가림과 함께 들어온다.
+- 위 두 틈은 기간 설정이 들어오기 전에는 열리지 않는다. 지금 reconciler는 단계에 기간 0을 주어 `deleted` 세션이 생기지 않는다.
+- 가리기 전에 이미 M1 buffer에 잡혔거나 대화 turn으로 들어간 글은 그대로 간다.
+- 닫힌 채 가려진 세션은 turn을 받지 않으므로(그 스레드의 멘션은 대화 turn이 된다), 되살린 뒤 가려진 동안의 글을 다시 읽어 붙이는 turn이 없다. DM 스레드도 지금의 멈춘 작업처럼 다시 읽지 않는다.
