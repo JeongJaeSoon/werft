@@ -15,6 +15,7 @@ import {
 } from "../github/github-settings.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
+  agentsMdSchema,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
 } from "../shared/agent-card.ts";
 import {
@@ -41,6 +42,7 @@ import { cardEnvDeclarationSchema } from "./env-variables.ts";
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
+  agentsMdSchema,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
 } from "../shared/agent-card.ts";
 export {
@@ -233,8 +235,8 @@ export const agentCapabilitiesSchema = z
  * mint a new immutable version.
  *
  * `role` and `instructions` never reach a run: new cards leave them out and
- * older ones keep theirs. What steers an agent is the repository's
- * CLAUDE.md / AGENTS.md, never a card field.
+ * older ones keep theirs. The agent's own instructions are `agents_md`; the
+ * repository's CLAUDE.md / AGENTS.md holds the rest.
  *
  * `.strict()` is what enforces "a card holds no secrets": there is
  * structurally nowhere to put one, and a credential field is rejected rather
@@ -248,6 +250,8 @@ export const agentCardSchema = z
       .min(1)
       .max(CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH)
       .optional(),
+    /** No default, so a card written before it keeps its content hash. */
+    agents_md: agentsMdSchema.optional(),
     language: z.enum(AGENT_CARD_LANGUAGE_VALUES).default("follow-user"),
     /** Must be one of the models the release's connection offers. */
     model: z.string().min(1).max(128),
@@ -1024,7 +1028,8 @@ export const agentIdParamsSchema = z.object({ id: agentIdSchema });
  * What a card does when it runs: the card without the fields no run reads
  * (`role`, `instructions`), with `model` set to the model it runs as. Two
  * saves with the same key change nothing a session sees, whichever card
- * version they were saved as.
+ * version they were saved as. `agents_md` is in it: an edit to it alone is
+ * a new release.
  */
 export function behaviorKey(
   card: AgentCard,
@@ -1153,7 +1158,10 @@ export const agentSummarySchema = z
         version_no: z.number().int().positive(),
         /** Null for a card without one; the agent's `description` replaces it. */
         role: z.string().min(1).max(200).nullable(),
-        /** The first AGENT_SUMMARY_INSTRUCTIONS_MAX characters, or null. */
+        /**
+         * The first AGENT_SUMMARY_INSTRUCTIONS_MAX characters of `agents_md`,
+         * else of a legacy `instructions`, or null.
+         */
         instructions: z
           .string()
           .min(1)

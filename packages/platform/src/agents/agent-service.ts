@@ -73,6 +73,7 @@ import {
 import type { GitHubSettingsStore } from "../github/ports/github-settings.ts";
 import { pendingField, viewerFor } from "../sessions/index.ts";
 import type { AgentWelcomable } from "../surface/ports/agent-welcomable.ts";
+import { assertAgentsMdWritable } from "./agents-md.ts";
 import type {
   ActivationIntent,
   AgentReader,
@@ -224,11 +225,13 @@ export function assertDeclaredEnvNames(card: AgentCard): void {
 }
 
 /**
- * A card a save may store: its variable names are its own, and it names no
- * installation catalog MCP server (migration 0304 refuses such a version).
+ * A card a save may store: its variable names are its own, its `agents_md`
+ * holds no secret, and it names no installation catalog MCP server
+ * (migration 0304 refuses such a version).
  */
 function assertCardWritable(card: AgentCard): void {
   assertDeclaredEnvNames(card);
+  assertAgentsMdWritable(card);
   if (card.capabilities.mcp !== undefined && card.capabilities.mcp !== null) {
     throw new SessionServiceError(
       "UNSUPPORTED_CAPABILITY",

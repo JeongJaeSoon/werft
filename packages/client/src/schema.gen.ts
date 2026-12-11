@@ -7155,6 +7155,7 @@ export interface components {
             card: {
                 role?: string;
                 instructions?: string;
+                agents_md?: string;
                 /**
                  * @default follow-user
                  * @enum {string}
@@ -7195,6 +7196,7 @@ export interface components {
             card?: {
                 role?: string;
                 instructions?: string;
+                agents_md?: string;
                 /**
                  * @default follow-user
                  * @enum {string}
@@ -12636,6 +12638,7 @@ export interface components {
                 card: {
                     role?: string;
                     instructions?: string;
+                    agents_md?: string;
                     /**
                      * @default follow-user
                      * @enum {string}
@@ -12905,6 +12908,7 @@ export interface components {
                 card: {
                     role?: string;
                     instructions?: string;
+                    agents_md?: string;
                     /**
                      * @default follow-user
                      * @enum {string}

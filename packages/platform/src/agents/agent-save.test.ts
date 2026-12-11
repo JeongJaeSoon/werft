@@ -568,3 +568,49 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     expect(calls.insert).toEqual([]);
   });
 });
+
+describe("a card's agents_md", () => {
+  const withAgentsMd = (agents_md: string) =>
+    agentCardSchema.parse({ ...card, agents_md });
+  const secretShaped = `ghp_${"A".repeat(20)}`;
+
+  test("a secret's shape in it refuses the save and stores nothing", async () => {
+    for (const text of [secretShaped, `토큰은 ${secretShaped} 이다.`]) {
+      const { calls, result } = save({}, { card: withAgentsMd(text) });
+      expect(await result.catch((caught: unknown) => caught)).toMatchObject({
+        code: "BAD_REQUEST",
+        details: { field: "card.agents_md", reason_code: "secret_shape" },
+      });
+      expect(calls.update).toEqual([]);
+      expect(calls.insert).toEqual([]);
+    }
+  });
+
+  test("creating an agent refuses it the same way", async () => {
+    const { service, calls } = scripted({});
+    const refused = await service
+      .createAgent(caller, {
+        slug: "finance",
+        name: "재무",
+        managing_team_id: crypto.randomUUID(),
+        card: withAgentsMd(secretShaped),
+      })
+      .catch((caught: unknown) => caught);
+    expect(refused).toMatchObject({
+      code: "BAD_REQUEST",
+      details: { reason_code: "secret_shape" },
+    });
+    expect(calls.update).toEqual([]);
+  });
+
+  test("plain text is stored as sent and released", async () => {
+    const text = "너는 재무 분석가다. 수치에는 출처를 단다.";
+    const { calls, result } = save({}, { card: withAgentsMd(text) });
+    await result;
+    const [written] = calls.update as {
+      card: { card: { agents_md?: string } };
+    }[];
+    expect(written?.card.card.agents_md).toBe(text);
+    expect(calls.insert).toHaveLength(1);
+  });
+});

@@ -125,7 +125,7 @@ export async function agentSummaries(
     role: sql<string | null>`${agentVersions.card}->>'role'`,
     instructions: sql<
       string | null
-    >`left(${agentVersions.card}->>'instructions', ${AGENT_SUMMARY_INSTRUCTIONS_MAX})`,
+    >`left(coalesce(${agentVersions.card}->>'agents_md', ${agentVersions.card}->>'instructions'), ${AGENT_SUMMARY_INSTRUCTIONS_MAX})`,
     capabilities: sql<unknown>`${agentVersions.card}->'capabilities'`,
   };
   const released = heads.flatMap((head) =>

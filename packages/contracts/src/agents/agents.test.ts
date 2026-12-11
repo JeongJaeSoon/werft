@@ -473,6 +473,47 @@ describe("behaviorKey", () => {
     const mcp = { ...base, tool_policy: { per_tool: { mcp__a__b: "allow" } } };
     expect(key(mcp)).not.toBe(key(base));
   });
+
+  test("keeps agents_md, still leaving the legacy role and instructions out", () => {
+    const keyOf = (extra: Record<string, unknown>) =>
+      behaviorKey(
+        agentCardSchema.parse({ ...card, ...extra }),
+        "claude-sonnet-5",
+        "coding",
+      );
+    expect(keyOf({ agents_md: "보고서는 표로 쓴다." })).not.toBe(keyOf({}));
+    expect(keyOf({ instructions: "다르게", role: "다른 역할" })).toBe(
+      keyOf({}),
+    );
+  });
+});
+
+describe("agents_md", () => {
+  test("a card without it keeps the hash it had before the field existed", () => {
+    const parsed = agentCardSchema.parse(card);
+    expect("agents_md" in parsed).toBe(false);
+    expect(
+      cardHash(agentCardSchema.parse({ ...card, agents_md: "표로 쓴다." })),
+    ).not.toBe(cardHash(parsed));
+  });
+
+  test("a stored card and a request read it back as written", () => {
+    const text = "# 역할\n\n재무 보고서를 요약한다.";
+    expect(
+      storedAgentCardSchema.parse({ ...card, agents_md: text }).agents_md,
+    ).toBe(text);
+    expect(
+      agentCardRequestSchema.parse({ ...card, agents_md: text }).agents_md,
+    ).toBe(text);
+  });
+
+  test("refuses empty text and a NUL, which jsonb cannot hold", () => {
+    for (const agents_md of ["", "a\u0000b", 1]) {
+      expect(agentCardSchema.safeParse({ ...card, agents_md }).success).toBe(
+        false,
+      );
+    }
+  });
 });
 
 describe("tool policy", () => {

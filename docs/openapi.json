@@ -3649,6 +3649,10 @@
                 "minLength": 1,
                 "maxLength": 20000
               },
+              "agents_md": {
+                "type": "string",
+                "minLength": 1
+              },
               "language": {
                 "default": "follow-user",
                 "type": "string",
@@ -3843,6 +3847,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 20000
+              },
+              "agents_md": {
+                "type": "string",
+                "minLength": 1
               },
               "language": {
                 "default": "follow-user",
@@ -30823,6 +30831,10 @@
                       "minLength": 1,
                       "maxLength": 20000
                     },
+                    "agents_md": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "language": {
                       "default": "follow-user",
                       "type": "string",
@@ -32254,6 +32266,10 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 20000
+                    },
+                    "agents_md": {
+                      "type": "string",
+                      "minLength": 1
                     },
                     "language": {
                       "default": "follow-user",
