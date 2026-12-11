@@ -3467,7 +3467,7 @@ describe("architecture", () => {
   test("the worker imports runtime-core, the runtime registry, contracts, storage, system and observability only", async () => {
     const allowed = new Set([
       "@werft-ai/contracts",
-      // The log format and masking rules; it imports nothing itself.
+      // The log format; its masking rules come from system.
       "@werft-ai/observability",
       "@werft-ai/runtime-core",
       "@werft-ai/runtime-registry",

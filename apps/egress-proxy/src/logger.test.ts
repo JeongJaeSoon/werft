@@ -8,7 +8,7 @@ describe("the proxy's log", () => {
   test("runs the platform's masking rules, copied byte for byte", () => {
     const copy = readFileSync(join(import.meta.dir, "redaction.ts"), "utf8");
     const platform = readFileSync(
-      join(import.meta.dir, "../../../packages/observability/src/redaction.ts"),
+      join(import.meta.dir, "../../../packages/system/src/redaction.ts"),
       "utf8",
     );
     expect(copy).toBe(platform);

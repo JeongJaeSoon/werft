@@ -274,6 +274,7 @@
         "@opentelemetry/otlp-transformer": "0.223.0",
         "@opentelemetry/resources": "2.12.0",
         "@opentelemetry/sdk-trace": "2.12.0",
+        "@werft-ai/system": "workspace:*",
       },
       "devDependencies": {
         "@werft-ai/testkit": "workspace:*",
