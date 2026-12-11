@@ -11,16 +11,16 @@ import { createLogger } from "@werft-ai/observability";
 import { SecretDecryptError, type SecretKey } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
+  loadSecretKey,
+  MASTER_KEY_MISMATCH,
+  MasterKeyError,
+} from "../api/catalog-config.ts";
+import {
   postgresSlackInteractionTargets,
   type SlackInteractionTarget,
   type SlackInteractionTargets,
   slackRequestSignature,
 } from "../wiring/slack-interaction-sign.ts";
-import {
-  loadSecretKey,
-  MASTER_KEY_MISMATCH,
-  MasterKeyError,
-} from "./catalog-config.ts";
 
 // Presses a card button the way Slack would: a block_actions form signed
 // with the agent app's signing secret, so an operator can check a card's
@@ -35,7 +35,7 @@ export const SLACK_INTERACTION_SIGN_EXIT = {
   key_mismatch: 5,
 } as const;
 
-const SCRIPT = "bun run apps/control-host/src/api/slack-interaction-sign.ts";
+const SCRIPT = "bun run apps/control-host/src/cli/slack-interaction-sign.ts";
 const USAGE = `Usage: ${SCRIPT} --agent <agent_id> --action-id <id> --value <value>
          --channel <C…> --message-ts <ts> --user <U…>
          [--thread-ts <ts>] [--team <T…>] [--url <interactions url>]

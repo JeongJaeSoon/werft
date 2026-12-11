@@ -19,7 +19,7 @@ on:
   pull_request:
     paths:
       - deploy/helm/werft/**
-      - apps/control-host/src/api/upgrade-check.ts
+      - apps/control-host/src/cli/upgrade-check.ts
       - deploy/kind/upgrade.sh
       - deploy/kind/up.sh
       - deploy/kind/lib.sh

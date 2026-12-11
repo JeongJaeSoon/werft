@@ -141,7 +141,7 @@ Kubernetes에서는 다음을 사용한다.
 
 ```bash
 kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/api/keys.ts create <owner_id> \
+  bun run apps/control-host/src/cli/keys.ts create <owner_id> \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
 ```
 
@@ -154,8 +154,8 @@ stdout에 평문 key가 한 번만 나오고 stderr에는 key id가 나온다. �
 ```bash
 scripts/test-ops.sh key revoke <key_id>
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/grants.ts revoke <session_id> --reason <text>
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/grants.ts restore <session_id> --reason <text>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
 ```
 
 API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API 컨테이너 id로 바꾼다. Kubernetes에서는 설치 버전의 저장소 checkout과 호스트 Bun·kubectl을 준비하고 `keys:k8s`와 `grants:k8s`를 사용한다. `NAMESPACE`와 `RELEASE`의 기본값은 둘 다 werft다.

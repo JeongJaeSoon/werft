@@ -71,7 +71,7 @@ ap_urls() {
 # Issue an API key; prints it (stdout) once. key id goes to stderr.
 # Its arguments name the key's owner and scopes, never a Docker target.
 ap_key() { ! _ap_refused || return 1; (cd "$VERIFY_REPO" && scripts/local.sh key "$@"); }
-ap_revoke() { ap_compose exec -T api bun run apps/control-host/src/api/keys.ts revoke "$1"; }
+ap_revoke() { ap_compose exec -T api bun run apps/control-host/src/cli/keys.ts revoke "$1"; }
 # The settings' `"stored": true` keys (fake model, fake MCP, fake GitHub App)
 # start unset; the owner web-user.mjs logged in stores them, cookie on stdin.
 ap_store_keys() {

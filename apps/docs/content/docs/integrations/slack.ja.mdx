@@ -61,7 +61,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$API/v1/linked-accounts/slack
 アカウント連携用アプリがなければ、最初の連携開始がその場でアプリを作る。Slack の作成応答を失うと（タイムアウト、接続切れ、保存失敗）アプリは作成中のまま残り、その後の連携開始はすべて `409 SLACK_APP_CREATING` になる。60 秒を過ぎると `details.uncertain: true` が付く。そのとき api.slack.com/apps でその時刻に作られたアプリを確認して削除し、API コンテナーで次を実行して([運用者コマンドの実行](#運用者コマンドの実行))、失われた作成をあきらめて新しく作る。出力は JSON 一行である。終了コード `6` は、アプリがまだ作成中（60 秒前）か削除中であることを示す。
 
 ```bash
-bun run apps/control-host/src/api/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
+bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
 ```
 
 ## 通知の言語
@@ -197,19 +197,19 @@ Slack のメンション·DM·スレッドの返信で始めた、または送�
 
 ```bash
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 [Kubernetes](/run-server/self-hosting/kubernetes) では、まず[設置の context・namespace・fullname の確認](/run-server/self-hosting/kubernetes#준비물)に従う。下の `werft` はその例の設置名である。
 
 ```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 リポジトリ checkout のローカルスタックでは、checkout で実行する。
 
 ```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 ## Slack インストールの登録
@@ -222,7 +222,7 @@ docker compose --profile apps exec -T api bun run apps/control-host/src/api/slac
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
 read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
 docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
-  bun run apps/control-host/src/api/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
+  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
 unset SLACK_BOT_TOKEN
 ```
 
@@ -231,7 +231,7 @@ Kubernetes では `kubectl exec` に環境変数を渡すオプションがな�
 ```bash
 read -rs SLACK_BOT_TOKEN
 printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
-  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/api/slack-install.ts register --workspace "$1" --app-id "$2"' \
+  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
   sh "$WS" A0123ABCD
 unset SLACK_BOT_TOKEN
 ```
@@ -322,7 +322,7 @@ Werft 側がコミットされた後、Slack に bot token の失効（`auth.rev
 
 `GET /v1/agents/{id}/slack/app/bots` は `items` と `truncated` を返す。各項目に `user_id`・`name`・`state`(`active`・`gone`・`unverified`)・`allowed` があり、`truncated` が `true` なら Slack の一覧を最後まで読めなかったことを示す。`PUT` は `{ "allowed_user_ids": ["U0..."] }` でリスト全体を置き換え、エージェント管理者が Web セッションで呼ぶ。新しく加える ID を受け付けられなければ 400 で、`details.reason_code` が理由を示す: `slack_bot_own`(エージェント自身のボット)、`slack_bot_werft_agent`(同じ Werft のほかのエージェントのボット)、`slack_bot_other_team`(ほかのチームのボット)、`slack_bot_unknown`(有効なボットではない)。`details.user_ids` にその理由で拒否した ID が入る。アプリがインストールされていなければ 409 `SLACK_NOT_INSTALLED`、Slack の 429 は `Retry-After` 付きの 503 になる。
 
-テストと復旧では、データベースに触れる運用者が API コンテナーで([運用者コマンドの実行](#運用者コマンドの実行)) `bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>`、`allow-bot --agent <agent_id> --bot <bot_user_id>`、`disallow-bot --agent <agent_id> --bot <bot_user_id>` を使える。普段はコンソールで変更する。`allow-bot` は上と同じ検査(`slack_bot_own`・`slack_bot_werft_agent`・`slack_bot_other_team`・`slack_bot_unknown`)を通し、拒否すると終了コード 10 で終わる。リストが変わると `by` が `operator_cli` の receipt `set_slack_allowed_bots` が残る（コンソールで変えた場合は `by` が `web` で、`actor` が変えたユーザー）。すでに許可した Bot をもう一度許可しても、許可していない Bot を外しても、何も変わらず receipt も残らない。API は引き続き Web セッション専用で、API キーでは開かない。
+テストと復旧では、データベースに触れる運用者が API コンテナーで([運用者コマンドの実行](#運用者コマンドの実行)) `bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>`、`allow-bot --agent <agent_id> --bot <bot_user_id>`、`disallow-bot --agent <agent_id> --bot <bot_user_id>` を使える。普段はコンソールで変更する。`allow-bot` は上と同じ検査(`slack_bot_own`・`slack_bot_werft_agent`・`slack_bot_other_team`・`slack_bot_unknown`)を通し、拒否すると終了コード 10 で終わる。リストが変わると `by` が `operator_cli` の receipt `set_slack_allowed_bots` が残る（コンソールで変えた場合は `by` が `web` で、`actor` が変えたユーザー）。すでに許可した Bot をもう一度許可しても、許可していない Bot を外しても、何も変わらず receipt も残らない。API は引き続き Web セッション専用で、API キーでは開かない。
 
 ## チャンネル参加とデプロイの歓迎メッセージ
 
@@ -341,7 +341,7 @@ release が初めてデプロイされると、home チャンネルに`안녕하
 
 ## チャンネルのアーカイブ・名前変更・削除
 
-エージェントのアプリは、チャンネルのアーカイブ(`channel_archive`・`group_archive`)、アーカイブ解除(`channel_unarchive`・`group_unarchive`)、名前変更(`channel_rename`・`group_rename`)、削除(`channel_deleted`・`group_deleted`)のイベントを受け取る。`channel_*` は公開チャンネル、`group_*` は非公開チャンネルのものだ。アプリがすでに持つ scope で届くイベントなので、新しい scope はない。Slack のドキュメントでは、すでに持つ scope のイベントを追加するのに再インストールは要らない。これらのイベントより前に作ったアプリには、API の起動時に manifest を自動で送り直す。起動のたびに各アプリの manifest を Slack から読み(`apps.manifest.export`)、bot イベントだけが違えば manifest 全体を送り、bot scope が違うか、アプリに user scope があれば送らない。結果は `GET /v1/agents/{id}/slack/app` の `manifest_sync` に残る。`error` が null でなければ、コンソールの Slack タブのアプリ欄に「更新が必要」と理由が出る。理由は `config_token_inactive`(有効な App Configuration Token がなく、読みも送りもしない)、`events_url_unset`、`slack_refused`、`no_answer` だ。次の起動か **再確認**(`POST /v1/agents/{id}/slack/app/events/recheck`)がもう一度試し、その間に自動の再試行はない。複数の API レプリカが同時に起動しても、1 つのアプリは 10 分以内に 1 回だけ確認する。コンソールを使わずに送るには、API コンテナーで([運用者コマンドの実行](#運用者コマンドの実行)) `bun run apps/control-host/src/api/slack-app.ts finalize --agent <agent_id>` を実行する。送り直した manifest がインストールにない scope を求め、Slack が権限が変わったと答えた場合は、再確認の応答(`reinstall_required: true`)とコンソールの案内がアプリの再インストールを求める。
+エージェントのアプリは、チャンネルのアーカイブ(`channel_archive`・`group_archive`)、アーカイブ解除(`channel_unarchive`・`group_unarchive`)、名前変更(`channel_rename`・`group_rename`)、削除(`channel_deleted`・`group_deleted`)のイベントを受け取る。`channel_*` は公開チャンネル、`group_*` は非公開チャンネルのものだ。アプリがすでに持つ scope で届くイベントなので、新しい scope はない。Slack のドキュメントでは、すでに持つ scope のイベントを追加するのに再インストールは要らない。これらのイベントより前に作ったアプリには、API の起動時に manifest を自動で送り直す。起動のたびに各アプリの manifest を Slack から読み(`apps.manifest.export`)、bot イベントだけが違えば manifest 全体を送り、bot scope が違うか、アプリに user scope があれば送らない。結果は `GET /v1/agents/{id}/slack/app` の `manifest_sync` に残る。`error` が null でなければ、コンソールの Slack タブのアプリ欄に「更新が必要」と理由が出る。理由は `config_token_inactive`(有効な App Configuration Token がなく、読みも送りもしない)、`events_url_unset`、`slack_refused`、`no_answer` だ。次の起動か **再確認**(`POST /v1/agents/{id}/slack/app/events/recheck`)がもう一度試し、その間に自動の再試行はない。複数の API レプリカが同時に起動しても、1 つのアプリは 10 分以内に 1 回だけ確認する。コンソールを使わずに送るには、API コンテナーで([運用者コマンドの実行](#運用者コマンドの実行)) `bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>` を実行する。送り直した manifest がインストールにない scope を求め、Slack が権限が変わったと答えた場合は、再確認の応答(`reinstall_required: true`)とコンソールの案内がアプリの再インストールを求める。
 
 チャンネルがほかの組織と共有されたとき、共有が終わったときに届く `channel_shared`・`channel_unshared` も受け取る。アプリがすでに持つ `channels:read`・`groups:read` で届くイベントなので再インストールは要らず、これらのイベントより前に作ったアプリは上と同じく再確認で受け取るようになる。イベントが届く前でも、共有されているかはチャンネルの投稿が届いたときに Slack に問い合わせて知る。
 

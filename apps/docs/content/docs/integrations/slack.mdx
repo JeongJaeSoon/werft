@@ -61,7 +61,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$API/v1/linked-accounts/slack
 계정 연결용 앱이 없으면 첫 연결 시작이 그 자리에서 앱을 만든다. Slack의 생성 응답을 잃으면(시간 초과, 연결 끊김, 저장 실패) 앱이 만드는 중으로 남고, 그 뒤의 연결 시작은 모두 `409 SLACK_APP_CREATING`이다. 60초가 지나면 `details.uncertain: true`가 붙는다. 그때 api.slack.com/apps에서 그 시각에 만들어진 앱을 확인해 지우고, API 컨테이너에서 다음을 실행해([운영자 명령 실행](#운영자-명령-실행)) 잃어버린 생성을 포기하고 새로 만든다. 출력은 JSON 한 줄이다. 종료 코드 `6`은 앱이 아직 만드는 중(60초 전)이거나 지우는 중이라는 뜻이다.
 
 ```bash
-bun run apps/control-host/src/api/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
+bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
 ```
 
 ## 알림 언어
@@ -197,19 +197,19 @@ Slack 멘션·DM·스레드 답글로 시작하거나 보낸 지시는 그 Slack
 
 ```bash
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 [Kubernetes](/run-server/self-hosting/kubernetes)에서는 먼저 [설치의 context·namespace·fullname 확인](/run-server/self-hosting/kubernetes#준비물)을 따른다. 아래 `werft`는 그 예시 설치 이름이다.
 
 ```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 저장소 checkout의 로컬 스택에서는 checkout에서 실행한다.
 
 ```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 ## Slack 설치 등록
@@ -222,7 +222,7 @@ docker compose --profile apps exec -T api bun run apps/control-host/src/api/slac
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
 read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
 docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
-  bun run apps/control-host/src/api/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
+  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
 unset SLACK_BOT_TOKEN
 ```
 
@@ -231,7 +231,7 @@ Kubernetes에서는 `kubectl exec`에 환경 변수를 넘기는 옵션이 없�
 ```bash
 read -rs SLACK_BOT_TOKEN
 printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
-  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/api/slack-install.ts register --workspace "$1" --app-id "$2"' \
+  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
   sh "$WS" A0123ABCD
 unset SLACK_BOT_TOKEN
 ```
@@ -322,7 +322,7 @@ Werft 쪽이 커밋된 뒤 Slack에 bot token 회수(`auth.revoke`)와 앱 삭�
 
 `GET /v1/agents/{id}/slack/app/bots`는 `items`와 `truncated`를 반환한다. 항목마다 `user_id`·`name`·`state`(`active`·`gone`·`unverified`)·`allowed`가 있고, `truncated`가 `true`면 Slack 목록을 끝까지 읽지 못했다는 뜻이다. `PUT`은 `{ "allowed_user_ids": ["U0..."] }`로 목록 전체를 바꾸며, 에이전트 관리자가 웹 세션으로 호출한다. 새로 넣는 ID를 받을 수 없으면 400이고, `details.reason_code`가 이유를 말한다: `slack_bot_own`(에이전트 자신의 봇), `slack_bot_werft_agent`(같은 Werft의 다른 에이전트 봇), `slack_bot_other_team`(다른 팀의 봇), `slack_bot_unknown`(살아 있는 봇이 아님). `details.user_ids`가 그 이유로 거절된 ID를 담는다. 앱이 설치되지 않았으면 409 `SLACK_NOT_INSTALLED`, Slack 429는 `Retry-After`를 포함한 503이다.
 
-시험과 복구에는 DB에 접근할 수 있는 운영자가 API 컨테이너에서([운영자 명령 실행](#운영자-명령-실행)) `bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>`, `allow-bot --agent <agent_id> --bot <bot_user_id>`, `disallow-bot --agent <agent_id> --bot <bot_user_id>`를 쓸 수 있다. 평소에는 콘솔에서 바꾼다. `allow-bot`은 위와 같은 검사(`slack_bot_own`·`slack_bot_werft_agent`·`slack_bot_other_team`·`slack_bot_unknown`)를 거치고, 거절하면 종료 코드 10으로 끝난다. 목록이 바뀌면 `by`가 `operator_cli`인 receipt `set_slack_allowed_bots`가 남는다(콘솔에서 바꾸면 `by`가 `web`이고 `actor`가 바꾼 사용자다). 이미 허용한 봇을 다시 허용하거나 허용하지 않은 봇을 빼면 아무것도 바뀌지 않고 receipt도 없다. API는 계속 웹 세션 전용이고 API 키로는 열리지 않는다.
+시험과 복구에는 DB에 접근할 수 있는 운영자가 API 컨테이너에서([운영자 명령 실행](#운영자-명령-실행)) `bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>`, `allow-bot --agent <agent_id> --bot <bot_user_id>`, `disallow-bot --agent <agent_id> --bot <bot_user_id>`를 쓸 수 있다. 평소에는 콘솔에서 바꾼다. `allow-bot`은 위와 같은 검사(`slack_bot_own`·`slack_bot_werft_agent`·`slack_bot_other_team`·`slack_bot_unknown`)를 거치고, 거절하면 종료 코드 10으로 끝난다. 목록이 바뀌면 `by`가 `operator_cli`인 receipt `set_slack_allowed_bots`가 남는다(콘솔에서 바꾸면 `by`가 `web`이고 `actor`가 바꾼 사용자다). 이미 허용한 봇을 다시 허용하거나 허용하지 않은 봇을 빼면 아무것도 바뀌지 않고 receipt도 없다. API는 계속 웹 세션 전용이고 API 키로는 열리지 않는다.
 
 ## 채널 참가와 배포 환영
 
@@ -341,7 +341,7 @@ release가 처음 배포되면 home 채널에 `안녕하세요, <에이전트 �
 
 ## 채널 보관·이름 변경·삭제
 
-에이전트 앱은 채널의 보관(`channel_archive`·`group_archive`), 보관 해제(`channel_unarchive`·`group_unarchive`), 이름 변경(`channel_rename`·`group_rename`), 삭제(`channel_deleted`·`group_deleted`) 이벤트를 받는다. `channel_*`은 공개 채널, `group_*`은 비공개 채널의 것이다. 앱이 이미 가진 scope로 오는 이벤트라 새 scope는 없다. Slack 문서로는 이미 가진 scope의 이벤트를 더하는 데 재설치가 필요 없다. 이 이벤트가 생기기 전에 만든 앱에는 API가 시작할 때 manifest를 저절로 다시 보낸다. 시작할 때마다 앱마다 Slack의 manifest를 읽어(`apps.manifest.export`) bot 이벤트만 다르면 manifest 전체를 보내고, bot scope가 다르거나 앱에 user scope가 있으면 보내지 않는다. 그 결과는 `GET /v1/agents/{id}/slack/app`의 `manifest_sync`에 남는다. `error`가 null이 아니면 콘솔 Slack 탭의 앱 칸에 "갱신 필요"와 이유가 나온다. 이유는 `config_token_inactive`(활성 App Configuration Token이 없어 읽지도 보내지도 않음), `events_url_unset`, `slack_refused`, `no_answer`다. 다음 시작이나 **다시 확인**(`POST /v1/agents/{id}/slack/app/events/recheck`)이 다시 시도하고, 따로 도는 재시도는 없다. 여러 API replica가 함께 떠도 한 앱은 10분 안에 한 번만 확인한다. 콘솔 없이 보내려면 API 컨테이너에서([운영자 명령 실행](#운영자-명령-실행)) `bun run apps/control-host/src/api/slack-app.ts finalize --agent <agent_id>`를 실행한다. 다시 보낸 manifest가 설치에 없는 scope를 요청해 Slack이 권한이 바뀌었다고 답하면, 다시 확인의 응답(`reinstall_required: true`)과 콘솔 안내가 앱을 다시 설치하라고 알린다.
+에이전트 앱은 채널의 보관(`channel_archive`·`group_archive`), 보관 해제(`channel_unarchive`·`group_unarchive`), 이름 변경(`channel_rename`·`group_rename`), 삭제(`channel_deleted`·`group_deleted`) 이벤트를 받는다. `channel_*`은 공개 채널, `group_*`은 비공개 채널의 것이다. 앱이 이미 가진 scope로 오는 이벤트라 새 scope는 없다. Slack 문서로는 이미 가진 scope의 이벤트를 더하는 데 재설치가 필요 없다. 이 이벤트가 생기기 전에 만든 앱에는 API가 시작할 때 manifest를 저절로 다시 보낸다. 시작할 때마다 앱마다 Slack의 manifest를 읽어(`apps.manifest.export`) bot 이벤트만 다르면 manifest 전체를 보내고, bot scope가 다르거나 앱에 user scope가 있으면 보내지 않는다. 그 결과는 `GET /v1/agents/{id}/slack/app`의 `manifest_sync`에 남는다. `error`가 null이 아니면 콘솔 Slack 탭의 앱 칸에 "갱신 필요"와 이유가 나온다. 이유는 `config_token_inactive`(활성 App Configuration Token이 없어 읽지도 보내지도 않음), `events_url_unset`, `slack_refused`, `no_answer`다. 다음 시작이나 **다시 확인**(`POST /v1/agents/{id}/slack/app/events/recheck`)이 다시 시도하고, 따로 도는 재시도는 없다. 여러 API replica가 함께 떠도 한 앱은 10분 안에 한 번만 확인한다. 콘솔 없이 보내려면 API 컨테이너에서([운영자 명령 실행](#운영자-명령-실행)) `bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>`를 실행한다. 다시 보낸 manifest가 설치에 없는 scope를 요청해 Slack이 권한이 바뀌었다고 답하면, 다시 확인의 응답(`reinstall_required: true`)과 콘솔 안내가 앱을 다시 설치하라고 알린다.
 
 채널이 다른 조직과 공유되거나 공유가 끝날 때 오는 `channel_shared`·`channel_unshared`도 받는다. 앱이 이미 가진 `channels:read`·`groups:read`로 오는 이벤트라 재설치는 필요 없고, 이 이벤트가 생기기 전에 만든 앱은 위와 같이 다시 확인으로 받는다. 이벤트를 받기 전에도 공유 여부는 채널 글이 올 때 Slack에 물어 안다.
 

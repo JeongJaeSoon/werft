@@ -329,7 +329,7 @@ down() {
 }
 
 # Why this stack must not get the demo accounts, or nothing. The CLI checks
-# its own side too (apps/control-host/src/api/demo-accounts.ts).
+# its own side too (apps/control-host/src/cli/demo-accounts.ts).
 demo_accounts_refusal() {
   local endpoint api bindings ip
   # The endpoint the CLI resolves, DOCKER_HOST and DOCKER_CONTEXT included.
@@ -361,7 +361,7 @@ demo_accounts() {
     echo "local.sh: demo accounts not added: $refusal; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
     return
   fi
-  compose exec -T -e DEMO_ACCOUNTS=local ${demo_password[@]+"${demo_password[@]}"} api bun run apps/control-host/src/api/demo-accounts.ts >&2 ||
+  compose exec -T -e DEMO_ACCOUNTS=local ${demo_password[@]+"${demo_password[@]}"} api bun run apps/control-host/src/cli/demo-accounts.ts >&2 ||
     die "adding the demo accounts failed; the stack itself is up"
   seed_stored_keys
   [ "${LOCAL_DEMO_DATA:-1}" = 0 ] || demo_data
@@ -372,7 +372,7 @@ demo_accounts() {
 # container.
 demo_owner_cookie() {
   compose exec -T ${demo_password[@]+"${demo_password[@]}"} fake-git bun -e '
-    import { DEMO_ACCOUNTS, demoPassword } from "./apps/control-host/src/api/demo-accounts.ts";
+    import { DEMO_ACCOUNTS, demoPassword } from "./apps/control-host/src/cli/demo-accounts.ts";
     const res = await fetch("http://api:3000/v1/auth/login", {
       method: "POST",
       headers: {
@@ -457,7 +457,7 @@ demo_password=()
 # Exit 2 is the CLI's refusal, a real-model stack's included: said, not fatal.
 demo_data() {
   local code=0
-  compose exec -T -e DEMO_ACCOUNTS=local ${demo_password[@]+"${demo_password[@]}"} api bun run apps/control-host/src/api/demo-data.ts >&2 || code=$?
+  compose exec -T -e DEMO_ACCOUNTS=local ${demo_password[@]+"${demo_password[@]}"} api bun run apps/control-host/src/cli/demo-data.ts >&2 || code=$?
   case "$code" in
     0) ;;
     2) echo "local.sh: demo data not added" >&2 ;;
@@ -473,7 +473,7 @@ status() {
 key() {
   [ "$#" -ge 1 ] || die "usage: scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
        scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]"
-  compose exec -T api bun run apps/control-host/src/api/keys.ts create "$@"
+  compose exec -T api bun run apps/control-host/src/cli/keys.ts create "$@"
 }
 
 # A read of the demo data `up --fake-model` added: one row, or nothing.
@@ -509,7 +509,7 @@ demo_release() {
 # api container runs it; `run` starts postgres, migrate and LocalStack first.
 # Built first: an image from before this command has no CLI to run.
 forget_lost_checkpoints() {
-  compose run --rm -T --build api bun run apps/control-host/src/api/forget-lost-checkpoints.ts
+  compose run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
 }
 
 # Vite reads the files on this machine, so `bun install` must have run here.

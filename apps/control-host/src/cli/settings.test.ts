@@ -31,7 +31,7 @@ import {
 } from "./test-support/cli-argv.ts";
 
 const SETTINGS_USAGE =
-  "Usage: bun run apps/control-host/src/api/settings.ts export";
+  "Usage: bun run apps/control-host/src/cli/settings.ts export";
 
 type SettingsCase = CliCase<SettingsCommand>;
 
