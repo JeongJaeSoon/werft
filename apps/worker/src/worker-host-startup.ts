@@ -1,0 +1,476 @@
+import type {
+  AdditionalWorkspaceRepository,
+  BootstrapClaimResponse,
+  MemoryDropped,
+  RepositoryAttachOrder,
+  RepositoryAttachResult,
+  WorkerScope,
+} from "@werft-ai/contracts";
+import { REPOSITORY_PINS_MAX } from "@werft-ai/contracts";
+import {
+  type AgentRun,
+  runtimeRequirementsOf,
+  unmetFeatures,
+  unsupportedFeaturesReason,
+  WorkerGatewayRequestError,
+} from "@werft-ai/runtime-core";
+import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
+import type { WorkerLogger } from "./console-logger.ts";
+import { messageOf as describe } from "./message-of.ts";
+import type { PendingRequestRegistry } from "./pending-requests.ts";
+import { goPrivateModules } from "./repository-routes.ts";
+import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
+import { AttachLimitError } from "./workspace.ts";
+import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
+
+/** What the startup steps read of the host, and the host's waits they run under. */
+export type WorkerStartupDeps = {
+  readonly checkpoints: WorkerCheckpointPort;
+  readonly logger: WorkerLogger;
+  readonly options: WorkerHostOptions;
+  readonly pending: PendingRequestRegistry | undefined;
+  readonly preparation: AbortController;
+  readonly scope: WorkerScope;
+  readonly stopping: Stop | undefined;
+  untilStopped<T>(work: Promise<T>): Promise<T | undefined>;
+  withRetry<T>(call: () => Promise<T>, giveUp?: () => boolean): Promise<T>;
+};
+
+/**
+ * The worker's steps before the first input: the memory folder, extension
+ * bundles, engine routes, workspace and restore, repository pins and attaches,
+ * and the ready report.
+ */
+export class WorkerStartup {
+  /** The restore in flight or done, settled either way; see `shutdown`. */
+  restoring: Promise<void> | undefined;
+  /** Where the claim's memory folder was laid out; undefined when none was. */
+  memoryDirectory: string | undefined;
+  // Attachments run one at a time, and only once the workspace is prepared
+  // and restored: an order can come with the first heartbeat, before
+  // `startUp` has a `.git` to add a remote to. `attaching` keeps a repeated
+  // order from queueing the same fetch twice.
+  startAttachments: () => void = () => {};
+  private attachQueue = new Promise<void>((resolve) => {
+    this.startAttachments = resolve;
+  });
+  private readonly attaching = new Set<string>();
+  // Repository id to the pinned commit startup could not fetch: an order
+  // queued before the failure still names that commit.
+  private readonly restoreFailures = new Map<string, string>();
+  /** Said before the first input: servers and restore paths left out. */
+  unrestoredLine: string | undefined;
+  /**
+   * Said before the next input: files the session's earlier attempts'
+   * read-write turns changed and could not tell, as the mount answered them.
+   */
+  earlierDropped: MemoryDropped | undefined;
+
+  constructor(private readonly deps: WorkerStartupDeps) {}
+
+  /**
+   * The claim's extension bundles, in place before the engine starts. Unlike
+   * the instruction files this is fatal: a session that pinned a bundle never
+   * runs without it, so an error here fails the start and its reason is the
+   * release's.
+   */
+  /**
+   * Lays the agent's memory folder out when the claim names one. A folder
+   * that cannot be fetched or laid out is left out, and the engine's memory
+   * stays off: the session runs without what it remembered, not at all less.
+   */
+  async mountMemory(claim: BootstrapClaimResponse): Promise<void> {
+    const memory = this.deps.options.memory;
+    if (claim.agent_memory !== true || memory === undefined) return;
+    try {
+      this.memoryDirectory = await this.deps.untilStopped(
+        memory.mount({ ...this.deps.scope, turn_id: null }),
+      );
+      this.earlierDropped = memory.earlierDropped();
+    } catch (error) {
+      this.deps.logger.warn("worker.memory.not_mounted", {
+        reason: describe(error),
+      });
+    }
+  }
+
+  async publishExtensions(claim: BootstrapClaimResponse): Promise<void> {
+    const bundles = claim.runtime_config.extensions;
+    if (bundles === undefined) return;
+    if (bundles.length > 0 && !claim.runtime_config.tools.includes("Skill")) {
+      throw new Error(
+        `This session pins extension bundles (${bundles.map((bundle) => bundle.name).join(", ")}), whose skills the model uses only through the "Skill" tool, and the tools it runs with do not list it. Release the agent with a tool list that has "Skill".`,
+      );
+    }
+    const publish = this.deps.options.extensionBundles;
+    if (publish === undefined) {
+      throw new Error("This worker cannot publish extension bundles");
+    }
+    await this.deps.untilStopped(publish(claim, this.deps.preparation.signal));
+  }
+
+  /**
+   * The engine's git routes and package manager configuration for the
+   * claim's repositories, written again whenever one is attached. Each file
+   * is staged and renamed into place, so git and go never read half of one.
+   */
+  async writeEngineRoutes(
+    claim: BootstrapClaimResponse,
+    goingOn: () => boolean = () => true,
+  ): Promise<void> {
+    // Not a boundary: the gate judges every repository the route is asked for.
+    const routed =
+      (await this.deps.options
+        .repositoryRoutes?.(claim.workspace)
+        .catch((error: unknown) => {
+          this.deps.logger.warn("worker.repository_routes.not_written", {
+            reason: describe(error),
+          });
+          return false;
+        })) ?? false;
+    // Startup asks between the two files, as it does between its steps.
+    if (!goingOn()) return;
+    // Nor this: the proxy is. Without it an install fails. A Go module named
+    // private with no route to it would go to github.com directly.
+    await this.deps.options
+      .packageManagers?.(
+        claim.packages.access.token,
+        claim.packages.github,
+        routed ? goPrivateModules(claim.workspace) : [],
+      )
+      .catch((error: unknown) =>
+        this.deps.logger.warn("worker.package_managers.not_written", {
+          reason: describe(error),
+        }),
+      );
+  }
+
+  /**
+   * Fetches the repositories the agent attached mid-session, one at a time,
+   * and reports each outcome
+   * on the next control poll. One whose fetch a stop cut short is left
+   * unreported: it stays pending for the next attempt, whose claim already
+   * carries it.
+   */
+  onAttachments(
+    claim: BootstrapClaimResponse,
+    orders: RepositoryAttachOrder[],
+  ): void {
+    for (const order of orders) {
+      if (this.attaching.has(order.id)) continue;
+      this.attaching.add(order.id);
+      this.attachQueue = this.attachQueue
+        .then(() => this.attachOne(claim, order))
+        .finally(() => this.attaching.delete(order.id));
+    }
+  }
+
+  private async attachOne(
+    claim: BootstrapClaimResponse,
+    order: RepositoryAttachOrder,
+  ): Promise<void> {
+    const attach = this.deps.options.workspace.attachRepository;
+    // `commit` is the session's pin: the fetch takes it and the report echoes
+    // it, so settling keeps the pin as it is. An order handed out before the
+    // claim's repositories were pinned has none; the claim's entry has it.
+    // One startup could not restore is fetched anew at the branch's tip.
+    const { receipt_id, commit: ordered, ...entry } = order;
+    const lost = this.restoreFailures.get(order.id);
+    const pinned =
+      ordered !== undefined && ordered !== lost
+        ? ordered
+        : claim.workspace.additional_repositories?.find(
+            (listed) => listed.id === order.id,
+          )?.commit;
+    const repository: AdditionalWorkspaceRepository = {
+      ...entry,
+      ...(pinned === undefined ? {} : { commit: pinned }),
+      ...(claim.repository_access === undefined
+        ? {}
+        : { access: claim.repository_access }),
+    };
+    let result: RepositoryAttachResult;
+    try {
+      if (attach === undefined) {
+        throw new Error("This worker's workspace takes no repository");
+      }
+      const commit = await attach.call(
+        this.deps.options.workspace,
+        repository,
+        this.deps.preparation.signal,
+      );
+      result = {
+        repository_id: order.id,
+        receipt_id,
+        status: "attached",
+        commit,
+      };
+      // What this fetch took is what a later order in this attempt takes
+      // too, one startup could not restore included.
+      const listed = claim.workspace.additional_repositories ?? [];
+      const known = listed.find((entry) => entry.id === order.id);
+      if (known === undefined) {
+        claim.workspace.additional_repositories = [
+          ...listed,
+          { ...repository, commit },
+        ];
+      } else {
+        known.commit = commit;
+      }
+      await this.writeEngineRoutes(claim);
+    } catch (error) {
+      if (this.deps.preparation.signal.aborted) return;
+      result = {
+        repository_id: order.id,
+        receipt_id,
+        status: "failed",
+        failure:
+          error instanceof AttachLimitError ? error.failure : "fetch_failed",
+      };
+      this.deps.logger.warn("worker.workspace.attach_failed", {
+        repository_id: order.id,
+        failure: result.failure,
+        reason: describe(error),
+      });
+    }
+    this.deps.logger.info("worker.workspace.repository_attached", {
+      repository_id: order.id,
+      status: result.status,
+    });
+    this.deps.pending?.reportAttached(result);
+  }
+
+  /**
+   * Prepares the workspace and resolves the restore plan, or gives up at the
+   * first stop — the startup budget's included. Both are raced with it: a
+   * preparation that ignores its abort, or a restore that never answers,
+   * would otherwise hold a session the heartbeat keeps leased. Undefined
+   * once stopped; whatever either answers after that is not used.
+   */
+  async startUp(
+    claim: BootstrapClaimResponse,
+  ): Promise<RuntimeResumePlan | undefined> {
+    const repository = claim.workspace.repository;
+    const prepared = await this.deps.untilStopped(
+      this.deps.options.workspace
+        .prepare({
+          descriptor: claim.workspace,
+          restore: claim.restore,
+          signal: this.deps.preparation.signal,
+        })
+        .catch((error: unknown) => {
+          // A stop aborts the preparation; that is the stop's outcome, not a
+          // failure of its own.
+          if (this.deps.preparation.signal.aborted) return undefined;
+          throw error;
+        }),
+    );
+    if (prepared === undefined || this.deps.stopping !== undefined) return;
+    this.deps.logger.info("worker.workspace.prepared", {
+      action: prepared,
+      repository_id: repository?.id ?? null,
+      branch: repository?.branch ?? null,
+    });
+    const restoring = this.deps.checkpoints
+      .restorePlan(claim, this.deps.preparation.signal)
+      .catch((error: unknown) => {
+        if (this.deps.preparation.signal.aborted) return undefined;
+        throw error;
+      });
+    this.restoring = restoring.then(
+      () => {},
+      () => {},
+    );
+    const plan = await this.deps.untilStopped(restoring);
+    const extra = claim.workspace.additional_repositories ?? [];
+    const attach = this.deps.options.workspace.attachRepositories;
+    if (plan === undefined || extra.length === 0 || attach === undefined) {
+      return plan;
+    }
+    // After the restore, which rebuilds the checkout with origin alone.
+    const attached = await this.deps.untilStopped(
+      attach.call(this.deps.options.workspace, {
+        descriptor: claim.workspace,
+        signal: this.deps.preparation.signal,
+      }),
+    );
+    if (attached === undefined || this.deps.stopping !== undefined) return;
+    this.deps.logger.info("worker.workspace.repositories_attached", {
+      attached: attached.attached,
+      failed: attached.failed,
+    });
+    const pinned = await this.deps.untilStopped(
+      this.pinRepositories(claim, attached.commits, attached.failed),
+    );
+    if (pinned === undefined || this.deps.stopping !== undefined) return;
+    return plan;
+  }
+
+  /**
+   * Records, before the engine sees them, the commits the claim's unpinned
+   * repositories were fetched at, so every later claim of the session takes
+   * the same ones. A session that pinned another commit first (a second
+   * attempt racing this one) has that one fetched instead. A control-host
+   * without the route keeps nothing and the run goes on unpinned; any other
+   * failure fails the claim rather than let the engine read a commit the
+   * session has not recorded. A pinned one the fetch could not take, for
+   * whatever reason, is reported too: the session stops handing it out, it
+   * leaves this attempt's list and routes, and no order of this attempt takes
+   * that commit again.
+   */
+  private async pinRepositories(
+    claim: BootstrapClaimResponse,
+    commits: ReadonlyMap<string, string>,
+    failed: readonly string[],
+  ): Promise<true> {
+    const report = this.deps.options.gateway.repositoryPins;
+    const listed = claim.workspace.additional_repositories ?? [];
+    const unpinned = listed.flatMap((repository) => {
+      const commit = commits.get(repository.id);
+      return repository.commit === undefined && commit !== undefined
+        ? [{ repository_id: repository.id, commit }]
+        : [];
+    });
+    const lost = listed.flatMap((repository) =>
+      repository.commit !== undefined && failed.includes(repository.id)
+        ? [{ repository_id: repository.id, commit: repository.commit }]
+        : [],
+    );
+    // The commit alone: the fetch's own error can quote the remote.
+    for (const loss of lost) {
+      this.restoreFailures.set(loss.repository_id, loss.commit);
+      this.deps.logger.warn("worker.workspace.restore_failed", loss);
+    }
+    if (lost.length > 0) {
+      // Not attached any more: no route either, or the engine's own git
+      // would fetch the branch's tip without an attach.
+      claim.workspace.additional_repositories = listed.filter(
+        (repository) => !this.restoreFailures.has(repository.id),
+      );
+      await this.writeEngineRoutes(claim);
+    }
+    if (report === undefined || unpinned.length + lost.length === 0) {
+      return true;
+    }
+    const kept = new Map<string, string>();
+    const reported = Math.max(unpinned.length, lost.length);
+    for (let at = 0; at < reported; at += REPOSITORY_PINS_MAX) {
+      const restoreFailed = lost.slice(at, at + REPOSITORY_PINS_MAX);
+      try {
+        const answer = await report.call(this.deps.options.gateway, {
+          ...this.deps.scope,
+          pins: unpinned.slice(at, at + REPOSITORY_PINS_MAX),
+          ...(restoreFailed.length === 0
+            ? {}
+            : { restore_failed: restoreFailed }),
+        });
+        for (const pin of answer.pins) kept.set(pin.repository_id, pin.commit);
+      } catch (error) {
+        // Only the first batch can say the route is missing; later, a 404
+        // would leave the pins already kept unfetched.
+        if (
+          at === 0 &&
+          error instanceof WorkerGatewayRequestError &&
+          error.status === 404
+        ) {
+          this.deps.logger.warn("worker.workspace.pins_unsupported", {
+            repositories: unpinned.length,
+          });
+          return true;
+        }
+        throw error;
+      }
+    }
+    const attach = this.deps.options.workspace.attachRepository;
+    for (const repository of listed) {
+      const commit = kept.get(repository.id);
+      if (commit === undefined) continue;
+      repository.commit = commit;
+      if (commit === commits.get(repository.id) || attach === undefined) {
+        continue;
+      }
+      // Another attempt pinned first; its commit is the session's.
+      await attach.call(
+        this.deps.options.workspace,
+        repository,
+        this.deps.preparation.signal,
+      );
+    }
+    this.deps.logger.info("worker.workspace.repositories_pinned", {
+      pinned: [...kept.keys()],
+    });
+    return true;
+  }
+
+  /**
+   * Refuses, before any input, a claim whose settings need a feature the
+   * started engine does not offer — the control plane checked the release
+   * against its own copy of the descriptor, which this image may not match.
+   * Then tells the gateway this attempt restored what its claim named and can
+   * take input: a session resumed out of `paused` admits none until then
+   * . The engine is waited on first — its transcript loaded
+   * the engine initialized — so a restore that fails there fails the resume
+   * instead of reaching the first turn. The revision reported is the one the
+   * restore loaded (the claim's, for a plan resuming this container's disk);
+   * a plan that fell back to a fresh engine reports none, which the gateway
+   * refuses for a resuming session. A
+   * claim with nothing to restore has nothing to prove and sends no report,
+   * so a worker ahead of its API still serves new sessions. Inside the
+   * startup budget. False once stopped.
+   */
+  async reportReady(
+    run: AgentRun,
+    plan: RuntimeResumePlan,
+    claim: BootstrapClaimResponse,
+  ): Promise<boolean> {
+    const negotiated = await this.deps.untilStopped(run.ready());
+    if (negotiated === undefined || this.deps.stopping !== undefined)
+      return false;
+    const unmet = unmetFeatures(
+      negotiated.effective,
+      negotiated.effectiveExtraFeatures,
+      runtimeRequirementsOf(claim.runtime_config),
+    );
+    if (unmet.length > 0) {
+      throw new Error(unsupportedFeaturesReason(claim.runtime, unmet));
+    }
+    this.unrestoredLine = leftOutInputLine(claim.runtime_config);
+    if (claim.restore === null) return true;
+    const restored =
+      plan.mode === "resume"
+        ? (plan.restoredRevision ?? claim.restore.revision)
+        : null;
+    const unrestored =
+      plan.mode === "resume" && restored !== null ? plan.unrestored : undefined;
+    this.unrestoredLine = firstInputLine(this.unrestoredLine, unrestored);
+    const ready = (paths: typeof unrestored) =>
+      this.deps.options.gateway.ready({
+        ...this.deps.scope,
+        restored_revision: restored,
+        ...(paths === undefined ? {} : { unrestored_paths: paths }),
+      });
+    const answer = await this.deps.untilStopped(
+      this.deps.withRetry(() =>
+        ready(unrestored).catch((error: unknown) => {
+          // A gateway older than the field: the thread goes untold, and
+          // the engine is still told with the first input.
+          if (
+            unrestored !== undefined &&
+            error instanceof WorkerGatewayRequestError &&
+            error.code === "BAD_REQUEST"
+          ) {
+            return ready(undefined);
+          }
+          throw error;
+        }),
+      ),
+    );
+    if (answer === undefined || this.deps.stopping !== undefined) return false;
+    if (answer.activated) {
+      this.deps.logger.info("worker.resume.ready", {
+        restore_revision: restored,
+      });
+    }
+    return true;
+  }
+}
