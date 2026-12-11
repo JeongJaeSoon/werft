@@ -8,6 +8,7 @@ import {
   grown,
   lineCount,
   linesGrown,
+  renamedFrom,
   sizesOf,
   verdict,
 } from "../.github/scripts/baseline-ratchet.ts";
@@ -65,6 +66,39 @@ describe("baseline ratchet", () => {
       ).toEqual(grew.map((line) => `baseline.lineCap.${file}: ${line}`));
     },
   );
+
+  test.each([
+    ["inside the room", 2000, 1900, 1900, []],
+    ["under the room", 2000, 1900, 1899, []],
+    ["one line past the room", 2000, 1900, 1901, ["1900 -> 1901"]],
+    ["to its cap past the room", 2000, 1900, 2000, ["1900 -> 2000"]],
+    ["past a cap under the room", 1600, 1900, 1601, ["1600 -> 1601"]],
+    ["with no room", 2000, 0, 1, ["0 -> 1"]],
+  ] as const)(
+    "holds a capped file new to the base, %s, to min(cap, what the removed entries held)",
+    (_, cap, room, now, grew) => {
+      const file = "apps/x/src/fresh.ts";
+      expect(linesGrown({ [file]: cap }, {}, { [file]: now }, room)).toEqual(
+        grew.map(
+          (line) =>
+            `baseline.lineCap.${file}: ${line} (new to the base: the removed entries held ${room} lines)`,
+        ),
+      );
+    },
+  );
+
+  test("shares the room between files new to the base by the lines each takes", () => {
+    expect(
+      linesGrown(
+        { "a.ts": 1000, "b.ts": 1000 },
+        {},
+        { "a.ts": 600, "b.ts": 500 },
+        1000,
+      ),
+    ).toEqual([
+      "baseline.lineCap.b.ts: 400 -> 500 (new to the base: the removed entries held 1000 lines)",
+    ]);
+  });
 
   test("leaves a capped file that is gone to the architecture test, and counts lines as wc -l does", () => {
     expect(linesGrown({ "gone.ts": 1600 }, { "gone.ts": 1600 }, {})).toEqual(
@@ -318,4 +352,106 @@ describe("baseline ratchet", () => {
       rmSync(repo, { recursive: true, force: true });
     }
   }, 30_000);
+
+  // The PR deletes long.ts (1900 lines on main, capped at 2000) and caps `file`
+  // at 2000, which holds `kept` of long.ts's lines and `added` new ones.
+  test.each([
+    ["is created with 2000 lines", "fresh.ts", 0, 2000, 2000],
+    [
+      "is renamed with under half kept, to 2000 lines",
+      "moved.ts",
+      900,
+      1100,
+      2000,
+    ],
+    ["is created with 1900 lines", "fresh.ts", 0, 1900, undefined],
+    [
+      "is renamed with under half kept, to 1900 lines",
+      "moved.ts",
+      900,
+      1000,
+      undefined,
+    ],
+    ["is created with 1800 lines", "fresh.ts", 0, 1800, undefined],
+  ] as const)(
+    "holds a new capped file that %s to the 1900 lines the removed entry held, in GitHub's merge of the head",
+    (_, file, kept, added, grew) => {
+      const repo = mkdtempSync(join(tmpdir(), "ratchet-inherit-"));
+      const git = (...args: string[]) => {
+        const result = Bun.spawnSync(
+          [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            ...args,
+          ],
+          { cwd: repo },
+        );
+        if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+        return result.stdout.toString().trim();
+      };
+      const text = (prefix: string, lines: number) =>
+        Array.from({ length: lines }, (_, i) => `${prefix} ${i}\n`).join("");
+      const capped = (file: string) =>
+        writeFileSync(
+          join(repo, "tests/architecture.baseline.ts"),
+          `export const baseline = { lineCap: { "${file}": 2000 } };`,
+        );
+      let opened = "";
+      // The PR deletes long.ts and caps `file` at 2000 with `content`, then
+      // GitHub merges its head onto a main that moved on.
+      const merged = (name: string, file: string, content: string) => {
+        git("switch", "-q", "-c", name, opened);
+        git("rm", "-q", "long.ts");
+        writeFileSync(join(repo, file), content);
+        capped(file);
+        git("add", ".");
+        git("commit", "-q", "-m", name);
+        const head = git("rev-parse", "HEAD");
+        git("switch", "-q", "-c", `${name}-merge`, "main");
+        git("merge", "-q", "--no-ff", "-m", "merge", name);
+        return head;
+      };
+      const ratchet = (head: string) => {
+        const result = Bun.spawnSync(["bun", script], {
+          cwd: repo,
+          env: { ...Bun.env, HEAD_SHA: head, PR_NUMBER: "", GH_REPO: "" },
+        });
+        return { code: result.exitCode, out: result.stdout.toString() };
+      };
+      const inherited =
+        "(new to the base: the removed entries held 1900 lines). A baseline never grows";
+      try {
+        mkdirSync(join(repo, "tests"));
+        git("init", "-q", "-b", "main");
+        capped("long.ts");
+        writeFileSync(join(repo, "long.ts"), text("a", 1900));
+        git("add", ".");
+        git("commit", "-q", "-m", "long");
+        opened = git("rev-parse", "HEAD");
+        writeFileSync(join(repo, "main.txt"), "main moved");
+        git("add", ".");
+        git("commit", "-q", "-m", "main moved");
+
+        const result = ratchet(
+          merged("pr", file, text("a", kept) + text("b", added)),
+        );
+        // Under half of the lines are kept, so git does not pair the rename.
+        expect(renamedFrom(repo, "main")).toEqual({});
+        expect(result.out).toContain("baseline.lineCap: 2000 -> 2000");
+        if (grew === undefined) expect(result.code).toBe(0);
+        else {
+          expect(result.code).toBe(1);
+          expect(result.out).toContain(
+            `::error::baseline.lineCap.${file}: 1900 -> ${grew} ${inherited}`,
+          );
+        }
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
 });

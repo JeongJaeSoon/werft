@@ -13,7 +13,10 @@
  * edit the baseline. Here a capped file is held to the smaller of its cap and
  * its line count on the base, so it never grows back into that room unless
  * the label allows it. A file the PR renamed is held to its old path's lines
- * on the base, so a rename cannot be used to grow into that room.
+ * on the base, so a rename cannot be used to grow into that room. A file new
+ * to the base (a rename git did not pair, or a delete and a create) may hold
+ * only what the entries the PR removed held, each at the smaller of its cap
+ * and its lines on the base, so it cannot inherit a removed entry's room.
  */
 import {
   existsSync,
@@ -66,19 +69,58 @@ export function lineCount(text: string): number {
 
 /**
  * The capped files with more lines `now` than the smaller of their cap and
- * their lines on `base`; a file `base` lacks is held to its cap alone.
+ * their lines on `base`. A file `base` lacks is held to its cap alone, or,
+ * given `room`, to the part of `room` the files before it left over.
  */
-export function linesGrown(caps: Sizes, base: Sizes, now: Sizes): string[] {
+export function linesGrown(
+  caps: Sizes,
+  base: Sizes,
+  now: Sizes,
+  room?: number,
+): string[] {
+  let left = room;
   return Object.keys(caps)
     .sort()
     .flatMap((file) => {
       const cap = caps[file] ?? 0;
-      const held = file in base ? Math.min(cap, base[file] ?? 0) : cap;
       const count = now[file];
-      return count !== undefined && count > held
-        ? [`baseline.lineCap.${file}: ${held} -> ${count}`]
-        : [];
+      let held = cap;
+      if (file in base) held = Math.min(cap, base[file] ?? 0);
+      else if (left !== undefined) {
+        held = Math.min(cap, left);
+        left -= Math.min(held, count ?? 0);
+      }
+      if (count === undefined || count <= held) return [];
+      const note =
+        !(file in base) && room !== undefined
+          ? ` (new to the base: the removed entries held ${room} lines)`
+          : "";
+      return [`baseline.lineCap.${file}: ${held} -> ${count}${note}`];
     });
+}
+
+/**
+ * The lines the entries `now` lacks held on `base`, each at the smaller of
+ * its cap and its lines there. An entry whose file was renamed to a path
+ * still capped is not counted: that path is held to it already.
+ */
+export function inheritable(
+  repo: string,
+  base: string,
+  was: Sizes,
+  now: Sizes,
+  renames: Record<string, string>,
+): number {
+  const moved = new Set(
+    Object.keys(now).flatMap((file) => renames[file] ?? []),
+  );
+  return Object.keys(was)
+    .filter((file) => !(file in now) && !moved.has(file))
+    .reduce(
+      (sum, file) =>
+        sum + Math.min(was[file] ?? 0, lineCount(baseText(repo, base, file))),
+      0,
+    );
 }
 
 /** The run's lines and exit code for what grew and the PR's labels. */
@@ -190,6 +232,7 @@ async function main() {
   console.log(`Comparing baseline sizes with ${base}.`);
   const was: Sizes = {};
   const now: Sizes = {};
+  let capsWere: Sizes = {};
   const dir = mkdtempSync(join(tmpdir(), "baseline-ratchet-"));
   try {
     // Bun's resolver caches what a directory holds at its first import, so
@@ -201,6 +244,14 @@ async function main() {
     });
     for (const { file, exports } of present)
       Object.assign(was, await sizesIn(dir, file, exports));
+    const basePath = join(dir, "architecture.baseline.ts");
+    if (existsSync(basePath))
+      capsWere =
+        (
+          (await import(basePath)) as {
+            baseline?: { lineCap?: Sizes };
+          }
+        ).baseline?.lineCap ?? {};
     for (const { file, exports } of baselines)
       Object.assign(now, await sizesIn(join(repo, "tests"), file, exports));
   } finally {
@@ -242,8 +293,12 @@ async function main() {
   if (read && read.code !== 0)
     console.log(`::warning::could not read the labels of #${pr}: ${read.err}`);
   const labels = read?.code === 0 ? read.out.split("\n") : [];
+  const room = inheritable(repo, base, capsWere, baseline.lineCap, renames);
   const { code, lines } = verdict(
-    [...grown(was, now), ...linesGrown(baseline.lineCap, linesWere, linesNow)],
+    [
+      ...grown(was, now),
+      ...linesGrown(baseline.lineCap, linesWere, linesNow, room),
+    ],
     labels,
   );
   for (const line of lines) console.log(line);
