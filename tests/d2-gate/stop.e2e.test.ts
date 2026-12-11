@@ -460,7 +460,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
         `${env?.project}-api-1`,
         "bun",
         "run",
-        "apps/control-host/src/api/grants.ts",
+        "apps/control-host/src/cli/grants.ts",
         "revoke",
         sessionId,
         "--reason",

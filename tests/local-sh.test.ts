@@ -98,7 +98,7 @@ case "$*" in
   "volume ls -q --filter label="*) echo "$STUB_VOLUMES" ;;
   "volume ls -q --filter name="*) echo "$STUB_PG_VOLUME"; exit "\${STUB_VOLUME_LS_EXIT:-0}" ;;
   "context inspect --format "*) echo "$STUB_CONTEXT" ;;
-  *" exec -T -e DEMO_ACCOUNTS=local api bun run apps/control-host/src/api/demo-data.ts") exit "\${STUB_DATA_EXIT:-0}" ;;
+  *" exec -T -e DEMO_ACCOUNTS=local api bun run apps/control-host/src/cli/demo-data.ts") exit "\${STUB_DATA_EXIT:-0}" ;;
   *" exec -T -e DEMO_ACCOUNTS=local api "*) exit "\${STUB_SEED_EXIT:-0}" ;;
 esac
 `,
@@ -354,7 +354,7 @@ echo '{"status":"ready"}'
     const result = await run(["forget-lost-checkpoints"]);
     expect(result.exitCode).toBe(0);
     expect(await calls("docker-calls")).toEqual([
-      `${noMode} run --rm -T --build api bun run apps/control-host/src/api/forget-lost-checkpoints.ts`,
+      `${noMode} run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts`,
     ]);
   });
 
@@ -394,9 +394,9 @@ echo '{"status":"ready"}'
   );
 
   const seed = (prefix: string) =>
-    `${prefix} exec -T -e DEMO_ACCOUNTS=local api bun run apps/control-host/src/api/demo-accounts.ts`;
+    `${prefix} exec -T -e DEMO_ACCOUNTS=local api bun run apps/control-host/src/cli/demo-accounts.ts`;
   const data = (prefix: string) =>
-    `${prefix} exec -T -e DEMO_ACCOUNTS=local api bun run apps/control-host/src/api/demo-data.ts`;
+    `${prefix} exec -T -e DEMO_ACCOUNTS=local api bun run apps/control-host/src/cli/demo-data.ts`;
   const fakeUp =
     "compose --profile apps -f compose.yaml -f infra/compose.fake-model.yml";
   const storeKeys = (prefix: string) =>
@@ -960,7 +960,7 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
       "--",
       "bun",
       "run",
-      "apps/control-host/src/api/keys.ts",
+      "apps/control-host/src/cli/keys.ts",
       "create",
       "team a",
       "--scopes",
@@ -981,7 +981,7 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
       "deploy/prod-werft-api",
       "-i",
     ]);
-    expect(args).toContain("apps/control-host/src/api/settings.ts");
+    expect(args).toContain("apps/control-host/src/cli/settings.ts");
 
     run(["grants", "revoke", "x"], { RELEASE: "werft-blue" });
     expect((await kubectlArgs())[3]).toBe("deploy/werft-blue-api");

@@ -29,17 +29,17 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createApiApp } from "../api/app.ts";
+import { hashApiKey } from "../api/keys.ts";
+import { registerSessionRoutes } from "../api/routes/sessions/sessions.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { sessionReleases } from "../testing/releases.ts";
 import { fakeWebSessions } from "../testing/web-session.ts";
-import { createApiApp } from "./app.ts";
-import { hashApiKey } from "./keys.ts";
 import {
   PRIVATE_CHANNEL_SESSIONS_EXIT,
   type PrivateChannelSlack,
   runPrivateChannelSessions,
 } from "./private-channel-sessions.ts";
-import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 
 // An agent whose Slack app is not installed (SLACK_NOT_INSTALLED) cannot be
 // asked what its channels are now. Its channels are no_install: counted on

@@ -976,9 +976,9 @@ a0_event "$AID" mention "$OLD" $((S + 400))
 a0_settle
 OS=$(a0_session "$OLD" $((S + 400)))
 a0_mock /fake/conversions "$(jq -nc --arg c "$OLD" '{channel_id:$c, is_private:true}')"
-ap_compose exec -T -w /app api bun run apps/control-host/src/api/private-channel-sessions.ts plan --agent "$AID"; echo "exit=$?"
-ap_compose exec -T -w /app api bun run apps/control-host/src/api/private-channel-sessions.ts apply --agent "$AID"; echo "exit=$?"
-ap_compose exec -T -w /app api bun run apps/control-host/src/api/private-channel-sessions.ts apply --agent "$AID"; echo "exit=$?"
+ap_compose exec -T -w /app api bun run apps/control-host/src/cli/private-channel-sessions.ts plan --agent "$AID"; echo "exit=$?"
+ap_compose exec -T -w /app api bun run apps/control-host/src/cli/private-channel-sessions.ts apply --agent "$AID"; echo "exit=$?"
+ap_compose exec -T -w /app api bun run apps/control-host/src/cli/private-channel-sessions.ts apply --agent "$AID"; echo "exit=$?"
 a0_sql "select scope from session_shares where session_id='$OS'"
 a0_sql "select surface_kind, status from surface_bindings where external_surface_id='$OLD'"
 a0_matrix A7 "$OS"
@@ -1050,7 +1050,7 @@ a0_sql "select count(*) from session_links where surface_ref='$PUB:$T'"
 ```sh
 # Actor: stack operator.
 a0_sql "select status, count(*), count(payload) from slack_inbound_events group by 1"
-ap_compose exec -T -w /app api bun run apps/control-host/src/api/slack-inbound-payloads.ts; echo "exit=$?"
+ap_compose exec -T -w /app api bun run apps/control-host/src/cli/slack-inbound-payloads.ts; echo "exit=$?"
 a0_sql "select count(buffer_expires_at) as buffered, count(*) from conversation_inputs"
 a0_sql "select conversation_rollout from agents where id='$AID'"
 ```
@@ -1084,7 +1084,7 @@ node "$B" "$RUN" click '[aria-label="대화 방식"] [data-slot="segmented-contr
 a0_sql "select conversation_rollout from agents where id='$AID'"
 a0_event "$AID" plain "$RPUB" $((S + 3)); a0_settle
 a0_sql "select count(buffer_expires_at) as buffered from conversation_inputs where agent_id='$AID'"; seen $((S + 3))
-notice_cli() { ap_compose exec -T -w /app api bun run apps/control-host/src/api/slack-notice.ts "$@"; echo "exit=$?"; }   # zsh는 변수에 담은 명령을 단어로 나누지 않는다
+notice_cli() { ap_compose exec -T -w /app api bun run apps/control-host/src/cli/slack-notice.ts "$@"; echo "exit=$?"; }   # zsh는 변수에 담은 명령을 단어로 나누지 않는다
 notice_cli set-rollout --agent "$AID" --rollout on     # 3. 운영자 명령
 notice_cli set-rollout --agent "$AID" --rollout shadow
 a0_event "$AID" plain "$RPUB" $((S + 4)); a0_settle
@@ -1162,7 +1162,7 @@ ap_as owner
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$PUB\",\"mode\":\"on\",\"home\":true}"
 node "$U" "$RUN" slack-event "$AID" mention "$PUB" 2
 a0_val "select c.id, t.id from conversations c join conversation_topics t on t.conversation_id=c.id where c.agent_id='$AID'"   # CID|TOPIC을 ids.sh에 적는다
-ap_compose exec -T api bun run apps/control-host/src/api/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text 'GATE-SPEC {"id":"t2-verify","steps":[],"final":"conversation runtime verify"}'; echo "exit=$?"
+ap_compose exec -T api bun run apps/control-host/src/cli/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text 'GATE-SPEC {"id":"t2-verify","steps":[],"final":"conversation runtime verify"}'; echo "exit=$?"
 ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn
 ap_compose logs --no-log-prefix api | grep "Operator conversation turn"
 a0_sql "select root_kind, requester_user_id, call_class, call_key, attempt, state, tokens, conversation_turn_id from conversation_calls"
@@ -1254,10 +1254,10 @@ a1_effects() { # 판단이 Slack과 세션에 남긴 것: 채널 안내 말고�
   a0_mock /fake/messages | jq -c '{slack_posts: (.messages|length)}'
   a0_mock /fake/updates | jq -c '{slack_updates: (.updates|length)}'
 }
-a1_notice() { ap_compose exec -T -w /app api bun run apps/control-host/src/api/slack-notice.ts "$@"; echo "exit=$?"; }
-a1_unknown() { ap_compose exec -T -w /app api bun run apps/control-host/src/api/budget-unknown.ts "$@"; echo "exit=$?"; }
+a1_notice() { ap_compose exec -T -w /app api bun run apps/control-host/src/cli/slack-notice.ts "$@"; echo "exit=$?"; }
+a1_unknown() { ap_compose exec -T -w /app api bun run apps/control-host/src/cli/budget-unknown.ts "$@"; echo "exit=$?"; }
 a1_turn() { # <text>: 운영자 명령으로 $TOPIC에 대화 턴 하나
-  ap_compose exec -T api bun run apps/control-host/src/api/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text "$1"; echo "exit=$?"
+  ap_compose exec -T api bun run apps/control-host/src/cli/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text "$1"; echo "exit=$?"
 }
 a1_probe() { # <id> <text>: 그 턴에서 모델에 간 요청(system과 messages)에 text가 있었는가
   a1_turn "GATE-SPEC $(jq -nc --arg id "$1" --arg p "$(printf %s "$2" | base64)" '{id:$id, steps:[], final:"probe", probe:$p}')" | head -1 | jq -r .turn.text
@@ -1650,7 +1650,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 제목 없는 행은 `demo-data.ts`의 `DEMO_SESSIONS` 마지막 항목으로 의도적으로 seed된다. Demo Member가 공백 메시지로 만든 web 세션이며 저장소 없이 데모 에이전트 release로 돈다. `demo-accounts.ts`의 계정 생성용 인증 세션과 구분한다. 두 코드 리뷰 세션은 Demo Owner의 private 세션이므로 member 목록에서 빠진다. 실행·대기 상태는 이후 진행이나 사용자 조작으로 바뀔 수 있어 상태별 숫자는 고정하지 않는다.
 
-결과물 조회는 위의 `ap_as demo-owner` 상태에서 수행한다. 목록 200 객체의 `session_id`는 RS, `checkpoint_revision:0`, `items`는 `path:"out/release-notes.md"`·`bytes:146`·`sha256`(해시 문자열, 값은 고정하지 않음)·`omitted:null`인 항목 한 개다(`packages/contracts/src/api/output.ts`). 다운로드 200이며 본문에 `# 결제 모듈 릴리스 노트`, “카드 결제 실패 시 재시도 안내를 보여 준다.”, “영수증 메일에 주문 번호를 넣는다.”가 나온다. 브라우저 로그인은 `/`로 이동한다. `/`의 innerText에는 “답이 필요한 요청”과 대기 요청이, `/sessions`에는 상태 필터와 owner에게 보이는 위 세션 제목들이 나온다. source: `scripts/local.sh`, `apps/control-host/src/api/demo-accounts.ts`, `demo-data.ts`. seed 재실행은 기존 행을 덮어쓰지 않는다. `LOCAL_DEMO_DATA=0`은 이 데이터 검증의 전제를 충족하지 않는다.
+결과물 조회는 위의 `ap_as demo-owner` 상태에서 수행한다. 목록 200 객체의 `session_id`는 RS, `checkpoint_revision:0`, `items`는 `path:"out/release-notes.md"`·`bytes:146`·`sha256`(해시 문자열, 값은 고정하지 않음)·`omitted:null`인 항목 한 개다(`packages/contracts/src/api/output.ts`). 다운로드 200이며 본문에 `# 결제 모듈 릴리스 노트`, “카드 결제 실패 시 재시도 안내를 보여 준다.”, “영수증 메일에 주문 번호를 넣는다.”가 나온다. 브라우저 로그인은 `/`로 이동한다. `/`의 innerText에는 “답이 필요한 요청”과 대기 요청이, `/sessions`에는 상태 필터와 owner에게 보이는 위 세션 제목들이 나온다. source: `scripts/local.sh`, `apps/control-host/src/cli/demo-accounts.ts`, `demo-data.ts`. seed 재실행은 기존 행을 덮어쓰지 않는다. `LOCAL_DEMO_DATA=0`은 이 데이터 검증의 전제를 충족하지 않는다.
 
 ## P-LIST-SCALE — 큰 목록 시드와 응답 시간
 
