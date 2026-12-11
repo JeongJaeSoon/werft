@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
 import {
+  type EgressClientAddress,
   type EgressForwardOutcome,
   type EgressForwardService,
   hashToken,
@@ -8,6 +9,7 @@ import {
 import {
   createEgressForwardHandler,
   EGRESS_FORWARD_PATH,
+  egressTokenRevokedLine,
 } from "./egress-forward.ts";
 
 const proxyBearer = `pb-${crypto.randomUUID()}`;
@@ -25,8 +27,12 @@ function setup(
   }),
   deadlineMs?: number,
 ) {
-  const asked: Array<{ tokenHash: Uint8Array; host: string; port: number }> =
-    [];
+  const asked: Array<{
+    tokenHash: Uint8Array;
+    host: string;
+    port: number;
+    client: string;
+  }> = [];
   const lines: string[] = [];
   const service: EgressForwardService = {
     answer: async (question) => {
@@ -76,6 +82,7 @@ describe("the proxy's question about a destination off its lists", () => {
         tokenHash: hashToken(attemptToken),
         host: "api.example.com",
         port: 443,
+        client: "172.18.0.5",
       },
     ]);
     expect(lines.join("\n")).not.toContain(attemptToken);
@@ -158,5 +165,43 @@ describe("the proxy's question about a destination off its lists", () => {
       }),
     );
     expect(response.status).toBe(405);
+  });
+
+  test("the peer reaches the service in one spelling, and no peer is refused", async () => {
+    const { asked, handler } = setup();
+    expect(
+      (await handler(post({ ...question, client: "::ffff:172.18.0.5" })))
+        .status,
+    ).toBe(200);
+    expect(asked.map((one) => one.client)).toEqual(["172.18.0.5"]);
+    for (const client of ["", "fe80::1%eth0", "172.18.0.5:3128"]) {
+      expect((await handler(post({ ...question, client }))).status).toBe(400);
+    }
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe("the security audit's line for a revoked token", () => {
+  test("names the attempt, both addresses and why", () => {
+    const attemptId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const [message, fields] = egressTokenRevokedLine({
+      attemptId,
+      sessionId,
+      firstAddress: "10.0.3.2",
+      otherAddress: "10.0.9.9" as EgressClientAddress,
+      host: "api.example.com",
+      port: 443,
+    });
+    expect(message).toBe("Egress token revoked: its source address changed");
+    expect(fields).toEqual({
+      attempt_id: attemptId,
+      session_id: sessionId,
+      first_address: "10.0.3.2",
+      other_address: "10.0.9.9",
+      host: "api.example.com",
+      port: 443,
+      reason: "source_address_changed",
+    });
   });
 });

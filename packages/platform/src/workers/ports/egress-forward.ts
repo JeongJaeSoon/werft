@@ -26,3 +26,35 @@ export type EgressForwardRead = {
     port: number;
   }): Promise<EgressForwardFinding>;
 };
+
+/** What the token's source address finds: held to the first one that asked. */
+export type EgressForwardBindFinding =
+  /** The first question bound it here, or an earlier one did. */
+  | { outcome: "held" }
+  /** Bound to another address: the token is the attempt's no longer. */
+  | { outcome: "moved"; first: string }
+  /** Unknown, revoked, expired, or a token of another purpose. */
+  | { outcome: "gone" };
+
+export type EgressForwardRevocation =
+  | { revoked: true; attemptId: string; sessionId: string }
+  /** Another question revoked it first, or it was revoked otherwise. */
+  | { revoked: false };
+
+export type EgressForwardBinding = {
+  /** Binds an unbound token to `client`, else compares the two. */
+  bind(input: {
+    tokenHash: Uint8Array;
+    client: string;
+  }): Promise<EgressForwardBindFinding>;
+  /**
+   * Revokes the token still bound to `first`, puts host:port on the
+   * session's refused list and writes the receipt, in one transaction.
+   */
+  revoke(input: {
+    tokenHash: Uint8Array;
+    first: string;
+    host: string;
+    port: number;
+  }): Promise<EgressForwardRevocation>;
+};
