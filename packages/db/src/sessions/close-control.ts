@@ -52,6 +52,8 @@ export const OPERATOR_CLI = "operator_cli";
 export const PULL_REQUEST_EVENT = "pull_request_event";
 /** Who closed a task on its time rules: idle, or quiet past its limits. */
 export const IDLE_RULE = "idle_rule";
+/** Who closed a session deleted as long unused, as its restore days ran out. */
+export const INACTIVE_CLEANUP = "inactive_cleanup";
 
 /** How long a task its rules closed undecided keeps its workspace. */
 export const UNDECIDED_WORKSPACE_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
@@ -175,7 +177,16 @@ export async function finishClose(
 export function closeAtomic(
   db: Database,
   input: CloseSessionInput & {
-    by?: typeof OPERATOR_CLI | typeof PULL_REQUEST_EVENT | typeof IDLE_RULE;
+    by?:
+      | typeof OPERATOR_CLI
+      | typeof PULL_REQUEST_EVENT
+      | typeof IDLE_RULE
+      | typeof INACTIVE_CLEANUP;
+    /**
+     * Judged once the session is locked; throws when what the close was
+     * started for no longer holds, and nothing is written.
+     */
+    stillDue?: (tx: Database, sessionId: string) => Promise<void>;
     /**
      * A task's closed reason, written when the close makes the
      * session `closed`; a drained one, when it is seen gone. A function is
@@ -236,6 +247,7 @@ export function closeAtomic(
     if (session.executionId === null && session.podId !== null) {
       return { outcome: "unsupported" };
     }
+    await input.stillDue?.(tx, sessionId);
     const taskClosedReason =
       typeof input.taskClosedReason === "function"
         ? await input.taskClosedReason(tx, sessionId)

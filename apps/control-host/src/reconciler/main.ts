@@ -2,6 +2,7 @@ import type * as schema from "@werft-ai/db";
 import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresSessionCleanup,
   createPostgresTaskCloses,
   deleteExpiredWebSessions,
   expireAuthzDecisions,
@@ -62,6 +63,10 @@ const TOOL_CALL_BATCH_SIZE = 5_000;
 const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.
 const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
+
+// No setting names the cleanup's period yet, so it is off: the pass tells
+// and deletes no session, and has no notice or deleted session to see to.
+const SESSION_CLEANUP_PERIOD_DAYS = 0;
 
 const PASS_SETTINGS = ["RECONCILER_BATCH_SIZE", "RECONCILER_DRY_RUN"] as const;
 
@@ -184,6 +189,14 @@ export function reconcileOnce(
     syncHandOffClosing: (options) => syncHandOffClosing(db, options),
     applyTaskTimeRules: (limit) =>
       createPostgresTaskCloses(db).applyTimeRules(limit),
+    applySessionCleanup: () =>
+      createPostgresSessionCleanup(db).apply(
+        SESSION_CLEANUP_PERIOD_DAYS,
+        (error) =>
+          logger.warn("Inactive session cleanup failed for a session", {
+            error: String(error),
+          }),
+      ),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {

@@ -10,6 +10,7 @@ import * as schema from "../schema.ts";
 import { sessions, turns } from "../schema.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
 import { lastUsedAt } from "./cleanup-clock.ts";
 import { cleanupKeepOf } from "./cleanup-keep.ts";
 import { type CleanupFacts, cleanupVerdict } from "./cleanup-verdict.ts";
@@ -92,50 +93,8 @@ async function pushRequest(sessionId: string): Promise<string> {
   return id;
 }
 
-/**
- * A Slack thread of the session (its link closed) whose topic holds an
- * ended try that kept its input unanswered until `keptUntil`.
- */
-async function unansweredInput(sessionId: string, keptUntil: Date) {
-  const workspaceId = randomUUID();
-  const agentId = randomUUID();
-  const installationId = randomUUID();
-  const channelId = `C0${randomUUID().slice(0, 8).toUpperCase()}`;
-  const threadTs = "900.000001";
-  await withoutForeignKeys(async () => {
-    await db.execute(sql`
-      INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
-      VALUES (${installationId}::uuid, ${workspaceId}::uuid, 'A0KEEP',
-        'T0KEEP')`);
-    await db.execute(sql`
-      INSERT INTO session_links (id, workspace_id, owner_id, session_id,
-        installation_id, surface_binding_id, surface_ref, channel_id,
-        thread_id, opened_by_ts, agent_id, release_id, created_at, closed_at,
-        closed_reason)
-      VALUES (gen_random_uuid(), ${workspaceId}::uuid, ${workspaceId},
-        ${sessionId}::uuid, ${installationId}::uuid, gen_random_uuid(),
-        ${`${channelId}:${threadTs}`}, ${channelId}, ${threadTs}, ${threadTs},
-        ${agentId}::uuid, 'rel-keep', now() - interval '45 days',
-        now() - interval '39 days', 'completed')`);
-    const topicId = randomUUID();
-    await db.execute(sql`
-      INSERT INTO conversation_topics (id, workspace_id, agent_id,
-        conversation_id, conversation_kind, slack_team_id, slack_channel_id,
-        slack_thread_ts)
-      VALUES (${topicId}::uuid, ${workspaceId}::uuid, ${agentId}::uuid,
-        ${randomUUID()}::uuid, 'channel', 'T0KEEP', ${channelId},
-        ${threadTs})`);
-    const endedAt = new Date(keptUntil.getTime() - 7 * DAY);
-    await db.execute(sql`
-      INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
-        topic_id, state, take_by, take_ms, turn_nonce, turn_ciphertext,
-        input_kept_until, input_unanswered_at, outcome, ended_at)
-      VALUES (${randomUUID()}::uuid, ${randomUUID()}::uuid, 1,
-        ${topicId}::uuid, 'ended', ${endedAt}, 0, ${randomBytes(12)},
-        ${randomBytes(32)}, ${keptUntil}, ${endedAt},
-        '{"kind":"not_taken"}'::jsonb, ${endedAt})`);
-  });
-}
+const unansweredInput = (sessionId: string, keptUntil: Date) =>
+  fixtureUnansweredInput(db, sessionId, keptUntil);
 
 describe("what keeps a session from the cleanup", () => {
   test("an idle session nothing keeps reads none, and no session reads null", async () => {
