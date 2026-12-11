@@ -206,6 +206,7 @@ import {
   createWorkspaceMcpService,
   derivedSecretKey,
   messageOf,
+  publicUpstreamJudge,
   registryCatalog,
   resolveAgentRelease,
   SessionServiceError,
@@ -306,7 +307,6 @@ import {
   carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
-  publicUpstreamJudge,
 } from "./connection-network.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {

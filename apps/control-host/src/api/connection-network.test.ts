@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { OutboundRefusedError } from "@werft-ai/platform";
+import { OutboundRefusedError, publicUpstreamJudge } from "@werft-ai/platform";
 import {
   carryOperatorPrivateConnections,
   carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
-  publicUpstreamJudge,
 } from "./connection-network.ts";
 import { createProviderRequest } from "./oidc/provider-http.ts";
 import { recordedExchange } from "./oidc/test-support/recorded-exchange.ts";

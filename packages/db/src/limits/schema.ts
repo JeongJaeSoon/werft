@@ -115,8 +115,8 @@ export const providerExchanges = pgTable(
 );
 
 // What a provider last said it was too busy for, by connection and the model
-// the call named: a 429 with a retry-after in seconds, as the egress proxy
-// reported it. Times are the database's. Never deleted: the count is a
+// the call named: a busy 429, 529 or 503 (throttleSecondsOf), as the egress
+// proxy reported it. Times are the database's. Never deleted: the count is a
 // counter the metrics read.
 export const providerThrottles = pgTable(
   "provider_throttles",
