@@ -527,6 +527,51 @@ test("an export alone writes no waiting line", async () => {
   expect(body.at(-1)).toEqual({ kind: "end", rows: 3 });
 });
 
+// An export that fails before its first page leaves the line at once: the
+// next one runs without a single waiting line.
+async function expectNextExportRunsAtOnce(
+  app: ReturnType<typeof appWith>["app"],
+  owner: ReturnType<typeof signIn>,
+) {
+  const next = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const outcome = await Promise.race([
+    next.done.then(() => "ended" as const),
+    Bun.sleep(1000).then(() => "stuck" as const),
+  ]);
+  expect(outcome, JSON.stringify(next.got)).toBe("ended");
+  expect(next.got.some((line) => line.kind === "waiting")).toBe(false);
+  expect(next.got.at(-1)).toEqual({ kind: "end", rows: 3 });
+  next.cancel();
+}
+
+test("an export refused for a forged cursor leaves the line: the next export ends within a second", async () => {
+  const { app } = appWith({ rows: 3 });
+  const owner = signIn("admin");
+  const refused = await get(
+    app,
+    owner,
+    "?cursor=forged",
+    AUDIT_EXPORT_MEDIA_TYPE,
+  );
+  expect(refused.status).toBe(400);
+  await expectNextExportRunsAtOnce(app, owner);
+});
+
+test("an export that fails on a storage outage leaves the line: the next export ends within a second", async () => {
+  const hooks: Hooks = {
+    rows: 3,
+    fail: Object.assign(new Error("connection refused"), {
+      code: "ECONNREFUSED",
+    }),
+  };
+  const { app } = appWith(hooks);
+  const owner = signIn("admin");
+  const failed = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
+  expect(failed.status).toBe(503);
+  hooks.fail = undefined;
+  await expectNextExportRunsAtOnce(app, owner);
+});
+
 test("an owner demoted mid-export gets no more rows and no end line", async () => {
   let demoted = false;
   const authorization: AuthorizationPolicy = {

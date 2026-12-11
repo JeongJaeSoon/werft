@@ -483,7 +483,7 @@ fi
 
 **기대 응답.** 목록은 `checkpoint_revision`과 `items`(`path`, `bytes`, `sha256`, `omitted`)를 준다. checkpoint가 아직 없으면 `checkpoint_revision: null`과 빈 `items`다. 상한을 넘은 파일은 `omitted: "too_large"`, `sha256: null`로만 보이고 내용은 저장되지 않았다. 내려받기는 `application/octet-stream`, `Content-Disposition: attachment`(파일 이름은 `filename*`), `X-Content-Type-Options: nosniff`로 파일 내용을 그대로 준다. 받은 내용의 sha256은 목록의 `sha256`과 같다. 저장소의 객체가 checkpoint가 확인한 내용과 다르면 전송이 끝나기 전에 끊긴다.
 
-**흔한 오류.** 404 `NOT_FOUND`면 세션이 없거나 보이지 않거나, path가 목록에 없거나(`/`를 인코딩하지 않은 경우 포함) `omitted` 파일이다. 409 `CHECKPOINT_UNAVAILABLE`이면 최신 checkpoint의 manifest나 그 파일 객체를 읽을 수 없다. 내려받기가 도중에 끊기면(받은 크기나 sha256이 목록과 다르면) 처음부터 다시 받는다. audit log 내보내기와 세션 이벤트 SSE도 도중에 끊기면 처음부터 다시 받는다(Bun 1.4.5는 도중에 실패하면 연결을 끊는다).
+**흔한 오류.** 404 `NOT_FOUND`면 세션이 없거나 보이지 않거나, path가 목록에 없거나(`/`를 인코딩하지 않은 경우 포함) `omitted` 파일이다. 409 `CHECKPOINT_UNAVAILABLE`이면 최신 checkpoint의 manifest나 그 파일 객체를 읽을 수 없다. 내려받기가 도중에 끊기면(받은 크기나 sha256이 목록과 다르면) 처음부터 다시 받는다. audit log 내보내기가 도중에 끊기면(끝 줄 `{"kind":"end","rows":N}`이 없으면) 받은 마지막 행의 `cursor`로 이어 받고, 세션 이벤트 SSE는 처음부터 다시 받는다(Bun 1.4.5는 도중에 실패하면 연결을 끊는다).
 
 ## 12. 로컬 예시 정리
 
