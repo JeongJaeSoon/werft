@@ -13,10 +13,25 @@ import {
 export const LEGACY_CONFIG_TOKEN = "legacy-config-carries-no-credential";
 
 /**
+ * What a session keeps in `sessions.legacy_runtime_configs` once it is pinned
+ * to another config: `earlier` first, then what it held, without repeats and
+ * to the cap a claim offers.
+ */
+export function withEarlierConfig(
+  stored: unknown,
+  earlier: RuntimeConfig,
+): RuntimeConfig[] {
+  return dedupe([
+    storableLegacyConfig(earlier),
+    ...legacyConfigsFromRow(stored),
+  ]).slice(0, MAX_RESTORE_CONFIGS);
+}
+
+/**
  * A config as `sessions.legacy_runtime_configs` holds it: one a session ran
- * before its model moved, when models still moved, kept so a checkpoint made
- * under it restores. Without the credentials, MCP servers and variables a
- * claim sets itself, none of which a digest reads.
+ * before it was pinned to another, kept so a checkpoint made under it
+ * restores. Without the credentials, MCP servers and variables a claim sets
+ * itself, none of which a digest reads.
  */
 export function storableLegacyConfig(config: RuntimeConfig): RuntimeConfig {
   const {

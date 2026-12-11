@@ -357,7 +357,7 @@ export const sessions = pgTable(
     extensions: jsonb("extensions").$type<unknown>(),
     // The run configs (`RuntimeConfig[]`, newest first, at most
     // MAX_RESTORE_CONFIGS) the session's checkpoints were made under before
-    // its model moved. A claim offers them as restore_runtime_configs, so an
+    // it was pinned to another config (`earlierConfigs`). A claim offers them as restore_runtime_configs, so an
     // older checkpoint still hashes to a digest a worker can match. Null
     // while the session ran one config only.
     legacyRuntimeConfigs: jsonb("legacy_runtime_configs").$type<unknown>(),
