@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
-import { ownersFile, schemaFile, tableOwnerGaps } from "./table-owners.ts";
+import { ownersFile, schemaSource, tableOwnerGaps } from "./table-owners.ts";
 
 /**
  * The rules that keep code names out of the code (docs/architecture/modules.md):
@@ -452,7 +452,7 @@ describe("module map", () => {
     "M5: every schema.ts table has one owner folder",
     () => {
       expect(
-        tableOwnerGaps(read(ownersFile), read(schemaFile), repositoryFiles()),
+        tableOwnerGaps(read(ownersFile), schemaSource(read), repositoryFiles()),
       ).toEqual([]);
     },
     slow,

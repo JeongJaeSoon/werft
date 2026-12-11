@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import type { WorkspaceRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   type ChannelSessionRow,
   channelBindingKind,
@@ -18,7 +17,6 @@ import {
   sessionVisibleTo,
   users,
 } from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import {
   type ChannelKindNow,
@@ -29,7 +27,6 @@ import {
   type SurfaceAppLookup,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
 import {
   loadSecretKey,
   MASTER_KEY_MISMATCH,
@@ -37,6 +34,7 @@ import {
   masterKeyConfigured,
 } from "../api/catalog-config.ts";
 import { slackApiUrlFrom } from "../api/slack-config.ts";
+import { openJobDatabase } from "../job-database.ts";
 import {
   agentSlackBotToken,
   createSlackBotApi,
@@ -692,13 +690,12 @@ export async function runCommand(): Promise<void> {
     loadKey: async (env) =>
       masterKeyConfigured(env) ? loadSecretKey(env) : null,
     async openDatabase(databaseUrl) {
-      const pool = createEnforcedPool(
+      const { db, close } = openJobDatabase(
+        "private-channel-sessions",
         databaseUrl,
         createLogger(),
-        "private-channel-sessions",
-        JOB_POOL_TIMEOUTS,
       );
-      return { db: drizzle(pool, { schema }), close: () => pool.end() };
+      return { db, close };
     },
   });
 }

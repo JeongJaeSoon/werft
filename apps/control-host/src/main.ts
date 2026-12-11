@@ -22,6 +22,7 @@ import type {
   PassWakeup,
 } from "./pass-loop/loop.ts";
 import type { PassWakeListener } from "./pass-loop/wake.ts";
+import { onStopSignals } from "./role-start.ts";
 
 const ROLES = ["api", "metrics", "scheduler", "reconciler", "slack"] as const;
 const MODES = ["--once", "--health", "--serve"] as const;
@@ -83,11 +84,11 @@ if (role === "api") {
     // for a lost pass lock, so no reservation starts after it; a second one
     // is the default and ends the process.
     const controller = new AbortController();
-    for (const name of ["SIGTERM", "SIGINT"] as const) {
-      process.once(name, () =>
+    onStopSignals(
+      (name) =>
         controller.abort(new Error(`${name} received; the pass stopped early`)),
-      );
-    }
+      { once: true },
+    );
     stop = controller.signal;
   }
   process.exitCode = (await runOnce(role, stop)).code;
@@ -235,8 +236,8 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     void wakeListener.start();
   }
   const shutdown = new AbortController();
-  for (const name of ["SIGTERM", "SIGINT"] as const) {
-    process.on(name, () => {
+  onStopSignals(
+    (name) => {
       if (!shutdown.signal.aborted) {
         logger.info(`${name} received; stopping the ${role} loop`);
       }
@@ -245,8 +246,9 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
       // stop's grace would take the word with it, and the row this process
       // leaves would stand for whatever takes its address.
       void addressReports.stop();
-    });
-  }
+    },
+    { once: false },
+  );
   const name = {
     scheduler: "Scheduler",
     reconciler: "Reconciler",
