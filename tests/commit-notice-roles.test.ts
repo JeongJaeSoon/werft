@@ -18,7 +18,12 @@ const ROOT = join(import.meta.dir, "..");
 const SCANNED = ["apps/control-host/src", "packages/db/src"];
 
 // What opens a database that tells inside its transactions.
-const OPENERS = new Set(["drizzle", "withJobDatabase", "openJobConnections"]);
+const OPENERS = new Set([
+  "drizzle",
+  "openJobDatabase",
+  "withJobDatabase",
+  "openJobConnections",
+]);
 // A database handed straight to one of these sends after commit.
 const WRAPPERS = new Set(["sendNoticesAfterCommit", "sendNoticesAs"]);
 
@@ -75,8 +80,8 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
   "apps/control-host/src/cli/slack-notice.ts": [1, "operator command"],
   "apps/control-host/src/cli/upgrade-check.ts": [4, "operator command"],
   "apps/control-host/src/job-database.ts": [
-    2,
-    "withJobDatabase itself, and withRoleDatabase, which wraps what it opens",
+    3,
+    "openJobDatabase itself, withJobDatabase over it, and withRoleDatabase, which wraps what it opens",
   ],
   "apps/control-host/src/metrics/server.ts": [1, "a reader: writes nothing"],
   "apps/control-host/src/scheduler/migrate-workspace.ts": [

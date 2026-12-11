@@ -29,7 +29,6 @@ import {
   unknownBudgetByAccount,
 } from "@werft-ai/db";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
-import { createLogger, logLevelFromEnv } from "@werft-ai/observability";
 import {
   INTERRUPT_RECEIPT_DEADLINE_MS,
   INTERRUPT_SETTLE_DEADLINE_MS,
@@ -39,6 +38,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { queueDatabaseUrl } from "../database-url.ts";
 import { withRoleDatabase } from "../job-database.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
+import { roleLogger } from "../role-logger.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -63,13 +63,26 @@ const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.
 const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
 
+const PASS_SETTINGS = ["RECONCILER_BATCH_SIZE", "RECONCILER_DRY_RUN"] as const;
+
+/** The named variables that are set; an unset one stays absent, not undefined. */
+function setVariables<K extends string>(
+  environment: NodeJS.ProcessEnv,
+  names: readonly K[],
+): { [name in K]?: string } {
+  const set: { [name in K]?: string } = {};
+  for (const name of names) {
+    const value = environment[name];
+    if (value !== undefined) set[name] = value;
+  }
+  return set;
+}
+
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const databaseUrl = queueDatabaseUrl(environment);
-  const logger = createLogger({
-    level: logLevelFromEnv(environment.LOG_LEVEL),
-  });
+  const logger = roleLogger(environment);
   await withRoleDatabase(
     "reconciler",
     databaseUrl,
@@ -79,39 +92,18 @@ export async function main(
       // Before the ledger's pass, so a call it settles is not first logged
       // as expired unsettled.
       await runEndedAttemptExchangeSettle({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-          ...(environment.RECONCILER_DRY_RUN === undefined
-            ? {}
-            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-        },
+        environment: setVariables(environment, PASS_SETTINGS),
         logger,
         settle: (options) => settleEndedAttemptExchanges(db, options),
       });
       await runProviderExchangeReconciler({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-          ...(environment.RECONCILER_DRY_RUN === undefined
-            ? {}
-            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-        },
+        environment: setVariables(environment, PASS_SETTINGS),
         logger,
         reconcile: (options) => reconcileProviderExchanges(db, options),
       });
       const conversationCalls = createPostgresConversationCalls(db);
       await runConversationCallReconciler({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-          ...(environment.RECONCILER_DRY_RUN === undefined
-            ? {}
-            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-        },
+        environment: setVariables(environment, PASS_SETTINGS),
         logger,
         releaseExpired: (options) => conversationCalls.releaseExpired(options),
         timeOutStale: (options) => conversationCalls.timeOutStale(options),
@@ -119,23 +111,12 @@ export async function main(
         unknownByAgent: (options) => conversationCalls.unknownByAgent(options),
       });
       await runDeadUnknownBudgetSettle({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-          ...(environment.RECONCILER_DRY_RUN === undefined
-            ? {}
-            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-        },
+        environment: setVariables(environment, PASS_SETTINGS),
         logger,
         settle: settleDeadUnknownIn(db),
       });
       await runUnknownBudgetReport({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-        },
+        environment: setVariables(environment, ["RECONCILER_BATCH_SIZE"]),
         logger,
         unknownByAccount: (limit) => unknownBudgetByAccount(db, limit),
       });
@@ -152,17 +133,10 @@ export function reconcileOnce(
 ): Promise<ReconcilerRun> {
   const diskBytes = judgmentBufferDiskBytesFromEnv(environment);
   return runReconciler({
-    environment: {
-      ...(environment.HEARTBEAT_TTL_SEC === undefined
-        ? {}
-        : { HEARTBEAT_TTL_SEC: environment.HEARTBEAT_TTL_SEC }),
-      ...(environment.RECONCILER_BATCH_SIZE === undefined
-        ? {}
-        : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-      ...(environment.RECONCILER_DRY_RUN === undefined
-        ? {}
-        : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-    },
+    environment: setVariables(environment, [
+      "HEARTBEAT_TTL_SEC",
+      ...PASS_SETTINGS,
+    ]),
     logger,
     reconcileLeases: (options) => reconcileExpiredLeases(db, options),
     reconcileInterrupts: (options) =>

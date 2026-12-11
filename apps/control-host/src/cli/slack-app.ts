@@ -1,6 +1,5 @@
 import { parseArgs } from "node:util";
 import { slackIdSchema } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSecretStore,
   createPostgresSlackAppStore,
@@ -8,7 +7,6 @@ import {
   createPostgresSlackSettingsStore,
   type Database,
 } from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
@@ -17,7 +15,6 @@ import {
   SessionServiceError,
   type SurfaceAppStore,
 } from "@werft-ai/platform";
-import { drizzle } from "drizzle-orm/node-postgres";
 import {
   loadSecretKey,
   MASTER_KEY_MISMATCH,
@@ -33,6 +30,7 @@ import {
   importSlackEventsPublicUrl,
   slackEventsBaseOf,
 } from "../api/slack-settings.ts";
+import { openJobDatabase } from "../job-database.ts";
 import { slackEventsUrl } from "../wiring/chat-slack.ts";
 import {
   type SlackCliDeps,
@@ -471,13 +469,12 @@ export async function runCommand(): Promise<void> {
     loadKey: async (env) =>
       masterKeyConfigured(env) ? loadSecretKey(env) : null,
     async openDatabase(databaseUrl) {
-      const pool = createEnforcedPool(
+      const { db, close } = openJobDatabase(
+        "slack-app",
         databaseUrl,
         createLogger(),
-        "slack-app",
-        JOB_POOL_TIMEOUTS,
       );
-      return { db: drizzle(pool, { schema }), close: () => pool.end() };
+      return { db, close };
     },
   });
 }
