@@ -1,6 +1,13 @@
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
-import type { SurfacePromptCard } from "@werft-ai/platform";
-import { and, eq } from "drizzle-orm";
+import {
+  DEFAULT_USER_LOCALE,
+  type TaskProposalState,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import type {
+  SurfaceCardProposal,
+  SurfacePromptCard,
+} from "@werft-ai/platform";
+import { and, eq, sql } from "drizzle-orm";
 import {
   createPostgresPushRequests,
   pushDeciderKind,
@@ -8,6 +15,7 @@ import {
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   answerSurfaceOf,
   createPostgresPendingRequests,
@@ -84,5 +92,40 @@ export async function promptCardOf(
     decidedVia,
     deciderSlackUserId,
     display,
+  };
+}
+
+/**
+ * A task proposal's post as its redraw reads it; null for any other row, or
+ * a proposal that is gone. Its starter is named only by their Slack account
+ * linked in the post's own team.
+ */
+export async function proposalCardOf(
+  db: Database,
+  outboxId: string,
+): Promise<SurfaceCardProposal | null> {
+  const [row] = rowsOf<{
+    state: TaskProposalState;
+    session_id: string | null;
+    starter_slack_user_id: string | null;
+  }>(
+    await db.execute(sql`
+      SELECT p.state, p.started_session_id::text AS session_id,
+        (SELECT la.external_user_id FROM linked_accounts la
+          JOIN slack_installations si ON si.id = o.installation_id
+          WHERE la.workspace_id = o.workspace_id
+            AND la.user_id = p.started_by_user_id
+            AND la.provider = 'slack' AND la.status = 'active'
+            AND la.external_tenant = si.team_id
+          LIMIT 1) AS starter_slack_user_id
+      FROM slack_outbox o
+      JOIN task_proposals p ON p.turn_id = o.conversation_turn_id
+      WHERE o.id = ${outboxId} AND o.kind = 'task_proposal'`),
+  );
+  if (row === undefined) return null;
+  return {
+    state: row.state,
+    sessionId: row.session_id ?? null,
+    starterSlackUserId: row.starter_slack_user_id ?? null,
   };
 }

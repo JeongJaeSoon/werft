@@ -6,6 +6,7 @@ import {
   createPostgresConversationStore,
   createPostgresJudgmentBufferStore,
   createPostgresSessionLinkStore,
+  createPostgresTaskProposalMessages,
   createPostgresTaskProposalStore,
   type Database,
   dropUnopenedSessionLink,
@@ -77,6 +78,7 @@ export function slackTaskProposalStarter(deps: {
             dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
           },
           authorization: deps.authorization,
+          messages: createPostgresTaskProposalMessages(db),
           connectUrl,
           logger: deps.logger,
           async placeOf(proposal) {
