@@ -10,7 +10,6 @@ import {
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
-  createJudgmentExchangeLedger,
   createPostgresAchievementJudgments,
   createPostgresAchievementRuleStore,
   createPostgresAgentAdminStore,
@@ -2197,7 +2196,6 @@ const authorizerListener =
                         await installationConfig.sessionBudget(),
                       ),
                   }),
-                  judgmentExchanges: createJudgmentExchangeLedger(db),
                   budgetOf: (call) => budgetChoiceOfCall(db, call),
                   recordAccountRefusal: (refusal) =>
                     recordBudgetAccountRefusal(db, refusal),
