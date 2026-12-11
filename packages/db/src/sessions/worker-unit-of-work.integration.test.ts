@@ -2597,18 +2597,21 @@ integration("worker gateway on PostgreSQL", () => {
       const queued = await queuedSession(partition);
       const l = await launch(queued.session_id);
       const claimed = await claim(l);
-      const beats = [0, 1, 2].map(() =>
+      const beat = () =>
         gateway
           .heartbeat(tokenOf(claimed), {
             ...scopeOf(claimed),
             attempt_state: "running",
           })
-          .catch((error: unknown) => error),
+          .catch((error: unknown) => error);
+      const gone = confirmExecutionGone(db, l.executionId).catch(
+        (error: unknown) => error,
       );
-      const settled = await Promise.all([
-        confirmExecutionGone(db, l.executionId),
-        ...beats,
-      ]);
+      const beats = [beat(), beat(), beat()];
+      // A beat the batch skipped while the exit held its rows waits in line
+      // for the next one, which a worker's loop sends and this one sends here.
+      const exited = await gone;
+      const settled = await Promise.all([exited, ...beats, beat()]);
       for (const outcome of settled) {
         // A heartbeat losing to the exit is expected; a lock-order deadlock
         // (SQLSTATE 40P01) is not.
@@ -3181,7 +3184,8 @@ integration("worker gateway on PostgreSQL", () => {
     const { answer, took } = await beatUnderTableLock(
       2 * HEARTBEAT_LOCK_TIMEOUT_MS + 1_000,
     );
-    expect(answer).toBe("55P03");
+    // Lock and statement timeout are the same 2 s, so either may end a batch.
+    expect(["55P03", "57014"]).toContain(answer as string);
     expect(took).toBeGreaterThanOrEqual(2 * HEARTBEAT_LOCK_TIMEOUT_MS);
   });
 
