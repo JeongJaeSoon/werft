@@ -12,6 +12,7 @@ import {
 import type { Database } from "../queries.ts";
 import { conversationTurnPermits, conversationTurnQueue } from "../schema.ts";
 import {
+  createJudgmentExchangeLedger,
   runningTurnPersonFlags,
   sessionCallTargetOf,
 } from "../sessions/index.ts";
@@ -26,9 +27,13 @@ export type ProviderLineAsker =
   | { turnPermitTokenHash: Uint8Array }
   | { conversationCallTokenHash: Uint8Array };
 
-/** What the egress authorizer is handed of the provider's line. */
+/**
+ * What the egress authorizer is handed of the provider's line, and the ledger
+ * of a judgment's calls.
+ */
 export function createProviderLine(db: Database) {
   return {
+    judgmentExchanges: createJudgmentExchangeLedger(db),
     // A turn's call the provider answered 429 leaves its try one that waited
     // on the provider; `askedAgain` when the proxy kept the answer from the
     // engine and asks the call again, which the turn's count then leaves out.
