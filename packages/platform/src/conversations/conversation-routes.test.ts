@@ -108,7 +108,7 @@ describe("routeConversationTurn beside another run of the same turn", () => {
   });
 });
 
-// A DM turn naming its person's standalone session (v1-b/DM3).
+// A DM turn naming its person's standalone session.
 const DM_ROUTE = {
   ...ROUTE,
   thread: {
