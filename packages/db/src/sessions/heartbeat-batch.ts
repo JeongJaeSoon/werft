@@ -28,6 +28,10 @@ type Waiting = {
   // with a batch a fresh beat starts, so a row held for long is not asked
   // for again and again.
   skips: number;
+  // A beat of its key came while it was out in a batch, whether that beat
+  // still stands in line or already went in a batch of its own: back from a
+  // batch that skipped it, it counts as fresh, as if that beat had replaced it.
+  overtaken: boolean;
 };
 
 export type BeatBatcher = {
@@ -52,6 +56,7 @@ export function createBeatBatcher(options: {
   onBatchError?: (error: unknown, beats: number) => void;
 }): BeatBatcher {
   let queue: Waiting[] = [];
+  const out = new Set<Waiting>();
   let running = 0;
 
   const settle = (beat: Waiting, answer: (waiter: Waiter) => void) => {
@@ -75,7 +80,8 @@ export function createBeatBatcher(options: {
         continue;
       }
       beat.retried ||= failed;
-      beat.skips = failed ? 0 : beat.skips + 1;
+      beat.skips = failed || beat.overtaken ? 0 : beat.skips + 1;
+      beat.overtaken = false;
       back.push(beat);
     }
     queue.unshift(...back);
@@ -105,6 +111,7 @@ export function createBeatBatcher(options: {
       queue.some((beat) => beat.skips < 2)
     ) {
       const beats = take();
+      for (const taken of beats) out.add(taken);
       running += 1;
       options
         .batch(beats.map((beat) => beat.input))
@@ -135,6 +142,7 @@ export function createBeatBatcher(options: {
           },
         )
         .finally(() => {
+          for (const taken of beats) out.delete(taken);
           running -= 1;
           pump();
         });
@@ -153,7 +161,17 @@ export function createBeatBatcher(options: {
       const key = `${input.fence.attemptId}:${Buffer.from(input.tokenHash).toString("hex")}`;
       let queued = queue.find((waiting) => waiting.key === key);
       if (queued === undefined) {
-        queued = { key, input, waiters: [], retried: false, skips: 0 };
+        for (const taken of out) {
+          if (taken.key === key) taken.overtaken = true;
+        }
+        queued = {
+          key,
+          input,
+          waiters: [],
+          retried: false,
+          skips: 0,
+          overtaken: false,
+        };
         queue.push(queued);
       } else {
         Object.assign(queued, { input, retried: false, skips: 0 });

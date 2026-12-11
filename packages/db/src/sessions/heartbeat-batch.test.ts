@@ -158,6 +158,41 @@ describe("the heartbeat batcher", () => {
     expect(await Promise.all([first, second])).toEqual([OK, OK]);
   });
 
+  test("a skipped beat a newer beat of its attempt overtook while it was out goes again on its own, and is answered", async () => {
+    const h = harness(2);
+    const [sessionId, attemptId, hash] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      tokenHash(),
+    ];
+    const beat = input(sessionId, attemptId, hash);
+    const first = h.beat(beat);
+    await settled();
+    h.batches[0]?.answer([undefined]);
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([beat]);
+    // Not in line any more, so the newer beat goes out at once beside it.
+    const newer = input(sessionId, attemptId, hash);
+    const second = h.beat(newer);
+    await settled();
+    expect(h.batches[2]?.inputs).toEqual([newer]);
+    h.batches[1]?.answer([undefined]);
+    await settled();
+    h.batches[2]?.answer([OK]);
+    expect(await second).toEqual(OK);
+    await settled();
+    expect(h.batches[3]?.inputs).toEqual([beat]);
+    h.batches[3]?.answer([OK]);
+    expect(
+      await Promise.race([
+        first,
+        new Promise((resolve) => setTimeout(resolve, 500, "still waiting")),
+      ]),
+    ).toEqual(OK);
+    expect(h.waiting()).toBe(0);
+    expect(h.batches).toHaveLength(4);
+  });
+
   test("a second beat of a session already taken waits for the next batch", async () => {
     const h = harness(1);
     const busy = h.beat(input());
