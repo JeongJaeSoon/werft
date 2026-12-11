@@ -1,6 +1,7 @@
 import {
   SLACK_INBOUND_MAX_ATTEMPTS,
   type SlackInboundDropReason,
+  type SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import type {
   SurfaceInboundClaim,
@@ -16,6 +17,14 @@ export const SLACK_PERSON_RESET_SUBTYPES: ReadonlySet<string> = new Set([
   "file_share",
   "me_message",
 ]);
+
+/** An event's `channel_type` as the channel kind a binding records. */
+export const CHANNEL_KIND_OF: Partial<Record<string, SurfaceChannelKind>> = {
+  channel: "public_channel",
+  group: "private_channel",
+  mpim: "private_channel",
+  im: "dm",
+};
 
 /**
  * The thread an event belongs to, `<slack_app_id>:<channel>:<thread_ts ??

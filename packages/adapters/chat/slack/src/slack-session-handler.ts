@@ -8,7 +8,6 @@ import {
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
-  type SurfaceChannelKind,
   slackNoticeFor,
   slackScopeSegmentSchema,
   slackTsSchema,
@@ -81,6 +80,7 @@ import {
 import { unescapeSlackText } from "./slack-entities.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
+  CHANNEL_KIND_OF,
   SLACK_PERSON_RESET_SUBTYPES,
   SlackInboundDeferred,
   SlackInboundDropped,
@@ -154,13 +154,6 @@ function unreadablePlace(raw: unknown): ("channel" | "ts" | "thread_ts")[] {
       : ["thread_ts" as const]),
   ];
 }
-
-const CHANNEL_KIND_OF: Partial<Record<string, SurfaceChannelKind>> = {
-  channel: "public_channel",
-  group: "private_channel",
-  mpim: "private_channel",
-  im: "dm",
-};
 
 /** The refusal's machine-readable reason, when its details carry one. */
 function reasonCodeOf(details: unknown): string | undefined {
