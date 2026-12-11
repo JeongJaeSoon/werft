@@ -42,9 +42,10 @@ export type SlackThreadNoticeRecord = Omit<
   readerSlackUserId?: string;
   /**
    * On the line of stopped work, written with its row: the earliest ts of
-   * the replies it is said for, and the session's last turn then.
+   * the replies it is said for, and the session's last turn then. `hidden`:
+   * the line of a session the cleanup hides.
    */
-  held?: { fromTs: string; turns: number };
+  held?: { fromTs: string; turns: number; hidden?: true };
 };
 
 export interface SlackNoticeSink {

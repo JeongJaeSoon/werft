@@ -24,7 +24,9 @@ const cleanupNoticeKey = (noticeId: SQL) =>
  * turns, still takes it: the session is deleted whether or not its thread
  * hears of its work, and nobody there would learn of it otherwise. No other
  * row of its kind is one. The prefix is compared as it is spelled: in a LIKE
- * its underscores would each stand for any character.
+ * its underscores would each stand for any character. The line a hidden
+ * session's thread is told of its posts (adapters slack-hidden-work.ts) is
+ * one too, by its key.
  */
 export const cleanupNoticeRow = (row: SQL) => sql`(
   ${row}.kind = 'failure_notice'
