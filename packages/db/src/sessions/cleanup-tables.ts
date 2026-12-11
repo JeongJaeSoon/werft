@@ -7,7 +7,9 @@
  * text), audits that keep their own days, memory, and the conversation
  * records the cleanup does not reach. The sessions row itself stays, its
  * content columns emptied. A table that names a session goes here when it
- * is added.
+ * is added, and so does a table with a foreign key to one that is purged
+ * (a row that outlived it would block its delete, or be deleted with it by a
+ * cascade).
  */
 export const SESSION_TABLES_ON_PURGE = {
   achievement_judgments: "keep",
@@ -22,6 +24,9 @@ export const SESSION_TABLES_ON_PURGE = {
   checkpoints: "purge",
   control_intents: "purge",
   conversation_engagements: "keep",
+  // Kept because conversation_judgments points at it; its own key to turns is
+  // one of the cases the second purge pass settles.
+  conversation_inputs: "keep",
   conversation_judgments: "keep",
   conversation_turn_sessions: "keep",
   conversation_turns: "keep",
@@ -29,11 +34,15 @@ export const SESSION_TABLES_ON_PURGE = {
   events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",
+  // Operator notice: its session ids are a JSON array, not a key.
+  lost_checkpoint_notices: "keep",
   memory_candidates: "keep",
   memory_documents: "keep",
   memory_dropped_paths: "keep",
   memory_harvest_answers: "keep",
   memory_harvest_refusals: "keep",
+  // Cascades from attempts; the memory files themselves stay.
+  memory_mounts: "purge",
   memory_promotions: "keep",
   memory_revisions: "keep",
   no_approver_notices: "purge",
@@ -66,7 +75,15 @@ export const SESSION_TABLES_ON_PURGE = {
   tool_call_audits: "keep",
   tool_calls: "purge",
   tool_descriptions: "purge",
+  // Cascades from turns.
+  turn_continuations: "purge",
   turns: "purge",
   unassigned_sessions: "purge",
+  // Tokens of an attempt, nothing a reader sees; no aggregate trigger.
+  worker_credentials: "purge",
+  // Operator record of an image; its execution_id names no session row.
+  worker_image_refusals: "keep",
   worker_launches: "purge",
+  // Legacy heartbeat table; pod_id is a worker's name, no foreign key.
+  workers: "keep",
 } as const satisfies Record<string, "purge" | "keep">;
