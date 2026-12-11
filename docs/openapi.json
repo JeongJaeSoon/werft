@@ -15680,7 +15680,8 @@
               "revert_memory_file",
               "purge_memory_file",
               "release_memory_file",
-              "erase_memory_revision"
+              "erase_memory_revision",
+              "delete_inactive_session"
             ]
           },
           "target_ref": {

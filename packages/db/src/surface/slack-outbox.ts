@@ -155,6 +155,7 @@ import {
   reportsWorkOnly,
 } from "./link-posting.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -472,11 +473,10 @@ const endsProgressMessage = (link: SQL) => sql`(
 // covers that, and bounds the closed links each pass reads to a day's.
 const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 
-// Whether link `l` still takes the row: not revoked, unmuted, and posting
-// the row's kind. Not `closed_at`: a closed link's last report still goes.
+// Whether link `l` still takes the row: not revoked, and either the cleanup's
+// line or unmuted and posting its kind. A closed link's last report still goes.
 const linkTakes = (row: SQL) => sql`(
-  l.revoked_at IS NULL
-  AND NOT l.muted
+  l.revoked_at IS NULL AND (${cleanupNoticeRow(row)} OR (NOT l.muted
   AND CASE ${row}.kind
     WHEN 'instruction' THEN ${mirrorsInstructions(sql.raw("l"))}
     WHEN 'input_notice' THEN ${postsPrompts(sql.raw("l"))}
@@ -486,7 +486,7 @@ const linkTakes = (row: SQL) => sql`(
         OR ((${row}.dedupe_key LIKE 'progress:%:idle:%' OR ${row}.dedupe_key LIKE 'progress:%:closed:%')
           AND ${endsProgressMessage(sql.raw("l"))}))
     ELSE ${reportsTurns(sql.raw("l"))}
-  END
+  END))
 )`;
 
 /** The name an outbox row goes by in the statement that reads it. */
