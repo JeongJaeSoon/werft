@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import * as schema from "../schema.ts";
@@ -12,15 +13,28 @@ const OTHER_SESSION_COLUMNS = [
 ] as const;
 
 /**
- * The kept tables that point at a purged one, which the second purge pass
- * must settle (SET NULL or the like) before it can delete. Only these three;
- * a fourth is a table the classes got wrong.
+ * The kept tables that point at a purged one, which the purge must settle
+ * before it can delete: a pull request stops naming the push request that
+ * opened it. Only this one; a second is a table the classes got wrong.
  */
-const KEPT_POINTING_AT_PURGED = [
-  "conversation_inputs -> turns",
-  "provider_usage -> attempts",
-  "pull_requests -> push_requests",
-] as const;
+const KEPT_POINTING_AT_PURGED = ["pull_requests -> push_requests"] as const;
+
+/**
+ * A session's rows that stay as they are or as a skeleton, and that other
+ * tables name the session by: one with a foreign key to them names it too.
+ */
+const SESSION_ROWS_THAT_STAY = ["attempts", "turns"] as const;
+
+/**
+ * The delete triggers a purged table may have, each read and wanted: an
+ * output's bytes stop counting as kept once its rows go, and a checkpoint's
+ * bundle verdicts go with it. A table whose delete trigger keeps a count
+ * that must not fall is kept instead.
+ */
+const DELETE_TRIGGERS_OF_PURGED: Record<string, string[]> = {
+  checkpoint_outputs: ["checkpoint_outputs_count_delete"],
+  checkpoints: ["checkpoints_forget_bundle_verdicts"],
+};
 
 const tables = Object.values(schema)
   .filter((value) => is(value, PgTable))
@@ -42,15 +56,20 @@ function foreignKeyEdges(): { from: string; to: string }[] {
 /**
  * The tables that name a session: a foreign key to sessions, a column ending
  * in session_id (some keep none, so the row outlives a session or a lock
- * order), or one of the other columns listed above; then, repeatedly, every
- * table with a foreign key to a purged table among them.
+ * order), a foreign key to its turns or attempts, or one of the other
+ * columns listed above; then, repeatedly, every table with a foreign key to
+ * a purged table among them.
  */
 function tablesTheClassesMustName(): string[] {
   const names = new Set<string>();
   for (const config of tables) {
-    const keyed = config.foreignKeys.some(
-      (key) => key.reference().foreignTable === schema.sessions,
-    );
+    const keyed = config.foreignKeys.some((key) => {
+      const to = getTableConfig(key.reference().foreignTable).name;
+      return (
+        to === "sessions" ||
+        SESSION_ROWS_THAT_STAY.some((stays) => stays === to)
+      );
+    });
     const column = config.columns.some((c) => c.name.endsWith("session_id"));
     const other = OTHER_SESSION_COLUMNS.some(
       ([table, name]) =>
@@ -91,7 +110,7 @@ describe("the tables the purge of a session reads", () => {
     }
   });
 
-  test("a kept table points at a purged one only in the three cases PR 3 settles", () => {
+  test("a kept table points at a purged one only where the purge settles it: a pull request and its push request", () => {
     const found = foreignKeyEdges()
       .filter(
         ({ from, to }) =>
@@ -120,8 +139,42 @@ describe("the tables the purge of a session reads", () => {
       "session_links",
       "memory_documents",
       "session_cleanups",
+      "attempts",
+      "turns",
+      "tool_calls",
+      "tool_descriptions",
     ] as const) {
       expect([table, SESSION_TABLES_ON_PURGE[table]]).toEqual([table, "keep"]);
+    }
+  });
+
+  test("a table with a trigger on delete that keeps a count is kept", async () => {
+    const client = await migratedPGlite();
+    try {
+      // As the database has them, not as a migration's text names them.
+      const { rows } = await client.query<{ table: string; name: string }>(`
+        SELECT event_object_table AS "table", trigger_name AS name
+        FROM information_schema.triggers
+        WHERE event_manipulation = 'DELETE' AND trigger_schema = 'public'
+        ORDER BY 1, 2`);
+      const classOf = (table: string) =>
+        SESSION_TABLES_ON_PURGE[table as keyof typeof SESSION_TABLES_ON_PURGE];
+      const onPurged: Record<string, string[]> = {};
+      for (const { table, name } of rows) {
+        if (classOf(table) !== "purge") continue;
+        onPurged[table] = [...(onPurged[table] ?? []), name];
+      }
+      expect(onPurged).toEqual(DELETE_TRIGGERS_OF_PURGED);
+      const named = rows.map(({ table, name }) => `${table}: ${name}`);
+      for (const [table, trigger] of [
+        ["tool_calls", "tool_calls_count_delete"],
+        ["provider_usage", "provider_usage_count_delete"],
+      ] as const) {
+        expect(named).toContain(`${table}: ${trigger}`);
+        expect([table, classOf(table)]).toEqual([table, "keep"]);
+      }
+    } finally {
+      await client.close();
     }
   });
 });
