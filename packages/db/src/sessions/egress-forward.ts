@@ -5,6 +5,7 @@ import type {
   EgressForwardRead,
   EgressForwardRevocation,
 } from "@werft-ai/platform";
+import { egressClientAddressOf } from "@werft-ai/platform";
 import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, type fromDbNow } from "../db-clock.ts";
@@ -163,13 +164,18 @@ export function createPostgresEgressForwardBinding(
         .from(workerCredentials)
         .where(byToken(tokenHash))
         .limit(1);
-      if (!token?.live || token.binding === null) return { outcome: "gone" };
-      if (token.binding === EGRESS_START_BIND_PENDING) {
+      if (token?.live && token.binding === EGRESS_START_BIND_PENDING) {
         return { outcome: "unbound" };
       }
-      return token.binding === client
+      // A binding that is no address is the session's id still: not bound.
+      const first =
+        token?.live && token.binding !== null
+          ? egressClientAddressOf(token.binding)
+          : null;
+      if (first === null) return { outcome: "gone" };
+      return first === client
         ? { outcome: "held" }
-        : { outcome: "moved", first: token.binding };
+        : { outcome: "moved", first };
     },
 
     async start({ tokenHash, client }) {
@@ -195,27 +201,24 @@ export function createPostgresEgressForwardBinding(
       if (bound.length > 0) return { outcome: "held" };
       // A bind sent again, after an answer that never reached the worker,
       // finds its own address.
+      // Still waiting, or the session's id of a token the first question
+      // binds: no address, so nothing this bind may take.
       const [found] = await db
         .select({
           binding: workerCredentials.binding,
           live: sql<boolean>`${live}`,
-          session: attempts.sessionId,
         })
         .from(workerCredentials)
-        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
         .where(token)
         .limit(1);
-      if (
-        !found?.live ||
-        found.binding === null ||
-        found.binding === EGRESS_START_BIND_PENDING ||
-        found.binding === found.session
-      ) {
-        return { outcome: "gone" };
-      }
-      return found.binding === client
+      const first =
+        found?.live && found.binding !== null
+          ? egressClientAddressOf(found.binding)
+          : null;
+      if (first === null) return { outcome: "gone" };
+      return first === client
         ? { outcome: "held" }
-        : { outcome: "moved", first: found.binding };
+        : { outcome: "moved", first };
     },
 
     revoke({ tokenHash, first, host, port }) {

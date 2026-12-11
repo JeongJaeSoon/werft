@@ -412,7 +412,7 @@ describe("the forward token held to the address that first asked", () => {
       {
         attemptId,
         sessionId: worker.sessionId,
-        firstAddress: WORKER,
+        firstAddress: peer(WORKER),
         otherAddress: peer(THIEF),
         host: "other.example.com",
         port: 443,

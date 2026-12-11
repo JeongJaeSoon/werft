@@ -1,5 +1,13 @@
 import type { EgressDestinationNetwork } from "@werft-ai/contracts";
 
+declare const clientAddress: unique symbol;
+
+/**
+ * The proxy's peer in one spelling, the token's binding compared as is.
+ * Only `egressClientAddressOf` makes one.
+ */
+export type EgressClientAddress = string & { readonly [clientAddress]: true };
+
 /**
  * What the egress proxy's question about one destination finds: whose
  * attempt its `egress_report` token is, and the row of that attempt's
@@ -32,7 +40,7 @@ export type EgressForwardBindFinding =
   /** The first question bound it here, or an earlier one did. */
   | { outcome: "held" }
   /** Bound to another address: the token is the attempt's no longer. */
-  | { outcome: "moved"; first: string }
+  | { outcome: "moved"; first: EgressClientAddress }
   /** Unknown, revoked, expired, or a token of another purpose. */
   | { outcome: "gone" }
   /**
@@ -53,7 +61,7 @@ export type EgressForwardBinding = {
    */
   bind(input: {
     tokenHash: Uint8Array;
-    client: string;
+    client: EgressClientAddress;
   }): Promise<EgressForwardBindFinding>;
   /**
    * The worker's own bind, before its engine holds the token: binds only a
@@ -62,7 +70,7 @@ export type EgressForwardBinding = {
    */
   start(input: {
     tokenHash: Uint8Array;
-    client: string;
+    client: EgressClientAddress;
   }): Promise<Exclude<EgressForwardBindFinding, { outcome: "unbound" }>>;
   /**
    * Revokes the token still bound to `first`, puts host:port on the
@@ -70,7 +78,7 @@ export type EgressForwardBinding = {
    */
   revoke(input: {
     tokenHash: Uint8Array;
-    first: string;
+    first: EgressClientAddress;
     host: string;
     port: number;
   }): Promise<EgressForwardRevocation>;

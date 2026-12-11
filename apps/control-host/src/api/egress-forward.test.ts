@@ -4,6 +4,7 @@ import {
   type EgressClientAddress,
   type EgressForwardOutcome,
   type EgressForwardService,
+  egressClientAddressOf,
   hashToken,
 } from "@werft-ai/platform";
 import {
@@ -247,6 +248,12 @@ describe("a worker's bind of its token, sent on by the proxy", () => {
   });
 });
 
+function address(text: string): EgressClientAddress {
+  const parsed = egressClientAddressOf(text);
+  if (parsed === null) throw new Error(`${text} is no address`);
+  return parsed;
+}
+
 describe("the security audit's line for a revoked token", () => {
   test("names the attempt, both addresses and why", () => {
     const attemptId = crypto.randomUUID();
@@ -254,8 +261,8 @@ describe("the security audit's line for a revoked token", () => {
     const [message, fields] = egressTokenRevokedLine({
       attemptId,
       sessionId,
-      firstAddress: "10.0.3.2",
-      otherAddress: "10.0.9.9" as EgressClientAddress,
+      firstAddress: address("10.0.3.2"),
+      otherAddress: address("10.0.9.9"),
       host: "api.example.com",
       port: 443,
     });
