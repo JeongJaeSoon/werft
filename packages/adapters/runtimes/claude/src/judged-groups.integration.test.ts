@@ -73,7 +73,7 @@ const write = (
   default: inDefault,
 });
 
-/** The refused lines VL wrapped in a shell (94S-2843), each in both shapes. */
+/** The refused lines wrapped in a shell, each in both shapes. */
 const WRAPPED = [
   `cat ${SECRET}`,
   "cat .git/config",

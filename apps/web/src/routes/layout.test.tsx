@@ -50,8 +50,8 @@ afterEach(() => {
 });
 
 describe("app shell", () => {
-  // Console v4 navWs: members and settings join the workspace group for its
-  // managers only; a member reaches their own settings from the account menu.
+  // Members and settings join the workspace group for its managers only; a
+  // member reaches their own settings from the account menu.
   const MANAGER_NAV = [
     [
       ["홈", "/"],
@@ -220,9 +220,9 @@ describe("app shell", () => {
     });
   }
 
-  // V4-PAGE-FRAME: settings and forms used to stop at 1100px. Home and the
-  // sessions list answer waiting requests on the line, and the tools tab
-  // shows the picked tool under its table, so they sit in the shared frame.
+  // Home and the sessions list answer waiting requests on the line, and the
+  // tools tab shows the picked tool under its table, so they sit in the
+  // shared frame like settings and forms.
   for (const [path, title] of [
     ["/", "홈"],
     ["/sessions", "세션"],

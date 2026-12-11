@@ -353,10 +353,6 @@ export type PendingWorkspaceReclaim = {
   workspaceId: string;
 };
 
-/**
- * Durable side of the scheduler. Every method is its own transaction so the
- * provider call always happens after the intent is committed.
- */
 /** Where the drain of a claimed launch stands (`requestDrain`). */
 export type DrainState = {
   /**
@@ -368,6 +364,10 @@ export type DrainState = {
   overdue: boolean;
 };
 
+/**
+ * Durable side of the scheduler. Every method is its own transaction so the
+ * provider call always happens after the intent is committed.
+ */
 export interface SchedulerStore {
   /**
    * Serializes whole scheduling passes. Returns the held lock, or null when
@@ -412,7 +412,6 @@ export interface SchedulerStore {
    * release clears the mark, and no reservation is made for it meanwhile.
    */
   awaitsTakeover(sessionId: string): Promise<boolean>;
-  /** Every recorded image refusal (`WorkerImageRefusal`). */
   workerImageRefusals(): Promise<WorkerImageRefusal[]>;
   /**
    * Stops a session no launchable image can resume before anything is

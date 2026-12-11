@@ -587,7 +587,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     expect([await visibleTo(person), await visibleTo(other)]).toEqual(before);
     expect(before).toEqual([true, false]);
   });
-  // 94S-2585: a hand-off's session is a task of the DM, under the closing
+  // A hand-off's session is a task of the DM, under the closing
   // rules the DM's own tasks get.
   const closingOf = async (id: string) =>
     (

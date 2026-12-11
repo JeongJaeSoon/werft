@@ -6,7 +6,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// 94S-2538: the thread a close button's press is checked against.
+// The thread a close button's press is checked against.
 
 let client: PGlite;
 let db: Database;

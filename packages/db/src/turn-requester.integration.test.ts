@@ -43,7 +43,7 @@ const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
 const LEGACY_OWNER = "00000000-0000-4000-8000-00000000000a";
 const SCOPES: SessionScope[] = ["sessions:read", "sessions:write"];
 
-// 94S-1945: every turn a caller queues records the credential its requester
+// Every turn a caller queues records the credential its requester
 // came in on, beside the requester columns, and the turn read shows both.
 integration("turn requester credential on PostgreSQL", () => {
   let database: TempDatabase;
