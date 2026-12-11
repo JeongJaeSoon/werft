@@ -33,6 +33,9 @@ let cookie = "";
 let apiUrl = "";
 let ruleFamilyId = "";
 let sessionId = "";
+let workspaceId = "";
+// undefined until read: the test never changed the judge before that.
+let originalJudgeConnection: string | null | undefined;
 
 async function web<T>(
   status: number,
@@ -83,19 +86,34 @@ beforeAll(async () => {
   messagesUrl = env.messagesUrl;
   apiUrl = env.apiUrl;
   cookie = await e2eOwnerCookie(apiUrl);
+  const me = await web<{ workspace: { id: string } }>(200, "GET", "/v1/auth/me");
+  workspaceId = me.workspace.id;
+  const judge = await web<{
+    achievement_judge: { connection_id: string | null };
+  }>(200, "GET", `/v1/workspaces/${workspaceId}/achievement-judge`);
+  originalJudgeConnection = judge.achievement_judge.connection_id;
 }, TIMEOUT);
 
 afterAll(async () => {
-  await decisions("release");
-  if (ruleFamilyId !== "") {
-    await web(200, "POST", `/v1/achievement-rules/${ruleFamilyId}/disable`);
-  }
-  if (sessionId !== "") {
-    const { revision } = await api.session(sessionId);
-    await api.control(sessionId, "terminate", {
-      expected_revision: revision,
-      reason: "e2e",
-    });
+  try {
+    await decisions("release");
+    if (ruleFamilyId !== "") {
+      await web(200, "POST", `/v1/achievement-rules/${ruleFamilyId}/disable`);
+    }
+    if (sessionId !== "") {
+      const { revision } = await api.session(sessionId);
+      await api.control(sessionId, "terminate", {
+        expected_revision: revision,
+        reason: "e2e",
+      });
+    }
+  } finally {
+    // The stack is shared with other suites: leave the judge as found.
+    if (originalJudgeConnection !== undefined) {
+      await web(200, "PUT", `/v1/workspaces/${workspaceId}/achievement-judge`, {
+        connection_id: originalJudgeConnection,
+      });
+    }
   }
 }, TIMEOUT);
 
@@ -103,14 +121,9 @@ describe("a judgment call on the fake Decisions API", () => {
   test(
     "is opened in the exchange ledger before it goes upstream, then charged the usage the fake answered",
     async () => {
-      const me = await web<{ workspace: { id: string } }>(
-        200,
-        "GET",
-        "/v1/auth/me",
-      );
       const judge = await web<{
         achievement_judge: { connection_id: string | null };
-      }>(200, "PUT", `/v1/workspaces/${me.workspace.id}/achievement-judge`, {
+      }>(200, "PUT", `/v1/workspaces/${workspaceId}/achievement-judge`, {
         connection_id: "fake-decisions",
       });
       expect(judge.achievement_judge.connection_id).toBe("fake-decisions");
