@@ -1,0 +1,132 @@
+export const DEFAULT_CREDENTIAL_PORT = 3129;
+/**
+ * Above the authorizer's own deadline (10 s, `AUTHORIZE_DEADLINE_MS`), so
+ * what it answers at that deadline arrives rather than being cut off here:
+ * a decision it could not reach in time is undecided, an authorizer that
+ * said nothing is not.
+ */
+export const DEFAULT_AUTHORIZE_TIMEOUT_MS = 12_000;
+/**
+ * One request to the exchange ledger. A billed call waits this long for its
+ * open; renewals and releases are waited on by nothing.
+ */
+export const LEDGER_TIMEOUT_MS = 5_000;
+/**
+ * Waits between tries of one usage report. The report carries the exchange's
+ * id, so a try whose answer was lost and the one after it charge once; a
+ * report still refused after the last try goes uncounted, and says so.
+ */
+export const DEFAULT_USAGE_REPORT_BACKOFF_MS = [1_000, 5_000, 15_000];
+/**
+ * One exchange, start to last byte. A clone of a large repository is one
+ * exchange (the pack streams back on the upload-pack POST), and the worker
+ * gives a clone 30 minutes, so this sits just above it.
+ */
+export const DEFAULT_EXCHANGE_TIMEOUT_MS = 35 * 60_000;
+export const DEFAULT_MAX_EXCHANGES = 256;
+/**
+ * How often an open exchange asks again whether its grant still stands. A
+ * revoked token stops new exchanges at once; one already streaming learns
+ * of it here, so an attempt that lost its lease keeps an upstream call at
+ * most this long rather than to the exchange deadline.
+ */
+export const DEFAULT_REGRANT_INTERVAL_MS = 30_000;
+/**
+ * How long an open exchange may go without a fresh grant while the
+ * authorizer cannot be asked. A blip passes; an outage long enough to hide
+ * the attempt's end does not.
+ */
+export const DEFAULT_REGRANT_GRACE_MS = 90_000;
+export const DEFAULT_MAX_EXCHANGES_PER_CLIENT = 32;
+/**
+ * The built-in MCP server's restart window: connection-stage failures are
+ * dialled again, each time from a fresh lookup, until this budget is spent.
+ * A dial is cut at the budget's end, so the wait stays under three seconds
+ * plus the lookups.
+ */
+export const BUILTIN_RETRY_BUDGET_MS = 3_000;
+export const BUILTIN_RETRY_BACKOFF_MS = [200, 400, 800];
+export const BUILTIN_CONNECT_TIMEOUT_MS = 500;
+export const BUILTIN_RETRY_AFTER_SECONDS = 5;
+/**
+ * How long a provider call waits for an authorizer whose store cannot be
+ * read, asking again meanwhile. A worker gives its lease up this long after
+ * the last heartbeat the same store took (the 30 s lease less its 10 s
+ * safety margin), so past it the engine that sent the call is being stopped
+ * anyway. Each ask is judged afresh, the attempt's hold on its session
+ * included: a call held here is never let through on an earlier answer.
+ *
+ * Also how long a request may go on sending none of its body: the first
+ * byte is due this long after the request arrived, each later one this long
+ * after the byte before. Past it the request is answered the same 503: a
+ * granted upload would otherwise hold its upstream open on a body that is
+ * not coming, until the upstream gave up.
+ */
+export const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
+export const UNDECIDED_RETRY_AFTER_SECONDS = 1;
+export const MAX_ERROR_BODY_BYTES = 64 * 1024;
+/** How much of a refusing provider's error body the warn log keeps. */
+export const REFUSAL_EXCERPT_CHARS = 512;
+export const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
+export const BUDGET_EXCEEDED_ERROR_CODE = "budget_exceeded";
+// The authorizer's reason_code for a call of a turn a person stopped.
+export const TURN_STOPPED = "turn_stopped";
+// The authorizer's reason_code for a public registry the agent has off.
+export const PACKAGES_OFF = "packages_off";
+/**
+ * What a packages_off refusal tells the worker, by the authorizer's
+ * `details.cause`. An authorizer from before causes sends none, and means
+ * the switch.
+ */
+export const PACKAGES_OFF_REASONS = new Map([
+  [
+    "switched_off",
+    "the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+  ],
+  [
+    "agent_paused",
+    "this session's agent is paused, and a paused agent's sessions do not reach the public package registries",
+  ],
+  [
+    "agent_deleted",
+    "this session's agent was deleted, and a deleted agent's sessions do not reach the public package registries",
+  ],
+  [
+    "no_agent",
+    "this session has no agent, so no switch turns the public package registries on for it; start a session with an agent that has them on",
+  ],
+]);
+/**
+ * The Messages API's own request limit (32 MB), with the upstream left to
+ * judge the last few bytes. Held whole, so it is also this route's share of
+ * the body budget below.
+ */
+export const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
+/**
+ * Twice the control plane's workspace bundle ceiling (256 MiB,
+ * `DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES`), the largest object a worker writes.
+ * Streamed, but Bun holds whatever arrives before the upstream takes it.
+ */
+export const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
+/**
+ * Request body bytes the object store's exchanges together may hold, and as
+ * many again model calls'; the other routes have their own room
+ * (request-bodies.ts). Bun takes a body off the socket as fast as the client
+ * sends it, read or not, so a body is held from the moment its request arrives,
+ * waiting for a slot or not, until its exchange ends: the upstream answers from
+ * its head, while the body may still be going out. Each request reserves its
+ * declared length on arrival, and one that does not fit is answered at once,
+ * before Bun has taken any of it: waiting would hold the same bytes. A chunked
+ * body reserves as it arrives. The rooms are counted apart, so bundles going to
+ * the object store (two of the largest fit) leave a model call its room. main
+ * solves the three from the container's memory (bodyRoomsFor); this is the room
+ * when no memory is set.
+ */
+export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
+/**
+ * Bun's idle clock before a request is authorized: a client that opens a
+ * connection and sends nothing is dropped. An authorized exchange runs on
+ * the exchange deadline instead, since a non-streaming Messages call can
+ * sit silent for minutes.
+ */
+export const UNAUTHORIZED_IDLE_SECONDS = 30;
