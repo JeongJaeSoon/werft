@@ -1,15 +1,8 @@
 import {
-  githubRefusalStatus,
   idempotencyKeySchema,
   sessionIdParamsSchema,
 } from "@werft-ai/contracts";
-import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
-import {
-  type Caller,
-  InvalidCursorError,
-  type PushActor,
-  SessionServiceError,
-} from "@werft-ai/platform";
+import type { Caller, PushActor } from "@werft-ai/platform";
 import type { Context } from "hono";
 import type { z } from "zod";
 import {
@@ -20,33 +13,15 @@ import {
   isStorageUnavailable,
   jsonWithSchema,
   parseJsonBody,
+  serviceErrorAnswer,
   storageUnavailableError,
 } from "../app.ts";
 
-// Storage outages need nothing here: the app's error hook answers them.
-// A code that is never an HTTP answer (a session event's) answers 500.
 export async function mapped<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof SessionServiceError) {
-      throw new ApiHttpError(
-        error.code === "GITHUB_REFUSED"
-          ? githubRefusalStatus(
-              (error.details as { reason_code?: unknown } | null)?.reason_code,
-            )
-          : (API_ERROR_DEFINITIONS[error.code].status ?? 500),
-        error.code,
-        error.message,
-        error.retry !== undefined,
-        error.retry?.afterSeconds,
-        error.details,
-      );
-    }
-    if (error instanceof InvalidCursorError) {
-      throw new ApiHttpError(400, "BAD_REQUEST", "Invalid cursor");
-    }
-    throw error;
+    throw serviceErrorAnswer(error) ?? error;
   }
 }
 

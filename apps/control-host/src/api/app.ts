@@ -3,6 +3,7 @@ import {
   type ApiErrorCode,
   apiErrorResponseSchema,
   apiRootResponseSchema,
+  githubRefusalStatus,
   healthResponseSchema,
   LINK_MESSAGES,
   ownerScopeOf,
@@ -32,7 +33,9 @@ import {
   EXTENSION_MANAGER_ROLES,
   type IdentityStore,
   InstallationConfigUnavailableError,
+  InvalidCursorError,
   type ResolvedWebSession,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context, Handler, MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -256,6 +259,32 @@ export function storageUnavailableError(): ApiHttpError {
     true,
     1,
   );
+}
+
+/**
+ * A service's refusal as an answer: its code's status in the table, a GitHub
+ * refusal's by its reason, and 500 for a code that is never an HTTP answer (a
+ * session event's). Storage outages are answered by the error hook.
+ */
+export function serviceErrorAnswer(error: unknown): ApiHttpError | undefined {
+  if (error instanceof SessionServiceError) {
+    return new ApiHttpError(
+      error.code === "GITHUB_REFUSED"
+        ? githubRefusalStatus(
+            (error.details as { reason_code?: unknown } | null)?.reason_code,
+          )
+        : (API_ERROR_DEFINITIONS[error.code].status ?? 500),
+      error.code,
+      error.message,
+      error.retry !== undefined,
+      error.retry?.afterSeconds,
+      error.details,
+    );
+  }
+  if (error instanceof InvalidCursorError) {
+    return new ApiHttpError(400, "BAD_REQUEST", "Invalid cursor");
+  }
+  return undefined;
 }
 
 // What the app answers around the handlers; route tests need not produce
@@ -492,17 +521,21 @@ function useErrorHandlers(app: ApiRouter, logger: StructuredLogger): void {
     errorResponse(context, 404, "NOT_FOUND", "Resource not found"),
   );
   app.onError((error, context) => {
-    if (error instanceof ApiHttpError) {
-      if (error.retryAfterSeconds !== undefined) {
-        context.header("Retry-After", String(error.retryAfterSeconds));
+    // A service's refusal a route did not pass through mapped() answers the
+    // same as one it did.
+    const answer =
+      error instanceof ApiHttpError ? error : serviceErrorAnswer(error);
+    if (answer) {
+      if (answer.retryAfterSeconds !== undefined) {
+        context.header("Retry-After", String(answer.retryAfterSeconds));
       }
       return errorResponse(
         context,
-        error.status,
-        error.code,
-        error.message,
-        error.retryable,
-        error.details,
+        answer.status,
+        answer.code,
+        answer.message,
+        answer.retryable,
+        answer.details,
       );
     }
     // A limit with no value this release accepts, or settings not read for

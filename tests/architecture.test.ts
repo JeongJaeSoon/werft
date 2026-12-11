@@ -1846,6 +1846,36 @@ export async function plainErrorClasses(repo: string): Promise<Counts> {
   return tally(found);
 }
 
+const STATUS_CARRIERS = new Set(["ApiHttpError", "WorkerGatewayError"]);
+
+/**
+ * E3: HTTP answers built with a status written as a number, per product file
+ * from the repository root. A service error carries only its code, and the
+ * API's error hook reads the status from the code table.
+ */
+export async function numberedStatuses(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          ts.isNewExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          STATUS_CARRIERS.has(node.expression.text) &&
+          node.arguments?.[0] !== undefined &&
+          ts.isNumericLiteral(node.arguments[0])
+        )
+          found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
 const TOOL_HANDLERS_FILE =
   "packages/platform/src/action/tools/github-handlers.ts";
 
@@ -4969,6 +4999,39 @@ describe("architecture", () => {
         plainErrorClasses,
       ),
     ).toEqual({ "packages/a/src/bad.ts": 2 });
+  });
+
+  test("E3: no HTTP answer writes its status as a number beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E3",
+        await numberedStatuses(root),
+        baselineCounts("numberedStatuses"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E3 counts an HTTP or worker gateway answer built with a number, not one built from a variable, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/route.ts": [
+            'throw new ApiHttpError(404, "NOT_FOUND", "gone");',
+            'throw new WorkerGatewayError(409, "LEASE_EXPIRED", "late");',
+            'throw new ApiHttpError(status, "NOT_FOUND", "gone");',
+            'throw new SessionServiceError("NOT_FOUND", "gone");',
+          ].join("\n"),
+          "packages/a/src/route.test.ts":
+            'new ApiHttpError(400, "BAD_REQUEST", "x");',
+          "packages/a/src/testing/fake.ts":
+            'new ApiHttpError(400, "BAD_REQUEST", "x");',
+        },
+        numberedStatuses,
+      ),
+    ).toEqual({ "packages/a/src/route.ts": 2 });
   });
 
   test("R2: forge and chat adapters import no other adapter, db or app", async () => {

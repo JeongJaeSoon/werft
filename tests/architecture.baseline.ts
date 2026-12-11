@@ -32,6 +32,11 @@ export type Baseline = {
    * client are published alone, so theirs stay here.
    */
   plainErrorClasses: Readonly<Record<string, number>>;
+  /**
+   * E3: `new ApiHttpError(<number>, …)` and `new WorkerGatewayError(<number>,
+   * …)` per product file from the repository root.
+   */
+  numberedStatuses: Readonly<Record<string, number>>;
   /** R4: platform surface/ <-> action/ imports, as pairs. */
   surfaceActionImports: readonly string[];
   /** R7: `fetch` references (call, typeof, default) per platform file. */
@@ -217,6 +222,35 @@ export const baseline: Baseline = {
     "packages/sdk/src/core/errors.ts": 1,
     "packages/storage/src/s3.ts": 3,
     "packages/storage/src/scoped-objects.ts": 1,
+  },
+  numberedStatuses: {
+    "apps/control-host/src/api/app.ts": 6,
+    "apps/control-host/src/api/egress/exchanges.ts": 3,
+    "apps/control-host/src/api/egress/object-store.ts": 2,
+    "apps/control-host/src/api/egress/provider.ts": 1,
+    "apps/control-host/src/api/routes/access-control/auth.ts": 42,
+    "apps/control-host/src/api/routes/access-control/invites.ts": 7,
+    "apps/control-host/src/api/routes/access-control/linked-accounts.ts": 9,
+    "apps/control-host/src/api/routes/access-control/login-sessions.ts": 2,
+    "apps/control-host/src/api/routes/access-control/view-marks.ts": 1,
+    "apps/control-host/src/api/routes/access-control/workspaces.ts": 9,
+    "apps/control-host/src/api/routes/agents/agents.ts": 1,
+    "apps/control-host/src/api/routes/errors.ts": 4,
+    "apps/control-host/src/api/routes/extensions/skills/skills.ts": 1,
+    "apps/control-host/src/api/routes/github/github-webhook.ts": 2,
+    "apps/control-host/src/api/routes/sessions/events.ts": 3,
+    "apps/control-host/src/api/routes/sessions/sessions.ts": 1,
+    "apps/control-host/src/api/routes/sessions/timeline.ts": 1,
+    "apps/control-host/src/api/routes/surface/slack-apps.ts": 1,
+    "apps/control-host/src/api/routes/surface/slack-events.ts": 3,
+    "apps/control-host/src/api/routes/surface/slack-interactions.ts": 3,
+    "apps/control-host/src/api/routes/surface/slack-judgments.ts": 1,
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts": 12,
+    "apps/control-host/src/api/routes/workers/worker.ts": 1,
+    "packages/platform/src/workers/egress-refusals.ts": 5,
+    "packages/platform/src/workers/provider-exchanges.ts": 2,
+    "packages/platform/src/workers/worker-gateway-heartbeat.ts": 3,
+    "packages/platform/src/workers/worker-gateway.ts": 77,
   },
   surfaceActionImports: [],
   directFetch: {},
