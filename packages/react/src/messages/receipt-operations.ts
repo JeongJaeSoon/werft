@@ -83,6 +83,7 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_achievement_judge: "Change achievement judging settings",
   set_web_fetch_preflight: "Change WebFetch domain pre-check",
   set_agent_memory_access: "Change agent memory setting",
+  set_agent_dm_enabled: "Change agent one-to-one conversation setting",
   set_memory_ceiling: "Change workspace memory ceiling",
   set_audit_retention: "Change audit record retention",
   rejudge_session: "Re-judge achievements",
@@ -170,6 +171,10 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_workspace_mcp_default_install:
     "Change whether new agents start with a workspace MCP server",
   set_skill_default_install: "Change whether new agents start with a skill",
+  allow_egress_destination: "Add an allowed address",
+  remove_egress_destination: "Remove an allowed address",
+  revoke_egress_token:
+    "Source address changed: no allowed addresses for the rest of this attempt",
   delete_conversation_records: "Delete conversation records",
   set_slack_allowed_bots: "Change Slack allowed bots",
   resolve_unknown_budget: "Release budget reservation with unknown end",
@@ -181,6 +186,7 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   purge_memory_file: "Permanently delete agent memory file",
   release_memory_file: "Release agent memory file from quarantine",
   erase_memory_revision: "Erase an earlier agent memory file revision",
+  delete_inactive_session: "Delete an unused session",
   set_slack_secret: "Set Slack secret",
   delete_slack_app: "Delete Slack app",
   delete_slack_secret: "Delete Slack secret",
@@ -268,6 +274,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   set_achievement_judge: "成果判定設定の変更",
   set_web_fetch_preflight: "WebFetch 事前ドメイン確認の変更",
   set_agent_memory_access: "エージェントの記憶設定の変更",
+  set_agent_dm_enabled: "エージェントの1対1の会話の設定の変更",
   set_memory_ceiling: "ワークスペースの記憶の上限の変更",
   set_audit_retention: "監査記録の保存期間の変更",
   rejudge_session: "成果の再判定",
@@ -355,6 +362,10 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
     "新しいエージェントへのワークスペース MCP サーバーの標準インストールの変更",
   set_skill_default_install:
     "新しいエージェントへのスキルの標準インストールの変更",
+  allow_egress_destination: "許可したアドレスの追加",
+  remove_egress_destination: "許可したアドレスの削除",
+  revoke_egress_token:
+    "送信元アドレスの変化: この attempt の間は許可したアドレスを使えない",
   delete_conversation_records: "会話記録の削除",
   set_slack_allowed_bots: "Slack 許可ボットの変更",
   resolve_unknown_budget: "終了が不明な予算予約の解除",
@@ -366,6 +377,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   purge_memory_file: "エージェントのメモリファイルの完全削除",
   release_memory_file: "エージェントのメモリファイルの隔離解除",
   erase_memory_revision: "エージェントのメモリファイルの古い版の内容の消去",
+  delete_inactive_session: "使われていないセッションの削除",
   set_slack_secret: "Slack シークレットの保存",
   delete_slack_app: "Slack アプリの削除",
   delete_slack_secret: "Slack シークレットの削除",

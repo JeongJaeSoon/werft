@@ -1,0 +1,648 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { WorkerCapabilities } from "@werft-ai/contracts";
+import {
+  createEgressForwardService,
+  type EgressClientAddress,
+  type EgressForwardMove,
+  egressClientAddressOf,
+  forwardHostOf,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { agentIdOfRelease } from "../agents/index.ts";
+import * as schema from "../schema.ts";
+import {
+  agents,
+  attempts,
+  egressDenials,
+  receipts,
+  sessions,
+  workerCredentials,
+  workspaceEgressDestinations,
+  workspaces,
+} from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import {
+  createPostgresEgressForwardBinding,
+  createPostgresEgressForwardRead,
+} from "./egress-forward.ts";
+
+const OWNER = testCaller(crypto.randomUUID());
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+let gateway: WorkerGateway;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+  gateway = testWorkerGateway(db, CATALOG);
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+/**
+ * A claimed attempt whose session is its agent's workspace's, and what the
+ * proxy's question finds with its `egress_report` token.
+ */
+async function asking(capabilities?: WorkerCapabilities) {
+  const worker = await claimedSession(
+    db,
+    gateway,
+    OWNER,
+    capabilities === undefined ? {} : { capabilities },
+  );
+  const attemptId = worker.scope.attempt_id;
+  const [agent] = await db
+    .select({ id: agents.id, workspaceId: agents.workspaceId })
+    .from(sessions)
+    .innerJoin(agents, eq(agents.id, agentIdOfRelease(sessions.agentReleaseId)))
+    .where(eq(sessions.id, worker.sessionId));
+  if (!agent) throw new Error("the session has no agent");
+  await db
+    .update(sessions)
+    .set({ workspaceId: agent.workspaceId })
+    .where(eq(sessions.id, worker.sessionId));
+  const tokenOf = async (purpose: string) => {
+    const [credential] = await db
+      .select({ tokenHash: workerCredentials.tokenHash })
+      .from(workerCredentials)
+      .where(
+        and(
+          eq(workerCredentials.attemptId, attemptId),
+          eq(workerCredentials.purpose, purpose),
+        ),
+      );
+    if (!credential) throw new Error(`no ${purpose} credential`);
+    return credential.tokenHash;
+  };
+  const tokenHash = await tokenOf("egress_report");
+  const read = createPostgresEgressForwardRead(db);
+  const find = (host = "api.example.com", port = 443, hash = tokenHash) =>
+    read.find({ tokenHash: hash, host, port });
+  return {
+    worker,
+    attemptId,
+    workspaceId: agent.workspaceId,
+    agentId: agent.id,
+    tokenOf,
+    find,
+  };
+}
+
+async function row(values: {
+  workspaceId: string;
+  agentId?: string | null;
+  host?: string;
+  port?: number;
+  network?: "public" | "private";
+}) {
+  await db.insert(workspaceEgressDestinations).values({
+    id: crypto.randomUUID(),
+    agentId: null,
+    host: "api.example.com",
+    port: 443,
+    network: "public",
+    ...values,
+  });
+}
+
+async function anotherAgent(workspaceId: string): Promise<string> {
+  const id = crypto.randomUUID();
+  await fixtureAgent(db, {
+    id,
+    workspaceId,
+    managingTeamId: await fixtureTeam(db, workspaceId),
+    slug: `other-${id.slice(0, 8)}`,
+    name: "other",
+  });
+  return id;
+}
+
+describe("the proxy's question about a destination", () => {
+  test("a workspace row opens for the attempt's session with its network", async () => {
+    const { workspaceId, find } = await asking();
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    await row({ workspaceId, network: "private" });
+    expect(await find()).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "private",
+    });
+    expect(await find("api.example.com", 8443)).toEqual({
+      outcome: "unlisted",
+    });
+    expect(await find("other.example.com")).toEqual({ outcome: "unlisted" });
+  });
+
+  test("the agent's own row is read before the workspace's", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await row({ workspaceId, network: "public" });
+    await row({ workspaceId, agentId, network: "private" });
+    expect(await find()).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "private",
+    });
+  });
+
+  test("an agent's row opens nothing for another agent's session", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId, agentId: await anotherAgent(workspaceId) });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("another workspace's row opens nothing", async () => {
+    const { find } = await asking();
+    const other = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: other, slug: `other-${other.slice(0, 8)}`, name: "other" });
+    await row({ workspaceId: other });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("a session of no workspace has no allowed addresses", async () => {
+    const { worker, workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await db
+      .update(sessions)
+      .set({ workspaceId: null })
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("an address is found in the table's one spelling", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId, host: "2001:db8::1" });
+    const host = forwardHostOf("2001:db8::0:1");
+    expect(host).toBe("2001:db8::1");
+    expect(await find(host ?? "")).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    });
+  });
+
+  test("a gateway token is no forward token", async () => {
+    const { workspaceId, tokenOf, find } = await asking();
+    await row({ workspaceId });
+    expect(
+      await find("api.example.com", 443, await tokenOf("gateway")),
+    ).toEqual({ outcome: "invalid_token" });
+  });
+
+  test("an expired token, or one revoked with its attempt, is no token", async () => {
+    const { worker, workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await db
+      .update(workerCredentials)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(workerCredentials.attemptId, worker.scope.attempt_id));
+    expect(await find()).toEqual({ outcome: "invalid_token" });
+    const again = await asking();
+    await row({ workspaceId: again.workspaceId, agentId: again.agentId });
+    await gateway.release(again.worker.principal, {
+      ...again.worker.scope,
+      reason: "idle_timeout",
+    });
+    expect(await again.find()).toEqual({ outcome: "invalid_token" });
+  });
+
+  test("an attempt that lost its session is answered stale", async () => {
+    const { attemptId, workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, attemptId));
+    expect(await find()).toEqual({ outcome: "stale" });
+  });
+
+  test("an attempt whose generation is not its session's is answered stale", async () => {
+    const { attemptId, workspaceId, find } = await asking();
+    await row({ workspaceId });
+    const [attempt] = await db
+      .select({ generation: attempts.executionGeneration })
+      .from(attempts)
+      .where(eq(attempts.id, attemptId));
+    await db
+      .update(attempts)
+      .set({ executionGeneration: (attempt?.generation ?? 0) + 1 })
+      .where(eq(attempts.id, attemptId));
+    expect(await find()).toEqual({ outcome: "stale" });
+  });
+});
+
+const WORKER = "10.0.3.2";
+const THIEF = "10.0.9.9";
+
+function peer(text: string): EgressClientAddress {
+  const parsed = egressClientAddressOf(text);
+  if (parsed === null) throw new Error(`${text} is no address`);
+  return parsed;
+}
+
+/**
+ * The API's answer to the proxy, with this database behind it, for a claimed
+ * attempt whose workspace allows api.example.com:443.
+ */
+async function forwarding(capabilities?: WorkerCapabilities) {
+  const asked = await asking(capabilities);
+  await row({ workspaceId: asked.workspaceId });
+  const tokenHash = await asked.tokenOf("egress_report");
+  const moves: EgressForwardMove[] = [];
+  const service = createEgressForwardService({
+    read: createPostgresEgressForwardRead(db),
+    binding: createPostgresEgressForwardBinding(db),
+    revoked: (move) => moves.push(move),
+    credentialRoute: async () => false,
+    credentialHosts: async () => [],
+    installationHosts: async () => ["db.internal"],
+    recordDenial: async () => {},
+    recordFailed: () => {},
+  });
+  const answer = async (client: string, host = "api.example.com") => {
+    const outcome = await service.answer({
+      tokenHash,
+      host,
+      port: 443,
+      client: peer(client),
+    });
+    if (outcome.kind !== "answer") throw new Error("not judged");
+    return outcome.answer.decision === "allow"
+      ? "allow"
+      : outcome.answer.reason;
+  };
+  const start = (client: string) =>
+    service.start({ tokenHash, client: peer(client) });
+  const credentials = () =>
+    db
+      .select({
+        purpose: workerCredentials.purpose,
+        binding: workerCredentials.binding,
+        revoked: sql<boolean>`${workerCredentials.revokedAt} IS NOT NULL`,
+      })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.attemptId, asked.attemptId))
+      .orderBy(workerCredentials.purpose);
+  const revocations = () =>
+    db
+      .select({
+        ownerId: receipts.ownerId,
+        targetRef: receipts.targetRef,
+        status: receipts.status,
+        result: receipts.result,
+        actor: receipts.actor,
+      })
+      .from(receipts)
+      .where(eq(receipts.operation, "revoke_egress_token"));
+  const refusals = () =>
+    db
+      .select({ host: egressDenials.host, port: egressDenials.port })
+      .from(egressDenials)
+      .where(eq(egressDenials.attemptId, asked.attemptId));
+  return {
+    ...asked,
+    tokenHash,
+    moves,
+    answer,
+    start,
+    credentials,
+    revocations,
+    refusals,
+  };
+}
+
+describe("the forward token held to the address that first asked", () => {
+  test("the same address asks again and again and nothing is revoked", async () => {
+    const { answer, credentials, revocations, moves } = await forwarding();
+    for (let i = 0; i < 5; i += 1) expect(await answer(WORKER)).toBe("allow");
+    // The same peer as a proxy listening on `::` sees it.
+    expect(await answer(`::ffff:${WORKER}`)).toBe("allow");
+    const report = (await credentials()).find(
+      (one) => one.purpose === "egress_report",
+    );
+    expect(report).toEqual({
+      purpose: "egress_report",
+      binding: WORKER,
+      revoked: false,
+    });
+    expect(await revocations()).toEqual([]);
+    expect(moves).toEqual([]);
+  });
+
+  test("the worker first: the thief's question revokes the token for both", async () => {
+    const {
+      worker,
+      attemptId,
+      answer,
+      credentials,
+      revocations,
+      refusals,
+      moves,
+    } = await forwarding();
+    expect(await answer(WORKER)).toBe("allow");
+    expect(await answer(THIEF, "other.example.com")).toBe("stale");
+    expect(await answer(WORKER)).toBe("stale");
+    expect(await answer(THIEF)).toBe("stale");
+    const held = await credentials();
+    expect(held.filter((one) => one.revoked).map((one) => one.purpose)).toEqual(
+      ["egress_report"],
+    );
+    expect(held.find((one) => one.purpose === "egress_report")?.binding).toBe(
+      WORKER,
+    );
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await revocations()).toEqual([
+      {
+        ownerId: session?.ownerId ?? "",
+        targetRef: {
+          session_id: worker.sessionId,
+          turn_id: null,
+          request_id: null,
+        },
+        status: "succeeded",
+        result: {
+          attempt_id: attemptId,
+          reason: "source_address_changed",
+          via: "forward",
+          host: "other.example.com",
+          port: 443,
+        },
+        actor: null,
+      },
+    ]);
+    expect(await refusals()).toEqual([
+      { host: "other.example.com", port: 443 },
+    ]);
+    expect(moves).toEqual([
+      {
+        attemptId,
+        sessionId: worker.sessionId,
+        firstAddress: peer(WORKER),
+        otherAddress: peer(THIEF),
+        via: "forward",
+        host: "other.example.com",
+        port: 443,
+      },
+    ]);
+  });
+
+  test("the thief first: the worker's question revokes the token the thief holds", async () => {
+    const { attemptId, answer, credentials, revocations, moves } =
+      await forwarding();
+    expect(await answer(THIEF)).toBe("allow");
+    expect(await answer(WORKER)).toBe("stale");
+    expect(await answer(THIEF)).toBe("stale");
+    expect(
+      (await credentials()).find((one) => one.purpose === "egress_report"),
+    ).toEqual({ purpose: "egress_report", binding: THIEF, revoked: true });
+    expect(await revocations()).toHaveLength(1);
+    expect(moves.map((move) => [move.attemptId, move.firstAddress])).toEqual([
+      [attemptId, THIEF],
+    ]);
+  });
+
+  test("questions from two proxies at once bind one address and revoke once", async () => {
+    const { answer, credentials, revocations, moves } = await forwarding();
+    const answers = await Promise.all([
+      answer(WORKER),
+      answer(THIEF),
+      answer(WORKER),
+      answer(THIEF),
+    ]);
+    const report = (await credentials()).find(
+      (one) => one.purpose === "egress_report",
+    );
+    expect(report?.revoked).toBe(true);
+    expect([WORKER, THIEF]).toContain(report?.binding ?? "");
+    expect(answers.filter((one) => one === "allow").length).toBeLessThanOrEqual(
+      2,
+    );
+    expect(answers.filter((one) => one === "stale").length).toBeGreaterThan(0);
+    expect(await revocations()).toHaveLength(1);
+    expect(moves).toHaveLength(1);
+    expect(await answer(WORKER)).toBe("stale");
+  });
+
+  test("questions from two proxies at once from one address are both held", async () => {
+    const { answer, credentials, revocations } = await forwarding();
+    expect(
+      await Promise.all([answer(WORKER), answer(WORKER), answer(WORKER)]),
+    ).toEqual(["allow", "allow", "allow"]);
+    expect(
+      (await credentials()).find((one) => one.purpose === "egress_report"),
+    ).toEqual({ purpose: "egress_report", binding: WORKER, revoked: false });
+    expect(await revocations()).toEqual([]);
+  });
+
+  test("a heartbeat does not bring a revoked token back", async () => {
+    const { worker, answer, credentials } = await forwarding();
+    expect(await answer(WORKER)).toBe("allow");
+    expect(await answer(THIEF)).toBe("stale");
+    await db
+      .update(workerCredentials)
+      .set({ expiresAt: new Date(Date.now() + 1_000) })
+      .where(eq(workerCredentials.attemptId, worker.scope.attempt_id));
+    await gateway.heartbeat(worker.token, {
+      ...worker.scope,
+      attempt_state: "running",
+    });
+    const expiries = await db
+      .select({
+        purpose: workerCredentials.purpose,
+        renewed: sql<boolean>`${workerCredentials.expiresAt} > now() + interval '2 seconds'`,
+      })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.attemptId, worker.scope.attempt_id));
+    // The beat renewed the live ones and left the revoked one as it was.
+    expect(expiries.find((one) => one.purpose === "gateway")?.renewed).toBe(
+      true,
+    );
+    expect(
+      (await credentials()).find((one) => one.purpose === "egress_report")
+        ?.revoked,
+    ).toBe(true);
+    expect(await answer(WORKER)).toBe("stale");
+  });
+});
+
+describe("the forward token its worker binds at the attempt's start", () => {
+  const BINDS = { egress_start_bind: true } as const;
+  const reportOf = async (
+    credentials: () => Promise<
+      Array<{ purpose: string; binding: string | null; revoked: boolean }>
+    >,
+  ) => (await credentials()).find((one) => one.purpose === "egress_report");
+
+  test("a worker without the key gets a token the first question binds", async () => {
+    const { answer, credentials, worker } = await forwarding();
+    expect((await reportOf(credentials))?.binding).toBe(worker.sessionId);
+    expect(await answer(THIEF)).toBe("allow");
+    expect((await reportOf(credentials))?.binding).toBe(THIEF);
+  });
+
+  test("issued waiting: a question opens nothing, binds nothing, revokes nothing", async () => {
+    const { answer, credentials, revocations, refusals, moves } =
+      await forwarding(BINDS);
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: "start_bind_pending",
+      revoked: false,
+    });
+    expect(await answer(THIEF)).toBe("stale");
+    expect(await answer(THIEF, "unlisted.example.com")).toBe("stale");
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: "start_bind_pending",
+      revoked: false,
+    });
+    expect(await revocations()).toEqual([]);
+    expect(await refusals()).toEqual([]);
+    expect(moves).toEqual([]);
+  });
+
+  test("after the worker's bind, the thief's first question revokes the token", async () => {
+    const { start, answer, credentials, revocations, moves } =
+      await forwarding(BINDS);
+    expect(await start(WORKER)).toEqual({ bound: true });
+    expect(await answer(THIEF)).toBe("stale");
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: WORKER,
+      revoked: true,
+    });
+    expect(await revocations()).toHaveLength(1);
+    expect(moves).toMatchObject([
+      { firstAddress: WORKER, otherAddress: peer(THIEF) },
+    ]);
+    expect(await answer(WORKER)).toBe("stale");
+  });
+
+  test("the worker's bind, sent again from its address, holds and revokes nothing", async () => {
+    const { start, answer, credentials, revocations, moves } =
+      await forwarding(BINDS);
+    expect(await start(WORKER)).toEqual({ bound: true });
+    expect(await start(`::ffff:${WORKER}`)).toEqual({ bound: true });
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: WORKER,
+      revoked: false,
+    });
+    expect(await revocations()).toEqual([]);
+    expect(moves).toEqual([]);
+    expect(await answer(WORKER)).toBe("allow");
+  });
+
+  test("the worker's bind after a thief's revokes the token: one receipt, one audit line, no refused row", async () => {
+    const {
+      attemptId,
+      start,
+      answer,
+      credentials,
+      revocations,
+      refusals,
+      moves,
+      worker,
+    } = await forwarding(BINDS);
+    expect(await start(THIEF)).toEqual({ bound: true });
+    expect(await start(WORKER)).toEqual({ bound: false, elsewhere: true });
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: THIEF,
+      revoked: true,
+    });
+    expect(
+      (await revocations()).map(({ targetRef, result }) => ({
+        targetRef,
+        result,
+      })),
+    ).toEqual([
+      {
+        targetRef: {
+          session_id: worker.sessionId,
+          turn_id: null,
+          request_id: null,
+        },
+        result: {
+          attempt_id: attemptId,
+          reason: "source_address_changed",
+          via: "start_bind",
+        },
+      },
+    ]);
+    // The bind asked about no destination, so the session's list gets none.
+    expect(await refusals()).toEqual([]);
+    expect(moves).toEqual([
+      {
+        attemptId,
+        sessionId: worker.sessionId,
+        firstAddress: peer(THIEF),
+        otherAddress: peer(WORKER),
+        via: "start_bind",
+      },
+    ]);
+    // Whoever bound it first asks again: stale, and nothing more is revoked.
+    expect(await answer(THIEF)).toBe("stale");
+    expect(await start(THIEF)).toEqual({ bound: false, elsewhere: false });
+    expect(await revocations()).toHaveLength(1);
+    expect(moves).toHaveLength(1);
+  });
+
+  test("a bind takes no token the first question binds", async () => {
+    const legacy = await forwarding();
+    expect(await legacy.start(WORKER)).toEqual({
+      bound: false,
+      elsewhere: false,
+    });
+    expect((await reportOf(legacy.credentials))?.binding).toBe(
+      legacy.worker.sessionId,
+    );
+  });
+
+  test("a bind takes no dead token", async () => {
+    const late = await forwarding(BINDS);
+    await db
+      .update(workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(workerCredentials.attemptId, late.attemptId));
+    expect(await late.start(WORKER)).toEqual({
+      bound: false,
+      elsewhere: false,
+    });
+  });
+});

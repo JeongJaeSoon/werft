@@ -3,15 +3,16 @@ import type {
   StopQueuedInput,
   StopQueuedResult,
 } from "@werft-ai/platform";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
-  lockSessionForControl,
   OPEN_TURN_STATUSES,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessionStops, type sessions, turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { lockSessionForControl } from "./control-locks.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelQueuedInput, closeSessionRow } from "./recovery-control.ts";
@@ -20,6 +21,27 @@ import { recordTaskClosedReason } from "./task-fields.ts";
 
 /** Who closed it, on the session_closed event and the status event. */
 export const STOP_BEFORE_START = "stop_before_start";
+
+/**
+ * Of the session's stops whose key is `keyPrefix` and then a Slack ts, the
+ * latest ts after `after`; null for none.
+ */
+export async function stopKeyedAfter(
+  tx: Database,
+  input: { sessionId: string; keyPrefix: string; after: string },
+): Promise<string | null> {
+  const ts = sql`substr(s.idempotency_key, ${input.keyPrefix.length + 1})`;
+  const [row] = rowsOf<{ ts: string }>(
+    await tx.execute(sql`
+      SELECT ${ts} AS ts FROM session_stops s
+      WHERE s.session_id = ${input.sessionId.toLowerCase()}::uuid
+        AND left(s.idempotency_key, ${input.keyPrefix.length}) = ${input.keyPrefix}
+        AND CASE WHEN ${ts} ~ '^[0-9]+[.][0-9]+$' THEN ${ts}::numeric END
+          > ${input.after}::numeric
+      ORDER BY ${ts}::numeric DESC LIMIT 1`),
+  );
+  return row?.ts ?? null;
+}
 
 /**
  * The requester's stops, with the part of the surface the session works on.

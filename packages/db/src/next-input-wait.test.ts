@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  type SessionCatalog,
+  type WorkerGateway,
+  workerTokenHash,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -343,7 +347,7 @@ describe("a nextInput waiting on an idle session", () => {
     const { polling } = await waitingPoll(idle);
     const before = notified.length;
     // What a stopping worker sends before it waits for this poll's answer.
-    await gateway.heartbeat(idle.principal, {
+    await gateway.heartbeat(idle.token, {
       ...idle.scope,
       attempt_state: "draining",
     });
@@ -351,7 +355,7 @@ describe("a nextInput waiting on an idle session", () => {
     expect(answer.input).toBeNull();
     expect(answer.draining).toBe(true);
     // The beats that follow renew the lease and announce nothing.
-    await gateway.heartbeat(idle.principal, {
+    await gateway.heartbeat(idle.token, {
       ...idle.scope,
       attempt_state: "draining",
     });
@@ -362,14 +366,20 @@ describe("a nextInput waiting on an idle session", () => {
 
   test("a draining beat is answered without waiting for its notification", async () => {
     const idle = await idleSession();
-    // A database that takes the beat and never answers the notification.
+    // A database that takes the beat, one statement, and never answers the
+    // notification that follows it.
+    let statements = 0;
     const stalled = new Proxy(db, {
       get: (target, key, receiver) =>
         key === "execute"
-          ? () => new Promise(() => {})
+          ? (...args: Parameters<typeof db.execute>) =>
+              statements++ === 0
+                ? target.execute(...args)
+                : new Promise(() => {})
           : Reflect.get(target, key, receiver),
     });
     const beat = await createPostgresWorkerUnitOfWork(stalled).heartbeatAtomic({
+      tokenHash: workerTokenHash(idle.token),
       fence: idle.fence,
       now: new Date(),
       leaseTtlMs: 60_000,

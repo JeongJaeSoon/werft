@@ -13,10 +13,6 @@ import {
   sessionsQuery,
   waitingSessionsQuery,
 } from "@werft-ai/core";
-import {
-  RUNTIME_KIND_VALUES,
-  RUNTIME_KINDS_WITH_SKILLS,
-} from "@werft-ai/core/forms";
 import { useWerft } from "@werft-ai/react";
 import { guidanceFor } from "@werft-ai/react/components";
 import {
@@ -43,6 +39,7 @@ import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
 import { FormError } from "../../components/auth-page.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
+import { reasonCode } from "../../components/refusal.ts";
 import { releaseLine } from "../../components/release-id.tsx";
 import { errorKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 
@@ -94,21 +91,6 @@ export function unreadableActiveRelease(detail: AgentDetail): string | null {
   const listed =
     detail.unreadable_releases?.some((row) => row.id === id) ?? false;
   return detail.active_release === null || listed ? id : null;
-}
-
-/**
- * Whether the release runs an engine that takes no skills, by the runtime its
- * snapshot pins, which is what the server judges a session's skills by. A
- * snapshot without a runtime is one the server does not judge either.
- */
-export function takesNoSkills(
-  release: Pick<AgentRelease, "runtime_config_snapshot"> | null,
-): boolean {
-  const runtime = release?.runtime_config_snapshot.runtime as
-    | { kind?: unknown }
-    | undefined;
-  const kind = RUNTIME_KIND_VALUES.find((known) => known === runtime?.kind);
-  return kind !== undefined && !RUNTIME_KINDS_WITH_SKILLS.includes(kind);
 }
 
 export interface NewSessionStart {
@@ -215,11 +197,8 @@ function skillRefusalOf(
   error: ApiError,
 ): { reason: string; bundle: string } | null {
   if (error.code !== "UNSUPPORTED_CAPABILITY") return null;
-  const details = error.details as {
-    reason_code?: unknown;
-    bundle?: unknown;
-  } | null;
-  const reason = details?.reason_code;
+  const details = error.details as { bundle?: unknown } | null;
+  const reason = reasonCode(error);
   if (typeof reason !== "string" || !SKILL_REFUSALS.has(reason)) return null;
   return {
     reason,
@@ -230,12 +209,9 @@ function skillRefusalOf(
 /** The release id a start was refused for as one this build cannot read. */
 function unreadableReleaseOf(error: ApiError): string | null {
   if (error.code !== "RELEASE_SPEC_UNAVAILABLE") return null;
-  const details = error.details as {
-    reason_code?: unknown;
-    release_id?: unknown;
-  } | null;
-  return details?.reason_code === "release_unreadable" &&
-    typeof details.release_id === "string"
+  const details = error.details as { release_id?: unknown } | null;
+  return reasonCode(error) === "release_unreadable" &&
+    typeof details?.release_id === "string"
     ? details.release_id
     : null;
 }

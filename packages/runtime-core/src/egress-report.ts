@@ -1,9 +1,10 @@
 /**
  * A proxy variable's value with the attempt's egress report token as its
  * userinfo, which HTTP clients send to the proxy as
- * `Proxy-Authorization: Basic`. The forward proxy reads it only off a
- * request it refused, to say which attempt it turned away; the token opens
- * nothing. A value that is not a URL, or already names a user, is kept.
+ * `Proxy-Authorization: Basic`. The forward proxy reads it off a request no
+ * operator list allows: to ask for the session's allowed addresses, or to
+ * name the attempt it turned away. A value that is not a URL, or already
+ * names a user, is kept.
  */
 export function proxyUrlWithReportToken(
   value: string,

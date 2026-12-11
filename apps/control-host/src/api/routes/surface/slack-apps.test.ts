@@ -22,6 +22,7 @@ import {
   getSlackAppResponseSchema,
   listWorkspaceSlackAppsResponseSchema,
   putSlackSecretResponseSchema,
+  REQUEST_BODY_MAX_BYTES,
   recheckSlackAppEventsResponseSchema,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -835,6 +836,55 @@ describe("the agent's Slack bot allow list API", () => {
         })
       ).status,
     ).toBe(404);
+  });
+
+  test("21 bots save while the body fits; a list past the body limit is 413", async () => {
+    const owner = cookieFor("admin");
+    const many = Array.from({ length: 21 }, (_, i) => ({
+      id: `U0MANY${String(i).padStart(3, "0")}`,
+      teamId: "T0ACME",
+      name: `many-${i}`,
+      deleted: false,
+    }));
+    const before = workspaceBots.length;
+    workspaceBots.push(...many);
+    try {
+      const ids = many.map((b) => b.id);
+      const saved = await call("PUT", path, {
+        cookie: owner,
+        body: { allowed_user_ids: ids },
+      });
+      expect(saved.status).toBe(200);
+      const read = await call("GET", path, { cookie: owner });
+      expect(
+        getSlackAppBotsResponseSchema
+          .parse(read.json)
+          .items.filter((item) => item.allowed)
+          .map((item) => item.user_id)
+          .sort(),
+      ).toEqual(ids);
+      const over = Array.from(
+        { length: 6000 },
+        (_, i) => `U0OVER${String(i).padStart(5, "0")}`,
+      );
+      expect(JSON.stringify({ allowed_user_ids: over }).length).toBeGreaterThan(
+        REQUEST_BODY_MAX_BYTES,
+      );
+      expect(
+        (
+          await call("PUT", path, {
+            cookie: owner,
+            body: { allowed_user_ids: over },
+          })
+        ).status,
+      ).toBe(413);
+    } finally {
+      workspaceBots.splice(before);
+      await call("PUT", path, {
+        cookie: owner,
+        body: { allowed_user_ids: [] },
+      });
+    }
   });
 });
 

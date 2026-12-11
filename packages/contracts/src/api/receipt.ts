@@ -3,10 +3,8 @@ import {
   receiptActorSchema,
   resourceRefSchema,
 } from "../access-control/authorization.ts";
-import {
-  type EffectiveGitHubPolicy,
-  GITHUB_POLICY_SOURCE_VALUES,
-} from "../agents/agents.ts";
+import { GITHUB_POLICY_SOURCE_VALUES } from "../agents/agents.ts";
+import type { EffectiveGitHubPolicy } from "../github/policy.ts";
 import {
   apiErrorCodeSchema,
   receiptIdSchema,
@@ -99,7 +97,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_access_settings",
   "add_agent_admin",
   "remove_agent_admin",
-  // An admin named, by an owner or admin, for an agent no one administered.
+  // An admin named, by a workspace admin, for an agent no one administered.
   "assign_ownerless_agent_admin",
   // Binding a credential name to an agent and taking it off.
   "bind_credential",
@@ -219,6 +217,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // result holds the value before and after.
   "set_agent_memory_access",
   "set_memory_ceiling",
+  // An agent's one-to-one conversations turned on or off; the result holds
+  // the value before and after and the DM turns the turning off ended.
+  "set_agent_dm_enabled",
   // A workspace's audit retention changed; the result holds both values.
   "set_audit_retention",
   "rejudge_session",
@@ -301,6 +302,16 @@ export const RECEIPT_OPERATION_VALUES = [
   // on, or with a skill attached: before and after.
   "set_workspace_mcp_default_install",
   "set_skill_default_install",
+  // An allowed address added to or removed from a workspace: the row's id,
+  // host:port, scope (the workspace or one agent), its network and whether
+  // the person acknowledged an internal-network address.
+  "allow_egress_destination",
+  "remove_egress_destination",
+  // An attempt's egress token asked about or bound from a second source
+  // address and revoked: its allowed addresses are closed for the rest of the
+  // attempt. The attempt, why (`source_address_changed`) and where (`via`:
+  // `forward` with the host:port asked, or the worker's `start_bind`).
+  "revoke_egress_token",
   // An admin's delete of one channel conversation's records (engagements,
   // channel summary, buffer), from the operator CLI: counts only.
   "delete_conversation_records",
@@ -331,6 +342,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // An earlier revision's text erased by a person: the file's id and the
   // revision, nothing of what it said.
   "erase_memory_revision",
+  // A session long unused deleted by the cleanup, with no actor: hidden and
+  // kept whole until its purge time. The period, the times, how its notice
+  // went and the admission state it was hidden in; no title or text.
+  "delete_inactive_session",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

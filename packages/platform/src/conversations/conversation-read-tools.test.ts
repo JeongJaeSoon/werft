@@ -9,17 +9,20 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
+  type SseEvent,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import {
   createConversationReadTools,
   READ_TOOL_DATA_NOTE,
+  TASK_PROGRESS_EVENT_COUNT,
 } from "./conversation-read-tools.ts";
 import type {
   ConversationOpenTask,
   ConversationReadToolStore,
   ConversationThreadRead,
+  ConversationThreadTask,
   ConversationToolAdmission,
   ConversationToolTurn,
   ConversationTurnRecord,
@@ -75,6 +78,10 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     }[],
     records: [] as ConversationTurnRecord[],
     tasks: [] as ConversationOpenTask[],
+    threadTask: null as ConversationThreadTask | null,
+    events: [] as SseEvent[],
+    // Fewer than asked when a page's bytes cut it short.
+    pageSize: Number.POSITIVE_INFINITY,
     running: true,
     recorded: { outcome: "recorded", state: "decided" } as Awaited<
       ReturnType<ConversationReadToolStore["recordDecision"]>
@@ -83,11 +90,14 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   const seen = {
     admitted: [] as unknown[],
     threadReads: 0,
+    threadDms: [] as (boolean | undefined)[],
     closed: [] as string[],
     added: [] as SourceKey[][],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
     decisions: [] as unknown[],
+    taskAsks: [] as unknown[],
+    eventReads: [] as unknown[],
   };
   const store: ConversationReadToolStore = {
     async admit(input) {
@@ -115,6 +125,10 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       seen.viewers.push(viewer);
       return state.tasks;
     },
+    async threadTask(input) {
+      seen.taskAsks.push(input);
+      return state.threadTask;
+    },
     async previousTurn() {
       return null;
     },
@@ -122,8 +136,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   const tools = createConversationReadTools({
     store,
     threads: {
-      async read() {
+      async read(input) {
         seen.threadReads += 1;
+        seen.threadDms.push(input.dm);
         return state.thread;
       },
     },
@@ -142,6 +157,19 @@ function setup(turn: ConversationToolTurn = turnOf()) {
         outcome: "read" as const,
         lines: state.summaryLines,
       }),
+    },
+    events: {
+      // A page of `limit` from after the cursor, as the session reader gives.
+      async readEvents(ownerId, sessionId, query) {
+        seen.eventReads.push({ ownerId, sessionId, ...query });
+        const from =
+          query.after === undefined
+            ? 0
+            : state.events.findIndex((item) => item.id === query.after) + 1;
+        const size = Math.min(query.limit, state.pageSize);
+        const items = state.events.slice(from, from + size);
+        return { items, more: from + size < state.events.length };
+      },
     },
     now: () => new Date("2026-11-25T00:00:00.000Z"),
   });
@@ -247,6 +275,22 @@ describe("createConversationReadTools", () => {
     expect(s.seen.added).toEqual([]);
   });
 
+  test("a DM turn's thread is read as a DM's; a channel turn's, a D… channel's too, as none", async () => {
+    const dm = setup(
+      turnOf({
+        place: { kind: "dm", personUserId: crypto.randomUUID() },
+        thread: { teamId: "T1", channelId: "D1", ts: "100.0" },
+      }),
+    );
+    await dm.call("read_thread");
+    expect(dm.seen.threadDms).toEqual([true]);
+    const channel = setup(
+      turnOf({ thread: { teamId: "T1", channelId: "D1", ts: "100.0" } }),
+    );
+    await channel.call("read_thread");
+    expect(channel.seen.threadDms).toEqual([false]);
+  });
+
   test("a topic with no thread reads an empty one, and asks Slack nothing", async () => {
     const s = setup(turnOf({ thread: null }));
     expect(await s.data("read_thread")).toEqual({
@@ -277,6 +321,7 @@ describe("createConversationReadTools", () => {
           "read_channel_summary",
           "read_turns",
           "list_open_tasks",
+          "read_task_progress",
         ] as const) {
           expect(await s.call(tool)).toEqual({
             outcome: "refused",
@@ -448,6 +493,313 @@ describe("createConversationReadTools", () => {
   });
 });
 
+describe("read_task_progress", () => {
+  const sessionId = crypto.randomUUID();
+  const ownerId = crypto.randomUUID();
+  const taskOf = (
+    overrides: Partial<ConversationThreadTask> = {},
+  ): ConversationThreadTask => ({
+    sessionId,
+    ownerId,
+    title: "deploy the docs",
+    titleSources: [placeSource(at("90.0"))],
+    status: "running",
+    createdAt: new Date("2026-12-08T01:00:00.000Z"),
+    eventsAfter: "ev_9",
+    ...overrides,
+  });
+  const event = (
+    n: number,
+    kind: string,
+    data: unknown,
+    extra: Record<string, unknown> = {},
+  ) =>
+    ({
+      id: `ev_${n}`,
+      event: kind,
+      data: {
+        schema_version: 1,
+        session_id: sessionId,
+        turn_id: "1",
+        attempt_id: null,
+        occurred_at: `2026-12-08T01:00:${String(n).padStart(2, "0")}.000Z`,
+        data,
+        ...extra,
+      },
+    }) as unknown as SseEvent;
+  // A BTW turn: the agent's own, behind no person.
+  const btw = () =>
+    turnOf({ requester: { kind: "agent", id: crypto.randomUUID() } });
+
+  test("a By The Way turn reads its thread's task: its status and newest steps, oldest first, as data", async () => {
+    const s = setup(btw());
+    s.state.threadTask = taskOf();
+    s.state.events = [
+      event(10, "system", { type: "system" }),
+      event(11, "assistant", {
+        type: "assistant",
+        text: "Running the docs build now.",
+      }),
+      event(12, "tool_use", {
+        type: "assistant",
+        tool_call: { id: "t1", name: "Bash", input: { command: "bun run" } },
+      }),
+      event(13, "tool_result", {
+        tool_result: { tool_call_id: "t1", is_error: false, text: "secret" },
+      }),
+      event(14, "question", {
+        request_id: "req_1",
+        tool_use_id: "t2",
+        kind: "permission",
+        input: {},
+      }),
+      event(15, "result", {
+        type: "result",
+        turn: {
+          outcome: "completed",
+          is_error: false,
+          terminal_reason: null,
+          tokens: 10,
+        },
+      }),
+      event(16, "status", { phase: "running" }),
+    ];
+    expect(await s.data("read_task_progress")).toEqual({
+      note: READ_TOOL_DATA_NOTE,
+      read: "task_progress",
+      task: {
+        task_id: sessionId,
+        name: "deploy the docs",
+        status: "running",
+        created_at: "2026-12-08T01:00:00.000Z",
+      },
+      events: [
+        {
+          at: "2026-12-08T01:00:11.000Z",
+          kind: "said",
+          text: "Running the docs build now.",
+        },
+        { at: "2026-12-08T01:00:12.000Z", kind: "tool", name: "Bash" },
+        {
+          at: "2026-12-08T01:00:13.000Z",
+          kind: "tool_result",
+          is_error: false,
+        },
+        { at: "2026-12-08T01:00:14.000Z", kind: "question", ask: "permission" },
+        {
+          at: "2026-12-08T01:00:15.000Z",
+          kind: "turn_end",
+          outcome: "completed",
+        },
+        { at: "2026-12-08T01:00:16.000Z", kind: "status", phase: "running" },
+      ],
+    });
+    // The thread's task is asked for with no person's view, the newest 30
+    // events from the cursor, as the session API reads them.
+    expect(s.seen.taskAsks).toEqual([
+      { turn: s.turn, viewer: null, events: 30 },
+    ]);
+    expect(s.seen.eventReads).toEqual([
+      { ownerId, sessionId, after: "ev_9", limit: 30, maxBytes: 1_048_576 },
+    ]);
+    expect(s.seen.added).toEqual([[placeSource(at("90.0"))]]);
+  });
+
+  test("a person's turn asks for the thread's task with that person's view, as list_open_tasks does", async () => {
+    const userId = crypto.randomUUID();
+    const s = setup(
+      turnOf({
+        requester: { kind: "user", id: userId },
+        place: {
+          kind: "channel",
+          teamId: "T1",
+          channelId: "C1",
+          private: true,
+        },
+      }),
+    );
+    s.state.member = "member";
+    await s.call("read_task_progress");
+    await s.call("list_open_tasks");
+    const viewer = {
+      userId,
+      apiKeyId: null,
+      privateChannels: [s.turn.conversationId],
+    };
+    expect(s.seen.taskAsks).toMatchObject([{ viewer }]);
+    expect(s.seen.viewers).toEqual([viewer]);
+  });
+
+  test("a thread with no task, and one whose task the turn may not see, read the same: task null", async () => {
+    const s = setup(btw());
+    s.state.threadTask = null;
+    expect(await s.data("read_task_progress")).toEqual({
+      note: READ_TOOL_DATA_NOTE,
+      read: "task_progress",
+      task: null,
+      events: [],
+    });
+    expect(s.seen.eventReads).toEqual([]);
+    expect(s.seen.added).toEqual([]);
+  });
+
+  test("a private channel's turn whose person is not a member now is refused, and no task is asked for", async () => {
+    const s = setup(
+      turnOf({
+        place: {
+          kind: "channel",
+          teamId: "T1",
+          channelId: "C1",
+          private: true,
+        },
+      }),
+    );
+    s.state.member = "not_member";
+    s.state.threadTask = taskOf();
+    expect(await s.call("read_task_progress")).toEqual({
+      outcome: "refused",
+      reason: "not_channel_member",
+    });
+    expect(s.seen.taskAsks).toEqual([]);
+    expect(s.seen.eventReads).toEqual([]);
+  });
+
+  test("a secret-shaped value in what the task said, its error or its name is masked", async () => {
+    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    const s = setup(btw());
+    s.state.threadTask = taskOf({ title: `use ${token}` });
+    s.state.events = [
+      event(11, "assistant", { type: "assistant", text: `token ${token}` }),
+      event(12, "error", { message: `failed with ${token}` }),
+    ];
+    const answered = await s.call("read_task_progress");
+    if (answered.outcome !== "read") throw new Error("not read");
+    expect(answered.text).not.toContain(token);
+    expect(JSON.parse(answered.text)).toMatchObject({
+      task: { name: "use [REDACTED]" },
+      events: [
+        { kind: "said", text: "token [REDACTED]" },
+        { kind: "error", message: "failed with [REDACTED]" },
+      ],
+    });
+  });
+
+  test("a secret across the 500-character cut is masked before the cut, so no piece of it is left", async () => {
+    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    // The secret starts at character 491: cut first, its first ten
+    // characters would stay, too short for its shape to be masked.
+    const before = `${"a".repeat(489)} `;
+    const s = setup(btw());
+    s.state.threadTask = taskOf();
+    s.state.events = [
+      event(11, "assistant", { type: "assistant", text: `${before}${token}` }),
+      event(12, "error", { message: `${before}${token} done` }),
+    ];
+    const answered = await s.call("read_task_progress");
+    if (answered.outcome !== "read") throw new Error("not read");
+    expect(answered.text).not.toContain("ghp_");
+    expect(answered.text).not.toContain(token.slice(4, 10));
+    expect(answered.text).not.toContain(token.slice(-6));
+    expect(JSON.parse(answered.text).events).toMatchObject([
+      { kind: "said", text: `${"a".repeat(489)} [REDACTED]` },
+      { kind: "error", message: `${"a".repeat(489)} [REDACTED]` },
+    ]);
+  });
+
+  test("a step of a turn whose Slack instruction was deleted says only that it is withheld", async () => {
+    const s = setup(btw());
+    s.state.threadTask = taskOf();
+    s.state.events = [
+      event(
+        11,
+        "assistant",
+        { type: "assistant" },
+        { source_deleted_at: "2026-12-08T02:00:00.000Z" },
+      ),
+    ];
+    expect((await s.data("read_task_progress")).events).toEqual([
+      { at: "2026-12-08T01:00:11.000Z", kind: "assistant", withheld: true },
+    ]);
+  });
+
+  test("a long progress is cut to the result's bytes, oldest steps first, each text to 500 characters", async () => {
+    const s = setup(btw());
+    s.state.threadTask = taskOf({ eventsAfter: undefined });
+    s.state.events = Array.from({ length: TASK_PROGRESS_EVENT_COUNT }, (_, i) =>
+      event(i + 1, "assistant", { type: "assistant", text: "y".repeat(2_000) }),
+    );
+    const answered = await s.call("read_task_progress");
+    if (answered.outcome !== "read") throw new Error("not read");
+    expect(new TextEncoder().encode(answered.text).length).toBeLessThanOrEqual(
+      CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+    );
+    const shown = JSON.parse(answered.text) as {
+      events: { at: string; text: string }[];
+      omitted: number;
+    };
+    expect(shown.events.length).toBeGreaterThan(0);
+    expect(shown.events.length).toBeLessThan(30);
+    expect(shown.omitted).toBe(30 - shown.events.length);
+    // The newest step stays.
+    expect(shown.events.at(-1)?.at).toBe("2026-12-08T01:00:30.000Z");
+    expect(shown.events[0]?.text.length).toBe(500);
+  });
+
+  test("a page its bytes cut short is read on from its last event, to the newest", async () => {
+    const s = setup(btw());
+    s.state.threadTask = taskOf({ eventsAfter: "ev_15" });
+    s.state.pageSize = 10;
+    s.state.events = Array.from({ length: 45 }, (_, i) =>
+      event(i + 1, "status", { phase: "running" }),
+    );
+    const shown = (await s.data("read_task_progress")).events as {
+      at: string;
+    }[];
+    expect(shown).toHaveLength(30);
+    expect(shown[0]?.at).toBe("2026-12-08T01:00:16.000Z");
+    expect(shown.at(-1)?.at).toBe("2026-12-08T01:00:45.000Z");
+    expect(
+      s.seen.eventReads.map((read) => (read as { after: string }).after),
+    ).toEqual(["ev_15", "ev_25", "ev_35"]);
+  });
+});
+
+describe("what a By The Way turn may not do", () => {
+  const btwTurn = () =>
+    turnOf({ requester: { kind: "agent", id: crypto.randomUUID() } });
+
+  test("it may not start a task: spawn_task is refused", async () => {
+    const s = setup(btwTurn());
+    expect(
+      await s.decide({
+        tool: "spawn_task",
+        goal: "fix the build",
+        done_when: "the build passes",
+        reason: "asked",
+      }),
+    ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
+    expect(s.seen.decisions).toEqual([]);
+  });
+
+  test("it may not put input into the task: route_to_task is refused", async () => {
+    const s = setup(btwTurn());
+    const taskId = crypto.randomUUID();
+    s.state.tasks = [
+      {
+        sessionId: taskId,
+        title: "deploy",
+        titleSources: [],
+        status: "running",
+        createdAt: new Date("2026-12-08T00:00:00.000Z"),
+      },
+    ];
+    expect(
+      await s.decide({ tool: "route_to_task", task_id: taskId, reason: "its" }),
+    ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
+    expect(s.seen.decisions).toEqual([]);
+  });
+});
+
 describe("the decision tools as the control host answers them", () => {
   const taskId = crypto.randomUUID();
   const ALL: ConversationDecision[] = [
@@ -531,6 +883,78 @@ describe("the decision tools as the control host answers them", () => {
     }
   });
 
+  const PROPOSAL: Extract<ConversationDecision, { tool: "propose_task" }> = {
+    tool: "propose_task",
+    body: "The nightly build keeps failing. I can look into it.",
+    goal: "find why the nightly build fails",
+    done_when: "the cause is written up in the thread",
+    reason: "three reports of the same failure",
+  };
+  const own = () => turnOf({ requester: { kind: "agent", id: "agent-1" } });
+
+  test("propose_task is refused to every turn but the agent's own: a person's, the operator's, another agent's, a web input's, a kind not known", async () => {
+    for (const turn of [
+      turnOf(),
+      turnOf({ requester: { kind: "slack_user", id: "U1" } }),
+      turnOf({ requester: { kind: "operator", id: "ops@host" } }),
+      turnOf({ requester: { kind: "slack_bot", id: "B1" } }),
+      turnOf({ requester: { kind: "robot", id: "r1" } }),
+      turnOf({
+        installationId: null,
+        place: { kind: "dm", personUserId: crypto.randomUUID() },
+      }),
+    ]) {
+      const s = setup(turn);
+      expect(await s.decide({ ...PROPOSAL, evidence: ["100.0"] })).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect(s.seen.decisions).toEqual([]);
+      // Refused before anything it named was kept.
+      expect(s.seen.added).toEqual([]);
+    }
+  });
+
+  test("the agent's own turn may propose, and is still refused a new task or a hand-off", async () => {
+    for (const decision of [...ALL, PROPOSAL]) {
+      const s = setup(own());
+      s.state.tasks = [task(taskId)];
+      const allowed =
+        decision.tool !== "spawn_task" && decision.tool !== "route_to_task";
+      expect(await s.decide(decision)).toEqual(
+        allowed
+          ? { outcome: "accepted" }
+          : { outcome: "refused", reason: "tool_not_allowed" },
+      );
+      expect(s.seen.decisions).toHaveLength(allowed ? 1 : 0);
+    }
+  });
+
+  test("the messages a proposal rests on join the turn's sources as places in the topic's channel, before its decision is written", async () => {
+    const s = setup(own());
+    const decision = { ...PROPOSAL, evidence: ["100.0", "101.0"] };
+    expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+    // Places alone: team, channel and ts, with no text beside them.
+    expect(s.seen.added).toEqual([
+      [placeSource(at("100.0")), placeSource(at("101.0"))],
+    ]);
+    expect(s.seen.decisions).toMatchObject([{ decision }]);
+
+    // Resting on none, it keeps none.
+    const bare = setup(own());
+    expect(await bare.decide(PROPOSAL)).toEqual({ outcome: "accepted" });
+    expect(bare.seen.added).toEqual([]);
+  });
+
+  test("a proposal whose turn ended before what it rests on was kept is not the turn's decision", async () => {
+    const s = setup(own());
+    s.state.running = false;
+    expect(await s.decide({ ...PROPOSAL, evidence: ["100.0"] })).toEqual({
+      outcome: "not_holder",
+    });
+    expect(s.seen.decisions).toEqual([]);
+  });
+
   test("a DM's turn may decide spawn_task, as a channel's", async () => {
     const spawn = ALL.find((decision) => decision.tool === "spawn_task");
     if (spawn === undefined) throw new Error("no spawn_task sample");
@@ -539,6 +963,36 @@ describe("the decision tools as the control host answers them", () => {
     );
     expect(await s.decide(spawn)).toEqual({ outcome: "accepted" });
     expect(await setup().decide(spawn)).toEqual({ outcome: "accepted" });
+  });
+
+  test("a web turn may answer or stay quiet, and is refused a new task or a hand-off", async () => {
+    const web = () =>
+      turnOf({
+        installationId: null,
+        place: { kind: "dm", personUserId: crypto.randomUUID() },
+      });
+    for (const decision of ALL) {
+      const s = setup(web());
+      s.state.tasks = [task(taskId)];
+      const allowed = decision.tool === "reply" || decision.tool === "no_reply";
+      expect(await s.decide(decision)).toEqual(
+        allowed
+          ? { outcome: "accepted" }
+          : { outcome: "refused", reason: "tool_not_allowed" },
+      );
+      expect(s.seen.decisions).toHaveLength(allowed ? 1 : 0);
+    }
+    // An operator's turn has no installation either, and keeps all four.
+    for (const decision of ALL) {
+      const s = setup(
+        turnOf({
+          installationId: null,
+          requester: { kind: "operator", id: "ops@host" },
+        }),
+      );
+      s.state.tasks = [task(taskId)];
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+    }
   });
 
   test("route_to_task names an open task the requester sees, behind the private channel's door", async () => {

@@ -20,7 +20,7 @@ import {
 import { and, eq, like, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresMemberStore } from "../../access-control/members.ts";
+import { createPostgresMemberStore } from "../../index.ts";
 import * as schema from "../../schema.ts";
 import {
   memberships,
@@ -244,7 +244,6 @@ integration("workspace MCP servers on PostgreSQL", () => {
       network: "public",
       oauth: null,
       bearerToken: FAKE_BEARER,
-      max: 20,
       ...overrides,
     });
   }
@@ -611,12 +610,11 @@ integration("workspace MCP servers on PostgreSQL", () => {
     ]);
   });
 
-  test("a workspace holds no more servers than its limit", async () => {
+  test("a workspace's servers are not counted: the 65th is created", async () => {
     const { ws, admin } = await team();
-    await created(ws, admin, { max: 1 });
-    expect((await create(ws, admin, { max: 1 })).outcome).toBe(
-      "quota_exceeded",
-    );
+    for (let n = 0; n < 64; n += 1) await created(ws, admin);
+    expect((await create(ws, admin)).outcome).toBe("created");
+    expect(await store.list(ws)).toHaveLength(65);
   });
 
   test("a sign-in completes only for its starter, its flow and before it expires", async () => {
@@ -752,6 +750,42 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect((await store.readFlow(ws, server.id))?.startedByUserId).toBe(owner);
   });
 
+  test("a list of 300 tools is stored whole, and a list read short is marked with why, until a read ends", async () => {
+    const { ws, admin } = await team();
+    const server = await connectedOAuth(ws, admin);
+    const tools = Array.from({ length: 300 }, (_, n) => ({
+      name: `t${n}`,
+      description: null,
+      readOnly: false,
+    }));
+    const save = (incomplete: "too_large" | "unfinished" | null) =>
+      store.saveTools({
+        ...asUser(ws, admin),
+        workspaceId: ws,
+        serverId: server.id,
+        generation: server.connection.generation,
+        tools,
+        skipped: 0,
+        unlistable: null,
+        incomplete,
+        readAt: new Date(),
+      });
+    const whole = await save(null);
+    if (whole.outcome !== "saved") throw new Error(whole.outcome);
+    expect(whole.record.tools).toHaveLength(300);
+    expect(whole.record.tools.at(-1)?.name).toBe("t299");
+    expect(whole.record.toolsIncomplete).toBe(null);
+    const short = await save("too_large");
+    if (short.outcome !== "saved") throw new Error(short.outcome);
+    expect(short.record.toolsIncomplete).toBe("too_large");
+    const slow = await save("unfinished");
+    if (slow.outcome !== "saved") throw new Error(slow.outcome);
+    expect(slow.record.toolsIncomplete).toBe("unfinished");
+    const again = await save(null);
+    if (again.outcome !== "saved") throw new Error(again.outcome);
+    expect(again.record.toolsIncomplete).toBe(null);
+  });
+
   test("a tool list is stored only for the connection it was read with, by a manager", async () => {
     const { ws, admin, owner } = await team();
     const server = await connectedOAuth(ws, admin);
@@ -764,6 +798,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
         tools: [{ name: "search", description: null, readOnly: true }],
         skipped: 0,
         unlistable: null,
+        incomplete: null,
         readAt: new Date(),
       });
     const saved = await save(admin, server.connection.generation);
@@ -804,6 +839,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
           tools: [],
           skipped: 0,
           unlistable: null,
+          incomplete: null,
           readAt: new Date(),
         })
       ).outcome,
@@ -827,6 +863,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
         ],
         skipped: 0,
         unlistable,
+        incomplete: null,
         readAt: new Date(),
       });
     const saved = await save({
@@ -866,6 +903,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       tools: [],
       skipped: 1,
       unlistable: note,
+      incomplete: null,
       readAt: new Date(),
     });
     if (saved.outcome !== "saved") throw new Error(saved.outcome);
@@ -1579,7 +1617,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect(kept?.deletedAt).toBeInstanceOf(Date);
     expect(await store.list(ws)).toEqual([]);
     // The name is free again, and the deleted row is not counted.
-    const again = await created(ws, admin, { name: server.name, max: 1 });
+    const again = await created(ws, admin, { name: server.name });
     expect(again.id).not.toBe(server.id);
     expect((await store.list(ws)).map((row) => row.id)).toEqual([again.id]);
   });

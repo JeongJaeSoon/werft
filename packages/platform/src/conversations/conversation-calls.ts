@@ -29,9 +29,12 @@ import type {
   ConversationCallIssue,
   ConversationCallStore,
   ConversationMentionTurnIssue,
+  ConversationTurnEnd,
   ConversationTurnLimitReached,
   ConversationTurnPermitIssue,
   ConversationUnsolicitedTurnIssue,
+  ConversationWebInputTurnInput,
+  ConversationWebInputTurnIssue,
 } from "./ports/conversation-call-store.ts";
 
 export const CONVERSATION_CALL_TOKEN_PREFIX = "wec_";
@@ -84,6 +87,29 @@ export function conversationTurnLimitReached(
   return limit === undefined ? null : { limit, by: "runner" };
 }
 
+/**
+ * Why a turn the server ends with no decision ended: a call its permit
+ * refused for the account or for a place, as a try again is judged by it;
+ * else the runtime's report or the queue's end as it came; else its writer
+ * never queued it.
+ */
+export function conversationTurnEnd(
+  outcome: ConversationTurnOutcome | null,
+  refusal: ConversationTurnCallRefusal | null,
+): ConversationTurnEnd {
+  if (refusal === "budget" || refusal === "concurrency") {
+    return { reason: refusal, detail: null };
+  }
+  if (outcome === null) return { reason: "not_queued", detail: null };
+  if (outcome.outcome === "completed") {
+    return { reason: "completed_no_decision", detail: null };
+  }
+  return {
+    reason: outcome.reason,
+    detail: "detail" in outcome ? (outcome.detail ?? null) : null,
+  };
+}
+
 /** What a conversation call may use at most, as any metered call. */
 export const conversationCallReserve = meteredCallReserve;
 
@@ -102,6 +128,10 @@ export type ConversationTurnPermitIssued =
 export type ConversationMentionTurnIssued =
   | ConversationTurnPermitIssued
   | Exclude<ConversationMentionTurnIssue, ConversationTurnPermitIssue>;
+
+export type ConversationWebInputTurnIssued =
+  | ConversationTurnPermitIssued
+  | Exclude<ConversationWebInputTurnIssue, ConversationTurnPermitIssue>;
 
 export type ConversationUnsolicitedTurnIssued =
   | ConversationTurnPermitIssued
@@ -377,6 +407,49 @@ export function createConversationCalls(deps: {
       };
     },
     /**
+     * A person's input taken from the web as a turn: writes the turn and its
+     * permit. The person who wrote it is the turn's requester, and each
+     * provider call the turn makes on the permit is reserved on their budget
+     * when the proxy asks, as a mention's is.
+     */
+    async issueWebInputTurn(
+      input: Omit<
+        ConversationWebInputTurnInput,
+        "tokenHash" | "path" | "callKey"
+      >,
+    ): Promise<ConversationWebInputTurnIssued> {
+      for (const [name, value] of [
+        ["maxTokens", input.maxTokens],
+        ["maxRequestBytes", input.maxRequestBytes],
+        ["ttlMs", input.ttlMs],
+      ] as const) {
+        if (!Number.isSafeInteger(value) || value < 1) {
+          throw new RangeError(`${name} must be a positive integer: ${value}`);
+        }
+      }
+      const found = callConnection(
+        deps.catalog,
+        input.connectionId,
+        input.model,
+      );
+      if ("reason" in found)
+        return { outcome: "unavailable", reason: found.reason };
+      const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const issued = await deps.store.issueWebInputTurnAtomic({
+        ...input,
+        tokenHash: hashConversationCallToken(token),
+        path: CONVERSATION_CALL_PATH,
+        callKey: conversationCallKeySchema.parse(`${input.turnId}:m2`),
+      });
+      if (issued.outcome !== "issued") return issued;
+      return {
+        outcome: "issued",
+        token,
+        expiresAt: issued.expiresAt,
+        place: issued.place,
+      };
+    },
+    /**
      * The agent's unasked turn of a judgment that spoke: no one
      * is its requester, and each provider call the turn makes on the
      * permit is reserved on the agent's team as root none, which stops at
@@ -392,6 +465,7 @@ export function createConversationCalls(deps: {
       teamId: string;
       channelId: string;
       sources: readonly string[];
+      retryOf?: ConversationTurnId;
       releaseId: string | null;
       connectionId: string;
       model: string;
@@ -452,6 +526,7 @@ export function createConversationCalls(deps: {
             refusal,
             toolCallRefused,
           ),
+        endedFor: (refusal) => conversationTurnEnd(outcome ?? null, refusal),
       });
     },
     /**

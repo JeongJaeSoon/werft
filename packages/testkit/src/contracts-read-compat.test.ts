@@ -104,6 +104,8 @@ const turn = (requester: object) => ({
   state: "decided",
   limit: null,
   refusal: null,
+  end_reason: null,
+  end_detail: null,
   requester,
   decision: "no_reply",
   models: [],
@@ -113,6 +115,10 @@ const turn = (requester: object) => ({
   unpriced_calls: 0,
   slack_thread: null,
   thread_task_session_id: null,
+  place: "channel",
+  decision_reason: null,
+  read_tools: null,
+  withheld: false,
 });
 
 const READ_SCHEMAS: readonly ReadSchema[] = [
@@ -265,7 +271,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       parked_wait_count: 0,
       slack_action: "home_unset",
       pending_channel_count: 0,
-      engine: "pi_coding_agent",
+      engine: "other_runtime",
       channels: ["slack", "github"],
     },
     openAt: [

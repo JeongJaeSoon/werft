@@ -1,6 +1,22 @@
 import { describe, expect, test } from "bun:test";
+import {
+  WORKER_HEARTBEAT_INTERVAL_MS,
+  WORKER_LEASE_SAFETY_MARGIN_MS,
+} from "@werft-ai/contracts";
+import {
+  DEFAULT_POOL_MAX,
+  HEARTBEAT_BATCH_STATEMENT_MS,
+  HEARTBEAT_LOCK_TIMEOUT_MS,
+} from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
-import { createApiPool, createProbePool } from "./pool.ts";
+import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
+import {
+  API_POOL_TIMEOUTS,
+  createApiPool,
+  createBeatPool,
+  createProbePool,
+  HEARTBEAT_CONNECTIONS,
+} from "./pool.ts";
 
 const url =
   "postgresql://user:secret@db.internal:5433/sessions?statement_timeout=0&query_timeout=0&application_name=api";
@@ -31,5 +47,50 @@ describe("pool configuration", () => {
       void api.end();
       void probe.end();
     }
+  });
+
+  test("the heartbeat's two connections come out of the api's and bound their row lock wait at 2 seconds", () => {
+    const logger = createLogger();
+    // A lock_timeout written in the address cannot lift the heartbeat's: the
+    // server takes the last of two settings of one option.
+    const written = `${url}&options=${encodeURIComponent("-c lock_timeout=0")}`;
+    const api = createApiPool(written, logger);
+    const beat = createBeatPool(written, logger);
+    try {
+      expect(beat.options.max).toBe(HEARTBEAT_CONNECTIONS);
+      expect(HEARTBEAT_CONNECTIONS).toBe(2);
+      expect(api.options.max + beat.options.max).toBe(DEFAULT_POOL_MAX);
+      expect(beat.options.options).toBe(
+        `-c lock_timeout=0 -c lock_timeout=${HEARTBEAT_LOCK_TIMEOUT_MS}`,
+      );
+      expect(HEARTBEAT_LOCK_TIMEOUT_MS).toBe(2_000);
+      expect(api.options.options).toBe("-c lock_timeout=0");
+    } finally {
+      void api.end();
+      void beat.end();
+    }
+  });
+
+  test("a heartbeat's worst path through the API lands before the worker gives the lease up", () => {
+    // The worker gives its lease up the safety margin before the lease it
+    // was last granted runs out, and sends the next beat an interval after
+    // the one that renewed it: that beat has the rest.
+    const allowed =
+      DEFAULT_LEASE_TTL_MS -
+      WORKER_LEASE_SAFETY_MARGIN_MS -
+      WORKER_HEARTBEAT_INTERVAL_MS;
+    // The batch already running on the heartbeat connection, then its own:
+    // each getting the connection and the statement, which waits on a row
+    // no longer than the lock_timeout. A held row is skipped: the beat goes
+    // once more on its own, then waits in line for a fresh beat's batch.
+    // That wait and a failed batch's second try are beyond this.
+    const batch = API_POOL_TIMEOUTS.connectMs + HEARTBEAT_BATCH_STATEMENT_MS;
+    const worst = batch + batch;
+    expect(HEARTBEAT_LOCK_TIMEOUT_MS).toBeLessThanOrEqual(
+      HEARTBEAT_BATCH_STATEMENT_MS,
+    );
+    expect(worst).toBe(14_000);
+    expect(allowed).toBe(18_000);
+    expect(worst).toBeLessThanOrEqual(allowed);
   });
 });

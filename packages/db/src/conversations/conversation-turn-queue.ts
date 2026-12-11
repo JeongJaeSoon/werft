@@ -13,6 +13,7 @@ import {
   assertAttempt,
   type ConversationTurnOutcome,
   type ConversationTurnQueue,
+  cellFree,
   derivedSecretKey,
   ENDED_TURN_KEPT_MS,
   JUDGMENT_BATCH_DEADLINE_MS,
@@ -20,24 +21,34 @@ import {
   leaseChoices,
   leaseClassRank,
   leaseRequester,
-  MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_OUTSIDE_REASONS,
   openWithKey,
   type SecretKey,
   sameResult,
   sealWithKey,
-  slotFree,
 } from "@werft-ai/platform";
-import { and, eq, inArray, isNotNull, max, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { topicCallInProgress } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  conversationRuntimeReports,
   conversationTurns,
   conversationTurnQueue as queue,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { repliesJudgedOnTopic } from "../surface/index.ts";
-import { lockSlots, slotsInUse } from "./conversation-slots.ts";
+import { cellsInUse, lockCells } from "./conversation-cells.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
   lease_id: true,
@@ -91,17 +102,19 @@ export async function tellConversationTurnQueue(
   );
 }
 
-// In a statement's RETURNING: told for each row it wrote, when it commits.
-const told = (payload: unknown) =>
-  sql<string>`pg_notify(${CONVERSATION_TURN_QUEUE_CHANNEL}, ${payload})`;
+// Told for each turn a statement wrote, once `tx` has committed.
+const told = (tx: Database, ...payloads: string[]) =>
+  notifyAfterCommit(tx, CONVERSATION_TURN_QUEUE_CHANNEL, ...payloads);
 
 /**
- * Tells a lease waiting on the installation's slots that one freed (a judgment
+ * Tells a lease waiting on the installation's cells that one freed (a judgment
  * ended, a call of unknown end was settled or resolved), so it looks again
- * then and not at its fallback poll. Sent when `tx` commits.
+ * then and not at its fallback poll. Sent once `tx` has committed. The
+ * payload stays `slot_freed`: during a rolling upgrade an older process
+ * listens for that name.
  */
-export async function tellSlotFreed(tx: Database): Promise<void> {
-  await tx.execute(sql`SELECT ${told("slot_freed")}`);
+export async function tellCellFreed(tx: Database): Promise<void> {
+  await told(tx, "slot_freed");
 }
 
 const notTaken = { outcome: "failed", reason: "not_taken" } as const;
@@ -157,31 +170,45 @@ export const turnOutOnTopicSince = (topicId: SQL, since: SQL) => sql`EXISTS (
 export const SPAWN_INPUT_KEPT_MS = 60 * 60_000;
 
 /**
- * How many tries of an input count, up to the given attempt: one its permit
- * refused for want of a place (a concurrency limit) is waited out, not
- * counted, and neither is one that ended waiting on its provider (told to
- * wait its turn in the provider's line, or answered 429). A try's permit kept
- * with its turn, as every try's is.
+ * Whether a try its permit `cp` holds was refused for want of a place (a
+ * concurrency limit), or ended waiting on its provider (told to wait its turn
+ * in the provider's line, or answered 429), in SQL; null with no permit.
+ */
+export const placeRefusedTry = (cp: SQL) => sql`(${cp}.refusal = 'concurrency'
+  OR ${cp}.waited_on_provider IS TRUE)`;
+/** Whether the try of turn `t` ended outside the model, in SQL. */
+export const outsideTry = (t: SQL) =>
+  sql`${t}.end_reason IN (${sql.join(
+    MENTION_TURN_OUTSIDE_REASONS.map((reason) => sql`${reason}`),
+    sql`, `,
+  )})`;
+
+/**
+ * How many tries of an input count, up to the given attempt: one refused a
+ * place or that ended waiting on its provider is waited out, not counted, and
+ * one that ended outside the model is tried again by time instead. A try's
+ * permit kept with its turn, as every try's is.
  */
 export const countedTries = (inputId: SQL, attempt: SQL) => sql`(
   SELECT count(*)::int FROM conversation_turn_queue c
   LEFT JOIN conversation_turn_permits cp ON cp.turn_id = c.turn_id
+  LEFT JOIN conversation_turns ct ON ct.id = c.turn_id
   WHERE c.input_id = ${inputId} AND c.attempt <= ${attempt}
-    AND cp.refusal IS DISTINCT FROM 'concurrency'
-    AND cp.waited_on_provider IS NOT TRUE)`;
+    AND NOT coalesce(${placeRefusedTry(sql`cp`)}, false)
+    AND NOT coalesce(${outsideTry(sql`ct`)}, false))`;
 
 // A turn ending keeps its sealed input only when what is sealed is the input
 // alone (a lease seals it so; an end before one reseals it right after) and it
-// decided a task with no effect yet, or it is a mention's try with no decision
-// that may be tried again, whose next try takes the input from here.
+// decided a task with no effect yet, or it is a Slack try with no decision,
+// whose next try may take the input from here: the ending pass lets it go
+// when none follows, by time or by its tries, which the end does not know.
 const keepsInput = sql`((${queue.leaseId} IS NOT NULL AND EXISTS (
   SELECT 1 FROM conversation_turns t
   WHERE t.id = ${queue.turnId}
     AND t.decision IN ('spawn_task', 'route_to_task')
-    AND t.task_effect IS NULL)) OR (${countedTries(sql`${queue.inputId}`, sql`${queue.attempt}`)} < ${MENTION_TURN_ATTEMPTS}
-  AND EXISTS (SELECT 1 FROM conversation_turns t
+    AND t.task_effect IS NULL)) OR EXISTS (SELECT 1 FROM conversation_turns t
     WHERE t.id = ${queue.turnId} AND t.origin = 'm2'
-      AND t.slack_installation_id IS NOT NULL AND t.decision IS NULL)))`;
+      AND t.slack_installation_id IS NOT NULL AND t.decision IS NULL))`;
 const keptInputAt = (now: Date) => ({
   turnNonce: sql`CASE WHEN ${keepsInput} THEN ${queue.turnNonce} END`,
   turnCiphertext: sql`CASE WHEN ${keepsInput} THEN ${queue.turnCiphertext} END`,
@@ -190,7 +217,7 @@ const keptInputAt = (now: Date) => ({
 const OPEN = ["queued", "leased"] as const;
 
 /**
- * A lease's topic pass: a turn, none, or one the slots counted under their
+ * A lease's topic pass: a turn, none, or one the cells counted under their
  * lock had no room for after all, when another lease or judgment took it.
  */
 type Leased = ConversationRuntimeTurn | null | "denied";
@@ -208,7 +235,8 @@ function outcomeOf(stored: unknown): ConversationTurnOutcome {
       stored.reason === "stale" ||
       stored.reason === "lease_expired" ||
       stored.reason === "emergency_stopped" ||
-      stored.reason === "rollout_lowered") &&
+      stored.reason === "rollout_lowered" ||
+      stored.reason === "dm_turned_off") &&
     Object.keys(stored).length === 2
   ) {
     return { outcome: "failed", reason: stored.reason };
@@ -234,6 +262,8 @@ export async function keptTurnRequest(
       and(
         eq(queue.turnId, turnId),
         sql`${queue.inputKeptUntil} > clock_timestamp()`,
+        // Given up: kept to be seen, never for a try after it.
+        isNull(queue.inputUnansweredAt),
       ),
     );
   if (row?.nonce == null || row.ciphertext == null) return null;
@@ -277,14 +307,169 @@ export async function releaseKeptTurnRequest(
     .where(and(eq(queue.turnId, turnId), isNotNull(queue.inputKeptUntil)));
 }
 
+/** How long the input of a message never answered is kept after its tries. */
+export const UNANSWERED_INPUT_KEPT_DAYS = 7;
+
+/**
+ * Keeps the input of a try whose retries were given up with no answer for
+ * UNANSWERED_INPUT_KEPT_DAYS from `at`, in place of letting it go. No next
+ * try reads it. A try that kept none, or one already kept so, is left as it is.
+ */
+export async function keepUnansweredInput(
+  tx: Database,
+  turnId: ConversationTurnId,
+  at: Date,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversation_turn_queue
+    SET input_unanswered_at = ${at.toISOString()}::timestamptz,
+      input_kept_until = ${at.toISOString()}::timestamptz
+        + make_interval(days => ${UNANSWERED_INPUT_KEPT_DAYS}::int)
+    WHERE turn_id = ${turnId}::uuid AND turn_ciphertext IS NOT NULL
+      AND input_unanswered_at IS NULL`);
+}
+
+/**
+ * Whether the topic of a Slack thread still keeps the input of a message
+ * never answered (boolean SQL): its mark, not its days, so one past its days
+ * holds until the pass that lets it go has.
+ */
+export const threadTopicKeepsUnansweredInput = (thread: {
+  agentId: SQL;
+  teamId: SQL;
+  channelId: SQL;
+  threadTs: SQL;
+}) => sql`EXISTS (
+  SELECT 1 FROM conversation_topics tp
+  JOIN conversation_turn_queue q ON q.topic_id = tp.id
+  WHERE tp.agent_id = ${thread.agentId}
+    AND tp.slack_team_id = ${thread.teamId}
+    AND tp.slack_channel_id = ${thread.channelId}
+    AND tp.slack_thread_ts = ${thread.threadTs}
+    AND q.input_unanswered_at IS NOT NULL)`;
+
+/** Lets go at once of the unanswered inputs of a message Slack deleted. */
+export async function dropUnansweredInputsOf(
+  tx: Database,
+  message: {
+    workspaceId: string;
+    teamId: string;
+    channelId: string;
+    ts: string;
+  },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversation_turn_queue q
+    SET turn_nonce = NULL, turn_ciphertext = NULL,
+      input_kept_until = NULL, input_unanswered_at = NULL
+    FROM conversation_inputs i
+    WHERE i.id = q.input_id AND q.input_unanswered_at IS NOT NULL
+      AND i.workspace_id = ${message.workspaceId}::uuid
+      AND i.slack_team_id = ${message.teamId}
+      AND i.slack_channel_id = ${message.channelId}
+      AND i.slack_ts = ${message.ts}`);
+}
+
+/**
+ * Lets go of up to `limit` unanswered inputs kept past their days by `at`;
+ * answers how many. A try still queued, running or waiting for its next try
+ * holds no mark, so none of those goes here.
+ */
+export async function forgetUnansweredInputs(
+  tx: Database,
+  at: Date,
+  limit: number,
+): Promise<number> {
+  return rowsOf(
+    await tx.execute(sql`
+      UPDATE conversation_turn_queue
+      SET turn_nonce = NULL, turn_ciphertext = NULL,
+        input_kept_until = NULL, input_unanswered_at = NULL
+      WHERE turn_id IN (
+        SELECT turn_id FROM conversation_turn_queue
+        WHERE input_unanswered_at IS NOT NULL
+          AND input_kept_until <= ${at.toISOString()}::timestamptz
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED)
+      RETURNING turn_id`),
+  ).length;
+}
+
+/**
+ * Whether no runtime can take turn `turnId` (SQL) now, though none took it, in
+ * SQL: it was queued and ended untaken or is too late to hand out, or it ended
+ * before it was queued, which its enqueue then refuses.
+ */
+export const turnGoneUntaken = (turnId: SQL) => sql`(
+  NOT EXISTS (
+    SELECT 1 FROM conversation_turn_queue alive
+    WHERE alive.turn_id = ${turnId} AND (alive.lease_id IS NOT NULL
+      OR (alive.state = 'queued' AND (alive.usable_until IS NULL
+        OR alive.usable_until >= clock_timestamp()
+          + ${CONVERSATION_TURN_LEASE_MS}::int * interval '1 millisecond'))))
+  AND (EXISTS (
+      SELECT 1 FROM conversation_turn_queue gone
+      WHERE gone.turn_id = ${turnId})
+    OR EXISTS (
+      SELECT 1 FROM conversation_turns t
+      WHERE t.id = ${turnId} AND t.ended_at IS NOT NULL)))`;
+
+/**
+ * Keeps a turn its asker stopped waiting for from any runtime, if none took it
+ * yet: under the queue's lock and its topic's, a turn still queued and never
+ * handed out is made too late to hand out, so a lease passes it by and the
+ * queue ends it `stale`. `withdrawn`: no runtime takes it now
+ * (`turnGoneUntaken`); `taken`: a runtime took it, and its end answers;
+ * `pending`: written, but neither queued nor ended yet.
+ */
+export async function withdrawUntakenTurn(
+  tx: Database,
+  turnId: ConversationTurnId,
+): Promise<"withdrawn" | "taken" | "pending"> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock_shared(hashtext('conversation_turn_queue'))`,
+  );
+  const [turn] = await tx
+    .select({ topicId: conversationTurns.topicId })
+    .from(conversationTurns)
+    .where(eq(conversationTurns.id, turnId));
+  if (turn?.topicId == null) return "pending";
+  await lockTurnTopic(tx, turn.topicId);
+  const [row] = await tx
+    .select({ leaseId: queue.leaseId, state: queue.state })
+    .from(queue)
+    .where(eq(queue.turnId, turnId));
+  if (row === undefined) {
+    // An enqueue under the topic's lock refuses a turn that ended.
+    const [ended] = await tx
+      .select({ id: conversationTurns.id })
+      .from(conversationTurns)
+      .where(
+        and(
+          eq(conversationTurns.id, turnId),
+          isNotNull(conversationTurns.endedAt),
+        ),
+      );
+    return ended === undefined ? "pending" : "withdrawn";
+  }
+  if (row.leaseId !== null) return "taken";
+  if (row.state === "queued") {
+    await tx
+      .update(queue)
+      .set({ usableUntil: sql`clock_timestamp()` })
+      .where(and(eq(queue.turnId, turnId), eq(queue.state, "queued")));
+  }
+  return "withdrawn";
+}
+
 /**
  * The turn queue in the database: what is queued outlives a restart, and
  * every API process sees the same turns. A topic's turns change under that
  * topic's lock alone, so a turn is leased to one runtime once and a topic has
  * one turn out at a time across processes, while calls on other topics go
  * on beside it. Every call holds the whole queue's lock shared, which an
- * emergency stop takes alone. A lease counts the installation's slots again
- * under the slots' lock, which judgments take too, once its turn's row is
+ * emergency stop takes alone. A lease counts the installation's cells again
+ * under the cells' lock, which judgments take too, once its turn's row is
  * locked and just before it writes the lease. Times are the caller's `now`,
  * as in the memory queue.
  */
@@ -368,7 +553,8 @@ export function createPostgresConversationTurnQueue(
         ...keptInputAt(now),
       })
       .where(eq(queue.turnId, turnId))
-      .returning({ told: told(sql`${queue.turnId}::text`) });
+      .returning({ turnId: queue.turnId });
+    await told(tx, ...ended.map((row) => row.turnId));
     if (ended.length > 0) await wakeSlack(tx, "turn_ended");
   }
 
@@ -431,7 +617,8 @@ export function createPostgresConversationTurnQueue(
           sql`${queue.leaseExpiresAt} <= ${now.toISOString()}::timestamptz`,
         ),
       )
-      .returning({ told: told(sql`${queue.turnId}::text`) });
+      .returning({ turnId: queue.turnId });
+    await told(tx, ...expired.map((row) => row.turnId));
     if (expired.length > 0) await wakeSlack(tx, "turn_ended");
     const open = await tx
       .select({
@@ -563,7 +750,11 @@ export function createPostgresConversationTurnQueue(
         .update(queue)
         .set({ turnNonce: null, turnCiphertext: null, inputKeptUntil: null })
         .where(
-          sql`${queue.inputKeptUntil} <= ${now.toISOString()}::timestamptz`,
+          and(
+            sql`${queue.inputKeptUntil} <= ${now.toISOString()}::timestamptz`,
+            // An unanswered input's own pass counts what it lets go.
+            isNull(queue.inputUnansweredAt),
+          ),
         ),
     );
   }
@@ -597,6 +788,26 @@ export function createPostgresConversationTurnQueue(
 
   return {
     durable: true,
+
+    async reportRuntime({ turnsAtOnce, reportedAt }) {
+      await db
+        .insert(conversationRuntimeReports)
+        .values({ id: true, turnsAtOnce, reportedAt })
+        .onConflictDoUpdate({
+          target: conversationRuntimeReports.id,
+          set: { turnsAtOnce, reportedAt },
+        });
+    },
+
+    async runtimeReport() {
+      const [row] = await db
+        .select({
+          turnsAtOnce: conversationRuntimeReports.turnsAtOnce,
+          reportedAt: conversationRuntimeReports.reportedAt,
+        })
+        .from(conversationRuntimeReports);
+      return row ?? null;
+    },
 
     async enqueue(
       turn,
@@ -658,16 +869,21 @@ export function createPostgresConversationTurnQueue(
             requesterId: requester.id,
             turnNonce: sealed.nonce,
             turnCiphertext: sealed.ciphertext,
+            // By the clock its take time is by: a sweep that starts its wait
+            // again moves that, never when it was queued.
+            createdAt: now,
           })
           .onConflictDoNothing()
-          .returning({ turnId: queue.turnId, told: told("queued") });
+          .returning({ turnId: queue.turnId });
         // Under the topic's lock, a conflict is that input's attempt alone:
         // an input's tries are all of its topic.
-        return inserted.length > 0 ? "queued" : ("duplicate" as const);
+        if (inserted.length === 0) return "duplicate" as const;
+        await told(db, "queued");
+        return "queued" as const;
       });
     },
 
-    async lease({ runtimeId, now, leaseMs, slots }) {
+    async lease({ runtimeId, now, leaseMs, cells }) {
       await sweep(now, true);
       const at = sql`${now.toISOString()}::timestamptz`;
       // Each requester's turns out, which the order reads.
@@ -690,10 +906,10 @@ export function createPostgresConversationTurnQueue(
         );
       // Leases on one topic by `onTopic`, under the topic's lock. First, in
       // one transaction, the topics in `leaseChoices`' order as counted
-      // without the slots' lock, each only when no other call holds its lock,
+      // without the cells' lock, each only when no other call holds its lock,
       // and none of a class below a topic held. Then, one at a time, each
       // topic another call held, its lock waited for. `onTopic` takes the
-      // slots' lock last and waits for nothing after it, so a `denied` ends
+      // cells' lock last and waits for nothing after it, so a `denied` ends
       // its transaction: the order is read again.
       async function pickTopic(
         onTopic: (
@@ -716,7 +932,7 @@ export function createPostgresConversationTurnQueue(
         const held: ConversationTopicId[] = [];
         let stopped = false;
         const first = await inQueue(async (tx) => {
-          const inUse = await slotsInUse(tx, at);
+          const inUse = await cellsInUse(tx, at);
           const out = await turnsOut(tx);
           // Each topic with none out, by its first waiting turn not too late
           // to hand out. Which of a topic's turns goes is read under its
@@ -754,8 +970,8 @@ export function createPostgresConversationTurnQueue(
             }),
           }));
           let heldRank = Number.POSITIVE_INFINITY;
-          for (const candidate of leaseChoices(heads, out, inUse, slots)) {
-            // A class below a topic another call holds would take the slot
+          for (const candidate of leaseChoices(heads, out, inUse, cells)) {
+            // A class below a topic another call holds would take the cell
             // that topic's turn goes to first: it waits for it.
             if (leaseClassRank(candidate) > heldRank) {
               stopped = true;
@@ -801,13 +1017,13 @@ export function createPostgresConversationTurnQueue(
         );
         if (place?.taken === true) return null;
         // In the order queued: the first not too late to hand out goes,
-        // when its class has a slot; else none.
+        // when its class has a cell; else none.
         for (const row of open) {
           if (row.state !== "queued" || tooLate(row.usableUntil, now)) {
             continue;
           }
           // Only the turn about to be handed out is read sealed, its row
-          // locked before the slots' lock: the lease's write waits on nothing.
+          // locked before the cells' lock: the lease's write waits on nothing.
           const [sealed] = await tx
             .select({
               nonce: queue.turnNonce,
@@ -833,12 +1049,12 @@ export function createPostgresConversationTurnQueue(
             await keepInputAlone(tx, row.turnId);
             continue;
           }
-          // Counted last, under the slots' lock, so two leases at once never
-          // both count the last slot free: one takes it, the other reads the
+          // Counted last, under the cells' lock, so two leases at once never
+          // both count the last cell free: one takes it, the other reads the
           // order again.
-          await lockSlots(tx);
-          const inUse = await slotsInUse(tx, at);
-          if (!slotFree({ kind: "turn" }, inUse, slots)) return "denied";
+          await lockCells(tx);
+          const inUse = await cellsInUse(tx, at);
+          if (!cellFree({ kind: "turn" }, inUse, cells)) return "denied";
           const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
           const expiresAt = new Date(now.getTime() + leaseMs);
           // However long it waited, its permit lasts to the lease's end:

@@ -2654,6 +2654,146 @@
       "when": 1796626398111,
       "tag": "0473_provider_wait",
       "breakpoints": true
+    },
+    {
+      "idx": 474,
+      "version": "7",
+      "when": 1796638607367,
+      "tag": "0474_web_turn_status_due",
+      "breakpoints": true
+    },
+    {
+      "idx": 475,
+      "version": "7",
+      "when": 1796644998424,
+      "tag": "0475_agent_dm_enabled",
+      "breakpoints": true
+    },
+    {
+      "idx": 476,
+      "version": "7",
+      "when": 1796659227727,
+      "tag": "0476_turn_permit_read_tools",
+      "breakpoints": true
+    },
+    {
+      "idx": 477,
+      "version": "7",
+      "when": 1796671369112,
+      "tag": "0477_conversation_runtime_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 478,
+      "version": "7",
+      "when": 1796675290252,
+      "tag": "0478_provider_usage_first_header",
+      "breakpoints": true
+    },
+    {
+      "idx": 479,
+      "version": "7",
+      "when": 1796680897488,
+      "tag": "0479_execution_seats",
+      "breakpoints": true
+    },
+    {
+      "idx": 480,
+      "version": "7",
+      "when": 1796700320912,
+      "tag": "0480_egress_denials_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 481,
+      "version": "7",
+      "when": 1796713252298,
+      "tag": "0481_task_reply_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 482,
+      "version": "7",
+      "when": 1796727884708,
+      "tag": "0482_slack_member_list_whole",
+      "breakpoints": true
+    },
+    {
+      "idx": 483,
+      "version": "7",
+      "when": 1796728818417,
+      "tag": "0483_conversation_turn_end_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 484,
+      "version": "7",
+      "when": 1796731268748,
+      "tag": "0484_btw_stop_word",
+      "breakpoints": true
+    },
+    {
+      "idx": 485,
+      "version": "7",
+      "when": 1796771606306,
+      "tag": "0485_drop_retired_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 486,
+      "version": "7",
+      "when": 1796788437926,
+      "tag": "0486_workspace_mcp_tools_incomplete",
+      "breakpoints": true
+    },
+    {
+      "idx": 487,
+      "version": "7",
+      "when": 1796796086332,
+      "tag": "0487_input_not_started_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 488,
+      "version": "7",
+      "when": 1796911495051,
+      "tag": "0488_unanswered_input_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 489,
+      "version": "7",
+      "when": 1796915533272,
+      "tag": "0489_workspace_egress_destinations",
+      "breakpoints": true
+    },
+    {
+      "idx": 490,
+      "version": "7",
+      "when": 1796967161778,
+      "tag": "0490_judgment_exchanges",
+      "breakpoints": true
+    },
+    {
+      "idx": 491,
+      "version": "7",
+      "when": 1796968958721,
+      "tag": "0491_task_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 492,
+      "version": "7",
+      "when": 1796969953073,
+      "tag": "0492_session_cleanups",
+      "breakpoints": true
+    },
+    {
+      "idx": 493,
+      "version": "7",
+      "when": 1796972538420,
+      "tag": "0493_propose_task_decision",
+      "breakpoints": true
     }
   ]
 }

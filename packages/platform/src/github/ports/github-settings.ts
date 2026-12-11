@@ -1,21 +1,10 @@
 import type {
-  ApiErrorCode,
   GitHubAppRole,
   GitHubCeiling,
   GitHubFeatures,
   ReceiptActor,
 } from "@werft-ai/contracts";
 import type { SecretAudit } from "../../secrets/ports/secret-store.ts";
-
-/** What an older image answered for a release with GitHub settings. */
-export const GITHUB_SETTINGS_UNSUPPORTED: {
-  code: ApiErrorCode;
-  message: string;
-} = {
-  code: "GITHUB_REFUSED",
-  message:
-    "The session's release has GitHub settings this server cannot apply yet",
-};
 
 export type GitHubWorkspaceSettings = {
   ceiling: GitHubCeiling;

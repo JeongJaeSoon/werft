@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
-  RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   type SessionEventPayload,
   SLACK_DM_THREAD_REQUIRED_CODE,
@@ -57,23 +56,30 @@ import {
   sql,
 } from "drizzle-orm";
 import { approvalWaitRecipientHolds } from "../access-control/index.ts";
-import { createPostgresPushRequests } from "../action/push-requests.ts";
+import {
+  createPostgresPushRequests,
+  pushDeciderKind,
+  pushIntentActorOf,
+  pushRequesterOf,
+  pushRequestWaiting,
+} from "../action/index.ts";
 import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
   conversationSessionSourceParticipation,
-  inputTexts,
+  dropInputMirror,
+  expireUnmirroredInputs,
   lockedDeletedSource,
   lockedTurnReadDeleted,
   outboxSources,
   servedTitle,
+  unmirroredWebInputs,
 } from "../conversations/index.ts";
 import { providerThrottledNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
   linkedAccounts,
-  pushRequests,
   sessionLinks,
   slackApps,
   slackInstallations,
@@ -128,6 +134,7 @@ import {
   sessionNeedsInput,
   sessionOpen,
   sessionPaused,
+  sessionRuntimeKind,
   sessionsJoined,
   startFreshOffered,
   surfacePromptOf,
@@ -152,6 +159,8 @@ import {
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
+import { noticeLocale } from "./notice-locale.ts";
+import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -260,25 +269,6 @@ const starterLocale = sql<UserLocale | null>`(
     ${sessionLinks.createdBy}
   )
 )`;
-
-/**
- * The language a Slack thread's notice is written in: the agent card's, as
- * the release given fixed it, else, its card following the user, the Werft
- * language of the person given (whoever started the session or the turn).
- * Null for neither; the reader falls back to English.
- */
-export function noticeLocale(
-  release: SQL,
-  person: SQL,
-): SQL<UserLocale | null> {
-  return sql<UserLocale | null>`coalesce(
-  (SELECT nr.runtime_config_snapshot ->> 'language'
-   FROM agent_releases nr
-   WHERE nr.id = ${release}
-     AND nr.runtime_config_snapshot ->> 'language' IN (${sqlLiterals(RESPONSE_LANGUAGE_VALUES)})),
-  ${person}
-)`;
-}
 
 // The language the agent answers in, as its worker is told: its release's fixed
 // response language, else, following the user, the thread's. What the work
@@ -404,22 +394,15 @@ const aiLabelOf = (alias: "o" | "st") => {
         OR ${row}.dedupe_key LIKE 'prompt:%'
         OR ${row}.dedupe_key LIKE 'after_turn:%' THEN (
         ${actorOfTurn(alias)})
-      WHEN ${row}.dedupe_key LIKE 'push:%' OR ${row}.dedupe_key LIKE 'action:%' THEN (
-        SELECT CASE WHEN pi.id IS NULL
-            THEN (p.requested_by ->> 'actor_user_id')::uuid
-            ELSE it.actor_id END
-        FROM push_requests p
-        LEFT JOIN push_intents pi ON pi.push_request_id = p.id
-        ${joinTurn("LEFT JOIN", "it", "pi.turn_id")}
-        WHERE p.session_id = ${row}.session_id
-          AND p.id::text = split_part(${row}.dedupe_key, ':',
-            CASE WHEN ${row}.dedupe_key LIKE 'push:%' THEN 3 ELSE 2 END)
-        ORDER BY pi.turn_id LIMIT 1)
-      WHEN ${row}.dedupe_key LIKE 'intent:%' THEN (
-        SELECT it.actor_id FROM push_intents pi
-        ${joinTurn("JOIN", "it", "pi.turn_id")}
-        WHERE pi.session_id = ${row}.session_id
-          AND pi.id::text = split_part(${row}.dedupe_key, ':', 2))
+      WHEN ${row}.dedupe_key LIKE 'push:%' OR ${row}.dedupe_key LIKE 'action:%' THEN ${pushRequesterOf(
+        sql`${row}.session_id`,
+        sql`split_part(${row}.dedupe_key, ':',
+            CASE WHEN ${row}.dedupe_key LIKE 'push:%' THEN 3 ELSE 2 END)`,
+      )}
+      WHEN ${row}.dedupe_key LIKE 'intent:%' THEN ${pushIntentActorOf(
+        sql`${row}.session_id`,
+        sql`split_part(${row}.dedupe_key, ':', 2)`,
+      )}
     END))
   FROM agents a
   WHERE a.id = ${row}.agent_id AND a.conversation_rollout = 'on'
@@ -493,11 +476,10 @@ const endsProgressMessage = (link: SQL) => sql`(
 // covers that, and bounds the closed links each pass reads to a day's.
 const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 
-// Whether link `l` still takes the row: not revoked, unmuted, and posting
-// the row's kind. Not `closed_at`: a closed link's last report still goes.
+// Whether link `l` still takes the row: not revoked, and either the cleanup's
+// line or unmuted and posting its kind. A closed link's last report still goes.
 const linkTakes = (row: SQL) => sql`(
-  l.revoked_at IS NULL
-  AND NOT l.muted
+  l.revoked_at IS NULL AND (${cleanupNoticeRow(row)} OR (NOT l.muted
   AND CASE ${row}.kind
     WHEN 'instruction' THEN ${mirrorsInstructions(sql.raw("l"))}
     WHEN 'input_notice' THEN ${postsPrompts(sql.raw("l"))}
@@ -507,7 +489,7 @@ const linkTakes = (row: SQL) => sql`(
         OR ((${row}.dedupe_key LIKE 'progress:%:idle:%' OR ${row}.dedupe_key LIKE 'progress:%:closed:%')
           AND ${endsProgressMessage(sql.raw("l"))}))
     ELSE ${reportsTurns(sql.raw("l"))}
-  END
+  END))
 )`;
 
 /** The name an outbox row goes by in the statement that reads it. */
@@ -555,10 +537,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   CASE WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'prompt:%' THEN EXISTS (
     ${answerableRequest(db, promptRequestId(row, "prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'push:%' THEN EXISTS (
-    SELECT 1 FROM push_requests p
-    WHERE p.id::text = ${promptRequestId(row, "push:")}
-      AND p.session_id = ${row}.session_id
-      AND p.state = 'requested'
+    ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
@@ -594,24 +573,14 @@ async function promptCardOf(
     );
     if (push === null) return null;
     display = { kind: "push", ...push };
-    const [facts] = await db
-      .select({
-        principal: sql<
-          string | null
-        >`${pushRequests.decidedBy} -> 'principal' ->> 'kind'`,
-      })
-      .from(pushRequests)
-      .where(eq(pushRequests.id, requestId.toLowerCase()))
-      .limit(1);
-    if (facts !== undefined) {
-      // A Slack press decides as the installation; anyone else is the web's.
-      decidedVia =
-        facts.principal === null
-          ? null
-          : facts.principal === "installation"
-            ? "slack"
-            : "web";
-    }
+    const principal = await pushDeciderKind(db, requestId);
+    // A Slack press decides as the installation; anyone else is the web's.
+    decidedVia =
+      principal === null
+        ? null
+        : principal === "installation"
+          ? "slack"
+          : "web";
   } else if (prefix === "prompt") {
     display = await createPostgresPendingRequests(
       db,
@@ -1328,96 +1297,11 @@ export function createPostgresSlackOutboxStore(
       );
     },
 
-    async unmirroredInputs(limit) {
-      // Where each goes: its topic's thread; else the top of its channel;
-      // else, in a DM, the person's D channel a placed topic of the same
-      // conversation (that person's and agent's alone) names.
-      const rows = rowsOf<{
-        input_id: ConversationInputId;
-        workspace_id: string;
-        agent_id: string;
-        slack_app_id: string;
-        installation_id: string;
-        channel_id: string;
-        thread_ts: string;
-        sender_name: string | null;
-        sender_slack_user_id: string | null;
-        locale: UserLocale | null;
-      }>(
-        await db.execute(sql`
-        SELECT i.id AS input_id, i.workspace_id, i.agent_id,
-          a.id AS slack_app_id, inst.id AS installation_id,
-          p.channel_id, p.thread_ts,
-          u.display_name AS sender_name, la.external_user_id AS sender_slack_user_id,
-          u.locale
-        FROM conversation_inputs i
-        JOIN conversation_topics tp ON tp.id = i.topic_id
-        JOIN conversations c ON c.id = tp.conversation_id
-        CROSS JOIN LATERAL (
-          SELECT x.team_id, x.channel_id, x.thread_ts FROM (
-            SELECT 1 AS rank, tp.slack_team_id AS team_id,
-              tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts
-            WHERE tp.slack_thread_ts IS NOT NULL
-            UNION ALL
-            SELECT 2, c.team_id, c.channel_id, ''
-            WHERE c.kind = 'channel'
-            UNION ALL
-            (SELECT 3, o.slack_team_id, o.slack_channel_id, ''
-             FROM conversation_topics o
-             WHERE o.conversation_id = c.id AND o.agent_id = i.agent_id
-               AND c.kind = 'dm' AND c.person_user_id::text = i.requester_id
-               AND o.slack_channel_id IS NOT NULL
-             ORDER BY o.created_at DESC, o.id
-             LIMIT 1)
-          ) x ORDER BY x.rank LIMIT 1
-        ) p
-        JOIN slack_apps a ON a.workspace_id = i.workspace_id
-          AND a.agent_id = i.agent_id AND a.kind = 'agent' AND a.state = 'created'
-        JOIN slack_installations inst ON inst.app_id = a.app_id
-          AND inst.team_id = p.team_id AND inst.status <> 'revoked'
-        JOIN users u ON u.id::text = i.requester_id
-        LEFT JOIN linked_accounts la ON la.workspace_id = i.workspace_id
-          AND la.user_id = u.id AND la.provider = 'slack'
-          AND la.external_tenant = p.team_id AND la.status = 'active'
-        WHERE i.slack_mirror = 'pending' AND i.slack_ts IS NULL
-          AND i.requester_kind = 'user'
-          AND NOT EXISTS (
-            SELECT 1 FROM slack_outbox so
-            WHERE so.dedupe_key = 'input_mirror:' || i.id::text)
-          -- An unplaced topic waits on its first mirror, whose post places it.
-          AND (tp.slack_thread_ts IS NOT NULL OR NOT EXISTS (
-            SELECT 1 FROM conversation_inputs e
-            WHERE e.topic_id = i.topic_id AND e.seq < i.seq
-              AND e.slack_mirror IN ('pending', 'unconfirmed')
-              AND e.slack_ts IS NULL))
-        ORDER BY i.received_at, i.id
-        LIMIT ${limit}`),
-      );
-      const texts = await inputTexts(
-        db,
-        rows.map((row) => row.input_id),
-      );
-      return rows
-        .flatMap((row) => {
-          const body = texts.get(row.input_id);
-          return body === undefined ? [] : [{ ...row, body }];
-        })
-        .map((row) => ({
-          inputId: row.input_id,
-          workspaceId: row.workspace_id,
-          agentId: row.agent_id,
-          slackAppId: row.slack_app_id,
-          installationId: row.installation_id,
-          channelId: row.channel_id,
-          threadTs: row.thread_ts,
-          body: row.body,
-          senderName: row.sender_name,
-          senderSlackUserId: row.sender_slack_user_id,
-          locale: row.locale,
-        }));
-    },
+    unmirroredInputs: (limit) => unmirroredWebInputs(db, limit),
+    dropInputMirror: (inputId) => dropInputMirror(db, inputId),
 
     async closeOverdueHeld(holdMs) {
+      await expireUnmirroredInputs(db, holdMs);
       return db.transaction(async (tx) => {
         const overdue = await tx
           .select({ id: t.id, inputId: t.heldForInputId })
@@ -1695,7 +1579,7 @@ export function createPostgresSlackOutboxStore(
           tt.attempt_id, la.external_user_id AS requester_slack_user_id,
           r.id AS result_id, r.source_sequence AS result_sequence,
           r.previous_id,
-          s.runtime_spec -> 'runtime' ->> 'kind' AS runtime_kind
+          ${sessionRuntimeKind(sessionAlias("s"))} AS runtime_kind
         FROM session_links l
         ${joinSession("s", "l.session_id")}
         JOIN slack_installations i ON i.id = l.installation_id

@@ -1887,8 +1887,15 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         conversationId: ownerDm.id,
       });
       expect(receipt.slackMirror).toBe("pending");
-      // No placed topic of the owner's: the input waits.
-      expect(await outbox().unmirroredInputs(10)).toEqual([]);
+      // No placed topic of the owner's: the owner's own DM is to be opened,
+      // never the other person's channel.
+      expect(await outbox().unmirroredInputs(10)).toEqual([
+        expect.objectContaining({
+          inputId: receipt.inputId,
+          place: "open_dm",
+          dmUserId: PERSON,
+        }),
+      ]);
 
       await conversations().findOrCreateThreadTopic(ownerDm.id, {
         teamId: TEAM,
@@ -1898,10 +1905,96 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       expect(await outbox().unmirroredInputs(10)).toEqual([
         expect.objectContaining({
           inputId: receipt.inputId,
+          place: "known",
           channelId: "D0OWNER",
           threadTs: "",
           senderSlackUserId: PERSON,
         }),
+      ]);
+    });
+
+    const ownerDmOf = async (fixture: Fixture) =>
+      conversations().findOrCreateConversation({
+        kind: "dm",
+        workspaceId: fixture.workspaceId,
+        agentId: fixture.agentId,
+        personUserId: await ownerOf(),
+      });
+    const mirrorOf = async (inputId: string) =>
+      (await mirrors()).filter((row) => row.inputId === inputId);
+    const mirrorStateOf = async (inputId: string) =>
+      (
+        await query<{ slack_mirror: string }>(sql`
+          SELECT slack_mirror FROM conversation_inputs
+          WHERE id = ${inputId}::uuid`)
+      )[0]?.slack_mirror;
+
+    test("only when the person wrote first from the web: their first web message opens the app's DM with them (im:write) and goes to its top", async () => {
+      const fixture = await agentInSlack();
+      const receipt = await webInput(fixture, {
+        conversationId: (await ownerDmOf(fixture)).id,
+      });
+
+      await outboxPass();
+      const dmChannel = `D${PERSON.slice(1)}`;
+      const [mirror, ...more] = await mirrorOf(receipt.inputId);
+      expect(more).toEqual([]);
+      expect(mirror).toMatchObject({
+        channelId: dmChannel,
+        threadTs: "",
+        status: "sent",
+      });
+      // The post placed the topic, so the next message needs no open.
+      expect(await topicOf(receipt.topicId)).toMatchObject({
+        slack_team_id: TEAM,
+        slack_channel_id: dmChannel,
+        slack_thread_ts: mirror?.slackTs ?? "",
+      });
+    });
+
+    test("an install without im:write leaves the person's web message on the web (not_target) and opens no DM", async () => {
+      const fixture = await agentInSlack();
+      await db.execute(sql`
+        UPDATE slack_apps SET bot_scopes = array_remove(bot_scopes, 'im:write')
+        WHERE id = ${fixture.slackAppId}::uuid`);
+      const receipt = await webInput(fixture, {
+        conversationId: (await ownerDmOf(fixture)).id,
+      });
+      expect(receipt.slackMirror).toBe("pending");
+
+      await outboxPass();
+      expect(await mirrorOf(receipt.inputId)).toEqual([]);
+      expect(await mirrorStateOf(receipt.inputId)).toBe("not_target");
+    });
+
+    test("while the agent's Slack DM is turned off, a web DM message is not mirrored, nor later once it is on again; a new one then is", async () => {
+      const fixture = await agentInSlack();
+      const [install] = await query<{ id: string }>(sql`
+        SELECT i.id::text FROM slack_installations i
+        JOIN slack_apps a ON a.app_id = i.app_id
+        WHERE a.id = ${fixture.slackAppId}::uuid`);
+      await createPostgresSurfaceBindingStore(db).ensureDmBinding(
+        install?.id ?? "",
+      );
+      const setDm = (mode: "on" | "off") =>
+        db.execute(sql`
+          UPDATE agents SET dm_enabled = ${mode === "on"}
+          WHERE id = (SELECT agent_id FROM slack_apps
+            WHERE id = ${fixture.slackAppId}::uuid)`);
+      const dm = await ownerDmOf(fixture);
+      await setDm("off");
+      const held = await webInput(fixture, { conversationId: dm.id });
+
+      await outboxPass();
+      expect(await mirrorOf(held.inputId)).toEqual([]);
+      expect(await mirrorStateOf(held.inputId)).toBe("not_target");
+
+      await setDm("on");
+      const after = await webInput(fixture, { conversationId: dm.id });
+      await outboxPass();
+      expect(await mirrorOf(held.inputId)).toEqual([]);
+      expect(await mirrorOf(after.inputId)).toEqual([
+        expect.objectContaining({ status: "sent", threadTs: "" }),
       ]);
     });
 
@@ -3268,6 +3361,58 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
   });
 
+  test("a session cleanup notice goes to its thread once, muted as it is", async () => {
+    const fixture = await agentInSlack();
+    await mention(fixture, THREAD);
+    const sessionId = await sessionOf(fixture);
+    await endTurn(sessionId, 1, "completed", [[text("hi")]]);
+    expect(await outboxPass()).toMatchObject({ sent: 1 });
+    // The session ends, and 23 days go by with nothing said in its thread.
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed", status: "stopped" });
+    const by = sql`interval '23 days'`;
+    await db.execute(sql`
+      UPDATE sessions SET created_at = created_at - ${by},
+        last_turn_at = last_turn_at - ${by}`);
+    await db.execute(sql`
+      UPDATE turns SET created_at = created_at - ${by},
+        started_at = started_at - ${by}, ended_at = ended_at - ${by}`);
+    await db.execute(sql`
+      UPDATE slack_inbound_events SET received_at = received_at - ${by}`);
+    await db.execute(sql`
+      UPDATE conversation_inputs SET received_at = received_at - ${by}`);
+    await db.update(sessionLinks).set({ muted: true });
+
+    expect(
+      await schema.createPostgresSessionCleanup(db).apply(30),
+    ).toMatchObject({ notified: 1 });
+    expect(await outboxPass()).toMatchObject({ sent: 1, failed: 0 });
+    expect(await outboxPass()).toMatchObject({ sent: 0 });
+
+    expect(posted().map((message) => message.threadTs)).toEqual([
+      THREAD,
+      THREAD,
+    ]);
+    // The days unused, then when it is deleted, in any language.
+    expect(posted()[1]?.text).toMatch(/(?<!\d)23(?!\d)[^<]*<!date\^\d+\^/);
+    expect((await rows()).at(-1)).toMatchObject({
+      kind: "failure_notice",
+      status: "sent",
+      dedupeKey: expect.stringMatching(/^session_cleanup_notice:/),
+    });
+    // Its notice is seen sent, and its days run from then.
+    await db.execute(sql`
+      UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'`);
+    await schema.createPostgresSessionCleanup(db).apply(30);
+    const settled = (await db.execute(sql`
+      SELECT slack_notice, delete_after IS NOT NULL AS dated
+      FROM session_cleanups WHERE session_id = ${sessionId}::uuid`)) as unknown as {
+      rows: unknown[];
+    };
+    expect(settled.rows).toEqual([{ slack_notice: "sent", dated: true }]);
+  });
+
   test("a closed link's turns are not answered; once enqueued, a reply still goes", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
@@ -3880,7 +4025,22 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         // A stranger has no language of their own: English.
         text: `${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
         ts: expect.any(String),
-        options: { link_names: "false" },
+        // Werft's own line, grey, its link still a link inside it.
+        options: {
+          link_names: "false",
+          blocks: JSON.stringify([
+            {
+              type: "context",
+              elements: [
+                {
+                  type: "mrkdwn",
+                  text: `${SLACK_OUTBOX_MESSAGES.en.notice}${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
+                  verbatim: true,
+                },
+              ],
+            },
+          ]),
+        },
       },
     ]);
     const [row] = await rows();

@@ -44,7 +44,7 @@ import { OFF_QUOTA, testDockerHost } from "./testing.ts";
 const enabled = process.env.DOCKER_BACKEND_TEST === "1";
 const integration = enabled ? describe : describe.skip;
 const IMAGE = process.env.DOCKER_BACKEND_TEST_IMAGE ?? "busybox:1.36";
-const PROXY_IMAGE = process.env.EGRESS_PROXY_TEST_IMAGE ?? "oven/bun:1.3.14";
+const PROXY_IMAGE = process.env.EGRESS_PROXY_TEST_IMAGE ?? "oven/bun:1.4.5";
 /**
  * A real TLS client for the tunnel: curl on OpenSSL, which sends a plain
  * ClientHello. Bun's own fetch is BoringSSL and sends GREASE ECH, which the
@@ -483,7 +483,10 @@ integration("worker egress is confined to the proxy allowlist", () => {
   }
 
   /** curl on the worker network, through the proxy, with the fixture's CA. */
-  async function curlProbe(url: string): Promise<{
+  async function curlProbe(
+    url: string,
+    proxy = proxyUrl,
+  ): Promise<{
     exitCode: number;
     output: string;
   }> {
@@ -495,7 +498,7 @@ integration("worker egress is confined to the proxy allowlist", () => {
         "--max-time",
         "20",
         "--proxy",
-        proxyUrl,
+        proxy,
         "--cacert",
         "/tls/cert.pem",
         url,
@@ -743,6 +746,33 @@ console.log("TLS " + response.status + " " + (await response.text()));
       withProxy(),
     );
     expect(metadata.output).toContain("403");
+  }, 240_000);
+
+  test("an address the attempt's workspace allows opens to its token only", async () => {
+    const session = (await (
+      await fetch(`${authorizerControl}/session`, {
+        method: "POST",
+        signal: AbortSignal.timeout(30_000),
+      })
+    ).json()) as { reportToken: string };
+    const allowed = await fetch(
+      `${authorizerControl}/allow?host=${deniedName}&port=8080&report=${encodeURIComponent(session.reportToken)}`,
+      { method: "POST", signal: AbortSignal.timeout(30_000) },
+    );
+    expect(allowed.status).toBe(204);
+    const opened = await curlProbe(
+      `http://${deniedName}:8080/`,
+      proxyUrl.replace(
+        "http://",
+        `http://werft:${encodeURIComponent(session.reportToken)}@`,
+      ),
+    );
+    expect(opened.output).toContain("denied-upstream");
+    expect(opened.exitCode).toBe(0);
+    // Without the token nothing is asked: the operator's lists alone answer.
+    const plain = await curlProbe(`http://${deniedName}:8080/`);
+    expect(plain.output).toContain("egress denied");
+    expect(plain.output).not.toContain("denied-upstream");
   }, 240_000);
 
   test("CONNECT is judged by the same allowlist as plain HTTP", async () => {
@@ -1584,13 +1614,13 @@ console.log("TLS " + response.status + " " + (await response.text()));
       await Bun.sleep(500);
     }
     console.log(
-      `94S-344: ${allowedName} ${oldAddress} -> ${newAddress}; proxy back after ${proxyAfterMs}ms, S3 handler after ${handlerAfterMs}ms; node:dns still answers ${last?.cares}`,
+      `94S-344: ${allowedName} ${oldAddress} -> ${newAddress}; proxy back after ${proxyAfterMs}ms, S3 handler after ${handlerAfterMs}ms; node:dns answers ${last?.cares}`,
     );
     expect(proxyAfterMs).toBeDefined();
     expect(handlerAfterMs).toBeDefined();
-    // The control: node:dns in the same process still hands out the old
-    // address, so this run did reproduce the cache the fix steps around.
-    expect(last?.cares).toBe(oldAddress);
+    // No control on node:dns: up to Bun 1.3.14 it kept handing out the old
+    // address, which showed the run reproduced the cache the fix steps
+    // around; Bun 1.4.5's follows the new one, so it shows nothing either way.
   }, 240_000);
 });
 
@@ -1632,7 +1662,13 @@ Bun.serve({
     if (url.pathname === "/session") {
       const session = await fixture.openSession();
       sessions.set(session.sessionId, session);
-      return Response.json({ sessionId: session.sessionId, token: await session.claim() });
+      return Response.json({ sessionId: session.sessionId, token: await session.claim(), reportToken: session.reportToken() });
+    }
+    if (url.pathname === "/allow") {
+      const session = [...sessions.values()].find((s) => s.reportToken() === url.searchParams.get("report"));
+      if (session === undefined) return new Response(null, { status: 404 });
+      await session.allowDestination(url.searchParams.get("host"), Number(url.searchParams.get("port")));
+      return new Response(null, { status: 204 });
     }
     if (url.pathname === "/claim") {
       const session = sessions.get(url.searchParams.get("session"));

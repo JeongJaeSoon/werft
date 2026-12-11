@@ -27,6 +27,11 @@ export type ProxyRequest =
       proxyAuthorization: ProxyAuthorization;
     }
   | { kind: "health" }
+  /**
+   * A worker binding its `egress_report` token to the address this proxy
+   * sees it at, before its engine holds the token.
+   */
+  | { kind: "bind"; proxyAuthorization: ProxyAuthorization }
   | { kind: "invalid"; reason: string; status: number };
 
 /**
@@ -47,6 +52,8 @@ const HOP_BY_HOP: ReadonlySet<string> = new Set([
 ]);
 
 const HEALTH_PATH = "/healthz";
+/** Where a worker binds its token; the worker writes the same path. */
+export const BIND_PATH = "/egress-bind";
 
 export function parseRequestHead(head: string): ProxyRequest {
   const lines = head.split("\r\n");
@@ -75,9 +82,16 @@ export function parseRequestHead(head: string): ProxyRequest {
         };
   }
   if (target.startsWith("/")) {
-    return method === "GET" && target === HEALTH_PATH
-      ? { kind: "health" }
-      : invalid(400, "only absolute-form requests are proxied");
+    if (method === "GET" && target === HEALTH_PATH) return { kind: "health" };
+    if (method === "POST" && target === BIND_PATH) {
+      const body = bodyOf(headers);
+      return typeof body !== "string" &&
+        body.kind === "length" &&
+        body.bytes === 0
+        ? { kind: "bind", proxyAuthorization: proxyAuthorizationOf(headers) }
+        : invalid(400, "a bind carries no body");
+    }
+    return invalid(400, "only absolute-form requests are proxied");
   }
   let url: URL;
   try {
@@ -195,9 +209,9 @@ function rewrite(
     if (name === "host" || HOP_BY_HOP.has(name)) continue;
     lines.push(`${name}: ${value}`);
   }
-  // Every forwarded exchange is one request on a fresh upstream connection,
-  // which is what lets the proxy pipe the response without framing it.
-  lines.push("connection: close", "", "");
+  // No `connection: close`: HTTP/1.1 keeps the upstream connection, and the
+  // proxy reuses it when the answer allows (`upstreamReusable`).
+  lines.push("", "");
   return lines.join("\r\n");
 }
 
@@ -240,6 +254,25 @@ export function parseField(
   const value = line.slice(colon + 1);
   if (hasControl(value)) return undefined;
   return { name: name.toLowerCase(), value: value.trim() };
+}
+
+/**
+ * The request whose head `buffer` holds, with what came behind it; null
+ * while the head is not all there, "large" once it is past `maxBytes`. The
+ * size holds whether or not the terminator arrived in the same chunk as
+ * the bytes that crossed it.
+ */
+export function takeRequest(
+  buffer: Uint8Array,
+  maxBytes: number,
+): { request: ProxyRequest; rest: Uint8Array } | "large" | null {
+  const end = headEnd(buffer);
+  if (end < 0 ? buffer.byteLength > maxBytes : end - 4 > maxBytes) {
+    return "large";
+  }
+  if (end < 0) return null;
+  const head = new TextDecoder().decode(buffer.subarray(0, end - 4));
+  return { request: parseRequestHead(head), rest: buffer.slice(end) };
 }
 
 /** Index just past the CRLFCRLF that ends the head, or -1. */

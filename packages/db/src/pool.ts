@@ -313,6 +313,24 @@ export const DEFAULT_POOL_MAX = 10;
 // is headroom, not concurrency they use.
 export const SEQUENTIAL_ROLE_POOL_MAX = 4;
 
+// A heartbeat stuck behind another transaction's session row would spend the
+// worker's whole lease waiting; failing fast lets it send the next beat while
+// a renewal can still land.
+export const HEARTBEAT_LOCK_TIMEOUT_MS = 2_000;
+
+// Taken out of the API's connections, not added to them: each carries one
+// heartbeat batch statement at a time.
+export const HEARTBEAT_CONNECTIONS = 2;
+
+// A beat whose rows are free waits for the batch running on a heartbeat
+// connection, then goes in the next: each a connection wait and at most this
+// long a statement, inside the time a worker allows a beat before it gives
+// its lease up (apps/control-host/src/api/pool.test.ts sums them). A beat
+// whose rows another transaction holds is outside that sum: skipped, it goes
+// once more at once, then waits in line for a batch a fresh beat starts,
+// bounded only by the worker's own request timeout.
+export const HEARTBEAT_BATCH_STATEMENT_MS = 2_000;
+
 export function createEnforcedPool(
   connectionString: string,
   logger: StructuredLogger,
@@ -323,18 +341,24 @@ export function createEnforcedPool(
     // reader should never make.
     readOnly = false,
     max = DEFAULT_POOL_MAX,
-  }: { readOnly?: boolean; max?: number } = {},
+    // How long any statement on these connections waits for a row lock.
+    lockTimeoutMs,
+  }: { readOnly?: boolean; max?: number; lockTimeoutMs?: number } = {},
 ): Pool {
   const config = enforcedConfig(connectionString, timeouts, name);
+  const settings = [
+    ...(readOnly ? ["-c default_transaction_read_only=on"] : []),
+    ...(lockTimeoutMs === undefined
+      ? []
+      : [`-c lock_timeout=${Math.trunc(lockTimeoutMs)}`]),
+  ];
   return watchIdleErrors(
     new DeadlinePool({
       ...config,
       max,
-      ...(readOnly
+      ...(settings.length > 0
         ? {
-            options: [config.options, "-c default_transaction_read_only=on"]
-              .filter(Boolean)
-              .join(" "),
+            options: [config.options, ...settings].filter(Boolean).join(" "),
           }
         : {}),
     }),

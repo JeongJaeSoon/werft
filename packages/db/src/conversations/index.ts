@@ -11,14 +11,18 @@ export {
   type ChannelTurnPlace,
   channelConversationIds,
   endUnstartedAgentTurns,
+  endWaitingDmTries,
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
-export { threadTopicInputs } from "./conversation-inputs.ts";
+export { judgmentCellFree } from "./conversation-cells.ts";
 export {
-  engagedJudgmentsInWindow,
-  m1ChannelCap,
-} from "./conversation-judgments.ts";
-export { judgmentSlotFree } from "./conversation-slots.ts";
+  dropInputMirror,
+  expireUnmirroredInputs,
+  replyAwaitsMirror,
+  threadTopicInputs,
+  unmirroredWebInputs,
+} from "./conversation-inputs.ts";
+export { engagedJudgmentsInWindow } from "./conversation-judgments.ts";
 export {
   channelConversationIdOf,
   conversationChannelOf,
@@ -27,14 +31,26 @@ export {
 } from "./conversation-store.ts";
 export {
   countedTries,
+  dropUnansweredInputsOf,
+  forgetUnansweredInputs,
+  keepUnansweredInput,
   keptTurnRequest,
   lockTurnTopic,
+  outsideTry,
+  placeRefusedTry,
   releaseKeptTurnRequest,
-  tellSlotFreed,
+  tellCellFreed,
+  threadTopicKeepsUnansweredInput,
+  turnGoneUntaken,
   turnOutOnTopic,
   turnOutOnTopicSince,
+  withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
-export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
+export {
+  lockedTurnReadDeleted,
+  markTurnGaveUp,
+  turnThreads,
+} from "./conversation-turns.ts";
 export {
   channelMarksSettledAt,
   directSourceDeletedAt,
@@ -50,15 +66,12 @@ export {
 export { postEngaged } from "./engagements.ts";
 export { linkInputAlias } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
-export {
-  batchWaitingUntil,
-  dropWaitedOutInputs,
-  lockJudgingBatch,
-} from "./judgment-batches.ts";
+export { batchWaitingUntil, lockJudgingBatch } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
   dropBufferedMessage,
   dropTopicIfEmpty,
+  dropUnjudgedInputs,
   dropUnlistenedBuffer,
   editBufferedMessage,
   holdBufferedInput,
@@ -87,6 +100,10 @@ export {
   standaloneTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
+export {
+  createPostgresTaskProposalStore,
+  turnProposal,
+} from "./task-proposals.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
   newTurnSources,

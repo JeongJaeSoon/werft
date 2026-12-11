@@ -31,6 +31,7 @@ import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { Action } from "../components/setting-action.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
@@ -59,8 +60,7 @@ function refusal(
   role: string | undefined,
   closing: boolean,
 ): string {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
+  const reason = reasonCode(error);
   if (error.code === "REVISION_CONFLICT") {
     if (reason === "no_provider")
       return t("loginProviders.access.reason.noProvider");

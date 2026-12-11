@@ -564,6 +564,7 @@ const CONVERSATION_RUNTIME_ENV = [
   "HTTP_PROXY",
   "HTTPS_PROXY",
   "NO_PROXY",
+  "NODE_USE_ENV_PROXY",
   "LOG_LEVEL",
 ];
 
@@ -1168,6 +1169,23 @@ function checkUpgradeHook(
   if (value("WORKER_GATEWAY_URL") !== gateway) {
     fail(
       `WORKER_GATEWAY_URL is ${value("WORKER_GATEWAY_URL")}, the scheduler ends up with ${gateway}`,
+    );
+  }
+  // The egress proxy gives calls to that address a line of their own, so it
+  // must be told the address workers are handed and no other.
+  const proxyDeployment = manifests.find(
+    (m) => m.kind === "Deployment" && componentOf(m) === "egress-proxy",
+  );
+  const proxyEnv: { name: string; value?: string }[] =
+    proxyDeployment === undefined
+      ? []
+      : podSpecOf(proxyDeployment).containers[0].env;
+  const proxyGateway = proxyEnv.findLast(
+    (e) => e.name === "WORKER_GATEWAY_URL",
+  )?.value;
+  if (proxyGateway !== gateway) {
+    errors.push(
+      `${label}: the egress proxy's WORKER_GATEWAY_URL is ${proxyGateway}, the scheduler ends up with ${gateway}`,
     );
   }
   if (value("UPGRADE_APPROVED_SESSIONS") !== JSON.stringify(approved)) {

@@ -22,7 +22,7 @@ Linux 試験サーバーに LocalStack を使う Compose 環境を設置しま�
 | Docker Compose | 2.24.6 以上 |
 | ディスク | Docker データルートが XFS で、`prjquota` 付きで mount されていること。`preflight` が quota probe でこれを確認し、満たさなければ止まります。ext4 サーバーでは先に [XFS ディスクの準備](/run-server/self-hosting/prepare-xfs)を完了します。XFS を用意できないサーバーでは手順 2 の「XFS なしで試験する」に従います。Docker Desktop では使えません |
 | 時刻 | NTP 同期。再起動後に Docker が自動起動すること |
-| ツール | checkout 設置では `git`、`jq`、`curl`、`openssl`、Bun 1.3.14、Docker Buildx プラグイン。リリースバンドル設置では `jq`、`curl`、`openssl`、`sha256sum`、`tar`(gzip 対応)。どちらも Docker daemon にアクセスできるアカウント |
+| ツール | checkout 設置では `git`、`jq`、`curl`、`openssl`、Bun 1.4.5、Docker Buildx プラグイン。リリースバンドル設置では `jq`、`curl`、`openssl`、`sha256sum`、`tar`(gzip 対応)。どちらも Docker daemon にアクセスできるアカウント |
 | 外部 | `ghcr.io` と Docker Hub からイメージを取得できること。パッケージはログイン不要です。セッションは `api.anthropic.com` と `github.com` にアクセスします |
 
 設置方法は[単一サーバー設置](/run-server/self-hosting/single-server)と同じく二つです。リポジトリ checkout はすべての公開タグに使え、`v*` リリースはバンドルで checkout とホストの Bun なしに設置できます。どちらでも compose ファイルと `scripts/test-ops.sh` は取得したディレクトリから読み、イメージはビルドしません。

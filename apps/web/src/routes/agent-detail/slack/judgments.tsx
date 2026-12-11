@@ -19,6 +19,10 @@ import { useId } from "react";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import {
+  proposalResultLabel,
+  proposalStatus,
+} from "../conversation-turn-detail.tsx";
+import {
   ANSWER_LABEL,
   judgmentAnswerOf,
   judgmentReasonOf,
@@ -28,6 +32,7 @@ import {
   useSlackChannelNames,
   useSlackInstructionsHead,
   useSlackJudgments,
+  useSlackNotice,
 } from "./queries.ts";
 import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
@@ -123,6 +128,8 @@ export function SlackJudgments({
     manages && snapshot != null && "commit" in snapshot,
   );
   const data = judgments.data;
+  // The switch is read once for the tab; this shares the rollout section's query.
+  const rollout = useSlackNotice(agentId).data?.rollout;
   const names = useSlackChannelNames(
     agentId,
     data?.channels.map((channel) => channel.channel_id) ?? [],
@@ -148,6 +155,15 @@ export function SlackJudgments({
           <p className="m-0">
             {t("slack.judgments.hint", { days: data?.window_days ?? 7 })}
           </p>
+          {rollout === undefined ? null : (
+            <p className="m-0">
+              {t(
+                rollout === "on"
+                  ? "slack.judgments.hintOn"
+                  : "slack.judgments.hintQuiet",
+              )}
+            </p>
+          )}
           <p className="m-0">{t("slack.judgments.knobs")}</p>
         </>
       }
@@ -177,6 +193,22 @@ export function SlackJudgments({
           </div>
         ) : (
           <>
+            {data.proposals && data.proposals.count > 0 ? (
+              <Text variant="sub">
+                {[
+                  t("slack.judgments.proposals", {
+                    days: data.window_days,
+                    count: data.proposals.count,
+                  }),
+                  ...data.proposals.results.map((row) =>
+                    t("slack.judgments.proposalResultCount", {
+                      result: proposalResultLabel(t, row.result),
+                      count: row.count,
+                    }),
+                  ),
+                ].join(" · ")}
+              </Text>
+            ) : null}
             <GridTable
               aria-label={t("slack.judgments.byChannel")}
               columns={CHANNEL_COLUMNS}
@@ -360,9 +392,11 @@ export function SlackJudgments({
                       {t(REASON_LABEL[item.reason])}
                     </GridTableCell>
                     <GridTableCell cardLabel={t("slack.judgments.answer")}>
-                      {item.answer
-                        ? t(ANSWER_LABEL[item.answer])
-                        : t("slack.judgments.answerNone")}
+                      {item.proposal
+                        ? `${t("agent.conversations.decision.propose_task")} · ${proposalStatus(t, item.proposal)}`
+                        : item.answer
+                          ? t(ANSWER_LABEL[item.answer])
+                          : t("slack.judgments.answerNone")}
                     </GridTableCell>
                     <GridTableCell cardLabel={t("slack.judgments.message")}>
                       <Link

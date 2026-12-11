@@ -51,11 +51,39 @@ fullname="$(kind_fullname)"
 kind_claim_cluster
 
 forward_pid=""
+follow_pids=""
 auth="$STATE_DIR/upgrade-auth-header"
 work="$STATE_DIR/upgrade-work"
+# follow_logs <tag> <component>...: keeps what those components' Pods log from
+# here on. A rollout deletes its old Pods and their logs with them, and what
+# an old api Pod answered while it shut down is what a failure after the
+# rollout needs.
+follow_logs() {
+  local tag="$1" component
+  shift
+  for component in "$@"; do
+    # kubectl itself, as in open_api: the pid is the one to end.
+    kubectl -n "$NAMESPACE" logs --follow --prefix --all-containers --since=1s \
+      --max-log-requests=10 -l "app.kubernetes.io/component=${component}" \
+      >"$work/followed-${component}-${tag}.log" 2>&1 &
+    follow_pids="${follow_pids} $!"
+  done
+}
+# Request lines of a healthy Pod would bury the few that matter.
+show_followed() {
+  local followed
+  for followed in "$work"/followed-*.log; do
+    [ -f "$followed" ] || continue
+    echo "-- ${followed##*/}: warnings, errors, 5xx and shutdown lines"
+    grep -E '"level":"(warn|error)"|server_error|Shutdown|Stopped accepting|drained|Connections closed' \
+      "$followed" | tail -n 150 || true
+  done
+}
 finish() {
   local status=$?
+  local pid
   [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
+  for pid in $follow_pids; do kill "$pid" 2>/dev/null || true; done
   rm -f "$auth" "$auth.approve"
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-upgrade: state after the failure" >&2
@@ -71,6 +99,7 @@ finish() {
       echo "-- logs ${job}" >&2
       k logs "job/${fullname}-${job}" --tail=60 >&2 || true
     done
+    show_followed >&2
   fi
   if [ -n "$created" ] && [ "${KEEP_CLUSTER:-}" != 1 ]; then
     "$here/up.sh" down || true
@@ -606,7 +635,7 @@ direct="$(k exec "deploy/${fullname}-api" -- env -u WORKER_IMAGES \
   UPGRADE_DEPLOYED_WORKER_GATEWAY_URL="$(env_of scheduler WORKER_GATEWAY_URL)" \
   WORKER_GATEWAY_URL="$(env_of scheduler WORKER_GATEWAY_URL)" \
   WORKER_IMAGE="$single_image" WORKER_IMAGE_RUNTIME="$runtime_a" \
-  bun run apps/control-host/src/api/upgrade-check.ts 2>&1 | jq -c 'select(.verdict?)' 2>/dev/null || true)"
+  bun run apps/control-host/src/cli/upgrade-check.ts 2>&1 | jq -c 'select(.verdict?)' 2>/dev/null || true)"
 echo "direct check before the rollback: ${direct}"
 echo "$direct" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
   fail "the direct check from the list to A did not say proceed"
@@ -653,6 +682,7 @@ next_workers final "$work/deployed-rolled-back.json" "$work/release-same.json" \
   >"$work/workers-same.json"
 jq -e --arg a "$digest_a" '[.images.workers[].digest] == [$a]' "$work/workers-same.json" >/dev/null ||
   fail "next-workers gave $(jq -c '[.images.workers[].digest]' "$work/workers-same.json") for the list that keeps A"
+follow_logs keep-a api egress-proxy
 upgrade_to "$work/workers-same.json"
 list_same="$(as_env "$(rendered "$work/workers-same.json")")"
 same_list "$list_same"
@@ -666,6 +696,9 @@ wait_turn "$s4" 2
 [ "$(worker_pods "$s4")" = "$worker_s4" ] || fail "S4 ran turn 2 in another Pod: $(worker_pods "$s4")"
 [ "$(launch_images "$s4")" = "$single_image" ] || fail "S4's launches are $(launch_images "$s4" | tr '\n' ' '), not the one on A"
 echo "S4's worker, started on the single image, ran turn 2 in ${worker_s4} after the list upgrade"
+show_followed
+echo "-- what S4's worker met at the gateway during the rollout"
+k logs "$worker_s4" --tail=60 | grep -E 'worker\.(gateway|failed|stopping)' || true
 [ "$(get "/v1/sessions/${s2}/usage" | jq .cost.reported_turn_count)" = 6 ] || fail "S2's six turns were not reported once each"
 [ "$(get "/v1/sessions/${s4}/usage" | jq .cost.reported_turn_count)" = 2 ] || fail "S4's two turns were not reported once each"
 pass

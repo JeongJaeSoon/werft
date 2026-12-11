@@ -315,7 +315,11 @@ export class PublicApi {
 // ---------------------------------------------------------------- database
 
 export function database(url: string): Pool {
-  return new Pool({ connectionString: url, max: 4 });
+  const pool = new Pool({ connectionString: url, max: 4 });
+  // A scene that stops PostgreSQL ends the idle clients' backends; pg-pool
+  // drops each and its next query connects anew, so the FATAL is no failure.
+  pool.on("error", () => {});
+  return pool;
 }
 
 // ---------------------------------------------------------------- objects

@@ -23,6 +23,7 @@ import {
   createPostgresDecisionLog,
   createPostgresSessionUnitOfWork,
   createPostgresUsageReader,
+  DatabaseIdentityStore,
   memberships,
   sessions,
   turns,
@@ -59,7 +60,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { releaseIn } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerPublicAuthRoutes } from "./routes/access-control/auth.ts";
@@ -106,7 +106,7 @@ integration("usage summary on PostgreSQL", () => {
       }),
       reader: createPostgresUsageReader(db),
       limits: {
-        executionSlotLimit: 10,
+        executionSeats: { seats: 10, basis: "configured" },
         queuedInputLimitPerSession: 20,
         storageLimitBytes: 1_073_741_824,
         maxTurnSeconds: 3600,
@@ -1459,7 +1459,7 @@ integration("installation figures over HTTP on PostgreSQL", () => {
             authorization,
             reader: createPostgresUsageReader(db),
             limits: {
-              executionSlotLimit: 10,
+              executionSeats: { seats: 10, basis: "configured" },
               queuedInputLimitPerSession: 20,
               storageLimitBytes: 1_073_741_824,
               maxTurnSeconds: 3600,

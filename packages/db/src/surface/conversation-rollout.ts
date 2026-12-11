@@ -3,11 +3,12 @@ import {
   type ConversationRollout,
   DEFAULT_USER_LOCALE,
   defaultReportMode,
+  isWorkspaceManager,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
   SLACK_NOTICE_MESSAGES,
   type UserLocale,
-  WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
+import { asWerftNotice } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
@@ -21,19 +22,14 @@ import { agents, memberships, users } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import {
-  createPostgresSlackOutboxStore,
-  noticeLocale,
-} from "./slack-outbox.ts";
+import { noticeLocale } from "./notice-locale.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
   type ConversationGate,
   conversationGate,
   rolloutOf,
 } from "../agents/index.ts";
-
-// The Slack notice approval is retired: nothing here reads or writes
-// `slack_notice_approvals`. Its rows stay until the table is dropped.
 
 type Place = { workspaceId: string; agentId: string };
 
@@ -47,7 +43,7 @@ async function lockAdminAndAgent(
   // Locks the account first, as lockedRole does for every role check, so a
   // disable committed while this waited is seen.
   const role = await lockedRole(tx, place.workspaceId, userId);
-  if (role === null || !WORKSPACE_MANAGER_ROLES.some((r) => r === role)) {
+  if (!isWorkspaceManager(role)) {
     return "not_admin";
   }
   return (await rolloutOf(tx, place, "no key update")) === null
@@ -62,7 +58,7 @@ const actorOf = (userId: string) => ({
 });
 
 /**
- * Whether the user is a live owner or admin of the workspace now, read
+ * Whether the user is a live admin of the workspace now, read
  * without a lock: for what a screen offers, not for a write.
  */
 export async function managesWorkspace(
@@ -83,7 +79,7 @@ export async function managesWorkspace(
       ),
     )
     .limit(1);
-  return WORKSPACE_MANAGER_ROLES.some((role) => role === row?.role);
+  return isWorkspaceManager(row?.role);
 }
 
 export type ConversationRolloutChange =
@@ -163,7 +159,10 @@ export async function setConversationRollout(
       ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
       : [];
     const cancelledTurns = cancelled.length;
-    const untoldThreads = await tellCancelledThreads(tx, cancelled);
+    const untoldThreads = await tellCancelledThreads(tx, cancelled, {
+      line: "rolloutLowered",
+      keyPrefix: ROLLOUT_LOWERED_NOTICE_KEY_PREFIX,
+    });
     // After the queue, as a channel's emergency stop takes the queue before
     // the same buffer rows.
     const bufferedDropped =
@@ -206,7 +205,7 @@ export async function setConversationRollout(
 }
 
 /**
- * Says once in each thread of the cancelled turns that the agent is off: the
+ * Says once in each thread of the cancelled turns why (`say.line`): the
  * thread's first turn carries the line, as a mention's failure line does. In
  * the agent's card language, else the product's; the requester's own locale
  * is not read. A thread with no Slack app or thread ts to say it in is
@@ -214,9 +213,10 @@ export async function setConversationRollout(
  * that fails is counted and leaves the cancellation, and the other lines, as
  * they are. The list of threads is read with the cancellation and fails it.
  */
-async function tellCancelledThreads(
+export async function tellCancelledThreads(
   tx: Database,
   turnIds: readonly string[],
+  say: { line: "rolloutLowered" | "dmOff"; keyPrefix: string },
 ): Promise<number> {
   let untold = 0;
   let wrote = false;
@@ -251,8 +251,11 @@ async function tellCancelledThreads(
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
-          body: { text: SLACK_NOTICE_MESSAGES[locale].rolloutLowered, locale },
-          dedupeKey: `${ROLLOUT_LOWERED_NOTICE_KEY_PREFIX}${thread.turnId}`,
+          body: asWerftNotice({
+            text: SLACK_NOTICE_MESSAGES[locale][say.line],
+            locale,
+          }),
+          dedupeKey: `${say.keyPrefix}${thread.turnId}`,
           sources: thread.sources,
           conversationTurnId: thread.turnId,
         });

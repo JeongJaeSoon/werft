@@ -7,6 +7,7 @@ import {
   type ConversationTurnDecision,
   conversationIdSchema,
   conversationTopicIdSchema,
+  slackTsSchema,
 } from "../domain/conversation.ts";
 import { memoryPathSchema } from "../domain/memory.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
@@ -58,17 +59,6 @@ export const CONVERSATION_TURN_FRESH_TEXT_MAX = 32_000;
 /** How long a topic's session lives past its last turn's end. */
 export const CONVERSATION_TOPIC_SESSION_IDLE_MS = 10 * 60_000;
 /**
- * How many topic sessions one runtime keeps alive; one more drops the one
- * idle longest. Each holds an engine process (docs: conversation runtime).
- */
-export const CONVERSATION_TOPIC_SESSION_LIMIT = 8;
-/**
- * How many turns one runtime runs at once, each of another topic. A running
- * turn holds its topic's session, which is not dropped under it, so this
- * never exceeds the sessions a runtime keeps.
- */
-export const CONVERSATION_RUNTIME_TURN_CONCURRENCY = 8;
-/**
  * How much a topic session may have been sent and said, in UTF-8 bytes, before
  * its next turn starts anew: four times the context assembler's cap.
  */
@@ -92,43 +82,89 @@ export type ConversationTurnScope = z.infer<typeof conversationTurnScopeSchema>;
 export const conversationTurnDecisionSchema = z.enum(
   CONVERSATION_TURN_DECISION_VALUES,
 );
-const ALL_DECISIONS = CONVERSATION_TURN_DECISION_VALUES;
+/**
+ * What a person's turn may end on, and the decision tools every runtime
+ * knows, whatever its release: one past these goes only to a runtime that
+ * said it knows it.
+ */
+const PERSON_DECISIONS = [
+  "reply",
+  "route_to_task",
+  "spawn_task",
+  "no_reply",
+] as const satisfies readonly ConversationTurnDecision[];
 const ANSWER_ONLY = ["reply", "no_reply"] as const;
+const AGENT_DECISIONS = [
+  ...ANSWER_ONLY,
+  "propose_task",
+] as const satisfies readonly ConversationTurnDecision[];
 /**
  * The decision tools each kind of turn requester is given: a person, and the
- * operator's own test turn, all four; an agent (a Slack bot) only to answer or
- * stay quiet, as the agent's own unasked turn (`agent`): an unasked message
- * never makes a task or hands one on. One table, for what the runtime loads and
- * what the server checks again.
+ * operator's own test turn, the four that answer, make a task or hand one on;
+ * another agent (a Slack bot) only to answer or stay quiet; the agent's own
+ * unasked turn (`agent`) those and to propose a task, which starts nothing
+ * until a person starts it: an unasked message never makes a task or hands
+ * one on. One table, for what the runtime loads and what the server checks
+ * again.
  */
 const DECISION_TOOLS_BY_REQUESTER: Record<
   string,
   readonly ConversationTurnDecision[]
 > = {
-  user: ALL_DECISIONS,
-  slack_user: ALL_DECISIONS,
-  operator: ALL_DECISIONS,
+  user: PERSON_DECISIONS,
+  slack_user: PERSON_DECISIONS,
+  operator: PERSON_DECISIONS,
   slack_bot: ANSWER_ONLY,
-  agent: ANSWER_ONLY,
+  agent: AGENT_DECISIONS,
 };
 /**
  * The decision tools of a turn whose requester is of `kind`; a kind not
  * known gets the fewest. A DM's turn gets the same as a channel's: its task
- * is bound to the DM thread.
+ * is bound to the DM thread. `runtimeKnows` is what the runtime that takes
+ * the turn said it knows (`known_decision_tools`): one that said nothing is
+ * given none past the first four, which it would not parse.
  */
 export function conversationDecisionTools(
   kind: string,
   _place: ConversationKind = "channel",
+  runtimeKnows: readonly string[] = [],
 ): readonly ConversationTurnDecision[] {
-  return Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
+  const tools = Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
     ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
     : ANSWER_ONLY;
+  return conversationDecisionToolsKnown(tools, runtimeKnows);
 }
+
+/**
+ * Of a turn's decision tools, those a runtime that said it knows
+ * `runtimeKnows` can parse: the first four, and the others it named.
+ */
+export function conversationDecisionToolsKnown(
+  tools: readonly ConversationTurnDecision[],
+  runtimeKnows: readonly string[] = [],
+): ConversationTurnDecision[] {
+  return tools.filter(
+    (tool) =>
+      (PERSON_DECISIONS as readonly string[]).includes(tool) ||
+      runtimeKnows.includes(tool),
+  );
+}
+
+/** Most messages a proposal may name as what it rests on. */
+export const CONVERSATION_PROPOSAL_EVIDENCE_MAX = 20;
+/** The longest words a proposal is posted with: one Slack section's text. */
+export const CONVERSATION_PROPOSAL_TEXT_MAX = 3_000;
 
 const decisionReasonSchema = z
   .string()
   .min(1)
   .max(CONVERSATION_TURN_REASON_MAX);
+// A task as a turn drafts it, to start now or to propose.
+const taskDraftShape = {
+  goal: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
+  done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
+  repository: z.string().min(1).max(128).optional(),
+};
 /**
  * The one decision a turn's model makes, as its decision tool was called. The
  * reply's body is kept as the turn's answer, and a new task's goal, end and
@@ -155,14 +191,27 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
   z
     .object({
       tool: z.literal("spawn_task"),
-      goal: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
-      done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
-      repository: z.string().min(1).max(128).optional(),
+      ...taskDraftShape,
       reason: decisionReasonSchema,
     })
     .strict(),
   z
     .object({ tool: z.literal("no_reply"), reason: decisionReasonSchema })
+    .strict(),
+  z
+    .object({
+      tool: z.literal("propose_task"),
+      // What the thread is told, above the proposal's [Start].
+      body: z.string().trim().min(1).max(CONVERSATION_PROPOSAL_TEXT_MAX),
+      // The task a person may start, drafted as spawn_task drafts its own.
+      ...taskDraftShape,
+      // The messages it rests on, by the ts a read gave: places, never text.
+      evidence: z
+        .array(slackTsSchema)
+        .max(CONVERSATION_PROPOSAL_EVIDENCE_MAX)
+        .optional(),
+      reason: decisionReasonSchema,
+    })
     .strict(),
 ]);
 export type ConversationDecision = z.infer<typeof conversationDecisionSchema>;
@@ -278,6 +327,16 @@ export const conversationNextTurnRequestSchema = z
       .min(0)
       .max(CONVERSATION_NEXT_TURN_MAX_WAIT_MS)
       .optional(),
+    /**
+     * How many turns the runtime runs at once, as its memory allows; a
+     * runtime older than this field sends none.
+     */
+    turns_at_once: z.number().int().min(1).optional(),
+    /**
+     * The decision tools the runtime knows, by name; a runtime older than
+     * this field sends none, and is given none past the first four.
+     */
+    known_decision_tools: z.array(z.string().min(1).max(64)).max(32).optional(),
   })
   .strict();
 export type ConversationNextTurnRequest = z.infer<
@@ -328,6 +387,8 @@ export const CONVERSATION_READ_TOOL_VALUES = [
   "read_turns",
   // The conversation's tasks that have not ended.
   "list_open_tasks",
+  // The task of the current topic's own thread: its status and last steps.
+  "read_task_progress",
 ] as const;
 export const conversationReadToolSchema = z.enum(CONVERSATION_READ_TOOL_VALUES);
 export type ConversationReadTool = z.infer<typeof conversationReadToolSchema>;

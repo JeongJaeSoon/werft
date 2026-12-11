@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { SessionStatus } from "@werft-ai/contracts";
+import { isWorkspaceManager, type SessionStatus } from "@werft-ai/contracts";
 import type {
   MemberStore,
   MembershipRole,
@@ -24,9 +24,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { actorStillMember, leftWithoutAdmin } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { disconnectWorkspaceMcpOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -36,17 +34,30 @@ import {
   users,
   webSessions,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
+import {
+  insertPrincipalReceipt,
+  markAwaitingTakeover,
+  releaseAwaitingTakeover,
+  takeOverSession,
+} from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
+import { actorStillMember, leftWithoutAdmin } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 const TAKEOVER = "takeover";
 
 type SetAccessInput = Parameters<MemberStore["setAccess"]>[0];
+
+/** What else ends with a person's access, in the transaction that cuts it. */
+export type AccessCut = (
+  tx: Database,
+  userId: string,
+  workspaceId: string | null,
+) => Promise<unknown>;
 
 const OPERATIONS = {
   membership: { true: "disable_member", false: "enable_member" },
@@ -60,10 +71,10 @@ async function cutOff(
   tx: Database,
   userId: string,
   workspaceId: string | null,
+  onAccessCut: AccessCut,
 ) {
-  const inWorkspace = (
-    column: typeof apiKeys.workspaceId | typeof sessions.workspaceId,
-  ) => (workspaceId === null ? undefined : eq(column, workspaceId));
+  const inWorkspace = (column: typeof apiKeys.workspaceId) =>
+    workspaceId === null ? undefined : eq(column, workspaceId);
   const sessionsRevoked = await tx
     .update(webSessions)
     .set({ revokedAt: DB_NOW })
@@ -87,21 +98,8 @@ async function cutOff(
     workspaceId,
     userId,
   );
-  const awaiting = await tx
-    .update(sessions)
-    .set({ takeoverRequiredAt: DB_NOW, updatedAt: new Date() })
-    .where(
-      and(
-        eq(sessions.createdByUserId, userId),
-        inWorkspace(sessions.workspaceId),
-        ne(sessions.admissionState, "closed"),
-        isNull(sessions.takeoverRequiredAt),
-      ),
-    )
-    .returning({ id: sessions.id });
-  // Calls to a workspace MCP server go out under the external account of
-  // whoever connected it; that stops with their access.
-  await disconnectWorkspaceMcpOf(tx, userId, workspaceId);
+  const awaiting = await markAwaitingTakeover(tx, userId, workspaceId);
+  await onAccessCut(tx, userId, workspaceId);
   return {
     disabled: true as const,
     revokedWebSessions: sessionsRevoked.length,
@@ -114,32 +112,28 @@ async function cutOff(
 // Sessions no manager has taken over yet go back to the person who asked for
 // them, wherever they are live again; the cookies and keys stay revoked. Only
 // in the workspaces whose memberships this transaction holds: elsewhere a
-// disable could commit after the liveness read below.
+// disable could commit after the liveness read below. The tables are written
+// as the quoted names drizzle renders: the sessions function only takes SQL
+// written here.
 async function release(
   tx: Database,
   userId: string,
   workspaceId: string | null,
 ) {
-  const released = await tx
-    .update(sessions)
-    .set({ takeoverRequiredAt: null, updatedAt: new Date() })
-    .where(
-      and(
-        eq(sessions.createdByUserId, userId),
-        workspaceId === null
-          ? undefined
-          : eq(sessions.workspaceId, workspaceId),
-        isNotNull(sessions.takeoverRequiredAt),
-        sql`exists (select 1 from ${memberships} join ${users} on ${users.id} = ${memberships.userId} where ${memberships.workspaceId} = ${sessions.workspaceId} and ${memberships.userId} = ${userId} and ${memberships.disabledAt} is null and ${users.disabledAt} is null)`,
-      ),
-    )
-    .returning({ id: sessions.id });
+  const released = await releaseAwaitingTakeover(
+    tx,
+    userId,
+    workspaceId,
+    (workspace) =>
+      sql`exists (select 1 from "memberships" join "users" on "users"."id" = "memberships"."user_id" where "memberships"."workspace_id" = ${workspace} and "memberships"."user_id" = ${userId} and "memberships"."disabled_at" is null and "users"."disabled_at" is null)`,
+  );
   return { disabled: false as const, sessionsReleased: released.length };
 }
 
 async function setAccess(
   db: Database,
   input: SetAccessInput,
+  onAccessCut: AccessCut,
 ): Promise<SetAccessResult> {
   const { actor, scope, disabled } = input;
   const userId = input.userId.toLowerCase();
@@ -240,14 +234,14 @@ async function setAccess(
       const otherLiveAdmins = locked.filter(
         (row) =>
           row.workspaceId === workspaceId &&
-          row.role === "admin" &&
+          isWorkspaceManager(row.role) &&
           live(row) &&
           row.userId !== userId,
       );
       if (
         disabled &&
         current === null &&
-        target.role === "admin" &&
+        isWorkspaceManager(target.role) &&
         otherLiveAdmins.length === 0
       ) {
         return { outcome: "last_admin" };
@@ -313,6 +307,7 @@ async function setAccess(
             tx,
             userId,
             scope === "membership" ? workspaceId : null,
+            onAccessCut,
           )),
           agentsLeftWithoutAdmin: await agentsEmptiedByDisable(
             tx,
@@ -364,12 +359,15 @@ async function setAccess(
   });
 }
 
-export function createPostgresMemberStore(db: Database): MemberStore {
+export function createPostgresMemberStore(
+  db: Database,
+  onAccessCut: AccessCut,
+): MemberStore {
   return {
     // The locked count above refuses the last admin first; the trigger at
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
-      setAccess(db, input).catch((error: unknown) => {
+      setAccess(db, input, onAccessCut).catch((error: unknown) => {
         if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
         throw error;
       }),
@@ -431,30 +429,13 @@ export function createPostgresMemberStore(db: Database): MemberStore {
         if (!(await actorStillMember(tx, input.principal))) {
           return { outcome: "actor_inactive" };
         }
-        const [session] = await tx
-          .select({ takeoverRequiredAt: sessions.takeoverRequiredAt })
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.id, sessionId),
-              eq(sessions.ownerId, input.principal.ownerId),
-              eq(sessions.workspaceId, input.workspaceId),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!session) return { outcome: "not_found" };
-        if (session.takeoverRequiredAt === null) {
-          return { outcome: "not_awaiting" };
-        }
-        await tx
-          .update(sessions)
-          .set({
-            createdByUserId: input.newRequesterId,
-            takeoverRequiredAt: null,
-            updatedAt: new Date(),
-          })
-          .where(eq(sessions.id, sessionId));
+        const taken = await takeOverSession(tx, {
+          sessionId,
+          ownerId: input.principal.ownerId,
+          workspaceId: input.workspaceId,
+          newRequesterId: input.newRequesterId,
+        });
+        if (taken !== "taken_over") return { outcome: taken };
         const receiptId = randomUUID();
         await insertPrincipalReceipt(tx, input.principal, {
           id: receiptId,

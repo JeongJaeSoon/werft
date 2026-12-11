@@ -5,18 +5,15 @@ import {
   type DeleteWorkspaceMcpServerResponse,
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
-  isStorableIdentifier,
   type PutWorkspaceMcpBearerTokenRequest,
   type PutWorkspaceMcpDefaultInstallRequest,
   type PutWorkspaceMcpDefaultInstallResponse,
   type PutWorkspaceMcpOAuthClientRequest,
   type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
-  SESSION_WORKSPACE_MCP_SERVERS_MAX,
   type StartWorkspaceMcpOAuthResponse,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
-  WORKSPACE_MCP_UNLISTABLE_HINTS,
   type WorkspaceMcpServer,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
@@ -24,32 +21,33 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   NOT_FOUND,
   requirePermitted,
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
-import {
-  type WorkspaceMcpToolRules,
-  workspaceMcpToolBlocker,
-} from "../../catalog/index.ts";
 import { hashToken } from "../../token-hash.ts";
-import {
-  installationHostsRetry,
-  installationHostsUnknown,
-} from "../ports/installation-hosts.ts";
 import type {
   ManagerCheck,
   WorkspaceMcpCredential,
   WorkspaceMcpNetwork,
   WorkspaceMcpOAuthPin,
-  WorkspaceMcpRefreshDecision,
-  WorkspaceMcpRefreshInput,
   WorkspaceMcpRevocation,
   WorkspaceMcpServerNetwork,
   WorkspaceMcpServerRecord,
   WorkspaceMcpStore,
 } from "../ports/workspace-mcp-store.ts";
+import { createWorkspaceMcpCredentials } from "./credentials.ts";
+import { createWorkspaceMcpNetwork } from "./network.ts";
+import {
+  CONNECTION_CHANGED,
+  NO_CREDENTIAL,
+  notDone,
+  refused,
+  remoteCall,
+} from "./refusals.ts";
 import {
   authorizationUrl,
   discover,
@@ -57,23 +55,18 @@ import {
   listTools,
   manualAuthMethod,
   pkcePair,
-  refreshTokens,
   registerClient,
   revokeToken,
   scopeWidens,
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./remote.ts";
+import { workspaceMcpServerViewOf } from "./server-view.ts";
 
 // Workspace MCP servers: admins
 // register, connect and disconnect them from a console session; any member
 // reads them. No message or detail below carries a credential or an
 // upstream body.
-
-/** Refresh when the access token has at most this left. */
-const REFRESH_AHEAD_MS = 60_000;
-/** A failed refresh is not tried again for this long. */
-const REFRESH_BACKOFF_MS = 30_000;
 
 export type WorkspaceMcpServiceDeps = {
   authorization: AuthorizationPolicy;
@@ -113,44 +106,6 @@ export type WorkspaceMcpServiceDeps = {
   newId?: () => string;
 };
 
-const refused = (reasonCode: string, message: string) =>
-  new SessionServiceError("BAD_REQUEST", message, undefined, {
-    reason_code: reasonCode,
-  });
-
-/** A refusal from the remote server, by what the admin can do about it. */
-function remoteRefusal(error: WorkspaceMcpRemoteError): SessionServiceError {
-  if (error.reason === "installation_hosts_pending") {
-    return new SessionServiceError(
-      "BACKEND_UNAVAILABLE",
-      error.message,
-      undefined,
-      { reason_code: error.reason },
-    );
-  }
-  if (error.reason === "unreachable" || error.reason === "mcp_failed") {
-    return new SessionServiceError(
-      "BACKEND_UNAVAILABLE",
-      error.message,
-      undefined,
-      {
-        reason_code: `mcp_${error.reason === "unreachable" ? "unreachable" : "failed"}`,
-      },
-    );
-  }
-  return new SessionServiceError("BAD_REQUEST", error.message, undefined, {
-    reason_code: error.reason,
-    ...(error.oauthError === null ? {} : { oauth_error: error.oauthError }),
-  });
-}
-
-/** Asked of a server that takes no credential: a token, OAuth, a disconnect. */
-const NO_CREDENTIAL = () =>
-  refused(
-    "no_credential",
-    "This server takes no credential: there is nothing to set or take out",
-  );
-
 /** What a call goes with; null for a server that takes no credential. */
 const tokenOf = (credential: WorkspaceMcpCredential): string | null =>
   credential.kind === "none"
@@ -159,121 +114,17 @@ const tokenOf = (credential: WorkspaceMcpCredential): string | null =>
       ? credential.token
       : credential.accessToken;
 
-const notDone = (outcome: "not_found" | "actor_inactive") =>
-  outcome === "not_found" ? NOT_FOUND() : ACTOR_INACTIVE();
-
-const CONNECTION_CHANGED = () =>
-  refused(
-    "connection_changed",
-    "The server's connection changed while this was under way; try again",
-  );
-
-async function remoteCall<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    if (error instanceof WorkspaceMcpRemoteError) throw remoteRefusal(error);
-    throw error;
-  }
-}
-
-const person = (value: { userId: string; displayName: string } | null) =>
-  value === null
-    ? null
-    : { user_id: value.userId, display_name: value.displayName };
-
-/** A server's tool rules as the shared decision reads them. */
-export function workspaceMcpToolRulesOf(
-  record: Pick<
-    WorkspaceMcpServerRecord,
-    "toolDefault" | "toolsReadOnly" | "toolChoices"
-  >,
-): WorkspaceMcpToolRules {
-  return {
-    toolDefault: record.toolDefault,
-    readOnly: record.toolsReadOnly,
-    choices: record.toolChoices,
-  };
-}
-
-/** A default a later release stored lets as much through as `read_only`. */
-export const toolDefaultView = (value: string) =>
-  value === "allow_all" ? "allow_all" : "read_only";
-
-const unlistableView = (
-  value: WorkspaceMcpServerRecord["toolsUnlistable"],
-): WorkspaceMcpServer["tools_unlistable"] => {
-  const hint = WORKSPACE_MCP_UNLISTABLE_HINTS.find(
-    (known) => known === value?.hint,
-  );
-  return value === null || hint === undefined
-    ? null
-    : { tool: value.tool, hint, value: value.value };
-};
-
-export function workspaceMcpServerViewOf(
-  record: WorkspaceMcpServerRecord,
-  redirectUri: string | null,
-): WorkspaceMcpServer {
-  const { oauth, connection } = record;
-  return {
-    id: record.id,
-    name: record.name,
-    url: record.url,
-    auth_kind: record.authKind,
-    redirect_uri: record.authKind === "oauth" ? redirectUri : null,
-    oauth:
-      oauth === null
-        ? null
-        : {
-            issuer: oauth.issuer,
-            scope: oauth.scope,
-            client_registration: oauth.client?.registration ?? null,
-            client_id: oauth.client?.clientId ?? null,
-            has_client_secret: record.hasClientSecret,
-            dcr_supported: oauth.registrationEndpoint !== null,
-          },
-    bearer: record.authKind === "bearer" ? { last4: record.bearerLast4 } : null,
-    connection: {
-      state: connection.state,
-      reauth_reason: connection.reauthReason,
-      connected_by: person(connection.connectedBy),
-      connected_at: connection.connectedAt?.toISOString() ?? null,
-      granted_scope: connection.grantedScope,
-      access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
-    },
-    tool_default: toolDefaultView(record.toolDefault),
-    tools: record.tools.map((tool) => {
-      const choice = Object.hasOwn(record.toolChoices, tool.name)
-        ? record.toolChoices[tool.name]
-        : undefined;
-      return {
-        name: tool.name,
-        description: tool.description,
-        read_only: record.toolsReadOnly.includes(tool.name),
-        choice:
-          choice === undefined ? null : choice === "allow" ? "allow" : "block",
-        allowed:
-          workspaceMcpToolBlocker(
-            workspaceMcpToolRulesOf(record),
-            tool.name,
-            [],
-          ) === null,
-      };
-    }),
-    tools_skipped: record.toolsSkipped,
-    tools_read_at: record.toolsReadAt?.toISOString() ?? null,
-    tools_unlistable: unlistableView(record.toolsUnlistable),
-    default_install: record.defaultInstall,
-    created_by: person(record.createdBy),
-    created_at: record.createdAt.toISOString(),
-  };
-}
-
 export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   const { authorization, store, remote } = deps;
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? (() => crypto.randomUUID());
+  const { checkUrl, judgedNetwork, remoteFor } =
+    createWorkspaceMcpNetwork(deps);
+  const { credentialFor } = createWorkspaceMcpCredentials({
+    store,
+    remoteFor,
+    now,
+  });
 
   const view = (record: WorkspaceMcpServerRecord) =>
     workspaceMcpServerViewOf(record, deps.redirectUriFor(record.id));
@@ -284,16 +135,9 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       id: caller.ownerId,
     });
     const userId = caller.actor?.userId;
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user" ||
-      !userId
-    ) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
+    if (consoleUserOf(caller) === null || !userId) {
+      throw consoleSessionRequired(
         "Workspace MCP servers are changed from a signed-in console session, not with an API key",
-        undefined,
-        { reason_code: "web_session_required" },
       );
     }
     if (!deps.secretStoreOn) throw SECRET_STORE_OFF();
@@ -304,125 +148,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     const record = await store.get(caller.ownerId, serverId);
     if (record === null) throw NOT_FOUND();
     return record;
-  }
-
-  function checkUrl(url: string): void {
-    if (!isStorableIdentifier(url)) {
-      throw refused(
-        "url_invalid",
-        "The URL may hold no control character or lone surrogate",
-      );
-    }
-    if (!URL.canParse(url))
-      throw refused("url_invalid", "The URL is not a URL");
-    const parsed = new URL(url);
-    if (
-      parsed.username !== "" ||
-      parsed.password !== "" ||
-      parsed.hash !== "" ||
-      url.includes("#")
-    ) {
-      throw refused(
-        "url_invalid",
-        "The URL may hold no user name, password or fragment",
-      );
-    }
-    const problem = deps.serverUrlProblem(url);
-    if (problem !== null) {
-      throw refused(
-        problem,
-        problem === "url_insecure"
-          ? "The URL must be https"
-          : "The URL must name its host, not an address",
-      );
-    }
-  }
-
-  /**
-   * What the URL resolves to, before anything is sent to it. A private one
-   * only once the manager acknowledged it; plain http only for a private one.
-   */
-  async function judgedNetwork(
-    url: string,
-    acknowledged: boolean,
-  ): Promise<WorkspaceMcpNetwork> {
-    const judged = await deps.serverNetwork(url);
-    if ("problem" in judged) {
-      if (judged.problem === "unreachable") {
-        throw new SessionServiceError(
-          "BACKEND_UNAVAILABLE",
-          "The server's name did not resolve",
-          undefined,
-          { reason_code: "mcp_unreachable" },
-        );
-      }
-      if (
-        judged.problem === "installation_hosts_unavailable" ||
-        judged.problem === "installation_hosts_pending"
-      ) {
-        const unknown = installationHostsUnknown(
-          judged.cause,
-          judged.problem === "installation_hosts_pending",
-        );
-        const retry = installationHostsRetry(judged.cause);
-        throw new SessionServiceError(
-          "BACKEND_UNAVAILABLE",
-          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was sent or saved${retry === undefined ? "" : ", try again"}`,
-          retry,
-          { reason_code: judged.problem },
-        );
-      }
-      throw refused(
-        "address_not_allowed",
-        "The server resolves to an address this server may not call",
-      );
-    }
-    if (judged.network === "private") {
-      if (!acknowledged) {
-        throw refused(
-          "private_address_unacknowledged",
-          "The server is on the internal network. Werft sends it the agents' MCP requests and the credential stored for it; send acknowledge_private: true once you have checked it is an MCP server you run",
-        );
-      }
-      return "private";
-    }
-    if (new URL(url).protocol !== "https:") {
-      throw refused(
-        "url_insecure",
-        "Plain http is only for a server on the internal network",
-      );
-    }
-    return "public";
-  }
-
-  /**
-   * What a server's requests go out with: its own origin under the policy
-   * of the network it was registered on. Every other URL a public server
-   * names (metadata, an authorization server elsewhere) is held to the
-   * public policy too, since only newly registered servers are public; a
-   * private one's, as one carried from the operator's list may hold, and
-   * a server from before the network column stay under `remote`.
-   */
-  function remoteFor(server: {
-    url: string;
-    network: WorkspaceMcpNetwork | null;
-  }): WorkspaceMcpRemoteDeps {
-    const own =
-      server.network === "private"
-        ? deps.privateRemote
-        : server.network === "public"
-          ? deps.publicRemote
-          : undefined;
-    if (own === undefined) return remote;
-    const elsewhere =
-      server.network === "public" ? (deps.publicRemote ?? remote) : remote;
-    const origin = new URL(server.url).origin;
-    const at = (url: string) =>
-      URL.canParse(url) && new URL(url).origin === origin ? own : elsewhere;
-    return {
-      http: (request) => at(request.url).http(request),
-      allowsUrl: (url) => at(url).allowsUrl(url),
-    };
   }
 
   function oauthOf(record: WorkspaceMcpServerRecord): WorkspaceMcpOAuthPin {
@@ -464,109 +189,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     });
   }
 
-  function decideRefresh(at: Date) {
-    return async (
-      input: WorkspaceMcpRefreshInput,
-    ): Promise<WorkspaceMcpRefreshDecision> => {
-      const { connection } = input.server;
-      const expiresAt = connection.accessExpiresAt;
-      if (
-        expiresAt === null ||
-        expiresAt.getTime() - at.getTime() > REFRESH_AHEAD_MS
-      ) {
-        return { kind: "keep" };
-      }
-      if (input.refreshToken === null || input.oauth.client === null) {
-        return expiresAt.getTime() <= at.getTime()
-          ? { kind: "reauth", reason: "expired", dropClient: false }
-          : { kind: "keep" };
-      }
-      const failedAt = connection.refreshFailedAt;
-      // Waiting out an earlier failure writes nothing, so the retry stays
-      // due 30 s after that failure however often the route asks.
-      if (
-        failedAt !== null &&
-        at.getTime() - failedAt.getTime() < REFRESH_BACKOFF_MS
-      ) {
-        return { kind: "keep" };
-      }
-      try {
-        const tokens = await refreshTokens(remoteFor(input.server), {
-          pin: input.oauth,
-          client: input.oauth.client,
-          clientSecret: input.clientSecret,
-          refreshToken: input.refreshToken,
-          now: at,
-        });
-        if (
-          tokens.scope !== null &&
-          scopeWidens(tokens.scope, connection.grantedScope)
-        ) {
-          return { kind: "reauth", reason: "scope_widened", dropClient: false };
-        }
-        return {
-          kind: "store",
-          tokens,
-          grantedScope: tokens.scope ?? connection.grantedScope,
-        };
-      } catch (error) {
-        if (!(error instanceof WorkspaceMcpRemoteError)) throw error;
-        // Held or refused for where it would go, not failed: nothing was
-        // sent, so no back-off is written and the caller is told why.
-        if (
-          error.reason === "installation_hosts_pending" ||
-          error.reason === "address_not_allowed"
-        ) {
-          throw error;
-        }
-        if (error.oauthError === "invalid_grant") {
-          return { kind: "reauth", reason: "invalid_grant", dropClient: false };
-        }
-        if (error.oauthError === "invalid_client") {
-          return {
-            kind: "reauth",
-            reason: "invalid_client",
-            dropClient: input.oauth.client.registration === "dcr",
-          };
-        }
-        // A refusal that has outlasted the token is not worth waiting out:
-        // say so on the connection instead of leaving it active.
-        return failedAt !== null && expiresAt.getTime() <= at.getTime()
-          ? { kind: "reauth", reason: "expired", dropClient: false }
-          : { kind: "backoff" };
-      }
-    };
-  }
-
-  /**
-   * The credential to send a server's calls with, refreshed first when the
-   * access token is about to expire. Null when there is none to use.
-   */
-  async function credentialFor(
-    workspaceId: string,
-    serverId: string,
-  ): Promise<WorkspaceMcpCredential | null> {
-    const credential = await store.credentialOf(workspaceId, serverId);
-    if (credential?.kind !== "oauth") return credential;
-    const at = now();
-    if (
-      credential.expiresAt === null ||
-      credential.expiresAt.getTime() - at.getTime() > REFRESH_AHEAD_MS
-    ) {
-      return credential;
-    }
-    await store.refresh(workspaceId, serverId, decideRefresh(at));
-    const fresh = await store.credentialOf(workspaceId, serverId);
-    if (
-      fresh?.kind === "oauth" &&
-      fresh.expiresAt !== null &&
-      fresh.expiresAt <= at
-    ) {
-      return null;
-    }
-    return fresh;
-  }
-
   /**
    * Reads the tool list with the stored credential; a failure, or a
    * connection that changed meanwhile, leaves the list as it was.
@@ -585,22 +207,18 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     if (credential === null) return record;
     const token = tokenOf(credential);
     try {
-      const { tools, skipped, unlistable } = await listTools(
-        remoteFor(record),
-        {
-          url: record.url,
-          serverName: record.name,
-          token,
-        },
-      );
+      const listed = await listTools(remoteFor(record), {
+        url: record.url,
+        serverName: record.name,
+        token,
+        now,
+      });
       const saved = await store.saveTools({
         ...check,
         workspaceId: record.workspaceId,
         serverId: record.id,
         generation: record.connection.generation,
-        tools,
-        skipped,
-        unlistable,
+        ...listed,
         readAt: now(),
       });
       return saved.outcome === "saved" ? saved.record : record;
@@ -721,7 +339,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         oauth,
         bearerToken: body.auth_kind === "bearer" ? body.token : null,
         network,
-        max: SESSION_WORKSPACE_MCP_SERVERS_MAX,
       });
       switch (result.outcome) {
         case "created":
@@ -736,11 +353,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
             "Another MCP server already has that name",
             undefined,
             { reason_code: "name_taken" },
-          );
-        case "quota_exceeded":
-          throw new SessionServiceError(
-            "MCP_SERVER_QUOTA_EXCEEDED",
-            `The workspace's MCP settings would be larger than a session carries (${SESSION_WORKSPACE_MCP_SERVERS_MAX} servers)`,
           );
         default:
           throw ACTOR_INACTIVE();
@@ -1053,11 +665,12 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
       }
       const token = tokenOf(credential);
-      const { tools, skipped, unlistable } = await remoteCall(() =>
+      const listed = await remoteCall(() =>
         listTools(remoteFor(record), {
           url: record.url,
           serverName: record.name,
           token,
+          now,
         }),
       );
       const saved = await store.saveTools({
@@ -1065,9 +678,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         workspaceId: record.workspaceId,
         serverId: record.id,
         generation: record.connection.generation,
-        tools,
-        skipped,
-        unlistable,
+        ...listed,
         readAt: now(),
       });
       if (saved.outcome === "stale") throw CONNECTION_CHANGED();

@@ -1,0 +1,667 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { isIP } from "node:net";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  parseEgressDestinationId,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  createDatabaseAgentAuthority,
+  createDatabaseIdentityReader,
+  createPostgresDecisionLog,
+  createPostgresEgressDestinationStore,
+  memberships,
+  providerConnections,
+  users,
+  workspaces,
+} from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  callerFor,
+  createAuthorizationPolicy,
+  createEgressDestinationService,
+  type EgressDestinationService,
+  type EgressDestinationServiceDeps,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { connectionNetworkCheck } from "./connection-network.ts";
+import {
+  egressCredentialHosts,
+  egressCredentialRoute,
+} from "./egress-credential-route.ts";
+
+// Allowed addresses over the real policy, store, address judgment and
+// credential-route check; only name resolution is a table.
+
+const NAMES: Record<string, string[]> = {
+  "api.example.com": ["93.184.216.34"],
+  "docs.example.com": ["93.184.216.35"],
+  "db.corp": ["10.0.3.15"],
+  "rebound.corp": ["169.254.169.254"],
+  "local.corp": ["127.0.0.1"],
+  "mixed.corp": ["10.0.0.5", "93.184.216.34"],
+  postgres: ["10.0.0.9"],
+  "github.com": ["140.82.112.3"],
+  "llm.example.com": ["93.184.216.40"],
+  "mcp.example.com": ["93.184.216.41"],
+  "registry.npmjs.org": ["104.16.0.35"],
+};
+
+/** A name from the table; an IP address answers itself, as the resolver does. */
+const lookup = async (host: string) => {
+  const answer = isIP(host) === 0 ? NAMES[host] : [host];
+  if (answer === undefined) throw new Error("ENOTFOUND");
+  return answer.map((address) => ({
+    address,
+    family: address.includes(":") ? 6 : 4,
+  }));
+};
+
+let pool: PGlite;
+let db: schema.Database;
+let service: EgressDestinationService;
+let deps: EgressDestinationServiceDeps;
+let store: ReturnType<typeof createPostgresEgressDestinationStore>;
+let mcpServersOfA: string[];
+const ws = { a: "", b: "" };
+const people = { admin: "", member: "", adminB: "" };
+const agentsOf = { a: "", b: "" };
+
+function caller(
+  workspaceId: string,
+  userId: string,
+  role: WorkspaceRole,
+): Caller {
+  return callerFor(
+    {
+      kind: "user",
+      id: userId,
+      workspace_id: workspaceId,
+      role,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+}
+const admin = () => caller(ws.a, people.admin, "admin");
+const member = () => caller(ws.a, people.member, "member");
+const adminB = () => caller(ws.b, people.adminB, "admin");
+const adminKey = () =>
+  callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: ws.a,
+      workspace_id: ws.a,
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId: people.admin },
+  );
+
+// The policy grants an admin person workspace.manage on any surface (and
+// refuses every API key, stored or not, before the service looks further);
+// only the web-session check in the service stands between this caller and
+// the list.
+const adminOnApi = () =>
+  callerFor(
+    {
+      kind: "user",
+      id: people.admin,
+      workspace_id: ws.a,
+      role: "admin",
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+  );
+
+async function refusal(run: Promise<unknown>) {
+  try {
+    await run;
+  } catch (error) {
+    if (!(error instanceof SessionServiceError)) throw error;
+    return {
+      code: error.code,
+      reason: (error.details as { reason_code?: string } | null)?.reason_code,
+    };
+  }
+  throw new Error("not refused");
+}
+
+async function receipts(workspaceId: string) {
+  const { rows } = await pool.query<{ operation: string; result: unknown }>(
+    "SELECT operation, result FROM receipts WHERE owner_id = $1 ORDER BY created_at, id",
+    [workspaceId],
+  );
+  return rows;
+}
+
+async function rowCount(): Promise<number> {
+  const { rows } = await pool.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM workspace_egress_destinations",
+  );
+  return rows[0]?.n ?? -1;
+}
+
+beforeEach(async () => {
+  pool = await migratedPGlite();
+  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  ws.a = crypto.randomUUID();
+  ws.b = crypto.randomUUID();
+  people.admin = crypto.randomUUID();
+  people.member = crypto.randomUUID();
+  people.adminB = crypto.randomUUID();
+  for (const [id, slug] of [
+    [ws.a, "egress-a"],
+    [ws.b, "egress-b"],
+  ] as const) {
+    await db.insert(workspaces).values({ id, slug, name: slug });
+  }
+  for (const [who, workspaceId, role] of [
+    ["admin", ws.a, "admin"],
+    ["member", ws.a, "member"],
+    ["adminB", ws.b, "admin"],
+  ] as const) {
+    await db.insert(users).values({
+      id: people[who],
+      email: `${who.toLowerCase()}@example.com`,
+      displayName: who,
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: people[who], role });
+  }
+  for (const key of ["a", "b"] as const) {
+    agentsOf[key] = crypto.randomUUID();
+    await fixtureAgent(
+      db,
+      {
+        id: agentsOf[key],
+        workspaceId: ws[key],
+        managingTeamId: await fixtureTeam(db, ws[key]),
+        slug: `agent-${key}`,
+        name: `agent-${key}`,
+      },
+      { userId: key === "a" ? people.admin : people.adminB },
+    );
+  }
+  await db.insert(providerConnections).values({
+    id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+    definition: {
+      kind: "anthropic",
+      endpoint: "https://llm.example.com",
+      auth: { kind: "api_key", stored: "connection:llm" },
+    },
+    credentialSource: "stored",
+    origin: "import",
+  });
+  store = createPostgresEgressDestinationStore(db);
+  mcpServersOfA = ["https://mcp.example.com/v1/mcp"];
+  const sources = {
+    listed: { credential: ["github.com:443"], private: [] },
+    connectionEndpoints: () => store.connectionEndpoints(),
+    mcpServerUrls: async (workspaceId: string) =>
+      workspaceId === ws.a ? mcpServersOfA : [],
+  };
+  deps = {
+    authorization: createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(db),
+      agents: createDatabaseAgentAuthority(db),
+      decisions: createPostgresDecisionLog(db),
+    }),
+    store,
+    network: connectionNetworkCheck(
+      async () => ["postgres", "10.0.0.9"],
+      lookup,
+    ),
+    credentialRoute: egressCredentialRoute(sources),
+    credentialHosts: egressCredentialHosts(sources),
+    resolve: async (host) =>
+      (await lookup(host)).map((answer) => answer.address),
+  };
+  service = createEgressDestinationService(deps);
+});
+
+afterEach(async () => {
+  await pool.close();
+});
+
+describe("adding an allowed address", () => {
+  test("the whole workspace, port 443 when left out", async () => {
+    const { destination, created } = await service.add(admin(), {
+      host: "API.Example.com.",
+    });
+    expect(created).toBe(true);
+    expect(destination).toMatchObject({
+      agent_id: null,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+      created_by: { user_id: people.admin, display_name: "admin" },
+    });
+  });
+
+  test("one agent only, beside the workspace's row for the same address", async () => {
+    await service.add(admin(), { host: "api.example.com" });
+    const { destination } = await service.add(admin(), {
+      host: "api.example.com",
+      port: 443,
+      agent_id: agentsOf.a,
+    });
+    expect(destination.agent_id).toBe(agentsOf.a);
+    const listed = await service.list(admin());
+    expect(listed.items.map((item) => [item.agent_id, item.host])).toEqual([
+      [null, "api.example.com"],
+      [agentsOf.a, "api.example.com"],
+    ]);
+  });
+
+  test("the same scope and address again answers the row and writes no second receipt", async () => {
+    const first = await service.add(admin(), { host: "api.example.com" });
+    const again = await service.add(admin(), {
+      host: "api.example.com",
+      port: 443,
+    });
+    expect(again).toEqual({ destination: first.destination, created: false });
+    expect((await receipts(ws.a)).length).toBe(1);
+  });
+
+  test("another workspace's agent is no agent of this one", async () => {
+    expect(
+      await refusal(
+        service.add(admin(), { host: "api.example.com", agent_id: agentsOf.b }),
+      ),
+    ).toEqual({ code: "NOT_FOUND", reason: "agent_not_found" });
+    expect(await rowCount()).toBe(0);
+  });
+
+  // The agent foreign key already keeps another workspace's agent out; only
+  // the store's own check refuses this workspace's archived one.
+  test("an archived agent of this workspace is no agent either", async () => {
+    await pool.query("UPDATE agents SET status = 'archived' WHERE id = $1", [
+      agentsOf.a,
+    ]);
+    expect(
+      await refusal(
+        service.add(admin(), { host: "api.example.com", agent_id: agentsOf.a }),
+      ),
+    ).toEqual({ code: "NOT_FOUND", reason: "agent_not_found" });
+    expect(await rowCount()).toBe(0);
+  });
+});
+
+describe("addresses on the internal network", () => {
+  test("a private name or IP address needs acknowledge_private", async () => {
+    for (const host of ["db.corp", "10.0.3.15", "fd00::15"]) {
+      expect(await refusal(service.add(admin(), { host, port: 5432 }))).toEqual(
+        { code: "BAD_REQUEST", reason: "private_address_unacknowledged" },
+      );
+    }
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("acknowledged, it is kept as private and the receipt says so", async () => {
+    const { destination, created } = await service.add(admin(), {
+      host: "10.0.3.15",
+      port: 5432,
+      acknowledge_private: true,
+    });
+    expect(created).toBe(true);
+    expect(destination).toMatchObject({
+      host: "10.0.3.15",
+      port: 5432,
+      network: "private",
+    });
+    expect(await receipts(ws.a)).toEqual([
+      {
+        operation: "allow_egress_destination",
+        result: {
+          destination_id: destination.id,
+          host: "10.0.3.15",
+          port: 5432,
+          scope: "workspace",
+          agent_id: null,
+          network: "private",
+          private_acknowledged: true,
+        },
+      },
+    ]);
+  });
+
+  test("a public IP address is added like a name", async () => {
+    const { destination } = await service.add(admin(), {
+      host: "93.184.216.34",
+    });
+    expect(destination).toMatchObject({
+      host: "93.184.216.34",
+      port: 443,
+      network: "public",
+    });
+  });
+});
+
+describe("what is never an allowed address", () => {
+  test("metadata, loopback, link-local, unspecified and the installation's own, acknowledged or not", async () => {
+    for (const host of [
+      "169.254.169.254",
+      "127.0.0.1",
+      "0.0.0.0",
+      "::1",
+      "fe80::1",
+      "::",
+      "metadata.google.internal",
+      "rebound.corp",
+      "local.corp",
+      "mixed.corp",
+      "postgres",
+      "10.0.0.9",
+    ]) {
+      expect([
+        host,
+        await refusal(
+          service.add(admin(), { host, acknowledge_private: true }),
+        ),
+      ]).toEqual([
+        host,
+        { code: "BAD_REQUEST", reason: "address_not_allowed" },
+      ]);
+    }
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("a wildcard, a port in the host, a scheme, a path or a zone id", async () => {
+    for (const host of [
+      "*.example.com",
+      "*",
+      "api.example.com:443",
+      "https://api.example.com",
+      "api.example.com/v1",
+      "fe80::1%eth0",
+      "1.2.3",
+      "[api.example.com]",
+      "user@api.example.com",
+    ]) {
+      expect([host, await refusal(service.add(admin(), { host }))]).toEqual([
+        host,
+        { code: "BAD_REQUEST", reason: "host_invalid" },
+      ]);
+    }
+  });
+
+  test("an address a credential is carried to", async () => {
+    for (const host of [
+      "github.com",
+      "llm.example.com",
+      "mcp.example.com",
+      "registry.npmjs.org",
+    ]) {
+      expect([host, await refusal(service.add(admin(), { host }))]).toEqual([
+        host,
+        { code: "BAD_REQUEST", reason: "credential_route_host" },
+      ]);
+    }
+    // Another port of the same name carries none.
+    expect(
+      (await service.add(admin(), { host: "github.com", port: 8443 }))
+        .destination.port,
+    ).toBe(8443);
+  });
+
+  test("an IP address a credential host answers at the same port", async () => {
+    expect(
+      await refusal(service.add(admin(), { host: "140.82.112.3" })),
+    ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("the same IP address at another port is added", async () => {
+    const { destination } = await service.add(admin(), {
+      host: "140.82.112.3",
+      port: 8443,
+    });
+    expect([destination.host, destination.port]).toEqual([
+      "140.82.112.3",
+      8443,
+    ]);
+  });
+
+  test("a row kept before its address became a credential host's stays", async () => {
+    mcpServersOfA = [];
+    await service.add(admin(), { host: "93.184.216.41" });
+    mcpServersOfA = ["https://mcp.example.com/v1/mcp"];
+    expect(
+      await refusal(service.add(admin(), { host: "93.184.216.41" })),
+    ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
+    expect(
+      (await service.list(admin())).items.map((row) => [row.host, row.port]),
+    ).toEqual([["93.184.216.41", 443]]);
+  });
+});
+
+describe("who may see and change the list", () => {
+  test("a member, and an admin's API key, are refused", async () => {
+    for (const run of [
+      service.list(member()),
+      service.add(member(), { host: "api.example.com" }),
+      service.add(adminKey(), { host: "api.example.com" }),
+    ]) {
+      expect((await refusal(run)).code).toBe("FORBIDDEN");
+    }
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("an admin the policy lets manage, but not from a console session, is refused", async () => {
+    const webSessionRequired = {
+      code: "FORBIDDEN",
+      reason: "web_session_required",
+    } as const;
+    expect(await refusal(service.list(adminOnApi()))).toEqual(
+      webSessionRequired,
+    );
+    expect(
+      await refusal(service.add(adminOnApi(), { host: "api.example.com" })),
+    ).toEqual(webSessionRequired);
+    expect(await rowCount()).toBe(0);
+    expect(await receipts(ws.a)).toEqual([]);
+
+    const { destination } = await service.add(admin(), {
+      host: "api.example.com",
+    });
+    expect(await refusal(service.remove(adminOnApi(), destination.id))).toEqual(
+      webSessionRequired,
+    );
+    expect(await rowCount()).toBe(1);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
+    ]);
+  });
+
+  // No route builds this caller: the policy grants workspace.manage to a
+  // person only, and the web surface comes from a console session. The
+  // service's own principal check is what refuses it if both ever give way.
+  test("an API key on the web surface is refused even where the policy allows", async () => {
+    const allowing: AuthorizationPolicy = {
+      authorize: async () => ({
+        outcome: "allow",
+        reason_code: "ok",
+        effective_scopes: [],
+        policy_version: "test",
+        decision_id: crypto.randomUUID(),
+      }),
+    };
+    const open = createEgressDestinationService({
+      ...deps,
+      authorization: allowing,
+    });
+    const keyOnWeb = () =>
+      callerFor(
+        {
+          kind: "api_key",
+          id: crypto.randomUUID(),
+          owner_id: ws.a,
+          workspace_id: ws.a,
+          scopes: [...scopesForRole("admin")],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+        { creatorId: people.admin },
+      );
+    const webSessionRequired = {
+      code: "FORBIDDEN",
+      reason: "web_session_required",
+    } as const;
+
+    // The same service lets the admin person through, so only the key differs.
+    const { destination } = await open.add(admin(), {
+      host: "docs.example.com",
+    });
+    expect((await open.list(admin())).items.length).toBe(1);
+
+    expect(await refusal(open.list(keyOnWeb()))).toEqual(webSessionRequired);
+    expect(
+      await refusal(open.add(keyOnWeb(), { host: "api.example.com" })),
+    ).toEqual(webSessionRequired);
+    expect(await refusal(open.remove(keyOnWeb(), destination.id))).toEqual(
+      webSessionRequired,
+    );
+    expect(await rowCount()).toBe(1);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
+    ]);
+  });
+
+  test("another workspace neither sees nor removes a row", async () => {
+    const { destination } = await service.add(admin(), {
+      host: "api.example.com",
+    });
+    await service.add(adminB(), { host: "docs.example.com" });
+    expect((await service.list(adminB())).items.map((i) => i.host)).toEqual([
+      "docs.example.com",
+    ]);
+    expect(await refusal(service.remove(adminB(), destination.id))).toEqual({
+      code: "NOT_FOUND",
+      reason: undefined,
+    });
+    expect((await service.list(admin())).items.map((i) => i.host)).toEqual([
+      "api.example.com",
+    ]);
+  });
+});
+
+describe("a person who is no longer an admin when the store reads the role", () => {
+  // A workspace keeps one live admin, so a second one stays while the first goes.
+  async function demote() {
+    const other = crypto.randomUUID();
+    await db.insert(users).values({
+      id: other,
+      email: "other-admin@example.com",
+      displayName: "other-admin",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: ws.a, userId: other, role: "admin" });
+    await pool.query(
+      "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
+      [ws.a, people.admin],
+    );
+  }
+  const change = () => ({
+    principal: admin(),
+    actorUserId: people.admin,
+    workspaceId: ws.a,
+  });
+  const newId = () => {
+    const id = parseEgressDestinationId(crypto.randomUUID());
+    if (id === null) throw new Error("not a destination id");
+    return id;
+  };
+
+  test("the store adds nothing and writes no receipt", async () => {
+    await demote();
+    expect(
+      await store.add({
+        ...change(),
+        id: newId(),
+        agentId: null,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+      }),
+    ).toEqual({ outcome: "actor_inactive" });
+    expect(await rowCount()).toBe(0);
+    expect(await receipts(ws.a)).toEqual([]);
+  });
+
+  test("the store removes nothing and writes no second receipt", async () => {
+    const { destination } = await service.add(admin(), {
+      host: "api.example.com",
+    });
+    await demote();
+    const id = parseEgressDestinationId(destination.id);
+    if (id === null) throw new Error("not a destination id");
+    expect(await store.remove({ ...change(), id })).toEqual({
+      outcome: "actor_inactive",
+    });
+    expect(await rowCount()).toBe(1);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
+    ]);
+  });
+});
+
+describe("removing an allowed address", () => {
+  test("deletes the row and writes what it was", async () => {
+    const { destination } = await service.add(admin(), {
+      host: "api.example.com",
+      agent_id: agentsOf.a,
+    });
+    expect(await service.remove(admin(), destination.id)).toEqual({
+      id: destination.id,
+      deleted: true,
+    });
+    expect((await service.list(admin())).items).toEqual([]);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
+      "remove_egress_destination",
+    ]);
+    expect((await receipts(ws.a))[1]?.result).toEqual({
+      destination_id: destination.id,
+      host: "api.example.com",
+      port: 443,
+      scope: "agent",
+      agent_id: agentsOf.a,
+      network: "public",
+      private_acknowledged: false,
+    });
+    expect(await refusal(service.remove(admin(), destination.id))).toEqual({
+      code: "NOT_FOUND",
+      reason: undefined,
+    });
+  });
+
+  test("an agent's rows go with the agent, and their receipts stay", async () => {
+    await service.add(admin(), {
+      host: "api.example.com",
+      agent_id: agentsOf.a,
+    });
+    // Its admin row goes in the same statement, as the agent's own removal takes it.
+    await pool.query(
+      "WITH gone AS (DELETE FROM agent_admins WHERE agent_id = $1) DELETE FROM agents WHERE id = $1",
+      [agentsOf.a],
+    );
+    expect(await rowCount()).toBe(0);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
+    ]);
+  });
+});

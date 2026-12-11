@@ -1,6 +1,9 @@
 import {
+  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   requesterAuthSchema,
+  SESSION_WORKSPACE_MCP_SERVERS_MAX,
   type SlackUserKind,
+  type WorkspaceMcpLeftOut,
   type WorkspaceMcpStart,
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
@@ -18,12 +21,12 @@ import {
   type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
+import { releaseMcpOf } from "../agents/index.ts";
 import {
   agentBlockedToolsOf,
   toolRulesOf,
   workspaceMcpTurnedOff,
 } from "../extensions/index.ts";
-import { creatorOf, recordMcpRefusal, releaseMcpOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   sessions,
@@ -33,6 +36,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { holdAttemptFence } from "./fence.ts";
+import { creatorOf, recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 
 const SUBJECT = "workspace";
@@ -90,6 +94,54 @@ async function runningTurnOf(
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
   return workspaceMcpStartSchema.safeParse(value).data?.servers ?? [];
+}
+
+/** The servers the session's snapshot left out, for its claim to tell. */
+export function sessionWorkspaceMcpLeftOutOf(session: {
+  workspaceMcpStart: unknown;
+}): WorkspaceMcpLeftOut | undefined {
+  const leftOut = workspaceMcpStartSchema.safeParse(session.workspaceMcpStart)
+    .data?.left_out;
+  return leftOut === undefined || leftOut.length === 0 ? undefined : leftOut;
+}
+
+/**
+ * Why a worker that announced less cannot take the session's claim: its
+ * workspace servers (`servers`, as claimed) need `workspace_mcp`, more than
+ * AGENT_WORKSPACE_MCP_SERVERS_MAX need `workspace_mcp_wide`, and more than
+ * SESSION_WORKSPACE_MCP_SERVERS_MAX, or servers left out to be told, need
+ * `workspace_mcp_ordered`. Each is a wait for another worker, never a refusal.
+ */
+export function workspaceMcpUncarried(
+  worker: {
+    workspaceMcp?: true;
+    workspaceMcpWide?: true;
+    workspaceMcpOrdered?: true;
+  },
+  session: { workspaceMcpStart: unknown },
+  servers: readonly unknown[],
+):
+  | { outcome: "workspace_mcp_unsupported" }
+  | { outcome: "workspace_mcp_wide_unsupported" }
+  | { outcome: "workspace_mcp_ordered_unsupported" }
+  | null {
+  if (worker.workspaceMcp !== true && servers.length > 0) {
+    return { outcome: "workspace_mcp_unsupported" };
+  }
+  if (
+    worker.workspaceMcpWide !== true &&
+    servers.length > AGENT_WORKSPACE_MCP_SERVERS_MAX
+  ) {
+    return { outcome: "workspace_mcp_wide_unsupported" };
+  }
+  if (
+    worker.workspaceMcpOrdered !== true &&
+    (servers.length > SESSION_WORKSPACE_MCP_SERVERS_MAX ||
+      sessionWorkspaceMcpLeftOutOf(session) !== undefined)
+  ) {
+    return { outcome: "workspace_mcp_ordered_unsupported" };
+  }
+  return null;
 }
 
 /** The release's own MCP denies: its `deny` pins and snapshot `mcp_deny`. */

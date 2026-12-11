@@ -216,6 +216,39 @@ describe("runtime profiles", () => {
       });
     });
 
+    test("the engine's tool search is never turned off by the platform, and a user may set it", () => {
+      const off = [
+        "ENABLE_TOOL_SEARCH",
+        "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+      ];
+      const behindProxy: ClaudeRuntimeConfig = {
+        ...baseConfig,
+        profile: {
+          ...baseConfig.profile,
+          endpoint: "https://gateway.example.com",
+        },
+        compactionOff: true,
+        maxOutputTokens: 8_000,
+        providerMaxRetries: 2,
+        trustedCaBundle: "/etc/egress/ca.pem",
+        memoryDirectory: "/tenant/home/.memory",
+      };
+      for (const config of [baseConfig, behindProxy]) {
+        const environment = runtimeEnvironment(config, {
+          ...host,
+          ENABLE_TOOL_SEARCH: "false",
+          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
+        });
+        for (const name of off) expect(environment).not.toHaveProperty(name);
+      }
+      expect(
+        runtimeEnvironment(
+          { ...baseConfig, userEnvironment: { ENABLE_TOOL_SEARCH: "auto:5" } },
+          host,
+        ).ENABLE_TOOL_SEARCH,
+      ).toBe("auto:5");
+    });
+
     test("without variables the environment is what it was", () => {
       expect(
         runtimeEnvironment({ ...baseConfig, userEnvironment: {} }, host),
@@ -274,6 +307,7 @@ describe("runtime profiles", () => {
       NODE_EXTRA_CA_CERTS: "/etc/egress/ca.pem",
       NODE_OPTIONS: "--must-not-pass",
       NODE_TLS_REJECT_UNAUTHORIZED: "0",
+      NODE_USE_ENV_PROXY: "1",
       NO_PROXY: "localhost,127.0.0.1,::1",
       PATH: "/bin",
       SSL_CERT_FILE: "/must/not/pass",
@@ -291,6 +325,8 @@ describe("runtime profiles", () => {
       HTTP_PROXY: "http://egress-proxy:3128",
       HTTPS_PROXY: "http://egress-proxy:3128",
       LANG: "en_US.UTF-8",
+      // What makes a tool's bun or node script follow the proxy variables.
+      NODE_USE_ENV_PROXY: "1",
       NO_PROXY: "localhost,127.0.0.1,::1",
       PATH: "/bin",
       TMPDIR: expect.any(String),
@@ -346,6 +382,7 @@ describe("runtime profiles", () => {
     expect("HTTPS_PROXY" in environment).toBe(false);
     expect("HTTP_PROXY" in environment).toBe(false);
     expect("NO_PROXY" in environment).toBe(false);
+    expect("NODE_USE_ENV_PROXY" in environment).toBe(false);
   });
 
   test("uses the profile-specific LiteLLM authentication transport", () => {

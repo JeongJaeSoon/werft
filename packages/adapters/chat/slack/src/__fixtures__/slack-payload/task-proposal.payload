@@ -1,0 +1,92 @@
+{
+  "long-text": 3000,
+  "proposal": {
+    "en": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "The nightly build has failed three times since <@U0ASKER> merged; I can look into it.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "Start",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "The nightly build has failed three times since &lt;@U0ASKER&gt; merged; I can look into it."
+    },
+    "ja": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "The nightly build has failed three times since <@U0ASKER> merged; I can look into it.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "開始",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "The nightly build has failed three times since &lt;@U0ASKER&gt; merged; I can look into it."
+    },
+    "ko": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "The nightly build has failed three times since <@U0ASKER> merged; I can look into it.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "시작",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "The nightly build has failed three times since &lt;@U0ASKER&gt; merged; I can look into it."
+    }
+  }
+}

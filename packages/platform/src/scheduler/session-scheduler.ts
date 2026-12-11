@@ -72,6 +72,7 @@ export async function runScheduler(
   for (const [name, value] of [
     ["launchRetryBaseMs", options.launchRetryBaseMs],
     ["launchRetryCapMs", options.launchRetryCapMs],
+    ["passIntervalMs", options.passIntervalMs],
     ["stopDeadlineMs", options.stopDeadlineMs],
   ] as const) {
     if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
@@ -185,6 +186,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     heldRetired: [],
     waitingForEngine: [],
     launched: [],
+    moreToLaunch: false,
     launchesBackingOff: [],
     launchesQuarantined: [],
     waitingForCapacity: [],
@@ -197,6 +199,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     launchesRetracted: [],
     launchesEngineDropped: [],
     launchesLimitsChanged: [],
+    launchesAwaitingTakeover: [],
     orphansTerminated: [],
     orphansUnresolved: [],
     orphansStopping: [],
@@ -385,7 +388,9 @@ async function pass(
     launch_retracted_count: summary.launchesRetracted.length,
     launch_engine_dropped_count: summary.launchesEngineDropped.length,
     launch_limits_changed_count: summary.launchesLimitsChanged.length,
+    launch_awaiting_takeover_count: summary.launchesAwaitingTakeover.length,
     launched_count: summary.launched.length,
+    more_to_launch: summary.moreToLaunch,
     network_failed_count: summary.networksFailed.length,
     network_reclaimed_count: summary.networksReclaimed.length,
     network_repaired_count: summary.networksRepaired.length,

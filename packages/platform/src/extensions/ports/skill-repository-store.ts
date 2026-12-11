@@ -28,6 +28,8 @@ export type SkillRepositorySync = {
   commit: string | null;
   result: SkillRepositorySyncResult;
   issues: SkillSyncIssue[];
+  /** `github_waiting`: when GitHub's rate limit lets the next read through. */
+  retryAt?: Date;
 };
 
 /** A gate finding as it is kept: a rule a later host names reads back too. */
@@ -287,13 +289,8 @@ export type SetSkillRepositorySwitchResult =
   | Mismatch
   | Refused;
 
-/**
- * A workspace's skill repositories and what their listings found. A listing
- * takes the repository with `begin`, so one runs at a time across replicas;
- * a trigger that arrives meanwhile is kept and `finish` hands it back for
- * one more run.
- */
-export interface SkillRepositoryStore {
+/** The console's reads and writes of a workspace's skill repositories. */
+export interface SkillRepositoryConsoleStore {
   /** Removed ones too, oldest first. */
   list(workspaceId: string): Promise<SkillRepository[]>;
   find(workspaceId: string, id: string): Promise<SkillRepository | null>;
@@ -352,6 +349,30 @@ export interface SkillRepositoryStore {
       },
   ): Promise<SetSkillRepositoryAccessResult>;
   /**
+   * Turns a skill's switch on or off under the repository's row (shared) and
+   * the directory's, with `set_skill_repository_switch`. On takes a new
+   * grant, clears the last check and is refused for a name another skill
+   * holds; off lets any check that read the switch on write nothing more.
+   */
+  setSwitch(
+    input: Managed & Sent & { id: string; skillId: string; enabled: boolean },
+  ): Promise<SetSkillRepositorySwitchResult>;
+  /**
+   * The registered repository whose skill `name` is, removed or not; null
+   * for a name no repository's skill holds.
+   */
+  repositoryOf(workspaceId: string, name: string): Promise<string | null>;
+  /** Who uses the repository's skills now; null for no such repository. */
+  usage(workspaceId: string, id: string): Promise<SkillRepositoryUsage | null>;
+}
+
+/**
+ * What a check of one repository holds and writes. A listing takes the
+ * repository with `begin`, so one runs at a time across replicas; a trigger
+ * that arrives meanwhile is kept and `finish` hands it back for one more run.
+ */
+export interface SkillRepositoryCheckStore {
+  /**
    * The App was installed again on a repository read through `installation`:
    * the repository and the source rows of its skills move to the new
    * installation under a new generation, in one transaction. Null, and
@@ -405,16 +426,12 @@ export interface SkillRepositoryStore {
     generation: number;
     sync: SkillRepositorySync;
     read: SkillRepositoryRead | null;
+    /**
+     * When the daily pass counts the repository's day from; `sync.at` when
+     * absent. Never shown: the sync's own time is the check's.
+     */
+    dayFrom?: Date;
   }): Promise<boolean>;
-  /**
-   * Turns a skill's switch on or off under the repository's row (shared) and
-   * the directory's, with `set_skill_repository_switch`. On takes a new
-   * grant, clears the last check and is refused for a name another skill
-   * holds; off lets any check that read the switch on write nothing more.
-   */
-  setSwitch(
-    input: Managed & Sent & { id: string; skillId: string; enabled: boolean },
-  ): Promise<SetSkillRepositorySwitchResult>;
   /**
    * Keeps a check of a switched-on skill that wrote no version. Nothing is
    * written, and false returned, unless `token` still holds the repository,
@@ -438,13 +455,6 @@ export interface SkillRepositoryStore {
       issues: SkillSyncIssue[];
     } | null;
   }): Promise<boolean>;
-  /**
-   * The registered repository whose skill `name` is, removed or not; null
-   * for a name no repository's skill holds.
-   */
-  repositoryOf(workspaceId: string, name: string): Promise<string | null>;
-  /** Who uses the repository's skills now; null for no such repository. */
-  usage(workspaceId: string, id: string): Promise<SkillRepositoryUsage | null>;
   /** Holds the repository `leaseMs` longer; false when `token` no longer holds it. */
   extend(
     workspaceId: string,
@@ -452,6 +462,10 @@ export interface SkillRepositoryStore {
     leaseMs: number,
     token: string,
   ): Promise<boolean>;
+}
+
+/** The repositories the daily pass and a push wake for a check. */
+export interface SkillRepositoryScheduleStore {
   /**
    * Active repositories that follow a branch or a tag and were last checked
    * before `before`. Each is claimed for `claimMs`: due again then unless a
@@ -476,3 +490,8 @@ export interface SkillRepositoryStore {
     ref: string;
   }): Promise<Array<{ workspaceId: string; id: SkillRepositoryId }>>;
 }
+
+/** A workspace's skill repositories and what their listings found. */
+export type SkillRepositoryStore = SkillRepositoryConsoleStore &
+  SkillRepositoryCheckStore &
+  SkillRepositoryScheduleStore;

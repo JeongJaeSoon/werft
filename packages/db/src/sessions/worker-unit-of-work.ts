@@ -1,6 +1,5 @@
 import {
   AFTER_TURN_FIELD,
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   BEFORE_INPUT_TURN_REASONS,
   budgetEndedTerminal,
   type CheckpointBlockReason,
@@ -9,7 +8,6 @@ import {
   checkpointBlockReasonSchema,
   ENDED_ATTEMPT_STATES,
   type EnvRefusal,
-  KILL_RECEIPT_OPERATIONS,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
@@ -52,10 +50,7 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
-  type HeartbeatInput,
-  type HeartbeatResult,
   type InstalledEngine,
-  launchNonceFingerprint,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -83,13 +78,10 @@ import {
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
-  storedPendingReasonHoldsWork,
   TRANSCRIPT_LIMITS,
   transcriptLimitReachedEvent,
   transcriptWarnBytes,
   verifyReleaseSpec,
-  WORKER_LEASE_LOST_END_REASON,
-  WORKER_OWNERSHIP_LOST_REASON,
   type WorkerBinding,
   type WorkerFence,
   type WorkerUnitOfWork,
@@ -97,7 +89,6 @@ import {
 import {
   and,
   asc,
-  count,
   desc,
   eq,
   gt,
@@ -107,7 +98,6 @@ import {
   isNull,
   lt,
   max,
-  min,
   ne,
   notInArray,
   or,
@@ -134,8 +124,8 @@ import {
   runtimeOfColumns,
   sessionRuntimeOnce,
 } from "../checkpoints/checkpoint-runtime.ts";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import {
-  earliestUnknownTurn,
   INPUT_RECEIPT_OPERATIONS,
   OPEN_TURN_STATUSES,
   parseTurnSequence,
@@ -143,10 +133,7 @@ import {
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import { pinnedPluginSourcesOf } from "../extensions/index.ts";
-import {
-  retiredCatalogServerOfSession,
-  sessionGitHubMcpOf,
-} from "../github/mcp-egress.ts";
+import { sessionGitHubMcpOf } from "../github/index.ts";
 import {
   lockProviderExchange,
   reservedCallOf,
@@ -184,7 +171,6 @@ import {
   workerCredentials,
   workerImageRefusals,
   workerLaunches,
-  workers,
   workspaces,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -194,25 +180,46 @@ import {
   endedAtBoundary,
   recordYieldResumed,
 } from "./boundary-stop.ts";
-import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
-import { terminateReceiptResult } from "./control-unit-of-work.ts";
 import {
   deliveredTurnInput,
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
-import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
-import { deleteAttemptEgressDenials } from "./egress-denials.ts";
+import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
+import { egressReportCredentials } from "./egress-forward.ts";
 import {
   egressTurnStopped,
   type LastHandedTurn,
   lastHandedTurn,
 } from "./egress-turn.ts";
+import {
+  carryParkedAnswers,
+  closeGoneWorkerRequests,
+  endOpenAttempts,
+  failDrainOnUnknownTurn,
+  failOwnershipLostTurns,
+  judgeExitSettlement,
+  lockLaunchForExit,
+  lockSessionForExit,
+  markUnresolvedReceipts,
+  markUnresolvedTurns,
+  observeExecutionTerminated,
+  raiseExitContextGap,
+  recordExitStatus,
+  releaseLaunchSlot,
+  revokeCredentials,
+  settleCloseReceipts,
+  settleDrainReceipt,
+  settleKillReceipts,
+  settleRunEnd,
+  signalNextWorker,
+  writeExitSession,
+} from "./execution-gone.ts";
 import {
   type AttemptRow,
   acquireFence,
@@ -230,35 +237,20 @@ import {
   SESSION_STATUS_BY_TERMINAL,
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
+import { leaseRemainingMs } from "./heartbeat.ts";
+import { heartbeatLane } from "./heartbeat-batch.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
+import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
-  abandonUndeliveredParked,
   type ContinuationSources,
-  closeParkedGroup,
   settleContinuationInputs,
 } from "./parked-group.ts";
-import { openPauseReceipt, pauseReceiptResult } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
-import {
-  abandonUndeliveredAnswers,
-  closeWorkerRequests,
-  parkTurnRequests,
-  recordLostInputWait,
-} from "./pending-requests.ts";
+import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import {
-  boundedReason,
-  RESTORE_FAILURES_CLEARED,
-  recordStartupFailure,
-  unsupportedFeaturesEndReason,
-} from "./restore-failures.ts";
-import {
-  completeResume,
-  failResume,
-  RESUME_LAUNCH_LIMIT,
-  resumeLaunchesSpent,
-} from "./resume-control.ts";
+import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
+import { completeResume, failResume } from "./resume-control.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -278,19 +270,12 @@ import {
 } from "./turn-interrupts.ts";
 import {
   type SessionPlaceParticipation,
+  sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
+  workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
 
 type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
-
-// Heartbeats travel over a network and can land out of order. The durable
-// state is the furthest phase the attempt has been reported to reach, so a
-// late "starting" cannot walk a running attempt backwards for readers.
-export const ATTEMPT_PHASE_ORDER: Record<string, number> = {
-  starting: 0,
-  running: 1,
-  draining: 2,
-};
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -308,85 +293,6 @@ function expectFenced(rows: unknown[], what: string) {
 // Date, which drops the database's sub-millisecond part, so it may stand up
 // to 1ms before the instant actually read: counted from the next whole
 // millisecond instead.
-/** On the receipt and the status event of a turn its worker's lost lease ended. */
-const WORKER_OWNERSHIP_LOST_MESSAGE =
-  "the worker lost its lease before the turn was finalized; the session goes on from its last checkpoint";
-
-/**
- * Whether the worker of an execution seen gone gave its lease up by itself.
- * `lost` takes both halves: the scheduler saw it exit as a worker that lost
- * its lease (`said`, or the mark an earlier look left on the attempt), and
- * every lease the execution held has run out on the database clock, so the
- * server no longer counts it the owner either. `waiting`: it said so, but a
- * lease is still live under an open turn that nothing asked to kill; the mark
- * is left for the look that comes after the lease runs out. `no`: judged as
- * any other vanished worker.
- */
-async function ownershipLoss(
-  tx: Database,
-  input: { executionId: string; sessionId: string | null; said: boolean },
-): Promise<"lost" | "waiting" | "no"> {
-  const held = await tx
-    .select({
-      endReason: attempts.endReason,
-      leaseExpiresAt: attempts.leaseExpiresAt,
-    })
-    .from(attempts)
-    .where(eq(attempts.executionId, input.executionId))
-    .for("update");
-  if (
-    held.length === 0 ||
-    !(
-      input.said ||
-      held.some((attempt) => attempt.endReason === WORKER_LEASE_LOST_END_REASON)
-    )
-  ) {
-    return "no";
-  }
-  const at = await dbNow(tx);
-  if (
-    held.every((attempt) => attempt.leaseExpiresAt.getTime() < at.getTime())
-  ) {
-    return "lost";
-  }
-  if (input.sessionId === null) return "no";
-  const [open] = await tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, input.sessionId),
-        inArray(turns.status, OPEN_TURN_STATUSES),
-      ),
-    )
-    .limit(1);
-  // Nothing to judge: the exit settles now, as an idle worker's does.
-  if (!open) return "no";
-  // Nor is a kill asked of the execution held up: the stop or the fence
-  // that asked for it settles now, as before.
-  const [execution] = await tx
-    .select({ desiredState: executions.desiredState })
-    .from(executions)
-    .where(eq(executions.id, input.executionId))
-    .limit(1);
-  if (execution?.desiredState === "terminated") return "no";
-  await tx
-    .update(attempts)
-    .set({ endReason: WORKER_LEASE_LOST_END_REASON })
-    .where(
-      and(
-        eq(attempts.executionId, input.executionId),
-        notInArray(attempts.state, ENDED_ATTEMPT_STATES),
-        isNull(attempts.endReason),
-      ),
-    );
-  return "waiting";
-}
-
-function leaseRemainingMs(leaseExpiresAt: Date, at: Date): number {
-  return Math.max(0, leaseExpiresAt.getTime() - (at.getTime() + 1));
-}
-
 // The system event a restore that fell back to an earlier revision leaves.
 export const CHECKPOINT_RESTORE_FALLBACK = "checkpoint_restore_fallback";
 
@@ -1524,8 +1430,9 @@ function versionUnknownHere(
  * the whole time for an answer that is already known here. When the pinned
  * session is otherwise claimable and only the pair stands in the way, the
  * launch is given up on now, in the claim's transaction and under its launch
- * row lock. Anything else — the session bound, paused, spent, or
- * the launch already asked to go — is left to the ordinary "nothing to claim".
+ * row lock. Anything else — the session bound, paused, spent, awaiting its
+ * restore backoff, or the launch already asked to go — is left to the
+ * ordinary "nothing to claim".
  *
  * With several API replicas, the one that answers could fail a session
  * another would run. So only a host that has read the database's settings
@@ -1547,8 +1454,8 @@ async function giveUpOnCatalogMismatch(
     | "settingsGeneration"
     | "unsettledRepositoryIds"
     | "unsettledConnectionIds"
-    | "budget"
   >,
+  judgedAt: { budget: SessionBudget; now: () => Promise<Date> },
   now: Date,
 ): Promise<"catalog_mismatch" | "context_gap" | null> {
   const { runnable } = input;
@@ -1563,9 +1470,7 @@ async function giveUpOnCatalogMismatch(
     session.partition !== launch.partition ||
     // Reserved for this launch and no later one.
     session.executionId !== launch.executionId ||
-    (await launchRefusal("catalogGiveUp", session, {
-      budget: input.budget,
-    })) !== null ||
+    (await launchRefusal("catalogGiveUp", session, judgedAt)) !== null ||
     runsHere(session, runnable) ||
     // A runtime version this image does not ship is a newer replica's
     // session during a rolling upgrade, not a catalog mismatch: it is left
@@ -1882,6 +1787,7 @@ async function bindingOf(
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
+    workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
@@ -1958,6 +1864,7 @@ async function workerCannotCarry(
     | "userEnv"
     | "workspaceMcp"
     | "workspaceMcpWide"
+    | "workspaceMcpOrdered"
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
   >,
@@ -1966,16 +1873,9 @@ async function workerCannotCarry(
   if (input.userEnv !== true && plainEnvOf(session.envStart) !== undefined) {
     return { outcome: "user_env_unsupported" };
   }
-  const workspaceServers = (await sessionWorkspaceMcpOf(tx, session)).length;
-  if (input.workspaceMcp !== true && workspaceServers > 0) {
-    return { outcome: "workspace_mcp_unsupported" };
-  }
-  if (
-    input.workspaceMcpWide !== true &&
-    workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
-  ) {
-    return { outcome: "workspace_mcp_wide_unsupported" };
-  }
+  const servers = await sessionWorkspaceMcpOf(tx, session);
+  const mcp = workspaceMcpUncarried(input, session, servers);
+  if (mcp !== null) return mcp;
   if (input.qualifiedExtensionNames !== true && pinsQualifiedName(session)) {
     return { outcome: "qualified_extension_names_unsupported" };
   }
@@ -2194,7 +2094,10 @@ function withRestoreConfigs(
 
 async function issueCredentials(
   tx: Database,
-  input: Pick<ClaimInput, "credentialHash" | "credentialTtlMs" | "egress">,
+  input: Pick<
+    ClaimInput,
+    "credentialHash" | "credentialTtlMs" | "egress" | "egressStartBind"
+  >,
   attemptId: string,
   session: Pick<
     SessionRow,
@@ -2280,32 +2183,8 @@ async function issueCredentials(
             expiresAt,
           },
         ]),
-    ...(input.egress.reportHash === undefined
-      ? []
-      : [
-          {
-            tokenHash: input.egress.reportHash,
-            attemptId,
-            purpose: "egress_report",
-            // Names the session only: the token reaches no route.
-            binding: session.id,
-            expiresAt,
-          },
-        ]),
+    ...egressReportCredentials(input, attemptId, session.id, expiresAt),
   ]);
-}
-
-async function revokeCredentials(tx: Database, attemptId: string, now: Date) {
-  await deleteAttemptEgressDenials(tx, attemptId);
-  await tx
-    .update(workerCredentials)
-    .set({ revokedAt: now })
-    .where(
-      and(
-        eq(workerCredentials.attemptId, attemptId),
-        isNull(workerCredentials.revokedAt),
-      ),
-    );
 }
 
 // The attempt's own numbers as the fence: what has to hold is that the
@@ -2408,17 +2287,15 @@ export type WorkerSources = InputSources &
 export function createPostgresWorkerUnitOfWork(
   db: Database,
   sources: WorkerSources,
-  options: { logger?: StructuredLogger } = {},
+  options: {
+    logger?: StructuredLogger;
+    // The heartbeat's own connections: see heartbeatLane.
+    heartbeatDb?: Database;
+  } = {},
 ): WorkerUnitOfWork {
-  refuseWithoutSources(sources, [
-    "lockedDeletedSource",
-    "inputReadable",
-    "continuedSources",
-  ]);
-  // Without it a turn's memory access could not be judged on its place.
-  if (typeof sources.place !== "function") {
-    throw new Error("the session runtime needs its surface's part in sources");
-  }
+  const writeBeat = heartbeatLane(db, options);
+  // First: it refuses the factory without its sources, before any statement.
+  const confirmGone = confirmExecutionGone(db, sources, options);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -2654,6 +2531,7 @@ export function createPostgresWorkerUnitOfWork(
                   launch,
                   launch.sessionId,
                   { ...input, runnable },
+                  judgedAt,
                   input.now,
                 );
           return { outcome: givenUp ?? "no_session" };
@@ -3189,118 +3067,7 @@ export function createPostgresWorkerUnitOfWork(
       );
     },
 
-    async heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult> {
-      const { fence, now } = input;
-      let beganDraining = false;
-      const result: HeartbeatResult = await db.transaction(async (tx) => {
-        // A beat stuck behind another transaction's session row would spend
-        // the worker's whole lease budget waiting; failing fast lets it send
-        // the next beat while a renewal can still land.
-        await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
-        const fenced = await acquireFence(tx, fence);
-        if (fenced.outcome !== "ok") return fenced;
-        const reported = ATTEMPT_PHASE_ORDER[input.attemptState] ?? -1;
-        const current = ATTEMPT_PHASE_ORDER[fenced.attempt.state] ?? -1;
-        // Overlapping heartbeats can commit out of order, and the loser must
-        // not shorten a lease the winner already extended, so every clock
-        // here only moves forward.
-        const updated = await tx
-          .update(attempts)
-          .set({
-            leaseExpiresAt: sql`GREATEST(${attempts.leaseExpiresAt}, ${fromDbNow(input.leaseTtlMs)})`,
-            lastHeartbeatAt: sql`GREATEST(${attempts.lastHeartbeatAt}, ${now})`,
-            state:
-              reported > current ? input.attemptState : fenced.attempt.state,
-          })
-          .where(fencedAttempt(fence, fenced.at))
-          .returning({ leaseExpiresAt: attempts.leaseExpiresAt });
-        expectFenced(updated, "attempt");
-        beganDraining = reported > current && input.attemptState === "draining";
-        const [beat] = updated;
-        if (!beat) throw new Error("Fenced attempt write returned no row");
-        const persistedAt = input.transcript?.persistedAt ?? null;
-        const mirrorError = input.transcript?.mirrorError ?? null;
-        // A mirror that has written nothing yet reports nulls on every beat
-        // until its first batch lands; there is nothing to record, and an
-        // empty SET is an error in drizzle.
-        if (persistedAt !== null || mirrorError !== null) {
-          // A late heartbeat cannot walk the mirror mark backwards, and an
-          // error only sets the reason: clearing is a checkpoint's to do.
-          expectFenced(
-            await tx
-              .update(sessions)
-              .set({
-                ...(persistedAt === null
-                  ? {}
-                  : {
-                      lastTranscriptPersistedAt: sql`GREATEST(${sessions.lastTranscriptPersistedAt}, ${persistedAt})`,
-                    }),
-                ...(mirrorError === null
-                  ? {}
-                  : {
-                      checkpointPendingReason: "mirror_error",
-                      checkpointPendingAttemptId: fence.attemptId,
-                    }),
-              })
-              .where(fencedSession(fence))
-              .returning({ id: sessions.id }),
-            "session transcript",
-          );
-        }
-        await tx
-          .update(executions)
-          .set({
-            observedAt: sql`GREATEST(${executions.observedAt}, ${now})`,
-            observedState: "running",
-          })
-          .where(eq(executions.id, fenced.attempt.executionId));
-        await tx
-          .update(workerCredentials)
-          .set({
-            expiresAt: sql`GREATEST(${workerCredentials.expiresAt}, ${fromDbNow(input.credentialTtlMs)})`,
-          })
-          .where(
-            and(
-              eq(workerCredentials.attemptId, fence.attemptId),
-              isNull(workerCredentials.revokedAt),
-            ),
-          );
-        // The legacy orphan reconciler keys on workers by pod_id and judges
-        // the deadline written here, never a TTL of its own.
-        await tx
-          .insert(workers)
-          .values({
-            podId: fenced.attempt.executionId,
-            lastSeen: now,
-            leaseExpiresAt: beat.leaseExpiresAt,
-          })
-          .onConflictDoUpdate({
-            target: workers.podId,
-            set: {
-              lastSeen: sql`GREATEST(${workers.lastSeen}, ${now})`,
-              leaseExpiresAt: sql`GREATEST(${workers.leaseExpiresAt}, ${beat.leaseExpiresAt})`,
-            },
-          });
-        return {
-          outcome: "ok",
-          leaseExpiresAt: beat.leaseExpiresAt,
-          leaseRemainingMs: leaseRemainingMs(beat.leaseExpiresAt, fenced.at),
-          authRevision: fenced.session.authRevision,
-        };
-      });
-      // A stopping worker beats `draining` and then waits for the answer to
-      // the nextInput it has out: that poll is told now, not at its next
-      // interval. After the renewal has committed, neither part of it nor
-      // waited for: a notification that cannot be raised costs the lease
-      // and this beat's answer nothing, and the poll's interval is what
-      // covers one that is missed.
-      if (result.outcome === "ok" && beganDraining) {
-        void db
-          .execute(sql`SELECT pg_notify('session_events', ${fence.sessionId})`)
-          .catch(() => {});
-      }
-      return result;
-    },
+    heartbeatAtomic: writeBeat,
 
     commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult> {
       const { fence } = input;
@@ -3481,9 +3248,7 @@ export function createPostgresWorkerUnitOfWork(
         // session lock this transaction has: what was read above still stands.
         const written =
           fresh.length > 0 ? await attemptStream(tx, fence) : stream;
-        await tx.execute(
-          sql`SELECT pg_notify('session_events', ${fence.sessionId})`,
-        );
+        await notifyAfterCommit(tx, "session_events", fence.sessionId);
         return {
           outcome: "ok",
           acceptedThrough: written.through,
@@ -3702,8 +3467,8 @@ export function createPostgresWorkerUnitOfWork(
             at: await dbNow(tx),
           });
         }
-        // A park waits for a person and a boundary stop for a slot: neither
-        // is a failure; the turn that carries on is a turn of its own.
+        // A park waits for a person, a boundary stop for a slot or for none:
+        // none is a failure; the turn that carries on is a turn of its own.
         const receiptStatus =
           parked.length > 0 || carriedOn
             ? "succeeded"
@@ -3787,10 +3552,9 @@ export function createPostgresWorkerUnitOfWork(
           trigger: "turns",
           turn: turn.sequence,
         });
-        // After every event of the turn, which the check above found
-        // durable: the stream ends the turn where the session now reads
-        // . Only an open turn holds a question, so the stored
-        // status is the public one.
+        // After every event of the turn, which the check above found durable:
+        // the stream ends the turn where the session now reads. Only an open
+        // turn holds a question, so the stored status is the public one.
         const recovering =
           unknownOutcome &&
           fenced.session.admissionState !== "recovery_required";
@@ -3907,9 +3671,7 @@ export function createPostgresWorkerUnitOfWork(
           };
         }
         // The session's durability changed with no turn event to say so.
-        await tx.execute(
-          sql`SELECT pg_notify('session_events', ${fence.sessionId})`,
-        );
+        await notifyAfterCommit(tx, "session_events", fence.sessionId);
         return {
           outcome: "committed",
           turnId: input.turnId,
@@ -4162,7 +3924,6 @@ export function createPostgresWorkerUnitOfWork(
             .returning({ id: sessions.id }),
           "session",
         );
-        await tx.delete(workers).where(eq(workers.podId, attempt.executionId));
         // The scheduler reclaims the execution and its slot once it sees the
         // worker gone, which follows this release closely.
         await wakeScheduler(tx, "released");
@@ -4271,734 +4032,132 @@ export function createPostgresWorkerUnitOfWork(
       });
     },
 
-    async confirmExecutionGoneAtomic(
-      input: ConfirmExecutionGoneInput,
-    ): Promise<ConfirmExecutionGoneResult> {
-      const { executionId, incarnation, now } = input;
-      const controlResults: ControlResultEvent[] = [];
-      const transaction = db.transaction(async (tx) => {
-        const [launch] = await tx
-          .select({
-            claimedAttemptId: workerLaunches.claimedAttemptId,
-            nonceHash: workerLaunches.nonceHash,
-            replacementReason: workerLaunches.replacementReason,
-          })
-          .from(workerLaunches)
-          .where(eq(workerLaunches.executionId, executionId))
-          .limit(1)
-          .for("update");
-        if (
-          incarnation !== undefined &&
-          (!launch ||
-            (launch.nonceHash
-              ? launchNonceFingerprint(launch.nonceHash)
-              : null) !== incarnation.nonceFingerprint ||
-            (incarnation.claimed !== undefined &&
-              (launch.claimedAttemptId !== null) !== incarnation.claimed))
-        ) {
-          // Judged under the row lock a create's credential issue and a
-          // claim both take, so the caller's resource either is still the
-          // launch's incarnation here or has been succeeded by one it never
-          // saw — whose binding is not the caller's to end.
-          return {
-            sessionReleased: false,
-            slotReleased: false,
-            superseded: true,
-          };
-        }
-        if (
-          launch &&
-          launch.replacementReason !== null &&
-          launch.claimedAttemptId === null
-        ) {
-          // The scheduler has committed to rebuilding this launch from its
-          // intent and may be between the teardown and the create right
-          // now. Its resource being gone is that plan in progress, not an
-          // exit: releasing here would hand the session a new launch under
-          // a new generation, which is exactly what the record exists to
-          // prevent. A claimed launch is never rebuilt, so it stays
-          // confirmable whatever the column says; so does one asked to go,
-          // which is killed rather than rebuilt — a replacement recorded
-          // after the terminate would otherwise hold its slot forever.
-          const [execution] = await tx
-            .select({ desiredState: executions.desiredState })
-            .from(executions)
-            .where(eq(executions.id, executionId))
-            .limit(1);
-          if (execution?.desiredState !== "terminated") {
-            return {
-              deferred: true,
-              sessionReleased: false,
-              slotReleased: false,
-            };
-          }
-        }
-        // Every path takes its locks in the same order — launch, session,
-        // attempt, execution — so a heartbeat and an exit observation that
-        // overlap queue up instead of deadlocking each other.
-        const [found] = await tx
-          .select()
-          .from(sessions)
-          .where(eq(sessions.executionId, executionId))
-          .limit(1)
-          .for("update");
-        // Before the slot and the binding go back: a worker that said it
-        // lost its lease is judged only once that lease has run out too.
-        const ownership = await ownershipLoss(tx, {
+    confirmExecutionGoneAtomic: confirmGone,
+  };
+}
+
+/**
+ * The worker side's confirmExecutionGoneAtomic, for a caller that needs
+ * nothing else of it. Refused without the surface's part in sources, as the
+ * whole worker side is.
+ */
+export function confirmExecutionGone(
+  db: Database,
+  sources: WorkerSources,
+  options: { logger?: StructuredLogger } = {},
+): (input: ConfirmExecutionGoneInput) => Promise<ConfirmExecutionGoneResult> {
+  refuseWithoutSources(sources, [
+    "lockedDeletedSource",
+    "inputReadable",
+    "continuedSources",
+  ]);
+  // Without it a turn's memory access could not be judged on its place.
+  if (typeof sources.place !== "function") {
+    throw new Error("the session runtime needs its surface's part in sources");
+  }
+  return (input) => {
+    const { executionId, now } = input;
+    const controlResults: ControlResultEvent[] = [];
+    const transaction = db.transaction(async (tx) => {
+      // Every path takes its locks in the same order — launch, session,
+      // attempt, execution — so a heartbeat and an exit observation that
+      // overlap queue up instead of deadlocking each other. The steps
+      // (execution-gone.ts) run in this one transaction, in this order.
+      const standing = await lockLaunchForExit(tx, input);
+      if ("settled" in standing) return standing.settled;
+      const { launch } = standing;
+      const bound = await lockSessionForExit(tx, input);
+      if ("settled" in bound) return bound.settled;
+      const { found, ownership } = bound;
+      const slotReleased = await releaseLaunchSlot(tx, executionId, now);
+      // Before anything below ends the attempt and moves the epoch it
+      // judges by; re-read after, since it may have moved the pointer.
+      const crashParked =
+        found !== undefined &&
+        (await parkOnApprovalCheckpoint(tx, {
+          session: found,
           executionId,
-          sessionId: found?.id ?? null,
-          said: input.endReason === WORKER_LEASE_LOST_END_REASON,
-        });
-        if (ownership === "waiting") {
-          return {
-            leasePending: true,
-            sessionReleased: false,
-            slotReleased: false,
-          };
-        }
-        // One slot returns per launch, however many times the exit is seen.
-        const slot = await tx
-          .update(workerLaunches)
-          .set({ slotReleasedAt: now })
-          .where(
-            and(
-              eq(workerLaunches.executionId, executionId),
-              isNull(workerLaunches.slotReleasedAt),
-            ),
-          )
-          .returning({ executionId: workerLaunches.executionId });
-        // Before anything below ends the attempt and moves the epoch it
-        // judges by; re-read after, since it may have moved the pointer.
-        const crashParked =
-          found !== undefined &&
-          (await parkOnApprovalCheckpoint(tx, {
-            session: found,
-            executionId,
-            now,
-          }));
-        const [session] = crashParked
-          ? await tx
-              .select()
-              .from(sessions)
-              .where(eq(sessions.id, found.id))
-              .limit(1)
-          : [found];
-        const [observed] = await tx
-          .update(executions)
-          .set({
-            observedState: "terminated",
-            desiredState: "terminated",
-            observedAt: sql`GREATEST(${executions.observedAt}, ${now})`,
-          })
-          .where(eq(executions.id, executionId))
-          .returning({ observedAt: executions.observedAt });
-        await tx.delete(workers).where(eq(workers.podId, executionId));
-
-        if (!session) {
-          return { sessionReleased: false, slotReleased: slot.length === 1 };
-        }
-        const open = await tx
-          .update(attempts)
-          .set({
-            state: "lost",
-            endedAt: now,
-            // The mark an earlier look left says more than this one can.
-            endReason: sql`COALESCE(${attempts.endReason}, ${input.endReason ?? "execution_gone"})`,
-          })
-          .where(
-            and(
-              eq(attempts.executionId, executionId),
-              notInArray(attempts.state, ENDED_ATTEMPT_STATES),
-            ),
-          )
-          .returning({ id: attempts.id });
-        for (const attempt of open) {
-          await revokeCredentials(tx, attempt.id, now);
-        }
-
-        // A worker that gave its lease up by itself wrote nothing after it,
-        // and its lease has run out: its turn failed, and the session goes
-        // on from its last checkpoint. Nothing runs the turn again; what it
-        // did after that checkpoint is for a person to check.
-        const lostTurns =
-          ownership === "lost"
-            ? await tx
-                .update(turns)
-                .set({
-                  status: "failed",
-                  endedAt: now,
-                  terminalReason: WORKER_OWNERSHIP_LOST_REASON,
-                })
-                .where(
-                  and(
-                    eq(turns.sessionId, session.id),
-                    inArray(turns.status, OPEN_TURN_STATUSES),
-                  ),
-                )
-                .returning({ id: turns.id, sequence: turns.sequence })
-            : [];
-        for (const turn of lostTurns) {
-          controlResults.push(
-            ...(await settleTurnInterrupts(tx, {
-              sessionId: session.id,
-              turnRowId: turn.id,
-              turnSequence: turn.sequence,
-              terminal: "failed",
-              terminalReason: WORKER_OWNERSHIP_LOST_REASON,
-              at: now,
-            })),
-          );
-          // The turn left no state to push.
-          await settleTurnPushIntents(tx, {
-            turnRowId: turn.id,
-            completedRevision: null,
-          });
-        }
-        if (lostTurns.length > 0) {
-          // A terminal head would block delivery of what is queued behind it.
-          await tx.delete(queueMessages).where(
-            inArray(
-              queueMessages.turnId,
-              lostTurns.map((turn) => turn.id),
-            ),
-          );
-          // `result` stays the acceptance response (receiptSchema.result).
-          await tx
-            .update(receipts)
-            .set({
-              status: "failed",
-              error: {
-                code: "WORKER_OWNERSHIP_LOST",
-                message: WORKER_OWNERSHIP_LOST_MESSAGE,
-              },
-              updatedAt: now,
-            })
-            .where(
-              and(
-                inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
-                eq(receipts.status, "accepted"),
-                sql`${receipts.targetRef}->>'session_id' = ${session.id}`,
-                inArray(
-                  sql`${receipts.targetRef}->>'turn_id'`,
-                  lostTurns.map((turn) => String(turn.sequence)),
-                ),
-              ),
-            );
-        }
-        // Any other turn that was handed to the execution and never finalized has no
-        // knowable result now that the execution is gone. Saying nothing
-        // would leave it looking like work in progress, so it is recorded as
-        // unknown here and its input stays on the queue until an operator
-        // decides. The judgement lives in the same transaction
-        // that removes the binding.
-        const unresolved = await tx
-          .update(turns)
-          .set({
-            status: "outcome_unknown",
-            outcomeUnknown: true,
-            endedAt: now,
-            terminalReason: "execution_gone",
-          })
-          .where(
-            and(
-              eq(turns.sessionId, session.id),
-              inArray(turns.status, OPEN_TURN_STATUSES),
-            ),
-          )
-          .returning({ id: turns.id, sequence: turns.sequence });
-        for (const turn of unresolved) {
-          controlResults.push(
-            ...(await settleTurnInterrupts(tx, {
-              sessionId: session.id,
-              turnRowId: turn.id,
-              turnSequence: turn.sequence,
-              terminal: "outcome_unknown",
-              terminalReason: "execution_gone",
-              at: now,
-            })),
-          );
-        }
-        // Each thread's failure line is the Slack role's to post.
-        if (lostTurns.length + unresolved.length > 0) {
-          await wakeSlack(tx, "turn_ended");
-        }
-        // Requests the gone worker raised can never be answered by it; left
-        // open they would keep the session reporting pending input forever.
-        // A parked one was never the worker's to answer: it stays open.
-        const closedRequests = await closeWorkerRequests(tx, session.id, now);
-        await abandonUndeliveredAnswers(tx, session.id, now);
-        await abandonUndeliveredParked(tx, session.id, now);
-        await recordLostInputWait(tx, {
-          sessionId: session.id,
-          closed: closedRequests,
           now,
-        });
-        for (const turn of unresolved) {
-          // `result` stays the acceptance response (receiptSchema.result).
-          await tx
-            .update(receipts)
-            .set({
-              status: "unknown",
-              error: {
-                code: "RECOVERY_REQUIRED",
-                message: "execution ended before the turn was finalized",
-              },
-              updatedAt: now,
-            })
-            .where(
-              and(
-                inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
-                eq(receipts.status, "accepted"),
-                sql`${receipts.targetRef}->>'session_id' = ${session.id}`,
-                sql`${receipts.targetRef}->>'turn_id' = ${String(turn.sequence)}`,
-              ),
-            );
-        }
-
-        // A session that asked for this kill (terminate, execution
-        // revocation) lands in `stopped`. A turn the kill left unresolved
-        // still holds it for a recovery decision, as after any other exit,
-        // but its status says stopped: the operator asked for the stop, the
-        // session did not fail. A session an operator already closed stays
-        // closed: the unknown turn is recorded above, but nothing reopens
-        // the session.
-        const stopping = session.admissionState === "stopping";
-        const unresolvedStatus = stopping ? "stopped" : "failed";
-        const closed = session.admissionState === "closed";
-        // A pause completes only here, on the observed absence, and only onto
-        // a checkpoint that covers every turn that ran. One that cannot has
-        // lost the only attempt that could still have committed it
-        // the pause fails and the session is active again, as after any lost
-        // worker, so a new one restores the last trusted checkpoint for the
-        // queued input — unless that checkpoint leaves a turn behind, which
-        // the context check below hands to an operator. A blocking pending reason (a dropped mirror batch, or
-        // one this build does not know) cannot be carried on from, so that
-        // one goes to an operator instead, as a cancel would.
-        // A close drains and settles the same way, into closed.
-        const drain = drainOf(session.admissionState);
-        const pauseBlockedBy =
-          drain !== undefined && unresolved.length === 0
-            ? await drainBlocker(tx, session)
-            : undefined;
-        const drained = pauseBlockedBy === null;
-        const paused = drained && drain?.settlesInto === "paused";
-        const closedNow = drained && drain?.settlesInto === "closed";
-        const pauseFailed =
-          pauseBlockedBy !== undefined && pauseBlockedBy !== null;
-        // Nor does a session a deleted source stopped go back to active: it
-        // would sit there with nothing able to run or close it cleanly, so
-        // it waits for an operator's close.
-        const pauseFailedInto =
-          storedPendingReasonHoldsWork(session.checkpointPendingReason) ||
-          session.sourceDeletedAt !== null
-            ? "recovery_required"
-            : "active";
-        // A worker that claimed a resuming session and ended before it
-        // reported ready did not prove the checkpoint restores, nor that it
-        // cannot: the session stays resuming and is signalled again until
-        // RESUME_LAUNCH_LIMIT claimed launches have died that way, then an
-        // operator decides. A launch that never claimed spends nothing. An
-        // engine that lacks a feature the settings need fails it at once:
-        // every launch would refuse the same way.
-        const resumeClaimed =
-          session.admissionState === "resuming"
-            ? (launch?.claimedAttemptId ?? null)
-            : null;
-        const resumeUnsupported =
-          resumeClaimed === null
-            ? null
-            : await unsupportedFeaturesEndReason(tx, resumeClaimed);
-        const resumeFailed =
-          resumeClaimed !== null &&
-          (resumeUnsupported !== null ||
-            (await resumeLaunchesSpent(tx, session.id)) >= RESUME_LAUNCH_LIMIT);
-        // A session left taking work would hand its next input to a worker
-        // that cannot restore the turns it ran. Judged here, where
-        // the loss becomes certain, so it shows before anyone sends another
-        // message; the claim gate stays the one that cannot be bypassed. A
-        // failed pause lands here too: the pointer it could not advance is
-        // exactly the one that leaves the last turn uncovered.
-        const activeNow =
-          session.admissionState === "active" ||
-          (pauseFailed && pauseFailedInto === "active");
-        const coverage =
-          !closed && unresolved.length === 0 && activeNow
-            ? await contextCoverage(tx, session)
-            : null;
-        const contextLost = coverage !== null && contextGap(session, coverage);
-        // The worker claimed and ended before it was ready for input: its
-        // restore never reported ready, or it never asked for input
-        // . Without counting it the session goes straight back in
-        // line and the next worker fails the same way, one generation after
-        // another. A resume counts its own launches; a pause, terminate,
-        // close or revocation has taken the session out of `active`.
-        const failedStartup =
-          session.admissionState === "active" &&
-          unresolved.length === 0 &&
-          !contextLost &&
-          launch?.claimedAttemptId != null &&
-          session.restoreAttemptId === launch.claimedAttemptId
-            ? launch.claimedAttemptId
-            : null;
-        // Where a lost turn leaves a session nothing below moves: taking
-        // input with nothing running, as after an idle worker's end. Never
-        // `failed`: the session did not fail, and no launch is counted.
-        const [waiting] =
-          lostTurns.length === 0 || closed
-            ? []
-            : await tx
-                .select({ queued: count() })
-                .from(turns)
-                .where(
-                  and(
-                    eq(turns.sessionId, session.id),
-                    eq(turns.status, "queued"),
-                  ),
-                );
-        const lostInto =
-          waiting === undefined
-            ? null
-            : waiting.queued > 0
-              ? ("queued" as const)
-              : ("idle" as const);
-        await tx
-          .update(sessions)
-          .set({
-            podId: null,
-            executionId: null,
-            leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-            restoreAttemptId: null,
-            updatedAt: now,
-            ...(lostInto === null ? {} : { status: lostInto, lastTurnAt: now }),
-            ...(closed
-              ? {}
-              : unresolved.length > 0
-                ? {
-                    status: unresolvedStatus,
-                    admissionState: "recovery_required" as const,
-                  }
-                : stopping
-                  ? {
-                      status: "stopped" as const,
-                      admissionState: "stopped" as const,
-                    }
-                  : paused
-                    ? { admissionState: "paused" as const }
-                    : closedNow
-                      ? {
-                          status: "stopped" as const,
-                          admissionState: "closed" as const,
-                        }
-                      : pauseFailed
-                        ? pauseFailedInto === "active"
-                          ? { admissionState: "active" as const }
-                          : {
-                              status: "failed" as const,
-                              admissionState: "recovery_required" as const,
-                            }
-                        : {}),
-          })
-          .where(eq(sessions.id, session.id));
-        // The run ended with nothing left unknown: idle between turns,
-        // paused or closed. A pause or close of a session with no run has
-        // nothing running to stop, and its last run already queued this.
-        if (
-          unresolved.length === 0 &&
-          !stopping &&
-          (paused ||
-            closedNow ||
-            closed ||
-            (session.admissionState === "active" && session.status === "idle"))
-        ) {
-          await queueAchievementJudgment(tx, session.id, { trigger: "idle" });
-        }
-        const startupOutcome =
-          failedStartup === null
-            ? null
-            : await recordStartupFailure(tx, {
-                session,
-                attemptId: failedStartup,
-                now,
-              });
-        if (resumeFailed && unresolved.length === 0) {
-          await failResume(tx, {
-            sessionId: session.id,
-            error: {
-              code: "RECOVERY_REQUIRED",
-              message:
-                resumeUnsupported ??
-                `${RESUME_LAUNCH_LIMIT} executions restoring the checkpoint ended before any reported ready`,
-            },
-            now,
-          });
-        }
-        // Stamped no earlier than the observation it rests on.
-        const observedAt =
-          observed?.observedAt && observed.observedAt > now
-            ? observed.observedAt
-            : now;
-        if (paused) {
-          await tx
-            .update(receipts)
-            .set({
-              status: "succeeded",
-              error: null,
-              result: await pauseReceiptResult(tx, session),
-              updatedAt: observedAt,
-            })
-            .where(openPauseReceipt(session.id));
-        } else if (pauseFailed) {
-          await tx
-            .update(receipts)
-            .set({
-              status: "failed",
-              error: {
-                code:
-                  pauseFailedInto === "active"
-                    ? "CHECKPOINT_UNAVAILABLE"
-                    : "RECOVERY_REQUIRED",
-                message: `the execution ended before the ${drain?.operation} could commit (${pauseBlockedBy})`,
-              },
-              updatedAt: observedAt,
-            })
-            .where(openDrainReceipt(session.id));
-        }
-        // Every admission this exit settles is a status change the event
-        // stream has to carry, or a client following it stays at stopping,
-        // pausing or wherever the unknown turn left it. Written in
-        // the transaction that settles the kill and pause receipts, so the
-        // stream never reports stopped under an open terminate.
-        const settledInto = closed
-          ? null
-          : unresolved.length > 0
-            ? "recovery_required"
-            : stopping
-              ? "stopped"
-              : drained
-                ? (drain?.settlesInto ?? null)
-                : pauseFailed
-                  ? pauseFailedInto
-                  : null;
-        if (settledInto !== null) {
-          await recordStatus(tx, {
-            sessionId: session.id,
-            phase:
-              settledInto === "recovery_required"
-                ? // A failed pause has no unresolved turn and is not stopping.
-                  unresolved.length > 0
-                  ? unresolvedStatus
-                  : "failed"
-                : settledInto === "stopped" || settledInto === "closed"
-                  ? "stopped"
-                  : // A park settles paused with its requests still open.
-                    publicStatus(
-                      session.status,
-                      await awaitingInputAt(tx, session.id, await dbNow(tx)),
-                    ),
-            extra: {
-              admission_state: settledInto,
-              ...(pauseFailed
-                ? {
-                    [drain?.operation === "close"
-                      ? "close_failed"
-                      : "pause_failed"]: pauseBlockedBy,
-                  }
-                : {}),
-            },
-            turnRowId: null,
-            now: observedAt,
-          });
-        }
-        // A lost turn under an admission this exit does not settle: the
-        // stream says why the turn ended and that the session stays.
-        if (lostInto !== null && settledInto === null) {
-          await recordStatus(tx, {
-            sessionId: session.id,
-            phase: lostInto,
-            extra: {
-              admission_state: session.admissionState,
-              code: "WORKER_OWNERSHIP_LOST",
-              message: WORKER_OWNERSHIP_LOST_MESSAGE,
-              failed_turn_count: lostTurns.length,
-            },
-            turnRowId: null,
-            now: observedAt,
-          });
-        }
-        // Answers that came while the park was still draining could not
-        // carry it on then; with the asker gone, the session can.
-        if (!closed && !closedNow && unresolved.length === 0) {
-          const [settled] = await tx
+        }));
+      const [session] = crashParked
+        ? await tx
             .select()
             .from(sessions)
-            .where(eq(sessions.id, session.id))
-            .limit(1);
-          if (settled) {
-            await closeParkedGroup(
-              tx,
-              settled,
-              { by: "execution_gone", at: observedAt },
-              sources,
-            );
-          }
-        }
-        if (closedNow) {
-          const [open] = await tx
-            .select({ id: receipts.id, acceptedAt: receipts.createdAt })
-            .from(receipts)
-            .where(openDrainReceipt(session.id))
-            .limit(1);
-          if (open) {
-            await tx
-              .update(receipts)
-              .set({
-                status: "succeeded",
-                error: null,
-                result: await finishClose(tx, session, {
-                  receiptId: open.id,
-                  now: observedAt,
-                }),
-                updatedAt: observedAt,
-              })
-              .where(eq(receipts.id, open.id));
-            await recordDrainedTaskClose(tx, session, open.id);
-            controlResults.push({
-              acceptedAt: open.acceptedAt,
-              controlId: open.id,
-              effectiveAt: observedAt,
-              operation: "close",
-              outcome: "succeeded",
-              reasonCode: "drained",
-              sessionId: session.id,
-            });
-          }
-        }
-        // A close with nothing to drain closed the session at once and
-        // waited only on this absence.
-        if (closed) {
-          const settledCloses = await tx
-            .update(receipts)
-            .set({ status: "succeeded", updatedAt: observedAt })
-            .where(
-              and(
-                eq(receipts.operation, CLOSE),
-                eq(receipts.status, "accepted"),
-                sql`${receipts.targetRef}->>'session_id' = ${session.id}`,
-              ),
-            )
-            .returning({ id: receipts.id, acceptedAt: receipts.createdAt });
-          for (const settled of settledCloses) {
-            controlResults.push({
-              acceptedAt: settled.acceptedAt,
-              controlId: settled.id,
-              effectiveAt: observedAt,
-              operation: "close",
-              outcome: "succeeded",
-              reasonCode: "execution_gone",
-              sessionId: session.id,
-            });
-          }
-        }
-        // After the pause's own outcome, so the stream ends on where the
-        // session actually is.
-        if (contextLost) {
-          await raiseContextGap(tx, {
-            session,
-            coverage,
-            detectedAt: "execution_gone",
-            now: observedAt,
-          });
-        }
-        if (drain !== undefined && unresolved.length > 0) {
-          await tx
-            .update(receipts)
-            .set({
-              status: "failed",
-              error: {
-                code: "RECOVERY_REQUIRED",
-                message: `execution ended before the turn the ${drain.operation} was draining was finalized`,
-              },
-              updatedAt: observedAt,
-            })
-            .where(openDrainReceipt(session.id));
-        }
-        // The terminate receipt, and an execution revocation's
-        // succeeds only here, on the observed absence;
-        // one that already went `unknown` past its deadline is upgraded. The
-        // turn it names is the earliest still unknown, whether it became so
-        // just now or in an earlier exit the session is still recovering from.
-        const settledKills = await tx
-          .update(receipts)
-          .set({
-            status: "succeeded",
-            error: null,
-            result: terminateReceiptResult({
-              checkpointRevision: session.checkpointRevision,
-              unconfirmedTurnId: await earliestUnknownTurn(tx, session.id),
-            }),
-            updatedAt: now,
-          })
-          .where(
-            and(
-              inArray(receipts.operation, KILL_RECEIPT_OPERATIONS),
-              inArray(receipts.status, ["accepted", "unknown"]),
-              sql`${receipts.targetRef}->>'session_id' = ${session.id}`,
-            ),
-          )
-          .returning({
-            acceptedAt: receipts.createdAt,
-            controlId: receipts.id,
-            operation: receipts.operation,
-          });
-        for (const settled of settledKills) {
-          if (settled.operation !== "terminate") continue;
-          controlResults.push({
-            acceptedAt: settled.acceptedAt,
-            controlId: settled.controlId,
-            effectiveAt: now,
-            operation: "terminate",
-            outcome: "succeeded",
-            reasonCode: "execution_gone",
-            sessionId: session.id,
-          });
-        }
+            .where(eq(sessions.id, found.id))
+            .limit(1)
+        : [found];
+      const observed = await observeExecutionTerminated(tx, executionId, now);
 
-        // Re-signal only when nothing is left unresolved: an unknown turn
-        // must not be re-run by the next claim. In line from its oldest input,
-        // so a worker asked to give its slot up costs its session no place.
-        const [queuedRow] = await tx
-          .select({ queued: count(), earliest: min(turns.createdAt) })
-          .from(turns)
-          .where(
-            and(eq(turns.sessionId, session.id), eq(turns.status, "queued")),
-          );
-        const queued = queuedRow?.queued ?? 0;
-        if (
-          unresolved.length === 0 &&
-          ((queued > 0 &&
-            activeNow &&
-            !contextLost &&
-            startupOutcome !== "recovery_required") ||
-            (session.admissionState === "resuming" && !resumeFailed))
-        ) {
-          await tx
-            .insert(unassignedSessions)
-            .values({
-              sessionId: session.id,
-              signaledAt: queuedRow?.earliest ?? now,
-              partition: session.partition,
-            })
-            .onConflictDoNothing({ target: unassignedSessions.sessionId });
-        }
-        return { sessionReleased: true, slotReleased: slot.length === 1 };
-      }) as Promise<ConfirmExecutionGoneResult>;
-      return transaction.then((result) => {
-        for (const controlResult of controlResults) {
-          logControlResult(options.logger, controlResult);
-        }
-        return result;
+      if (!session) return { sessionReleased: false, slotReleased };
+      await endOpenAttempts(tx, {
+        executionId,
+        endReason: input.endReason,
+        now,
       });
-    },
+      const lostTurns =
+        ownership === "lost"
+          ? await failOwnershipLostTurns(tx, {
+              sessionId: session.id,
+              now,
+              controlResults,
+              settlePushIntents: (turnRowId) =>
+                settleTurnPushIntents(tx, {
+                  turnRowId,
+                  completedRevision: null,
+                }),
+            })
+          : [];
+      const unresolved = await markUnresolvedTurns(tx, {
+        sessionId: session.id,
+        now,
+        controlResults,
+      });
+      // Each thread's failure line is the Slack role's to post.
+      if (lostTurns.length + unresolved.length > 0) {
+        await wakeSlack(tx, "turn_ended");
+      }
+      await closeGoneWorkerRequests(tx, session.id, now);
+      await markUnresolvedReceipts(tx, {
+        sessionId: session.id,
+        unresolved,
+        now,
+      });
+
+      const settlement = await judgeExitSettlement(tx, {
+        session,
+        launch,
+        unresolved,
+        lostTurns,
+      });
+      await writeExitSession(tx, session, settlement, now);
+      const startupOutcome = await settleRunEnd(tx, session, settlement, now);
+      // Stamped no earlier than the observation it rests on.
+      const observedAt =
+        observed?.observedAt && observed.observedAt > now
+          ? observed.observedAt
+          : now;
+      await settleDrainReceipt(tx, session, settlement, observedAt);
+      await recordExitStatus(tx, session, settlement, observedAt);
+      await carryParkedAnswers(tx, session, settlement, observedAt, sources);
+      await settleCloseReceipts(tx, session, settlement, {
+        observedAt,
+        controlResults,
+      });
+      await raiseExitContextGap(tx, session, settlement, observedAt);
+      await failDrainOnUnknownTurn(tx, session, settlement, observedAt);
+      await settleKillReceipts(tx, session, { now, controlResults });
+      await signalNextWorker(tx, session, settlement, {
+        startupOutcome,
+        now,
+      });
+      return { sessionReleased: true, slotReleased };
+    }) as Promise<ConfirmExecutionGoneResult>;
+    return transaction.then((result) => {
+      for (const controlResult of controlResults) {
+        logControlResult(options.logger, controlResult);
+      }
+      return result;
+    });
   };
 }
 
@@ -5066,6 +4225,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved?.requestModel ?? null,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
+      firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })
     .returning({

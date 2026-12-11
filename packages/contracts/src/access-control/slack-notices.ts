@@ -19,7 +19,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   credentialUnbound:
     "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
   failed: "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
-  capacityWait: "작업 자리를 기다리는 중이에요. 자리가 나면 바로 시작해요",
+  capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
   progressQueued: "곧 시작해요",
   progressRunning: "작업하고 있어요",
   // A running turn whose model provider said to wait: fixed words, no model.
@@ -74,6 +74,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention the agent does not hear (handling table rows 1 and 7, and
   // section 10's agent stops), once a day per person in the channel.
   channelOff: "이 채널에서는 꺼져 있어요",
+  // A person's DM to an agent with one-to-one conversations off, once a day
+  // per person; also a DM turn's thread that the turning off ended unanswered.
+  dmOff: "이 에이전트는 지금 개인 대화를 받지 않아요",
   agentInactive:
     "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
   // A mention in a channel the agent has no binding for, once a day per
@@ -171,6 +174,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedInputHeld:
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
+  // The channel's one line when an admin emergency-stops the agent there.
+  emergencyStop: "관리자가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
     "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   taskRepository:
@@ -188,7 +193,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention's turn that ended with no decision: said once as it
   // is tried again, and once when its last try ends with none either.
   mentionRetrying: "지금 답하지 못했어요. 다시 해 볼게요",
-  mentionFailed: "세 번 시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+  mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
   // A mention's try no runtime took for its whole wait: said once, with
@@ -197,6 +202,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
+  // A mention's turn its writer never queued: ended, with nothing to try
+  // again from.
+  mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
   storageLimit:
     "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 관리자에게 한도를 올려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
@@ -239,6 +247,25 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // answer or a person's input carries it on.
   approvalWaitExpired:
     "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
+  // A task the agent proposed on its own: its [Start] button, and what the
+  // presser alone is told when the press starts nothing.
+  proposalStart: "시작",
+  proposalExpired:
+    "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+  proposalAlreadyStarted:
+    "이 제안은 이미 시작됐어요. 스레드의 진행 글을 봐 주세요",
+  proposalUnavailable:
+    "지금은 이 제안을 시작할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // To its starter alone, when the task's session could not open yet.
+  proposalStartUnfinished:
+    "지금은 시작을 마치지 못했어요. 잠시 뒤 다시 누르면 이어서 열어요",
+  // Once per notice in the thread of a session long unused, its {days} the
+  // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
+  // It is gone from then on, not on the dot, and a person's post keeps it.
+  cleanupNoticeTask:
+    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+  cleanupNoticeSession:
+    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -262,7 +289,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "接続設定が変更されたため、開始できませんでした。エージェントの管理者にお問い合わせください",
     failed:
       "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください",
-    capacityWait: "作業の空きを待っています。空きが出しだい始めます",
+    capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
     progressQueued: "まもなく始めます",
     progressRunning: "作業しています",
     progressProviderWait: "モデル提供元の上限に達したため、少し待っています",
@@ -307,6 +334,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noActiveRelease:
       "このエージェントはまだ公開されていません。Webコンソールで試してから公開すると、Slackで使えるようになります",
     channelOff: "このチャンネルではオフになっています",
+    dmOff: "このエージェントは現在、1対1の会話を受け付けていません",
     agentInactive:
       "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
     channelUnbound:
@@ -372,6 +400,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
+    emergencyStop: "管理者がこのエージェントを停止しました",
     workPausedEmergencyStop:
       "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
     taskRepository:
@@ -384,12 +413,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routeStandalone: "作業として始めました",
     mentionRetrying: "今はお答えできませんでした。もう一度やってみます",
     mentionFailed:
-      "3回試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
+      "試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionExpired:
       "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
+    mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
     rolloutLowered:
@@ -418,6 +448,19 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
       "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
+    proposalStart: "開始",
+    proposalExpired:
+      "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
+    proposalAlreadyStarted:
+      "この提案はすでに始まっています。スレッドの進行メッセージをご覧ください",
+    proposalUnavailable:
+      "今はこの提案を開始できません。しばらくしてからもう一度押してください",
+    proposalStartUnfinished:
+      "今は開始を完了できませんでした。しばらくしてからもう一度押すと、続きから開きます",
+    cleanupNoticeTask:
+      "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+    cleanupNoticeSession:
+      "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -432,7 +475,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
     failed: "We couldn't process the request right now. Try again shortly",
     capacityWait:
-      "Waiting for room to run this. It starts as soon as room frees up",
+      "Waiting for free server capacity. It starts as soon as capacity frees up",
     progressQueued: "Starting soon",
     progressRunning: "Working on it",
     progressProviderWait:
@@ -478,6 +521,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noActiveRelease:
       "This agent is not published yet. Try it in the web console and publish it to use it in Slack",
     channelOff: "This agent is turned off in this channel",
+    dmOff: "This agent is not taking one-to-one conversations right now",
     agentInactive: "This agent is stopped right now. Contact the agent's admin",
     channelUnbound:
       "This channel isn't connected to this agent yet. Ask a workspace admin to connect it in the agent's Slack tab",
@@ -541,6 +585,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
+    emergencyStop: "An admin stopped this agent",
     workPausedEmergencyStop:
       "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
     taskRepository:
@@ -553,12 +598,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routeStandalone: "Started this as a task",
     mentionRetrying: "I couldn't answer just now. I'll try again.",
     mentionFailed:
-      "I tried three times but couldn't answer. Please mention me again in a moment.",
+      "I tried but couldn't answer. Please mention me again in a moment.",
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
     mentionExpired:
       "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
+    mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
     rolloutLowered:
@@ -587,6 +633,19 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
       "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
+    proposalStart: "Start",
+    proposalExpired:
+      "This proposal expired and is closed. Mention me to ask again if you still need it",
+    proposalAlreadyStarted:
+      "This proposal has already started. See the progress message in the thread",
+    proposalUnavailable:
+      "This proposal can't start right now. Press again in a moment",
+    proposalStartUnfinished:
+      "Starting didn't finish just now. Press again in a moment to carry on",
+    cleanupNoticeTask:
+      "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+    cleanupNoticeSession:
+      "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
   },
 };
 
@@ -695,6 +754,13 @@ const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
   "dm",
 ]);
 
+/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
+function slackDateTime(at: Date): string {
+  const seconds = Math.floor(at.getTime() / 1000);
+  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+}
+
 /**
  * A parked turn's approval wait line for its stage: when its group lapses,
  * as a Slack date each reader sees in their own time zone, and where the
@@ -713,9 +779,7 @@ export function approvalWaitText(
   const messages = SLACK_NOTICE_MESSAGES[locale];
   let text: string = messages.approvalWaitExpired;
   if (input.stage !== "expired") {
-    const seconds = Math.floor(input.expiresAt.getTime() / 1000);
-    const fallback = `${input.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-    const time = `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+    const time = slackDateTime(input.expiresAt);
     text = messages[
       input.stage === "parked"
         ? "approvalWaitParked"
@@ -732,4 +796,24 @@ export function approvalWaitText(
         : "approvalWaitContinueWeb"
     ],
   );
+}
+
+/**
+ * The line told in the thread of a session long unused: how many whole days
+ * it went unused and the earliest it is deleted, as a Slack date.
+ */
+export function cleanupNoticeText(
+  locale: UserLocale,
+  input: { task: boolean; idleDays: number; deleteAfter: Date },
+): string {
+  if (!Number.isSafeInteger(input.idleDays) || input.idleDays < 1) {
+    throw new RangeError("idleDays must be a whole number of days, 1 or more");
+  }
+  if (Number.isNaN(input.deleteAfter.getTime())) {
+    throw new RangeError("deleteAfter must be a valid date");
+  }
+  const messages = SLACK_NOTICE_MESSAGES[locale];
+  return messages[input.task ? "cleanupNoticeTask" : "cleanupNoticeSession"]
+    .replaceAll("{days}", String(input.idleDays))
+    .replaceAll("{time}", slackDateTime(input.deleteAfter));
 }

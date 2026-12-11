@@ -1,13 +1,18 @@
 import { z } from "zod";
 
 import {
-  agentGitHubFeaturesSchema,
+  AGENT_GITHUB_ACTIONS_ALLOW_MAX,
+  AGENT_GITHUB_REF_MAX_LENGTH,
+  AGENT_GITHUB_WORKFLOW_FILE,
   GITHUB_AGENT_REF_PREFIX,
-  githubFeaturesSchema,
   githubRefNamesAgentBranch,
+} from "../github/github-rules.ts";
+import {
+  agentGitHubFeaturesSchema,
+  githubFeaturesSchema,
   storedAgentGitHubFeaturesSchema,
   storedGitHubFeaturesSchema,
-} from "../access-control/github-settings.ts";
+} from "../github/github-settings.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
@@ -102,7 +107,7 @@ export const DEFAULT_TOOL_POLICY = {
   mcp: "ask",
 } as const satisfies z.infer<typeof toolPolicyDefaultsSchema>;
 
-const mcpToolNameSchema = toolNameSchema.refine(
+export const mcpPrefixedToolNameSchema = toolNameSchema.refine(
   (name) => name.startsWith(MCP_TOOL_PREFIX),
   `must be an ${MCP_TOOL_PREFIX} tool name`,
 );
@@ -112,7 +117,7 @@ const mcpToolNameSchema = toolNameSchema.refine(
  * and have no entry here.
  */
 export const cardToolPolicySchema = z
-  .object({ per_tool: z.record(mcpToolNameSchema, toolPolicySchema) })
+  .object({ per_tool: z.record(mcpPrefixedToolNameSchema, toolPolicySchema) })
   .strict();
 
 export const agentRuleSchema = z
@@ -128,17 +133,6 @@ export const MCP_SERVER_ID_PATTERN = "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$";
 export const mcpServerIdSchema = z
   .string()
   .regex(new RegExp(MCP_SERVER_ID_PATTERN), "must be a catalog MCP server id");
-/**
- * Names no workspace MCP server holds, as the database checks them: the
- * built-in server and one kept for a future built-in.
- */
-export const MCP_RESERVED_SERVER_NAMES = ["github", "browser"] as const;
-/**
- * The built-in MCP server every session has, whatever its agent or workspace
- * says: the agent reads how Werft works and what it is connected to through
- * it. Nothing turns it off, and no other MCP server takes its name.
- */
-export const WERFT_MCP_SERVER = "werft";
 /** Shown wherever an installation catalog MCP entry is refused. */
 export const RETIRED_CATALOG_MCP_MESSAGE =
   "설치 카탈로그 MCP는 없어졌다. 워크스페이스 MCP 서버로 등록해 고른다";
@@ -190,37 +184,14 @@ export type McpStart = z.infer<typeof mcpStartSchema>;
 export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
 
 /**
- * How many workspace servers a session's snapshot and claim may carry: a
- * size guard, not a limit on agents; a workspace adds no server past it, as
- * every server is on until turned off. A reader older than it read a snapshot of more
- * than AGENT_WORKSPACE_MCP_SERVERS_MAX as no servers, and its worker refuses a
- * claim with more, so a claim that holds more of them (what is left after the
- * release's denies) goes only to a worker that announced
- * `workspace_mcp_wide`.
+ * How many workspace servers a reader older than SESSION_EXTENSIONS_BYTES
+ * takes from a snapshot or a claim; nothing counts servers now. That reader
+ * read a larger snapshot as no servers, and its worker refuses a claim with
+ * more, so a claim that holds more (or names servers left out) goes only to
+ * a worker that announced `workspace_mcp_ordered`. A claim of more than
+ * AGENT_WORKSPACE_MCP_SERVERS_MAX still also needs `workspace_mcp_wide`.
  */
 export const SESSION_WORKSPACE_MCP_SERVERS_MAX = 64;
-
-/**
- * The workspace MCP servers an agent had on as a session starts
- * (`sessions.workspace_mcp_start`), each with its URL and the tools stored
- * then. The session calls the tools still stored that are in this list, so
- * a change narrows at once and widens only the next session; a server moved
- * to another URL since is refused. Not strict, as `mcpStartSchema`.
- */
-export const workspaceMcpStartSchema = z.object({
-  servers: z
-    .array(
-      z.object({
-        id: z.uuid(),
-        name: mcpServerIdSchema,
-        // Absent in a snapshot taken before the URL was kept.
-        url: z.url().optional(),
-        tools: z.array(mcpToolNameSchema),
-      }),
-    )
-    .max(SESSION_WORKSPACE_MCP_SERVERS_MAX),
-});
-export type WorkspaceMcpStart = z.infer<typeof workspaceMcpStartSchema>;
 
 export const agentCapabilitiesSchema = z
   .object({
@@ -446,6 +417,8 @@ export const agentSchema = z
      * agent starts off.
      */
     packages_enabled: z.boolean(),
+    /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
+    dm_enabled: z.boolean(),
     /**
      * Always null, as nothing moves. Kept for clients of earlier versions,
      * and with its shape: the typed client drops a field that is only null.
@@ -460,7 +433,7 @@ export const agentSchema = z
     /**
      * No one live administers the agent now: no admin of its own, no live
      * member of an admin team or of its managing team (of the holding team,
-     * no live lead). Workspace owners and admins do not count.
+     * no live lead). Workspace admins do not count.
      */
     ownerless: z.boolean(),
     /**
@@ -612,7 +585,6 @@ export const runtimeConfigSnapshotSchema = z
 
 /** Enforced on every path that turns a repository on, settings and pins alike. */
 export const AGENT_GITHUB_REPOSITORIES_MAX = 32;
-export const AGENT_GITHUB_ACTIONS_ALLOW_MAX = 32;
 
 /**
  * What an agent's GitHub work may reach, pinned on its release. A release
@@ -630,10 +602,9 @@ const agentGitHubFields = {
     .array(
       z
         .object({
-          /** A file under `.github/workflows/`, never a path. */
-          workflow: z.string().regex(/^[A-Za-z0-9._-]+\.ya?ml$/),
+          workflow: z.string().regex(AGENT_GITHUB_WORKFLOW_FILE),
           /** A branch, or a glob with `*` that stops at `/`; absent: the default branch. */
-          ref: z.string().min(1).max(255).optional(),
+          ref: z.string().min(1).max(AGENT_GITHUB_REF_MAX_LENGTH).optional(),
         })
         .strict(),
     )
@@ -880,256 +851,6 @@ export const GITHUB_POLICY_CLOSED: AgentGitHub = {
   },
   actions_allow: [],
 };
-
-export type EffectiveGitHubPolicy = {
-  source: GitHubPolicySource;
-  /**
-   * Null only on a release from before GitHub settings: no list applies.
-   * Closed is GITHUB_POLICY_CLOSED, never null.
-   * Once a session has a start to compare with (its pin, or its snapshot)
-   * this is the meet of that start and the agent's settings now.
-   */
-  settings: AgentGitHubSettings | "invalid" | null;
-  /** Kept for compatibility, not read to start a session; a release's is `repository_id`. */
-  startRepositoryId: string | null;
-  agentSettingsRevision: number | null;
-  /**
-   * A `release` session with no pin whose agent has a person-saved row: the
-   * row's list. `settings` stays null (no list applies, as before) but the
-   * repositories the person took off stop being reachable.
-   */
-  currentRepositories: string[] | null;
-  /**
-   * The `actions_allow` the session started with. It cannot be intersected
-   * with the current one, so a workflow must be allowed by both lists.
-   */
-  startActionsAllow: AgentGitHub["actions_allow"] | null;
-  /** False when GitHub was off for the agent as the session started. */
-  enabledAtStart: boolean;
-  /**
-   * Whether a push to any repository is allowed. Like the other fields it
-   * only narrows after the session starts. A release pin has no value of its
-   * own and allows; a row a person saved sets it. A stored `push_approval`
-   * on, or the retired `ask`, anywhere the session reads makes it `deny`.
-   */
-  pushAttached: PushAttached;
-};
-
-/**
- * A release has no value and allows; the row a person saved sets it. A row a
- * migration wrote (no `updatedBy`) changes nothing.
- */
-function releasePushAttached(row: AgentGitHubSettingsRow): PushAttached {
-  return row.updatedBy === null ? "allow" : pushAttachedOf(row.pushAttached);
-}
-
-const UNSET = {
-  pushAttached: "allow" as PushAttached,
-  startRepositoryId: null,
-  agentSettingsRevision: null,
-  currentRepositories: null,
-  startActionsAllow: null,
-  enabledAtStart: true,
-} as const;
-
-/**
- * A release pin where no person saved the agent's switches. Its `actions` once
- * also read CI, so it turns on workflow edits and CI reads as the migration did
- * for saved rows; it never runs workflows directly, which only a saved row
- * turns on.
- */
-export function pinUnderSwitches<T extends AgentGitHub>(pin: T): T {
-  const { features } = pin;
-  return {
-    ...pin,
-    features: {
-      ...features,
-      workflows: features.workflows || features.actions,
-      checks: features.checks || features.actions,
-      actions: false,
-    },
-    actions_allow: [],
-  };
-}
-
-/**
- * The one answer to what GitHub work a session may do. Everything that judges a
- * session's GitHub work reads this. A value this image cannot read is
- * "invalid", which every reader refuses.
- *
- * - `release`: the pin it started on, under `pinUnderSwitches`. A row a
- *   person saved narrows it further (meet; with no pin only
- *   `currentRepositories`). A row a migration wrote (`updatedBy` null) and
- *   no row change nothing.
- * - `agent`: the agent's row now, met with the settings the session started
- *   under (`start`), except that a session with its own attached list
- *   (`attachedRepositoryIds` an array) reads the repository list from the row
- *   alone. A session with no snapshot reads the row alone.
- */
-export function effectiveGitHubPolicy(input: {
-  /** `sessions.github_policy_source`. */
-  source: unknown;
-  /** `policy_pins -> 'github'`. */
-  releasePin: unknown;
-  agentRow: AgentGitHubSettingsRow | null;
-  /** `sessions.github_policy_start`; null when the session has none. */
-  start?: unknown;
-  /**
-   * `sessions.attached_repository_ids`. An array (even an empty one) marks a
-   * session whose attached list is its own, so a repository the agent turned
-   * on after the session started can be attached; null or absent keeps the
-   * session's start list as the ceiling.
-   */
-  attachedRepositoryIds?: readonly string[] | null;
-}): EffectiveGitHubPolicy {
-  const { agentRow } = input;
-  const current =
-    agentRow === null
-      ? null
-      : storedAgentGitHubSettingsSchema.safeParse({
-          repositories: agentRow.repositories,
-          push_approval: agentRow.pushApproval,
-          features: agentRow.features,
-          actions_allow: agentRow.actionsAllow,
-        });
-  // Unreadable settings never widen: every reader of these refuses.
-  const invalid = (source: GitHubPolicySource): EffectiveGitHubPolicy => ({
-    ...UNSET,
-    pushAttached: "deny",
-    source,
-    settings: "invalid",
-    agentSettingsRevision: agentRow?.revision ?? null,
-  });
-  if (input.source === "release") {
-    const hasPin = input.releasePin !== null && input.releasePin !== undefined;
-    const pin = hasPin
-      ? storedAgentGitHubSchema.safeParse(input.releasePin)
-      : null;
-    if (pin !== null && !pin.success) return invalid("release");
-    const pinned =
-      pin === null
-        ? null
-        : {
-            settings: pinUnderSwitches(withoutRetiredApproval(pin.data)),
-            pushAttached: retiredApprovalOf(pin.data),
-          };
-    const pinOnly: EffectiveGitHubPolicy =
-      pinned === null
-        ? { ...UNSET, source: "release", settings: null }
-        : { ...UNSET, source: "release", ...pinned };
-    if (agentRow === null || current === null) return pinOnly;
-    // A row this image cannot read closes the session whoever wrote it.
-    if (
-      !current.success ||
-      (agentRow.updatedBy !== null && typeof agentRow.updatedBy !== "string")
-    ) {
-      return invalid("release");
-    }
-    // A migration's row must not narrow a session that started before it.
-    if (agentRow.updatedBy === null) return pinOnly;
-    const row = withoutRetiredApproval(current.data);
-    const rowPush = meetPushAttached(
-      releasePushAttached(agentRow),
-      retiredApprovalOf(current.data),
-    );
-    if (pinned === null) {
-      return {
-        ...UNSET,
-        source: "release",
-        settings: null,
-        agentSettingsRevision: agentRow.revision,
-        currentRepositories: row.repositories,
-        pushAttached: rowPush,
-      };
-    }
-    return {
-      ...UNSET,
-      source: "release",
-      settings: meetGitHubSettings(pinned.settings, row),
-      agentSettingsRevision: agentRow.revision,
-      startActionsAllow: pinned.settings.actions_allow,
-      pushAttached: meetPushAttached(pinned.pushAttached, rowPush),
-    };
-  }
-  if (input.source !== "agent") {
-    return {
-      ...UNSET,
-      pushAttached: "deny",
-      source: "agent",
-      settings: "invalid",
-    };
-  }
-  if (agentRow === null || current === null) {
-    return { ...UNSET, source: "agent", settings: GITHUB_POLICY_CLOSED };
-  }
-  if (!current.success) return invalid("agent");
-  const row = withoutRetiredApproval(current.data);
-  const rowPush = meetPushAttached(
-    pushAttachedOf(agentRow.pushAttached),
-    retiredApprovalOf(current.data),
-  );
-  const base = {
-    ...UNSET,
-    source: "agent" as const,
-    startRepositoryId: agentRow.startRepositoryId,
-    agentSettingsRevision: agentRow.revision,
-  };
-  if (input.start === null || input.start === undefined) {
-    // A session with no snapshot reads the row as it is now.
-    return { ...base, settings: row, pushAttached: rowPush };
-  }
-  const start = githubPolicyStartSchema.safeParse(input.start);
-  if (!start.success) return invalid("agent");
-  const started = withoutRetiredApproval(start.data.settings);
-  const met = meetGitHubSettings(started, row);
-  return {
-    ...base,
-    // Only the repository list is released from the start snapshot, and only
-    // for a session that keeps its own attached list. Features, the push
-    // policy and the Actions allow-list stay capped at what the session
-    // started with.
-    settings: Array.isArray(input.attachedRepositoryIds)
-      ? { ...met, repositories: row.repositories }
-      : met,
-    pushAttached: meetPushAttached(
-      pushAttachedOf(start.data.push_attached),
-      retiredApprovalOf(start.data.settings),
-      rowPush,
-    ),
-    startActionsAllow: started.actions_allow,
-    enabledAtStart: start.data.enabled,
-  };
-}
-
-/** The policy a session started now would run on: the agent's row, if any. */
-export function newSessionGitHubPolicy(
-  agentRow: AgentGitHubSettingsRow | null,
-  releasePin: unknown,
-): EffectiveGitHubPolicy {
-  return effectiveGitHubPolicy({
-    source: agentRow === null ? "release" : "agent",
-    releasePin,
-    agentRow,
-  });
-}
-
-/**
- * The repository a session starts on: the one the caller named, else none.
- * An agent with a settings row starts without a repository and attaches what
- * the task needs; `start_repository_id` stays on the row but no longer starts
- * anything. An agent with no row keeps its release's repository.
- */
-export function startRepositoryOf(
-  requested: string | null | undefined,
-  policy: EffectiveGitHubPolicy,
-  releaseRepositoryId: string | null | undefined,
-): string | null {
-  return (
-    requested ??
-    (policy.source === "release" ? releaseRepositoryId : null) ??
-    null
-  );
-}
 
 /**
  * The tool policy a release runs under, resolved: `per_tool` names every
@@ -1604,7 +1325,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's owners and admins see it.",
+    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's admins see it.",
 });
 
 /** Creates the agent and its first version; nothing is released. */
@@ -1615,10 +1336,7 @@ export const createAgentRequestSchema = z
     description: agentDescriptionInputSchema
       .transform((description) => description ?? undefined)
       .optional(),
-    /**
-     * Admins name any live team; anyone else only a team they are
-     * in.
-     */
+    /** Admins name any live team; anyone else only a team they are in. */
     managing_team_id: z.uuid({
       error: (issue) =>
         issue.input === undefined ? "managing_team_id is required" : undefined,

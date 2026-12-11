@@ -54,12 +54,12 @@ What a credential holds:
 
 ## Starting a session with an API key
 
-1. Issue an agent key for the agent with \`sessions:write\` and \`sessions:read\`: in the console's API keys screen, or \`POST /v1/api-keys\` with \`kind: "agent"\` and its \`agent_id\`. An owner, an admin or that agent's admin may.
+1. Issue an agent key for the agent with \`sessions:write\` and \`sessions:read\`: in the console's API keys screen, or \`POST /v1/api-keys\` with \`kind: "agent"\` and its \`agent_id\`. A workspace admin or that agent's admin may.
 2. \`GET /v1/agents\` with that key answers its agent alone. Its \`active_release_id\` is the release to start on; null until the agent is activated.
 3. \`POST /v1/sessions\` with an \`Idempotency-Key\` and \`{"agent_release_id": "<active_release_id>", "message": "..."}\`. The release supplies the connection, the model and the repository.
 4. \`GET /v1/sessions/{id}\` follows it.
 
-A personal key with \`sessions:write\` may start sessions on any agent's release too, but lists no agents: read \`active_release_id\` from \`GET /v1/agents\` signed in to the console as an owner or an admin.
+A personal key with \`sessions:write\` may start sessions on any agent's release too, but lists no agents: read \`active_release_id\` from \`GET /v1/agents\` signed in to the console as an admin.
 
 ## Idempotency
 
@@ -234,7 +234,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The value holds a NUL byte or is not valid UTF-8 text.",
   VARIABLE_VALUE_TOO_LARGE: "The value is more than 48 KB (UTF-8 bytes).",
   MCP_SERVER_QUOTA_EXCEEDED:
-    "The workspace's MCP settings would be larger than one session carries (64 servers, every one on for an agent until turned off); delete one first.",
+    "No longer returned: workspace MCP servers are not counted. A release before it refused a 65th server with it.",
   SECRET_ACK_REQUIRED:
     "A secret asked for engine delivery without `acknowledge_engine_exposure: true`.",
   SECRET_GRANT_ALL_FORBIDDEN:
@@ -296,7 +296,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   TEAM_MANAGES_AGENTS:
     "The team is still the managing team of live agents, named in `error.details.agent_ids`; give each another managing team first.",
   CONFIG_TOKEN_INVALID:
-    "The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an owner or admin pastes a new one).",
+    "The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
   SLACK_APP_CREATING:
     "The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.",
   SLACK_APP_GONE:
@@ -311,9 +311,9 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   SLACK_INSTALL_CONFLICT:
     "This Slack app is already installed in that Slack team for another workspace.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an owner or admin to set up Slack in Integrations.",
+    "Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in Integrations.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). Ask an owner or admin to finish user linking in Integrations > GitHub.",
+    "GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). Ask an admin to finish user linking in Integrations > GitHub.",
 };
 
 function when(

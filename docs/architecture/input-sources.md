@@ -2,12 +2,12 @@
 
 세션 턴이 어디서 들어왔는지, 그리고 그 턴이 줄에서 어떤 일로 서는지를 적는다.
 
-줄은 세션 단위로 선다. 세션의 자리는 첫 `queued` 턴이 정한다. 긴 일인지는 보통 세션 누적으로 본다. 지난 24시간에 턴이 돈 시간이 `queue_long_session_sec`(기본 1,800초)를 넘으면 긴 일이다.
+줄은 세션 단위로 선다. 세션의 자리는 첫 `queued` 턴이 정한다. 긴 일인지는 보통 세션의 마지막 턴으로 본다. 지난 24시간 안에 마지막으로 끝난 턴이 `queue_long_turn_sec`(기본 300초) 이상 돌았으면 긴 일이다.
 
-예외가 하나 있다. 첫 `queued` 턴이 사람의 턴이면 세션 누적과 상관없이 짧은 일로 선다. 사람의 턴은 `turns.sent_by_person`이 참인 턴이다.
+예외가 하나 있다. 첫 `queued` 턴이 사람의 턴이면 마지막 턴과 상관없이 짧은 일로 선다. 사람의 턴은 `turns.sent_by_person`이 참인 턴이다.
 
 - 이 값은 턴을 넣을 때 한 번 정하고 바꾸지 않는다.
-- 이 값을 쓰지 않는 옛 판이 넣은 턴은 거짓이다. 그런 턴은 지금 기준(세션 누적)을 받는다.
+- 이 값을 쓰지 않는 옛 판이 넣은 턴은 거짓이다. 그런 턴은 지금 기준(마지막 턴)을 받는다.
 
 ## 표
 
@@ -22,6 +22,7 @@
 | Slack 봇이 보낸 글 | 같은 곳 | 아니오 | `slack_bot`이다 |
 | 작업 넘기기(`route_to_task`) | 같은 곳. 대화 turn이 넘긴 입력(`conversationTurnId`)이다 | 아니오 | 사람이 쓴 글이지만 이 세션에 보낸 것이 아니다. 대화 turn이 넘겼다. 사람의 멘션이나 DM에서 넘긴 것이면 `from_person_message`는 참이다(아래 "모델 호출 등급") |
 | 새 작업 열기(`spawn_task`) | 같은 곳. `task`가 있는 첫 턴이다 | 아니오 | 작업 넘기기와 같다. 새 세션은 누적이 0이라 어차피 짧은 일로 선다. `from_person_message`도 작업 넘기기와 같다 |
+| 제안의 [시작](`startTaskProposal`) | 같은 곳. `task`가 있는 첫 턴이다 | 아니오 | 새 작업 열기와 같다. 누른 사람이 Slack 연결로 요청자가 되므로(`user`, `slack_link`) `from_person_message`는 참이다 |
 | 잃은 턴 이어하기(버튼, API) | 같은 곳(`continueTurn`) | 누른 사람이 사람이면 예 | 사람이 지금 눌렀고, 그 결과를 기다린다 |
 | 사람 답을 받아 park에서 돌아옴 | `parked-group.ts` `continueParkedTurn` | 예 | 사람이 답한 요청(`answered_by.actor_user_id`가 있음)이 하나라도 있으면 그 사람이 결과를 기다린다 |
 | 답 없이 시간이 다 되어 park에서 돌아옴 | 같은 곳 | 아니오 | 기다리는 사람이 없다 |
@@ -69,7 +70,7 @@
 | 대화 호출 m2(대화 turn) | `conversation_calls.conversation_turn_id`가 가리키는 줄 행의 `priority_class` | `called`(멘션, DM, 웹 입력), `engaged`(끼어 든 스레드의 답글) | `overheard`(엿들은 글로 스스로 연 turn) |
 | 대화 호출 m1(엿들은 글 판정), summary | `conversation_calls.call_class` | | 모두 |
 
-`from_person_message`는 사람의 멘션이나 DM에서 넘긴 작업 턴(`route_to_task`, `spawn_task`)에서만 참이다. 턴을 넣을 때 한 번 정한다.
+`from_person_message`는 사람의 멘션이나 DM에서 넘긴 작업 턴(`route_to_task`, `spawn_task`)과 사람이 누른 제안의 [시작]이 연 작업 턴에서만 참이다. 턴을 넣을 때 한 번 정한다.
 
 - 대화 turn 가운데 작업을 넘기거나 열 수 있는 것은 사람이 부른 turn뿐이다. 에이전트가 스스로 연 대화 turn은 requester가 없어 답만 할 수 있다.
 - 에이전트가 스스로 연 일(에이전트 key, push 뒤 follow-up, 양보 뒤 복귀)은 거짓이다.
@@ -94,12 +95,16 @@
 - 15초 동안 묻지 않은 행은 뒤를 막지 않는다. 자리는 10분 동안 지킨다.
 - 줄을 읽지 못하면 호출을 그대로 보낸다.
 
-시간 값은 `packages/platform/src/limits/provider-line.ts` 한 곳에 있다. 설정 키는 없다. 엿들은 글 판정과 요약 호출, 세션 제목 호출은 줄에 서지 않는다.
+시간 값은 `packages/platform/src/limits/provider-line.ts` 한 곳에 있다. 설정 키는 없다. 세션 제목 호출은 줄에 서지 않는다.
+
+엿들은 글 판정(m1)과 요약 호출은 둘째 등급으로 선다. 한 행은 그 호출의 call key다. 같은 판정이나 같은 fold의 다음 attempt는 같은 key로 부르므로 처음 선 자리로 돌아간다. 이 호출은 proxy가 잡아 두지 않고 부른 쪽이 기다린다(아래). control-host는 proxy가 `x-werft-egress-features`에 `line-caller-waits`를 알릴 때만 이 호출을 줄에 세운다. 그렇지 않은 proxy의 물음에는 전처럼 답한다.
 
 ### proxy가 호출을 잡아 두는 동안
 
 egress proxy(`apps/egress-proxy/src/provider-line-hold.ts`)는 `/v1/messages` 호출의 승인 물음에 줄 header를 붙인다. 기다리라는 답을 받으면 worker의 요청을 쥔 채, 답이 알려 준 때에 같은 exchange로 다시 묻는다.
 
+- 판정과 요약 호출은 잡아 두지 않는다. 한 번만 쓰는 대화 호출 token은 첫 exchange에 묶여, 같은 token으로 다시 묻지 못한다. control-host는 이 호출의 기다리라는 답에 `x-werft-line-caller-waits: 1`을 붙인다. proxy는 곧바로 429로 답하고, `x-werft-provider-line`에 등급을, `retry-after`에 다시 물을 때까지의 초(올림, 최소 1)를 붙인다. 이 429는 모델 회사의 429로 보고하지 않는다.
+- 부른 쪽은 그 호출을 돌려주고 `retry-after`만큼 기다린 뒤, 같은 call key의 다음 attempt로 다시 부른다. 판정은 이 429를 실패로 세지 않는다. 요약은 채널 요약을 쥔 2분에서 마지막 호출과 쓰기에 둘 시간을 뺀 안에서만 다시 부른다. 그 뒤에 끝나는 기다림이면 이번 fold는 실패로 끝나고 요약은 그대로 남는다.
 - 잡아 두는 시간은 첫 물음부터 센다. 첫째 등급은 240초, 둘째 등급은 120초다. 송신 간격을 기다리는 시간도 이 안에 든다. 엔진이 답의 첫 바이트를 기다리는 시간(6분) 안이다. 그때까지 차례가 오지 않으면 503으로 답하고, 엔진은 그것을 시도 한 번으로 센다.
 - 줄에서 기다리는 호출은 control-host가 답하지 못할 때 잡아 두는 호출 수(outage hold)에 들지 않는다. 기다리는 동안에는 요청의 idle 시계를 끄고, exchange의 기한만 둔다.
 - 나간 호출에 모델 회사가 초 단위 `retry-after`가 붙은 429로 답하면, proxy는 그 답을 엔진에 넘기지 않는다. 그 시간만큼 기다린 뒤 줄에 다시 묻고, 차례가 오면 쥐고 있던 본문을 새 exchange로 다시 보낸다. 엔진의 재시도 횟수는 줄지 않는다. 대화 turn의 호출이면 그 429의 호출은 turn의 모델 호출 수에 넣지 않는다.

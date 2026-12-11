@@ -1,0 +1,465 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createEgressForwardService,
+  type EgressForwardMove,
+  type EgressForwardServiceDeps,
+  egressClientAddressOf,
+  forwardHostOf,
+} from "./egress-forward-service.ts";
+import type {
+  EgressClientAddress,
+  EgressForwardBindFinding,
+  EgressForwardFinding,
+  EgressForwardRevocation,
+  EgressRevokeEntrance,
+} from "./ports/egress-forward.ts";
+
+const WORKSPACE = crypto.randomUUID();
+const ATTEMPT = crypto.randomUUID();
+const SESSION = crypto.randomUUID();
+
+const address = (text: string): EgressClientAddress => {
+  const parsed = egressClientAddressOf(text);
+  if (parsed === null) throw new Error(`${text} is no address`);
+  return parsed;
+};
+
+function service(
+  finding: EgressForwardFinding,
+  over: Partial<EgressForwardServiceDeps> = {},
+  bindFinding: EgressForwardBindFinding = { outcome: "held" },
+  revocation: EgressForwardRevocation = {
+    revoked: true,
+    attemptId: ATTEMPT,
+    sessionId: SESSION,
+  },
+) {
+  const calls: string[] = [];
+  const recorded: Array<{ host: string; port: number }> = [];
+  const found: Array<{ host: string; port: number }> = [];
+  const bound: string[] = [];
+  const revokes: Array<{ first: string; entrance: EgressRevokeEntrance }> = [];
+  const moves: EgressForwardMove[] = [];
+  const deps: EgressForwardServiceDeps = {
+    read: {
+      async find({ host, port }) {
+        calls.push("find");
+        found.push({ host, port });
+        return finding;
+      },
+    },
+    binding: {
+      async bind({ client }) {
+        calls.push("bind");
+        bound.push(client);
+        return bindFinding;
+      },
+      async start() {
+        calls.push("start");
+        return { outcome: "held" };
+      },
+      async revoke({ first, entrance }) {
+        calls.push("revoke");
+        revokes.push({ first, entrance });
+        return revocation;
+      },
+    },
+    revoked(move) {
+      moves.push(move);
+    },
+    async credentialRoute() {
+      calls.push("credentialRoute");
+      return false;
+    },
+    async credentialHosts(_workspaceId, port) {
+      calls.push("credentialHosts");
+      return port === 8443 ? ["llm.corp"] : [];
+    },
+    async installationHosts() {
+      calls.push("installationHosts");
+      return ["db.internal", "10.9.9.9"];
+    },
+    async recordDenial({ host, port }) {
+      recorded.push({ host, port });
+    },
+    recordFailed() {
+      calls.push("recordFailed");
+    },
+    ...over,
+  };
+  const tokenHash = crypto.getRandomValues(new Uint8Array(32));
+  const answer = (
+    host = "api.example.com",
+    port = 443,
+    client = address("10.0.3.2"),
+  ) =>
+    createEgressForwardService(deps).answer({ tokenHash, host, port, client });
+  return { answer, calls, recorded, found, bound, revokes, moves };
+}
+
+const STALE = {
+  kind: "answer",
+  answer: { decision: "deny", reason: "stale" },
+} as const;
+
+const LISTED = (network: "public" | "private"): EgressForwardFinding => ({
+  outcome: "listed",
+  workspaceId: WORKSPACE,
+  network,
+});
+
+describe("the proxy's question about a destination", () => {
+  test("an allowed answer carries the row's network and both host lists", async () => {
+    const { answer } = service(LISTED("public"));
+    expect(await answer()).toEqual({
+      kind: "answer",
+      answer: {
+        decision: "allow",
+        network: "public",
+        deny: ["db.internal", "10.9.9.9"],
+        credential_hosts: [],
+      },
+    });
+  });
+
+  test("a private row is asked about again once connected, with the credential hosts at its port", async () => {
+    const { answer } = service(LISTED("private"));
+    expect(await answer("10.0.0.7", 8443)).toEqual({
+      kind: "answer",
+      answer: {
+        decision: "allow",
+        network: "private",
+        deny: ["db.internal", "10.9.9.9"],
+        credential_hosts: ["llm.corp"],
+        recheck: true,
+      },
+    });
+  });
+
+  test("a destination with no row is refused and recorded once", async () => {
+    const { answer, calls, recorded } = service({ outcome: "unlisted" });
+    expect(await answer()).toEqual({
+      kind: "answer",
+      answer: { decision: "deny", reason: "not_listed" },
+    });
+    expect(recorded).toEqual([{ host: "api.example.com", port: 443 }]);
+    expect(calls).toEqual(["find", "bind"]);
+  });
+
+  test("a dead token or a lost session is answered stale and recorded nowhere", async () => {
+    for (const outcome of ["invalid_token", "stale"] as const) {
+      const { answer, recorded } = service({ outcome });
+      expect(await answer()).toEqual({
+        kind: "answer",
+        answer: { decision: "deny", reason: "stale" },
+      });
+      expect(recorded).toEqual([]);
+    }
+  });
+
+  test("a row whose address a server was registered at later is refused", async () => {
+    const { answer, calls, recorded } = service(LISTED("public"), {
+      async credentialRoute(workspaceId, host, port) {
+        calls.push("credentialRoute");
+        return (
+          workspaceId === WORKSPACE &&
+          host === "mcp.example.com" &&
+          port === 443
+        );
+      },
+    });
+    expect(await answer("mcp.example.com")).toEqual({
+      kind: "answer",
+      answer: { decision: "deny", reason: "credential_route" },
+    });
+    expect(recorded).toEqual([{ host: "mcp.example.com", port: 443 }]);
+    expect(calls).toEqual(["find", "bind", "credentialRoute"]);
+  });
+
+  test("untold installation hosts hold the answer", async () => {
+    const { answer, recorded } = service(LISTED("public"), {
+      async installationHosts() {
+        return null;
+      },
+    });
+    expect(await answer()).toEqual({
+      kind: "unavailable",
+      reasonCode: "installation_hosts_pending",
+    });
+    expect(recorded).toEqual([]);
+  });
+
+  test("a host the table cannot name is refused without a row read for it", async () => {
+    for (const host of ["API.example.com", "*.example.com", "1.2.3"]) {
+      const { answer, found } = service(LISTED("public"));
+      expect(await answer(host)).toEqual({
+        kind: "answer",
+        answer: { decision: "deny", reason: "not_listed" },
+      });
+      expect(found).toEqual([{ host, port: 443 }]);
+    }
+  });
+
+  test("an address is asked about in the table's one spelling", async () => {
+    const { answer, found } = service(LISTED("public"));
+    await answer("2001:db8:0:0::1");
+    expect(found).toEqual([{ host: "2001:db8::1", port: 443 }]);
+    expect(forwardHostOf("api.example.com")).toBe("api.example.com");
+    expect(forwardHostOf("api.example.com.")).toBeNull();
+  });
+
+  test("a refusal that cannot be recorded is answered all the same", async () => {
+    const { answer, calls } = service(
+      { outcome: "unlisted" },
+      {
+        async recordDenial() {
+          throw new Error("lock timeout");
+        },
+      },
+    );
+    expect(await answer()).toEqual({
+      kind: "answer",
+      answer: { decision: "deny", reason: "not_listed" },
+    });
+    expect(calls).toEqual(["find", "bind", "recordFailed"]);
+  });
+});
+
+describe("the token held to the address that first asked", () => {
+  test("the first address, and the same one again, is judged on", async () => {
+    const { answer, bound, revokes, moves } = service(LISTED("public"));
+    expect((await answer()).kind).toBe("answer");
+    expect(await answer()).toMatchObject({
+      answer: { decision: "allow" },
+    });
+    expect(bound).toEqual(["10.0.3.2", "10.0.3.2"]);
+    expect(revokes).toEqual([]);
+    expect(moves).toEqual([]);
+  });
+
+  test("another address revokes the token, refuses, and is told once", async () => {
+    const { answer, calls, recorded, revokes, moves } = service(
+      LISTED("public"),
+      {},
+      { outcome: "moved", first: address("10.0.3.2") },
+    );
+    expect(await answer("api.example.com", 443, address("10.0.9.9"))).toEqual(
+      STALE,
+    );
+    expect(calls).toEqual(["find", "bind", "revoke"]);
+    expect(revokes).toEqual([
+      {
+        first: "10.0.3.2",
+        entrance: { via: "forward", host: "api.example.com", port: 443 },
+      },
+    ]);
+    // The revocation writes the session's refusal itself.
+    expect(recorded).toEqual([]);
+    expect(moves).toEqual([
+      {
+        attemptId: ATTEMPT,
+        sessionId: SESSION,
+        firstAddress: address("10.0.3.2"),
+        otherAddress: address("10.0.9.9"),
+        via: "forward",
+        host: "api.example.com",
+        port: 443,
+      },
+    ]);
+  });
+
+  test("another address revokes it even for a destination with no row", async () => {
+    const { answer, calls, recorded } = service(
+      { outcome: "unlisted" },
+      {},
+      { outcome: "moved", first: address("10.0.3.2") },
+    );
+    expect(await answer("API.example.com")).toEqual(STALE);
+    expect(calls).toEqual(["find", "bind", "revoke"]);
+    expect(recorded).toEqual([]);
+  });
+
+  test("a revocation another question made first is not told again", async () => {
+    const { answer, moves } = service(
+      LISTED("public"),
+      {},
+      { outcome: "moved", first: address("10.0.3.2") },
+      { revoked: false },
+    );
+    expect(await answer("api.example.com", 443, address("10.0.9.9"))).toEqual(
+      STALE,
+    );
+    expect(moves).toEqual([]);
+  });
+
+  test("a token gone between the two reads is answered stale", async () => {
+    const { answer, calls } = service(
+      LISTED("public"),
+      {},
+      { outcome: "gone" },
+    );
+    expect(await answer()).toEqual(STALE);
+    expect(calls).toEqual(["find", "bind"]);
+  });
+
+  test("a dead token binds nothing", async () => {
+    const { answer, bound } = service({ outcome: "invalid_token" });
+    expect(await answer()).toEqual(STALE);
+    expect(bound).toEqual([]);
+  });
+
+  test("a token waiting for its worker's bind is bound by no question", async () => {
+    const { answer, calls, recorded, revokes, moves } = service(
+      LISTED("public"),
+      {},
+      { outcome: "unbound" },
+    );
+    expect(await answer("api.example.com", 443, address("10.0.9.9"))).toEqual(
+      STALE,
+    );
+    expect(calls).toEqual(["find", "bind"]);
+    expect(recorded).toEqual([]);
+    expect(revokes).toEqual([]);
+    expect(moves).toEqual([]);
+  });
+
+  test("an IPv4 peer is one address however the proxy listens", () => {
+    expect(egressClientAddressOf("10.244.1.7")).toBe(address("10.244.1.7"));
+    expect(egressClientAddressOf("::ffff:10.244.1.7")).toBe(
+      address("10.244.1.7"),
+    );
+    expect(egressClientAddressOf("::FFFF:0a f4:0107")).toBeNull();
+    expect(egressClientAddressOf("::ffff:af4:107")).toBe(address("10.244.1.7"));
+    expect(egressClientAddressOf("FD00:10:244:1:0:0:0:7")).toBe(
+      address("fd00:10:244:1::7"),
+    );
+    for (const text of ["", "undefined", "host.example", "fe80::1%eth0"]) {
+      expect(egressClientAddressOf(text)).toBeNull();
+    }
+  });
+});
+
+/**
+ * One token's binding as the database keeps it: waiting for its worker's
+ * bind, an address, or revoked.
+ */
+function startBoundToken() {
+  let binding: "pending" | "revoked" | EgressClientAddress = "pending";
+  const revokes: string[] = [];
+  const moves: EgressForwardMove[] = [];
+  const compare = (client: EgressClientAddress): EgressForwardBindFinding =>
+    binding === "pending"
+      ? { outcome: "unbound" }
+      : binding === "revoked"
+        ? { outcome: "gone" }
+        : binding === client
+          ? { outcome: "held" }
+          : { outcome: "moved", first: binding };
+  const deps: EgressForwardServiceDeps = {
+    read: {
+      async find() {
+        return binding === "revoked"
+          ? { outcome: "invalid_token" }
+          : LISTED("public");
+      },
+    },
+    binding: {
+      async bind({ client }) {
+        return compare(client);
+      },
+      async start({ client }) {
+        if (binding === "pending") binding = client;
+        const found = compare(client);
+        return found.outcome === "unbound" ? { outcome: "gone" } : found;
+      },
+      async revoke({ first }) {
+        if (binding !== first) return { revoked: false };
+        binding = "revoked";
+        revokes.push(first);
+        return { revoked: true, attemptId: ATTEMPT, sessionId: SESSION };
+      },
+    },
+    revoked: (move) => moves.push(move),
+    credentialRoute: async () => false,
+    credentialHosts: async () => [],
+    installationHosts: async () => ["db.internal"],
+    recordDenial: async () => {},
+    recordFailed: () => {},
+  };
+  const forward = createEgressForwardService(deps);
+  const tokenHash = crypto.getRandomValues(new Uint8Array(32));
+  return {
+    start: (client: string) =>
+      forward.start({ tokenHash, client: address(client) }),
+    answer: (client: string) =>
+      forward.answer({
+        tokenHash,
+        host: "api.example.com",
+        port: 443,
+        client: address(client),
+      }),
+    revokes,
+    moves,
+  };
+}
+
+describe("the token its worker binds at the attempt's start", () => {
+  test("after the worker's bind, a thief's first question revokes the token", async () => {
+    const token = startBoundToken();
+    expect(await token.start("10.0.3.2")).toEqual({ bound: true });
+    expect(await token.answer("10.0.9.9")).toEqual(STALE);
+    expect(token.revokes).toEqual(["10.0.3.2"]);
+    expect(token.moves).toMatchObject([
+      { firstAddress: "10.0.3.2", otherAddress: "10.0.9.9" },
+    ]);
+    // Revoked, the worker's own questions open nothing either.
+    expect(await token.answer("10.0.3.2")).toEqual(STALE);
+  });
+
+  test("before the worker's bind, a question opens nothing and binds nothing", async () => {
+    const token = startBoundToken();
+    expect(await token.answer("10.0.9.9")).toEqual(STALE);
+    expect(token.revokes).toEqual([]);
+    // The worker's bind still takes it, and its own questions are judged.
+    expect(await token.start("10.0.3.2")).toEqual({ bound: true });
+    expect(await token.answer("10.0.3.2")).toMatchObject({
+      answer: { decision: "allow" },
+    });
+  });
+
+  test("a bind sent again from the same address holds and revokes nothing", async () => {
+    const token = startBoundToken();
+    expect(await token.start("10.0.3.2")).toEqual({ bound: true });
+    expect(await token.start("10.0.3.2")).toEqual({ bound: true });
+    expect(token.revokes).toEqual([]);
+    expect(await token.answer("10.0.3.2")).toMatchObject({
+      answer: { decision: "allow" },
+    });
+  });
+
+  test("a bind from another address revokes the token, and whoever bound it first is stale", async () => {
+    const token = startBoundToken();
+    // Whoever read the token bound it first; the worker's bind comes second.
+    expect(await token.start("10.0.9.9")).toEqual({ bound: true });
+    expect(await token.start("10.0.3.2")).toEqual({
+      bound: false,
+      elsewhere: true,
+    });
+    expect(token.revokes).toEqual(["10.0.9.9"]);
+    expect(token.moves).toEqual([
+      {
+        attemptId: ATTEMPT,
+        sessionId: SESSION,
+        firstAddress: address("10.0.9.9"),
+        otherAddress: address("10.0.3.2"),
+        via: "start_bind",
+      },
+    ]);
+    expect(await token.answer("10.0.9.9")).toEqual(STALE);
+    expect(await token.start("10.0.9.9")).toEqual({
+      bound: false,
+      elsewhere: false,
+    });
+    expect(token.moves).toHaveLength(1);
+  });
+});

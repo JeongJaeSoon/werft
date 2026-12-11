@@ -115,6 +115,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-plan.sh
+      # The domains this run plans, in a step name the jobs API shows: a main
+      # push of the same tree reads a PR run's narrowed choice here
+      # (ci-reuse.sh).
+      - name: Planned domains ${{ steps.plan.outputs.domains }}
+        run: "true"
       - id: sdk
         name: Plan SDK consumer check
         env:
@@ -243,6 +248,9 @@ jobs:
           INTEGRATION_MATRIX: ${{ steps.domains.outputs.matrix }}
           UNIT_PARTS: ${{ steps.units.outputs.matrix }}
           DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
+          # The domains a pull request with this push's diff would run; none
+          # for a release or changelog commit, which keeps every domain.
+          SELECTED_DOMAINS: ${{ !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && steps.plan.outputs.selected || '' }}
         run: bash .github/scripts/ci-reuse.sh >>"$GITHUB_OUTPUT"
       # A release reads this step's conclusion (release-auto.sh k8s-smoke):
       # this push skips k8s-smoke only because the PR run of its tree passed it.
@@ -252,6 +260,31 @@ jobs:
         env:
           REUSED: ${{ steps.reuse.outputs.reused }}
         run: echo "k8s-smoke passed in ${REUSED}"
+
+  # A main push that a newer push can cancel (the main concurrency group above)
+  # holds its heavy jobs here first, so a run a burst of merges cancels soon
+  # spends this one runner rather than a dozen. The plan, static and
+  # baseline-ratchet jobs do not wait. Pull requests, manual runs, pushes that
+  # may carry a release commit and pushes that reuse their tree's PR run (little
+  # is left to hold) pass straight through. The skip is the step's, not the
+  # job's: a skipped job would skip every job behind it, reused unit parts too.
+  # A sleep, not an environment wait timer: that timer's minutes live in the
+  # repository settings, outside this file.
+  main-push-delay:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Wait for a newer push to cancel this run
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && !github.event.commits[1]
+          && !contains(github.event.head_commit.message, 'release')
+          && !contains(github.event.head_commit.message, 'changelog')
+          && needs.changes.outputs.reused == ''
+        env:
+          DELAY_MINUTES: 5
+        run: sleep "$((DELAY_MINUTES * 60))"
 
   # A main push that reuses the PR run of its tree skips it: ci-reuse.sh
   # counts that run's own static job among its proofs, and `check` accepts the
@@ -264,14 +297,10 @@ jobs:
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 9
-    permissions:
-      contents: read
-      # baseline-ratchet.ts reads the pull request's labels.
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge's first parent, which baseline-ratchet.ts compares with.
+          # The merge's first parent, which shipped-migrations.ts compares with.
           fetch-depth: 2
       - uses: ./.github/actions/bun-setup
       - id: install
@@ -291,10 +320,27 @@ jobs:
         env:
           SHIPPED_MIGRATIONS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: bun .github/scripts/shipped-migrations.ts
-      # The baselines only shrink against the main this run merges the head
-      # onto; the label is read live, so a re-run sees a new one.
-      - if: '!cancelled() && steps.install.outcome == ''success'' && github.event_name == ''pull_request'''
-        env:
+
+  # The baselines only shrink against the main this run merges the head onto.
+  # A job of its own, not a step of `static`: the label is read live, so once
+  # it is on the pull request `gh run rerun <run id> --failed` re-runs this job
+  # and `check` without the typecheck and lint. The script and the baseline
+  # files import no package, so nothing is installed.
+  baseline-ratchet:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      # baseline-ratchet.ts reads the pull request's labels.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge's first parent, which baseline-ratchet.ts compares with.
+          fetch-depth: 2
+      - uses: ./.github/actions/bun-setup
+      - env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_REPO: ${{ github.repository }}
@@ -312,15 +358,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      # The unit tests outside ./tests that read the docs pages as their input.
       - name: Repository policy and documentation tests
-        run: bun test --timeout=15000 ./tests
+        run: >-
+          bun test --timeout=15000 ./tests
+          ./apps/control-host/src/api/werft-docs.test.ts
+          ./apps/control-host/src/api/werft-test-questions.test.ts
+          ./packages/platform/src/extensions/builtin/parts/docs.test.ts
 
   # Integration domains already run every unit test with their services on.
   # Manual checks keep all shards. The web plan runs only the complement
   # of surface, retaining policy tests without repeating surface files.
   check-part:
     name: check (${{ matrix.part }})
-    needs: changes
+    needs: [changes, main-push-delay]
     # A non-dispatch event has no `only`, so it reads as `all`.
     if: >-
       ((needs.changes.outputs.tests == 'true'
@@ -331,7 +382,8 @@ jobs:
           && needs.changes.outputs.unit_parts != '[]'))
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
-    # `unit: db` alone has passed at over 11 minutes.
+    # The database fixtures took 20 minutes as one part and run as two; the
+    # slowest part has taken over 16 minutes.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -361,7 +413,7 @@ jobs:
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
-    needs: [changes, static, check-part, integration-domain, docs-checks, docs, demo, ui-pack, sdk-pack-smoke, workspace-quota, helm-chart, k8s-smoke, pages]
+    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, demo, ui-pack, sdk-pack-smoke, workspace-quota, helm-chart, k8s-smoke, pages]
     if: >-
       always()
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
@@ -374,6 +426,8 @@ jobs:
           RESULT: ${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}
           PLAN: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
+          BASELINE: ${{ needs.baseline-ratchet.result }}
+          EVENT: ${{ github.event_name }}
           DOCS: ${{ needs.docs-checks.result }}
           TESTS: ${{ needs.changes.outputs.tests }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
@@ -384,6 +438,11 @@ jobs:
             success:* | skipped:reused) ;;
             *) echo "::error::check (static) did not pass"; exit 1 ;;
           esac
+          # The ratchet runs on every pull request and on nothing else: there
+          # only its success passes, and elsewhere only its skip.
+          want=skipped
+          [ "$EVENT" != pull_request ] || want=success
+          [ "$BASELINE" = "$want" ] || { echo "::error::baseline-ratchet was ${BASELINE:-missing}, not $want"; exit 1; }
           case "$TESTS:$DOCS_ONLY:$RESULT:$DOCS:${REUSED:+reused}" in
             true:false:success:skipped:) echo "check: all planned tests passed" ;;
             false:true:skipped:success:) echo "check: documentation policy tests passed; product tests are not needed" ;;
@@ -433,7 +492,7 @@ jobs:
   # and rejects missing or duplicate files and undeclared skips.
   integration-domain:
     name: integration (${{ matrix.name }})
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.tests == 'true'
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
@@ -451,11 +510,11 @@ jobs:
     # . These point the suites that pull their own images at it
     # instead of their Docker Hub defaults; unused where no daemon runs.
     env:
-      BUN_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+      BUN_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
       DOCKER_BACKEND_TEST_HELPER_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
       DOCKER_BACKEND_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
       EGRESS_CURL_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
-      EGRESS_PROXY_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+      EGRESS_PROXY_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
       EXECUTION_WORKSPACE_MIGRATION_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
       LOCALSTACK_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
     steps:
@@ -680,7 +739,7 @@ jobs:
 
   # apps/docs: the Fumadocs site, a Next.js static export.
   docs:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.site == 'true'
       && github.event_name != 'push'
@@ -707,7 +766,7 @@ jobs:
 
   # The read-only console demo mode, built on the placeholder fixture.
   demo:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.demo == 'true'
       && contains(fromJSON('["all","demo"]'), github.event.inputs.only || 'all')
@@ -725,7 +784,7 @@ jobs:
   # must type-check with skipLibCheck off, build, and render a styled Button in
   # the runner's Chrome. Nothing is published.
   ui-pack:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.ui_pack == 'true'
       && contains(fromJSON('["all","ui-pack"]'), github.event.inputs.only || 'all')
@@ -760,7 +819,7 @@ jobs:
 
   # Preserve the release workflow's PR consumer check without publishing.
   sdk-pack-smoke:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.sdk_pack == 'true'
       && contains(fromJSON('["all","sdk-pack-smoke"]'), github.event.inputs.only || 'all')
@@ -827,7 +886,7 @@ jobs:
   # the other half of the contract: refusing to start rather than running
   # unbounded.
   workspace-quota:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       !cancelled()
       && needs.changes.outputs.product == 'true'
@@ -877,7 +936,7 @@ jobs:
       - name: Inode helper image on that daemon
         run: |
           printf '%s\n' \
-            "FROM ghcr.io/jeongjaesoon/werft-ci/bun@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4" \
+            "FROM ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18" \
             "RUN apt-get update && apt-get install -y --no-install-recommends xfsprogs && rm -rf /var/lib/apt/lists/*" \
             'VOLUME ["/workspace"]' \
             | docker exec -i apq docker build -q -t ap-inode-helper:ci -
@@ -915,7 +974,7 @@ jobs:
   # runs its suites (tests/e2e/run.sh --shard) on a runner and stack of its own.
   e2e:
     name: e2e (scenario ${{ matrix.shard }}/3)
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       !cancelled()
       && needs.changes.outputs.product == 'true'
@@ -959,7 +1018,7 @@ jobs:
   # plan, and release-auto.sh conformance holds a release to its pass.
   conformance:
     name: conformance (${{ matrix.engine }})
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       !cancelled()
       && needs.changes.outputs.conformance == 'true'
@@ -999,7 +1058,7 @@ jobs:
   # `quickstart` check is `quickstart-gate`'s verdict on this job's result.
   quickstart:
     name: quickstart (${{ matrix.guide }})
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       !cancelled()
       && (needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')
@@ -1076,7 +1135,7 @@ jobs:
 
   # Validate the chart against pinned Kubernetes and CRD schemas.
   helm-chart:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.helm == 'true'
       && contains(fromJSON('["all","helm-chart"]'), github.event.inputs.only || 'all')
@@ -1136,7 +1195,7 @@ jobs:
   # Check installation, worker lifecycle, NetworkPolicy and backend contracts
   # against kind using images from the CI mirror.
   k8s-smoke:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.k8s == 'true'
       && contains(fromJSON('["all","k8s-smoke"]'), github.event.inputs.only || 'all')
@@ -1174,7 +1233,7 @@ jobs:
           STATE_DIR: ${{ runner.temp }}/kind
           KIND_NODE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
           REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-          BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+          BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
           BUILDKIT_SYNTAX: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
           PROBE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
           K8S_BACKEND_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
@@ -1187,7 +1246,7 @@ jobs:
   # Non-blocking main/manual compatibility probe; failures are reported as issues.
   # It is absent on PRs, so it must not become a required check.
   agent-sdk-compat:
-    needs: [changes, static]
+    needs: [changes, static, main-push-delay]
     # The job writes issues; nothing else in this workflow may.
     permissions:
       contents: read

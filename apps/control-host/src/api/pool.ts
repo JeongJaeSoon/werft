@@ -1,11 +1,16 @@
 import {
   createEnforcedPool,
+  DEFAULT_POOL_MAX,
   enforcedConfig,
+  HEARTBEAT_CONNECTIONS,
+  HEARTBEAT_LOCK_TIMEOUT_MS,
   type PoolTimeouts,
   watchIdleErrors,
 } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { Pool } from "pg";
+
+export { HEARTBEAT_CONNECTIONS };
 
 // Generous enough for a write that waits on another request's row lock,
 // short enough that a frozen database turns into 503s within the window a
@@ -22,7 +27,25 @@ export function createApiPool(
   logger: StructuredLogger,
   timeouts: PoolTimeouts = API_POOL_TIMEOUTS,
 ): Pool {
-  return createEnforcedPool(connectionString, logger, "api", timeouts);
+  return createEnforcedPool(connectionString, logger, "api", timeouts, {
+    max: DEFAULT_POOL_MAX - HEARTBEAT_CONNECTIONS,
+  });
+}
+
+// Heartbeats on connections of their own, so a beat never queues behind
+// requests, finalizes and event writes.
+export function createBeatPool(
+  connectionString: string,
+  logger: StructuredLogger,
+  timeouts: PoolTimeouts = API_POOL_TIMEOUTS,
+): Pool {
+  return createEnforcedPool(
+    connectionString,
+    logger,
+    "api-heartbeat",
+    timeouts,
+    { max: HEARTBEAT_CONNECTIONS, lockTimeoutMs: HEARTBEAT_LOCK_TIMEOUT_MS },
+  );
 }
 
 // A pool of its own so probe traffic never competes with API requests for

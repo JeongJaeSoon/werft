@@ -5,6 +5,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  asWerftNotice,
   type ConversationTaskDraft,
   type ConversationTaskStore,
   type ConversationTurnSurfaceSubject,
@@ -195,11 +196,11 @@ export function createPostgresConversationTasks(
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
-          body: {
+          body: asWerftNotice({
             text: SLACK_NOTICE_MESSAGES[locale][message],
             locale,
             ...link,
-          },
+          }),
           // One line per turn, as its answer would be.
           dedupeKey: conversationReplyDedupeKey(task.turnId),
           sources: task.sources,
@@ -209,11 +210,17 @@ export function createPostgresConversationTasks(
       });
     },
 
-    async dropUnopenedLink(link) {
-      await db.execute(sql`
-        DELETE FROM session_links
-        WHERE id = ${link.id}::uuid AND session_id IS NULL
-          AND opened_by_ts = ${link.openedByTs}`);
-    },
+    dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
   };
+}
+
+/** Takes back a thread's link a task reserved that never got its session. */
+export async function dropUnopenedSessionLink(
+  db: Database,
+  link: { id: string; openedByTs: string },
+): Promise<void> {
+  await db.execute(sql`
+    DELETE FROM session_links
+    WHERE id = ${link.id}::uuid AND session_id IS NULL
+      AND opened_by_ts = ${link.openedByTs}`);
 }

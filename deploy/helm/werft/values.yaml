@@ -127,6 +127,11 @@ config:
   installation:
     profile: production
   heartbeatTtlSec: 30
+  # MiB of overheard Slack message bodies the judgment buffer may hold; the
+  # api and the reconciler read it alike. Set it by the database's disk: past
+  # half, every channel is caught up into its summary; past all of it, the
+  # oldest unjudged posts are removed.
+  judgmentBufferDiskMb: 1024
   # Trace export is configured with the OTEL_* and TRACE_* keys in
   # api.extraEnv. Only the port is here, because the Service and the
   # NetworkPolicy need it too: set TRACE_INGEST_PORT nowhere else.
@@ -290,13 +295,26 @@ slack:
   affinity: {}
   extraEnv: {}
 
+# Workers reach the proxy only through its in-cluster Service, a ClusterIP
+# the chart fixes. The proxy binds an attempt's token to the source address
+# that first asked with it and revokes it when another address asks: a
+# NodePort or LoadBalancer in front of it for workers is safe only with
+# externalTrafficPolicy: Local, since the SNAT of Cluster changes a worker's
+# source address from connection to connection and revokes healthy tokens.
 egressProxy:
   replicas: 2
-  # 512 MiB credential bodies + 64 MiB response queues + 2048 MiB forward
-  # queues + 256 MiB Bun = 2880 MiB, under this.
+  # The proxy solves its request body rooms from this memory at start,
+  # leaving 512 MiB of headroom: at 5120Mi (512 MiB object store bodies +
+  # 492 MiB model call bodies + 123 MiB other credential bodies) x 2.02 RSS
+  # per body byte, the most measured on Linux = 2277 MiB + 64 MiB response
+  # queues + 2048 MiB forward queues + 256 MiB Bun = 4645 MiB, 475 MiB under
+  # this. The working is in infra/compose.core.yml. The forward queues are
+  # counted in bytes, all connections together; how many connections one
+  # proxy holds comes from its open-file limit (a quarter of it), not from
+  # this memory.
   resources:
     requests: {cpu: 100m, memory: 512Mi}
-    limits: {memory: 3072Mi}
+    limits: {memory: 5120Mi}
   nodeSelector: {}
   tolerations: []
   affinity: {}
@@ -315,12 +333,14 @@ conversationRuntime:
   enabled: false
   # Above the few seconds it takes to cut a running turn and report it.
   terminationGracePeriodSeconds: 30
-  # Up to 8 topic sessions (CONVERSATION_TOPIC_SESSION_LIMIT), each an engine
-  # process kept between turns: one idle after a turn measured about 215Mi
-  # RSS. 8 x 215Mi, the loop, the topics' in-memory directory (256Mi) and a
-  # margin. Requested in full, so the Pod is never squeezed below it. Up to 8
-  # turns of different topics run at once: in a Linux container 8 engines
-  # alive used about 1.2Gi, and 8 topics starting at once peaked at 1.9Gi.
+  # The runtime reads its memory limit at start and runs (limit - 512Mi) /
+  # 250Mi turns of different topics at once, keeping as many topic sessions,
+  # each an engine process kept between turns: one idle after a turn measured
+  # about 215Mi RSS, 250Mi with a margin; 512Mi is the loop, the topics'
+  # in-memory directory (256Mi) and the process. 2560Mi gives 8: in a Linux
+  # container 8 engines alive used about 1.2Gi, and 8 topics starting at once
+  # peaked at 1.9Gi. Raise the memory for more turns at once (8Gi gives 30).
+  # Requested in full, so the Pod is never squeezed below it.
   resources:
     requests: {cpu: 100m, memory: 2560Mi}
     limits: {memory: 2560Mi}

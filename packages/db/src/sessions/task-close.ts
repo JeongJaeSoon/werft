@@ -16,10 +16,7 @@ import {
   type TaskTimeRulesApplied,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import {
-  lockSessionForControl,
-  transactionWithBindingRetry,
-} from "../control-shared.ts";
+import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
@@ -35,7 +32,9 @@ import {
 import {
   refuseCloseWithoutSurface,
   type SessionCloseParticipation,
+  type ThreadScope,
 } from "./close-participation.ts";
+import { lockSessionForControl } from "./control-locks.ts";
 import {
   activeRestorable,
   type TimeRuleFacts,
@@ -168,20 +167,24 @@ const TIME_RULE_DUE = sql`
 /**
  * A session's last activity, its turns, and the time they ran. Activity is
  * its creation, a turn queued, started or ended, a request of it answered,
- * and what its surface counts of its threads (threadActivityAt). Turns and
+ * and what its surface counts of its threads of `threads` (threadActivityAt:
+ * the open ones for the time rules, any for the cleanup). Turns and
  * answers are written under the session's lock; what comes into a thread is
  * not, so one committed and still there, and still recent enough, when the
  * close reads under the lock is seen; one after may meet a task closing or
  * closed (or still active, if a later check refuses the close).
  */
-const turnClock = (close: SessionCloseParticipation) => sql`
+export const turnClock = (
+  close: SessionCloseParticipation,
+  threads: ThreadScope,
+) => sql`
   CROSS JOIN LATERAL (
     SELECT
       greatest(s.created_at, s.last_turn_at,
         max(greatest(t.created_at, t.started_at, t.ended_at)),
         (SELECT max(p.answered_at) FROM pending_requests p
           WHERE p.session_id = s.id)${sql.join(
-            close.threadActivityAt("s").map((at) => sql`, ${at}`),
+            close.threadActivityAt("s", threads).map((at) => sql`, ${at}`),
           )}) AS at,
       count(t.id) AS turns,
       coalesce(sum(t.ended_at - t.started_at), interval '0') AS worked
@@ -198,7 +201,7 @@ async function timeRuleReason(
 ): Promise<TaskClosedReason> {
   const due = rowsOf<{ id: string }>(
     await tx.execute(sql`
-      SELECT s.id FROM ${sessions} s ${turnClock(close)}
+      SELECT s.id FROM ${sessions} s ${turnClock(close, "open")}
       WHERE s.id = ${sessionId}::uuid
         AND s.admission_state = 'recovery_required' AND ${TIME_RULE_DUE}`),
   );
@@ -287,7 +290,7 @@ type LockedSession = NonNullable<
 >;
 
 /** Whether nothing is lost if the session's workspace goes (TimeRuleFacts). */
-async function restorable(
+export async function restorable(
   tx: Database,
   session: LockedSession,
 ): Promise<boolean> {
@@ -331,7 +334,7 @@ async function setAside(
             WHEN EXISTS (SELECT 1 FROM turns q
               WHERE q.session_id = s.id AND q.status = 'queued') THEN 'queued'
             ELSE 'none' END AS turn
-        FROM ${sessions} s ${turnClock(close)}
+        FROM ${sessions} s ${turnClock(close, "open")}
         WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),
     );
     const verdict = timeRuleVerdict({
@@ -435,7 +438,7 @@ export function createPostgresTaskCloses(
       // pass.
       const due = rowsOf<{ id: string }>(
         await db.execute(sql`
-          SELECT s.id FROM ${sessions} s ${turnClock(close)}
+          SELECT s.id FROM ${sessions} s ${turnClock(close, "open")}
           WHERE ${TIME_RULE_STATES}
             AND ${TIME_RULE_DUE}
             AND (s.dormant_since IS NULL
@@ -510,7 +513,7 @@ export async function readSessionTask(
         (s.task_closing ->> 'quietAfterLimitDays')::int
           < (s.task_closing ->> 'idleDays')::int
           AND ${QUIET_RULE_STATES} AS quiet_first
-      FROM ${sessions} s ${turnClock(close)}
+      FROM ${sessions} s ${turnClock(close, "open")}
       WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),
   );
   if (!row) return null;

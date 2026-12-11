@@ -1,13 +1,20 @@
 import type { ConversationTurnId, UserLocale } from "@werft-ai/contracts";
 import type {
+  ConversationProposalStore,
   ConversationReplyEffect,
   ConversationReplyStore,
   StoredSourceSet,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { dmTopicLinkedSince } from "../access-control/index.ts";
+import { replyAwaitsMirror } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  agentAppInstallJoin,
+  slackDmTurnedOff,
+} from "./slack-input-mirrors.ts";
 
 /** One turn's answer row: the same turn twice enqueues once. */
 export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
@@ -18,10 +25,13 @@ export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
  * row of no session. Everything the row holds is the server's: the answer the
  * decision recorded, the topic's channel and thread, the turn's sources
  * (checked for deletes at send), and the requester the turn was written with.
+ * An agent's own turn's "propose_task" decision is said here too, by
+ * `proposals`, its effect.
  */
 export function createPostgresConversationReplies(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
+  proposals: ConversationProposalStore,
 ): ConversationReplyStore {
   return {
     async post(turnId): Promise<ConversationReplyEffect> {
@@ -38,24 +48,55 @@ export function createPostgresConversationReplies(
         slack_app_id: string | null;
         requester_name: string | null;
         requester_locale: UserLocale | null;
+        awaits_mirror: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.state, t.decision,
             t.answer_text, t.sources,
-            t.slack_installation_id AS installation_id,
+            COALESCE(t.slack_installation_id, web.installation_id)
+              AS installation_id,
             tp.slack_channel_id AS channel_id,
             tp.slack_thread_ts AS thread_ts,
-            (SELECT sa.id FROM slack_installations i
+            COALESCE((SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
-                AND sa.agent_id = t.agent_id) AS slack_app_id,
-            u.display_name AS requester_name, u.locale AS requester_locale
+                AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
+            u.display_name AS requester_name, u.locale AS requester_locale,
+            ${replyAwaitsMirror(sql`t`)} AS awaits_mirror
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
+          -- A web turn holds no install: its answer goes where the topic's
+          -- mirror went, by the install a mirror of its thread would take.
+          LEFT JOIN LATERAL (
+            SELECT a.id AS slack_app_id, inst.id AS installation_id
+            FROM conversation_topics wt
+            ${agentAppInstallJoin({
+              workspaceId: sql`t.workspace_id`,
+              agentId: sql`t.agent_id`,
+              teamId: sql`wt.slack_team_id`,
+            })}
+            WHERE wt.id = t.topic_id
+              AND t.slack_installation_id IS NULL
+              AND t.requester_kind = 'user'
+              AND wt.slack_thread_ts IS NOT NULL
+              -- A DM's web turn is its person's own: the requester.
+              AND (wt.conversation_kind <> 'dm' OR (
+                NOT ${slackDmTurnedOff(sql`t.agent_id`)}
+                AND ${dmTopicLinkedSince({
+                  topic: sql`wt`,
+                  workspaceId: sql`t.workspace_id`,
+                  personUserId: sql`t.requester_id::uuid`,
+                })}))
+          ) web ON true
           LEFT JOIN users u
             ON t.requester_kind = 'user' AND u.id::text = t.requester_id
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'`),
       );
+      // A proposal is said with its [Start], under the thread's rule.
+      if (turn?.state === "decided" && turn.decision === "propose_task") {
+        const effect = await proposals.propose(turnId);
+        return effect === "proposed" ? "enqueued" : "none";
+      }
       // Only a recorded reply posts; a turn a delete voided holds none.
       if (
         turn === undefined ||
@@ -71,7 +112,7 @@ export function createPostgresConversationReplies(
         turn.channel_id === null ||
         !turn.thread_ts
       ) {
-        return "no_thread";
+        return turn.awaits_mirror ? "mirror_pending" : "no_thread";
       }
       const name = turn.requester_name?.replace(/\s+/g, " ").trim();
       const enqueued = await outbox.enqueue({

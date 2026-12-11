@@ -458,6 +458,27 @@ describe("Slack events service", () => {
     );
   });
 
+  test("a stop word alone, its mention aside, is recorded as one; any other post is not", async () => {
+    const w = world();
+    await w.install();
+    const said = [
+      `<@${BOT_USER}> 멈춰!`,
+      "stop",
+      "stop the build",
+      `<@${BOT_USER}> hello`,
+    ];
+    for (const [i, text] of said.entries()) {
+      await w.service.receive(
+        w.signed(w.event({ ...MENTION, text }, { eventId: `Ev0STOP${i}` })),
+      );
+    }
+    expect(
+      [...w.inbox.rows.values()].map((row) =>
+        "stopWord" in row ? row.stopWord : undefined,
+      ),
+    ).toEqual([true, true, undefined, undefined]);
+  });
+
   test("the verified-envelope entry records what the HTTP path records", async () => {
     const overHttp = world();
     await overHttp.install();

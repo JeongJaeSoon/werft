@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
-} from "@werft-ai/contracts";
+import type { ConversationTopicId } from "@werft-ai/contracts";
 import {
   createM1JudgmentRunner,
   type M1Judge,
@@ -134,7 +131,6 @@ integration("the M1 judgment runner on PostgreSQL", () => {
           buffered: { body: `said at ${ts}`, slackUserId: "U0PERSON" },
           ...(judgment === undefined ? {} : { judgment }),
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
   }
@@ -197,7 +193,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
       logger: { info: () => {}, warn: () => {} },
     });
 
-  test("with no batch waiting and no turn out, replies are judged eight at once: every one of the default eight slots", async () => {
+  test("with no batch waiting and no turn out, replies are judged eight at once: every one of the default eight cells", async () => {
     for (let n = 0; n < 10; n += 1) await reply();
     const { judge, most, calls } = slowJudge(300);
     const { replies } = await runnerOf(judge).runOnce();

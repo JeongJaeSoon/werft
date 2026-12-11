@@ -11,6 +11,7 @@ import {
   agentAdminsViewSchema,
   agentCallerLimitsSchema,
   agentDetailSchema,
+  agentDmSettingsSchema,
   agentEnvVariablesSchema,
   agentGitHubActivityResponseSchema,
   agentGitHubResponseSchema,
@@ -40,6 +41,7 @@ import {
   createSessionResponseSchema,
   createSlackAppResponseSchema,
   deleteAgentResponseSchema,
+  deleteEgressDestinationResponseSchema,
   deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
   deleteSlackAppResponseSchema,
@@ -52,6 +54,8 @@ import {
   discoverLoginProviderResponseSchema,
   discoverWorkspaceMcpServerResponseSchema,
   dispatchWorkflowResponseSchema,
+  egressDestinationListSchema,
+  egressDestinationSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
   eraseMemoryRevisionResponseSchema,
@@ -96,6 +100,7 @@ import {
   listConnectionOptionsResponseSchema,
   listConversationTurnsResponseSchema,
   listCredentialBindingsResponseSchema,
+  listDmTopicsResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
   listInvitesResponseSchema,
@@ -111,6 +116,7 @@ import {
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
+  listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
   listSessionOutcomesResponseSchema,
   listSessionOutputsResponseSchema,
@@ -135,6 +141,7 @@ import {
   openPullRequestResponseSchema,
   passwordResetResponseSchema,
   pickAgentGitHubRepositoryResponseSchema,
+  postDmMessageResponseSchema,
   postSessionAnswerResponseSchema,
   postSessionMessageResponseSchema,
   providerLoginCallbackResponseSchema,
@@ -161,6 +168,8 @@ import {
   putTeamBudgetLimitResponseSchema,
   putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpToolsResponseSchema,
+  readConversationTurnResponseSchema,
+  readDmTopicResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
   recheckSlackAppEventsResponseSchema,
@@ -171,6 +180,7 @@ import {
   rejudgeSessionResponseSchema,
   removeSkillRepositoryResponseSchema,
   rerunWorkflowResponseSchema,
+  resendDmMirrorResponseSchema,
   resolveSlackBindingResponseSchema,
   resumeSessionResponseSchema,
   retryGitHubWebhookUpdatesResponseSchema,
@@ -430,6 +440,8 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/github/attribution": sessionGitHubAttributionSchema,
   "GET /v1/sessions/{id}/github/refusals":
     listSessionGitHubRefusalsResponseSchema,
+  "GET /v1/sessions/{id}/egress-denials":
+    listSessionEgressDenialsResponseSchema,
   "GET /v1/sessions/{id}/outcomes": listSessionOutcomesResponseSchema,
   "GET /v1/sessions/{id}/achievements": listSessionAchievementsResponseSchema,
   "POST /v1/sessions/{id}/achievement-judgments": rejudgeSessionResponseSchema,
@@ -472,6 +484,10 @@ export const responseSchemas = {
   "DELETE /v1/workspace/variables/{name}": deleteEnvVariableResponseSchema,
   "PUT /v1/workspace/variables/{name}/grants":
     putEnvVariableGrantsResponseSchema,
+  "GET /v1/workspace/egress-destinations": egressDestinationListSchema,
+  "POST /v1/workspace/egress-destinations": egressDestinationSchema,
+  "DELETE /v1/workspace/egress-destinations/{id}":
+    deleteEgressDestinationResponseSchema,
   "GET /v1/workspace/mcp-servers": workspaceMcpServerListSchema,
   "POST /v1/workspace/mcp-servers/discover":
     discoverWorkspaceMcpServerResponseSchema,
@@ -532,6 +548,13 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/slack-bindings": listSlackBindingsResponseSchema,
   "GET /v1/agents/{id}/slack/judgments": getSlackJudgmentsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns": listConversationTurnsResponseSchema,
+  "GET /v1/agents/{id}/conversation-turns/{turn_id}":
+    readConversationTurnResponseSchema,
+  "GET /v1/agents/{id}/dm/topics": listDmTopicsResponseSchema,
+  "GET /v1/agents/{id}/dm/topics/{topic_id}": readDmTopicResponseSchema,
+  "POST /v1/agents/{id}/dm/messages": postDmMessageResponseSchema,
+  "POST /v1/agents/{id}/dm/messages/{message_id}/mirror":
+    resendDmMirrorResponseSchema,
   "GET /v1/agents/{id}/memory/refusals":
     listMemoryHarvestRefusalsResponseSchema,
   "GET /v1/agents/{id}/memory/held": listMemoryHeldRevisionsResponseSchema,
@@ -540,6 +563,7 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/memory/index": memoryIndexResponseSchema,
   "GET /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
   "PUT /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
+  "PUT /v1/agents/{id}/dm/settings": agentDmSettingsSchema,
   "GET /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "PUT /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase":

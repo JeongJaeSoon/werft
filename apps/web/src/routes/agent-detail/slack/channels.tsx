@@ -63,6 +63,7 @@ import {
 import {
   slackKey,
   useSlackBindings,
+  useSlackChannelNames,
   useSlackChannels,
   useSlackNotice,
 } from "./queries.ts";
@@ -92,6 +93,61 @@ function awaitsInvite(
     ? binding.surface_kind === "private_channel"
     : listed?.private;
   return Boolean(isPrivate && listed && !listed.member);
+}
+
+/** Slack's error code for joining an archived channel. */
+const ARCHIVED_ERROR = "is_archived";
+
+const JOIN_TROUBLE = {
+  join_failed: {
+    badge: "slack.joinFailed",
+    variant: "red",
+    why: "slack.joinFailedWhy",
+    retry: "slack.joinFailedRetry",
+  },
+  config_error: {
+    badge: "slack.configError",
+    variant: "amber",
+    why: "slack.configErrorWhy",
+    retry: "slack.configErrorRetry",
+  },
+} as const;
+
+/**
+ * A live binding whose bot Slack kept out. A channel the bot left or Slack
+ * deleted already says so with its status.
+ */
+function joinTroubleOf(
+  binding: Binding | undefined,
+): keyof typeof JOIN_TROUBLE | null {
+  const state = binding?.membership?.state;
+  if (binding?.status === "left" || binding?.status === "gone") return null;
+  return state === "join_failed" || state === "config_error" ? state : null;
+}
+
+/** The badge, why the join failed (with Slack's code), and how to retry. */
+function JoinTrouble({
+  kind,
+  error,
+}: {
+  readonly kind: keyof typeof JOIN_TROUBLE;
+  readonly error: string | null | undefined;
+}) {
+  const { t } = useI18n();
+  const copy = JOIN_TROUBLE[kind];
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-1">
+      <Badge variant={copy.variant}>{t(copy.badge)}</Badge>
+      <Text as="span" variant="sub" className="[overflow-wrap:anywhere]">
+        {error
+          ? `${t(copy.why)} ${t("slack.slackErrorCode", { code: error })}`
+          : t(copy.why)}
+      </Text>
+      <Text as="span" variant="sub">
+        {t(copy.retry)}
+      </Text>
+    </span>
+  );
 }
 
 /** Copies the `/invite` line for a channel the bot has not joined. */
@@ -155,6 +211,10 @@ const REPORT_LABEL = {
 const REPORT_MODES = Object.keys(REPORT_LABEL) as ReportMode[];
 // The select's value for a channel that picks none (stored null).
 const REPORT_DEFAULT = "default";
+// A flex item and the select's wrapper both default to min-width:auto, so a
+// long option label would push the card wider; let the wrapper shrink instead.
+const SELECT_CELL =
+  "flex min-w-0 max-w-full items-center gap-2 [&>[data-slot=native-select-wrapper]]:min-w-0";
 
 /**
  * A channel that picks none reports as its agent's default, which is the
@@ -289,15 +349,13 @@ export function SlackChannels({
           t(
             change.kind === "home"
               ? "slack.homeSaved"
-              : change.kind === "cap"
-                ? "slack.capSaved"
-                : change.kind === "report"
-                  ? "slack.reportSaved"
-                  : change.kind !== "listen"
-                    ? "slack.saved"
-                    : (result.dropped_buffered ?? 0) > 0
-                      ? "slack.listenSavedDropped"
-                      : "slack.listenSaved",
+              : change.kind === "report"
+                ? "slack.reportSaved"
+                : change.kind !== "listen"
+                  ? "slack.saved"
+                  : (result.dropped_buffered ?? 0) > 0
+                    ? "slack.listenSavedDropped"
+                    : "slack.listenSaved",
           ),
         );
       setPicking(false);
@@ -333,6 +391,16 @@ export function SlackChannels({
     refusedRow?.id === row.id && update.variables?.kind === kind;
   const rows =
     bindings.data?.items.filter((row) => row.surface_kind !== "dm") ?? [];
+  // Slack's channel list leaves an archived channel out, so its name comes
+  // from a lookup by id.
+  const archivedIds = rows.flatMap((row) =>
+    row.membership?.error === ARCHIVED_ERROR &&
+    row.external_surface_id &&
+    !names[row.external_surface_id]
+      ? [row.external_surface_id]
+      : [],
+  );
+  const archivedNames = useSlackChannelNames(agentId, archivedIds);
   const listed = [
     ...new Map(
       channels.data?.pages.flatMap((page) =>
@@ -425,23 +493,6 @@ export function SlackChannels({
       },
     });
   };
-  /** False when nothing was sent: the input goes back to the saved value. */
-  const changeCap = (row: Binding, name: string, cap: number) => {
-    if (update.isPending || locked || cap === row.m1_judgments_per_hour)
-      return false;
-    update.mutate({
-      kind: "cap",
-      row: { id: row.id, name },
-      body: {
-        channel_id: row.external_surface_id,
-        mode: row.mode,
-        m1_judgments_per_hour: cap,
-        home: row.home,
-        ceiling: row.ceiling,
-      },
-    });
-    return true;
-  };
   const actions =
     // Until the bindings load, it is not known which step this is.
     bindings.isPending || !manages || locked ? null : (
@@ -530,28 +581,23 @@ export function SlackChannels({
             {update.error ? (
               <div>
                 <FieldError id={refusalId}>
-                  {refusedRow && update.variables?.kind === "cap"
-                    ? t("slack.capFailed", {
+                  {refusedRow && update.variables?.kind === "report"
+                    ? t("slack.reportFailed", {
                         channel: refusedRow.name,
                         reason: slackFailure(update.error, t),
                       })
-                    : refusedRow && update.variables?.kind === "report"
-                      ? t("slack.reportFailed", {
-                          channel: refusedRow.name,
-                          reason: slackFailure(update.error, t),
-                        })
-                      : refusedRow
-                        ? t(
-                            reasonCodeOf(update.error) ===
-                              "external_shared_channel"
-                              ? "slack.listenExternalShared"
-                              : "slack.listenFailed",
-                            {
-                              channel: refusedRow.name,
-                              reason: slackFailure(update.error, t),
-                            },
-                          )
-                        : slackFailure(update.error, t)}
+                    : refusedRow
+                      ? t(
+                          reasonCodeOf(update.error) ===
+                            "external_shared_channel"
+                            ? "slack.listenExternalShared"
+                            : "slack.listenFailed",
+                          {
+                            channel: refusedRow.name,
+                            reason: slackFailure(update.error, t),
+                          },
+                        )
+                      : slackFailure(update.error, t)}
                 </FieldError>
               </div>
             ) : null}
@@ -572,8 +618,8 @@ export function SlackChannels({
               <GridTable
                 aria-label={t("slack.connectedChannels")}
                 columns={COLUMNS}
-                align={["start", "start", "start", "end", "end"]}
-                // On a phone each channel is a card: five columns do not fit.
+                align={["start", "start", "start", "end"]}
+                // On a phone each channel is a card: four columns do not fit.
                 narrowAt={640}
                 narrowCards
                 framed
@@ -589,9 +635,6 @@ export function SlackChannels({
                     {t("slack.reportColumn")}
                   </GridTableColumnHeader>
                   <GridTableColumnHeader>
-                    {t("slack.capColumn")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
                     {t("slack.useColumn")}
                   </GridTableColumnHeader>
                 </GridTableHeader>
@@ -599,14 +642,26 @@ export function SlackChannels({
                   const known = row.external_surface_id
                     ? names[row.external_surface_id]
                     : undefined;
+                  const archivedName =
+                    row.membership?.error === ARCHIVED_ERROR
+                      ? (known?.name ??
+                        archivedNames.data?.items.find(
+                          (item) =>
+                            item.id === row.external_surface_id &&
+                            item.state === "known",
+                        )?.name)
+                      : undefined;
                   const name =
                     row.surface_kind === "dm"
                       ? t("slack.dm")
-                      : known
-                        ? `#${known.name}`
-                        : t("slack.channelId", {
-                            id: row.external_surface_id ?? "",
-                          });
+                      : archivedName
+                        ? t("slack.archivedChannel", { name: archivedName })
+                        : known
+                          ? `#${known.name}`
+                          : t("slack.channelId", {
+                              id: row.external_surface_id ?? "",
+                            });
+                  const trouble = joinTroubleOf(row);
                   const meta =
                     row.status === "gone" ? (
                       <Text as="span" variant="sub">
@@ -625,6 +680,11 @@ export function SlackChannels({
                       </Text>
                     ) : row.emergency_stop ? (
                       <EmergencyStopLine row={row} />
+                    ) : trouble ? (
+                      <JoinTrouble
+                        kind={trouble}
+                        error={row.membership?.error}
+                      />
                     ) : awaitsInvite(row, known) ? (
                       <span className="flex flex-wrap items-center gap-1">
                         <Badge variant="gray">{t("slack.privateInvite")}</Badge>
@@ -671,11 +731,11 @@ export function SlackChannels({
                         {manages &&
                         row.status !== "left" &&
                         row.status !== "gone" ? (
-                          <span className="flex items-center gap-2">
+                          <span className={SELECT_CELL}>
                             <NativeSelect
                               size="sm"
                               // In a table the select's w-full squeezes it to one character.
-                              className="w-auto"
+                              className="w-auto max-w-full"
                               aria-label={t("slack.listenOf", {
                                 channel: name,
                               })}
@@ -715,10 +775,10 @@ export function SlackChannels({
                         {manages &&
                         row.status !== "left" &&
                         row.status !== "gone" ? (
-                          <span className="flex items-center gap-2">
+                          <span className={SELECT_CELL}>
                             <NativeSelect
                               size="sm"
-                              className="w-auto"
+                              className="w-auto max-w-full"
                               aria-label={t("slack.reportOf", {
                                 channel: name,
                               })}
@@ -758,31 +818,6 @@ export function SlackChannels({
                             {row.report_mode
                               ? t(REPORT_LABEL[row.report_mode])
                               : defaultReportLabel}
-                          </Text>
-                        )}
-                      </GridTableCell>
-                      <GridTableCell cardLabel={t("slack.capColumn")}>
-                        {manages &&
-                        row.status !== "left" &&
-                        row.status !== "gone" ? (
-                          <CapInput
-                            key={`${row.id}:${row.m1_judgments_per_hour}`}
-                            value={row.m1_judgments_per_hour}
-                            label={t("slack.capOf", { channel: name })}
-                            busy={update.isPending}
-                            refused={refused(row, "cap")}
-                            describedBy={
-                              refused(row, "cap") ? refusalId : undefined
-                            }
-                            onSave={(cap) => changeCap(row, name, cap)}
-                          />
-                        ) : (
-                          <Text
-                            as="span"
-                            variant="sub"
-                            className="tabular-nums"
-                          >
-                            {row.m1_judgments_per_hour}
                           </Text>
                         )}
                       </GridTableCell>
@@ -902,67 +937,74 @@ export function SlackChannels({
           >
             {listed.length > 0 ? (
               <RowList variant="joined">
-                {listed.map((channel) => (
-                  <SettingRow
-                    key={channel.id}
-                    title={<ChannelName>{`#${channel.name}`}</ChannelName>}
-                    description={
-                      awaitsInvite(
-                        rows.find(
-                          (row) => row.external_surface_id === channel.id,
-                        ),
-                        {
-                          private: channel.is_private,
-                          member: channel.is_member,
-                        },
-                      ) ? (
-                        <span className="flex flex-wrap items-center gap-1">
-                          <Badge variant="gray">
-                            {t("slack.privateInvite")}
-                          </Badge>
-                          <InviteCopy command={invite} notify={notify} />
+                {listed.map((channel) => {
+                  const bound = rows.find(
+                    (row) => row.external_surface_id === channel.id,
+                  );
+                  const trouble = joinTroubleOf(bound);
+                  return (
+                    <SettingRow
+                      key={channel.id}
+                      title={<ChannelName>{`#${channel.name}`}</ChannelName>}
+                      description={
+                        trouble ? (
+                          <JoinTrouble
+                            kind={trouble}
+                            error={bound?.membership?.error}
+                          />
+                        ) : awaitsInvite(bound, {
+                            private: channel.is_private,
+                            member: channel.is_member,
+                          }) ? (
+                          <span className="flex flex-wrap items-center gap-1">
+                            <Badge variant="gray">
+                              {t("slack.privateInvite")}
+                            </Badge>
+                            <InviteCopy command={invite} notify={notify} />
+                          </span>
+                        ) : undefined
+                      }
+                      actions={
+                        <span className="flex items-center gap-2">
+                          <VisibilityBadge isPrivate={channel.is_private} />
+                          <RowAction
+                            aria-label={t(
+                              pickHome
+                                ? "slack.channelHome"
+                                : "slack.channelConnect",
+                              {
+                                channel: `#${channel.name}`,
+                              },
+                            )}
+                            disabled={
+                              update.isPending ||
+                              !bindings.isSuccess ||
+                              channels.isPlaceholderData ||
+                              input.trim() !== query ||
+                              // The server refuses a home on a binding the bot left
+                              // or one whose channel Slack deleted.
+                              (pickHome &&
+                                rows.some(
+                                  (row) =>
+                                    row.external_surface_id === channel.id &&
+                                    (row.status === "left" ||
+                                      row.status === "gone"),
+                                )) ||
+                              (!pickHome &&
+                                rows.some(
+                                  (row) =>
+                                    row.external_surface_id === channel.id,
+                                ))
+                            }
+                            onClick={() => connectChannel(channel.id)}
+                          >
+                            {t(pickHome ? "slack.setHome" : "slack.add")}
+                          </RowAction>
                         </span>
-                      ) : undefined
-                    }
-                    actions={
-                      <span className="flex items-center gap-2">
-                        <VisibilityBadge isPrivate={channel.is_private} />
-                        <RowAction
-                          aria-label={t(
-                            pickHome
-                              ? "slack.channelHome"
-                              : "slack.channelConnect",
-                            {
-                              channel: `#${channel.name}`,
-                            },
-                          )}
-                          disabled={
-                            update.isPending ||
-                            !bindings.isSuccess ||
-                            channels.isPlaceholderData ||
-                            input.trim() !== query ||
-                            // The server refuses a home on a binding the bot left
-                            // or one whose channel Slack deleted.
-                            (pickHome &&
-                              rows.some(
-                                (row) =>
-                                  row.external_surface_id === channel.id &&
-                                  (row.status === "left" ||
-                                    row.status === "gone"),
-                              )) ||
-                            (!pickHome &&
-                              rows.some(
-                                (row) => row.external_surface_id === channel.id,
-                              ))
-                          }
-                          onClick={() => connectChannel(channel.id)}
-                        >
-                          {t(pickHome ? "slack.setHome" : "slack.add")}
-                        </RowAction>
-                      </span>
-                    }
-                  />
-                ))}
+                      }
+                    />
+                  );
+                })}
               </RowList>
             ) : null}
             {channels.isSuccess && listed.length === 0 ? (
@@ -991,71 +1033,9 @@ export function SlackChannels({
 }
 
 // The channel, its state and what to do about it; what it listens to; how it
-// reports; its judgments per hour; then the in-use switch and any approve
-// button beside it, as wide as the widest row's.
-const COLUMNS = "minmax(0,1fr) max-content max-content max-content max-content";
-const CAP_MAX = 60;
-
-/**
- * M1's judgments per hour in one channel, 1 to 60: saved when it leaves the
- * field or on Enter, and only a whole number in range.
- */
-function CapInput({
-  value,
-  label,
-  busy,
-  refused,
-  describedBy,
-  onSave,
-}: {
-  readonly value: number;
-  readonly label: string;
-  readonly busy: boolean;
-  readonly refused: boolean;
-  readonly describedBy: string | undefined;
-  readonly onSave: (cap: number) => boolean;
-}) {
-  const { t } = useI18n();
-  const [draft, setDraft] = useState(String(value));
-  const hintId = useId();
-  const parsed = Number(draft);
-  const valid = /^\d+$/.test(draft) && parsed >= 1 && parsed <= CAP_MAX;
-  const save = () => {
-    // Another save holds the row's request: a value kept here would look saved.
-    if (valid && !onSave(parsed)) setDraft(String(value));
-  };
-  return (
-    <span className="flex flex-col items-end gap-1">
-      <Input
-        type="number"
-        inputMode="numeric"
-        min={1}
-        max={CAP_MAX}
-        step={1}
-        value={draft}
-        aria-label={label}
-        aria-invalid={!valid || refused}
-        aria-disabled={busy}
-        aria-describedby={
-          [valid ? undefined : hintId, describedBy].filter(Boolean).join(" ") ||
-          undefined
-        }
-        className="h-8 w-20 text-end tabular-nums"
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") save();
-          if (event.key === "Escape") setDraft(String(value));
-        }}
-      />
-      {valid ? null : (
-        <Text as="span" variant="sub" id={hintId}>
-          {t("slack.capRange", { max: CAP_MAX })}
-        </Text>
-      )}
-    </span>
-  );
-}
+// reports; then the in-use switch and any approve button beside it, as wide
+// as the widest row's.
+const COLUMNS = "minmax(0,1fr) max-content max-content max-content";
 const BINDING_LISTEN = Object.keys(LISTEN_LABEL) as Binding["listen"][];
 
 /** The `/invite` line, for any channel the bot should join. */

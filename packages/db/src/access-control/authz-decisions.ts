@@ -12,8 +12,15 @@ import {
   type RefusalOf,
   type UnrecordedAllow,
 } from "@werft-ai/platform";
-import { and, eq, getTableName, inArray, isNull, sql } from "drizzle-orm";
-import { lockActorAccount } from "../control-shared.ts";
+import {
+  and,
+  eq,
+  getTableName,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   authzDecisions,
@@ -24,6 +31,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { lockActorAccount } from "./people-locks.ts";
 
 function decisionRow({ request, decision }: DecisionEntry) {
   const { subject, resource, access } = request;
@@ -212,18 +220,27 @@ export async function expireByAuditRetention(
   }
   const expired = sql`
     SELECT d.id FROM ${table} d
-    LEFT JOIN ${workspaces} w ON w.id = d.workspace_id
-    WHERE d.at < statement_timestamp() - make_interval(days => ${AUDIT_RETENTION_MIN_DAYS}::int)
-      AND d.at < statement_timestamp() - make_interval(days => greatest(
-      ${AUDIT_RETENTION_MIN_DAYS}::int,
-      coalesce(
-        CASE WHEN jsonb_typeof(w.settings -> 'audit_retention_days') = 'number'
-          THEN floor((w.settings ->> 'audit_retention_days')::numeric)::int END,
-        ${AUDIT_RETENTION_DEFAULT_DAYS}::int
-      )
-    ))
+    WHERE ${pastAuditRetention(sql`d.at`, sql`d.workspace_id`)}
     ORDER BY d.at
     LIMIT ${input.limit}`;
   const result = await db.execute<{ id: string }>(expired);
   return rowsOf<{ id: string }>(result).length;
+}
+
+/**
+ * Whether a row stamped `at` in workspace `workspaceId` is past that
+ * workspace's audit retention: its setting, never below the floor, the
+ * default without one (or without a workspace).
+ */
+export function pastAuditRetention(at: SQL, workspaceId: SQL): SQL {
+  return sql`${at} < statement_timestamp() - make_interval(days => ${AUDIT_RETENTION_MIN_DAYS}::int)
+      AND ${at} < statement_timestamp() - make_interval(days => greatest(
+      ${AUDIT_RETENTION_MIN_DAYS}::int,
+      coalesce(
+        (SELECT CASE WHEN jsonb_typeof(w.settings -> 'audit_retention_days') = 'number'
+          THEN floor((w.settings ->> 'audit_retention_days')::numeric)::int END
+          FROM ${workspaces} w WHERE w.id = ${workspaceId}),
+        ${AUDIT_RETENTION_DEFAULT_DAYS}::int
+      )
+    ))`;
 }

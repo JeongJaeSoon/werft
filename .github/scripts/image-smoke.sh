@@ -22,7 +22,7 @@ trap 'cleanup; [ -z "$config_dir" ] || rm -rf "$config_dir"' EXIT
 # holds afterwards. The alias makes git fork a shell that forks again, so
 # every kill orphans processes that only PID 1 can reap.
 zombie_probe='
-const { defaultGitRunner } = await import("/app/packages/storage/src/git-runner.ts");
+const { defaultGitRunner } = await import("/app/packages/system/src/git-runner.ts");
 const { readdirSync, readFileSync } = await import("node:fs");
 for (let i = 0; i < 5; i++) {
   const r = await defaultGitRunner(
@@ -328,7 +328,7 @@ case "$app" in
     # DEMO_ACCOUNTS=local has nothing to run in a published image: the CLI is
     # absent, and bun says so. Any other failure (a refusal exits 2 with
     # "demo accounts refused") would mean the file is there.
-    demo="$(docker run --rm -e DEMO_ACCOUNTS=local "$image" bun run apps/control-host/src/api/demo-accounts.ts 2>&1)" && {
+    demo="$(docker run --rm -e DEMO_ACCOUNTS=local "$image" bun run apps/control-host/src/cli/demo-accounts.ts 2>&1)" && {
       echo "expected the demo-account CLI to be absent" >&2; exit 1
     }
     [[ "$demo" == *"Module not found"* ]] || { printf '%s\n' "$demo" >&2; echo "expected a missing-module error from the demo-account CLI" >&2; exit 1; }

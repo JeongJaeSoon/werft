@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTopicId,
+  type ConversationTurnId,
   conversationCallIdSchema,
   conversationCallKeySchema,
   conversationIdSchema,
@@ -56,18 +57,24 @@ afterEach(async () => {
 });
 
 const store = () => createPostgresConversationTurnListStore(db);
-const read = (
+const read = async (
   rootKinds: readonly string[] | null = null,
   cursor?: string,
   limit = 10,
-) =>
-  store().page({
+) => {
+  const page = await store().page({
     workspaceId: WORKSPACE,
     agentId: AGENT,
     rootKinds,
     cursor,
     limit,
   });
+  return {
+    items: page.items.map((row) => row.item),
+    rows: page.items,
+    nextCursor: page.nextCursor,
+  };
+};
 
 async function conversation(agentId: string, channelId: string | null) {
   const id = conversationIdSchema.parse(randomUUID());
@@ -82,6 +89,23 @@ async function conversation(agentId: string, channelId: string | null) {
       : [id, WORKSPACE, agentId, TEAM, channelId],
   );
   return id;
+}
+
+/** A binding that calls the channel public; a channel with none is held closed. */
+async function publicChannel(channelId: string) {
+  const installationId = randomUUID();
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, $4)",
+    [installationId, WORKSPACE, "A0TURNLIST", TEAM],
+  );
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+      installation_id, external_surface_id, surface_kind, mode, listen,
+      ceiling_actions, ceiling_disclosure, status)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
+      '{}', 'full', 'ready')`,
+    [randomUUID(), WORKSPACE, AGENT, installationId, channelId],
+  );
 }
 
 let thread = 0;
@@ -307,7 +331,9 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(Date.parse(item?.ended_at ?? "")).toBeGreaterThanOrEqual(
       Date.parse(item?.started_at ?? ""),
     );
-    expect(JSON.stringify(page)).not.toContain("SECRET REASON");
+    // The reason as written; whether a reader sees it is the service's call.
+    expect(item?.decision_reason).toBe("SECRET REASON");
+    expect(item?.place).toBe("channel");
     expect(JSON.stringify(page)).not.toContain("ops@host");
   });
 
@@ -409,7 +435,8 @@ describe("an agent's conversation turns, for its admins", () => {
       thread_task_session_id: null,
     });
     expect(page.items[0]?.ended_at).not.toBeNull();
-    expect(JSON.stringify(page)).not.toContain("SECRET");
+    expect(page.items[0]?.decision_reason).toBe("SECRET REASON");
+    expect(JSON.stringify(page)).not.toContain("SECRET ANSWER");
     // A person mentioned: the turn is on the person side of the split.
     expect((await read(INITIATOR_ROOT_KINDS.person)).items).toHaveLength(1);
     expect((await read(INITIATOR_ROOT_KINDS.agent)).items).toHaveLength(0);
@@ -466,6 +493,124 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(await db.select().from(schema.conversationTurnPermits)).toEqual([]);
   });
 
+  test("with one-to-one conversations turned off since, a DM mention's first try writes no turn and is looked at again; a channel mention's is issued", async () => {
+    const teamId = randomUUID();
+    await db
+      .insert(memberTeams)
+      .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
+    await fixtureAgent(db, {
+      id: AGENT,
+      workspaceId: WORKSPACE,
+      managingTeamId: teamId,
+      slug: "agent",
+      name: "agent",
+      conversationRollout: "on",
+      dmEnabled: false,
+    });
+    const reserve = conversationCallReserve(LIMITS);
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "person_default" },
+      { costUsd: null, tokens: reserve.tokens * 100 },
+    );
+    const firstTry = async (channelId: string, kind: "channel" | "dm") => {
+      const conversationId = await conversation(
+        AGENT,
+        kind === "dm" ? null : channelId,
+      );
+      const place = await topic(AGENT, conversationId, channelId, kind);
+      const turnId = conversationTurnIdSchema.parse(randomUUID());
+      return createPostgresConversationCalls(db).issueMentionTurnAtomic({
+        turnId,
+        tokenHash: hashConversationCallToken(
+          CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
+        ),
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        conversationId,
+        topicId: place.id,
+        requesterUserId: USER,
+        installationId: randomUUID(),
+        message: { teamId: TEAM, channelId, ts: place.ts ?? "" },
+        releaseId: null,
+        connectionId: "conn-messages",
+        path: "/v1/messages",
+        ...LIMITS,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        ttlMs: 180_000,
+      });
+    };
+    await expect(firstTry("D0DM", "dm")).rejects.toBeInstanceOf(
+      CarriedInboundChanged,
+    );
+    expect(
+      await db
+        .select({ id: schema.conversationTurns.id })
+        .from(schema.conversationTurns),
+    ).toEqual([]);
+    expect((await firstTry(PUBLIC, "channel")).outcome).toBe("issued");
+  });
+
+  test("with one-to-one conversations turned off since, a DM mention's next try is let go with nothing written", async () => {
+    const teamId = randomUUID();
+    await db
+      .insert(memberTeams)
+      .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
+    await fixtureAgent(db, {
+      id: AGENT,
+      workspaceId: WORKSPACE,
+      managingTeamId: teamId,
+      slug: "agent",
+      name: "agent",
+      conversationRollout: "on",
+    });
+    const reserve = conversationCallReserve(LIMITS);
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "person_default" },
+      { costUsd: null, tokens: reserve.tokens * 100 },
+    );
+    const conversationId = await conversation(AGENT, null);
+    const place = await topic(AGENT, conversationId, "D0DM", "dm");
+    const issue = (turnId: ConversationTurnId, retryOf?: ConversationTurnId) =>
+      createPostgresConversationCalls(db).issueMentionTurnAtomic({
+        turnId,
+        tokenHash: hashConversationCallToken(
+          CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
+        ),
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        conversationId,
+        topicId: place.id,
+        requesterUserId: USER,
+        installationId: randomUUID(),
+        message: { teamId: TEAM, channelId: "D0DM", ts: place.ts ?? "" },
+        releaseId: null,
+        connectionId: "conn-messages",
+        path: "/v1/messages",
+        ...LIMITS,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        ttlMs: 180_000,
+        ...(retryOf === undefined ? {} : { retryOf }),
+      });
+    const first = conversationTurnIdSchema.parse(randomUUID());
+    expect((await issue(first)).outcome).toBe("issued");
+    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+      AGENT,
+    ]);
+    const next = conversationTurnIdSchema.parse(randomUUID());
+    expect((await issue(next, first)).outcome).toBe("rollout_off");
+    expect(
+      (
+        await db
+          .select({ id: schema.conversationTurns.id })
+          .from(schema.conversationTurns)
+      ).map((row) => row.id),
+    ).toEqual([first]);
+  });
+
   test("pages newest first, ties by id, each turn once across pages", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
@@ -512,7 +657,8 @@ describe("an agent's conversation turns, for its admins", () => {
     );
   });
 
-  test("every place's turns show, a private channel's and a DM's too, naming only a Werft user and no text", async () => {
+  test("every place's turns show, a private channel's and a DM's too, naming only a Werft user, marked closed but for a public channel, with no message or answer", async () => {
+    await publicChannel(PUBLIC);
     const publicConversation = await conversation(AGENT, PUBLIC);
     const privateConversation = await conversation(AGENT, "G0PRIVATE");
     const dm = await conversation(AGENT, null);
@@ -586,17 +732,47 @@ describe("an agent's conversation turns, for its admins", () => {
       slack_thread: { channel_id: "D0DIRECT", thread_ts: dmTopic.ts },
     });
     expect(webItem?.slack_thread).toBeNull();
-    // Metadata only: no field of any item carries a body.
+    expect(page.items.map((item) => item.place)).toEqual([
+      "channel",
+      "channel",
+      "dm",
+      "dm",
+    ]);
+    expect(page.rows.map((row) => row.closed)).toEqual([
+      false,
+      true,
+      true,
+      true,
+    ]);
+    expect(page.rows.map((row) => row.conversationId)).toEqual([
+      publicConversation,
+      privateConversation,
+      dm,
+      dm,
+    ]);
+    // The reason is handed on as written, for the service to withhold.
+    expect(page.items.map((item) => item.decision_reason)).toEqual([
+      null,
+      "SECRET REASON",
+      "SECRET REASON",
+      null,
+    ]);
+    // No field carries a message or an answer.
     for (const item of page.items) {
       expect(Object.keys(item).sort()).toEqual([
         "cost_usd",
         "decision",
+        "decision_reason",
+        "end_detail",
+        "end_reason",
         "ended_at",
         "id",
         "input_tokens",
         "limit",
         "models",
         "output_tokens",
+        "place",
+        "read_tools",
         "refusal",
         "requester",
         "slack_thread",
@@ -606,7 +782,9 @@ describe("an agent's conversation turns, for its admins", () => {
         "unpriced_calls",
       ]);
     }
-    expect(JSON.stringify(page)).not.toContain("SECRET");
+    expect(JSON.stringify(page)).not.toContain("SECRET ANSWER");
+    expect(JSON.stringify(page)).not.toContain("SECRET INPUT");
+    expect(JSON.stringify(page)).not.toContain("U0SECRET");
   });
 
   test("a turn whose requester kind this release does not know still lists, its kind as stored and no id", async () => {
@@ -631,7 +809,7 @@ describe("an agent's conversation turns, for its admins", () => {
     ]);
     expect(
       listConversationTurnsResponseSchema.parse({
-        items: page.items,
+        items: page.items.map((item) => ({ ...item, withheld: false })),
         next_cursor: page.nextCursor,
       }).items,
     ).toHaveLength(2);
@@ -652,7 +830,7 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(page.items.map((item) => item.requester)).toEqual([{ kind: "" }]);
     expect(
       listConversationTurnsResponseSchema.parse({
-        items: page.items,
+        items: page.items.map((item) => ({ ...item, withheld: false })),
         next_cursor: page.nextCursor,
       }).items,
     ).toHaveLength(1);
@@ -772,6 +950,50 @@ describe("an agent's conversation turns, for its admins", () => {
     });
   });
 
+  test("names why a turn ended with no decision and the engine's word; a turn ended before these were kept, or decided, names none", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const at = (second: number) => ({
+      conversationId,
+      topicId: place.id,
+      at: `2026-11-25 10:00:0${second}+00`,
+    });
+    const failed = await turn(at(1));
+    const older = await turn(at(2));
+    const decided = await turn(at(3));
+    await client.query(
+      `UPDATE conversation_turns SET state = 'no_decision', decision = NULL,
+        end_reason = 'engine_failed', end_detail = 'api_error'
+       WHERE id = $1`,
+      [failed],
+    );
+    // As a turn ended before the columns came: no reason was written.
+    await client.query(
+      `UPDATE conversation_turns SET state = 'no_decision', decision = NULL
+       WHERE id = $1`,
+      [older],
+    );
+    const page = await read();
+    const ends = new Map(
+      page.items.map((item) => [
+        item.id as string,
+        { reason: item.end_reason, detail: item.end_detail },
+      ]),
+    );
+    expect(ends.get(failed)).toEqual({
+      reason: "engine_failed",
+      detail: "api_error",
+    });
+    expect(ends.get(older)).toEqual({ reason: null, detail: null });
+    expect(ends.get(decided)).toEqual({ reason: null, detail: null });
+    expect(
+      listConversationTurnsResponseSchema.parse({
+        items: page.items.map((item) => ({ ...item, withheld: false })),
+        next_cursor: page.nextCursor,
+      }).items,
+    ).toHaveLength(3);
+  });
+
   test("each side of initiator keeps its root kinds, and the two add up to every turn", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
@@ -837,6 +1059,362 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(
       new Map(page.items.map((item) => [item.id as string, item.refusal])),
     ).toEqual(want);
+  });
+
+  test("names the read tools a turn used, first used first; a permit from before names none known", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const used = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:03+00",
+    });
+    const none = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:02+00",
+    });
+    const older = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+    });
+    await client.query(
+      "UPDATE conversation_turn_permits SET read_tools = $2 WHERE turn_id = $1",
+      [used, ["read_turns", "read_thread"]],
+    );
+    await client.query(
+      "UPDATE conversation_turn_permits SET read_tools = NULL WHERE turn_id = $1",
+      [older],
+    );
+    const page = await read();
+    expect(page.items.map((item): string => item.id)).toEqual([
+      used,
+      none,
+      older,
+    ]);
+    expect(page.items.map((item) => item.read_tools)).toEqual([
+      ["read_turns", "read_thread"],
+      [],
+      null,
+    ]);
+  });
+
+  test("an unasked message the agent stepped in for and left unanswered is not listed; one it answered, or still running, is", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const unasked = { kind: "agent", id: AGENT };
+    const ids: Record<string, string> = {};
+    for (const [at, name] of [
+      ["2026-11-25 10:00:06+00", "answered"],
+      ["2026-11-25 10:00:05+00", "quiet"],
+      ["2026-11-25 10:00:04+00", "undecided"],
+      ["2026-11-25 10:00:03+00", "running"],
+      ["2026-11-25 10:00:02+00", "voided"],
+      ["2026-11-25 10:00:01+00", "asked"],
+    ] as const) {
+      ids[name] = await turn({
+        conversationId,
+        topicId: place.id,
+        at,
+        ...(name === "asked" ? {} : { requester: unasked }),
+      });
+    }
+    await client.query(
+      "UPDATE conversation_turns SET decision = 'reply' WHERE id = $1",
+      [ids.answered],
+    );
+    await client.query(
+      `UPDATE conversation_turns SET state = 'no_decision', decision = NULL
+        WHERE id = $1`,
+      [ids.undecided],
+    );
+    await client.query(
+      `UPDATE conversation_turns SET state = 'running', decision = NULL,
+        ended_at = NULL WHERE id = $1`,
+      [ids.running],
+    );
+    await client.query(
+      `UPDATE conversation_turns SET state = 'voided_by_delete', decision = NULL
+        WHERE id = $1`,
+      [ids.voided],
+    );
+    const page = await read();
+    expect(page.items.map((item): string => item.id)).toEqual([
+      ids.answered,
+      ids.running,
+      ids.asked,
+    ] as string[]);
+    // Nor is one read by its id.
+    expect(
+      await store().turn({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        turnId: conversationTurnIdSchema.parse(ids.quiet),
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("one conversation turn, with what it answered", () => {
+  async function slackInput(topicId: string, ts: string) {
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+        requester_id, turn_id, received_at)
+       VALUES ($1, $2, $3, $4, 1, $5, $6, $7, 'slack_user', 'U0PERSON', 1,
+        '2026-11-25 10:00:00+00')`,
+      [id, WORKSPACE, AGENT, topicId, TEAM, PUBLIC, ts],
+    );
+    return id;
+  }
+
+  async function webInput(dm: string, topicId: string, text: string) {
+    const holder = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind, requester_id,
+        input_text)
+       VALUES ($1, $2, $3, $4, $5, 'web_input', 'received', 'user', $6, $7)`,
+      [holder, WORKSPACE, AGENT, dm, topicId, USER, text],
+    );
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, requester_kind, requester_id, client_message_id, slack_mirror,
+        conversation_turn_id, body_sha256, received_at)
+       VALUES ($1, $2, $3, $4, 1, 'user', $5, $6, 'not_target', $7,
+        sha256(convert_to($8, 'UTF8')), '2026-11-25 10:00:00+00')`,
+      [id, WORKSPACE, AGENT, topicId, USER, `web-${id}`, holder, text],
+    );
+    return id;
+  }
+
+  async function queued(turnId: string, inputId: string, topicId: string) {
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+        topic_id, state, take_by, take_ms, ended_at)
+       VALUES ($1, $2, 1, $3, 'forgotten', now(), 0, now())`,
+      [turnId, inputId, topicId],
+    );
+  }
+
+  const detail = (turnId: string, agentId = AGENT) =>
+    store().turn({
+      workspaceId: WORKSPACE,
+      agentId,
+      turnId: conversationTurnIdSchema.parse(turnId),
+    });
+
+  test("a Slack message's place and its topic's thread, and never its text", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const turnId = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+    });
+    const inputId = await slackInput(place.id, "1764000100.000200");
+    await queued(turnId, inputId, place.id);
+    const row = await detail(turnId);
+    expect(row?.thread).toEqual({
+      teamId: TEAM,
+      channelId: PUBLIC,
+      ts: place.ts as string,
+    });
+    expect(row?.message).toEqual({
+      id: inputId as never,
+      source: "slack",
+      sentAt: "2026-11-25T10:00:00.000Z",
+      post: { channelId: PUBLIC, ts: "1764000100.000200" },
+    });
+    expect(row?.slackOnly).toBeNull();
+    expect(row?.proposal).toBeNull();
+    expect(row?.item.id as string).toBe(turnId);
+    // Another agent's view of it is none.
+    expect(await detail(turnId, OTHER_AGENT)).toBeNull();
+  });
+
+  test("a proposing turn names its effect, its proposal's state and the result the started task's close gives", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const proposing = async (effect: string) => {
+      const turnId = await turn({
+        conversationId,
+        topicId: place.id,
+        at: "2026-11-25 10:00:01+00",
+        requester: { kind: "agent", id: AGENT },
+      });
+      await client.query(
+        `UPDATE conversation_turns SET decision = 'propose_task',
+          task_draft = '{"goal":"g","done_when":"d"}'::jsonb,
+          answer_text = 'words', task_effect = $2 WHERE id = $1`,
+        [turnId, effect],
+      );
+      return turnId;
+    };
+    const skipped = await proposing("open_proposal");
+    const proposed = await proposing("proposed");
+    const sessionId = randomUUID();
+    await client.query(
+      `INSERT INTO sessions (id, workspace_id, owner_id, repository_mode,
+        admission_state, task_closed_reason)
+       VALUES ($1, $2, 'owner', 'none', 'closed', 'completed')`,
+      [sessionId, WORKSPACE],
+    );
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+        topic_id, turn_id, source_ts, draft, state, expires_at,
+        started_by_user_id, started_at, started_session_id)
+       VALUES ($1, $2, $3, $4, $5, $6, '1764000100.000200',
+        '{"goal":"g","done_when":"d"}'::jsonb, 'started',
+        now() + interval '1 day', $7, now(), $8)`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        AGENT,
+        conversationId,
+        place.id,
+        proposed,
+        USER,
+        sessionId,
+      ],
+    );
+    // One that posted nothing is the judgments' list's, as an unanswered one is.
+    expect(await detail(skipped)).toBeNull();
+    expect((await read()).items.map((item) => item.id as string)).toEqual([
+      proposed,
+    ]);
+    expect((await detail(proposed))?.proposal).toEqual({
+      effect: "proposed",
+      state: "started",
+      result: "completed",
+    });
+  });
+
+  test("a web message's kept text and the answer, as written, read only when asked for", async () => {
+    const dm = await conversation(AGENT, null);
+    const place = await topic(AGENT, dm, null, "dm");
+    const turnId = await turn({
+      conversationId: dm,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+    });
+    const inputId = await webInput(dm, place.id, "<b>배포</b> & 설정");
+    await queued(turnId, inputId, place.id);
+    await client.query(
+      `UPDATE conversation_turns SET decision = 'reply',
+        answer_text = '<script>답</script>' WHERE id = $1`,
+      [turnId],
+    );
+    const row = await detail(turnId);
+    expect(row?.thread).toBeNull();
+    expect(row?.message).toMatchObject({ source: "web", post: null });
+    expect(row?.slackOnly).toBeNull();
+    expect(row?.closed).toBe(true);
+    expect(JSON.stringify(row)).not.toContain("배포");
+
+    const texts = await store().texts({
+      inputIds: [inputId as never],
+      turnId: conversationTurnIdSchema.parse(turnId),
+    });
+    expect(texts.inputs.get(inputId as never)).toBe("<b>배포</b> & 설정");
+    expect(texts.answer).toBe("<script>답</script>");
+    expect(await store().texts({ inputIds: [], turnId: null })).toEqual({
+      inputs: new Map(),
+      answer: null,
+    });
+  });
+
+  test("a Slack turn whose input row is gone names its own Slack message from its sources, the queued input's first, and holds no text", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const turnId = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+      requester: { kind: "agent", id: AGENT },
+    });
+    await client.query(
+      "UPDATE conversation_turns SET decision = 'reply' WHERE id = $1",
+      [turnId],
+    );
+    const goneInput = randomUUID();
+    await client.query(
+      `UPDATE conversation_turns SET slack_installation_id = $2,
+        sources = $3::jsonb WHERE id = $1`,
+      [
+        turnId,
+        randomUUID(),
+        JSON.stringify({
+          direct: [
+            { team_id: TEAM, channel_id: PUBLIC, ts: "1764000100.000100" },
+            {
+              input_id: goneInput,
+              team_id: TEAM,
+              channel_id: PUBLIC,
+              ts: "1764000100.000300",
+            },
+          ],
+          inherited: [
+            { team_id: TEAM, channel_id: PUBLIC, ts: "1764000000.000001" },
+          ],
+        }),
+      ],
+    );
+    await queued(turnId, goneInput, place.id);
+    const row = await detail(turnId);
+    expect(row?.message).toBeNull();
+    expect(row?.slackOnly).toEqual({
+      post: { channelId: PUBLIC, ts: "1764000100.000300" },
+    });
+
+    // With no queued input among them, the first direct place.
+    await client.query(
+      "UPDATE conversation_turn_queue SET input_id = $2 WHERE turn_id = $1",
+      [turnId, randomUUID()],
+    );
+    expect((await detail(turnId))?.slackOnly).toEqual({
+      post: { channelId: PUBLIC, ts: "1764000100.000100" },
+    });
+
+    // Sources that name no place: the message is still Slack's, unlinked.
+    await client.query(
+      "UPDATE conversation_turns SET sources = NULL WHERE id = $1",
+      [turnId],
+    );
+    expect((await detail(turnId))?.slackOnly).toEqual({ post: null });
+  });
+
+  test("an operator's turn, whose input is in no row, is no Slack message", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const turnId = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+      requester: { kind: "operator", id: "ops@host" },
+    });
+    await queued(turnId, randomUUID(), place.id);
+    const row = await detail(turnId);
+    expect(row?.message).toBeNull();
+    expect(row?.slackOnly).toBeNull();
+  });
+
+  test("a web input's holder row and an unknown id are no turn", async () => {
+    const dm = await conversation(AGENT, null);
+    const place = await topic(AGENT, dm, null, "dm");
+    const holder = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind, requester_id,
+        input_text)
+       VALUES ($1, $2, $3, $4, $5, 'web_input', 'received', 'user', $6, 'x')`,
+      [holder, WORKSPACE, AGENT, dm, place.id, USER],
+    );
+    expect(await detail(holder)).toBeNull();
+    expect(await detail(randomUUID())).toBeNull();
   });
 });
 

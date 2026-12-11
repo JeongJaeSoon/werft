@@ -1,31 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { ReconciledOrphan } from "@werft-ai/db";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { runReconciler } from "./reconcile.ts";
 
 describe("reconciler run", () => {
   test("runs one bounded batch and logs the affected session IDs", async () => {
     const sink = new MemoryLogSink();
-    const reconciled: ReconciledOrphan[] = [
-      {
-        action: "requeued",
-        blockedMessageIds: [],
-        dryRun: false,
-        releasedMessageIds: [7],
-        sessionId: "session-a",
-        stalePodId: "pod-a",
-        terminalMessageIds: [],
-      },
-      {
-        action: "released",
-        blockedMessageIds: [],
-        dryRun: false,
-        releasedMessageIds: [],
-        sessionId: "session-b",
-        stalePodId: "pod-b",
-        terminalMessageIds: [8],
-      },
-    ];
     let calls = 0;
     const result = await runReconciler({
       environment: {
@@ -34,16 +13,8 @@ describe("reconciler run", () => {
       },
       logger: new StructuredLogger({ sinks: [sink] }),
       now: new Date("2026-09-14T00:00:00Z"),
-      reconcile: async (options) => {
-        calls += 1;
-        expect(options).toEqual({
-          dryRun: false,
-          limit: 12,
-          now: new Date("2026-09-14T00:00:00Z"),
-        });
-        return reconciled;
-      },
       reconcileLeases: async (options) => {
+        calls += 1;
         expect(options).toEqual({
           dryRun: false,
           limit: 12,
@@ -106,6 +77,10 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return 7;
       },
+      expireEgressDenials: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 12 });
+        return 9;
+      },
       deleteExpiredWebSessions: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return 6;
@@ -120,7 +95,14 @@ describe("reconciler run", () => {
       },
       purgeJudgmentBuffer: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
-        return { expired: 9, unjudged: 4, unlistened: 1, batches: 3 };
+        return {
+          expired: 9,
+          unjudged: 4,
+          unlistened: 1,
+          diskDropped: 6,
+          diskRead: true,
+          batches: 3,
+        };
       },
       purgeSlackSourceMarks: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
@@ -147,6 +129,16 @@ describe("reconciler run", () => {
         expect(limit).toBe(50);
         return { dormant: 3, closed: 2, held: 1 };
       },
+      applySessionCleanup: async () => ({
+        periodDays: 30,
+        notified: 4,
+        released: 3,
+        deleted: 2,
+        closed: 1,
+        held: 5,
+        waiting: 6,
+        failed: 7,
+      }),
       reconcileOwnership: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return { flagged: ["agent-a"], cleared: ["agent-b", "agent-c"] };
@@ -162,7 +154,6 @@ describe("reconciler run", () => {
     });
 
     expect(calls).toBe(1);
-    expect(result.orphans).toBe(reconciled);
     expect(result.leases).toEqual([]);
     expect(result.interrupts).toHaveLength(1);
     expect(result.interruptsOverdue).toBe(3);
@@ -172,6 +163,7 @@ describe("reconciler run", () => {
     expect(result.reminded).toEqual(["session-r"]);
     expect(result.decisionsExpired).toBe(5);
     expect(result.toolAuditsExpired).toBe(7);
+    expect(result.egressDenialsExpired).toBe(9);
     expect(result.webSessionsDeleted).toBe(6);
     expect(result.envStartsPurged).toBe(4);
     expect(result.slackInboundPayloadsPurged).toBe(8);
@@ -179,6 +171,8 @@ describe("reconciler run", () => {
       expired: 9,
       unjudged: 4,
       unlistened: 1,
+      diskDropped: 6,
+      diskRead: true,
       batches: 3,
     });
     expect(result.slackSourceMarksPurged).toEqual({ deleted: 3, edited: 2 });
@@ -190,19 +184,8 @@ describe("reconciler run", () => {
     expect(result.slackMembersPurged).toBe(3);
     expect(result.handOffClosing).toEqual({ filled: 2, cleared: 1 });
     expect(result.taskTimeRules).toEqual({ dormant: 3, closed: 2, held: 1 });
+    expect(result.sessionCleanup).toMatchObject({ notified: 4, deleted: 2 });
     expect(sink.records).toEqual([
-      expect.objectContaining({
-        level: "info",
-        message: "Orphan session reconciliation completed",
-        fields: {
-          blocked_count: 0,
-          dry_run: false,
-          reconciled_count: 2,
-          released_count: 1,
-          requeued_count: 1,
-          session_ids: ["session-a", "session-b"],
-        },
-      }),
       expect.objectContaining({
         level: "info",
         message: "Expired lease reconciliation completed",
@@ -270,6 +253,11 @@ describe("reconciler run", () => {
       }),
       expect.objectContaining({
         level: "info",
+        message: "Expired egress denials deleted",
+        fields: { dry_run: false, deleted_count: 9 },
+      }),
+      expect.objectContaining({
+        level: "info",
         message: "Expired web sessions deleted",
         fields: { dry_run: false, deleted_count: 6 },
       }),
@@ -291,6 +279,7 @@ describe("reconciler run", () => {
           expired_count: 9,
           unjudged_count: 4,
           unlistened_count: 1,
+          disk_dropped_count: 6,
           batches_count: 3,
         },
       }),
@@ -334,6 +323,22 @@ describe("reconciler run", () => {
           held_count: 1,
         },
       }),
+      // Counts alone: no session id, title or name.
+      expect.objectContaining({
+        level: "info",
+        message: "Inactive session cleanup applied",
+        fields: {
+          dry_run: false,
+          period_days: 30,
+          notified_count: 4,
+          released_count: 3,
+          deleted_count: 2,
+          closed_count: 1,
+          held_count: 5,
+          waiting_count: 6,
+          failed_count: 7,
+        },
+      }),
       expect.objectContaining({
         level: "info",
         message: "Agent ownership reconciled",
@@ -368,10 +373,6 @@ describe("reconciler run", () => {
     const run = await runReconciler({
       environment: { RECONCILER_DRY_RUN: "1" },
       logger: new StructuredLogger({ sinks: [sink] }),
-      reconcile: async ({ dryRun }) => {
-        seen.push(dryRun);
-        return [];
-      },
       reconcileLeases: async ({ dryRun }) => {
         seen.push(dryRun);
         return [];
@@ -419,6 +420,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return 0;
       },
+      expireEgressDenials: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return 0;
+      },
       deleteExpiredWebSessions: async ({ dryRun }) => {
         seen.push(dryRun);
         return 0;
@@ -433,7 +438,14 @@ describe("reconciler run", () => {
       },
       purgeJudgmentBuffer: async ({ dryRun }) => {
         seen.push(dryRun);
-        return { expired: 2, unjudged: 0, unlistened: 0, batches: 0 };
+        return {
+          expired: 2,
+          unjudged: 0,
+          unlistened: 0,
+          diskDropped: 0,
+          diskRead: true,
+          batches: 0,
+        };
       },
       purgeSlackSourceMarks: async ({ dryRun }) => {
         seen.push(dryRun);
@@ -457,6 +469,9 @@ describe("reconciler run", () => {
       },
       applyTaskTimeRules: async () => {
         throw new Error("a dry run sets aside or closes no task");
+      },
+      applySessionCleanup: async () => {
+        throw new Error("a dry run tells, deletes or closes no session");
       },
       reconcileOwnership: async ({ dryRun }) => {
         seen.push(dryRun);
@@ -492,6 +507,10 @@ describe("reconciler run", () => {
     ]);
     expect(run.toolCalls).toBeNull();
     expect(run.taskTimeRules).toBeNull();
+    expect(run.sessionCleanup).toBeNull();
+    expect(sink.records.map((record) => record.message)).not.toContain(
+      "Inactive session cleanup applied",
+    );
     expect(run.envStartsPurged).toBe(2);
     expect(run.slackInboundPayloadsPurged).toBe(1);
     expect(sink.records).toContainEqual(
@@ -530,12 +549,14 @@ describe("reconciler run", () => {
     );
   });
 
-  test("warns when the tool call projection has waited long on the neutral field fill", async () => {
-    const records = async (heldByFillSeconds: number | null) => {
+  describe("its warnings", () => {
+    const records = async (
+      heldByFillSeconds: number | null,
+      diskRead = true,
+    ) => {
       const sink = new MemoryLogSink();
       await runReconciler({
         logger: new StructuredLogger({ sinks: [sink] }),
-        reconcile: async () => [],
         reconcileLeases: async () => [],
         reconcileInterrupts: async () => [],
         expireInterrupts: async () => 0,
@@ -546,6 +567,7 @@ describe("reconciler run", () => {
         announceInputReturns: async () => [],
         expireDecisions: async () => 0,
         expireToolAudits: async () => 0,
+        expireEgressDenials: async () => 0,
         deleteExpiredWebSessions: async () => 0,
         purgeExpiredEnvStart: async () => 0,
         purgeFailedSlackInboundPayloads: async () => 0,
@@ -553,6 +575,8 @@ describe("reconciler run", () => {
           expired: 0,
           unjudged: 0,
           unlistened: 0,
+          diskDropped: 0,
+          diskRead,
           batches: 0,
         }),
         purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
@@ -565,6 +589,7 @@ describe("reconciler run", () => {
         purgeAuthAttemptWindows: async () => 0,
         syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
         applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
+        applySessionCleanup: async () => null,
         reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
         projectToolCalls: async () => ({
           eventsRead: 10,
@@ -577,15 +602,27 @@ describe("reconciler run", () => {
       });
       return sink.records.filter((record) => record.level === "warn");
     };
-    expect(await records(null)).toEqual([]);
-    expect(await records(30)).toEqual([]);
-    expect(await records(900.4)).toEqual([
-      expect.objectContaining({
-        message:
-          "Tool call projection is waiting on the event neutral field fill",
-        fields: { applied_through: 7, fill_idle_seconds: 900 },
-      }),
-    ]);
+
+    test("warns when the tool call projection has waited long on the neutral field fill", async () => {
+      expect(await records(null)).toEqual([]);
+      expect(await records(30)).toEqual([]);
+      expect(await records(900.4)).toEqual([
+        expect.objectContaining({
+          message:
+            "Tool call projection is waiting on the event neutral field fill",
+          fields: { applied_through: 7, fill_idle_seconds: 900 },
+        }),
+      ]);
+    });
+
+    test("warns when the judgment buffer's size was not read, so nothing went for the disk", async () => {
+      expect(await records(null, false)).toEqual([
+        expect.objectContaining({
+          message:
+            "Judgment buffer size not read; no overheard message removed for the disk",
+        }),
+      ]);
+    });
   });
 
   test("a failed timed-park stage parks nothing and the stages after it still run", async () => {
@@ -593,7 +630,6 @@ describe("reconciler run", () => {
     const later: string[] = [];
     const result = await runReconciler({
       logger: new StructuredLogger({ sinks: [sink] }),
-      reconcile: async () => [],
       reconcileLeases: async () => [],
       reconcileInterrupts: async () => [],
       expireInterrupts: async () => 0,
@@ -615,6 +651,7 @@ describe("reconciler run", () => {
       },
       expireDecisions: async () => 0,
       expireToolAudits: async () => 0,
+      expireEgressDenials: async () => 0,
       deleteExpiredWebSessions: async () => 0,
       purgeExpiredEnvStart: async () => 0,
       purgeFailedSlackInboundPayloads: async () => 0,
@@ -622,6 +659,8 @@ describe("reconciler run", () => {
         expired: 0,
         unjudged: 0,
         unlistened: 0,
+        diskDropped: 0,
+        diskRead: true,
         batches: 0,
       }),
       purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
@@ -634,6 +673,8 @@ describe("reconciler run", () => {
       purgeAuthAttemptWindows: async () => 0,
       syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
       applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
+      // Not its hour, or off with nothing to see to: no line is logged.
+      applySessionCleanup: async () => null,
       reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
       projectToolCalls: async () => ({
         eventsRead: 0,
@@ -646,6 +687,10 @@ describe("reconciler run", () => {
     });
     expect(result.parkedDue).toEqual([]);
     expect(result.reminded).toEqual([]);
+    expect(result.sessionCleanup).toBeNull();
+    expect(sink.records.map((record) => record.message)).not.toContain(
+      "Inactive session cleanup applied",
+    );
     expect(later).toEqual([
       "expireParked",
       "remindParked",
@@ -665,7 +710,6 @@ describe("reconciler run", () => {
 
   test("refuses HEARTBEAT_TTL_SEC outright, and invalid batch or dry-run settings", async () => {
     const logger = new StructuredLogger({ sinks: [] });
-    const reconcile = async () => [];
     const reconcileLeases = async () => [];
     const reconcileInterrupts = async () => [];
     const expireInterrupts = async () => 0;
@@ -676,6 +720,7 @@ describe("reconciler run", () => {
     const announceInputReturns = async () => [];
     const expireDecisions = async () => 0;
     const expireToolAudits = async () => 0;
+    const expireEgressDenials = async () => 0;
     const deleteExpiredWebSessions = async () => 0;
     const purgeExpiredEnvStart = async () => 0;
     const purgeFailedSlackInboundPayloads = async () => 0;
@@ -683,6 +728,8 @@ describe("reconciler run", () => {
       expired: 0,
       unjudged: 0,
       unlistened: 0,
+      diskDropped: 0,
+      diskRead: true,
       batches: 0,
     });
     const purgeSlackSourceMarks = async () => ({ deleted: 0, edited: 0 });
@@ -695,6 +742,7 @@ describe("reconciler run", () => {
     const purgeAuthAttemptWindows = async () => 0;
     const syncHandOffClosing = async () => ({ filled: 0, cleared: 0 });
     const applyTaskTimeRules = async () => ({ dormant: 0, closed: 0, held: 0 });
+    const applySessionCleanup = async () => null;
     const reconcileOwnership = async () => ({ flagged: [], cleared: [] });
     const projectToolCalls = async () => ({
       eventsRead: 0,
@@ -713,11 +761,10 @@ describe("reconciler run", () => {
         runReconciler({
           environment: { HEARTBEAT_TTL_SEC: value },
           logger,
-          reconcile: async () => {
+          reconcileLeases: async () => {
             reconciled += 1;
             return [];
           },
-          reconcileLeases,
           reconcileInterrupts,
           expireInterrupts,
           expireTerminations,
@@ -727,6 +774,7 @@ describe("reconciler run", () => {
           announceInputReturns,
           expireDecisions,
           expireToolAudits,
+          expireEgressDenials,
           deleteExpiredWebSessions,
           purgeExpiredEnvStart,
           purgeFailedSlackInboundPayloads,
@@ -737,6 +785,7 @@ describe("reconciler run", () => {
           purgeAuthAttemptWindows,
           syncHandOffClosing,
           applyTaskTimeRules,
+          applySessionCleanup,
           reconcileOwnership,
           projectToolCalls,
         }),
@@ -747,7 +796,6 @@ describe("reconciler run", () => {
       runReconciler({
         environment: { RECONCILER_BATCH_SIZE: "1.5" },
         logger,
-        reconcile,
         reconcileLeases,
         reconcileInterrupts,
         expireInterrupts,
@@ -758,6 +806,7 @@ describe("reconciler run", () => {
         announceInputReturns,
         expireDecisions,
         expireToolAudits,
+        expireEgressDenials,
         deleteExpiredWebSessions,
         purgeExpiredEnvStart,
         purgeFailedSlackInboundPayloads,
@@ -768,6 +817,7 @@ describe("reconciler run", () => {
         purgeAuthAttemptWindows,
         syncHandOffClosing,
         applyTaskTimeRules,
+        applySessionCleanup,
         reconcileOwnership,
         projectToolCalls,
       }),
@@ -776,7 +826,6 @@ describe("reconciler run", () => {
       runReconciler({
         environment: { RECONCILER_DRY_RUN: "yes" },
         logger,
-        reconcile,
         reconcileLeases,
         reconcileInterrupts,
         expireInterrupts,
@@ -787,6 +836,7 @@ describe("reconciler run", () => {
         announceInputReturns,
         expireDecisions,
         expireToolAudits,
+        expireEgressDenials,
         deleteExpiredWebSessions,
         purgeExpiredEnvStart,
         purgeFailedSlackInboundPayloads,
@@ -797,6 +847,7 @@ describe("reconciler run", () => {
         purgeAuthAttemptWindows,
         syncHandOffClosing,
         applyTaskTimeRules,
+        applySessionCleanup,
         reconcileOwnership,
         projectToolCalls,
       }),

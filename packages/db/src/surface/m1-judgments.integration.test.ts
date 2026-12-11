@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   M1_PROMPT_VERSION,
 } from "@werft-ai/contracts";
 import {
@@ -28,8 +27,8 @@ import {
   deleteChannelSummary,
   holdChannelSummary,
 } from "../conversations/channel-summaries.ts";
+import { cellsInUse } from "../conversations/conversation-cells.ts";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
-import { slotsInUse } from "../conversations/conversation-slots.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
@@ -179,7 +178,6 @@ integration("M1 judgment records", () => {
           buffered: { body, slackUserId: "U0PERSON" },
           ...(judgment === undefined ? {} : { judgment }),
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
     const { rows } = await pool.query<{ id: ConversationInputId }>(
@@ -772,7 +770,6 @@ integration("M1 judgment records", () => {
       topicId: place.topicId,
       posts: [{ inputId, ts: "400.000001", body: "thanks all" }],
     });
-    expect(claimed?.rateLimited).toBe(false);
     if (claimed === null || claimed === undefined) throw new Error("none");
     expect(
       await store.finishReply(
@@ -799,21 +796,21 @@ integration("M1 judgment records", () => {
     expect(await rowsOf(place.channelId)).toEqual([]);
   });
 
-  test("a thread being judged takes a slot: with none left the next thread is not claimed, and is once the first ends", async () => {
+  test("a thread being judged takes a cell: with none left the next thread is not claimed, and is once the first ends", async () => {
     const store = createPostgresM1JudgmentStore(db);
-    // Judgments the tests before left running count too: one slot past them.
-    const before = await db.transaction((tx) => slotsInUse(tx, sql`now()`));
-    const slots = before.total + 1;
+    // Judgments the tests before left running count too: one cell past them.
+    const before = await db.transaction((tx) => cellsInUse(tx, sql`now()`));
+    const cells = before.total + 1;
     const first = await channel();
     const second = await channel();
     await hold(first, "520.000001", "first", "m1_engaged");
     await hold(second, "521.000001", "second", "m1_engaged");
 
-    const [claimed = null] = await store.claimReplies({ slots });
-    const whileJudged = await store.claimReplies({ slots });
+    const [claimed = null] = await store.claimReplies({ cells });
+    const whileJudged = await store.claimReplies({ cells });
     if (claimed === null) throw new Error("none");
     await store.finishReply(claimed.id, null);
-    const after = await store.claimReplies({ slots });
+    const after = await store.claimReplies({ cells });
 
     expect(claimed.subject.channelId).toBe(first.channelId);
     expect(whileJudged).toEqual([]);
@@ -930,7 +927,7 @@ integration("M1 judgment records", () => {
     }
     expect(await request(place, onInput, "800.000003")).toBe(1);
   });
-  test("an engaged reply past the channel's twelve an hour is rate limited", async () => {
+  test("an engaged reply after the channel's 12 judgments in the hour is still claimed and judged", async () => {
     const store = createPostgresM1JudgmentStore(db);
     const counted = async (place: Place, n: number) => {
       for (let i = 0; i < n; i++) {
@@ -960,19 +957,20 @@ integration("M1 judgment records", () => {
     );
     const full = await channel();
     await counted(full, 12);
-    await hold(full, "901.000001", "one more", "m1_engaged");
-    const [limited] = await store.claimReplies();
-    expect(limited?.subject.channelId).toBe(full.channelId);
-    expect(limited?.rateLimited).toBe(true);
-    if (limited) await store.finishReply(limited.id, null);
-
-    const room = await channel();
-    await counted(room, 11);
-    await hold(room, "902.000001", "the last place", "m1_engaged");
-    const [fits] = await store.claimReplies();
-    expect(fits?.subject.channelId).toBe(room.channelId);
-    expect(fits?.rateLimited).toBe(false);
-    if (fits) await store.finishReply(fits.id, null);
+    const inputId = await hold(full, "901.000001", "one more", "m1_engaged");
+    const [claimed] = await store.claimReplies();
+    expect(claimed?.subject.channelId).toBe(full.channelId);
+    if (claimed === undefined) throw new Error("none");
+    expect(
+      await store.finishReply(
+        claimed.id,
+        judgedRecord(inputId, ["901.000001"]),
+      ),
+    ).toBe("written");
+    const done = await rowsOf(full.channelId);
+    expect(done.filter((row) => row.refs[0] === "901.000001")).toMatchObject([
+      { outcome: "judged", grade: "m1_engaged" },
+    ]);
   });
 
   test("two judges claiming at once on two connections: each thread's waiting replies all go to one of them, in order", async () => {
@@ -1242,6 +1240,38 @@ integration("M1 judgment records", () => {
         ["voided", "voided_by_edit"],
       ]);
       expect(JSON.stringify(rows)).not.toContain("after");
+    });
+
+    test("voided again, the posts the judgment had no room for keep their rows", async () => {
+      const place = await channel();
+      const { batch, held } = await batchOver(place, [
+        ["1350.000001", "roomless"],
+        ["1350.000002", "before"],
+      ]);
+      const [roomless, judged] = held;
+      if (!roomless || !judged) throw new Error("two");
+      await marks().markEdited(mark(place, "1350.000002"), "after");
+      const first = await store().recordBatch(
+        batch,
+        judgedRecord(batch.id, ["1350.000002"]),
+        [judged],
+      );
+      if (first.outcome !== "voided") throw new Error("not voided");
+      await marks().markEdited(
+        { ...mark(place, "1350.000002"), at: new Date(Date.now() + 1000) },
+        "after again",
+      );
+      expect(
+        await store().recordBatch(
+          batch,
+          judgedRecord(`${batch.id}-rejudge`, ["1350.000002"]),
+          first.remaining,
+          { final: true, readAt: first.readAt, left: [roomless.inputId] },
+        ),
+      ).toMatchObject({ outcome: "voided", remaining: [] });
+      expect(await bodiesOf(place)).toEqual([
+        { slack_ts: "1350.000001", body: "roomless" },
+      ]);
     });
 
     test("an edit before the batch closed is not a change: its new text was read", async () => {

@@ -7,10 +7,11 @@ import {
 } from "@werft-ai/contracts";
 import { publicStatus } from "@werft-ai/platform";
 import { and, desc, eq, lt, notExists, sql } from "drizzle-orm";
-import type { ControlStageMeasure } from "../control-shared.ts";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { events, sessionEventArchives, sessions } from "../schema.ts";
+import type { ControlStageMeasure } from "./control-locks.ts";
 import { actionableOfSession, awaitingInputAt } from "./pending-status.ts";
 
 /**
@@ -102,7 +103,7 @@ export async function recordEvent(
     }),
   );
   await measure("notify_status_event_ms", () =>
-    tx.execute(sql`SELECT pg_notify('session_events', ${input.sessionId})`),
+    notifyAfterCommit(tx, "session_events", input.sessionId),
   );
 }
 

@@ -4,11 +4,12 @@ import {
   type SessionLinkRecord,
   type SessionLinkStore,
 } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { lockSessionForControl, UUID } from "../control-shared.ts";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
+  lockSessionForControl,
   sessionMadeUnderKey,
   stopJoiningSession,
   turnOfOrigin,
@@ -55,6 +56,48 @@ export const sessionLinkReservationKey = (
   installationId: string,
   surfaceRef: string,
 ) => `session_links:${installationId}:${surfaceRef}`;
+
+/**
+ * The session a thread's links hold for its readers: the open link's, else
+ * the newest closed one's (newest `created_at`, then id). None when that link
+ * is revoked, which keeps the thread blocked, or never learned a session.
+ */
+export async function threadLinkSession(
+  db: Database,
+  thread: {
+    workspaceId: string;
+    agentId: string;
+    installationId: string;
+    channelId: string;
+    threadTs: string;
+  },
+): Promise<string | null> {
+  if (!UUID.test(thread.installationId)) return null;
+  const [link] = await db
+    .select({
+      id: t.id,
+      workspaceId: t.workspaceId,
+      sessionId: t.sessionId,
+      revokedAt: t.revokedAt,
+    })
+    .from(t)
+    .where(
+      and(
+        eq(t.workspaceId, thread.workspaceId),
+        eq(t.agentId, thread.agentId),
+        eq(t.installationId, thread.installationId.toLowerCase()),
+        eq(t.channelId, thread.channelId),
+        eq(t.threadId, thread.threadTs),
+      ),
+    )
+    .orderBy(sql`${t.closedAt} IS NULL DESC`, desc(t.createdAt), desc(t.id))
+    .limit(1);
+  if (link === undefined || link.revokedAt !== null) return null;
+  return (
+    link.sessionId ??
+    sessionMadeUnderKey(db, { principal: link.workspaceId, key: link.id })
+  );
+}
 
 export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
   return {

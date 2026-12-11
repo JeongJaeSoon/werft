@@ -13,9 +13,11 @@ import type {
   SkillRepositoryUsage,
   SkillRepositoryView,
 } from "@werft-ai/contracts";
+import { formatExactTime } from "@werft-ai/ui";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText } from "../auth/guard.tsx";
-import type { MessageKey, Translate } from "../i18n/i18n.tsx";
+import { reasonCode, reasonKey } from "../components/refusal.ts";
+import type { Locale, MessageKey, Translate } from "../i18n/i18n.tsx";
 import { CHECK_RULE_LABEL } from "./skills-data.ts";
 
 export type SkillRepositoryId = SkillRepositoryView["id"];
@@ -84,6 +86,7 @@ export function repositoryUrlOf(typed: string): string | null {
 export const SYNC_RESULT_LABEL = {
   listed: "skills.repos.sync.listed",
   github_unavailable: "skills.repos.sync.github_unavailable",
+  github_waiting: "skills.repos.sync.github_waiting",
   source_missing: "skills.repos.sync.source_missing",
   rejected: "skills.repos.sync.rejected",
   owner_changed: "skills.repos.sync.owner_changed",
@@ -98,6 +101,7 @@ export const syncResultLabel = (result: string): MessageKey =>
 /** What a listing that did not read the repository means for its skills. */
 export const SYNC_ALERT = {
   github_unavailable: "skills.repos.syncAlert.github_unavailable",
+  github_waiting: "skills.repos.syncAlert.github_waiting",
   source_missing: "skills.repos.syncAlert.source_missing",
   rejected: "skills.repos.syncAlert.rejected",
   owner_changed: "skills.repos.syncAlert.owner_changed",
@@ -110,6 +114,25 @@ export const SYNC_ALERT = {
 
 export const syncAlertText = (result: string): MessageKey =>
   known(SYNC_ALERT, result) ?? "skills.repos.syncAlert.unknown";
+
+/**
+ * The alert of a listing that did not read the repository. Waiting for
+ * GitHub fails nothing: it is told in the progress tone, not warned of.
+ */
+export function syncAlertOf(
+  t: Translate,
+  sync: SkillRepositorySync,
+  locale: Locale,
+): { text: string; tone: "blue" | "amber" } {
+  const until = waitingUntil(sync, locale);
+  return {
+    text:
+      until === null
+        ? t(syncAlertText(sync.result))
+        : t("skills.repos.syncAlert.github_waiting_until", { time: until }),
+    tone: sync.result === "github_waiting" ? "blue" : "amber",
+  };
+}
 
 export const ACCESS_LABEL = {
   public: "skills.repos.access.public",
@@ -125,14 +148,45 @@ const TRIGGER_LABEL = {
   push: "skills.repos.trigger.push",
 } as const satisfies Record<SkillRepositoryTriggerKind, MessageKey>;
 
-export const syncText = (t: Translate, sync: SkillRepositorySync) =>
-  t("skills.repos.syncValue", {
+/** When a repository GitHub's rate limit holds is read again; null otherwise. */
+export const waitingUntil = (
+  sync: SkillRepositorySync,
+  locale: Locale,
+): string | null =>
+  sync.result === "github_waiting" && sync.retry_at !== undefined
+    ? formatExactTime(sync.retry_at, locale)
+    : null;
+
+export const syncText = (
+  t: Translate,
+  sync: SkillRepositorySync,
+  locale: Locale,
+) => {
+  const until = waitingUntil(sync, locale);
+  return t("skills.repos.syncValue", {
     // A kind a later API added reads as a check, not a missing label.
     trigger: t(
       known(TRIGGER_LABEL, sync.trigger.kind) ?? "skills.repos.trigger.unknown",
     ),
-    result: t(syncResultLabel(sync.result)),
+    result:
+      until === null
+        ? t(syncResultLabel(sync.result))
+        : t("skills.repos.sync.github_waiting_until", { time: until }),
   });
+};
+
+/** GitHub's rate limit refused a call: when trying it again is answered. */
+export const refusedUntil = (
+  error: ApiError,
+  locale: Locale,
+): string | null => {
+  const at = (error.details as { retry_at?: unknown } | null)?.retry_at;
+  return error.code === "GITHUB_UNAVAILABLE" &&
+    typeof at === "string" &&
+    !Number.isNaN(Date.parse(at))
+    ? formatExactTime(at, locale)
+    : null;
+};
 
 export const STATUS_LABEL = {
   off: "skills.repos.status.off",
@@ -570,8 +624,7 @@ export const unanswered = (error: ApiError) =>
 
 /** Refused because no installation of the workspace's App reads the repository. */
 export const refusedAsUnreachable = (error: ApiError) => {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
+  const reason = reasonCode(error);
   return (
     reason === "repository_not_reachable" || reason === "repository_not_public"
   );
@@ -579,18 +632,20 @@ export const refusedAsUnreachable = (error: ApiError) => {
 
 /** Refused because the repository was removed meanwhile. */
 export const refusedAsRemoved = (error: ApiError) =>
-  (error.details as { reason_code?: unknown } | null)?.reason_code ===
-  "repository_removed";
+  reasonCode(error) === "repository_removed";
 
 /** A refused repository call in this screen's words, by its `reason_code`. */
 export function repositoryRefusalText(
   t: Translate,
   error: ApiError,
   role: string | undefined,
+  locale: Locale,
 ): string {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
-  const key = typeof reason === "string" ? known(REFUSALS, reason) : null;
+  const until = refusedUntil(error, locale);
+  if (until !== null) {
+    return t("skills.repos.refused.github_waiting", { time: until });
+  }
+  const key = reasonKey(error, REFUSALS);
   if (key === null && unanswered(error))
     return t("skills.repos.refused.unanswered");
   if (key === null) return refusalText(t, error, "workspace.manage", role);

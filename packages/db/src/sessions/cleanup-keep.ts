@@ -1,0 +1,53 @@
+import { sql } from "drizzle-orm";
+import { pushRequestUndecided } from "../action/index.ts";
+import type { Database } from "../queries.ts";
+import { sessions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import type { CleanupKeep } from "./cleanup-verdict.ts";
+import type { SessionCloseParticipation } from "./close-participation.ts";
+
+/**
+ * What keeps session `s` from the cleanup, as SQL naming a CleanupKeep, the
+ * first that holds:
+ * - person: a request it asked that is neither closed nor expired, or a push
+ *   request waiting on a decision. One expired is judged on the clock like
+ *   any other, and an answer to it starts the clock again.
+ * - running: a turn queued or running, a launch for it holding its slot, a
+ *   legacy pod bound to it while it is not closed, or an admission settling.
+ *   execution_id and pod_id stay set once the work is gone, so the slot is
+ *   what tells.
+ * - recovery: it waits on a recovery decision.
+ * - unanswered_input: a thread it had still keeps the input of a message
+ *   never answered.
+ */
+export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
+  WHEN EXISTS (SELECT 1 FROM pending_requests pr
+      WHERE pr.session_id = s.id AND pr.resolved_at IS NULL
+        AND pr.expires_at > now())
+    OR ${pushRequestUndecided(sql`s.id`)} THEN 'person'
+  WHEN EXISTS (SELECT 1 FROM turns t
+      WHERE t.session_id = s.id AND t.status IN ('queued', 'running'))
+    OR EXISTS (SELECT 1 FROM worker_launches wl
+      WHERE (wl.session_id = s.id OR wl.execution_id = s.execution_id)
+        AND wl.slot_released_at IS NULL)
+    OR (s.execution_id IS NULL AND s.pod_id IS NOT NULL
+      AND s.admission_state <> 'closed')
+    OR s.admission_state IN ('pausing', 'stopping', 'resuming', 'closing')
+    THEN 'running'
+  WHEN s.admission_state = 'recovery_required' THEN 'recovery'
+  WHEN ${close.keepsUnansweredInput("s")} THEN 'unanswered_input'
+  ELSE 'none' END`;
+
+/** What keeps session `sessionId` from the cleanup; null for no such session. */
+export async function cleanupKeepOf(
+  tx: Database,
+  sessionId: string,
+  close: SessionCloseParticipation,
+): Promise<CleanupKeep | null> {
+  const [row] = rowsOf<{ keep: CleanupKeep }>(
+    await tx.execute(sql`
+      SELECT ${cleanupKeep(close)} AS keep FROM ${sessions} s
+      WHERE s.id = ${sessionId}::uuid`),
+  );
+  return row?.keep ?? null;
+}

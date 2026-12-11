@@ -1,0 +1,1392 @@
+import {
+  BINDING_LISTEN_VALUES,
+  BINDING_MODE_VALUES,
+  type ConversationCallKey,
+  type ConversationId,
+  type ConversationInputId,
+  type ConversationJudgmentId,
+  type ConversationTurnId,
+  DELETED_SOURCE_REASON_VALUES,
+  type DeletedSourceReason,
+  JUDGMENT_ANSWER_VALUES,
+  JUDGMENT_FAILED_REASON_VALUES,
+  JUDGMENT_GRADE_VALUES,
+  JUDGMENT_NOT_CALLED_REASON_VALUES,
+  JUDGMENT_RULE_DECISION_VALUES,
+  JUDGMENT_RULE_REASON_VALUES,
+  JUDGMENT_TARGET_REASON_VALUES,
+  JUDGMENT_VOIDED_REASON_VALUES,
+  type JudgmentAnswer,
+  type JudgmentGrade,
+  type JudgmentRecordOutcome,
+  type JudgmentRecordReason,
+  type JudgmentRuleDecision,
+  type JudgmentRuleReason,
+  M1_DECISION_VALUES,
+  M1_JUDGMENTS_PER_HOUR_DEFAULT,
+  M1_JUDGMENTS_PER_HOUR_MAX,
+  M1_MODEL_REASON_VALUES,
+  M1_SUMMARY_OUTCOME_VALUES,
+  type M1Decision,
+  type M1SummaryOutcome,
+  MEMORY_WRITE_POLICY_VALUES,
+  REPORT_MODE_CHOICES,
+  type ReportModeChoice,
+  SESSION_LINK_REPORT_MODE_VALUES,
+  SESSION_LINK_ROLE_VALUES,
+  SESSION_LINK_VISIBILITY_VALUES,
+  type SessionLinkReportMode,
+  SLACK_APP_KIND_VALUES,
+  SLACK_APP_STATE_VALUES,
+  SLACK_INBOUND_DROP_REASON_VALUES,
+  SLACK_INBOUND_EVENT_STATUS_VALUES,
+  SLACK_MANIFEST_SYNC_ERROR_VALUES,
+  SLACK_SURFACE_ACTION_VALUES,
+  type SlackAppKind,
+  type SlackAppState,
+  type SlackInboundDropFields,
+  type SlackInboundDropReason,
+  type SlackInboundEventStatus,
+  type SlackManifestSyncError,
+  type SlackMirrorCorrelationId,
+  SURFACE_BINDING_STATUS_VALUES,
+  SURFACE_CHANNEL_KIND_VALUES,
+  SURFACE_DISCLOSURE_VALUES,
+  SURFACE_KIND_VALUES,
+  SURFACE_MEMBERSHIP_STATE_VALUES,
+  type SurfaceMembershipState,
+  TASK_REPLY_KIND_VALUES,
+  type TaskReplyKind,
+} from "@werft-ai/contracts";
+import type {
+  StoredSourceSet,
+  SurfaceOutboxBody,
+  SurfaceOutboxKind,
+  SurfaceOutboxStatus,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  bigserial,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import {
+  agentReleases,
+  agents,
+  conversationInputs,
+  conversations,
+  conversationTurns,
+  judgmentBatches,
+  sessions,
+  users,
+  workspaces,
+} from "../schema.ts";
+import { bytea, sqlList, textArrayLiteral } from "../schema-shared.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+
+/**
+ * The installation's Slack settings. No row until an owner saves one or an
+ * upgrade carries SLACK_EVENTS_PUBLIC_URL in, which it does only then.
+ */
+export const slackSettings = pgTable(
+  "slack_settings",
+  {
+    /** Always true; with the check, what keeps the table to one row. */
+    id: boolean().primaryKey().default(true),
+    /** Null: computed from CONSOLE_ORIGIN. */
+    eventsPublicUrl: text("events_public_url"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [check("slack_settings_single_row_check", sql`${table.id}`)],
+);
+
+// The shared Slack app installed in one Slack team, owned by one workspace.
+// A row is registered `pending` from config, turns `verified` once
+// `auth.test` confirms the app, team and bot user, and is `revoked` rather
+// than deleted so that rows pointing at it keep their target. No secret is
+// stored here; credentials stay in the config's references.
+export const slackInstallations = pgTable(
+  "slack_installations",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    appId: text("app_id").notNull(),
+    teamId: text("team_id").notNull(),
+    /** Known only once `auth.test` has answered. */
+    botUserId: text("bot_user_id"),
+    status: text()
+      .$type<"pending" | "verified" | "revoked">()
+      .notNull()
+      .default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    unique("slack_installations_app_team_uniq").on(table.appId, table.teamId),
+    // What agent_identities references, so an identity cannot pin another
+    // workspace's install.
+    unique("slack_installations_workspace_id_key").on(
+      table.workspaceId,
+      table.id,
+    ),
+    check(
+      "slack_installations_status_check",
+      sql`${table.status} IN ('pending', 'verified', 'revoked')`,
+    ),
+    check(
+      "slack_installations_verified_check",
+      sql`${table.status} <> 'verified' OR (${table.botUserId} IS NOT NULL AND ${table.verifiedAt} IS NOT NULL)`,
+    ),
+    check(
+      "slack_installations_revoked_check",
+      sql`(${table.status} = 'revoked') = (${table.revokedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+// Bot-started turns in one Slack thread since a person last wrote there,
+// whichever of the workspace's agents ran them. Time never resets it.
+export const slackThreadBotTurns = pgTable(
+  "slack_thread_bot_turns",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    teamId: text("team_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts").notNull(),
+    /**
+     * The turns counted since `human_ts`, each "<message ts> <agent id>", so
+     * a message Slack sends one agent twice counts once.
+     */
+    countedTurns: text("counted_turns").array().notNull().default([]),
+    /** The person's latest message in the thread. */
+    humanTs: text("human_ts"),
+    /** The turn the limit first stopped; it says the stop line. */
+    stopTurn: text("stop_turn"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "slack_thread_bot_turns_pkey",
+      columns: [
+        table.workspaceId,
+        table.teamId,
+        table.channelId,
+        table.threadTs,
+      ],
+    }),
+  ],
+);
+
+// What the console and the rotator know about a workspace's App
+// Configuration Token without opening it; the token pair itself is the
+// workspace's `slack_config_token` secret. A deleted one stays; the
+// workspace's next token is a new row.
+export const slackConfigTokens = pgTable(
+  "slack_config_tokens",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    state: text().$type<"active" | "needs_reentry">().notNull(),
+    accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
+    issuerUserId: text("issuer_user_id"),
+    issuerTeamId: text("issuer_team_id"),
+    previousIssuerUserId: text("previous_issuer_user_id"),
+    issuerChangedAt: timestamp("issuer_changed_at", { withTimezone: true }),
+    leaseId: uuid("lease_id"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: uuid("deleted_by"),
+  },
+  (table) => [
+    uniqueIndex("slack_config_tokens_workspace_uniq")
+      .on(table.workspaceId)
+      .where(sql`${table.deletedAt} IS NULL`),
+    check(
+      "slack_config_tokens_deleted_check",
+      sql`(${table.deletedAt} IS NULL) = (${table.deletedBy} IS NULL)`,
+    ),
+    check(
+      "slack_config_tokens_state_check",
+      sql`${table.state} IN ('active', 'needs_reentry')`,
+    ),
+    check(
+      "slack_config_tokens_lease_check",
+      sql`(${table.leaseId} IS NULL) = (${table.leaseUntil} IS NULL)`,
+    ),
+  ],
+);
+
+export const slackApps = pgTable(
+  "slack_apps",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    kind: text().$type<SlackAppKind>().notNull(),
+    agentId: uuid("agent_id"),
+    state: text().$type<SlackAppState>().notNull(),
+    appId: text("app_id"),
+    clientId: text("client_id"),
+    redirectUrl: text("redirect_url").notNull(),
+    eventsState: text("events_state")
+      .$type<"pending" | "verified" | "failed">()
+      .notNull()
+      .default("pending"),
+    eventsCheckedAt: timestamp("events_checked_at", { withTimezone: true }),
+    eventsError: text("events_error"),
+    /** The Request URL last sent to Slack; null until one is. */
+    eventsUrl: text("events_url"),
+    /**
+     * When a request signed by this app last arrived, kept to within a
+     * minute; null before any. Unlike events_state it also falls behind when Slack stops.
+     */
+    eventsReceivedAt: timestamp("events_received_at", { withTimezone: true }),
+    /**
+     * Why the app's manifest lacks what this build sends, from the last
+     * check (a start of the API, a recheck or Finalize); null when it was
+     * current or was never checked.
+     */
+    manifestSyncError: text(
+      "manifest_sync_error",
+    ).$type<SlackManifestSyncError>(),
+    /** When Werft last compared or sent the manifest; null before any. */
+    manifestSyncCheckedAt: timestamp("manifest_sync_checked_at", {
+      withTimezone: true,
+    }),
+    /**
+     * The scopes Slack granted the stored bot token (the install's answer,
+     * refreshed by each start's manifest check); null when not known.
+     */
+    botScopes: text("bot_scopes").array(),
+    createdByTokenUser: text("created_by_token_user"),
+    /** No foreign key: the row outlives the account; null for the CLI. */
+    createdBy: uuid("created_by"),
+    signingSecretRef: text("signing_secret_ref"),
+    clientSecretRef: text("client_secret_ref"),
+    botTokenRef: text("bot_token_ref"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("slack_apps_app_id_key").on(table.appId),
+    check(
+      "slack_apps_events_state_check",
+      sql`${table.eventsState} IN ('pending', 'verified', 'failed')`,
+    ),
+    uniqueIndex("slack_apps_live_agent_idx")
+      .on(table.workspaceId, table.agentId)
+      .where(
+        sql`${table.kind} = 'agent' AND ${table.state} IN ('creating', 'created', 'deleting')`,
+      ),
+    uniqueIndex("slack_apps_live_link_idx")
+      .on(table.workspaceId)
+      .where(
+        sql`${table.kind} = 'link' AND ${table.state} IN ('creating', 'created', 'deleting')`,
+      ),
+    foreignKey({
+      name: "slack_apps_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "slack_apps_kind_check",
+      sql`${table.kind} IN (${sql.raw(sqlList(SLACK_APP_KIND_VALUES))})`,
+    ),
+    check(
+      "slack_apps_state_check",
+      sql`${table.state} IN (${sql.raw(sqlList(SLACK_APP_STATE_VALUES))})`,
+    ),
+    check(
+      "slack_apps_agent_check",
+      sql`(${table.kind} = 'agent') = (${table.agentId} IS NOT NULL)`,
+    ),
+    check(
+      "slack_apps_manifest_sync_error_check",
+      sql`${table.manifestSyncError} IS NULL OR ${table.manifestSyncError} IN (${sql.raw(sqlList(SLACK_MANIFEST_SYNC_ERROR_VALUES))})`,
+    ),
+    check(
+      "slack_apps_created_check",
+      sql`${table.state} NOT IN ('created', 'deleting', 'deleted') OR (${table.appId} IS NOT NULL AND ${table.clientId} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Install links in flight: the sha256 of each OAuth `state`, never the
+ * value, with who may complete it for which agent's app. A row is deleted
+ * when the link is completed, whatever the outcome, or once it expired.
+ */
+export const slackInstallStates = pgTable(
+  "slack_install_states",
+  {
+    stateHash: bytea("state_hash").primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    agentId: uuid("agent_id").notNull(),
+    slackAppId: uuid("slack_app_id")
+      .notNull()
+      .references(() => slackApps.id),
+    actorUserId: uuid("actor_user_id").notNull(),
+    teamId: text("team_id").notNull(),
+    redirectUrl: text("redirect_url").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("slack_install_states_expires_idx").on(table.expiresAt)],
+);
+
+// One row per (team_id, event_id): Slack keeps `event_id` across its retries.
+export const slackInboundEvents = pgTable(
+  "slack_inbound_events",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    agentId: uuid("agent_id").notNull(),
+    slackAppId: uuid("slack_app_id")
+      .notNull()
+      .references(() => slackApps.id),
+    teamId: text("team_id").notNull(),
+    appId: text("app_id").notNull(),
+    eventId: text("event_id").notNull(),
+    eventType: text("event_type").notNull(),
+    eventSubtype: text("event_subtype"),
+    eventTime: timestamp("event_time", { withTimezone: true }),
+    status: text().$type<SlackInboundEventStatus>().notNull(),
+    dropReason: text("drop_reason").$type<SlackInboundDropReason>(),
+    payload: jsonb().$type<Record<string, unknown>>(),
+    /**
+     * A row dropped at the door: who posted it (bot_id, app_id, user) and its
+     * subtypes, never its text, blocks or files. Null on rows that predate
+     * it and on rows the `slack` role dropped.
+     */
+    dropFields: jsonb("drop_fields").$type<SlackInboundDropFields>(),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /**
+     * `<slack_app_id>:<channel>:<thread_ts ?? ts>`: the thread a message
+     * belongs to. Null on dropped rows and on events outside a channel
+     * message. The claim lines rows up by the channel in their payload
+     * instead, one event of a channel at a time.
+     */
+    conversationKey: text("conversation_key"),
+    /**
+     * The event is a bot's (its payload names a bot_id), kept after the
+     * payload is cleared. Null on rows intake dropped and on edits or deletes
+     * marked where they arrived (none keeps a thread key; a worker's drop keeps
+     * the flag and clears the key), and on rows an image before it wrote,
+     * which the task clock reads as a person's.
+     */
+    fromBot: boolean("from_bot"),
+    claimToken: uuid("claim_token"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    /** Claims so far, lease expiries included. */
+    attempts: integer().notNull().default(0),
+    /** A failed attempt's backoff; unclaimable before it. */
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    /** A stop word alone, as intake read it; null from an older image. */
+    stopWord: boolean("stop_word"),
+    /** The next_attempt_at of a wait for a By The Way turn's end. */
+    answerWaitUntil: timestamp("answer_wait_until", { withTimezone: true }),
+  },
+  (table) => [
+    // Per app: the event_id two apps of one team receive for one message is
+    // not documented to differ, and each app's copy is its own work.
+    unique("slack_inbound_events_app_event_key").on(table.appId, table.eventId),
+    foreignKey({
+      name: "slack_inbound_events_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "slack_inbound_events_status_check",
+      sql`${table.status} IN (${sql.raw(sqlList(SLACK_INBOUND_EVENT_STATUS_VALUES))})`,
+    ),
+    check(
+      "slack_inbound_events_drop_reason_check",
+      sql`${table.dropReason} IS NULL OR ${table.dropReason} IN (${sql.raw(sqlList(SLACK_INBOUND_DROP_REASON_VALUES))})`,
+    ),
+    // A received row keeps its payload for the handler; a settled one may
+    // have it cleared (processed at once, failed after
+    // SLACK_INBOUND_FAILED_PAYLOAD_RETENTION_MS); a dropped one never has it.
+    check(
+      "slack_inbound_events_payload_check",
+      sql`(${table.status} = 'dropped') = (${table.dropReason} IS NOT NULL) AND (${table.status} <> 'received' OR ${table.payload} IS NOT NULL) AND (${table.status} <> 'dropped' OR ${table.payload} IS NULL)`,
+    ),
+    check(
+      "slack_inbound_events_drop_fields_check",
+      sql`${table.status} = 'dropped' OR ${table.dropFields} IS NULL`,
+    ),
+    check(
+      "slack_inbound_events_conversation_check",
+      sql`${table.status} <> 'dropped' OR ${table.conversationKey} IS NULL`,
+    ),
+    check(
+      "slack_inbound_events_claim_check",
+      sql`(${table.claimToken} IS NULL) = (${table.leaseExpiresAt} IS NULL) AND (${table.status} = 'received' OR ${table.claimToken} IS NULL)`,
+    ),
+    index("slack_inbound_events_due_idx")
+      .on(table.nextAttemptAt)
+      .where(sql`${table.status} = 'received'`),
+    index("slack_inbound_events_conversation_idx")
+      .on(table.conversationKey, table.eventTime, table.receivedAt)
+      .where(sql`${table.status} = 'received'`),
+    // A thread's events not from a bot, newest last: a task's clock.
+    index("slack_inbound_events_thread_received_idx")
+      .on(table.conversationKey, table.receivedAt)
+      .where(
+        sql`${table.conversationKey} IS NOT NULL AND ${table.fromBot} IS NOT TRUE`,
+      ),
+    index("slack_inbound_events_failed_payload_idx")
+      .on(table.receivedAt)
+      .where(sql`${table.status} = 'failed' AND ${table.payload} IS NOT NULL`),
+  ],
+);
+
+// A Slack message someone deleted: where it was and when, never its text. A
+// mark of a message nothing Werft keeps points at (knownSlackSource) is
+// removed SLACK_SOURCE_MARK_UNKNOWN_RETENTION_MS after `marked_at`, long
+// enough for the message itself to arrive after its delete.
+export const deletedSources = pgTable(
+  "deleted_sources",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    teamId: text("team_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    ts: text().notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull(),
+    markedAt: timestamp("marked_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** `DELETED_SOURCE_REASON_VALUES`: kept for the audit, never checked. */
+    reason: text()
+      .$type<DeletedSourceReason>()
+      .notNull()
+      .default("slack_deleted"),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.workspaceId, table.teamId, table.channelId, table.ts],
+    }),
+    index("deleted_sources_marked_idx").on(table.markedAt),
+    check(
+      "deleted_sources_reason_check",
+      sql`${table.reason} IN (${sql.raw(sqlList(DELETED_SOURCE_REASON_VALUES))})`,
+    ),
+  ],
+);
+
+// A Slack message someone edited, kept like a delete mark; a delete of the
+// same message replaces it. Each edit moves both times on.
+export const editedSources = pgTable(
+  "edited_sources",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    teamId: text("team_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    ts: text().notNull(),
+    editedAt: timestamp("edited_at", { withTimezone: true }).notNull(),
+    markedAt: timestamp("marked_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.workspaceId, table.teamId, table.channelId, table.ts],
+    }),
+    index("edited_sources_marked_idx").on(table.markedAt),
+  ],
+);
+
+// How an agent answers in one place of a chat surface: a Slack channel of its
+// app's install, or that install's DMs, which share one row with no channel id.
+// Rows are revoked, never deleted; a write replaces the row and bumps
+// `revision`. The install is the agent's own: the store takes it from the
+// agent's live identity.
+export const surfaceBindings = pgTable(
+  "surface_bindings",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    surface: text().$type<"web" | "slack" | "api">().notNull().default("slack"),
+    installationId: uuid("installation_id"),
+    externalSurfaceId: text("external_surface_id"),
+    surfaceKind: text("surface_kind").$type<
+      "public_channel" | "private_channel" | "dm"
+    >(),
+    mode: text().$type<"off" | "on">().notNull(),
+    /** `BINDING_LISTEN_VALUES`: a new channel listens to every message. */
+    listen: text()
+      .$type<"free" | "mention" | "off">()
+      .notNull()
+      .default("free"),
+    /** M1's judgments per hour in the channel (`m1JudgmentsPerHourSchema`). */
+    m1JudgmentsPerHour: integer("m1_judgments_per_hour")
+      .notNull()
+      .default(M1_JUDGMENTS_PER_HOUR_DEFAULT),
+    /** The channel's ceiling; `surfaceCeilingSchema` split in two columns. */
+    ceilingActions: text("ceiling_actions").array().notNull(),
+    ceilingDisclosure: text("ceiling_disclosure")
+      .$type<"full" | "summary">()
+      .notNull(),
+    home: boolean().notNull().default(false),
+    /**
+     * How the channel's threads hear of their turns, unless a link says.
+     * Null: none picked, so its agent's rollout says (`reportModeOf`).
+     */
+    reportMode: text("report_mode").$type<ReportModeChoice>(),
+    memoryWritePolicy: text("memory_write_policy")
+      .$type<"deny" | "allow_explicit">()
+      .notNull()
+      .default("deny"),
+    status: text()
+      .$type<
+        | "ready"
+        | "pending_approval"
+        | "left"
+        | "gone"
+        | "partial"
+        | "failed"
+        | "revoked"
+      >()
+      .notNull()
+      .default("ready"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    /**
+     * The newest join/leave of the channel (`slack_channel_lifecycle`, Slack's
+     * own clock) the approval already knew of; 0 when there was none. A later
+     * leave voids the approval, an earlier or equal one cannot. Null until
+     * approved, and for an approval made before this column existed.
+     */
+    approvedLifecycleUs: bigint("approved_lifecycle_us", { mode: "number" }),
+    muted: boolean().notNull().default(false),
+    /** `surfaceMembershipSchema`; null until Slack was asked. */
+    membership: text().$type<SurfaceMembershipState>(),
+    membershipError: text("membership_error"),
+    /**
+     * Whether Slack last said another organization shares the channel (Slack
+     * Connect), as of `externalSharedAt`. Observed, not set: no revision, no
+     * receipt. While true, no post of the channel is held, whatever `listen`
+     * says.
+     */
+    externalShared: boolean("external_shared").notNull().default(false),
+    externalSharedAt: timestamp("external_shared_at", { withTimezone: true }),
+    /** A stop over the channel, `mode` off: when, by whom, why; until on. */
+    emergencyStoppedAt: timestamp("emergency_stopped_at", {
+      withTimezone: true,
+    }),
+    emergencyStoppedBy: uuid("emergency_stopped_by").references(() => users.id),
+    emergencyStopReason: text("emergency_stop_reason"),
+    /** `mode` as the stop found it; a member's turn-on goes back only to on. */
+    emergencyStopPriorMode: text("emergency_stop_prior_mode"),
+    revision: integer().notNull().default(1),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: "surface_bindings_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    foreignKey({
+      name: "surface_bindings_installation_fk",
+      columns: [table.workspaceId, table.installationId],
+      foreignColumns: [slackInstallations.workspaceId, slackInstallations.id],
+    }),
+    // One live binding per channel of an install, and one DM row.
+    uniqueIndex("surface_bindings_channel_live_uniq")
+      .on(table.installationId, table.externalSurfaceId)
+      .where(sql`${table.revokedAt} IS NULL`),
+    uniqueIndex("surface_bindings_dm_live_uniq")
+      .on(table.installationId)
+      .where(sql`${table.surfaceKind} = 'dm' AND ${table.revokedAt} IS NULL`),
+    uniqueIndex("surface_bindings_home_live_uniq")
+      .on(table.agentId)
+      .where(sql`${table.home} AND ${table.revokedAt} IS NULL`),
+    index("surface_bindings_agent_idx").on(table.agentId),
+    // A stopped channel is off, its stop says when and why, and the mode it
+    // found is one a channel has (null on a row stopped before it was kept).
+    check(
+      "surface_bindings_emergency_stop_check",
+      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.mode} = 'off') AND (${table.emergencyStopPriorMode} IS NULL OR ${table.emergencyStopPriorMode} IN ('off', 'on'))`,
+    ),
+    check(
+      "surface_bindings_surface_check",
+      sql`${table.surface} IN (${sql.raw(sqlList(SURFACE_KIND_VALUES))})`,
+    ),
+    check(
+      "surface_bindings_surface_kind_check",
+      sql`${table.surfaceKind} IN (${sql.raw(sqlList(SURFACE_CHANNEL_KIND_VALUES))})`,
+    ),
+    check(
+      "surface_bindings_mode_check",
+      sql`${table.mode} IN (${sql.raw(sqlList(BINDING_MODE_VALUES))})`,
+    ),
+    check(
+      "surface_bindings_listen_check",
+      sql`${table.listen} IN (${sql.raw(sqlList(BINDING_LISTEN_VALUES))})`,
+    ),
+    // `none` is a moved link's value only: no channel picks it.
+    check(
+      "surface_bindings_report_mode_check",
+      sql`${table.reportMode} IN (${sql.raw(sqlList(REPORT_MODE_CHOICES))})`,
+    ),
+    check(
+      "surface_bindings_ceiling_check",
+      sql`${table.ceilingActions} <@ ${textArrayLiteral(SLACK_SURFACE_ACTION_VALUES)} AND ${table.ceilingDisclosure} IN (${sql.raw(sqlList(SURFACE_DISCLOSURE_VALUES))})`,
+    ),
+    check(
+      "surface_bindings_memory_write_policy_check",
+      sql`${table.memoryWritePolicy} IN (${sql.raw(sqlList(MEMORY_WRITE_POLICY_VALUES))})`,
+    ),
+    check(
+      "surface_bindings_status_check",
+      sql`${table.status} IN (${sql.raw(sqlList(SURFACE_BINDING_STATUS_VALUES))})`,
+    ),
+    check(
+      "surface_bindings_membership_check",
+      sql`(${table.membership} IS NULL OR ${table.membership} IN (${sql.raw(sqlList(SURFACE_MEMBERSHIP_STATE_VALUES))})) AND (${table.membershipError} IS NULL OR ${table.membership} IS NOT NULL)`,
+    ),
+    check(
+      "surface_bindings_revoked_check",
+      sql`(${table.status} = 'revoked') = (${table.revokedAt} IS NOT NULL)`,
+    ),
+    // The DM row covers every DM, so it names no channel; a DM is never home.
+    check(
+      "surface_bindings_dm_check",
+      sql`${table.surfaceKind} IS DISTINCT FROM 'dm' OR (${table.externalSurfaceId} IS NULL AND NOT ${table.home})`,
+    ),
+    // `ready` claims routing works: a slack row then has what routing reads.
+    check(
+      "surface_bindings_ready_check",
+      sql`${table.surface} <> 'slack' OR ${table.status} <> 'ready' OR (${table.installationId} IS NOT NULL AND ${table.surfaceKind} IS NOT NULL AND (${table.externalSurfaceId} IS NOT NULL OR ${table.surfaceKind} = 'dm'))`,
+    ),
+    check(
+      "surface_bindings_pending_check",
+      sql`${table.status} <> 'pending_approval' OR (${table.surface} = 'slack' AND ${table.installationId} IS NOT NULL AND ${table.externalSurfaceId} IS NOT NULL AND ${table.surfaceKind} = 'private_channel' AND NOT ${table.home})`,
+    ),
+    // A channel Slack deleted is inactive and holds no approval or home; it
+    // keeps its kind, which a join that brings it back reads.
+    check(
+      "surface_bindings_gone_check",
+      sql`${table.status} <> 'gone' OR (${table.surface} = 'slack' AND ${table.installationId} IS NOT NULL AND ${table.externalSurfaceId} IS NOT NULL AND COALESCE(${table.surfaceKind} IN ('public_channel', 'private_channel'), false) AND NOT ${table.home} AND ${table.approvedAt} IS NULL AND ${table.approvedLifecycleUs} IS NULL)`,
+    ),
+    // A channel the bot left is inactive and holds no approval; COALESCE keeps
+    // a NULL kind from passing the check as an unknown.
+    check(
+      "surface_bindings_left_check",
+      sql`${table.status} <> 'left' OR (${table.surface} = 'slack' AND ${table.installationId} IS NOT NULL AND ${table.externalSurfaceId} IS NOT NULL AND COALESCE(${table.surfaceKind} = 'private_channel', false) AND NOT ${table.home} AND ${table.approvedAt} IS NULL AND ${table.approvedLifecycleUs} IS NULL)`,
+    ),
+    check("surface_bindings_revision_check", sql`${table.revision} >= 1`),
+    check(
+      "surface_bindings_m1_judgments_per_hour_check",
+      sql`${table.m1JudgmentsPerHour} BETWEEN 1 AND ${sql.raw(String(M1_JUDGMENTS_PER_HOUR_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * The newest join/leave Slack told us of per channel of an install, as
+ * microseconds since the epoch (Slack's `event_ts` has no finer unit, and a
+ * millisecond would tie two events). Kept apart from `surface_bindings` so
+ * it outlives a revoked binding: those events carry no `ts`, so an old one
+ * arriving late is told apart by this.
+ */
+export const slackChannelLifecycle = pgTable(
+  "slack_channel_lifecycle",
+  {
+    installationId: uuid("installation_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    lastEventUs: bigint("last_event_us", { mode: "number" }).notNull(),
+    /** The newest join and leave seen, whether or not Slack answered after. */
+    lastJoinUs: bigint("last_join_us", { mode: "number" }),
+    lastLeaveUs: bigint("last_leave_us", { mode: "number" }),
+  },
+  (table) => [
+    primaryKey({
+      name: "slack_channel_lifecycle_pk",
+      columns: [table.installationId, table.channelId],
+    }),
+    foreignKey({
+      name: "slack_channel_lifecycle_installation_fk",
+      columns: [table.installationId],
+      foreignColumns: [slackInstallations.id],
+    }),
+  ],
+);
+
+/**
+ * Temporary cache for the channel member check, kept 5 minutes
+ * (`SLACK_MEMBER_CACHE_TTL_MS`): the Slack user ids `conversations.members`
+ * answered and when, nothing a member wrote. A member event voids the list
+ * (`invalidated_at`), and a read that began before that cannot write it back.
+ */
+export const slackChannelMemberCache = pgTable(
+  "slack_channel_member_cache",
+  {
+    installationId: uuid("installation_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    memberIds: text("member_ids").array().notNull().default(sql`'{}'`),
+    /** When the read that wrote `member_ids` ended; null after a void alone. */
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }),
+    invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      name: "slack_channel_member_cache_pk",
+      columns: [table.installationId, table.channelId],
+    }),
+    foreignKey({
+      name: "slack_channel_member_cache_installation_fk",
+      columns: [table.installationId],
+      foreignColumns: [slackInstallations.id],
+    }).onDelete("cascade"),
+    check(
+      "slack_channel_member_cache_time_check",
+      sql`${table.fetchedAt} IS NOT NULL OR ${table.invalidatedAt} IS NOT NULL`,
+    ),
+  ],
+);
+
+/**
+ * One M1 judgment: a batch's, or one unmentioned reply's with what
+ * the current path did with it beside. Slack ts, codes and ids only, never
+ * a message's text, a reason in words or the model's answer, so a deleted
+ * message's mark never waits for it. A reply's row is written with its
+ * turn (or its hold, for one with no turn) and judged after: `outcome` empty
+ * until then. Its calls are the conversation_calls rows of `call_key`.
+ */
+export const conversationJudgments = pgTable(
+  "conversation_judgments",
+  {
+    id: uuid().$type<ConversationJudgmentId>().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    conversationId: uuid("conversation_id").$type<ConversationId>().notNull(),
+    grade: text().$type<JudgmentGrade>().notNull(),
+    slackTeamId: text("slack_team_id").notNull(),
+    slackChannelId: text("slack_channel_id").notNull(),
+    /** The ts of each message judged, oldest first; none once voided. */
+    refs: text().array().notNull(),
+    /** What the judgment read, set when judged. */
+    sources: jsonb().$type<StoredSourceSet>(),
+    // A batch's, emptied when the batch is purged; the record stays.
+    judgmentBatchId: uuid("judgment_batch_id"),
+    // A reply's input, emptied when a held one is removed.
+    inputId: uuid("input_id").$type<ConversationInputId>(),
+    releaseId: text("release_id"),
+    callKey: text("call_key").$type<ConversationCallKey>(),
+    /** Calls issued for it, each reserved and settled on its own. */
+    attempts: integer().notNull().default(0),
+    promptVersion: integer("prompt_version").notNull(),
+    outcome: text().$type<JudgmentRecordOutcome>(),
+    decision: text().$type<M1Decision>(),
+    reason: text().$type<JudgmentRecordReason>(),
+    ruleDecision: text("rule_decision").$type<JudgmentRuleDecision>(),
+    ruleReason: text("rule_reason").$type<JudgmentRuleReason>(),
+    // What became of the summary line a batch's judgment gave; null: none.
+    summary: text().$type<M1SummaryOutcome>(),
+    // The one message of refs a `speak` answers; null otherwise and before it.
+    targetTs: text("target_ts"),
+    // An `m1_to_task` speak's alone; null otherwise, and before it (`tell`).
+    taskReplyKind: text("task_reply_kind").$type<TaskReplyKind>(),
+    // The agent's unasked turn made of it once the rollout was on: at most one.
+    turnId: uuid("turn_id").$type<ConversationTurnId>(),
+    // What became of it then: the turn's end, or why no turn was made.
+    answer: text().$type<JudgmentAnswer>(),
+    // The session whose work an `m1_to_task` reply was held for, as the
+    // receive path read its thread; null on other grades and on records
+    // written before it, read by the thread's links then.
+    workSessionId: uuid("work_session_id"),
+    // A reply's judge took it; one taken too long ago is given up.
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    // Till then its judge waits out a 429, holding no slot and no call place.
+    waitingUntil: timestamp("waiting_until", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    judgedAt: timestamp("judged_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: "conversation_judgments_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    foreignKey({
+      name: "conversation_judgments_conversation_fk",
+      columns: [table.conversationId],
+      foreignColumns: [conversations.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "conversation_judgments_release_fk",
+      columns: [table.agentId, table.releaseId],
+      foreignColumns: [agentReleases.agentId, agentReleases.id],
+    }),
+    foreignKey({
+      name: "conversation_judgments_batch_fk",
+      columns: [table.judgmentBatchId],
+      foreignColumns: [judgmentBatches.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "conversation_judgments_input_fk",
+      columns: [table.inputId],
+      foreignColumns: [conversationInputs.id],
+    }).onDelete("set null"),
+    // A delete of the conversation's records takes the turn and keeps the
+    // judgment's record, as it keeps a batch's.
+    foreignKey({
+      name: "conversation_judgments_turn_fk",
+      columns: [table.turnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("set null"),
+    check(
+      "conversation_judgments_grade_check",
+      sql`${table.grade} IN (${sql.raw(sqlList(JUDGMENT_GRADE_VALUES))})`,
+    ),
+    check(
+      "conversation_judgments_slack_check",
+      sql`${table.slackTeamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND CASE WHEN ${table.outcome} = 'voided' THEN cardinality(${table.refs}) = 0 AND ${table.sources} IS NULL AND ${table.inputId} IS NULL ELSE cardinality(${table.refs}) >= 1 END`,
+    ),
+    // Judged all at once, and a reason of the outcome's own set: the model's
+    // six for a judged one, which alone may speak, or a target reason for a
+    // judged `quiet`. A voided one keeps no decision and, above, no place of
+    // what it read.
+    check(
+      "conversation_judgments_verdict_check",
+      sql`CASE ${table.outcome}
+        WHEN 'judged' THEN ${table.decision} IN (${sql.raw(sqlList(M1_DECISION_VALUES))}) AND (${table.reason} IN (${sql.raw(sqlList(M1_MODEL_REASON_VALUES))}) OR (${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_TARGET_REASON_VALUES))})))
+        WHEN 'not_called' THEN ${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_NOT_CALLED_REASON_VALUES))})
+        WHEN 'failed' THEN ${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_FAILED_REASON_VALUES))})
+        WHEN 'voided' THEN ${table.decision} IS NULL AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_VOIDED_REASON_VALUES))})
+        ELSE ${table.outcome} IS NULL AND ${table.decision} IS NULL AND ${table.reason} IS NULL
+      END AND (${table.outcome} IS NULL) = (${table.judgedAt} IS NULL)`,
+    ),
+    // A batch is written judged and has no current path beside it; a reply
+    // has the rule's answer, or none when it makes no turn.
+    check(
+      "conversation_judgments_rule_check",
+      sql`CASE WHEN ${table.grade} = 'buffer_m1'
+        THEN ${table.ruleDecision} IS NULL AND ${table.ruleReason} IS NULL AND ${table.outcome} IS NOT NULL
+        ELSE ${table.ruleDecision} IN (${sql.raw(sqlList(JUDGMENT_RULE_DECISION_VALUES))}) AND ${table.ruleReason} IN (${sql.raw(sqlList(JUDGMENT_RULE_REASON_VALUES))}) AND (${table.ruleDecision} = 'none') = (${table.grade} = 'm1_engaged')
+      END`,
+    ),
+    check(
+      "conversation_judgments_call_check",
+      sql`${table.attempts} >= 0 AND (${table.callKey} IS NULL OR ${table.callKey} ~ '^[A-Za-z0-9_-]{1,128}:m1$') AND (${table.attempts} = 0 OR ${table.callKey} IS NOT NULL)`,
+    ),
+    // Only a batch's answered judgment gives a summary line.
+    check(
+      "conversation_judgments_summary_check",
+      sql`${table.summary} IS NULL OR (${table.summary} IN (${sql.raw(sqlList(M1_SUMMARY_OUTCOME_VALUES))}) AND ${table.grade} = 'buffer_m1' AND ${table.outcome} = 'judged')`,
+    ),
+    // Only a judgment that spoke names what it answers, one it judged; a
+    // turn and its end follow from that alone.
+    check(
+      "conversation_judgments_answer_check",
+      sql`(${table.targetTs} IS NULL OR (${table.outcome} = 'judged' AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
+    ),
+    check(
+      "conversation_judgments_task_reply_kind_check",
+      sql`${table.taskReplyKind} IS NULL OR (${table.taskReplyKind} IN (${sql.raw(sqlList(TASK_REPLY_KIND_VALUES))}) AND ${table.grade} = 'm1_to_task' AND ${table.outcome} = 'judged' AND ${table.decision} = 'speak')`,
+    ),
+    // One unasked turn per judgment.
+    uniqueIndex("conversation_judgments_turn_uniq")
+      .on(table.turnId)
+      .where(sql`${table.turnId} IS NOT NULL`),
+    // A reply is judged once.
+    uniqueIndex("conversation_judgments_input_uniq")
+      .on(table.inputId)
+      .where(sql`${table.inputId} IS NOT NULL`),
+    // The replies waiting for their judge.
+    index("conversation_judgments_waiting_idx")
+      .on(table.createdAt)
+      .where(sql`${table.outcome} IS NULL`),
+    // A channel's records, newest last: its counts and the M1 cap's window.
+    index("conversation_judgments_channel_idx").on(
+      table.agentId,
+      table.slackTeamId,
+      table.slackChannelId,
+      table.createdAt,
+    ),
+    index("conversation_judgments_batch_idx")
+      .on(table.judgmentBatchId)
+      .where(sql`${table.judgmentBatchId} IS NOT NULL`),
+  ],
+);
+
+/** Why a session link closed: done, cancelled, failed, or left idle. */
+export const SESSION_LINK_CLOSED_REASONS = [
+  "completed",
+  "cancelled",
+  "failed",
+  "abandoned",
+] as const;
+export type SessionLinkClosedReason =
+  (typeof SESSION_LINK_CLOSED_REASONS)[number];
+
+export const sessionLinks = pgTable(
+  "session_links",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    ownerId: text("owner_id").notNull(),
+    sessionId: uuid("session_id").references(() => sessions.id),
+    surface: text().$type<"slack">().notNull().default("slack"),
+    installationId: uuid("installation_id").notNull(),
+    surfaceBindingId: uuid("surface_binding_id")
+      .notNull()
+      .references(() => surfaceBindings.id),
+    surfaceRef: text("surface_ref").notNull(),
+    channelId: text("channel_id").notNull(),
+    threadId: text("thread_id").notNull(),
+    /**
+     * The message whose turn opens the session: its other event (Slack sends
+     * a mention as `app_mention` and as `message`) replays that turn.
+     */
+    openedByTs: text("opened_by_ts").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    releaseId: text("release_id").notNull(),
+    role: text().$type<"primary" | "mirror">().notNull().default("primary"),
+    /**
+     * Read by hosts from before the three columns below. This release reads it
+     * only to keep a `summary` link the start pass has not moved silent.
+     */
+    visibility: text().$type<"full" | "summary">().notNull().default("full"),
+    /** Null: the binding's `report_mode`. Gates replies, failures and notices. */
+    reportMode: text("report_mode").$type<SessionLinkReportMode>(),
+    /** Whether an input asked from the web or the API shows in the thread. */
+    mirrorInstructions: boolean("mirror_instructions").notNull().default(true),
+    /** Whether approval cards and questions go to the thread. */
+    postPrompts: boolean("post_prompts").notNull().default(true),
+    muted: boolean().notNull().default(false),
+    revision: integer().notNull().default(1),
+    /**
+     * The Slack outbox's mark: every turn up to this sequence needs nothing
+     * more from it, so its pass reads only the turns after.
+     */
+    answeredThrough: integer("answered_through").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /**
+     * Set when the link's work ends; the row stays as the thread's history.
+     * Null while open. `revoked_at` is not a close: it keeps the thread blocked.
+     */
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedReason: text("closed_reason").$type<SessionLinkClosedReason>(),
+  },
+  (table) => [
+    foreignKey({
+      name: "session_links_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    foreignKey({
+      name: "session_links_release_fk",
+      columns: [table.agentId, table.releaseId],
+      foreignColumns: [agentReleases.agentId, agentReleases.id],
+    }),
+    foreignKey({
+      name: "session_links_installation_fk",
+      columns: [table.workspaceId, table.installationId],
+      foreignColumns: [slackInstallations.workspaceId, slackInstallations.id],
+    }),
+    // One open link per thread and per session; closed ones are history.
+    uniqueIndex("session_links_open_surface_ref_uniq")
+      .on(table.installationId, table.surfaceRef)
+      .where(sql`${table.closedAt} IS NULL`),
+    uniqueIndex("session_links_open_session_uniq")
+      .on(table.sessionId)
+      .where(sql`${table.sessionId} IS NOT NULL AND ${table.closedAt} IS NULL`),
+    // Links closed lately, which still take the follow-ups of answers
+    // stored before they closed (afterTurnReplies).
+    index("session_links_recent_closed_idx")
+      .on(table.closedAt)
+      .where(sql`${table.closedAt} IS NOT NULL`),
+    // A thread's closed links, where a stop's message replayed after its
+    // link closed is found done.
+    index("session_links_closed_surface_ref_idx")
+      .on(table.installationId, table.surfaceRef)
+      .where(sql`${table.closedAt} IS NOT NULL`),
+    // A thread's open task session, which the turn list reads per turn.
+    index("session_links_open_thread_idx")
+      .on(table.workspaceId, table.agentId, table.channelId, table.threadId)
+      .where(
+        sql`${table.sessionId} IS NOT NULL AND ${table.closedAt} IS NULL AND ${table.revokedAt} IS NULL`,
+      ),
+    check(
+      "session_links_closed_check",
+      sql`(${table.closedAt} IS NULL) = (${table.closedReason} IS NULL)`,
+    ),
+    check(
+      "session_links_closed_reason_check",
+      sql`${table.closedReason} IN (${sqlLiterals(SESSION_LINK_CLOSED_REASONS)})`,
+    ),
+    check("session_links_surface_check", sql`${table.surface} = 'slack'`),
+    check(
+      "session_links_role_check",
+      sql`${table.role} IN (${sqlLiterals(SESSION_LINK_ROLE_VALUES)})`,
+    ),
+    check(
+      "session_links_visibility_check",
+      sql`${table.visibility} IN (${sqlLiterals(SESSION_LINK_VISIBILITY_VALUES)})`,
+    ),
+    check(
+      "session_links_report_mode_check",
+      sql`${table.reportMode} IS NULL OR ${table.reportMode} IN (${sqlLiterals(SESSION_LINK_REPORT_MODE_VALUES)})`,
+    ),
+    check("session_links_revision_check", sql`${table.revision} >= 1`),
+  ],
+);
+
+// What the `slack` role sends: a linked turn's answer, its failure or input
+// notice, and refusals. A row whose send was under way when its lease ran out
+// becomes `uncertain` and is never sent again.
+export const slackOutbox = pgTable(
+  "slack_outbox",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    agentId: uuid("agent_id").notNull(),
+    slackAppId: uuid("slack_app_id")
+      .notNull()
+      .references(() => slackApps.id),
+    installationId: uuid("installation_id").notNull(),
+    kind: text().$type<SurfaceOutboxKind>().notNull(),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts").notNull(),
+    slackUserId: text("slack_user_id"),
+    sessionId: uuid("session_id").references(() => sessions.id),
+    /** The session link this row reports to; null on rows written before it. */
+    sessionLinkId: uuid("session_link_id"),
+    /** The text before Slack controls are escaped, and the link it carries. */
+    body: jsonb().$type<SurfaceOutboxBody>().notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    status: text().$type<SurfaceOutboxStatus>().notNull().default("pending"),
+    claimToken: uuid("claim_token"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    /** Claims so far. */
+    attempts: integer().notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    slackTs: text("slack_ts"),
+    errorCode: text("error_code"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    // Send order: rows enqueued within one clock tick still go in order.
+    seq: bigserial({ mode: "number" }).notNull(),
+    // A sent card's redraws once its request moves on:
+    // `due` to redraw, `settled` once an end state went out, `abandoned` when
+    // Slack will take no more edits.
+    settleState: text("settle_state"),
+    /** What the posted card shows now: `open`, `reject_only` or an end state. */
+    settleRendered: text("settle_rendered"),
+    /** Set just before an edit; left behind, its outcome is unknown. */
+    settleInflightAt: timestamp("settle_inflight_at", { withTimezone: true }),
+    settleUncertainRev: integer("settle_uncertain_rev").notNull().default(0),
+    settleUncertainLatestAt: timestamp("settle_uncertain_latest_at", {
+      withTimezone: true,
+    }),
+    settleClaimToken: uuid("settle_claim_token"),
+    settleLeaseExpiresAt: timestamp("settle_lease_expires_at", {
+      withTimezone: true,
+    }),
+    settleAttempts: integer("settle_attempts").notNull().default(0),
+    settleNextAt: timestamp("settle_next_at", { withTimezone: true }),
+    settleError: text("settle_error"),
+    /** The sources of the turn the row answers or tells of; null for none. */
+    sources: jsonb().$type<StoredSourceSet>(),
+    /** That turn's public id; null for none, and on rows written before it. */
+    sourcesTurn: integer("sources_turn"),
+    /** The web input an `input_mirror` row shows in Slack; set on it alone. */
+    inputId: uuid("input_id").$type<ConversationInputId>(),
+    /**
+     * An `input_mirror` row's own value, sent as its post's message
+     * metadata; a send again is a new row with a new one.
+     */
+    correlationId: uuid("correlation_id").$type<SlackMirrorCorrelationId>(),
+    /**
+     * Set while the row waits for this web input's Slack post: it goes into
+     * the thread that post is in, which has no ts yet. Cleared when the post
+     * is known, the thread written in; left on a row closed unsent.
+     */
+    heldForInputId: uuid("held_for_input_id").$type<ConversationInputId>(),
+    /** The progress message a `progress` row updates; set on it alone. */
+    progressKey: text("progress_key"),
+    /**
+     * The post a `progress` row's send edits, read when the send began; null
+     * when it posts. A sent row whose `slack_ts` differs put the message up
+     * again.
+     */
+    progressTs: text("progress_ts"),
+    /**
+     * The conversation turn a `conversation_reply` row answers, or a
+     * `task_proposal` row's proposal was made in; set on those alone. No
+     * foreign key: deleting conversation records takes the turn and leaves
+     * what was already sent.
+     */
+    conversationTurnId: uuid(
+      "conversation_turn_id",
+    ).$type<ConversationTurnId>(),
+  },
+  (table) => [
+    unique("slack_outbox_dedupe_key").on(table.dedupeKey),
+    index("slack_outbox_sources_idx")
+      .using("gin", table.sources.op("jsonb_path_ops"))
+      .where(sql`${table.sources} IS NOT NULL`),
+    check(
+      "slack_outbox_settle_state_check",
+      sql`${table.settleState} IN ('due', 'settled', 'abandoned')`,
+    ),
+    check(
+      "slack_outbox_settle_claim_check",
+      sql`(${table.settleClaimToken} IS NULL) = (${table.settleLeaseExpiresAt} IS NULL)`,
+    ),
+    // The cards a redraw may still be owed: few, as an end state leaves it.
+    index("slack_outbox_settle_idx")
+      .on(table.settleNextAt)
+      .where(
+        sql`${table.kind} = 'input_notice' AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+      ),
+    foreignKey({
+      name: "slack_outbox_session_link_fk",
+      columns: [table.sessionLinkId],
+      foreignColumns: [sessionLinks.id],
+    }),
+    foreignKey({
+      name: "slack_outbox_input_fk",
+      columns: [table.inputId],
+      foreignColumns: [conversationInputs.id],
+    }),
+    check(
+      "slack_outbox_input_check",
+      sql`(${table.kind} = 'input_mirror') = (${table.inputId} IS NOT NULL)`,
+    ),
+    foreignKey({
+      name: "slack_outbox_held_for_input_fk",
+      columns: [table.heldForInputId],
+      foreignColumns: [conversationInputs.id],
+    }),
+    // A mirror is never held for itself or another input.
+    check(
+      "slack_outbox_correlation_check",
+      sql`(${table.correlationId} IS NULL OR ${table.kind} = 'input_mirror') AND (${table.heldForInputId} IS NULL OR ${table.kind} <> 'input_mirror')`,
+    ),
+    // The rows waiting for an input's post, which its settle releases.
+    index("slack_outbox_held_idx")
+      .on(table.heldForInputId)
+      .where(sql`${table.heldForInputId} IS NOT NULL`),
+    // The mirrors in flight or uncertain a post Slack sends back may name.
+    index("slack_outbox_correlation_idx")
+      .on(table.correlationId)
+      .where(
+        sql`${table.correlationId} IS NOT NULL AND ${table.status} IN ('sending', 'uncertain')`,
+      ),
+    foreignKey({
+      name: "slack_outbox_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "slack_outbox_kind_check",
+      sql`${table.kind} IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal')`,
+    ),
+    // A conversation's answer, and a task the agent proposes in one, has a
+    // turn and no session, and always goes in a thread: never at the top of
+    // a channel.
+    check(
+      "slack_outbox_conversation_reply_check",
+      sql`(${table.kind} IN ('conversation_reply', 'task_proposal')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> ''))`,
+    ),
+    check(
+      "slack_outbox_progress_check",
+      sql`(${table.kind} = 'progress') = (${table.progressKey} IS NOT NULL) AND (${table.progressTs} IS NULL OR ${table.kind} = 'progress')`,
+    ),
+    // A progress message's rows, read whenever one of them is claimed.
+    index("slack_outbox_progress_idx")
+      .on(table.installationId, table.progressKey, table.seq)
+      .where(sql`${table.progressKey} IS NOT NULL`),
+    check(
+      "slack_outbox_status_check",
+      sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,
+    ),
+    // slackOutboxChannelRefused: no row names a Slack user as its channel
+    // but an approval wait's direct message (and a model notice's, which
+    // fails at send).
+    check(
+      "slack_outbox_channel_check",
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm')`,
+    ),
+    check(
+      "slack_outbox_user_check",
+      sql`(${table.kind} = 'notice') = (${table.slackUserId} IS NOT NULL)`,
+    ),
+    check(
+      "slack_outbox_claim_check",
+      // A claimed row stays `pending` until its send begins.
+      sql`(${table.claimToken} IS NULL) = (${table.leaseExpiresAt} IS NULL) AND (${table.status} IN ('pending', 'sending') OR ${table.claimToken} IS NULL) AND (${table.status} <> 'sending' OR ${table.claimToken} IS NOT NULL)`,
+    ),
+    index("slack_outbox_due_idx")
+      .on(table.nextAttemptAt)
+      .where(sql`${table.status} = 'pending'`),
+    index("slack_outbox_sending_idx")
+      .on(table.leaseExpiresAt)
+      .where(sql`${table.status} = 'sending'`),
+    index("slack_outbox_session_idx").on(table.sessionId),
+    // The input_fk check on every conversation_inputs delete (the judgment
+    // buffer's purge) reads this rather than the whole outbox.
+    index("slack_outbox_input_idx")
+      .on(table.inputId)
+      .where(sql`${table.inputId} IS NOT NULL`),
+    index("slack_outbox_uncertain_idx")
+      .on(table.seq)
+      .where(sql`${table.status} = 'uncertain' AND ${table.kind} = 'reply'`),
+  ],
+);
+
+// Slack's rate limits, as its 429s told them, and the spacing of an install's
+// progress edits: until `blocked_until` the outbox sends nothing an install's
+// `scope` covers, from any replica. `scope` is `channel:<id>` (posts into one
+// channel) or a method (`chat.update`, `reactions.add`), whose limit is
+// the install's.
+export const slackOutboxRateBlocks = pgTable(
+  "slack_outbox_rate_blocks",
+  {
+    installationId: uuid("installation_id")
+      .notNull()
+      .references(() => slackInstallations.id, { onDelete: "cascade" }),
+    scope: text().notNull(),
+    blockedUntil: timestamp("blocked_until", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.installationId, table.scope] })],
+);
+
+// The thread status the `slack` role last sent for a session link, and what
+// changed since. Writes that change a session's state raise dirty_rev from
+// triggers (migration 0225); one writer at a time, under the lease, sends the
+// status computed after the last change.
+export const slackThreadStatus = pgTable(
+  "slack_thread_status",
+  {
+    sessionLinkId: uuid("session_link_id")
+      .primaryKey()
+      .references(() => sessionLinks.id, { onDelete: "cascade" }),
+    dirtyRev: bigint("dirty_rev", { mode: "number" }).notNull().default(1),
+    sentRev: bigint("sent_rev", { mode: "number" }).notNull().default(0),
+    /** Null until a send succeeds; differs from every computed status. */
+    sentStatus: text("sent_status"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    claimToken: uuid("claim_token"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    nextAt: timestamp("next_at", { withTimezone: true }),
+    /** Set just before a send; left behind, its outcome is unknown. */
+    inflightAt: timestamp("inflight_at", { withTimezone: true }),
+    uncertainRev: integer("uncertain_rev").notNull().default(0),
+    uncertainLatestAt: timestamp("uncertain_latest_at", { withTimezone: true }),
+    reconciledAt: timestamp("reconciled_at", { withTimezone: true }),
+    disabledReason: text("disabled_reason"),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "slack_thread_status_claim_check",
+      sql`(${table.claimToken} IS NULL) = (${table.leaseExpiresAt} IS NULL)`,
+    ),
+    check(
+      "slack_thread_status_disabled_check",
+      sql`(${table.disabledReason} IS NULL) = (${table.disabledAt} IS NULL)`,
+    ),
+    index("slack_thread_status_reconciled_idx").on(table.reconciledAt),
+  ],
+);
+
+// A Slack thread a conversation turn handed a message from to an open task
+// in another thread: one row a thread, naming the task the thread
+// last handed to. The task's reports go to its own thread alone; this row
+// keeps the pointer line in the mirror thread to one per change of task,
+// which `rev` counts. Slack ids only, never text.
+export const taskThreadMirrors = pgTable(
+  "task_thread_mirrors",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    installationId: uuid("installation_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts").notNull(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    rev: integer().notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("task_thread_mirrors_thread_idx").on(
+      table.installationId,
+      table.channelId,
+      table.threadTs,
+    ),
+    index("task_thread_mirrors_session_idx").on(table.sessionId),
+    check("task_thread_mirrors_rev_check", sql`${table.rev} >= 1`),
+  ],
+);

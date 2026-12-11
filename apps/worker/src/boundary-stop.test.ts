@@ -4,6 +4,7 @@ import type { ParkReadiness } from "@werft-ai/runtime-core";
 
 import {
   askAfterPoll,
+  askOver,
   atToolBoundary,
   type BoundaryStopAsk,
   type BoundaryTurn,
@@ -106,6 +107,44 @@ describe("askAfterPoll", () => {
   test("has nothing to keep when nothing was asked", () => {
     expect(askAfterPoll(undefined, stopOf("1"), "1")).toBeUndefined();
   });
+
+  test("keeps the worker's own ask for a long run, which no poll hands out", () => {
+    const own: BoundaryStopAsk = { reason: "long_run" };
+    expect(askAfterPoll(own, null, "1")).toBe(own);
+    expect(askAfterPoll(own, stopOf("2"), "1")).toBe(own);
+  });
+});
+
+describe("askOver", () => {
+  test("an ask comes to a turn nothing was asked of", () => {
+    expect(askOver(undefined, "long_run")).toEqual({ reason: "long_run" });
+    expect(askOver(undefined, "yield")).toEqual({ reason: "yield" });
+  });
+
+  test("the platform's ask takes the place of the worker's own, and not the other way", () => {
+    const own: BoundaryStopAsk = { reason: "long_run", waits: "a task" };
+    const platform: BoundaryStopAsk = { reason: "yield" };
+    expect(askOver(own, "yield")).toEqual({ reason: "yield" });
+    expect(askOver(platform, "long_run")).toBe(platform);
+  });
+
+  test("the worker's own ask takes the place of one it declined", () => {
+    expect(askOver({ reason: "yield", declined: true }, "long_run")).toEqual({
+      reason: "long_run",
+    });
+  });
+
+  test("an ask of the same kind already standing stays as it is", () => {
+    const own: BoundaryStopAsk = { reason: "long_run", waits: "a task" };
+    const declined: BoundaryStopAsk = { reason: "yield", declined: true };
+    expect(askOver(own, "long_run")).toBe(own);
+    expect(askOver(declined, "yield")).toBe(declined);
+  });
+
+  test("a turn already cut keeps the ask it was cut for", () => {
+    const cut: BoundaryStopAsk = { reason: "long_run", cut: true };
+    expect(askOver(cut, "yield")).toBe(cut);
+  });
 });
 
 type Turn = BoundaryTurn & { settle: () => void };
@@ -137,10 +176,16 @@ function gate(overrides: Partial<Turn> = {}) {
     declined: [] as string[],
     interrupts: 0,
     log: [] as string[],
+    guards: 0,
+    gateless: false,
   };
   const host = boundaryGateOf<Turn>({
     logger: { info: (event) => state.log.push(event) },
     turn: () => state.current,
+    guard: () => {
+      if (state.gateless) throw new Error("This runtime has no gate");
+      state.guards += 1;
+    },
     stopping: () => state.stopping,
     waitingOnPerson: () => state.waitingOnPerson,
     readiness: () => state.readiness,
@@ -312,6 +357,40 @@ describe("atToolBoundary", () => {
     expect(state.interrupts).toBe(0);
   });
 
+  test("a long run that cannot stop yet is not declined: the call is admitted, no gateway is told, and the next call is judged again", async () => {
+    const { host, state, turn } = gate({
+      boundaryStop: { reason: "long_run" },
+    });
+    state.readiness = { ok: false, reason: "tool_executing", background: true };
+
+    expect(await fate(atToolBoundary(host))).toBe("admitted");
+    expect(await fate(atToolBoundary(host))).toBe("admitted");
+    expect(state.declined).toEqual([]);
+    expect(turn.boundaryStop).toEqual({
+      reason: "long_run",
+      waits: "A background task is still running",
+    });
+    // Said once for the same reason, however many tools it holds through.
+    expect(state.log).toEqual(["worker.turn.long_run_waits"]);
+
+    state.readiness = READY;
+    expect(await fate(atToolBoundary(host))).toBe("held");
+    expect(state.interrupts).toBe(1);
+    expect(turn.boundaryStop).toMatchObject({ reason: "long_run", cut: true });
+  });
+
+  test("a long run no checkpoint would cover is judged again once one would", async () => {
+    const { host, state } = gate({ boundaryStop: { reason: "long_run" } });
+    state.uncovered = "the transcript is over its limit";
+
+    expect(await fate(atToolBoundary(host))).toBe("admitted");
+    expect(state.declined).toEqual([]);
+
+    state.uncovered = undefined;
+    expect(await fate(atToolBoundary(host))).toBe("held");
+    expect(state.interrupts).toBe(1);
+  });
+
   test("a decline of a turn already cut changes nothing", async () => {
     const { host, state, turn } = gate();
     const call = atToolBoundary(host);
@@ -324,5 +403,61 @@ describe("atToolBoundary", () => {
     turn.closed = true;
     turn.settle();
     expect(await fate(call)).toBe("refused");
+  });
+});
+
+describe("stand", () => {
+  test("stands the ask over the open turn and holds its next tool for the gate", () => {
+    const { host, state, turn } = gate({ boundaryStop: undefined });
+
+    host.stand("long_run");
+
+    expect(turn.boundaryStop).toEqual({ reason: "long_run" });
+    expect(state.guards).toBe(1);
+    expect(state.log).toEqual(["worker.boundary_stop.asked"]);
+  });
+
+  test("the platform's ask takes over a long run not yet cut, and is said once", () => {
+    const { host, state, turn } = gate({
+      boundaryStop: { reason: "long_run" },
+    });
+
+    host.stand("yield");
+    host.stand("yield");
+
+    expect(turn.boundaryStop).toEqual({ reason: "yield" });
+    expect(state.log).toEqual(["worker.boundary_stop.asked"]);
+  });
+
+  test("leaves a closed turn, and no turn, alone", () => {
+    const closed = gate({ boundaryStop: undefined, closed: true });
+    closed.host.stand("long_run");
+    expect(closed.turn.boundaryStop).toBeUndefined();
+    expect(closed.state.guards).toBe(0);
+
+    const none = gate({ boundaryStop: undefined });
+    none.state.current = undefined;
+    none.host.stand("long_run");
+    expect(none.state.guards).toBe(0);
+  });
+
+  test("on a runtime with no gate the platform's ask is declined, and a long run is left to run", () => {
+    const asked = gate({ boundaryStop: undefined });
+    asked.state.gateless = true;
+    asked.host.stand("yield");
+    expect(asked.turn.boundaryStop).toEqual({
+      reason: "yield",
+      declined: true,
+    });
+    expect(asked.state.declined).toEqual(["1"]);
+
+    const long = gate({ boundaryStop: undefined });
+    long.state.gateless = true;
+    long.host.stand("long_run");
+    expect(long.turn.boundaryStop).toEqual({
+      reason: "long_run",
+      waits: "The runtime has no gate to stop at",
+    });
+    expect(long.state.declined).toEqual([]);
   });
 });

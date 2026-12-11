@@ -1,7 +1,12 @@
 import { DEFAULT_CREDENTIAL_PORT } from "./credential.ts";
 import { type ProxyLogLevel, resolveProxyLogLevel } from "./logger.ts";
-import { type EgressDestination, parseDestinations } from "./policy.ts";
+import {
+  type EgressDestination,
+  normalizeHost,
+  parseDestinations,
+} from "./policy.ts";
 import { DEFAULT_PROXY_PORT } from "./proxy.ts";
+import type { BodyRoom } from "./request-bodies.ts";
 
 export type EgressProxyEnvironment = {
   /** The API's authorizer, which the credential routes ask per request. */
@@ -26,6 +31,15 @@ export type EgressProxyEnvironment = {
   EGRESS_PRIVATE_ALLOWLIST?: string | undefined;
   EGRESS_PROXY_HOST?: string | undefined;
   EGRESS_PROXY_PORT?: string | undefined;
+  /** Request body rooms in MiB, each over what the container's memory gives. */
+  EGRESS_BODY_ROOM_OBJECT_STORE_MIB?: string | undefined;
+  EGRESS_BODY_ROOM_MODEL_MIB?: string | undefined;
+  EGRESS_BODY_ROOM_OTHER_MIB?: string | undefined;
+  /**
+   * The worker gateway, the same value the scheduler hands workers: what
+   * the forward proxy sends there stands in the control line.
+   */
+  WORKER_GATEWAY_URL?: string | undefined;
   LOG_LEVEL?: string | undefined;
   [key: string]: string | undefined;
 };
@@ -33,8 +47,12 @@ export type EgressProxyEnvironment = {
 export type EgressProxyConfig = {
   allow: EgressDestination[];
   allowPrivate: EgressDestination[];
+  /** The rooms the env sets, in MiB; the others are solved from memory. */
+  bodyRoomMib: Partial<Record<BodyRoom, number>>;
   /** The credential routes, or null when this proxy has none. */
   credential: EgressCredentialConfig | null;
+  /** The control API workers call through the forward proxy, or null. */
+  gateway: EgressDestination | null;
   hostname: string;
   logLevel: ProxyLogLevel;
   port: number;
@@ -91,7 +109,9 @@ export function egressProxyConfigFromEnv(
   return {
     allow,
     allowPrivate,
+    bodyRoomMib: bodyRoomMib(environment),
     credential,
+    gateway: gateway(environment.WORKER_GATEWAY_URL),
     hostname: environment.EGRESS_PROXY_HOST ?? "0.0.0.0",
     logLevel: resolveProxyLogLevel(environment.LOG_LEVEL),
     port: port(
@@ -99,6 +119,29 @@ export function egressProxyConfigFromEnv(
       DEFAULT_PROXY_PORT,
       "EGRESS_PROXY_PORT",
     ),
+  };
+}
+
+/**
+ * The gateway's host and port as a worker's request names them. Null when
+ * unset, and for an https gateway: a worker reaches that through a CONNECT
+ * tunnel, which is never the control line's.
+ */
+function gateway(value: string | undefined): EgressDestination | null {
+  if (value === undefined || value === "") return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("WORKER_GATEWAY_URL is not a URL");
+  }
+  if (url.protocol === "https:") return null;
+  if (url.protocol !== "http:") {
+    throw new Error("WORKER_GATEWAY_URL must be http or https");
+  }
+  return {
+    host: normalizeHost(url.hostname),
+    port: url.port === "" ? 80 : Number(url.port),
   };
 }
 
@@ -158,6 +201,28 @@ function credentialConfig(
       "EGRESS_CREDENTIAL_PORT",
     ),
   };
+}
+
+const BODY_ROOM_VARIABLES = {
+  stored: "EGRESS_BODY_ROOM_OBJECT_STORE_MIB",
+  called: "EGRESS_BODY_ROOM_MODEL_MIB",
+  other: "EGRESS_BODY_ROOM_OTHER_MIB",
+} as const satisfies Record<BodyRoom, string>;
+
+function bodyRoomMib(
+  environment: EgressProxyEnvironment,
+): Partial<Record<BodyRoom, number>> {
+  const rooms: Partial<Record<BodyRoom, number>> = {};
+  for (const [room, name] of Object.entries(BODY_ROOM_VARIABLES)) {
+    const value = environment[name];
+    if (value === undefined || value === "") continue;
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      throw new Error(`${name} ${value} is not a positive whole number of MiB`);
+    }
+    rooms[room as BodyRoom] = parsed;
+  }
+  return rooms;
 }
 
 function port(

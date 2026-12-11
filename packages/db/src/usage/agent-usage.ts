@@ -9,8 +9,8 @@ import {
   type UsageFacts,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { adminByManagingRole } from "../access-control/index.ts";
-import { lockPeople, UUID } from "../control-shared.ts";
+import { adminByManagingRole, lockPeople } from "../access-control/index.ts";
+import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {

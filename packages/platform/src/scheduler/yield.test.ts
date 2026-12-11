@@ -5,9 +5,7 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import {
-  longShare,
   type OwnerFacts,
-  planLaunches,
   SEAT_RULES,
   type WaitingSession,
 } from "./launch-order.ts";
@@ -27,8 +25,10 @@ const T0 = Date.parse("2026-12-06T00:00:00Z");
 const NOW_S = 100_000;
 const at = (seconds: number) => new Date(T0 + seconds * 1_000);
 const HOLD_MS = SEAT_RULES.slotHoldSec * 1_000;
-const AFTER_S = SEAT_RULES.turnYieldAfterSec;
-const AFTER_MS = AFTER_S * 1_000;
+/** Long work's turn time: a turn is asked only once it ran past it. */
+const AFTER_MS = SEAT_RULES.longTurnSec * 1_000;
+/** A second past it: the least a turn the tests ask has run. */
+const AFTER_S = SEAT_RULES.longTurnSec + 1;
 /** Ten slots at the default share: one slot is an owner's share. */
 const SLOTS = 100 / SEAT_RULES.ownerSharePercent;
 const owner = (key: string) => queueOwnerKeySchema.parse(key);
@@ -52,10 +52,14 @@ const waits = (who: string, waitedS: number, long = false): WaitingSession => ({
   source: CHAT,
   since: at(NOW_S - waitedS),
   releasedAt: null,
+  waitedMs: waitedS * 1_000,
   long,
 });
 
-/** A turn of `who` that has run `ranS` seconds. */
+/**
+ * A turn of `who` that has run `ranS` seconds, its work asked for as it
+ * started unless `over` says otherwise.
+ */
 const turn = (
   who: string,
   ranS: number,
@@ -66,6 +70,8 @@ const turn = (
   source: CHAT,
   ranMs: ranS * 1_000,
   asked: false,
+  requestedAt: at(NOW_S - ranS),
+  yieldedRecently: false,
   ...over,
 });
 
@@ -73,11 +79,10 @@ const turn = (
 const pass = (over: Partial<YieldFacts>): YieldFacts => ({
   enabled: true,
   afterMs: AFTER_MS,
+  askAfterWaitMs: SEAT_RULES.yieldAskAfterWaitMs,
   holdMs: HOLD_MS,
   slotLimit: SLOTS,
   ownerSharePercent: SEAT_RULES.ownerSharePercent,
-  longSharePercent: SEAT_RULES.longSharePercent,
-  longRunning: 0,
   free: 0,
   returning: 0,
   owners: [],
@@ -104,10 +109,10 @@ describe("yieldsWanted", () => {
     ).toEqual({ ask: [mine.sessionId], withdraw: [] });
   });
 
-  test("the owner running most gives up its longest-running turn first", () => {
-    const short = turn("agent:big", AFTER_S + 10);
+  test("the owner running most gives up the work asked for last, not its longest-running turn", () => {
+    const latest = turn("agent:big", AFTER_S + 10);
     const longest = turn("agent:big", AFTER_S + 500);
-    const other = turn("agent:mid", AFTER_S + 900);
+    const other = turn("agent:mid", AFTER_S + 5);
     const verdict = yieldsWanted(
       pass({
         owners: [
@@ -116,48 +121,157 @@ describe("yieldsWanted", () => {
           runs("agent:new", 0),
         ],
         waiting: [waits("agent:new", 60)],
-        turns: [short, other, longest],
+        turns: [longest, other, latest],
       }),
     );
-    expect(verdict.ask).toEqual([longest.sessionId]);
+    expect(verdict.ask).toEqual([latest.sessionId]);
   });
 
   test("a second waiting session takes the next turn of whoever then runs most", () => {
     const a1 = turn("agent:a", AFTER_S + 500);
     const a2 = turn("agent:a", AFTER_S + 400);
-    const b1 = turn("agent:b", AFTER_S + 900);
+    const b1 = turn("agent:b", AFTER_S + 300);
     const verdict = yieldsWanted(
       pass({
-        // After a1 goes the two run the same, and b's turn ran longer.
+        // After a2 goes the two run the same, and b's work was asked for
+        // after a1's.
         owners: [runs("agent:a", 6), runs("agent:b", 5), runs("agent:new", 0)],
         waiting: [waits("agent:new", 60), waits("agent:newer", 50)],
-        turns: [a2, b1, a1],
+        turns: [a1, b1, a2],
       }),
     );
-    expect(verdict.ask).toEqual([a1.sessionId, b1.sessionId]);
+    expect(verdict.ask).toEqual([a2.sessionId, b1.sessionId]);
   });
 
-  test("work the long share holds back asks no turn to yield, however long the turn ran", () => {
+  test("a turn carried on from a yield is ordered by when its work was first asked for, not by when it was carried", () => {
+    // Carried just now, its work asked for an hour ago: the turn asked for
+    // since then gives its slot first.
+    const carried = turn("agent:big", AFTER_S + 5, {
+      requestedAt: at(NOW_S - 3_600),
+    });
+    const later = turn("agent:big", AFTER_S + 900, {
+      requestedAt: at(NOW_S - 1_800),
+    });
+    const verdict = yieldsWanted(
+      pass({
+        owners: [runs("agent:big", 6), runs("agent:new", 0)],
+        waiting: [waits("agent:new", 60)],
+        turns: [carried, later],
+      }),
+    );
+    expect(verdict.ask).toEqual([later.sessionId]);
+  });
+
+  test("the order a turn is asked by, as a truth table: the owner running most, then not yielded just now, then the work asked for last", () => {
+    // Every pair of turns that differ in at least one key: which one is
+    // asked follows the keys in this order, each read only on a tie.
+    type Cell = { big: boolean; recent: boolean; late: boolean };
+    const cells: Cell[] = [];
+    for (const big of [true, false]) {
+      for (const recent of [true, false]) {
+        for (const late of [true, false]) cells.push({ big, recent, late });
+      }
+    }
+    const rank = (c: Cell) => [c.big ? 0 : 1, c.recent ? 1 : 0, c.late ? 0 : 1];
+    const ahead = (a: Cell, b: Cell) => {
+      const [ra, rb] = [rank(a), rank(b)];
+      for (let i = 0; i < ra.length; i += 1) {
+        if (ra[i] !== rb[i]) return (ra[i] ?? 0) < (rb[i] ?? 0);
+      }
+      return false;
+    };
+    let pairs = 0;
+    for (const a of cells) {
+      for (const b of cells) {
+        if (a === b || (!ahead(a, b) && !ahead(b, a))) continue;
+        const make = (c: Cell, n: number) =>
+          turn(
+            c.big ? "agent:big" : `agent:small-${n}`,
+            AFTER_S + (c.late ? 10 : 600),
+            { yieldedRecently: c.recent },
+          );
+        const ta = make(a, 1);
+        const tb = make(b, 2);
+        const verdict = yieldsWanted(
+          pass({
+            owners: [
+              runs("agent:big", 6),
+              runs("agent:small-1", 3),
+              runs("agent:small-2", 3),
+              runs("agent:new", 0),
+            ],
+            waiting: [waits("agent:new", 60)],
+            turns: [tb, ta],
+          }),
+        );
+        expect(verdict.ask).toEqual([
+          ahead(a, b) ? ta.sessionId : tb.sessionId,
+        ]);
+        pairs += 1;
+      }
+    }
+    expect(pairs).toBeGreaterThan(40);
+  });
+
+  test("a session that yielded just now stands behind the others, and still yields when it is the only turn left", () => {
+    const recent = turn("agent:big", AFTER_S + 10, { yieldedRecently: true });
+    const other = turn("agent:big", AFTER_S + 900);
     const facts = pass({
-      longRunning: longShare(SLOTS),
+      owners: [runs("agent:big", 6), runs("agent:new", 0)],
+      waiting: [waits("agent:new", 60)],
+      turns: [recent, other],
+    });
+    expect(yieldsWanted(facts).ask).toEqual([other.sessionId]);
+    expect(yieldsWanted({ ...facts, turns: [recent] }).ask).toEqual([
+      recent.sessionId,
+    ]);
+  });
+
+  test("a short session asks no turn until it waited past ten seconds on the storage clock, wherever the scheduler's clock stands", () => {
+    const mine = turn("agent:me", AFTER_S);
+    const facts = (waitedMs: number, skewMs = 0) =>
+      pass({
+        owners: [runs("agent:me", 2), runs("agent:new", 0)],
+        waiting: [{ ...waits("agent:new", 0), waitedMs }],
+        turns: [mine],
+        now: at(NOW_S + skewMs / 1_000),
+      });
+    expect(SEAT_RULES.yieldAskAfterWaitMs).toBe(10_000);
+    for (const skewMs of [-5_000, 0, 5_000]) {
+      expect(yieldsWanted(facts(9_999, skewMs))).toEqual(NOTHING);
+      expect(yieldsWanted(facts(10_000, skewMs))).toEqual(NOTHING);
+      expect(yieldsWanted(facts(10_001, skewMs)).ask).toEqual([mine.sessionId]);
+    }
+  });
+
+  test("a turn is asked only once it ran past long work's turn time", () => {
+    const facts = (ranMs: number) =>
+      pass({
+        owners: [runs("agent:me", 2), runs("agent:new", 0)],
+        waiting: [waits("agent:new", 60)],
+        turns: [{ ...turn("agent:me", 0), ranMs }],
+      });
+    expect(SEAT_RULES.longTurnSec).toBe(300);
+    expect(yieldsWanted(facts(AFTER_MS - 1))).toEqual(NOTHING);
+    expect(yieldsWanted(facts(AFTER_MS))).toEqual(NOTHING);
+    expect(yieldsWanted(facts(AFTER_MS + 1)).ask).toHaveLength(1);
+  });
+
+  test("long work in line asks no turn to yield, however long the turn ran", () => {
+    const facts = pass({
       owners: [runs("agent:me", 7), runs("agent:new", 0)],
       waiting: [waits("agent:new", 60, true)],
       turns: [turn("agent:me", AFTER_S), turn("agent:me", AFTER_S * 4)],
     });
-    // The line itself gives that session no slot while long work is full.
-    expect(
-      planLaunches({ ...facts, seats: 1 }).heldBack.map(String),
-    ).toHaveLength(1);
     expect(yieldsWanted(facts)).toEqual(NOTHING);
   });
 
-  test("a turn that yields keeps its place in the long share: its slot goes to the short session, not to long work that waited longer", () => {
+  test("a slot a turn yields goes to the short session, not to long work that waited longer", () => {
     const mine = turn("agent:me", AFTER_S);
     const held = waits("agent:long", 3_600, true);
     const person = waits("agent:new", 60);
     const verdict = verdictOf(
       pass({
-        longRunning: longShare(SLOTS),
         owners: [
           runs("agent:me", 7),
           runs("agent:long", 0),
@@ -171,13 +285,11 @@ describe("yieldsWanted", () => {
     expect(verdict.takers).toEqual([person.sessionId]);
   });
 
-  test("long work asks no turn to yield even with room in the long share, and a turn carried back asks none either", () => {
+  test("long work asks no turn to yield, and a turn carried back asks none either", () => {
     const back = { ...waits("agent:back", 3_600), carriesYield: true };
     const asked = turn("agent:me", AFTER_S + 5, { asked: true });
     const verdict = verdictOf(
       pass({
-        longRunning: longShare(SLOTS) - 2,
-        longHeld: longShare(SLOTS) - 3,
         owners: [runs("agent:me", 7), runs("agent:back", 0)],
         waiting: [waits("agent:first", 120, true), back],
         turns: [asked, turn("agent:me", AFTER_S)],
@@ -196,8 +308,6 @@ describe("yieldsWanted", () => {
     const person = waits("agent:new", 60);
     const verdict = verdictOf(
       pass({
-        longRunning: longShare(SLOTS),
-        longHeld: longShare(SLOTS) - 1,
         owners: [
           runs("agent:me", 7),
           runs("agent:back", 0),
@@ -212,12 +322,10 @@ describe("yieldsWanted", () => {
     expect(verdict.takers).toEqual([person.sessionId]);
   });
 
-  test("long work a free slot goes to fills the long share: the long work behind it asks no turn to yield", () => {
+  test("a free slot goes to the long work first in line: the long work behind it asks no turn to yield", () => {
     expect(
       yieldsWanted(
         pass({
-          // One long slot left, and the free slot's taker fills it.
-          longRunning: longShare(SLOTS) - 1,
           free: 1,
           owners: [runs("agent:me", 2)],
           waiting: [
@@ -432,15 +540,15 @@ describe("yieldsWanted", () => {
   test("yieldsWanted answers every cell of the table and asks in one", () => {
     // waiting owner (another running fewer, another running as many, the
     // turn's own) × ran (past, under) × room (none, a slot coming) ×
-    // switched (on, off) × the wait (short work, long work the full share
-    // holds back, long work carrying a yielded turn on).
+    // switched (on, off) × the wait (short work, long work, long work
+    // carrying a yielded turn on).
     let cells = 0;
     let asks = 0;
     for (const who of ["fewer", "same", "own"] as const) {
       for (const ran of [AFTER_S, AFTER_S - 1]) {
         for (const returning of [0, 1]) {
           for (const enabled of [true, false]) {
-            for (const wait of ["short", "held back", "coming back"] as const) {
+            for (const wait of ["short", "long", "coming back"] as const) {
               cells += 1;
               const waiter: WaitingSession = {
                 ...waits(
@@ -454,7 +562,6 @@ describe("yieldsWanted", () => {
                 pass({
                   enabled,
                   returning,
-                  longRunning: longShare(SLOTS),
                   owners: [
                     runs("agent:me", 2),
                     runs("agent:other", who === "same" ? 2 : 0),
@@ -463,9 +570,8 @@ describe("yieldsWanted", () => {
                   turns: [turn("agent:me", ran)],
                 }),
               );
-              // Only a short session asks: long work the share holds back
-              // takes no slot, and a turn carried back would trade one long
-              // turn for another.
+              // Only a short session asks: long work or a turn carried back
+              // would trade one long turn for another.
               const expected =
                 who === "fewer" &&
                 ran >= AFTER_S &&

@@ -4,6 +4,7 @@ import { agentDescriptionSchema, agentSlugSchema } from "../agents/agents.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
+  opaqueCursorSchema,
   receiptIdSchema,
 } from "../shared/index.ts";
 import { TEAM_LIST_LIMIT, teamIdSchema, teamNameSchema } from "./teams.ts";
@@ -16,9 +17,6 @@ import { TEAM_LIST_LIMIT, teamIdSchema, teamNameSchema } from "./teams.ts";
 export const AGENT_USAGE_SCOPE_VALUES = ["workspace", "private"] as const;
 export const agentUsageScopeSchema = z.enum(AGENT_USAGE_SCOPE_VALUES);
 
-/** The most teams one agent lists. */
-export const AGENT_USAGE_TEAM_MAX = 50;
-
 /**
  * The whole setting is replaced. `private` names at least one team and
  * `workspace` none; a person is not a target here, only a team.
@@ -26,9 +24,7 @@ export const AGENT_USAGE_TEAM_MAX = 50;
 export const putAgentUsageRequestSchema = z
   .object({
     scope: agentUsageScopeSchema,
-    teams: z
-      .array(z.object({ id: teamIdSchema }).strict())
-      .max(AGENT_USAGE_TEAM_MAX),
+    teams: z.array(z.object({ id: teamIdSchema }).strict()),
   })
   .strict()
   .superRefine((request, ctx) => {
@@ -92,10 +88,20 @@ export const usableAgentSchema = z
   })
   .strict();
 
+export const listUsableAgentsQuerySchema = z.object({
+  cursor: opaqueCursorSchema.optional(),
+});
+
+// `next_cursor` is left out on the last page, so a client from before pages
+// reads the same answer whenever one page holds every usable agent.
 export const listUsableAgentsResponseSchema = z
-  .object({ items: z.array(usableAgentSchema).max(TEAM_LIST_LIMIT) })
+  .object({
+    items: z.array(usableAgentSchema).max(TEAM_LIST_LIMIT),
+    next_cursor: opaqueCursorSchema.optional(),
+  })
   .strict();
 
+export type ListUsableAgentsQuery = z.infer<typeof listUsableAgentsQuerySchema>;
 export type UsableAgent = z.infer<typeof usableAgentSchema>;
 export type ListUsableAgentsResponse = z.infer<
   typeof listUsableAgentsResponseSchema

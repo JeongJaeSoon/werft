@@ -21,6 +21,7 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { CONVERSATION_TURN_EXIT, main } from "../cli/conversation-turn.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import {
   assertConversationTurnDispatch,
@@ -34,7 +35,6 @@ import {
   OPERATOR_TURN_TAKE_MS,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
-import { CONVERSATION_TURN_EXIT, main } from "./conversation-turn.ts";
 
 const CURRENT = ["runtime", "bearer", "current", "0123456789abcdef"].join("-");
 const PREVIOUS = ["runtime", "bearer", "previous", "0123456789abcdef"].join(
@@ -174,10 +174,15 @@ function operatorHarness(
     realTime?: boolean;
     /** The kind of the conversation the turn is in. */
     place?: "channel" | "dm";
+    /** The operator's clock moves this far on every read. */
+    stepMs?: number;
   } = {},
 ) {
   let clock = Date.parse("2026-11-24T00:00:00.000Z");
   const now = () => new Date(options.realTime ? Date.now() : clock);
+  let reads = 0;
+  const operatorNow = () =>
+    new Date(now().getTime() + (options.stepMs ?? 0) * reads++);
   const queue = createMemoryConversationTurnQueue();
   const queued: unknown[] = [];
   const turns = createConversationRuntimeTurns({
@@ -253,7 +258,7 @@ function operatorHarness(
       },
     } as never,
     runtimeKinds: ["claude_agent_sdk"],
-    now,
+    now: operatorNow,
   });
   const request = {
     workspace_id: WORKSPACE,
@@ -263,7 +268,17 @@ function operatorHarness(
     text: "hello there",
     operator: { user: "ops", host: "api-host" },
   } as never;
-  return { turns, operator, issued, ended, request, queued };
+  return {
+    turns,
+    operator,
+    issued,
+    ended,
+    request,
+    queued,
+    advance(ms: number) {
+      clock += ms;
+    },
+  };
 }
 
 describe("an operator's conversation turn", () => {
@@ -271,6 +286,19 @@ describe("an operator's conversation turn", () => {
     const h = operatorHarness();
     expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
     expect(h.issued).toEqual([]);
+  });
+
+  test("counts a runtime as asking for 40 seconds after its last poll, twice the longest poll, and not a millisecond more", async () => {
+    // Ends the run once the permit is asked for.
+    const h = operatorHarness({ issue: () => ({ outcome: "unknown_agent" }) });
+    expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
+    h.advance(40_000);
+    expect(await h.operator.run(h.request)).toEqual({
+      outcome: "unknown_agent",
+    });
+    h.advance(1);
+    expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
+    expect(h.issued).toHaveLength(1);
   });
 
   test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {
@@ -519,7 +547,8 @@ describe("an operator's conversation turn", () => {
   });
 
   test("an operator's turn, called as a mention is, is queued to wait 30 s all the same", async () => {
-    const h = operatorHarness({ realTime: true, decided: true });
+    // A clock that moves between two reads would cut the wait short.
+    const h = operatorHarness({ realTime: true, decided: true, stepMs: 1 });
     expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
     const running = h.operator.run(h.request);
     const turn = await h.turns.nextTurn({ runtimeId, waitMs: 2_000 });

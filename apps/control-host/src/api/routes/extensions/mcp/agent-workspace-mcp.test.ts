@@ -7,7 +7,6 @@ import {
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
-  SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "@werft-ai/contracts";
 import {
   type AgentWorkspaceMcpServerRow,
@@ -294,16 +293,11 @@ describe("the agent workspace MCP servers API", () => {
         })
       ).status,
     ).toBe(404);
-    const tooMany = Array.from(
-      { length: SESSION_WORKSPACE_MCP_SERVERS_MAX + 1 },
-      () => crypto.randomUUID(),
-    );
     for (const bad of [
       {},
       { server_ids: "tracker" },
       { server_ids: ["tracker"] },
       { server_ids: [], extra: 1 },
-      { server_ids: tooMany },
     ]) {
       expect(
         (await call("PUT", serversPath(), { cookie: owner, body: bad })).status,

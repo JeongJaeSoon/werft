@@ -13,7 +13,7 @@
 import { pct } from "./report.ts";
 import {
   type ChatSpec,
-  CONVERSATION_SLOTS_MIN,
+  CONVERSATION_CELLS_MIN,
   type ModelCall,
 } from "./scenario.ts";
 
@@ -316,14 +316,14 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
     );
   }
   await ownerSend("PATCH", "/v1/installation-config", {
-    conversation_slots: conversationSlotsOf(chat),
+    conversation_cells: conversationCellsOf(chat),
   });
   return channels;
 }
 
 /** The scene's chat slots, raised to the product's least. */
-export const conversationSlotsOf = (chat: ChatSpec) =>
-  Math.max(CONVERSATION_SLOTS_MIN, chat.slots);
+export const conversationCellsOf = (chat: ChatSpec) =>
+  Math.max(CONVERSATION_CELLS_MIN, chat.slots);
 
 export type ChatPlay = {
   slackUrl: string;

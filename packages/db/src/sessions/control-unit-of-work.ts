@@ -20,14 +20,12 @@ import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
 import { renameAtomic } from "../agents/rename-control.ts";
+import { sendNoticesAs } from "../commit-notices.ts";
 import {
   BindingMoved,
-  type ControlStageMeasure,
-  earliestUnknownTurn,
   expireOverdueReceipts,
   type IdempotencyScope,
   INPUT_RECEIPT_OPERATIONS,
-  openControl,
 } from "../control-shared.ts";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -46,6 +44,11 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { closeAtomic } from "./close-control.ts";
+import {
+  type ControlStageMeasure,
+  earliestUnknownTurn,
+  openControl,
+} from "./control-locks.ts";
 import { logControlResult } from "./control-observability.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
 import { pauseAtomic } from "./pause-control.ts";
@@ -78,7 +81,7 @@ import {
 const TERMINATE = "terminate";
 export const REVOKE_EXECUTION = "revoke_execution";
 
-export { earliestUnknownTurn } from "../control-shared.ts";
+export { earliestUnknownTurn } from "./control-locks.ts";
 
 /**
  * The receipt a terminate settles with once its execution is gone; the same
@@ -492,7 +495,9 @@ export function createPostgresSessionControl(
         if (options.connect) {
           client = await measure("pool_checkout_ms", options.connect);
         }
-        const transactionDb = client ? drizzle(client, { schema }) : db;
+        const transactionDb = client
+          ? sendNoticesAs(drizzle(client, { schema }), db)
+          : db;
         for (let attempt = 1; ; attempt += 1) {
           attempts = attempt;
           const transactionStarted = performance.now();

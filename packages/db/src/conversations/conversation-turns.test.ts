@@ -380,18 +380,72 @@ describe("conversation turns (0345)", () => {
       ).id;
     });
 
-    const take = (key: string, body: string) =>
+    const take = (
+      key: string,
+      body: string,
+      topicId: ConversationTopicId | null = null,
+    ) =>
       createPostgresConversationInputStore(db).takeWebInput({
         workspaceId,
         agentId,
         requesterUserId: personId,
         conversationId: dmId,
-        topicId: null,
+        topicId,
         clientMessageId: clientMessageIdSchema.parse(key),
         body,
       });
 
+    // The agent's own Slack app (one), installed in `team`.
+    let appId: string | null = null;
+    const installApp = async (team: string, status = "verified") => {
+      if (appId === null) {
+        appId = `A${randomUUID().slice(0, 8).toUpperCase()}`;
+        await client.query(
+          "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url) VALUES ($1, $2, 'agent', $3, 'created', $4, '1.1', 'https://console.example/cb')",
+          [randomUUID(), workspaceId, agentId, appId],
+        );
+      }
+      const installId = randomUUID();
+      await client.query(
+        `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status, bot_user_id, verified_at, revoked_at)
+         VALUES ($1, $2, $3, $4, $5, 'U0BOT', now(), CASE WHEN $5 = 'revoked' THEN now() END)`,
+        [installId, workspaceId, appId, team, status],
+      );
+      return installId;
+    };
+    const linkPerson = (team: string) =>
+      client.query(
+        "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, 'U0PERSON', 'slack_oidc', now())",
+        [randomUUID(), workspaceId, personId, team],
+      );
+
+    test("a linked person's web DM message is owed a mirror only when the agent's Slack app is installed, not revoked, in their team", async () => {
+      appId = null;
+      await linkPerson(TEAM);
+      expect(await take("key-no-app", "no app")).toMatchObject({
+        receipt: { slackMirror: "not_target" },
+      });
+      const elsewhere = await installApp("T0ELSEWHERE");
+      expect(elsewhere).toBeString();
+      expect(await take("key-other-team", "other team")).toMatchObject({
+        receipt: { slackMirror: "not_target" },
+      });
+      const install = await installApp(TEAM, "revoked");
+      expect(await take("key-revoked", "revoked")).toMatchObject({
+        receipt: { slackMirror: "not_target" },
+      });
+      await client.query(
+        "UPDATE slack_installations SET status = 'verified', revoked_at = NULL WHERE id = $1",
+        [install],
+      );
+      expect(await take("key-live", "live")).toMatchObject({
+        receipt: { slackMirror: "pending" },
+      });
+    });
+
     test("a web input wakes the Slack role only when Slack has a thread to mirror it into", async () => {
+      appId = null;
+      await installApp(TEAM);
       const woken: string[] = [];
       await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
         woken.push(payload);
@@ -469,7 +523,9 @@ describe("conversation turns (0345)", () => {
          VALUES ($1, $2, $3, $4, 2, 'user', $5, 'key-old', 'written before', 'not_target')`,
         [oldId, workspaceId, agentId, first.receipt.topicId, personId],
       );
-      expect(await take("key-old", "written before")).toMatchObject({
+      expect(
+        await take("key-old", "written before", first.receipt.topicId),
+      ).toMatchObject({
         outcome: "replayed",
         receipt: { inputId: oldId },
       });
@@ -487,6 +543,52 @@ describe("conversation turns (0345)", () => {
           "SELECT count(*) AS n FROM conversation_turns WHERE origin = 'web_input'",
         ),
       ).toBe(1);
+    });
+
+    test("a web input naming another workspace's conversation is refused and writes no input or turn row", async () => {
+      const opened = await take("key-own", "in my own workspace");
+      if (opened.outcome !== "taken") throw new Error(opened.outcome);
+      // The person is a member there too, so only the conversation's own
+      // workspace stands between them and this agent's DM.
+      const elsewhere = randomUUID();
+      await client.query(
+        "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'elsewhere', 'elsewhere')",
+        [elsewhere],
+      );
+      await client.query(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [elsewhere, personId],
+      );
+      const fromElsewhere = (topicId: ConversationTopicId | null) =>
+        createPostgresConversationInputStore(db).takeWebInput({
+          workspaceId: elsewhere,
+          agentId,
+          requesterUserId: personId,
+          conversationId: dmId,
+          topicId,
+          clientMessageId: clientMessageIdSchema.parse(
+            topicId === null ? "key-new-topic" : "key-old-topic",
+          ),
+          body: "from the other workspace",
+        });
+      await expect(fromElsewhere(null)).rejects.toThrow(
+        "is no conversation of agent",
+      );
+      await expect(fromElsewhere(opened.receipt.topicId)).rejects.toThrow(
+        "is no conversation of agent",
+      );
+      expect(await count("SELECT count(*) AS n FROM conversation_inputs")).toBe(
+        1,
+      );
+      expect(await count("SELECT count(*) AS n FROM conversation_turns")).toBe(
+        1,
+      );
+      expect(
+        await count(
+          "SELECT count(*) AS n FROM conversation_topics WHERE workspace_id = $1",
+          [elsewhere],
+        ),
+      ).toBe(0);
     });
   });
 });

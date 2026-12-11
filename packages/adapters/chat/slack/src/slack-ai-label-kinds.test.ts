@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  SLACK_INTERACTION_ACTIONS,
+  SLACK_NOTICE_MESSAGES,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
+import {
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceAiLabel,
   type SurfaceCardClaim,
@@ -12,7 +17,11 @@ import { createRowDelivery } from "./outbox-delivery.ts";
 import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
-import { SLACK_TEXT_MAX, slackOutboxText } from "./slack-outbox-render.ts";
+import {
+  SLACK_TEXT_MAX,
+  slackOutboxPresentation,
+  slackOutboxText,
+} from "./slack-outbox-render.ts";
 import { mapCodeAndText } from "./slack-presentation.ts";
 import { slackTextSections } from "./slack-sections.ts";
 
@@ -22,17 +31,19 @@ import { slackTextSections } from "./slack-sections.ts";
 // Whether each kind carries the line; a kind missing here fails the test.
 const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   reply: true,
-  notice: true,
-  failure_notice: true,
   input_notice: true,
   welcome: true,
-  action_notice: true,
-  model_notice: true,
-  approval_dm: true,
-  channel_notice: true,
   progress: true,
   conversation_reply: true,
-  emergency_stop_notice: true,
+  task_proposal: true,
+  // Werft's own lines, shown grey with no AI line.
+  notice: false,
+  failure_notice: false,
+  action_notice: false,
+  model_notice: false,
+  approval_dm: false,
+  channel_notice: false,
+  emergency_stop_notice: false,
   // A person's own words under their name.
   instruction: false,
   input_mirror: false,
@@ -278,7 +289,11 @@ describe("the AI line on outbox rows", () => {
               // A conversation's answer only exists under `on`, and names
               // its own requester.
               if (kind !== "conversation_reply" && !(on && labelled)) {
-                expect(JSON.stringify(sent)).not.toContain("Werft");
+                for (const any of ["ko", "ja", "en"] as const) {
+                  expect(JSON.stringify(sent)).not.toContain(
+                    slackAiLabelText(any),
+                  );
+                }
                 continue;
               }
               const last = sent.at(-1);
@@ -323,6 +338,47 @@ describe("the AI line on outbox rows", () => {
         ],
       },
     );
+  });
+
+  test("a task proposal goes out as its words in plain text over its proposal's [Start], the AI line last, and never as text alone", () => {
+    const proposalId = crypto.randomUUID() as TaskProposalId;
+    const words =
+      "The nightly build keeps failing, <@U0A>. I can look into it.";
+    const claim = row("task_proposal", {
+      sessionId: null,
+      sessionLinkId: null,
+      body: { text: words, locale: "en", proposal_id: proposalId },
+    });
+    const label = { requestedBy: null };
+    expect(slackOutboxPresentation(claim, undefined, label)).toEqual({
+      kind: "blocks",
+      blocks: [
+        // Plain text: what looks like a mention notifies no one.
+        {
+          type: "section",
+          text: { type: "plain_text", text: words, emoji: false },
+        },
+        {
+          type: "actions",
+          elements: [
+            expect.objectContaining({
+              action_id: SLACK_INTERACTION_ACTIONS.proposalStart,
+              value: JSON.stringify({ p: proposalId }),
+              text: expect.objectContaining({
+                text: SLACK_NOTICE_MESSAGES.en.proposalStart,
+              }),
+            }),
+          ],
+        },
+        slackAiLabelBlock("en"),
+      ],
+      // Refused by Slack, the row fails: its words without the button
+      // would be a proposal nobody can start.
+      fallback: false,
+    });
+    // While the rollout is not on there is no line, and the button stays.
+    const bare = slackOutboxPresentation(claim, undefined, undefined);
+    expect(bare.kind === "blocks" ? bare.blocks.length : 0).toBe(2);
   });
 
   test("a row with no requester has the AI line alone, never a mention", async () => {
@@ -559,13 +615,102 @@ describe("the AI line on outbox rows", () => {
   });
 
   for (const kind of ["failure_notice", "notice"] as const) {
-    test(`${kind}: refused blocks go again as text that keeps the line`, async () => {
+    test(`${kind}: a grey line with no AI line, its refused blocks going again as its words`, async () => {
       const sent = await deliver(row(kind), ADA, { refuseBlocks: true });
       expect(sent).toHaveLength(2);
+      expect(sent[0]?.text).toBe("Done.");
+      expect(sent[0]?.blocks).toEqual([
+        {
+          type: "context",
+          elements: [
+            { type: "mrkdwn", text: "ℹ️ Werft 안내 · Done.", verbatim: true },
+          ],
+        },
+      ]);
       expect(sent[1]?.blocks).toBeUndefined();
-      expect(sent[1]?.text).toBe("Done.\n\nAI 에이전트 · Werft");
+      expect(sent[1]?.text).toBe("Done.");
     });
   }
+
+  test("a conversation's Werft line is a grey line; its answer keeps the AI line", async () => {
+    const line = row("conversation_reply", {
+      body: { text: "Done.", locale: "ko", look: "notice" },
+    });
+    const [said] = await deliver(line, ADA);
+    expect(said?.text).toBe("Done.");
+    expect(said?.blocks).toEqual([
+      {
+        type: "context",
+        elements: [
+          { type: "mrkdwn", text: "ℹ️ Werft 안내 · Done.", verbatim: true },
+        ],
+      },
+    ]);
+    const [answer] = await deliver(row("conversation_reply"), ADA);
+    expect(answer?.text).toEndWith("AI 에이전트 · Werft");
+  });
+
+  // Branch, repository and model names come from outside Werft: in the grey
+  // line they read as the words they are, never as a link or a mention.
+  test("words from outside in a grey line stay words; a bare URL is linked", async () => {
+    const text =
+      "Pushed to #release-notes by x@ada for acme/web on claude-x@2026 " +
+      "@channel see https://github.com/acme/web/pull/7";
+    const [said] = await deliver(
+      row("action_notice", {
+        body: { text, locale: "en", mention_user_ids: [] },
+      }),
+      ADA,
+    );
+    const line = (
+      said?.blocks?.[0] as {
+        elements: { type: string; text: string; verbatim?: boolean }[];
+      }
+    ).elements[0];
+    expect(line?.verbatim).toBe(true);
+    expect(line?.text).toBe(
+      "ℹ️ Werft notice · Pushed to #release-notes by x@ada for acme/web on " +
+        "claude-x@2026 see <https://github.com/acme/web/pull/7>",
+    );
+    expect(said?.text).not.toContain("@channel");
+  });
+
+  // The render joins the prefix to the text: the guard reads the line as
+  // Slack will, not only the text before it.
+  test("the guard reads the grey line as rendered, its prefix included", () => {
+    const seen: string[] = [];
+    const presentation = slackOutboxPresentation(
+      row("notice", { body: { text: "Done.", locale: "en" } }),
+      (text) => {
+        seen.push(text);
+        return text.replace("ℹ️ ", "");
+      },
+    );
+    expect(seen).toContain("ℹ️ Werft notice · Done.");
+    expect(presentation).toEqual({
+      kind: "blocks",
+      blocks: [
+        {
+          type: "context",
+          elements: [
+            { type: "mrkdwn", text: "Werft notice · Done.", verbatim: true },
+          ],
+        },
+      ],
+      fallback: true,
+    });
+  });
+
+  test("a failure notice's card keeps its own blocks and the AI line", async () => {
+    const card = row("failure_notice", {
+      body: { text: "Start fresh?", locale: "ko", blocks: CARD_BLOCKS },
+    });
+    const [said] = await deliver(card, ADA);
+    expect(said?.blocks).toEqual([
+      ...CARD_BLOCKS,
+      slackAiLabelBlock("ko", "Ada"),
+    ]);
+  });
 
   test("a progress edit keeps the line, as blocks or as text when refused", async () => {
     const progress = { ts: "1700000000.000200", reposted: false };

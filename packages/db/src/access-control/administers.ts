@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { UUID } from "../control-shared.ts";
+import { RELEASE_CARD_REFS } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
@@ -27,7 +28,6 @@ import {
   users,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { RELEASE_CARD_REFS } from "./release-card-refs.ts";
 
 // Aliased: callers pass an outer `agents.id` as `agentId`.
 const managed = alias(agents, "managed_agent");
@@ -265,7 +265,7 @@ export function agentPublished(
 /**
  * The one answer to "may `userId` reach this agent at all, published or
  * not": it is published, or they administer it, or they are a workspace
- * owner or admin. `insideAgent`, `agentUsable`, the locked re-judgements
+ * admin. `insideAgent`, `agentUsable`, the locked re-judgements
  * (requester-locks.ts) and the usage facts (agent-usage.ts) all hold to it,
  * so an unpublished agent is hidden from its managing team's members and its
  * usage teams on every path alike.

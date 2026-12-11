@@ -3,6 +3,7 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   MemoryAccess,
   ModelCutCause,
@@ -13,6 +14,7 @@ import type {
   SessionExtension,
   SpecSource,
   WorkerEvent,
+  WorkspaceMcpLeftOut,
   WorkspaceRepository,
 } from "@werft-ai/contracts";
 import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
@@ -45,6 +47,23 @@ export type WorkerFence = {
 export type FenceRejection = {
   outcome: "stale_epoch" | "lease_expired";
 };
+
+/** The digest of a worker's bearer token, the only form storage sees. */
+export type WorkerTokenHash = Uint8Array & {
+  readonly __brand: "WorkerTokenHash";
+};
+
+/**
+ * Why a token may not act for the binding a request names, in the order
+ * they are judged: no live gateway token, a launch nonce, a token of another
+ * binding, a fence behind the token's or ahead of it.
+ */
+export type TokenRefusal =
+  | "unauthorized"
+  | "bootstrap"
+  | "other_binding"
+  | "behind"
+  | "ahead";
 
 export type WorkerBinding = {
   sessionId: string;
@@ -81,6 +100,9 @@ export type WorkerBinding = {
   // Absent or empty for a session that started with no workspace server on,
   // and for one whose servers all lost their tools before it started.
   workspaceMcp?: readonly SessionWorkspaceMcp[];
+  // The servers the snapshot left out, whole; absent when none was. Only a
+  // worker that announced `workspace_mcp_ordered` is bound to such a session.
+  workspaceMcpLeftOut?: WorkspaceMcpLeftOut | undefined;
   githubMcp?: SessionGitHubMcp | null;
   // The built-in (non-`mcp__`) tools the session's pinned caller limit denies
   // (`sessions.caller_limit.tools_deny`). Absent or empty: nothing is removed.
@@ -164,6 +186,11 @@ export type ClaimInput = {
   // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
   // bound to one that did not: that worker's claim schema refuses them.
   workspaceMcpWide?: true;
+  // The worker announced `workspace_mcp_ordered`. A session whose claim would
+  // hold more than SESSION_WORKSPACE_MCP_SERVERS_MAX workspace servers, or
+  // whose snapshot left servers out, is not bound to one that did not: that
+  // worker's claim schema refuses the first and never tells the second.
+  workspaceMcpOrdered?: true;
   // The worker announced `qualified_extension_names`. A session that pinned
   // a repository skill's `<source>:<name>` is not bound to one that did not:
   // that worker's claim schema refuses the name.
@@ -172,14 +199,12 @@ export type ClaimInput = {
   // sources give the engine one plugin name is not bound to one that did not:
   // that worker would hand the engine both under it.
   renamedExtensionPlugins?: true;
+  // The worker announced `egress_start_bind`: its `egress_report` token waits
+  // for the worker's own bind, and no `/forward` question binds it.
+  egressStartBind?: true;
 };
 
-export type EgressPurpose =
-  | "provider"
-  | "repository"
-  | "object_store"
-  | "mcp"
-  | "packages";
+export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
 
 export type EgressIssue = {
   providerHash: Uint8Array;
@@ -257,6 +282,9 @@ export type ProviderUsageInput = {
   };
   // The price data `priceFor` reads, recorded with the call.
   priceVersion?: string;
+  // How long the answer's head took from the request's going, when the
+  // proxy said: a time, and nothing of the request or the answer.
+  firstHeaderMs?: number | undefined;
 };
 
 export type ProviderUsageResult =
@@ -310,6 +338,8 @@ export type ClaimResult =
   // The session has more workspace servers than this worker announced it
   // takes (`workspace_mcp_wide`). Nothing was bound and no token rotated.
   | { outcome: "workspace_mcp_wide_unsupported" }
+  // As above, for `workspace_mcp_ordered`.
+  | { outcome: "workspace_mcp_ordered_unsupported" }
   // The session pinned a `<source>:<name>` extension and this worker did not
   // announce `qualified_extension_names`. Nothing was bound and no token rotated.
   | { outcome: "qualified_extension_names_unsupported" }
@@ -340,11 +370,9 @@ export type SeatSettings = {
   slotHoldSec: number;
 } & LongWorkSettings;
 
-/** What makes work long, and the part of the slots it is newly given. */
+/** What makes work long. */
 export type LongWorkSettings = {
-  longSharePercent: number;
   longTurnSec: number;
-  longSessionSec: number;
 };
 export type NextInputInput = {
   fence: WorkerFence;
@@ -413,6 +441,9 @@ export type HeartbeatInput = {
   // lifetime follows the lease instead of cutting a healthy attempt off at a
   // fixed horizon. Both are lifetimes measured on the storage clock.
   credentialTtlMs: number;
+  // Judged in the statement that writes the beat, so a token revoked before
+  // the write cannot renew the lease.
+  tokenHash: WorkerTokenHash;
   fence: WorkerFence;
   now: Date;
   leaseTtlMs: number;
@@ -429,7 +460,11 @@ export type HeartbeatResult =
       // As in WorkerBinding: counted from after the heartbeat arrived.
       leaseRemainingMs: number;
       authRevision: number;
+      // A hint read with the beat: something waits for the worker's
+      // pendingControl poll, or its session is draining.
+      controlPending: boolean;
     }
+  | { outcome: "token_refused"; refusal: TokenRefusal }
   | FenceRejection;
 
 export type ToolAuditOutcome = {
@@ -762,7 +797,12 @@ export interface WorkerUnitOfWork {
   // not the session may be given it yet. A head another attempt was handed
   // and has not finished is false; only its settling changes the answer.
   nextInputPending(input: NextInputPendingInput): Promise<boolean>;
-  heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult>;
+  // `gone` aborts once nobody waits for the answer: a beat no statement has
+  // taken yet is dropped.
+  heartbeatAtomic(
+    input: HeartbeatInput,
+    gone?: AbortSignal,
+  ): Promise<HeartbeatResult>;
   commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult>;
   // The same question finalizeAtomic answers, without committing anything:
   // it lets a caller settle a replay before doing work that can fail.

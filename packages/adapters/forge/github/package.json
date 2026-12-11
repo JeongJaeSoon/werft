@@ -20,7 +20,8 @@
     "@werft-ai/contracts": "workspace:*",
     "@werft-ai/observability": "workspace:*",
     "@werft-ai/platform": "workspace:*",
-    "@werft-ai/storage": "workspace:*"
+    "@werft-ai/storage": "workspace:*",
+    "@werft-ai/system": "workspace:*"
   },
   "devDependencies": {
     "@werft-ai/testkit": "workspace:*"

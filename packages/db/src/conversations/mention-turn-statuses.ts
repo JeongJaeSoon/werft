@@ -3,10 +3,12 @@ import type {
   MentionThreadDue,
   MentionTurnDue,
   MentionTurnStatusStore,
+  WebInputTurnDue,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { replyAwaitsMirror } from "./conversation-inputs.ts";
 import { nothingDueOn } from "./conversation-turn-queue.ts";
 
 // A mention turn of the thread `s` whose "processing" is still due: as due()
@@ -124,18 +126,31 @@ export function createPostgresMentionTurnStatuses(
   };
   return {
     async due(limit, claimMs, at) {
+      // One waiting for its place, or running, is not looked at until
+      // something of it is due: however many wait, they never fill the pass
+      // ahead of the turns that ended. By the pass's clock, which the
+      // queue's times are of.
+      const nothingDue = sql`NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
+        WHERE q.turn_id = t.id
+          AND ${nothingDueOn(sql`q`, sql`${at.toISOString()}::timestamptz`)})`;
       const rows = rowsOf<{
         id: ConversationTurnId;
         workspace_id: string;
         agent_id: string;
         created_at: Date | string;
-        team_id: string;
-        channel_id: string;
-        thread_ts: string;
+        team_id: string | null;
+        channel_id: string | null;
+        thread_ts: string | null;
         slack_app_id: string | null;
         unsolicited: boolean;
+        web: boolean;
+        requeued_at: Date | string | null;
+        running: boolean;
       }>(
+        // Each branch is its own partial index's walk: a Slack turn's, and a
+        // web input's, which has no installation, thread or claim.
         await db.execute(sql`
+          SELECT * FROM ((
           SELECT t.id, t.workspace_id, t.agent_id, t.created_at,
             tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
             tp.slack_thread_ts AS thread_ts,
@@ -144,7 +159,9 @@ export function createPostgresMentionTurnStatuses(
             (SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
-                AND sa.agent_id = t.agent_id) AS slack_app_id
+                AND sa.agent_id = t.agent_id) AS slack_app_id,
+            false AS web, NULL::timestamptz AS requeued_at, false AS running,
+            false AS waits
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           WHERE t.slack_status_reset_at IS NULL
@@ -158,31 +175,56 @@ export function createPostgresMentionTurnStatuses(
                 WHERE e.conversation_turn_id = t.id AND e.kind = 'mention')
               OR EXISTS (SELECT 1 FROM conversation_judgments j
                 WHERE j.turn_id = t.id))
-            -- One waiting for its place, or running, is not looked at until
-            -- something of it is due: however many wait, they never fill
-            -- the pass ahead of the turns that ended. By the pass's clock,
-            -- which the queue's times are of.
-            AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
-              WHERE q.turn_id = t.id
-                AND ${nothingDueOn(sql`q`, sql`${at.toISOString()}::timestamptz`)})
+            AND ${nothingDue}
           ORDER BY t.created_at
+          LIMIT ${limit}
+          ) UNION ALL (
+          SELECT t.id, t.workspace_id, t.agent_id, t.created_at,
+            NULL, NULL, NULL, false, NULL, true, t.requeued_at,
+            t.state = 'running', ${replyAwaitsMirror(sql`t`)} AS waits
+          FROM conversation_turns t
+          WHERE t.slack_status_reset_at IS NULL
+            AND t.slack_installation_id IS NULL
+            AND t.origin = 'm2'
+            AND t.requester_kind = 'user'
+            AND ${nothingDue}
+          ORDER BY waits, t.created_at
+          LIMIT ${limit}
+          )) due
+          -- A web turn whose answer waits for its topic's mirror is looked
+          -- at again each pass: last, so however many wait, they never
+          -- fill the pass ahead of the turns that can end.
+          ORDER BY waits, created_at
           LIMIT ${limit}`),
       );
-      return rows.map(
-        (row): MentionTurnDue => ({
+      return rows.map((row): MentionTurnDue | WebInputTurnDue => {
+        const turn = {
           turnId: row.id,
           workspaceId: row.workspace_id,
           agentId: row.agent_id,
           createdAt: new Date(row.created_at),
+        };
+        if (row.web) {
+          return {
+            ...turn,
+            web: true,
+            requeuedAt:
+              row.requeued_at === null ? null : new Date(row.requeued_at),
+            running: row.running,
+          };
+        }
+        // The Slack branch reads its topic's place, as it always has.
+        return {
+          ...turn,
           thread: {
-            teamId: row.team_id,
-            channelId: row.channel_id,
-            threadTs: row.thread_ts,
+            teamId: row.team_id as string,
+            channelId: row.channel_id as string,
+            threadTs: row.thread_ts as string,
           },
           appId: row.slack_app_id,
           ...(row.unsolicited ? { unsolicited: true as const } : {}),
-        }),
-      );
+        };
+      });
     },
 
     async claimReset(turnId, claimMs) {

@@ -43,7 +43,7 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   queue_long_session_sec: [0, 1.5, 86_401, "1800"],
   turn_yield_enabled: ["true", 1, 0, null],
   turn_yield_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
-  conversation_slots: [1, 8.5, 1025, "8"],
+  conversation_cells: [1, 8.5, 1025, "8"],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -79,7 +79,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   queue_long_session_sec: [1, 1800, 86_400],
   turn_yield_enabled: [true, false],
   turn_yield_after_sec: [60, 1800, 7 * 24 * 60 * 60],
-  conversation_slots: [2, 8, 1024],
+  conversation_cells: [2, 8, 1024],
 };
 
 test("each key holds the range its env variable held", () => {

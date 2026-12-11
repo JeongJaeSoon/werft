@@ -20,7 +20,9 @@ export type QueuedConversationTurn = Omit<
  * because no runtime was there to take it (`not_taken`), it was not handed
  * out by its `leaseBy` (`stale`), the runtime that took it let its lease run
  * out (`lease_expired`), an admin stopped its channel (`emergency_stopped`)
- * or its agent's rollout left `on` before it was taken (`rollout_lowered`).
+ * or its agent's rollout left `on` before it was taken (`rollout_lowered`),
+ * or its agent's one-to-one conversations were turned off before a DM turn
+ * was taken (`dm_turned_off`).
  */
 export type ConversationTurnOutcome =
   | ConversationTurnResult
@@ -31,7 +33,8 @@ export type ConversationTurnOutcome =
         | "stale"
         | "lease_expired"
         | "emergency_stopped"
-        | "rollout_lowered";
+        | "rollout_lowered"
+        | "dm_turned_off";
     };
 
 export type ConversationTurnReport =
@@ -45,6 +48,13 @@ export type ConversationTurnReport =
   | "lease_expired"
   // The holder reported this turn before, with another result.
   | "conflict";
+
+/** What the runtime that last asked for a turn said, and when it asked. */
+export type ConversationRuntimeReport = {
+  /** How many turns it runs at once; null when it did not say. */
+  turnsAtOnce: number | null;
+  reportedAt: Date;
+};
 
 export type EnqueueConversationTurn = {
   /**
@@ -100,7 +110,7 @@ export interface ConversationTurnQueue {
    * Leases a waiting turn to `runtimeId`, or null when none may go. A topic
    * has one turn out at a time, its own in the order queued; among topics
    * the first by `leaseChoices` goes: none while every one of the
-   * installation's `slots` is taken. A runtime may hold turns of several
+   * installation's `cells` is taken. A runtime may hold turns of several
    * topics at once. The turn's permit lasts from here to the lease's end,
    * however long it waited.
    */
@@ -108,8 +118,8 @@ export interface ConversationTurnQueue {
     runtimeId: ConversationRuntimeId;
     now: Date;
     leaseMs: number;
-    /** The installation's slots, which judgments take from too. */
-    slots: number;
+    /** The installation's cells, which judgments take from too. */
+    cells: number;
   }): Promise<ConversationRuntimeTurn | null>;
   report(input: {
     turnId: ConversationTurnId;
@@ -118,6 +128,10 @@ export interface ConversationTurnQueue {
     result: ConversationTurnResult;
     now: Date;
   }): Promise<ConversationTurnReport>;
+  /** Keeps what a runtime asking for a turn says, over what any said before. */
+  reportRuntime(report: ConversationRuntimeReport): Promise<void>;
+  /** The last runtime report kept; null when no runtime ever asked. */
+  runtimeReport(): Promise<ConversationRuntimeReport | null>;
   /** How the turn ended, `pending` until it has, null for a turn never queued. */
   outcome(
     turnId: ConversationTurnId,

@@ -1,8 +1,11 @@
 export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
+export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
+export { controlClock, lockSessionForControl } from "./control-locks.ts";
+export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
@@ -21,24 +24,22 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
+export { secretOwnerWorkspace } from "./installation-settings.ts";
+export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
-export {
-  awaitingLaunch,
-  longSlotLeft,
-  readLineFacts,
-} from "./line-facts.ts";
+export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
+export {
+  CHECKPOINT_OBJECTS_LOST_REASON,
+  holdForLostCheckpoints,
+} from "./lost-checkpoints.ts";
+export { creatorOf, runningTurnId } from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";
-export {
-  type OutsideWrite,
-  type TurnOutsideWrites,
-  turnOutsideWrites,
-} from "./outside-writes.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export {
@@ -77,11 +78,14 @@ export {
   requestIdOf,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
+export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 export { startFreshOffered } from "./recovery-control.ts";
+export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
+export { failResume } from "./resume-control.ts";
 export {
   afterRoomReturn,
   recordRoomWait,
@@ -114,7 +118,11 @@ export {
   sessionAlias,
   sourcesColumn,
 } from "./session-fragments.ts";
-export { sessionMadeUnderKey, turnOfOrigin } from "./session-lookups.ts";
+export {
+  newestEventsCursor,
+  sessionMadeUnderKey,
+  turnOfOrigin,
+} from "./session-lookups.ts";
 export {
   adoptParent,
   holdSessionNowait,
@@ -131,6 +139,7 @@ export {
   turnSince,
 } from "./session-parent-commands.ts";
 export {
+  closedTaskReasonOf,
   fromSessions,
   joinSession,
   leftJoinSession,
@@ -138,6 +147,7 @@ export {
   type SessionRowName,
   sessionAdmission,
   sessionExecutionRevoked,
+  sessionRuntimeKind,
   sessionsJoined,
   sessionsRowId,
   shareScopeOf,
@@ -159,14 +169,24 @@ export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
+export { stopKeyedAfter } from "./stop-control.ts";
 export {
   lastTurnOf,
   type StoppedWork,
   stoppedWork,
 } from "./stopped-work.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
+export {
+  markAwaitingTakeover,
+  releaseAwaitingTakeover,
+  takeOverSession,
+} from "./takeover-marks.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
-export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
+export {
+  toolCallFindings,
+  toolCallTotals,
+  toolDescriptionsOf,
+} from "./tool-calls.ts";
 export { carriedTurnRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {
@@ -228,3 +248,8 @@ export {
   shareSessionForSources,
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
+export {
+  confirmExecutionGone,
+  readCheckpointPointer,
+  type WorkerSources,
+} from "./worker-unit-of-work.ts";

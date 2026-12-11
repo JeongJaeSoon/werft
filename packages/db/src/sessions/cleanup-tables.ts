@@ -1,0 +1,91 @@
+/**
+ * What the purge of a session long unused does with the rows of each table
+ * that names a session, by a foreign key to sessions or a column ending in
+ * session_id: purge them with the session's content, or keep them. Kept are
+ * usage and cost, the records of what it left outside (pull requests,
+ * commits, workflow runs, its achievements and its threads, without their
+ * text), audits that keep their own days, memory, and the conversation
+ * records the cleanup does not reach. The sessions row itself stays, its
+ * content columns emptied. A table that names a session goes here when it
+ * is added, and so does a table with a foreign key to one that is purged
+ * (a row that outlived it would block its delete, or be deleted with it by a
+ * cascade).
+ */
+export const SESSION_TABLES_ON_PURGE = {
+  achievement_judgments: "keep",
+  approval_checkpoint_voids: "purge",
+  approval_checkpoints: "purge",
+  attempts: "purge",
+  authz_decisions: "keep",
+  checkpoint_bundle_verdicts: "purge",
+  checkpoint_output_objects: "purge",
+  checkpoint_outputs: "purge",
+  checkpoint_restore_check: "purge",
+  checkpoints: "purge",
+  control_intents: "purge",
+  conversation_engagements: "keep",
+  // Kept because conversation_judgments points at it; its own key to turns is
+  // one of the cases the second purge pass settles.
+  conversation_inputs: "keep",
+  conversation_judgments: "keep",
+  conversation_turn_sessions: "keep",
+  conversation_turns: "keep",
+  egress_denials: "purge",
+  events: "purge",
+  executions: "purge",
+  github_workflow_dispatches: "keep",
+  // Operator notice: its session ids are a JSON array, not a key.
+  lost_checkpoint_notices: "keep",
+  memory_candidates: "keep",
+  memory_documents: "keep",
+  memory_dropped_paths: "keep",
+  memory_harvest_answers: "keep",
+  memory_harvest_refusals: "keep",
+  // Cascades from attempts; the memory files themselves stay.
+  memory_mounts: "purge",
+  memory_promotions: "keep",
+  memory_revisions: "keep",
+  no_approver_notices: "purge",
+  pending_requests: "purge",
+  permission_grants: "purge",
+  provider_exchanges: "keep",
+  provider_usage: "keep",
+  pull_requests: "keep",
+  push_follow_ups: "purge",
+  push_intents: "purge",
+  push_requests: "purge",
+  queue_messages: "purge",
+  retired_catalog_mcp_notices: "purge",
+  session_achievements: "keep",
+  session_cleanups: "keep",
+  session_commit_attributions: "keep",
+  session_event_archives: "purge",
+  session_links: "keep",
+  session_model_usage: "keep",
+  session_outcomes: "keep",
+  session_pre_metering_cost: "keep",
+  session_repository_attachments: "purge",
+  session_repository_pins: "purge",
+  session_share_targets: "purge",
+  session_shares: "purge",
+  session_stops: "purge",
+  session_title_requests: "purge",
+  slack_outbox: "purge",
+  // A conversation record that goes with its conversation turn, not the session.
+  task_proposals: "keep",
+  task_thread_mirrors: "purge",
+  tool_call_audits: "keep",
+  tool_calls: "purge",
+  tool_descriptions: "purge",
+  // Cascades from turns.
+  turn_continuations: "purge",
+  turns: "purge",
+  unassigned_sessions: "purge",
+  // Tokens of an attempt, nothing a reader sees; no aggregate trigger.
+  worker_credentials: "purge",
+  // Operator record of an image; its execution_id names no session row.
+  worker_image_refusals: "keep",
+  worker_launches: "purge",
+  // Legacy heartbeat table; pod_id is a worker's name, no foreign key.
+  workers: "keep",
+} as const satisfies Record<string, "purge" | "keep">;

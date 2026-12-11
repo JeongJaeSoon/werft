@@ -198,7 +198,7 @@ async function issueKey(
     [
       "bun",
       "run",
-      "src/api/keys.ts",
+      "src/cli/keys.ts",
       "create",
       "--workspace",
       ownerId,
@@ -231,13 +231,13 @@ async function issueKey(
 async function grantsCli(
   ...args: string[]
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  return cli("src/api/grants.ts", args);
+  return cli("src/cli/grants.ts", args);
 }
 
 async function keysCli(
   ...args: string[]
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  return cli("src/api/keys.ts", args);
+  return cli("src/cli/keys.ts", args);
 }
 
 async function cli(
@@ -295,9 +295,9 @@ async function refusedStart(
   return { exitCode, stderr: `${stdout}${stderr}` };
 }
 
-// One HTTP/1.1 connection opened before shutdown. Bun keeps serving a
-// connection it already holds after the listener stops accepting, so this is
-// the only way left to read /readyz once shutdown has started.
+// One HTTP/1.1 connection opened before shutdown: the only way left to ask
+// /readyz once the listener stops accepting. Up to Bun 1.3.14 a stopped
+// server went on answering it; Bun 1.4 closes it at its next request, unread.
 async function heldConnection(port: number) {
   const socket = connect(port, "127.0.0.1");
   let received = "";
@@ -336,6 +336,7 @@ async function heldConnection(port: number) {
       }
     },
     close: () => socket.destroy(),
+    closed: () => socket.destroyed,
   };
 }
 
@@ -734,14 +735,22 @@ integration("API server on PostgreSQL", () => {
 
         const signalledAt = Date.now();
         server.kill("SIGTERM");
-        let readiness = await held.get("/readyz");
+        const connection = held;
+        // The held connection closed with no answer: the probe withdrawn
+        // with the listener, by a Bun that serves no kept connection then.
+        const probe = () =>
+          connection.get("/readyz").catch((error: unknown) => {
+            if (!connection.closed()) throw error;
+            return null;
+          });
+        let readiness = await probe();
         // Until the signal is handled the probe still answers for itself.
-        while (!readiness.body.includes("shutdown")) {
+        while (readiness !== null && !readiness.body.includes("shutdown")) {
           expect(Date.now() - signalledAt).toBeLessThan(5_000);
           await Bun.sleep(20);
-          readiness = await held.get("/readyz");
+          readiness = await probe();
         }
-        expect(readiness.status).toBe(503);
+        if (readiness !== null) expect(readiness.status).toBe(503);
         held.close();
 
         // Readiness and the listener stop in one step, so the listener is
@@ -1061,52 +1070,6 @@ integration("API server on PostgreSQL", () => {
       );
       expect(refused.stderr).toContain("runs the codex engine");
       expect(refused.stderr).not.toContain("API listening");
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  test(
-    "refuses to start on a malformed slot limit, and reads no limit the console keeps",
-    async () => {
-      const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
-        cwd: `${import.meta.dir}/../..`,
-        env: {
-          ...process.env,
-          AUTH_MODE: "api-key",
-          DATABASE_URL: databaseUrl,
-          // A blank is a wrong value, not the default, and overrides whatever
-          // the runner has.
-          EXECUTION_SLOT_LIMIT: "",
-          MAX_TURN_SECONDS: "0",
-          PROVIDER_MAX_RETRIES: "",
-          PORT: "0",
-          INTERNAL_API_PORT: "0",
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const output = Promise.all([
-        new Response(server.stdout).text(),
-        new Response(server.stderr).text(),
-      ]).then((parts) => parts.join(""));
-      const exitCode = await Promise.race([
-        server.exited,
-        Bun.sleep(SERVER_START_DEADLINE_MS).then(() => {
-          server.kill("SIGKILL");
-          return "timeout" as const;
-        }),
-      ]);
-      const logs = await output;
-      expect(exitCode, logs).not.toBe(0);
-      expect(exitCode, logs).not.toBe("timeout");
-      expect(logs).toContain(
-        "Refusing to start: installation limits are invalid",
-      );
-      expect(logs).toContain(
-        "EXECUTION_SLOT_LIMIT must be an integer from 0 to 10000",
-      );
-      expect(logs).not.toContain("MAX_TURN_SECONDS");
-      expect(logs).not.toContain("PROVIDER_MAX_RETRIES");
     },
     TEST_TIMEOUT_MS,
   );

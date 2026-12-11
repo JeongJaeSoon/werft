@@ -6,11 +6,8 @@ import {
   runtimeConfigSchema,
 } from "@werft-ai/contracts";
 import type { SessionAttributionRecord } from "../action/ports/session-attribution.ts";
-import {
-  type CatalogRepository,
-  repositoryBinding,
-  type SessionCatalog,
-} from "../catalog/catalog.ts";
+import { repositoryBinding } from "../catalog/bindings.ts";
+import type { CatalogRepository, SessionCatalog } from "../catalog/catalog.ts";
 import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
 import type { ConversationCallStore } from "../conversations/ports/conversation-call-store.ts";
 import {
@@ -74,6 +71,8 @@ const principal = {
   executionGeneration: scope.execution_generation,
   authRevision: scope.auth_revision,
 } as const;
+// A heartbeat carries its bearer to the statement that judges it.
+const BEARER = crypto.randomUUID();
 
 function unimplemented(): never {
   throw new Error("not reached");
@@ -132,6 +131,7 @@ function gateway(
   });
   return { instance, slept };
 }
+type Gateway = ReturnType<typeof gateway>["instance"];
 
 const TRACEPARENT = "00-49195af5635b4ac7af24c52c73de7491-b7ad6b7169203331-01";
 
@@ -461,7 +461,7 @@ describe("WorkerGateway", () => {
         };
       },
     };
-    const long = { longSharePercent: 50, longTurnSec: 60, longSessionSec: 600 };
+    const long = { longTurnSec: 60 };
     const seats = {
       slotLimit: 8,
       ownerSharePercent: 25,
@@ -474,7 +474,7 @@ describe("WorkerGateway", () => {
     await wired.instance.nextInput(principal, scope);
     // A save reaches the next turn's end.
     seats.slotHoldSec = 0;
-    seats.longSessionSec = 900;
+    seats.longTurnSec = 900;
     await wired.instance.nextInput(principal, scope);
     await gateway(handing).instance.nextInput(principal, scope);
     expect(seen).toEqual([
@@ -483,8 +483,7 @@ describe("WorkerGateway", () => {
         slotLimit: 8,
         ownerSharePercent: 25,
         slotHoldSec: 0,
-        ...long,
-        longSessionSec: 900,
+        longTurnSec: 900,
       },
       undefined,
     ]);
@@ -795,6 +794,78 @@ describe("WorkerGateway", () => {
     expect(slept).toEqual([250, 250]);
   });
 
+  test("a heartbeat reads nothing before its statement, which gets the bearer's hash", async () => {
+    const seen: Uint8Array[] = [];
+    const { instance } = gateway({
+      async heartbeatAtomic(input) {
+        seen.push(input.tokenHash);
+        return { outcome: "stale_epoch" };
+      },
+    });
+    await expect(
+      instance.heartbeat(BEARER, { ...scope, attempt_state: "running" }),
+    ).rejects.toMatchObject({ status: 409, code: "STALE_EPOCH" });
+    expect(seen).toEqual([hashWorkerToken(BEARER)]);
+  });
+
+  test("a heartbeat's token refusal is the one any other call gets for that token", async () => {
+    const others = {
+      unauthorized: (g: Gateway) => g.authenticate(null),
+      bootstrap: (g: Gateway) => g.nextInput({ kind: "bootstrap" }, scope),
+      other_binding: (g: Gateway) =>
+        g.nextInput({ ...principal, attemptId: "att_2" }, scope),
+      behind: (g: Gateway) =>
+        g.nextInput({ ...principal, leaseEpoch: 2 }, scope),
+      ahead: (g: Gateway) =>
+        g.nextInput({ ...principal, leaseEpoch: 0 }, scope),
+    };
+    const caught = (call: Promise<unknown>) =>
+      call.then(
+        () => undefined,
+        (error: WorkerGatewayError) => [
+          error.status,
+          error.code,
+          error.message,
+        ],
+      );
+    for (const [refusal, other] of Object.entries(others)) {
+      const { instance } = gateway({
+        heartbeatAtomic: async () => ({
+          outcome: "token_refused",
+          refusal: refusal as keyof typeof others,
+        }),
+      });
+      const beat = await caught(
+        instance.heartbeat(BEARER, { ...scope, attempt_state: "running" }),
+      );
+      expect(beat).toBeDefined();
+      expect(beat).toEqual(await caught(other(instance)));
+    }
+  });
+
+  test("a heartbeat that is not written is refused by its token, then its binding, then its state", async () => {
+    const unknown = gateway({ resolveCredential: async () => null }).instance;
+    for (const token of [BEARER, null]) {
+      await expect(
+        unknown.heartbeat(token, { ...scope, attempt_state: "allocated" }),
+      ).rejects.toMatchObject({ status: 401, code: "UNAUTHORIZED" });
+    }
+    await expect(
+      unknown.heartbeat(null, { ...scope, attempt_state: "running" }),
+    ).rejects.toMatchObject({ status: 401, code: "UNAUTHORIZED" });
+    const live = gateway({ resolveCredential: async () => principal }).instance;
+    await expect(
+      live.heartbeat(BEARER, {
+        ...scope,
+        attempt_id: "att_2",
+        attempt_state: "allocated",
+      }),
+    ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+    await expect(
+      live.heartbeat(BEARER, { ...scope, attempt_state: "allocated" }),
+    ).rejects.toMatchObject({ status: 400, code: "BAD_REQUEST" });
+  });
+
   test("fence rejections map to 409 LEASE_EXPIRED / STALE_EPOCH", async () => {
     const { instance } = gateway({
       async heartbeatAtomic() {
@@ -805,7 +876,7 @@ describe("WorkerGateway", () => {
       },
     });
     await expect(
-      instance.heartbeat(principal, { ...scope, attempt_state: "running" }),
+      instance.heartbeat(BEARER, { ...scope, attempt_state: "running" }),
     ).rejects.toMatchObject({ status: 409, code: "LEASE_EXPIRED" });
     await expect(
       instance.appendEvents(principal, {
@@ -2819,16 +2890,17 @@ describe("WorkerGateway", () => {
           leaseExpiresAt: new Date(input.now.getTime() + 30_000),
           leaseRemainingMs: 29_990,
           authRevision: 0,
+          controlPending: false,
         };
       },
     });
-    const beat = await instance.heartbeat(principal, {
+    const beat = await instance.heartbeat(BEARER, {
       ...scope,
       attempt_state: "running",
     });
     expect(beat.lease_remaining_ms).toBe(29_990);
     expect(seen[0]).not.toHaveProperty("transcript");
-    await instance.heartbeat(principal, {
+    await instance.heartbeat(BEARER, {
       ...scope,
       attempt_state: "running",
       transcript: {
@@ -2851,9 +2923,10 @@ describe("WorkerGateway", () => {
         leaseExpiresAt: new Date(input.now.getTime() + 30_000),
         leaseRemainingMs: 30_000,
         authRevision: 7,
+        controlPending: false,
       }),
     });
-    const beat = await instance.heartbeat(principal, {
+    const beat = await instance.heartbeat(BEARER, {
       ...scope,
       attempt_state: "running",
     });
@@ -2962,15 +3035,8 @@ describe("WorkerGateway", () => {
     ).rejects.toMatchObject({ status: 409, code: "CHECKPOINT_UNAVAILABLE" });
   });
 
-  test("a gateway without a pending store refuses registration and never reports answers waiting", async () => {
-    const { instance } = gateway({
-      heartbeatAtomic: async () => ({
-        outcome: "ok",
-        leaseExpiresAt: new Date("2026-09-22T00:01:00Z"),
-        leaseRemainingMs: 60_000,
-        authRevision: 0,
-      }),
-    });
+  test("a gateway without a pending store refuses registration", async () => {
+    const { instance } = gateway({});
     const refused = await instance
       .registerPending(principal, {
         ...scope,
@@ -2982,47 +3048,35 @@ describe("WorkerGateway", () => {
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(WorkerGatewayError);
     expect((refused as WorkerGatewayError).status).toBe(404);
-    const beat = await instance.heartbeat(principal, {
-      ...scope,
-      attempt_state: "running",
-    });
-    expect(beat.control_pending).toBe(false);
   });
 });
 
 describe("heartbeat control_pending", () => {
-  test("a hint that cannot be read does not fail a beat whose lease already renewed", async () => {
-    const instance = createWorkerGateway({
-      work: work({
-        heartbeatAtomic: async () => ({
-          outcome: "ok",
-          leaseExpiresAt: new Date("2026-09-22T00:01:00Z"),
-          leaseRemainingMs: 60_000,
-          authRevision: 0,
+  test("is the hint the beat read with its renewal", async () => {
+    for (const controlPending of [true, false]) {
+      const instance = createWorkerGateway({
+        work: work({
+          heartbeatAtomic: async () => ({
+            outcome: "ok",
+            leaseExpiresAt: new Date("2026-09-22T00:01:00Z"),
+            leaseRemainingMs: 60_000,
+            authRevision: 0,
+            controlPending,
+          }),
         }),
-      }),
-      catalog: { connections: {}, repositories: {} },
-      checkpoints: acceptAllCheckpoints,
-      pending: {
-        hasUndelivered: async () => {
-          throw Object.assign(new Error("deadlock detected"), {
-            code: "40P01",
-          });
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
         },
-      } as unknown as NonNullable<
-        Parameters<typeof createWorkerGateway>[0]["pending"]
-      >,
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 30_000,
-      },
-    });
-    const beat = await instance.heartbeat(principal, {
-      ...scope,
-      attempt_state: "running",
-    });
-    expect(beat.lease_remaining_ms).toBe(60_000);
-    expect(beat.control_pending).toBe(false);
+      });
+      const beat = await instance.heartbeat(BEARER, {
+        ...scope,
+        attempt_state: "running",
+      });
+      expect(beat.control_pending).toBe(controlPending);
+    }
   });
 });
 
@@ -3532,6 +3586,7 @@ describe("a conversation call's usage report", () => {
       authorizeAtomic: unused,
       issueTurnPermitAtomic: unused,
       issueMentionTurnAtomic: unused,
+      issueWebInputTurnAtomic: unused,
       issueUnsolicitedTurnAtomic: unused,
       peekTurnCall: unused,
       authorizeTurnCallAtomic: unused,

@@ -8,7 +8,6 @@ import { integerSetting, settingProblems } from "@werft-ai/contracts/settings";
 import { type LogLevel, logLevelFromEnv } from "@werft-ai/observability";
 import {
   DEFAULT_LEASE_TTL_MS,
-  installationLimitProblems,
   uninstalledImageEngines,
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
@@ -197,15 +196,12 @@ export const API_READINESS_REQUIRED_ENV = [
 export function apiReadinessConfigProblems(
   environment: Record<string, string | undefined>,
 ): string[] {
-  return [
-    ...installationLimitProblems(environment),
-    ...apiSettingsProblems(environment),
-  ];
+  return apiSettingsProblems(environment);
 }
 
 // HEARTBEAT_TTL_SEC is read here and nowhere else. Every lease the
-// gateway grants carries its own deadline into the database — the attempt's
-// and the `workers` row's — and the reconciler judges those deadlines, so a
+// gateway grants carries its own deadline into the database, on the attempt,
+// and the reconciler judges those deadlines, so a
 // second process never needs its own copy of the value. That is why a
 // malformed value stops the API instead of quietly becoming the default: a
 // silently different TTL is exactly the divergence this function closes.

@@ -1,12 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@werft-ai/db";
-import {
-  queueMessages,
-  sessions,
-  turns,
-  unassignedSessions,
-  workers,
-} from "@werft-ai/db";
+import { sessions } from "@werft-ai/db";
+import { hashJudgmentToken } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -18,24 +13,15 @@ import { Pool } from "pg";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-// The child reconciler sweeps every orphan in the database it is pointed at
-// and the test asserts on the whole sweep (`reconciled_count`, session_ids).
-// Pointed at the shared QUEUE_DATABASE_URL, that sweep also picks up any
-// session whose worker is stale or missing: rows left by an interrupted run
-// or seeded by another checkout running this suite at the same time. The
-// test then fails once and passes on the next run, because the failing sweep
-// cleared the leftovers. A database of its own is the only state
-// these assertions can speak for.
+// The child reconciler sweeps every row in the database it is pointed at and
+// the test asserts on the whole sweep (`purged_count`). Pointed at the shared
+// QUEUE_DATABASE_URL, that sweep also picks up rows left by an interrupted run
+// or seeded by another checkout running this suite at the same time. A
+// database of its own is the only state these assertions can speak for.
 integration("reconciler process on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  const sessionId = crypto.randomUUID();
-  const podId = `reconciler-${crypto.randomUUID()}`;
-  // Heartbeated a minute ago under a 120-second TTL the API was given: past
-  // any 30-second default, still inside its own deadline.
-  const liveSessionId = crypto.randomUUID();
-  const livePodId = `reconciler-live-${crypto.randomUUID()}`;
   // Open, on no worker, and holding a variable value copied 31 days ago.
   const staleEnvSessionId = crypto.randomUUID();
 
@@ -43,32 +29,6 @@ integration("reconciler process on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "reconciler_it" });
     pool = new Pool({ connectionString: database.url });
     db = drizzle(pool, { schema });
-    await db.insert(sessions).values({
-      id: sessionId,
-      ownerId: "reconciler-owner",
-      repoUrl: "https://example.invalid/repo.git",
-      branch: `session/${sessionId}`,
-      podId,
-      status: "running",
-    });
-    await db.insert(workers).values({
-      podId,
-      lastSeen: new Date(Date.now() - 60_000),
-      leaseExpiresAt: new Date(Date.now() - 30_000),
-    });
-    await db.insert(sessions).values({
-      id: liveSessionId,
-      ownerId: "reconciler-owner",
-      repoUrl: "https://example.invalid/repo.git",
-      branch: `session/${liveSessionId}`,
-      podId: livePodId,
-      status: "running",
-    });
-    await db.insert(workers).values({
-      podId: livePodId,
-      lastSeen: new Date(Date.now() - 60_000),
-      leaseExpiresAt: new Date(Date.now() + 60_000),
-    });
     await db.insert(sessions).values({
       id: staleEnvSessionId,
       ownerId: "reconciler-owner",
@@ -89,24 +49,6 @@ integration("reconciler process on PostgreSQL", () => {
           Date.now() - 31 * 24 * 60 * 60 * 1000,
         ).toISOString(),
       },
-    });
-    const [turn] = await db
-      .insert(turns)
-      .values({
-        sessionId,
-        sequence: 1,
-        message: "resume after crash",
-        status: "queued",
-      })
-      .returning({ id: turns.id });
-    await db.insert(queueMessages).values({
-      sessionId,
-      turnId: turn?.id,
-      kind: "message",
-      payload: { message: "resume after crash" },
-      claimedBy: podId,
-      claimToken: crypto.randomUUID(),
-      visibleAt: new Date(Date.now() + 60_000),
     });
   }, 60_000);
 
@@ -156,52 +98,109 @@ integration("reconciler process on PostgreSQL", () => {
     };
   }
 
+  async function staleSnapshot() {
+    const [stale] = await db
+      .select({ snapshot: sessions.envStart })
+      .from(sessions)
+      .where(eq(sessions.id, staleEnvSessionId));
+    return stale?.snapshot;
+  }
+
   test("a HEARTBEAT_TTL_SEC of its own stops the process before it touches a row", async () => {
     const { exitCode, stderr } = await runChild({ HEARTBEAT_TTL_SEC: "1" });
     expect(exitCode).not.toBe(0);
     expect(stderr).toContain("HEARTBEAT_TTL_SEC is read by the API only");
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    expect(session).toMatchObject({ podId, status: "running" });
+    expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
   });
 
-  test("requeues once, logs the session, and exits zero", async () => {
+  test("runs the lease pass and the purges once, and exits zero", async () => {
     const { exitCode, stdout, stderr } = await runChild({});
 
     expect(exitCode, stderr).toBe(0);
-    expect(stdout).toContain("Orphan session reconciliation completed");
-    expect(stdout).toContain(sessionId);
-    expect(stdout).toContain('"reconciled_count":1');
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    expect(session).toMatchObject({ podId: null, status: "queued" });
-    expect(
-      await db
-        .select()
-        .from(unassignedSessions)
-        .where(eq(unassignedSessions.sessionId, sessionId)),
-    ).toHaveLength(1);
-    // Judged by the deadline its heartbeat stored, not by a default TTL.
-    expect(stdout).not.toContain(liveSessionId);
-    const [live] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, liveSessionId));
-    expect(live).toMatchObject({ podId: livePodId, status: "running" });
+    expect(stdout).toContain("Expired lease reconciliation completed");
     // The same pass drops the value an open session kept past retention and
     // leaves the name.
     expect(stdout).toContain("Expired session variable values purged");
     expect(stdout).toContain("Failed Slack inbound payloads purged");
     expect(stdout).toContain('"purged_count":1');
-    const [stale] = await db
-      .select({ snapshot: sessions.envStart })
-      .from(sessions)
-      .where(eq(sessions.id, staleEnvSessionId));
-    expect(stale?.snapshot).toMatchObject({ entries: [{ name: "STALE_ONE" }] });
-    expect(JSON.stringify(stale?.snapshot)).not.toContain("stale-value");
+    const snapshot = await staleSnapshot();
+    expect(snapshot).toMatchObject({ entries: [{ name: "STALE_ONE" }] });
+    expect(JSON.stringify(snapshot)).not.toContain("stale-value");
+  });
+
+  test("settles a judgment call whose lease ran out with no report at the estimate, in one pass", async () => {
+    const workspaceId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const judgmentId = crypto.randomUUID();
+    const exchangeId = crypto.randomUUID();
+    await db.insert(schema.workspaces).values({
+      id: workspaceId,
+      slug: `judge-${workspaceId.slice(0, 8)}`,
+      name: "judge",
+    });
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId: "reconciler-owner",
+      workspaceId,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: `session/${sessionId}`,
+    });
+    await db.insert(schema.achievementJudgments).values({
+      id: judgmentId,
+      workspaceId,
+      ownerId: "reconciler-owner",
+      sessionId,
+      trigger: "evidence",
+      status: "running",
+      nextAttemptAt: new Date(),
+      leaseToken: crypto.randomUUID(),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      tokenHash: hashJudgmentToken(crypto.randomUUID()),
+    });
+    // A request of 40,000 bytes: the estimate is a quarter of it.
+    await db.insert(schema.achievementJudgmentExchanges).values({
+      exchangeId,
+      judgmentId,
+      reserve: {
+        model: "gpt-6-luna",
+        inputTokens: 40_000,
+        outputTokens: 1_000,
+        cacheCreationInputTokens: 0,
+        cacheCreation1hInputTokens: 0,
+        cacheReadInputTokens: 0,
+        speed: "standard",
+        inferenceGeo: "unknown",
+        webSearchRequests: 0,
+        webFetchRequests: 0,
+        codeExecutionRequests: 0,
+        estimated: true,
+      },
+      leaseExpiresAt: new Date(Date.now() - 1_000),
+    });
+
+    const { exitCode, stdout, stderr } = await runChild({});
+
+    expect(exitCode, stderr).toBe(0);
+    expect(stdout).toContain("Judgment exchange settled as estimated");
+    expect(stdout).toContain(exchangeId);
+    const [judgment] = await db
+      .select({
+        calls: schema.achievementJudgments.calls,
+        inputTokens: schema.achievementJudgments.inputTokens,
+        estimatedCalls: schema.achievementJudgments.estimatedCalls,
+      })
+      .from(schema.achievementJudgments)
+      .where(eq(schema.achievementJudgments.id, judgmentId));
+    expect(judgment).toEqual({
+      calls: 1,
+      inputTokens: 10_000,
+      estimatedCalls: 1,
+    });
+    expect(
+      await db
+        .select()
+        .from(schema.achievementJudgmentExchanges)
+        .where(eq(schema.achievementJudgmentExchanges.exchangeId, exchangeId)),
+    ).toEqual([]);
   });
 });

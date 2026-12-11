@@ -70,11 +70,11 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { postgresSlackInteractionTargets } from "../wiring/slack-interaction-sign.ts";
 import {
   runSlackInteractionSign,
   SLACK_INTERACTION_SIGN_EXIT,
-} from "./slack-interaction-sign.ts";
+} from "../cli/slack-interaction-sign.ts";
+import { postgresSlackInteractionTargets } from "../wiring/slack-interaction-sign.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const CONSOLE = "http://127.0.0.1:3000";

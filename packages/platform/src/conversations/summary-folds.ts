@@ -6,8 +6,13 @@ import {
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import type { SummaryFoldContexts } from "./context-assembler.ts";
-import type { ConversationCallExecutor } from "./conversation-call-executor.ts";
-import { dataBlock, type M1Release } from "./m1-judge.ts";
+import {
+  CONVERSATION_CALL_TIMEOUT_MS,
+  type ConversationCallExecutor,
+  type ConversationCallResult,
+  providerLimited,
+} from "./conversation-call-executor.ts";
+import { askAgainAfter, dataBlock, type M1Release } from "./m1-judge.ts";
 import type { M1Place } from "./m1-judgments.ts";
 import type {
   ChannelSummaryLine,
@@ -30,6 +35,8 @@ export const CHANNEL_SUMMARY_FOLDED_LINE_BYTES = CHANNEL_SUMMARY_FOLD_BYTES / 4;
 export const CHANNEL_SUMMARY_FOLD_INTERVAL_MS = 10 * 60_000;
 /** How long a fold holds its channel's summary, past its call and writes. */
 export const CHANNEL_SUMMARY_FOLD_LEASE_MS = 2 * 60_000;
+/** What a fold keeps of its lease for its last call and its writes. */
+const FOLD_LAST_CALL_ROOM_MS = CONVERSATION_CALL_TIMEOUT_MS + 5_000;
 /** A fold's write tries at most this many times on a lost version compare. */
 export const CHANNEL_SUMMARY_FOLD_WRITE_ATTEMPTS = 3;
 /** One JSON object holding the folded line. */
@@ -147,7 +154,8 @@ export type SummaryFold =
  * agent's judgment model, a summary call on its team as nobody's request, with
  * the channel's summary held so one fold runs at a time and none more often
  * than CHANNEL_SUMMARY_FOLD_INTERVAL_MS. The gate is asked before the call and
- * again where the result is written. A failed or refused call leaves the
+ * again where the result is written. The provider's limit (providerLimited)
+ * is waited out and the call made again while the hold has room for it. A failed or refused call leaves the
  * summary as it is, which the context assembler keeps within its cap meanwhile.
  */
 export function createSummaryFolder(deps: {
@@ -157,8 +165,14 @@ export function createSummaryFolder(deps: {
   store: SummaryFoldStore;
   executor: Pick<ConversationCallExecutor, "run">;
   intervalMs?: number;
+  clock?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }) {
   const intervalMs = deps.intervalMs ?? CHANNEL_SUMMARY_FOLD_INTERVAL_MS;
+  const clock = deps.clock ?? Date.now;
+  const sleep =
+    deps.sleep ??
+    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   return {
     async fold(subject: SummaryFoldSubject): Promise<SummaryFold> {
       const place: ChannelSummaryPlace = {
@@ -175,31 +189,46 @@ export function createSummaryFolder(deps: {
         intervalMs,
       });
       if (!claimed) return "busy";
+      const callsTill =
+        clock() + CHANNEL_SUMMARY_FOLD_LEASE_MS - FOLD_LAST_CALL_ROOM_MS;
       try {
         const release = await deps.release(subject);
         if (release.outcome !== "ready") return "no_release";
         // Again right before the call: the claim or the release may have
         // waited while the switch went down or the approval went.
         if (!(await deps.gate(subject))) return "gate_closed";
-        const result = await deps.executor.run({
-          workspaceId: subject.workspaceId,
-          agentId: subject.agentId,
-          conversationId: subject.conversationId,
-          topicId: null,
-          callClass: "summary",
-          releaseId: release.releaseId,
-          callKey: conversationCallKeySchema.parse(
-            `fold-${randomUUID()}:summary`,
-          ),
-          attempt: 1,
-          root: { kind: "none" },
-          connectionId: release.connectionId,
-          model: release.model,
-          maxTokens: CHANNEL_SUMMARY_FOLD_MAX_TOKENS,
-          system: foldSystem(),
-          messages: [{ role: "user", content: foldData(lines) }],
-          parse: parseFoldAnswer,
-        });
+        // Its attempts share one key: the provider's line keeps the place
+        // its first attempt took for the next.
+        const callKey = conversationCallKeySchema.parse(
+          `fold-${randomUUID()}:summary`,
+        );
+        let result: ConversationCallResult<string>;
+        for (let attempt = 1; ; attempt += 1) {
+          result = await deps.executor.run({
+            workspaceId: subject.workspaceId,
+            agentId: subject.agentId,
+            conversationId: subject.conversationId,
+            topicId: null,
+            callClass: "summary",
+            releaseId: release.releaseId,
+            callKey,
+            attempt,
+            root: { kind: "none" },
+            connectionId: release.connectionId,
+            model: release.model,
+            maxTokens: CHANNEL_SUMMARY_FOLD_MAX_TOKENS,
+            system: foldSystem(),
+            messages: [{ role: "user", content: foldData(lines) }],
+            parse: parseFoldAnswer,
+          });
+          if (!providerLimited(result)) break;
+          // Waited as a judgment waits, while its hold leaves room for one
+          // more call and the writes.
+          const pause = askAgainAfter(attempt, result.retryAfterMs ?? 0);
+          if (clock() + pause > callsTill) break;
+          await sleep(pause);
+          if (!(await deps.gate(subject))) return "gate_closed";
+        }
         switch (result.outcome) {
           case "answered":
             break;

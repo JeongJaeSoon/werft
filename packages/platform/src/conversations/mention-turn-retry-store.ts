@@ -1,0 +1,164 @@
+import type {
+  ConversationInputId,
+  ConversationTurnId,
+} from "@werft-ai/contracts";
+
+/**
+ * How many times a mention's turn is tried for the model's own end, the first
+ * included: one that ends with no decision and nothing out of it is tried
+ * again with the same input under the next attempt number, up to this. A try
+ * that ended outside the model is no such try (`MENTION_TURN_OUTSIDE_RETRY`).
+ */
+export const MENTION_TURN_ATTEMPTS = 3;
+/**
+ * How long after a try ended the next one is queued, by the attempt that
+ * ended: the second at once, the third this long after the second.
+ */
+export const MENTION_TURN_RETRY_DELAYS_MS = [0, 10_000] as const;
+/** The ends of a try that are outside the model: tried again by time. */
+export const MENTION_TURN_OUTSIDE_REASONS = [
+  "engine_failed",
+  "not_taken",
+  "lease_expired",
+] as const;
+/**
+ * A try that ended outside the model is tried again after each gap in turn
+ * (the last one over and over), by the tries of its input that so ended, and
+ * given up once the next would be queued `giveUpAfterMs` past the input's
+ * first counted try. What tries refused a place held is left out of that time.
+ */
+export const MENTION_TURN_OUTSIDE_RETRY = {
+  retryGaps: [10_000, 30_000, 60_000, 120_000, 300_000],
+  giveUpAfterMs: 30 * 60_000,
+} as const;
+/**
+ * How long after a try ended its call still out is waited for: a topic takes
+ * one call at a time, so a try again would be refused beside it. Past this
+ * the try ends on the failure line.
+ */
+export const MENTION_TURN_CALL_SETTLE_WAIT_MS = 30_000;
+/**
+ * A try refused for want of a place (its topic's one call held by another)
+ * is no try of the input: it is written again after this, uncounted, and
+ * waits in the queue until the place is free. It never ends on the failure
+ * line: nothing failed. So is a try that ended waiting on its provider,
+ * whose next try stands where it stood in the provider's line.
+ */
+export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
+/**
+ * How long after a mention came in its try waits in its queue before its
+ * thread is told, once for the mention, that it will be answered after what
+ * came first. The try waits on however long that is while a runtime is there
+ * (`PERSON_TURN_TAKE_MS` with none).
+ */
+export const MENTION_TURN_WAIT_LINE_MS = 10_000;
+/**
+ * How long the try of a person's post (a mention, a DM, a reply in a thread
+ * the agent is in) waits in its queue with no runtime there to take it. While
+ * one is, it waits for its place however long that is. A mention's try that
+ * waits it out ends on the line to call again, with no try after it: the next
+ * would wait as long.
+ */
+export const PERSON_TURN_TAKE_MS = 30 * 60_000;
+
+/** Where a mention turn stands as a try of its input. */
+export type MentionTurnAttempt = {
+  inputId: ConversationInputId;
+  attempt: number;
+  /**
+   * The tries of its input that count, this one included: one refused for
+   * want of a place does not, nor one that ended waiting on its provider, nor
+   * one that ended outside the model.
+   */
+  counted: number;
+  /** The tries of its input that ended outside the model, this one included. */
+  outsideTries: number;
+  /**
+   * When the input's first try that was not refused a place, nor ended
+   * waiting on its provider, was queued; null when there is none yet.
+   */
+  firstTriedAt: Date | null;
+  /** How long the input's tries refused a place since then held it. */
+  placeHeldMs: number;
+  /**
+   * Whether it ended waiting on its provider: its call told to wait its turn
+   * in the provider's line, or answered 429 with a wait in seconds, and no
+   * call of it gone since. Waited out as a refused place is.
+   */
+  waitedOnProvider: boolean;
+  /**
+   * Whether a call of it was larger than all its provider gives its
+   * connection and model: no wait and no try again lets it through.
+   */
+  callTooLarge: boolean;
+  /** When its queue ended it; null while the queue has not. */
+  endedAt: Date | null;
+  /**
+   * Whether anything of it left the turn: a decision or a task's effect
+   * recorded, or a Slack row written for it (its 👀, answer or a thread
+   * line). Provider calls do not count: each try reserves its own.
+   */
+  wentOut: boolean;
+  /** Whether a call of it is still out, its report not in. */
+  callInFlight: boolean;
+  /**
+   * Whether its queue ended it untaken once it had waited a person's take
+   * time out (`PERSON_TURN_TAKE_MS`): no runtime was there all that while.
+   */
+  waitedOut: boolean;
+};
+
+/**
+ * A thread line of a mention's try: `waiting` once per input, as a try still
+ * waits for its cell, unless `retrying` came first; `retrying` once per input, as it is tried again;
+ * `failed` once its last try ended with no decision; `budget`, the account's
+ * refusal, `too_large`, a call larger than all its provider gives, and
+ * `expired`, no runtime there for its whole wait, each with no try again;
+ * `unfinished` once a try its writer never queued ended, the person asked to
+ * send it again.
+ */
+export type MentionTurnLine =
+  | "waiting"
+  | "retrying"
+  | "failed"
+  | "budget"
+  | "too_large"
+  | "expired"
+  | "unfinished";
+
+export interface MentionTurnRetryStore {
+  /** Null for a turn its queue never held. */
+  attemptOf(turnId: ConversationTurnId): Promise<MentionTurnAttempt | null>;
+  /**
+   * Enqueues the line in the turn's topic thread: `no_thread` when there is
+   * no thread, or Slack app, to say it in; `silent` when the try is not
+   * one to speak for: an emergency stop ended it, or (for its last line)
+   * its mention is a next try's now, or it holds none (but a reply's budget).
+   */
+  tell(
+    turnId: ConversationTurnId,
+    line: MentionTurnLine,
+  ): Promise<"enqueued" | "duplicate" | "no_thread" | "silent">;
+  /**
+   * Up to `limit` mention or DM tries still waiting in their queue `waitMs`
+   * after the mention came in (its first try was written), by `at`, oldest
+   * first: none whose input has its `waiting` or `retrying` line written, nor
+   * one of a thread whose other mention, told it waits, is still queued or out.
+   */
+  waitedPast(
+    waitMs: number,
+    limit: number,
+    at: Date,
+  ): Promise<ConversationTurnId[]>;
+  /** Lets go of the input the try kept for one after it. */
+  letGo(turnId: ConversationTurnId): Promise<void>;
+  /**
+   * Keeps the input of a try whose message is given up unanswered for its
+   * days from `at`, for no try after it.
+   */
+  keepUnanswered(turnId: ConversationTurnId, at: Date): Promise<void>;
+  /** Lets go of up to `limit` unanswered inputs past their days; how many. */
+  forgetUnanswered(at: Date, limit: number): Promise<number>;
+  /** Writes on the try's row that its input's tries were given up with it. */
+  gaveUp(turnId: ConversationTurnId): Promise<void>;
+}

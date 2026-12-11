@@ -156,7 +156,7 @@ integration("operator close on PostgreSQL", () => {
     });
 
     // The worker sees the close as the drain it is.
-    const beat = await gateway.heartbeat(worker.principal, {
+    const beat = await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
     });

@@ -2,6 +2,15 @@ import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
+import { tracked } from "./answer-body.ts";
+import { createExchangeLine } from "./exchange-line.ts";
+import {
+  ENGINE_QUERY,
+  outsideLimits,
+  PROVIDER_PATHS,
+  type RequestLimits,
+  requestLimitsOf,
+} from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
@@ -55,27 +64,49 @@ import {
 } from "./policy.ts";
 import {
   answeredInLine,
+  authorizerFault,
+  callerWaitsReply,
   caughtRounds,
+  DEFAULT_UNDECIDED_BACKOFF_MS,
+  decidedWithin,
+  grantBody,
   hasReasonCode,
+  heldGradeOf,
   heldInLine,
   holdClock,
   isUndecided,
+  LINE_CALLER_WAITS,
   LINE_HOLD_MS,
   type LineGrade,
   lineGradeOf,
   lineHeaders,
   lineWait,
-  outageHold,
   PROVIDER_REQUEST_TOO_LARGE,
+  providerBusy,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
+  UNREACHABLE,
+  type Undecided,
   undecidedMessage,
   undecidedOf,
   waitingHeaders,
+  withErrorType,
 } from "./provider-line-hold.ts";
 import { providerStatusHeaders } from "./provider-status.ts";
 import { systemResolver } from "./proxy.ts";
+import type { EgressPurpose } from "./purposes.ts";
 import { REDACTED, sanitizeText } from "./redaction.ts";
+import {
+  arrivingWithin,
+  BodyCrowdedError,
+  type BodyRoom,
+  BodyStalledError,
+  BodyTooLargeError,
+  createHeldBodies,
+  DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
+  readWhole,
+  throwIfStalled,
+} from "./request-bodies.ts";
 import {
   failedBeforeRequest,
   type UpstreamBody,
@@ -91,20 +122,18 @@ import {
 } from "./usage.ts";
 
 /**
- * The proxy's credential routes: the one place a worker's request
- * picks up a provider key or a repository login, which the worker itself
- * never holds. The worker presents an attempt-scoped token; the gateway's
- * authorizer says what it stands for right now and hands back the upstream
- * and the credential; the request goes there with the credential injected
- * and the token stripped.
+ * The proxy's credential routes: the one place a worker's request picks up a
+ * provider key or a repository login, which the worker itself never holds. The
+ * worker presents an attempt-scoped token; the gateway's authorizer says what
+ * it stands for right now and hands back the upstream and the credential; the
+ * request goes there with the credential injected and the token stripped.
  *
- * A listener of its own rather than a mode of the forward proxy: this one
- * has to understand each HTTP exchange — one request, its framing, its
- * headers — where the forward proxy deliberately only pipes bytes, and a
- * second request pipelined behind an authorized one must never reach the
- * upstream on its coat-tails. Bun's HTTP server does the framing. Plaintext
- * on the worker's side is fine: only the worker and this proxy sit on a
- * worker's network.
+ * A listener of its own rather than a mode of the forward proxy: this one has
+ * to understand each HTTP exchange — one request, its framing, its headers —
+ * where the forward proxy deliberately only pipes bytes, and a second request
+ * pipelined behind an authorized one must never reach the upstream on its
+ * coat-tails. Bun's HTTP server does the framing. Plaintext on the worker's
+ * side is fine: only the worker and this proxy sit on a worker's network.
  *
  * Only the operations a session needs are routed — the Messages API, and
  * the read half of git's smart HTTP and of Git LFS — so a leaked token buys at most that,
@@ -164,7 +193,6 @@ const DEFAULT_REGRANT_INTERVAL_MS = 30_000;
  */
 const DEFAULT_REGRANT_GRACE_MS = 90_000;
 const DEFAULT_MAX_EXCHANGES_PER_CLIENT = 32;
-/** An error body bigger than this is not relayed at all. */
 /**
  * The built-in MCP server's restart window: connection-stage failures are
  * dialled again, each time from a fresh lookup, until this budget is spent.
@@ -190,14 +218,6 @@ const BUILTIN_RETRY_AFTER_SECONDS = 5;
  * not coming, until the upstream gave up.
  */
 const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
-/** Waits between those asks; the last repeats. */
-const DEFAULT_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000];
-/**
- * Calls held that way at once: a quarter of the exchange slots, so an
- * outage's held calls leave the other routes theirs. One over it is
- * answered undecided at once.
- */
-const DEFAULT_MAX_UNDECIDED_HELD = DEFAULT_MAX_EXCHANGES / 4;
 const UNDECIDED_RETRY_AFTER_SECONDS = 1;
 const MAX_ERROR_BODY_BYTES = 64 * 1024;
 /** How much of a refusing provider's error body the warn log keeps. */
@@ -244,14 +264,18 @@ const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
  */
 const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
 /**
- * Request body bytes all exchanges together may hold. Bun takes a
- * body off the socket as fast as the client sends it, read or not, so a
- * body is held from the moment its request is admitted until its exchange
- * ends: the upstream answers from its head, while the body may still be
- * going out. Each admission reserves its declared length, or the route's
- * cap when it declares none, and one that does not fit is refused at once,
- * before Bun has taken any of it. Two of the largest bundles fit; the
- * container's mem_limit in infra/compose.core.yml is sized from this.
+ * Request body bytes the object store's exchanges together may hold, and as
+ * many again model calls'; the other routes have their own room
+ * (request-bodies.ts). Bun takes a body off the socket as fast as the client
+ * sends it, read or not, so a body is held from the moment its request arrives,
+ * waiting for a slot or not, until its exchange ends: the upstream answers from
+ * its head, while the body may still be going out. Each request reserves its
+ * declared length on arrival, and one that does not fit is answered at once,
+ * before Bun has taken any of it: waiting would hold the same bytes. A chunked
+ * body reserves as it arrives. The rooms are counted apart, so bundles going to
+ * the object store (two of the largest fit) leave a model call its room. main
+ * solves the three from the container's memory (bodyRoomsFor); this is the room
+ * when no memory is set.
  */
 export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
 /**
@@ -261,14 +285,6 @@ export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
  * sit silent for minutes.
  */
 const UNAUTHORIZED_IDLE_SECONDS = 30;
-
-export type EgressPurpose =
-  | "provider"
-  | "repository"
-  | "object_store"
-  | "mcp"
-  | "packages"
-  | "judgment";
 
 export type CredentialRoute = {
   purpose: EgressPurpose;
@@ -292,11 +308,8 @@ export type CredentialRoute = {
   search: string;
 };
 
-const PROVIDER_PATHS = new Set(["/v1/messages", "/v1/messages/count_tokens"]);
 // The achievement judge's one call, made by the API with a judgment token.
 const JUDGMENT_PATH = "/decisions/v1/decisions";
-// Claude Code asks for the beta surface with `?beta=true`; nothing else.
-const ENGINE_QUERY = "?beta=true";
 const PROVIDER_QUERIES = new Set(["", ENGINE_QUERY]);
 
 const OBJECT_STORE_PREFIX = "/object-store";
@@ -779,99 +792,13 @@ export type EgressGrant = {
   providerLine?: LineGrade;
 };
 
-type RequestLimits = {
-  path: string;
-  model: string;
-  maxTokens: number;
-  /** The body's size the call's reservation was priced at; absent, any. */
-  maxRequestBytes?: number;
-};
-
-const positiveInteger = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
-
-function requestLimitsOf(value: unknown): RequestLimits | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { path, model, max_tokens, max_request_bytes } = value as Record<
-    string,
-    unknown
-  >;
-  if (
-    typeof path !== "string" ||
-    !PROVIDER_PATHS.has(path) ||
-    typeof model !== "string" ||
-    model === "" ||
-    !positiveInteger(max_tokens) ||
-    (max_request_bytes !== undefined && !positiveInteger(max_request_bytes))
-  ) {
-    return null;
-  }
-  return {
-    path,
-    model,
-    maxTokens: max_tokens,
-    ...(max_request_bytes === undefined
-      ? {}
-      : { maxRequestBytes: max_request_bytes }),
-  };
-}
-
-/**
- * Why a request is outside its grant's limits; null when it is inside. The
- * body is read as the upstream would: one JSON object, its `model` and its
- * `max_tokens`.
- */
-function outsideLimits(
-  limits: RequestLimits,
-  route: { path: string; search: string },
-  body: Uint8Array | null,
-  /**
-   * The grant is a conversation call's, which the engine of a conversation
-   * turn makes as it makes every Messages call: with `?beta=true`.
-   */
-  engineQuery: boolean,
-): string | null {
-  if (
-    route.path !== limits.path ||
-    (route.search !== "" && !(engineQuery && route.search === ENGINE_QUERY))
-  ) {
-    return "this grant covers one provider path";
-  }
-  if (
-    limits.maxRequestBytes !== undefined &&
-    (body?.byteLength ?? 0) > limits.maxRequestBytes
-  ) {
-    return `this grant allows a request body up to ${limits.maxRequestBytes} bytes`;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(body ?? undefined));
-  } catch {
-    return "this grant needs a JSON body";
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return "this grant needs a JSON body";
-  }
-  const { model, max_tokens } = parsed as Record<string, unknown>;
-  if (model !== limits.model) return "this grant covers one model";
-  if (
-    typeof max_tokens !== "number" ||
-    !Number.isSafeInteger(max_tokens) ||
-    max_tokens < 1 ||
-    max_tokens > limits.maxTokens
-  ) {
-    return `this grant allows max_tokens up to ${limits.maxTokens}`;
-  }
-  return null;
-}
-
 /**
  * The grant marks this proxy keeps to, one token each, comma separated:
  * `upstream.allow: "public_https"`, `upstream.allow: "private"`, and
- * `upstream.deny` on a grant dialled under the public rules.
+ * `upstream.deny` on a grant dialled under the public rules; and that it
+ * hands on at once a wait whose caller waits itself (LINE_CALLER_WAITS).
  */
-const EGRESS_FEATURES =
-  "registered-upstream,registered-private-upstream,registered-public-deny";
+const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,${LINE_CALLER_WAITS}`;
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -1015,7 +942,7 @@ const MAX_AUTHORIZER_ADDRESSES = 64;
 
 export { hostKey };
 
-function denyOf(value: unknown): string[] | null {
+export function denyOf(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length > MAX_DENIED_HOSTS) return null;
   const hosts: string[] = [];
   for (const entry of value) {
@@ -1046,10 +973,9 @@ export function registeredPrivate(
 }
 
 /**
- * Whether the grant's upstream, if it is dialled under the public rules,
- * is held off the installation's own hosts its grant names: an API judged
- * the name before it granted, and the name may answer this proxy with
- * another address.
+ * Whether the grant's upstream, if it is dialled under the public rules, is
+ * held off the installation's own hosts its grant names: an API judged the name
+ * before it granted, and the name may answer this proxy with another address.
  */
 export function registeredPublicDeny(
   purpose: EgressPurpose,
@@ -1064,9 +990,8 @@ export function registeredPublicDeny(
 }
 
 /**
- * Why an upstream under the public rules is not dialled at `addresses`:
- * its name or one of them is in `installation`, in any spelling. Null
- * when none is.
+ * Why an upstream under the public rules is not dialled at `addresses`: its
+ * name or one of them is in `installation`, in any spelling. Null when none is.
  */
 export function installationRefusal(
   host: string,
@@ -1449,8 +1374,10 @@ export type CredentialProxyOptions = {
   logger?: ProxyLogger;
   maxExchanges?: number;
   maxExchangesPerClient?: number;
+  /** How long an exchange that is no model call waits for a slot. */
   admissionWaitMs?: number;
-  maxBodyBytesInFlight?: number;
+  /** Rooms in bytes, as main solves them from the container's memory. */
+  bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
   /**
    * Where the packages route follows a registry's redirect, and where the
@@ -1474,12 +1401,12 @@ export type CredentialProxyOptions = {
   usageReportBackoffMs?: readonly number[];
   /**
    * How a provider call the authorizer could not decide is held: for how
-   * long, the waits between asks, and how many calls at once. `ms` is also
-   * how long any request's body may stop arriving.
+   * long and the waits between asks; however many are held at once. `ms` is
+   * also how long any request's body may stop arriving.
    */
-  undecidedHold?: { ms?: number; backoffMs?: readonly number[]; max?: number };
+  undecidedHold?: { ms?: number; backoffMs?: readonly number[] };
   /** How long a call is held for its turn, by grade (LINE_HOLD_MS). */
-  lineHoldMs?: Readonly<Record<LineGrade, number>>;
+  lineHoldMs?: Readonly<Record<LineGrade, number>> & { conversation?: number };
   /** Roots for https upstreams; tests name a private CA. */
   upstreamCa?: string;
 };
@@ -1500,17 +1427,7 @@ type Refused = {
   receiptId?: string;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
-};
-/**
- * The authorizer could not read the store it decides from, or told the call
- * to wait its turn in its provider's line. Neither a grant nor a refusal:
- * nothing goes upstream on it, and the same question may get an answer a
- * moment later, or when the answer said to ask again.
- */
-type Undecided = {
-  kind: "undecided";
-  reasonCode?: string;
-  askAgainMs?: number;
+  unreachable?: { reasonCode: string; retryAfterSeconds?: number };
 };
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
@@ -1564,22 +1481,25 @@ export function startCredentialProxy(
     options.exchangeTimeoutMs ?? DEFAULT_EXCHANGE_TIMEOUT_MS;
   const exchangeDeadline =
     options.exchangeDeadline ?? ((ms: number) => AbortSignal.timeout(ms));
-  const slots = createAdmission({
-    total: options.maxExchanges ?? DEFAULT_MAX_EXCHANGES,
+  const turnLine = createExchangeLine({
+    slots: options.maxExchanges ?? DEFAULT_MAX_EXCHANGES,
+    holdMs: { ...LINE_HOLD_MS, ...options.lineHoldMs },
+    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
+  });
+  // One client's count, ahead of the line; the line holds the count in all.
+  // No wait is set: an exchange past it stands until one of its client's
+  // own ends or it hangs up, as the forward proxy's connections do.
+  const clientSlots = createAdmission({
+    total: Number.POSITIVE_INFINITY,
     perClient:
       options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
-    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
   const holdMs = options.undecidedHold?.ms ?? DEFAULT_UNDECIDED_HOLD_MS;
-  const lineHoldMs = options.lineHoldMs ?? LINE_HOLD_MS;
-  const heldForDecision = outageHold(
-    options.undecidedHold?.max ?? DEFAULT_MAX_UNDECIDED_HELD,
-    options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS,
-    logger,
-  );
+  const undecidedBackoffMs =
+    options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
   const authorizeUrl = new URL("/authorize", options.authorizer.url);
   const authorizerHost =
     hostKey(authorizeUrl.hostname) ?? normalizeHost(authorizeUrl.hostname);
@@ -1599,14 +1519,20 @@ export function startCredentialProxy(
   const askMs = options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS;
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
-  const maxBodyBytes =
-    options.maxBodyBytesInFlight ?? DEFAULT_MAX_BODY_BYTES_IN_FLIGHT;
+  // A usage report still being tried when the proxy stops is given up: a
+  // later try would reach whatever has the authorizer's address by then.
+  const stopped = new AbortController();
   const packagesRedirect = options.packagesRedirect ?? {
     allow: [],
     allowPrivate: [],
   };
   const releaseTimes = new ReleaseTimes();
-  let bodyBytes = 0;
+  const reserveBody = createHeldBodies({
+    stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
+    called: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
+    other: DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
+    ...options.bodyRooms,
+  });
 
   function reply(
     status: number,
@@ -1629,10 +1555,13 @@ export function startCredentialProxy(
 
   function undecidedReply(
     purpose: EgressPurpose,
-    reasonCode?: string,
+    answer: { reasonCode?: string; retryAfterSeconds?: number } = {},
   ): Response {
     // The operator's status names the cause.
-    return retryLater(purpose, undecidedMessage(reasonCode));
+    const response = retryLater(purpose, undecidedMessage(answer.reasonCode));
+    const after = answer.retryAfterSeconds;
+    if (after !== undefined) response.headers.set("retry-after", `${after}`);
+    return response;
   }
 
   function stalledReply(
@@ -1648,6 +1577,30 @@ export function startCredentialProxy(
     // sent after it would be read as the body's remainder.
     response.headers.set("connection", "close");
     return response;
+  }
+
+  function crowded(purpose: EgressPurpose, fields: Record<string, unknown>) {
+    logger.warn("Credential exchange answered 503: body bytes in flight", {
+      purpose,
+      ...fields,
+    });
+    const answer = retryLater(purpose, "too many request bytes in flight");
+    // Given up unread or half read: the rest of the body may still be on its
+    // way, and a request sent after it would be read as its remainder.
+    answer.headers.set("connection", "close");
+    return answer;
+  }
+
+  /** The answer to a body given up for its own size or for its room's. */
+  function bodyRefused(
+    error: unknown,
+    purpose: EgressPurpose,
+    fields: Record<string, unknown>,
+  ): Response | null {
+    if (error instanceof BodyTooLargeError) {
+      return reply(413, "request body too large", purpose);
+    }
+    return error instanceof BodyCrowdedError ? crowded(purpose, fields) : null;
   }
 
   function builtinUnavailable(): Response {
@@ -1712,6 +1665,7 @@ export function startCredentialProxy(
   ): Promise<Authorized> {
     const timeoutMs = askMs;
     let response: Response;
+    let granted: unknown = null;
     try {
       response = await fetch(authorizeUrl, {
         method: "POST",
@@ -1726,9 +1680,10 @@ export function startCredentialProxy(
             : {}),
         },
         body: JSON.stringify({ token, purpose, ...question }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(Math.min(timeoutMs, withinMs)),
       });
+      if (response.status === 200) granted = await grantBody(response);
     } catch (error) {
       logger.warn("Egress authorizer unreachable", {
         error: error instanceof Error ? error.name : "error",
@@ -1742,7 +1697,7 @@ export function startCredentialProxy(
       ) {
         return { kind: "undecided" };
       }
-      return { kind: "refused", status: 503 };
+      return { kind: "refused", status: 503, unreachable: UNREACHABLE };
     }
     if (response.status !== 200) {
       // Its reasons stay with it: the worker learns only that it was refused,
@@ -1765,12 +1720,11 @@ export function startCredentialProxy(
       const status = [401, 403, 409].includes(response.status)
         ? response.status
         : 503;
-      if (status === 503) {
-        logger.warn("Egress authorizer failed", { status: response.status });
-      }
+      const outage = status === 503 ? authorizerFault(response, logger) : null;
       if (isBudgetRefusal(refusal)) {
         return { kind: "refused", status, budgetExceeded: true };
       }
+      if (outage) return { kind: "refused", status, unreachable: outage };
       if (status === 403 && hasReasonCode(refusal, TURN_STOPPED)) {
         return { kind: "refused", status, turnStopped: true };
       }
@@ -1788,10 +1742,7 @@ export function startCredentialProxy(
         ? { kind: "refused", status }
         : { kind: "refused", status, receiptId };
     }
-    const grant = parseGrant(
-      await response.json().catch(() => null),
-      authorizeUrl,
-    );
+    const grant = parseGrant(granted, authorizeUrl);
     if (grant === null) {
       logger.error("Egress authorizer answered something unusable", {});
       return { kind: "refused", status: 503 };
@@ -1839,7 +1790,8 @@ export function startCredentialProxy(
     exchangeId: string,
     usage: MessagesUsage,
     provider?: Response,
-    askedAgain = false,
+    askedAgain = 0,
+    firstHeaderMs?: number,
   ): Promise<void> {
     const charged = chargedOf(grant);
     const fields = { ...charged, exchange_id: exchangeId, model: usage.model };
@@ -1852,11 +1804,11 @@ export function startCredentialProxy(
           headers: {
             authorization: `Bearer ${options.authorizer.token}`,
             "content-type": "application/json",
-            ...providerStatusHeaders(provider, askedAgain),
+            ...providerStatusHeaders(provider, askedAgain, firstHeaderMs),
           },
           body,
           redirect: "error",
-          signal: AbortSignal.timeout(askMs),
+          signal: AbortSignal.any([AbortSignal.timeout(askMs), stopped.signal]),
         });
         status = response.status;
         await response.body?.cancel();
@@ -1871,7 +1823,7 @@ export function startCredentialProxy(
         logger.error("Provider usage went unreported", { ...fields, status });
         return;
       }
-      await Bun.sleep(backoff);
+      await untilEnded(Bun.sleep(backoff), stopped.signal).catch(() => {});
     }
   }
 
@@ -1888,9 +1840,8 @@ export function startCredentialProxy(
         headers: {
           authorization: `Bearer ${options.authorizer.token}`,
           "content-type": "application/json",
-          // The API holds a title call on the account of the session's
-          // first turn, not the running one's; one before this header
-          // ignores it.
+          // The API holds a title call on the account of the session's first
+          // turn, not the running one's; one before this header ignores it.
           ...(title ? { "x-werft-exchange-call": "title" } : {}),
         },
         body: JSON.stringify({ op: "open", ...body }),
@@ -1925,14 +1876,14 @@ export function startCredentialProxy(
   }
 
   // Never rejects; only a cut waits for it. A lost release keeps the row counted.
-  async function toLedger(body: object, provider?: Response) {
+  async function toLedger(body: object, provider?: Response, kept = 0) {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
         headers: {
           authorization: `Bearer ${options.authorizer.token}`,
           "content-type": "application/json",
-          ...providerStatusHeaders(provider),
+          ...providerStatusHeaders(provider, kept),
         },
         body: JSON.stringify(body),
         redirect: "error",
@@ -2139,10 +2090,9 @@ export function startCredentialProxy(
       if (early !== null) return refusedPrivate(early, fields, purpose);
       own = looked ?? [];
     }
-    // Under the public rules the authorizer's addresses count once its
-    // name has answered, by the judgment or by the time the connection
-    // starts; not knowing them refuses nothing, so a lookup that hangs
-    // holds nothing up.
+    // Under the public rules the authorizer's addresses count once its name has
+    // answered, by the judgment or by the time the connection starts; not
+    // knowing them refuses nothing, so a lookup that hangs holds nothing up.
     let lookedUp: readonly string[] = [];
     if (publicDenied !== null) {
       void authorizerLookedUp().then(
@@ -2220,10 +2170,9 @@ export function startCredentialProxy(
         ? null
         : privateVerdict(denied(), host, decision.addresses, own);
     if (late !== null) return refusedPrivate(late, fields, purpose);
-    // A certificate is checked for a name; an address would have to be
-    // checked for itself, which the upstream client does not do. Nothing in
-    // the catalog needs it: trigger to add, an https upstream only
-    // reachable by IP.
+    // A certificate is checked for a name; an address would have to be checked
+    // for itself, which the upstream client does not do. Nothing in the catalog
+    // needs it: trigger to add, an https upstream only reachable by IP.
     if (upstream.protocol === "https:" && isIP(host) !== 0) {
       logger.warn("Credential route denied", {
         ...fields,
@@ -2297,11 +2246,10 @@ export function startCredentialProxy(
 
   /**
    * A registry's redirect, followed here rather than relayed, and only to a
-   * host on the packages redirect list: a relayed one would send the worker
-   * to a host it cannot reach, and one followed anywhere would make the
-   * route an open fetcher. Nothing the grant added goes along, so a
-   * credential put on the registry request never reaches the host it
-   * redirected to.
+   * host on the packages redirect list: a relayed one would send the worker to
+   * a host it cannot reach, and one followed anywhere would make the route an
+   * open fetcher. Nothing the grant added goes along, so a credential put on
+   * the registry request never reaches the host it redirected to.
    */
   async function followRedirects(
     first: Response,
@@ -2638,8 +2586,7 @@ export function startCredentialProxy(
 
   /**
    * The release times a registry document gives, asked of the registry the
-   * request went to, at the address judged for it; null when it could not
-   * be had.
+   * request went to, at the address judged for it; null if none could be had.
    */
   async function releaseTimesAt(
     upstream: URL,
@@ -2857,12 +2804,12 @@ export function startCredentialProxy(
     // newest of them got no answer, so its deny list may be behind.
     // `again` asks the authorizer for its hosts as they are now and takes
     // what it holds off; false when it could not tell them.
-    // `caught`: its answer is kept from the worker (caughtWaitMs).
+    // `caught`: its busy answers in a row kept back (caughtRounds), or 0.
     since?: {
       denied: () => readonly string[];
       unsure: () => boolean;
       again?: () => Promise<boolean>;
-      caught?: (provider: Response) => boolean;
+      caught?: (provider: Response) => number;
     },
     // Told of a download refused for its release's age.
     onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
@@ -2963,9 +2910,10 @@ export function startCredentialProxy(
       return reply(502, "the authorizer signed no request", route.purpose);
     }
     let response: Response;
-    // What a Messages answer that says too little about its usage is
-    // charged from.
+    // Charged from when a Messages answer says too little about its usage.
     let sent: Uint8Array | null = null;
+    // When the request began to go: the answer's head is timed from it.
+    let sentAt = performance.now();
     try {
       const body =
         typeof route.lfs === "object"
@@ -3000,6 +2948,7 @@ export function startCredentialProxy(
         signal,
       };
       let at = first;
+      sentAt = performance.now();
       for (let tried = 0; ; tried++) {
         // Nothing is awaited between this and the connection starting: the
         // body and the ledger were waited for since the upstream was judged.
@@ -3086,9 +3035,8 @@ export function startCredentialProxy(
       }
     } catch (error) {
       await (wroteNothing(error) ? ledger?.release() : ledger?.cut());
-      if (error instanceof BodyTooLargeError) {
-        return reply(413, "request body too large", route.purpose);
-      }
+      const refused = bodyRefused(error, route.purpose, fields);
+      if (refused !== null) return refused;
       if (error instanceof RefusedAtConnection) {
         return refusedPrivate(error.verdict, fields, route.purpose);
       }
@@ -3110,13 +3058,20 @@ export function startCredentialProxy(
       });
       return reply(502, "upstream connection failed", route.purpose);
     }
+    const firstHeaderMs = Math.round(performance.now() - sentAt);
     if (grant.providerLine !== undefined) {
       response = await tooLargeIfMinuteFree(response);
     }
-    logger.info("Credential route", { ...fields, status: response.status });
+    if (route.purpose === "provider") response = await withErrorType(response);
+    const caught = response.ok ? 0 : (since?.caught?.(response) ?? 0);
     // A provider bills no call it answered with an error.
-    if (!response.ok) ledger?.release(response);
-    const caught = !response.ok && since?.caught?.(response) === true;
+    if (!response.ok) ledger?.release(response, caught);
+    // A busy answer says which it was: kept here and asked again, or handed on.
+    logger.info("Credential route", {
+      ...fields,
+      status: response.status,
+      ...(providerBusy(response) ? { caught: caught > 0 } : {}),
+    });
     // A conversation call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
     if (!response.ok && grant.conversationCallId !== null) {
@@ -3332,8 +3287,7 @@ export function startCredentialProxy(
           }),
         ),
       ) ?? null;
-    // count_tokens is free; only a Messages answer and a judgment are
-    // metered.
+    // count_tokens is free; only a Messages answer and a judgment are metered.
     if (
       route.purpose !== "judgment" &&
       (route.purpose !== "provider" || route.path !== "/v1/messages")
@@ -3354,7 +3308,7 @@ export function startCredentialProxy(
             output_tokens: usage.output_tokens,
           });
         }
-        void reportUsage(grant, exchangeId, usage);
+        void reportUsage(grant, exchangeId, usage, undefined, 0, firstHeaderMs);
       }),
       { status: response.status, headers },
     );
@@ -3441,17 +3395,6 @@ export function startCredentialProxy(
     return new Response(body, { status: response.status, headers });
   }
 
-  function reserveBody(bytes: number): (() => void) | null {
-    if (bodyBytes + bytes > maxBodyBytes) return null;
-    bodyBytes += bytes;
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      bodyBytes -= bytes;
-    };
-  }
-
   const server: Server<undefined> = Bun.serve({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port ?? DEFAULT_CREDENTIAL_PORT,
@@ -3508,32 +3451,77 @@ export function startCredentialProxy(
       }
       const client = server.requestIP(request)?.address ?? "unknown";
       // Reserved before any wait: Bun takes the body off the socket while
-      // the request waits for a slot, so a waiting body is held too.
-      const bodyHeld = reserveBody(reservation.bytes);
+      // the request waits for a slot, so a waiting body is held too, and a
+      // wait would save none of it. The one answer no turn is waited for.
+      const bodyHeld = reserveBody(reservation.bytes, route.purpose);
       if (bodyHeld === null) {
-        logger.warn("Refusing a credential exchange over the body budget", {
-          client,
-          bytes: reservation.bytes,
-        });
-        return reply(503, "too many request bytes in flight", route.purpose);
+        return crowded(route.purpose, { client, bytes: reservation.bytes });
       }
-      const waitStarted = performance.now();
-      // No authorizer ask and nothing upstream before a slot.
-      const admitted = await slots.admit(client, request.signal);
+      const reading = new AbortController();
+      // A chunked body is read from arrival, reserving what comes: the
+      // route's whole cap reserved would crowd out others for bytes never
+      // sent. A body given up while it waits for a slot ends the wait.
+      const cut = new AbortController();
+      const early = reservation.chunked
+        ? readWhole(
+            request.body,
+            AbortSignal.any([request.signal, reading.signal]),
+            MAX_REQUEST_BODY_BYTES,
+            holdMs,
+            bodyHeld,
+          )
+        : undefined;
+      early?.catch((error) => cut.abort(error));
+      const place = turnLine.place(
+        token,
+        route.purpose === "provider" && route.path === "/v1/messages",
+      );
+      // No authorizer ask and nothing upstream before a slot. The line ends
+      // the wait itself, so the idle clock is off for it.
+      server.timeout(request, 0);
+      const waits = AbortSignal.any([request.signal, cut.signal]);
+      const ownSlot = await clientSlots.admit(client, waits);
+      const admitted =
+        ownSlot === null ? null : await turnLine.enter(place, waits);
       if (admitted === null) {
-        bodyHeld();
-        logger.warn("Refusing a credential exchange over the cap", {
-          client,
-          waited_ms: Math.round(performance.now() - waitStarted),
-        });
-        return reply(503, "too many exchanges from this client", route.purpose);
+        ownSlot?.();
+        bodyHeld.release();
+        reading.abort(new Error("exchange ended"));
+        const fields = { purpose: route.purpose, client };
+        if (cut.signal.reason instanceof BodyStalledError) {
+          return stalledReply(route.purpose, fields);
+        }
+        const refused = bodyRefused(cut.signal.reason, route.purpose, fields);
+        if (refused !== null) return refused;
+        if (ownSlot === null) {
+          logger.warn("Refusing a credential exchange over the cap", {
+            client,
+            waited_ms: Math.round(performance.now() - place.arrivedAt),
+          });
+          return reply(
+            503,
+            "too many exchanges from this client",
+            route.purpose,
+          );
+        }
+        if (!request.signal.aborted) {
+          logger.warn("Credential route wait ended", {
+            ended: "line",
+            grade: place.grade,
+            client,
+            waited_ms: Math.round(performance.now() - place.arrivedAt),
+          });
+        }
+        return retryLater(
+          route.purpose,
+          "no slot came free while the exchange waited its turn; retry in a few seconds",
+        );
       }
+      server.timeout(request, UNAUTHORIZED_IDLE_SECONDS);
       const revocation = new AbortController();
-      // Aborted with the `BodyStalledError` once the request's body has
-      // stopped arriving.
+      // Aborted with the `BodyStalledError` once the body stopped arriving.
       const bodyStall = new AbortController();
-      // Everything that ends an exchange, the wait for a trickled request
-      // body included.
+      // All that ends an exchange, a trickled request body's wait included.
       const ends = AbortSignal.any([
         request.signal,
         revocation.signal,
@@ -3541,7 +3529,7 @@ export function startCredentialProxy(
         exchangeDeadline(exchangeTimeoutMs),
       ]);
       let regrant: ReturnType<typeof setTimeout> | undefined;
-      // A call asked for again after a caught 429 is a new exchange.
+      // A call asked for again after a caught busy answer is a new exchange.
       let exchangeId = crypto.randomUUID();
       // Set once the ledger opened the call: renewals follow it, never lead.
       let opened = false;
@@ -3554,14 +3542,14 @@ export function startCredentialProxy(
       const hungUp = () => {
         if (answered) release();
       };
-      const reading = new AbortController();
       const release = () => {
         ended = true;
         clearTimeout(regrant);
         ends.removeEventListener("abort", hungUp);
         reading.abort(new Error("exchange ended"));
-        bodyHeld();
+        bodyHeld.release();
         admitted();
+        ownSlot?.();
       };
       ends.addEventListener("abort", hungUp);
       // Not once the upstream has answered: nothing waits on the rest of the
@@ -3573,12 +3561,16 @@ export function startCredentialProxy(
       // the reservation rather than piling up beside it while the
       // authorizer is asked, and so the body's silence is timed from the
       // request's admission, not counting its wait for a slot: whole for the
-      // routes that send it whole, into a stream for the object store.
+      // routes that send it whole, into a stream for the object store. A
+      // chunked body, read since its arrival, now ends with the exchange.
+      ends.addEventListener("abort", () => reading.abort(ends.reason));
       const arriving = AbortSignal.any([ends, reading.signal]);
       let whole =
         route.purpose === "object_store"
           ? null
-          : readWhole(request.body, arriving, reservation.bytes, holdMs);
+          : early !== undefined
+            ? Promise.resolve(early)
+            : readWhole(request.body, arriving, reservation.bytes, holdMs);
       whole?.catch((error) => {
         if (error instanceof BodyStalledError) stalled(error);
       });
@@ -3704,14 +3696,30 @@ export function startCredentialProxy(
         let sized: Promise<Record<string, string>> | undefined;
         const inLine = async (waiting: Undecided, grade: LineGrade) => {
           server.timeout(request, 0);
+          turnLine.learned(place, grade);
           sized ??= Promise.resolve(whole).then(waitingHeaders);
           line = await sized;
-          return heldInLine(ask, waiting, askedAt + lineHoldMs[grade], clock);
+          // One span with the wait for a slot: both count from the arrival.
+          const until = place.arrivedAt + turnLine.holdMs(place)[grade];
+          return heldInLine(ask, waiting, until, clock);
         };
         const unauthorized = (answer: Undecided | Refused): Response => {
           if (answer.kind === "undecided") {
-            return undecidedReply(route.purpose, answer.reasonCode);
+            const handedOn = callerWaitsReply(answer);
+            if (handedOn !== null) return handedOn;
+            const grade = lineGradeOf(answer);
+            if (grade !== null && !ends.aborted) {
+              turnLine.keep(place);
+              logger.info("Credential route wait ended", {
+                ended: "hold",
+                grade,
+                client,
+              });
+            }
+            return undecidedReply(route.purpose, answer);
           }
+          const { unreachable } = answer;
+          if (unreachable) return undecidedReply(route.purpose, unreachable);
           if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
           }
@@ -3759,23 +3767,26 @@ export function startCredentialProxy(
           );
           authorized = await Promise.race([
             // The first ask is part of the hold, not ahead of it.
-            heldForDecision(
+            decidedWithin(
               ask,
+              {
+                ms: holdMs - (performance.now() - askedAt),
+                backoffMs: undecidedBackoffMs,
+              },
               clock,
-              holdMs - (performance.now() - askedAt),
               authorized,
             ),
             bodyStalled,
           ]);
         }
-        const grade = lineGradeOf(authorized);
+        const grade = heldGradeOf(authorized);
         if (authorized.kind === "undecided" && grade !== null) {
           authorized = await Promise.race([
             inLine(authorized, grade),
             bodyStalled,
           ]);
         }
-        bodyStall.signal.throwIfAborted();
+        throwIfStalled(bodyStall, request.body);
         if (authorized.kind !== "granted") {
           release();
           return unauthorized(authorized);
@@ -3795,6 +3806,11 @@ export function startCredentialProxy(
           });
           return reply(503, "egress token refused", route.purpose);
         }
+        turnLine.learned(
+          place,
+          authorized.grant.providerLine,
+          authorized.grant.conversationCallId !== null,
+        );
         const limits = authorized.grant.requestLimits;
         if (limits !== undefined) {
           const read = whole === null ? null : await whole;
@@ -3817,14 +3833,15 @@ export function startCredentialProxy(
         // idle clock, which a silent non-streaming call would trip.
         server.timeout(request, 0);
         watchGrant(authorized.grant);
-        // A session's billed provider call (the engine's or its title) is
-        // opened in the ledger; count_tokens and a judgment are not.
-        const { sessionId, attemptId } = authorized.grant;
+        // A session's billed provider call (the engine's or its title) and a
+        // judgment's call are opened in the ledger; count_tokens is not.
+        const { sessionId, attemptId, judgmentId } = authorized.grant;
         const ledgered =
-          route.purpose === "provider" &&
-          route.path === "/v1/messages" &&
-          sessionId !== null &&
-          attemptId !== null;
+          judgmentId !== null ||
+          (route.purpose === "provider" &&
+            route.path === "/v1/messages" &&
+            sessionId !== null &&
+            attemptId !== null);
         // The open's body, once sent: a release repeats it.
         let entry: Record<string, unknown> | null = null;
         const ledger: LedgerCall | undefined = ledgered
@@ -3832,8 +3849,7 @@ export function startCredentialProxy(
               async open(sent, signal) {
                 const asked = {
                   exchange_id: exchangeId,
-                  session_id: sessionId,
-                  attempt_id: attemptId,
+                  ...chargedOf(authorized.grant),
                   reserve: requestEstimate(sent),
                 };
                 entry = asked;
@@ -3861,15 +3877,19 @@ export function startCredentialProxy(
                   route.purpose,
                 );
               },
-              release(provider) {
-                if (entry) toLedger({ op: "release", ...entry }, provider);
+              release(answer, kept) {
+                if (entry) toLedger({ op: "release", ...entry }, answer, kept);
               },
               cut: async () => entry && toLedger({ op: "cut", ...entry }),
             }
           : undefined;
-        // The call's grant as last asked for, and its 429s kept from the worker.
+        // The call's grant as last asked for; its busy answers kept back.
         let grant = authorized.grant;
-        const rounds = caughtRounds(askedAt, clock.ended, lineHoldMs);
+        const rounds = caughtRounds(
+          place.arrivedAt,
+          clock.ended,
+          turnLine.holdMs(place),
+        );
         const sent = () =>
           exchange(
             request,
@@ -3890,7 +3910,12 @@ export function startCredentialProxy(
                 for (const host of now) deniedSince.add(host);
                 return true;
               },
-              caught: (provider) => rounds.caught(provider, grant.providerLine),
+              caught: (provider) => {
+                const kept = rounds.caught(provider, grant.providerLine);
+                // Handed on, its next try stands where this call stood.
+                if (!kept && providerBusy(provider)) turnLine.keep(place);
+                return kept;
+              },
             },
             options.reportPackageHold === undefined
               ? undefined
@@ -3901,8 +3926,8 @@ export function startCredentialProxy(
                     attemptId: authorized.grant.attemptId,
                   }),
           );
-        // The exchange a caught 429 answered is over: the call waits its turn
-        // and goes as a new one, with its own ledger entry and regrants.
+        // The exchange a caught busy answer ended is over: the call waits its
+        // turn and goes as a new one, with its own ledger entry and regrants.
         const askedAgain = async (waitMs: number) => {
           const grade = grant.providerLine ?? "second";
           clearTimeout(regrant);
@@ -3918,18 +3943,31 @@ export function startCredentialProxy(
           return null;
         };
         const response = await answeredInLine(sent, rounds.taken, askedAgain);
-        const relayed = new Response(tracked(response.body, release), {
+        answered = true;
+        if (ends.aborted) release();
+        // A body that fails before its first chunk is answered as an
+        // upstream that failed before its head is (answer-body.ts).
+        let body: ReadableStream<Uint8Array> | null;
+        try {
+          body = await tracked(response.body, release);
+        } catch (error) {
+          release();
+          logger.warn("Credential route upstream failed", {
+            purpose: route.purpose,
+            client,
+            status: response.status,
+            error: messageOf(error),
+          });
+          return reply(502, "upstream connection failed", route.purpose);
+        }
+        return new Response(body, {
           status: response.status,
           headers: response.headers,
         });
-        answered = true;
-        if (ends.aborted) release();
-        return relayed;
       } catch (error) {
         release();
-        if (error instanceof BodyTooLargeError) {
-          return reply(413, "request body too large", route.purpose);
-        }
+        const refused = bodyRefused(error, route.purpose, { client });
+        if (refused !== null) return refused;
         if (bodyStall.signal.aborted) {
           return stalledReply(route.purpose, {
             purpose: route.purpose,
@@ -3951,12 +3989,11 @@ export function startCredentialProxy(
   return {
     port: server.port ?? 0,
     stop(): void {
+      stopped.abort();
       server.stop(true);
     },
   };
 }
-
-class BodyTooLargeError extends Error {}
 
 /**
  * A registered private upstream that the lists as they are once the
@@ -3971,28 +4008,12 @@ class RefusedAtConnection extends Error {
 /** The authorizer could not tell its hosts when asked at the connection. */
 class UnrenewedAtConnection extends Error {}
 
-/** A request body that sent nothing for as long as a request may be held. */
-class BodyStalledError extends Error {}
-
-/** `read`, or a `BodyStalledError` once it has been pending for `ms`. */
-async function arrivingWithin<T>(read: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const stalled = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new BodyStalledError()), Math.max(0, ms));
-  });
-  try {
-    return await Promise.race([read, stalled]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** A billed provider call's entry in the exchange ledger. */
 type LedgerCall = {
   /** Null lets the call go upstream; a response answers it instead. */
   open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
   /** Says the provider never billed an opened call; `provider`: its error answer. */
-  release(provider?: Response): void;
+  release(provider?: Response, kept?: number): void;
   /** Says an opened call was sent and no answer came: the API settles it now. */
   cut(): Promise<unknown>;
 };
@@ -4035,62 +4056,21 @@ function untilEnded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * The request body, all of it in hand before the upstream is dialled, given
- * up the moment `signal` fires, it passes `max` or it sends nothing for
- * `idleMs`. Copied into one buffer of the reserved size as it arrives, so
- * neither a copy nor a trickle of tiny chunks holds more than the
- * reservation.
- */
-async function readWhole(
-  body: ReadableStream<Uint8Array> | null,
-  signal: AbortSignal,
-  max: number,
-  idleMs: number,
-): Promise<UpstreamBody> {
-  if (body === null) return null;
-  const reader = body.getReader();
-  const stop = () => {
-    reader.cancel(signal.reason).catch(() => {});
-  };
-  signal.throwIfAborted();
-  signal.addEventListener("abort", stop, { once: true });
-  try {
-    const whole = new Uint8Array(max);
-    let total = 0;
-    for (;;) {
-      const next = await arrivingWithin(reader.read(), idleMs);
-      signal.throwIfAborted();
-      if (next.done) break;
-      if (total + next.value.byteLength > max) {
-        // Bun would otherwise go on taking the rest off the socket.
-        reader.cancel().catch(() => {});
-        throw new BodyTooLargeError();
-      }
-      whole.set(next.value, total);
-      total += next.value.byteLength;
-    }
-    return whole.subarray(0, total);
-  } catch (error) {
-    if (error instanceof BodyStalledError) reader.cancel().catch(() => {});
-    throw error;
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
-}
-
-/**
- * What an admitted request may make Bun hold: its declared length, or the
- * route's cap for a body sent chunked. An object store body has to declare
- * its length, since that length is what the authorizer signs.
+ * What an admitted request may make Bun hold: its declared length, or for a
+ * body sent chunked nothing yet, since it reserves as it arrives. An object
+ * store body has to declare its length, since that length is what the
+ * authorizer signs.
  */
 export function bodyReservation(
   headers: Headers,
   purpose: EgressPurpose,
-): { bytes: number } | { refused: 411 | 413 } {
+): { bytes: number; chunked?: true } | { refused: 411 | 413 } {
   const cap =
     purpose === "object_store" ? MAX_OBJECT_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
   if (headers.has("transfer-encoding")) {
-    return purpose === "object_store" ? { refused: 411 } : { bytes: cap };
+    return purpose === "object_store"
+      ? { refused: 411 }
+      : { bytes: 0, chunked: true };
   }
   const declared = Number(headers.get("content-length") ?? "0");
   return Number.isSafeInteger(declared) && declared >= 0 && declared <= cap
@@ -4199,44 +4179,11 @@ function s3Error(status: number, message: string): Response {
   );
 }
 
-/** A body that frees its slot once it ends, errors or is cancelled. */
-function tracked(
-  body: ReadableStream<Uint8Array> | null,
-  done: () => void,
-): ReadableStream<Uint8Array> | null {
-  if (body === null) {
-    done();
-    return null;
-  }
-  const reader = body.getReader();
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const next = await reader.read();
-        if (next.done) {
-          done();
-          controller.close();
-          return;
-        }
-        controller.enqueue(next.value);
-      } catch (error) {
-        done();
-        controller.error(error);
-      }
-    },
-    cancel(reason) {
-      done();
-      return reader.cancel(reason);
-    },
-  });
-}
-
 /**
- * A body read through `meter`, which is settled once however the exchange
- * ends: the body in full, broken or cancelled, or the exchange cut, which is
- * all a worker that hung up leaves behind (Bun neither reads nor cancels the
- * body after that, ). A cut stream was still billed for what the
- * upstream had done.
+ * A body read through `meter`, which is settled once however the exchange ends:
+ * the body in full, broken or cancelled, or the exchange cut, which is all a
+ * worker that hung up leaves behind (Bun neither reads nor cancels the body
+ * after that, ). A cut stream was still billed for what the upstream had done.
  */
 function metered(
   body: ReadableStream<Uint8Array> | null,

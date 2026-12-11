@@ -26,11 +26,10 @@ import {
 } from "@werft-ai/platform";
 import {
   DEFAULT_MAX_GIT_MEMORY_BYTES,
-  defaultGitRunner,
-  type GitCommandRunner,
   isObjectStoreUnreachable,
   S3_METADATA_REQUEST_TIMEOUT_MS,
 } from "@werft-ai/storage";
+import { defaultGitRunner, type GitCommandRunner } from "@werft-ai/system";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   createGitBundle,

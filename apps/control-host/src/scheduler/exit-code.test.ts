@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SchedulerRunSummary } from "@werft-ai/platform";
 import { PASS_DEGRADED_EXIT, PASS_SKIPPED_EXIT } from "../pass-loop/loop.ts";
-import { exitCodeFor } from "./main.ts";
+import { answerFor, exitCodeFor } from "./main.ts";
 
 const clean: SchedulerRunSummary = {
   activeAfter: 0,
@@ -18,6 +18,7 @@ const clean: SchedulerRunSummary = {
   killed: [],
   killsStopping: [],
   launched: [],
+  moreToLaunch: false,
   waitingForCapacity: [],
   slotsReturnedForRoom: [],
   idleWorkersStopped: [],
@@ -30,6 +31,7 @@ const clean: SchedulerRunSummary = {
   launchesRetracted: [],
   launchesEngineDropped: [],
   launchesLimitsChanged: [],
+  launchesAwaitingTakeover: [],
   networkScanFailed: false,
   networksFailed: [],
   networksReclaimed: [],
@@ -130,6 +132,20 @@ describe("scheduler exit code", () => {
         networksRepaired: ["ap-net-2"],
       }),
     ).toBe(0);
+  });
+
+  test("a pass that stopped launching at its time answers more, and its exit code is what it would be without", () => {
+    expect(answerFor(clean)).toEqual({ code: 0, more: false });
+    expect(answerFor({ ...clean, moreToLaunch: true })).toEqual({
+      code: 0,
+      more: true,
+    });
+    expect(
+      answerFor({ ...clean, launchesBackingOff: [ref], moreToLaunch: true }),
+    ).toEqual({ code: PASS_DEGRADED_EXIT, more: true });
+    expect(
+      answerFor({ ...clean, failedLaunches: [ref], moreToLaunch: true }),
+    ).toEqual({ code: 1, more: true });
   });
 
   test("a GC fault exits 1, a GC judgement does not", () => {

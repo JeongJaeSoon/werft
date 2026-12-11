@@ -241,7 +241,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
   }
 
   function heartbeat(claimed: Claimed) {
-    return gateway.heartbeat(principalOf(claimed), {
+    return gateway.heartbeat(claimed.session_credential, {
       ...scopeOf(claimed),
       attempt_state: "running",
     });
@@ -304,7 +304,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
       message: "second input",
     });
     if (appended.outcome !== "accepted") throw new Error(appended.outcome);
-    // A refusal on record, which the revocation takes with the tokens.
+    // A refusal on record, which outlives the revocation of the tokens.
     await pool.query(
       "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
       [claimed.attempt_id],
@@ -330,7 +330,9 @@ integration("execution Grant revocation on PostgreSQL", () => {
       // refusal report token.
       revokedCredentials: 6,
     });
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toEqual([]);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toMatchObject([
+      { host: "example.com", port: 443 },
+    ]);
 
     const after = await sessionRow(session.session_id);
     expect(after.authRevision).toBe(before.authRevision + 1);
@@ -433,10 +435,14 @@ integration("execution Grant revocation on PostgreSQL", () => {
     expect(
       await failure(gateway.authenticate(claimed.session_credential)),
     ).toEqual({ status: 401, code: "UNAUTHORIZED" });
+    // The heartbeat judges the token in the statement that would write it.
+    expect(await failure(heartbeat(claimed))).toEqual({
+      status: 401,
+      code: "UNAUTHORIZED",
+    });
     // A request that authenticated before the revocation still fails its
     // fence on every write, and writes nothing.
     for (const call of [
-      () => heartbeat(claimed),
       () =>
         gateway.appendEvents(principalOf(claimed), {
           ...scopeOf(claimed, "1"),
@@ -727,8 +733,8 @@ integration("execution Grant revocation on PostgreSQL", () => {
         { sequence: 1, status: "completed" },
       ]);
       expect(await failure(heartbeat(claimed))).toEqual({
-        status: 409,
-        code: "STALE_EPOCH",
+        status: 401,
+        code: "UNAUTHORIZED",
       });
     }, 20_000);
 
@@ -759,32 +765,32 @@ integration("execution Grant revocation on PostgreSQL", () => {
 
     test("a lease renewal on either side of the revocation never outlives it", async () => {
       const first = await running("race-hb-first");
-      const releaseFirst = await holdSessionLock(first.session.session_id);
-      const beating = heartbeat(first.claimed);
-      await waitForLockWaiters(1);
-      const revokingFirst = revoke(first.session.session_id);
-      await waitForLockWaiters(2);
-      await releaseFirst();
-      // The renewal that got the lock first commits; the revocation after it
-      // still discards the epoch it renewed.
-      // A renewed lease, not a refusal; the answer no longer echoes
-      // auth_revision (94S-1038).
-      expect((await beating).lease_remaining_ms).toBeGreaterThan(0);
-      expect((await revokingFirst).outcome).toBe("revoked");
+      // The renewal that commits first; the revocation after it still
+      // discards the epoch it renewed.
+      expect(
+        (await heartbeat(first.claimed)).lease_remaining_ms,
+      ).toBeGreaterThan(0);
+      expect((await revoke(first.session.session_id)).outcome).toBe("revoked");
       expect(await failure(heartbeat(first.claimed))).toEqual({
-        status: 409,
-        code: "STALE_EPOCH",
+        status: 401,
+        code: "UNAUTHORIZED",
       });
 
+      // A beat sent while the revocation waits on the session row stands in
+      // line, never on the lock: the batch it goes in after the revocation
+      // commits refuses its token.
       const second = await running("race-rev-hb");
       const releaseSecond = await holdSessionLock(second.session.session_id);
       const revokingSecond = revoke(second.session.session_id);
       await waitForLockWaiters(1);
       const late = failure(heartbeat(second.claimed));
-      await waitForLockWaiters(2);
+      await Bun.sleep(300);
       await releaseSecond();
       expect((await revokingSecond).outcome).toBe("revoked");
-      expect(await late).toEqual({ status: 409, code: "STALE_EPOCH" });
+      // The worker's next beat takes the one in line into its batch.
+      const next = failure(heartbeat(second.claimed));
+      expect(await late).toEqual({ status: 401, code: "UNAUTHORIZED" });
+      expect(await next).toEqual({ status: 401, code: "UNAUTHORIZED" });
     }, 20_000);
   });
 });

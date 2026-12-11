@@ -6,9 +6,9 @@
 # for that (compose `user:`); the image default stays uid 1000. Built from
 # the repository root (`docker build -f apps/control-host/Dockerfile .`).
 #
-# Base pinned by the multi-arch index digest of oven/bun:1.3.14; see
+# Base pinned by the multi-arch index digest of oven/bun:1.4.5; see
 # apps/worker/Dockerfile for why and tests/images.test.ts for the check.
-ARG BUN_IMAGE=oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+ARG BUN_IMAGE=oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 
 FROM ${BUN_IMAGE} AS manifests
 WORKDIR /app
@@ -200,7 +200,7 @@ CMD ["bun", "run", "packages/testkit/src/fake-mcp-main.ts"]
 # published; demo-data.ts imports demo-accounts.ts, so they travel together.
 FROM runtime AS local
 COPY --from=deps --chown=1000:1000 /app/packages/testkit /app/packages/testkit
-COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/api/demo-accounts.ts /app/apps/control-host/src/api/demo-data.ts /app/apps/control-host/src/api/
+COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/cli/demo-accounts.ts /app/apps/control-host/src/cli/demo-data.ts /app/apps/control-host/src/cli/
 # The fake GitHub App's key directory: a compose volume mounted here takes
 # this owner, so the fake (uid 1000) can write the key it generates.
 USER root

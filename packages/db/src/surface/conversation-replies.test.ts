@@ -1,16 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import type {
+  ConversationInputId,
+  ConversationTurnId,
+} from "@werft-ai/contracts";
 import type { SurfaceOutboxEntry } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
+import { createPostgresConversationProposals } from "./conversation-proposals.ts";
 import {
   conversationReplyDedupeKey,
   createPostgresConversationReplies,
 } from "./conversation-replies.ts";
+import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // v1-b/E1: a turn's "reply" decision posts its answer in its topic's thread,
@@ -112,7 +117,12 @@ async function turnOf(input: {
 }
 
 const outbox = () => createPostgresSlackOutboxStore(db);
-const replies = () => createPostgresConversationReplies(db, outbox());
+const replies = () =>
+  createPostgresConversationReplies(
+    db,
+    outbox(),
+    createPostgresConversationProposals(db),
+  );
 
 const rowsOfTurn = async (turnId: string) =>
   (
@@ -186,10 +196,127 @@ describe("a conversation turn's reply decision", () => {
     }
   });
 
+  test("an agent's own turn that proposed a task posts its proposal instead: one task_proposal row with the proposal's id, once, and no conversation_reply", async () => {
+    const threadTs = nextTs();
+    const sourceTs = nextTs();
+    const topic = crypto.randomUUID();
+    const turnId = crypto.randomUUID() as ConversationTurnId;
+    // The agent's own turn only runs, and proposes, while its rollout is on.
+    const setRollout = (value: string) =>
+      client.query(
+        "UPDATE agents SET conversation_rollout = $2 WHERE id = $1",
+        [AGENT, value],
+      );
+    const before =
+      (
+        await client.query<{ conversation_rollout: string }>(
+          "SELECT conversation_rollout FROM agents WHERE id = $1",
+          [AGENT],
+        )
+      ).rows[0]?.conversation_rollout ?? "off";
+    await setRollout("on");
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, $7)",
+      [topic, WORKSPACE, AGENT, CONVERSATION, TEAM, ROOM, threadTs],
+    );
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, decision, decision_reason, answer_text, task_draft, sources, slack_installation_id, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'agent', $6, 'propose_task', 'three reports', 'I can look into the build.', $7::jsonb, $8::jsonb, $9, now())`,
+      [
+        turnId,
+        WORKSPACE,
+        AGENT,
+        CONVERSATION,
+        topic,
+        AGENT,
+        JSON.stringify({ goal: "fix it", doneWhen: "green", repository: null }),
+        JSON.stringify({
+          direct: [{ team_id: TEAM, channel_id: ROOM, ts: sourceTs }],
+          inherited: [],
+        }),
+        INSTALL,
+      ],
+    );
+    await client.query(
+      `INSERT INTO conversation_judgments (id, workspace_id, agent_id, conversation_id, grade, slack_team_id, slack_channel_id, refs, prompt_version, outcome, decision, reason, target_ts, turn_id, judged_at)
+       VALUES ($1, $2, $3, $4, 'buffer_m1', $5, $6, ARRAY[$7], 1, 'judged', 'speak', 'needs_agent', $7, $8, now())`,
+      [
+        crypto.randomUUID(),
+        WORKSPACE,
+        AGENT,
+        CONVERSATION,
+        TEAM,
+        ROOM,
+        sourceTs,
+        turnId,
+      ],
+    );
+
+    try {
+      expect(await replies().post(turnId)).toBe("enqueued");
+    } finally {
+      await setRollout(before);
+    }
+    // Run again: its effect is written, so nothing more is said.
+    expect(await replies().post(turnId)).toBe("none");
+    const [proposal] = (
+      await client.query<{ id: string }>(
+        "SELECT id FROM task_proposals WHERE turn_id = $1",
+        [turnId],
+      )
+    ).rows;
+    expect(await rowsOfTurn(turnId)).toMatchObject([
+      {
+        kind: "task_proposal",
+        channel_id: ROOM,
+        thread_ts: threadTs,
+        body: { text: "I can look into the build.", proposal_id: proposal?.id },
+      },
+    ]);
+  });
+
   test("a topic with no Slack thread gets no row: never the top of a channel", async () => {
     const turnId = await turnOf({ threadTs: null, source: nextTs() });
     expect(await replies().post(turnId)).toBe("no_thread");
     expect(await rowsOfTurn(turnId)).toEqual([]);
+  });
+
+  test("only when the person wrote first: the agent's answer in a DM topic Slack has not placed opens no DM and gets no row, even for a linked person and an app holding im:write", async () => {
+    const dm = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
+      [dm, WORKSPACE, AGENT, PERSON],
+    );
+    await client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, 'U0ADA', 'slack_oidc', now())",
+      [crypto.randomUUID(), WORKSPACE, PERSON, TEAM],
+    );
+    await client.query(
+      "UPDATE slack_apps SET bot_scopes = ARRAY['chat:write', 'im:write'] WHERE id = $1",
+      [SLACK_APP],
+    );
+    const topic = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind) VALUES ($1, $2, $3, $4, 'dm')",
+      [topic, WORKSPACE, AGENT, dm],
+    );
+    const turnId = crypto.randomUUID() as ConversationTurnId;
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, decision, decision_reason, answer_text, slack_installation_id, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'user', $6, 'reply', 'asked', 'Here it is.', $7, now())`,
+      [turnId, WORKSPACE, AGENT, dm, topic, PERSON, INSTALL],
+    );
+    try {
+      expect(await replies().post(turnId)).toBe("no_thread");
+      expect(await rowsOfTurn(turnId)).toEqual([]);
+      // Nor is a DM to open offered for it: no message of the person's.
+      expect(await outbox().unmirroredInputs(10)).toEqual([]);
+    } finally {
+      await client.query(
+        "UPDATE slack_apps SET bot_scopes = NULL WHERE id = $1",
+        [SLACK_APP],
+      );
+    }
   });
 
   test("names no requester it cannot read", async () => {
@@ -230,6 +357,300 @@ describe("a conversation turn's reply decision", () => {
     );
     if (claimed === undefined) throw new Error("the row was not claimed");
     expect(await outbox().beginSend(claimed)).toBe("voided_by_delete");
+  });
+});
+
+describe("a web turn's reply decision", () => {
+  const WEB_PERSON = crypto.randomUUID();
+  const DM_CHANNEL = "D0WEBDM";
+  const dms = new Map<string, string>();
+
+  beforeAll(async () => {
+    await client.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, 'grace@example.com', 'Grace Hopper')",
+      [WEB_PERSON],
+    );
+    await client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at, created_at) VALUES ($1, $2, $3, 'slack', $4, 'U0GRACE', 'slack_oidc', now(), now() - interval '1 hour')",
+      [crypto.randomUUID(), WORKSPACE, WEB_PERSON, TEAM],
+    );
+  });
+
+  /** A web input's turn, decided "reply", in a DM topic of `agent`. */
+  async function webTurnOf(input: {
+    threadTs: string | null;
+    agent?: string;
+  }): Promise<ConversationTurnId> {
+    const agent = input.agent ?? AGENT;
+    // One DM per agent and person.
+    let dm = dms.get(agent);
+    if (dm === undefined) {
+      dm = crypto.randomUUID();
+      dms.set(agent, dm);
+      await client.query(
+        "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
+        [dm, WORKSPACE, agent, WEB_PERSON],
+      );
+    }
+    const topic = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'dm', $5, $6, $7)",
+      input.threadTs === null
+        ? [topic, WORKSPACE, agent, dm, null, null, null]
+        : [topic, WORKSPACE, agent, dm, TEAM, DM_CHANNEL, input.threadTs],
+    );
+    const turn = crypto.randomUUID() as ConversationTurnId;
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, decision, decision_reason, answer_text, sources, slack_installation_id, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'user', $6, 'reply', 'asked', 'From the web.', $7, NULL, now())`,
+      [
+        turn,
+        WORKSPACE,
+        agent,
+        dm,
+        topic,
+        WEB_PERSON,
+        JSON.stringify({
+          direct: [{ input_id: crypto.randomUUID() }],
+          inherited: [],
+        }),
+      ],
+    );
+    return turn;
+  }
+
+  const outboxRowsOfTurn = async (turnId: string) =>
+    (
+      await client.query<{
+        kind: string;
+        channel_id: string;
+        thread_ts: string;
+        installation_id: string;
+        slack_app_id: string;
+        agent_id: string;
+        session_id: string | null;
+        dedupe_key: string;
+        body: { text: string; requested_by?: string };
+      }>(
+        "SELECT kind, channel_id, thread_ts, installation_id, slack_app_id, agent_id, session_id, dedupe_key, body FROM slack_outbox WHERE conversation_turn_id = $1",
+        [turnId],
+      )
+    ).rows;
+
+  test("a web turn whose topic a mirror placed in Slack answers in that thread: one conversation_reply row on the topic's channel and thread_ts, by the agent's own install", async () => {
+    const threadTs = nextTs();
+    const turnId = await webTurnOf({ threadTs });
+    expect(await replies().post(turnId)).toBe("enqueued");
+    expect(await replies().post(turnId)).toBe("duplicate");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([
+      {
+        kind: "conversation_reply",
+        channel_id: "D0WEBDM",
+        thread_ts: threadTs,
+        installation_id: INSTALL,
+        slack_app_id: SLACK_APP,
+        agent_id: AGENT,
+        session_id: null,
+        dedupe_key: `conversation_reply:${turnId}`,
+        body: { text: "From the web.", requested_by: "Grace Hopper" },
+      },
+    ]);
+  });
+
+  test("a web turn whose topic has no Slack thread gets no row: no_thread", async () => {
+    const turnId = await webTurnOf({ threadTs: null });
+    expect(await replies().post(turnId)).toBe("no_thread");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([]);
+  });
+
+  test("a web turn takes no other agent's install, nor its own agent's app in another workspace: no_thread", async () => {
+    const otherAgent = crypto.randomUUID();
+    const otherWorkspace = crypto.randomUUID();
+    await client.query(
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'other', 'Other Agent', $3)",
+      ),
+      [otherAgent, WORKSPACE, crypto.randomUUID()],
+    );
+    // An app of the same agent id, but another workspace's, installed in the
+    // topic's team; and this workspace's AGENT installed there too.
+    await client.query(
+      "INSERT INTO slack_apps (id, workspace_id, kind, state, redirect_url, app_id, client_id, agent_id) VALUES ($1, $2, 'agent', 'created', 'https://console.example/slack', 'A0ELSEWHERE', 'client-elsewhere', $3)",
+      [crypto.randomUUID(), otherWorkspace, otherAgent],
+    );
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0ELSEWHERE', $3)",
+      [crypto.randomUUID(), otherWorkspace, TEAM],
+    );
+    const turnId = await webTurnOf({ threadTs: nextTs(), agent: otherAgent });
+    expect(await replies().post(turnId)).toBe("no_thread");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([]);
+  });
+
+  test("a web turn gets no row where its mirror would not go: one-to-one conversations off, the install revoked, or the thread placed for a Slack account linked before", async () => {
+    const off = await webTurnOf({ threadTs: nextTs() });
+    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+      AGENT,
+    ]);
+    try {
+      expect(await replies().post(off)).toBe("no_thread");
+    } finally {
+      await client.query("UPDATE agents SET dm_enabled = true WHERE id = $1", [
+        AGENT,
+      ]);
+    }
+    expect(await outboxRowsOfTurn(off)).toEqual([]);
+
+    const revoked = await webTurnOf({ threadTs: nextTs() });
+    await client.query(
+      "UPDATE slack_installations SET status = 'revoked', revoked_at = now() WHERE id = $1",
+      [INSTALL],
+    );
+    try {
+      expect(await replies().post(revoked)).toBe("no_thread");
+    } finally {
+      await client.query(
+        "UPDATE slack_installations SET status = 'pending', revoked_at = NULL WHERE id = $1",
+        [INSTALL],
+      );
+    }
+    expect(await outboxRowsOfTurn(revoked)).toEqual([]);
+
+    // Placed before the person's live link: the old account's DM.
+    const relinked = await webTurnOf({ threadTs: nextTs() });
+    await client.query(
+      "UPDATE conversation_topics SET created_at = now() - interval '2 hours' WHERE id = (SELECT topic_id FROM conversation_turns WHERE id = $1)",
+      [relinked],
+    );
+    expect(await replies().post(relinked)).toBe("no_thread");
+    expect(await outboxRowsOfTurn(relinked)).toEqual([]);
+  });
+
+  /** The person's web message in the turn's topic, owed its mirror. */
+  async function owedInput(turnId: ConversationTurnId) {
+    const id = crypto.randomUUID() as ConversationInputId;
+    await client.query(
+      "INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, requester_kind, requester_id, client_message_id, body, slack_mirror) SELECT $1, workspace_id, agent_id, topic_id, 1, 'user', requester_id, $2, 'hello from the web', 'pending' FROM conversation_turns WHERE id = $3",
+      [id, crypto.randomUUID(), turnId],
+    );
+    return id;
+  }
+
+  /** The input's mirror, enqueued for the top of the DM. */
+  async function enqueuedMirror(inputId: ConversationInputId) {
+    expect(
+      await outbox().enqueue({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        appId: SLACK_APP,
+        installationId: INSTALL,
+        kind: "input_mirror",
+        channelId: DM_CHANNEL,
+        threadTs: "",
+        surfaceUserId: null,
+        sessionId: null,
+        sessionLinkId: null,
+        body: { text: "hello from the web" },
+        dedupeKey: `input_mirror:${inputId}`,
+        inputId,
+      }),
+    ).toBe("enqueued");
+  }
+
+  /** The mirror row as a send left it: under way, waiting out a 429, sent, failed. */
+  const mirrorRow = (
+    inputId: ConversationInputId,
+    status: "sending" | "pending" | "sent" | "failed",
+    errorCode: string | null = null,
+  ) =>
+    client.query(
+      "UPDATE slack_outbox SET status = $2, error_code = $3, claim_token = CASE WHEN $2 = 'sending' THEN gen_random_uuid() END, lease_expires_at = CASE WHEN $2 = 'sending' THEN now() + interval '1 minute' END WHERE input_id = $1",
+      [inputId, status, errorCode],
+    );
+
+  test("an answer ended before its topic's mirror is posted waits for it, through a rate limit, and goes once into the thread the mirror opened", async () => {
+    const turnId = await webTurnOf({ threadTs: null });
+    const inputId = await owedInput(turnId);
+    // Nothing enqueued of the mirror yet: the answer waits, no row.
+    expect(await replies().post(turnId)).toBe("mirror_pending");
+    await enqueuedMirror(inputId);
+    expect(await replies().post(turnId)).toBe("mirror_pending");
+    await mirrorRow(inputId, "sending");
+    expect(await replies().post(turnId)).toBe("mirror_pending");
+    // Slack's 429 is a wait, not a failure: the answer still waits.
+    await mirrorRow(inputId, "pending", "ratelimited");
+    expect(await replies().post(turnId)).toBe("mirror_pending");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([]);
+    // The send's settle: the post opened the thread and places the topic.
+    const threadTs = nextTs();
+    await mirrorRow(inputId, "sent");
+    expect(
+      await db.transaction((tx) =>
+        mirrorPosted(
+          tx,
+          {
+            workspaceId: WORKSPACE,
+            inputId,
+            installationId: INSTALL,
+            channelId: DM_CHANNEL,
+            threadTs: "",
+          },
+          threadTs,
+        ),
+      ),
+    ).toBe("linked");
+    expect(await replies().post(turnId)).toBe("enqueued");
+    expect(await replies().post(turnId)).toBe("duplicate");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([
+      {
+        kind: "conversation_reply",
+        channel_id: DM_CHANNEL,
+        thread_ts: threadTs,
+        installation_id: INSTALL,
+        slack_app_id: SLACK_APP,
+        agent_id: AGENT,
+        session_id: null,
+        dedupe_key: `conversation_reply:${turnId}`,
+        body: { text: "From the web.", requested_by: "Grace Hopper" },
+      },
+    ]);
+  });
+
+  test("an answer whose topic's mirror failed for good ends with no row: no_thread", async () => {
+    const turnId = await webTurnOf({ threadTs: null });
+    const inputId = await owedInput(turnId);
+    await enqueuedMirror(inputId);
+    await mirrorRow(inputId, "failed", "channel_not_found");
+    expect(await replies().post(turnId)).toBe("no_thread");
+    expect(await outboxRowsOfTurn(turnId)).toEqual([]);
+  });
+
+  test("an answer whose topic's mirror is no target, or unconfirmed, does not wait: no_thread", async () => {
+    for (const mirror of ["not_target", "unconfirmed"]) {
+      const turnId = await webTurnOf({ threadTs: null });
+      const inputId = await owedInput(turnId);
+      await client.query(
+        "UPDATE conversation_inputs SET slack_mirror = $2 WHERE id = $1",
+        [inputId, mirror],
+      );
+      expect(await replies().post(turnId), mirror).toBe("no_thread");
+      expect(await outboxRowsOfTurn(turnId)).toEqual([]);
+    }
+  });
+
+  test("a Slack turn keeps its own install alone: one not of its agent's app is no_thread, never the install a mirror would take", async () => {
+    const turnId = await turnOf({ threadTs: nextTs() });
+    const foreign = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0FOREIGN', $3)",
+      [foreign, WORKSPACE, TEAM],
+    );
+    await client.query(
+      "UPDATE conversation_turns SET slack_installation_id = $2 WHERE id = $1",
+      [turnId, foreign],
+    );
+    expect(await replies().post(turnId)).toBe("no_thread");
+    expect(await rowsOfTurn(turnId)).toEqual([]);
   });
 });
 

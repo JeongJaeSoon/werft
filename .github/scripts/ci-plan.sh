@@ -15,6 +15,7 @@ docs_only=false
 helm=true
 k8s=true
 domains=$all_domains
+selected=
 count=0
 
 # A changelog fragment, which a release pull request moves into CHANGELOG.md.
@@ -141,7 +142,7 @@ is_publish_path() {
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
       THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | \
       packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fake-github.ts | \
-      packages/testkit/src/git-http.ts | apps/control-host/src/api/settings.ts | \
+      packages/testkit/src/git-http.ts | apps/control-host/src/cli/settings.ts | \
       tests/e2e/owner-cookie.ts | tests/e2e/client.ts | tests/fixtures/settings/*-model.json) return 0 ;;
     *) return 1 ;;
   esac
@@ -304,15 +305,26 @@ if [ -n "$base" ]; then
       # contracts, migrations, CI files, dependencies and anything unsorted run
       # everything (integration-jobs.ts select). ci.yml alone sets PLAN_DOMAINS:
       # images.yml plans without bun and reads neither.
-      if [ "$event" = pull_request ] && [ "${PLAN_DOMAINS:-}" = true ]; then
-        selection=$(bun "$(dirname "${BASH_SOURCE[0]}")/integration-jobs.ts" select "$code_paths")
-        domains=$(sed -n 's/^domains=//p' <<<"$selection")
-        product=$(sed -n 's/^product=//p' <<<"$selection")
-        case "$product" in
-          true) ;;
-          false) quickstart=$guide ;;
-          *) echo "::error::integration-jobs.ts select gave no product value" >&2; exit 1 ;;
-        esac
+      # A main push keeps every domain, and only names the ones a pull request
+      # with this diff would run (`selected`): ci-reuse.sh holds the PR run's
+      # recorded domains to that.
+      if [ "${PLAN_DOMAINS:-}" = true ]; then
+        # A push whose selection fails names none and keeps reuse as it was.
+        if ! selection=$(bun "$(dirname "${BASH_SOURCE[0]}")/integration-jobs.ts" select "$code_paths"); then
+          [ "$event" = push ] || exit 1
+          selection=
+        fi
+        if [ "$event" = pull_request ]; then
+          domains=$(sed -n 's/^domains=//p' <<<"$selection")
+          product=$(sed -n 's/^product=//p' <<<"$selection")
+          case "$product" in
+            true) ;;
+            false) quickstart=$guide ;;
+            *) echo "::error::integration-jobs.ts select gave no product value" >&2; exit 1 ;;
+          esac
+        else
+          selected=$(sed -n 's/^domains=//p' <<<"$selection")
+        fi
       fi
     fi
   else
@@ -393,6 +405,7 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   fi
   if [ "$dropped_code" = true ]; then
     echo "A dropped change is not prose; planning every suite"
+    selected=
     docs_only=false
     tests=true
     product=true
@@ -423,5 +436,6 @@ printf '%s\n' \
   "k8s=$k8s" \
   "domains=$domains" \
   "base=$diff_base" \
-  "dropped=$dropped" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product demo=$demo ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains"
+  "dropped=$dropped" \
+  "selected=$selected" >>"${GITHUB_OUTPUT:?}"
+echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product demo=$demo ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"

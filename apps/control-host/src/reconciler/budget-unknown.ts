@@ -2,7 +2,7 @@ import {
   type Database,
   type EstimatedBudgetLine,
   settleDeadUnknownBudget,
-  tellSlotFreed,
+  tellCellFreed,
   type UnknownBudgetHeld,
 } from "@werft-ai/db";
 import {
@@ -68,7 +68,7 @@ export function settleDeadUnknownIn(
   db: Database,
 ): Parameters<typeof runDeadUnknownBudgetSettle>[0]["settle"] {
   return (options) =>
-    settleDeadUnknownBudget(db, { ...options, unknownEnded: tellSlotFreed });
+    settleDeadUnknownBudget(db, { ...options, unknownEnded: tellCellFreed });
 }
 
 /**

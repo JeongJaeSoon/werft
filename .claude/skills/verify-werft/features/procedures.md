@@ -537,7 +537,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" eval '({switches:document.querySelectorAll("main [role=switch]").length,links:[...document.querySelectorAll("[data-slot=app-sidebar] nav a")].map(x=>x.innerText)})'
 ```
 
-기대: 연동 목록 Slack “연결 안 됨”, GitHub·Google Workspace “준비 중”. key는 개인/에이전트 LinkTabs와 로드 후 개수(관리하는 에이전트가 없는 member는 탭이 없다). member에게 “조직 관리 key” 탭은 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 관리 팀에 속했으므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. owner/admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
+기대: 연동 목록 Slack “연결 안 됨”, GitHub·Google Workspace “준비 중”. key는 개인/에이전트 LinkTabs와 로드 후 개수(관리하는 에이전트가 없는 member는 탭이 없다). member에게 “조직 관리 key” 탭은 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 관리 팀에 속했으므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
 
 언어·테마 화면에서 한국어·日本語·English와 테마를 고른다. member workspace는 switch 없이 읽기 전용. owner로 다시 로그인한다.
 
@@ -976,9 +976,9 @@ a0_event "$AID" mention "$OLD" $((S + 400))
 a0_settle
 OS=$(a0_session "$OLD" $((S + 400)))
 a0_mock /fake/conversions "$(jq -nc --arg c "$OLD" '{channel_id:$c, is_private:true}')"
-ap_compose exec -T -w /app api bun run apps/control-host/src/api/private-channel-sessions.ts plan --agent "$AID"; echo "exit=$?"
-ap_compose exec -T -w /app api bun run apps/control-host/src/api/private-channel-sessions.ts apply --agent "$AID"; echo "exit=$?"
-ap_compose exec -T -w /app api bun run apps/control-host/src/api/private-channel-sessions.ts apply --agent "$AID"; echo "exit=$?"
+ap_compose exec -T -w /app api bun run apps/control-host/src/cli/private-channel-sessions.ts plan --agent "$AID"; echo "exit=$?"
+ap_compose exec -T -w /app api bun run apps/control-host/src/cli/private-channel-sessions.ts apply --agent "$AID"; echo "exit=$?"
+ap_compose exec -T -w /app api bun run apps/control-host/src/cli/private-channel-sessions.ts apply --agent "$AID"; echo "exit=$?"
 a0_sql "select scope from session_shares where session_id='$OS'"
 a0_sql "select surface_kind, status from surface_bindings where external_surface_id='$OLD'"
 a0_matrix A7 "$OS"
@@ -1043,14 +1043,14 @@ a0_sql "select slack_ts, count(*) from conversation_inputs where slack_ts='$T' g
 a0_sql "select count(*) from session_links where surface_ref='$PUB:$T'"
 ```
 
-기대: 같은 ts의 `message`·`app_mention`과 재전송(같은 event id라 inbox 중복)이 processed 두 행·input 한 행·세션 하나를 남긴다. 웹 입력의 재시도와 echo는 공개 route가 없어 P-A0-DEFERRED로 본다.
+기대: 같은 ts의 `message`·`app_mention`과 재전송(같은 event id라 inbox 중복)이 processed 두 행·input 한 행·세션 하나를 남긴다. 웹 입력의 재시도는 P-WEBDM-WRITE가 스택에서 낸다. Slack 거울의 echo는 P-A0-DEFERRED의 통합 시험으로 본다.
 
 ## P-A0-TTL — inbox payload와 판정 버퍼(조건 6)
 
 ```sh
 # Actor: stack operator.
 a0_sql "select status, count(*), count(payload) from slack_inbound_events group by 1"
-ap_compose exec -T -w /app api bun run apps/control-host/src/api/slack-inbound-payloads.ts; echo "exit=$?"
+ap_compose exec -T -w /app api bun run apps/control-host/src/cli/slack-inbound-payloads.ts; echo "exit=$?"
 a0_sql "select count(buffer_expires_at) as buffered, count(*) from conversation_inputs"
 a0_sql "select conversation_rollout from agents where id='$AID'"
 ```
@@ -1084,7 +1084,7 @@ node "$B" "$RUN" click '[aria-label="대화 방식"] [data-slot="segmented-contr
 a0_sql "select conversation_rollout from agents where id='$AID'"
 a0_event "$AID" plain "$RPUB" $((S + 3)); a0_settle
 a0_sql "select count(buffer_expires_at) as buffered from conversation_inputs where agent_id='$AID'"; seen $((S + 3))
-notice_cli() { ap_compose exec -T -w /app api bun run apps/control-host/src/api/slack-notice.ts "$@"; echo "exit=$?"; }   # zsh는 변수에 담은 명령을 단어로 나누지 않는다
+notice_cli() { ap_compose exec -T -w /app api bun run apps/control-host/src/cli/slack-notice.ts "$@"; echo "exit=$?"; }   # zsh는 변수에 담은 명령을 단어로 나누지 않는다
 notice_cli set-rollout --agent "$AID" --rollout on     # 3. 운영자 명령
 notice_cli set-rollout --agent "$AID" --rollout shadow
 a0_event "$AID" plain "$RPUB" $((S + 4)); a0_settle
@@ -1144,10 +1144,10 @@ grep -E '\((pass|fail|skip)\)' "$EVIDENCE/ci-<job>.log" | grep -F '<test name>'
 |---|---|---|---|
 | context 조립(`assembleContext`) | context-assembler(db) | 9-2 1–9행, "a fragment with a deleted source is left out" | a1에서 냈다: P-A1-CONTEXT(주제 턴의 요청에 다른 범위의 줄과 지운 글의 줄이 없다). `tests/a0-deferred-paths.test.ts`의 목록에서 빠졌다 |
 | 세션 없는 대화 호출(`createConversationCalls`) | conversation-calls(db), budget-accounts(db) | "two issues at once on an account that holds one: one token, one refusal, no stray row" | a1에서 냈다: P-A1-JUDGE(M1 판단의 원장 줄. 요청자·주제·턴 없이 팀 계정에서 예약되고 정산된다). 목록에서는 a1/J2 때 빠졌다 |
-| 웹 입력(`createWebInputService`) | conversation-inputs(db), slack/outbox(surface) | "a retry with the same key and text gets the same input id and number back", "the post's record and its echo arriving at once leave one input and one alias" | 웹 입력 route를 여는 epic(실제 Slack에서 mirror 왕복) |
+| 웹 입력(`createWebInputService`) | conversation-inputs(db), slack/outbox(surface) | "a retry with the same key and text gets the same input id and number back", "the post's record and its echo arriving at once leave one input and one alias" | 웹 DM 쓰기 route에서 냈다: P-WEBDM-WRITE(글 → 턴 → 주제 읽기의 답, 같은 키의 재전송은 같은 글). 목록에서 빠졌다. 실제 Slack의 mirror 왕복은 아래 오너 단계다 |
 | 요약 줄 삭제 | channel-summaries(db), m1-judgments(db) | "deleting one of three sources takes its line out of every version…", "a deletion deletes the channel's summary with every version…", "is written with the server's speakers before the buffer goes, again after a lost compare" | a1에서 냈다: P-A1-CONTEXT(출처 글을 지우면 줄이 모든 판에서 빠지고, 채널을 지우면 요약이 판째 지워진다) |
 
-`tests/a0-deferred-paths.test.ts`는 선언한 파일 밖의 제품 코드·`scripts/`에서 그 이름(식별자나 문자열)이 나오면 실패한다. 실패하면 그 경로에 호출자가 생긴 것이다. 그 epic에서 위 행의 실제 출력을 verify stack으로 내고 시험의 목록에서 뺀다. 지금 목록에 남은 것은 `createWebInputService` 하나다. 판정 버퍼의 10분 기한은 P-A1-BUFFER가 낸다. a1이 미룬 확인은 P-A1-DEFERRED에 있다.
+`tests/a0-deferred-paths.test.ts`는 선언한 파일 밖의 제품 코드·`scripts/`에서 그 이름(식별자나 문자열)이 나오면 실패한다. 실패하면 그 경로에 호출자가 생긴 것이다. 그 epic에서 위 행의 실제 출력을 verify stack으로 내고 시험의 목록에서 뺀다. 지금 목록은 비어 있다. 판정 버퍼의 10분 기한은 P-A1-BUFFER가 낸다. a1이 미룬 확인은 P-A1-DEFERRED에 있다.
 
 실제 Slack(개발 워크스페이스)에서만 보이는 것은 mock으로 대신하지 않는다. `conversations.members`의 실제 응답, metadata가 붙은 mirror 왕복, tombstone 원본 필드는 bot token을 여는 단계가 필요하므로 오너가 직접 돌린다.
 
@@ -1162,7 +1162,7 @@ ap_as owner
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$PUB\",\"mode\":\"on\",\"home\":true}"
 node "$U" "$RUN" slack-event "$AID" mention "$PUB" 2
 a0_val "select c.id, t.id from conversations c join conversation_topics t on t.conversation_id=c.id where c.agent_id='$AID'"   # CID|TOPIC을 ids.sh에 적는다
-ap_compose exec -T api bun run apps/control-host/src/api/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text 'GATE-SPEC {"id":"t2-verify","steps":[],"final":"conversation runtime verify"}'; echo "exit=$?"
+ap_compose exec -T api bun run apps/control-host/src/cli/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text 'GATE-SPEC {"id":"t2-verify","steps":[],"final":"conversation runtime verify"}'; echo "exit=$?"
 ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn
 ap_compose logs --no-log-prefix api | grep "Operator conversation turn"
 a0_sql "select root_kind, requester_user_id, call_class, call_key, attempt, state, tokens, conversation_turn_id from conversation_calls"
@@ -1181,6 +1181,52 @@ ap_compose exec -T conversation-runtime sh -c 'ls -A /conversation | wc -l'
 결정 도구는 `GATE-SPEC`의 `steps`로 부른다(예: `{"tool":"mcp__conversation__reply","input":{"body":"…","reason":"…"}}`, 그 뒤 `final`). 명령의 `recorded`가 `decided`이고, 턴 행에 `decision`·`decision_reason`이 남으며 `answer_text`는 reply의 본문일 때만 채워진다. 결정 뒤에도 턴은 `completed`로 끝난다. permit이 decided 턴의 provider 호출을 받기 때문이다. `slack_outbox`·`sessions`·`turns` 줄 수는 그대로다(a1). 없는 task id의 `route_to_task`는 거절되어 `no_decision`이다. 같은 턴의 두 번째 결정과 결정 뒤의 읽기 도구는 거절되며, 둘 다 `conversation_turn_permits.tool_calls`에 더해지지 않는다. 읽은 글이 지워진 턴은 `voided_by_delete`다. mock 스레드는 bot이 쓴 글만 알므로 `a0_mock /fake/threads`로 U0MOCK 답글(`1792800005.000001`)을 심는다. 그다음 `read_thread` 뒤의 결정 step에 `delayMs`를 주고, 그사이 `slack-event "$AID" delete "$PUB" 5 2`로 지운다. 그 턴의 엔진은 마지막 provider 호출이 거절되어 `failed`(`api_error`, exit 3)로 끝나고, 기록은 `voided_by_delete`다.
 
 런타임을 끄면 거절된다. `ap_compose stop conversation-runtime` 뒤 45초(런타임이 묻는 간격의 두 배)를 기다려 같은 명령을 돌리면 `{"outcome":"no_runtime"}`와 exit 3이고 원장 줄 수는 그대로다. overlay 없이 띄운 run에서는 exit 4("The conversation runtime is off for this API")다. 런타임 안에서 다른 서비스로 직접 가는 길이 없는 것은 `ap_compose exec -T conversation-runtime bun -e`로 `node:net` 연결을 시도해 본다: `egress-proxy:3128`·`3129`만 열리고 `api`·`postgres`·`fake-messages`는 이름이 풀리지 않는다. 소스: `apps/control-host/src/api/conversation-runtime.ts`, `conversation-turn.ts`, `apps/worker/src/conversation/`.
+
+## P-WEBDM-WRITE — 웹 DM에 글 쓰기
+
+전제: P-CONVERSATION-RUNTIME과 같은 overlay로 띄운 run(`up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml`, 버리는 `PLATFORM_SECRET_KEY`). P-WEB-LOGIN의 owner bootstrap·login, `ap_store_keys`, P-API-AGENTS의 팀·에이전트·release·활성화까지 끝낸다. Slack 앱과 계정 연결은 없어도 된다(글의 거울은 `not_target`). `ids.sh`에 `AID`.
+
+```sh
+# Actor: owner. 1) 개인 대화가 꺼진 에이전트: 409, 아무것도 남지 않는다.
+ap_as owner
+ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":false}'
+ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-off-1","body":"hello while off"}'
+ap_compose exec -T postgres psql -U postgres -d sessions -tA -c "select (select count(*) from conversations where agent_id='$AID'), (select count(*) from conversation_inputs where agent_id='$AID'), (select count(*) from conversation_turns where agent_id='$AID' and origin='m2')"
+# 2) 켜고 스위치를 shadow → on으로 올린 뒤 답하는 대본을 쓴다.
+ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":true}'
+ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}'
+ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}'
+SPEC='GATE-SPEC {"id":"t3-webdm","steps":[{"tool":"mcp__conversation__reply","input":{"body":"web dm answer","reason":"asked directly"}}],"final":"done"}'
+ap_web POST "/v1/agents/$AID/dm/messages" "$(jq -nc --arg b "$SPEC" '{topic_id:null,client_message_id:"t3-on-1",body:$b}')"
+ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {source, mirror, not_started, turns: [.turns[] | {attempt, state, decision, end_reason, answer}]}]'
+# 3) 같은 키·같은 본문, 같은 키·다른 본문.
+ap_web POST "/v1/agents/$AID/dm/messages" "$(jq -nc --arg b "$SPEC" '{topic_id:null,client_message_id:"t3-on-1",body:$b}')"
+ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-on-1","body":"another body"}'
+```
+
+기대: 1은 409 `AGENT_NOT_RUNNABLE`(`details.reason_code` `dm_off`)이고 세 수가 `0|0|0`이다. 2의 쓰기는 201 `{"id":…,"topic_id":…,"seq":1,"mirror":"not_target","not_started":null}`. 몇 초 뒤 주제 읽기의 글은 `source` `web`이고 턴 하나가 `attempt` 1·`ended`·`reply`·`decided`·`answer` `web dm answer`다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 턴 줄은 `requester_kind` `user`, `requester_id`는 owner다. 3의 첫째는 201로 같은 `id`·`seq`, 둘째는 409 `IDEMPOTENCY_CONFLICT`이고 m2 턴 수는 그대로다. 결정 없는 대본(`"steps":[]`)을 쓰면 그 글의 턴이 결정 없이 끝나 다시 시도되고, 셋째 줄이 `gave_up_after_retries`로 끝난다.
+
+```sh
+# Actor: owner. 4) 받은 뒤 시작 전에 끈 글. 런타임을 멈추고 45초(묻는 간격의 두 배) 뒤에 쓴다.
+ap_compose stop conversation-runtime
+ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-late-off-2","body":"late"}'
+ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {not_started, turns: [.turns[] | {state, waiting, end_reason}]}]'
+ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":false}'
+ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {not_started, turns: [.turns[] | {state, end_reason}]}]'
+# 5) 턴이 서지 않은 글: 스위치 shadow에서 쓰고 개인 대화를 끈다.
+ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":true}'
+ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}'
+ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-shadow","body":"written in shadow"}'
+ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":false}'
+ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {not_started, turns}]'
+# 6) API key와 거울 다시 보내기.
+node "$U" "$RUN" key owner personal sessions:read,sessions:write
+ap_as owner
+ap_post "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-key","body":"from a key"}'
+ap_web POST "/v1/agents/$AID/dm/messages/<2의 id>/mirror" '{}'
+```
+
+기대: 4의 쓰기는 201 `not_started` null이고, 끄기 전 턴은 `waiting`(`reason` `queued`)이다. 끈 뒤 턴은 `ended`·`end_reason` `dm_turned_off`이고 줄은 `ended`(`{"outcome":"failed","reason":"dm_turned_off"}`)다. 멈춘 직후(45초 전)에 쓰면 멈추던 런타임의 열린 요청이 턴을 가져가 줄이 `leased`로 남고, 끄기가 그 턴을 끝내지 않는다. 5의 쓰기는 201 `not_started` `rollout_not_on`·턴 없음이고, 끈 뒤 읽기는 `not_started` `dm_off`다. 6의 key는 403 `FORBIDDEN`(`This principal does not hold conversation.post`)이고, 쓸 수 있는 개인 key라 `reason_code`는 `role`이다(폐기했거나 DB에 없는 key는 `disabled`). 그리고 `authz_decisions`에 `conversation.post` deny 한 줄이 는다. 거울이 `not_target`인 글의 다시 보내기는 409 `REVISION_CONFLICT`(`reason_code` `not_unconfirmed`)다. 소스: `apps/control-host/src/api/routes/surface/direct-message-writes.ts`, `packages/platform/src/conversations/direct-message-writes.ts`, `web-inputs.ts`.
 
 ## P-A1 — a1 완료 조건 실제 출력
 
@@ -1208,10 +1254,10 @@ a1_effects() { # 판단이 Slack과 세션에 남긴 것: 채널 안내 말고�
   a0_mock /fake/messages | jq -c '{slack_posts: (.messages|length)}'
   a0_mock /fake/updates | jq -c '{slack_updates: (.updates|length)}'
 }
-a1_notice() { ap_compose exec -T -w /app api bun run apps/control-host/src/api/slack-notice.ts "$@"; echo "exit=$?"; }
-a1_unknown() { ap_compose exec -T -w /app api bun run apps/control-host/src/api/budget-unknown.ts "$@"; echo "exit=$?"; }
+a1_notice() { ap_compose exec -T -w /app api bun run apps/control-host/src/cli/slack-notice.ts "$@"; echo "exit=$?"; }
+a1_unknown() { ap_compose exec -T -w /app api bun run apps/control-host/src/cli/budget-unknown.ts "$@"; echo "exit=$?"; }
 a1_turn() { # <text>: 운영자 명령으로 $TOPIC에 대화 턴 하나
-  ap_compose exec -T api bun run apps/control-host/src/api/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text "$1"; echo "exit=$?"
+  ap_compose exec -T api bun run apps/control-host/src/cli/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text "$1"; echo "exit=$?"
 }
 a1_probe() { # <id> <text>: 그 턴에서 모델에 간 요청(system과 messages)에 text가 있었는가
   a1_turn "GATE-SPEC $(jq -nc --arg id "$1" --arg p "$(printf %s "$2" | base64)" '{id:$id, steps:[], final:"probe", probe:$p}')" | head -1 | jq -r .turn.text
@@ -1250,11 +1296,10 @@ ap_web POST "/v1/agents/$AID/slack/notice/approve" '{"notice_version":1,"locale"
 a1_notice set-rollout --agent "$AID" --rollout on
 ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1 | jq -c .
 a0_sql "select conversation_rollout from agents where id='$AID'"
-a0_sql "select count(*) as approvals from slack_notice_approvals"
 a0_sql "select operation, actor->'principal'->>'kind' as actor, result from receipts where operation in ('approve_slack_notice','set_conversation_rollout') order by created_at"
 ```
 
-기대: GET은 `{"rollout":"off","can_approve":true}` 그대로다(다른 칸이 없다). approve는 404 `NOT_FOUND`(route가 없다). `on`은 `off`에서 물었으므로 `rollout_on_requires_shadow` exit=4이고 스위치는 `off` 그대로다. 승인 없이 웹으로 올리면 `{"rollout":"shadow","can_approve":true}`이고 스위치는 `shadow`다. 승인 행은 0. receipt는 `set_conversation_rollout` 하나이고 actor는 `user`다(`by:"web"`, `before:"off"`, `after:"shadow"`, `reason:null`). `approve_slack_notice` receipt는 없다. 화면의 스위치, 에이전트 관리자의 403, 명령으로 올리고 내리기는 P-A0-ROLLOUT이 본다.
+기대: GET은 `{"rollout":"off","can_approve":true}` 그대로다(다른 칸이 없다). approve는 404 `NOT_FOUND`(route가 없다). `on`은 `off`에서 물었으므로 `rollout_on_requires_shadow` exit=4이고 스위치는 `off` 그대로다. 승인 없이 웹으로 올리면 `{"rollout":"shadow","can_approve":true}`이고 스위치는 `shadow`다. receipt는 `set_conversation_rollout` 하나이고 actor는 `user`다(`by:"web"`, `before:"off"`, `after:"shadow"`, `reason:null`). `approve_slack_notice` receipt는 없다. 화면의 스위치, 에이전트 관리자의 403, 명령으로 올리고 내리기는 P-A0-ROLLOUT이 본다.
 
 ## P-A1-JUDGE — 멘션 없는 글의 판단 한 번(조건 2·3)
 
@@ -1340,7 +1385,7 @@ ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn | 
 a1_effects
 ```
 
-기대: 멘션 뒤 `a1_effects`는 `outbox_but_notices` 2(멘션의 답), sessions 1, turns 1, `slack_posts` 4이고, 대화 턴 뒤에도 그대로다(a1의 결정은 기록뿐이다). 명령은 `{"outcome":"ended",…,"turn":{"outcome":"completed","text":"done","decision":{"tool":"reply",…}},"recorded":"decided"}` exit=0. 원장은 provider 호출마다 한 줄씩 두 줄이다: `m2`·`key`·요청자 비어 있음·`call_key` `operator-<turn id>:m2`·`attempt` 1과 2·`settled`. 예약도 두 줄이고 줄마다 따로 정산된다: `key`·`settled`·`reserved` 102400·`settled_tokens` 5·`owner_kind` `team`. 턴 줄은 `m2`·`decided`·`operator`·`reply`·`asked directly`·`a1 reply body`, `limit_reached` 비어 있음, `took`은 1초 안쪽. 허가 줄은 `calls` 2·`tool_calls` 1·`thread_reads` 0·`refusal` 비어 있음·`ended` t로, 상한(모델 호출 8, 도구 호출 12, 2분) 안이다. 두 요청의 `tools`는 정확히 `mcp__conversation__`의 여덟이다: `list_open_tasks`, `no_reply`, `read_channel_summary`, `read_thread`, `read_turns`, `reply`, `route_to_task`, `spawn_task`. 고정된 목록은 `packages/contracts/src/worker-protocol/conversation-runtime.ts`의 읽기 도구 넷과 결정 도구 넷이다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 2분 상한에 걸리는 턴은 P-A1-ADMIN이 낸다. 그 밖의 상한과 결정 도구의 경우들은 P-CONVERSATION-RUNTIME에 있다.
+기대: 멘션 뒤 `a1_effects`는 `outbox_but_notices` 2(멘션의 답), sessions 1, turns 1, `slack_posts` 4이고, 대화 턴 뒤에도 그대로다(a1의 결정은 기록뿐이다). 명령은 `{"outcome":"ended",…,"turn":{"outcome":"completed","text":"done","decision":{"tool":"reply",…}},"recorded":"decided"}` exit=0. 원장은 provider 호출마다 한 줄씩 두 줄이다: `m2`·`key`·요청자 비어 있음·`call_key` `operator-<turn id>:m2`·`attempt` 1과 2·`settled`. 예약도 두 줄이고 줄마다 따로 정산된다: `key`·`settled`·`reserved` 102400·`settled_tokens` 5·`owner_kind` `team`. 턴 줄은 `m2`·`decided`·`operator`·`reply`·`asked directly`·`a1 reply body`, `limit_reached` 비어 있음, `took`은 1초 안쪽. 허가 줄은 `calls` 2·`tool_calls` 1·`thread_reads` 0·`refusal` 비어 있음·`ended` t로, 상한(모델 호출 8, 도구 호출 12, 2분) 안이다. 두 요청의 `tools`는 정확히 `mcp__conversation__`의 아홉이다: `list_open_tasks`, `no_reply`, `read_channel_summary`, `read_task_progress`, `read_thread`, `read_turns`, `reply`, `route_to_task`, `spawn_task`. 고정된 목록은 `packages/contracts/src/worker-protocol/conversation-runtime.ts`의 읽기 도구 다섯과 결정 도구 넷이다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 2분 상한에 걸리는 턴은 P-A1-ADMIN이 낸다. 그 밖의 상한과 결정 도구의 경우들은 P-CONVERSATION-RUNTIME에 있다.
 
 ## P-A1-CONTEXT — 맥락 조립, 요약 줄 삭제(조건 5)
 
@@ -1395,14 +1440,12 @@ a0_sql "select outcome, reason from conversation_judgments where slack_channel_i
 ok=0; for i in $(seq 1 101); do a0_event "$AID" plain "$CAPPED" $((S + 1000 + i)) | grep -q '"ok":true' && ok=$((ok + 1)); done; echo "sent ok=$ok"
 a0_settle
 echo "buffered=$(a1_buffered "$CAPPED")"
-a0_sql "select dropped_count from judgment_buffer_overflows where slack_channel_id='$CAPPED'"
 a0_sql "select min(slack_ts) as oldest_kept, min(buffer_expires_at) as first_expiry, max(buffer_expires_at) as last_expiry from conversation_inputs where slack_channel_id='$CAPPED' and buffer_expires_at is not null"
 echo "first sent=$((1792800000 + S + 1001)).000001"
-ap_compose logs --no-log-prefix slack | grep '"Judgment buffer over limit"' | tail -1 | jq -c .fields
 a0_sql "select outcome, reason, cardinality(refs) as posts from conversation_judgments where slack_channel_id='$CAPPED' order by created_at"
 ```
 
-기대: 첫 글은 `judged`·`out_of_scope`. `sent ok=101`(아니면 빠진 seq를 다시 보낸다). 글 101개를 보내면 버퍼는 상한 100에서 멈춘다: buffered=100, `dropped_count` 1, `oldest_kept`는 `first sent`의 다음 ts(가장 오래된 글이 빠졌다), 로그 `Judgment buffer over limit`의 `dropped_count` 1. 글을 보내는 동안에도 첫 글 60초 뒤에 묶음이 닫히지만 시간당 상한을 넘겨서 `not_called`·`rate_limited`로 기록되고(`posts`는 그때까지 온 글 수) 글은 버퍼에 남는다. `first_expiry`·`last_expiry`는 글을 받은 시각 + 10분이다. 이 두 시각을 적어 둔다.
+기대: 첫 글은 `judged`·`out_of_scope`. `sent ok=101`(아니면 빠진 seq를 다시 보낸다). 글 101개를 보내면 개수로 빠지는 글 없이 모두 남는다: buffered=101, `oldest_kept`는 `first sent`와 같다. 글을 보내는 동안에도 첫 글 60초 뒤에 묶음이 닫히지만 시간당 상한을 넘겨서 `not_called`·`rate_limited`로 기록되고(`posts`는 그때까지 온 글 수) 글은 버퍼에 남는다. `first_expiry`·`last_expiry`는 글을 받은 시각 + 10분이다. 이 두 시각을 적어 둔다.
 
 ```sh
 # Actor: stack operator. first_expiry 60초쯤 전에 한 번, last_expiry가 지난 뒤 한 번 더.
@@ -1543,7 +1586,7 @@ node "$B" "$RUN" eval '(() => { const t = document.querySelector("main").innerTe
 | 무엇 | 왜 여기서 못 보나 | 누가 보나 |
 |---|---|---|
 | 대화 턴(M2)을 실제 모델로 처음 돌리기 | a1의 M2는 시험 스택(fake 모델)과 통합 시험으로만 확인한다 | v1-b의 완료 조건 |
-| 웹 입력(`createWebInputService`)의 실제 출력 | 공개 route가 없다(P-A0-DEFERRED) | 웹 입력 route를 여는 epic |
+| 웹 입력(`createWebInputService`)의 실제 출력 | 웹 DM 쓰기 route가 열었다 | P-WEBDM-WRITE |
 | 실제 모델의 M1 판단과 demo | 이 절차는 fake 모델만 쓴다 | a1/S5 |
 | 게스트의 글(`guest_author`)이 담기지 않는 것 | mock의 `/fake/users`가 게스트를 만들지 못한다 | integration (surface …) shard의 "Slack Connect and guests in the judgment buffer" |
 | 채널 요약의 옛 판이 7일 뒤 지워지는 것 | 스택에서 판을 7일 묵힐 사용자 경로가 없다. DB는 읽기만 한다 | integration (db …) shard의 channel-summaries 시험. 스택에서는 pass 로그와 판의 `made_at`까지 |
@@ -1607,7 +1650,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 제목 없는 행은 `demo-data.ts`의 `DEMO_SESSIONS` 마지막 항목으로 의도적으로 seed된다. Demo Member가 공백 메시지로 만든 web 세션이며 저장소 없이 데모 에이전트 release로 돈다. `demo-accounts.ts`의 계정 생성용 인증 세션과 구분한다. 두 코드 리뷰 세션은 Demo Owner의 private 세션이므로 member 목록에서 빠진다. 실행·대기 상태는 이후 진행이나 사용자 조작으로 바뀔 수 있어 상태별 숫자는 고정하지 않는다.
 
-결과물 조회는 위의 `ap_as demo-owner` 상태에서 수행한다. 목록 200 객체의 `session_id`는 RS, `checkpoint_revision:0`, `items`는 `path:"out/release-notes.md"`·`bytes:146`·`sha256`(해시 문자열, 값은 고정하지 않음)·`omitted:null`인 항목 한 개다(`packages/contracts/src/api/output.ts`). 다운로드 200이며 본문에 `# 결제 모듈 릴리스 노트`, “카드 결제 실패 시 재시도 안내를 보여 준다.”, “영수증 메일에 주문 번호를 넣는다.”가 나온다. 브라우저 로그인은 `/`로 이동한다. `/`의 innerText에는 “답이 필요한 요청”과 대기 요청이, `/sessions`에는 상태 필터와 owner에게 보이는 위 세션 제목들이 나온다. source: `scripts/local.sh`, `apps/control-host/src/api/demo-accounts.ts`, `demo-data.ts`. seed 재실행은 기존 행을 덮어쓰지 않는다. `LOCAL_DEMO_DATA=0`은 이 데이터 검증의 전제를 충족하지 않는다.
+결과물 조회는 위의 `ap_as demo-owner` 상태에서 수행한다. 목록 200 객체의 `session_id`는 RS, `checkpoint_revision:0`, `items`는 `path:"out/release-notes.md"`·`bytes:146`·`sha256`(해시 문자열, 값은 고정하지 않음)·`omitted:null`인 항목 한 개다(`packages/contracts/src/api/output.ts`). 다운로드 200이며 본문에 `# 결제 모듈 릴리스 노트`, “카드 결제 실패 시 재시도 안내를 보여 준다.”, “영수증 메일에 주문 번호를 넣는다.”가 나온다. 브라우저 로그인은 `/`로 이동한다. `/`의 innerText에는 “답이 필요한 요청”과 대기 요청이, `/sessions`에는 상태 필터와 owner에게 보이는 위 세션 제목들이 나온다. source: `scripts/local.sh`, `apps/control-host/src/cli/demo-accounts.ts`, `demo-data.ts`. seed 재실행은 기존 행을 덮어쓰지 않는다. `LOCAL_DEMO_DATA=0`은 이 데이터 검증의 전제를 충족하지 않는다.
 
 ## P-LIST-SCALE — 큰 목록 시드와 응답 시간
 

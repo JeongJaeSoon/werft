@@ -31,6 +31,8 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 監査の行はこのroleでは削除できません。`receipts` の行を削除する経路はありません。`authz_decisions` と `tool_call_audits` は、保存期間を過ぎた行だけを、migrationが作る関数（`authz_decisions_expire`、`tool_call_audits_expire`）が削除します。reconcilerがその関数を呼びます。関数はワークスペースの監査記録の保存期間（`audit_retention_days`、既定は90日）に従いますが、30日以内の行は削除しません。この30日は関数の中にあり、アプリは下げられません。そのため、アプリを通ってDBに届いたSQLも30日以内の監査の行は削除できません。30日より古い行は、ワークスペースの保存期間を下げたSQLがその関数で削除できます。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、二つの表の `DELETE` が残ります。そのreleaseは行を直接削除するからです。新しいreleaseのmigrateが関数を作ったあとから取り消します。
 
+egress proxyがブロックした宛先（`egress_denials`）は監査の表ではなく、このroleで削除できますが、実行の試行が終わっても削除せず、同じ保存期間（`audit_retention_days`、30日の下限を含む）を過ぎた行だけをreconcilerが削除します。
+
 パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。roleに保存された設定（`ALTER ROLE … SET`。roleは自分の設定を自分で保存できます）と接続数の上限も、そのたびに既定値に戻します。
 
 `werft_app` がほかのroleのメンバーであれば（たとえば `pg_read_server_files`）、migrateはそのroleの名前を示して止まります。そのmembershipを取り消してから、もう一度起動します。バックアップは権限を含みません（`pg_dump --no-privileges`）。リストアが最後に動かすmigrateがroleと権限を作り直します。
@@ -49,17 +51,21 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 | 役割 | プール上限 | 理由 |
 |---|---|---|
-| api | 10 + readiness probe 1 + アドレス通知 2 + LISTEN 1（conversation runtime有効時は2） | リクエストを並列処理します。probeは専用プール（上限1）を使い、通常のリクエストと競合しません。自分のinterfaceアドレスを知らせ、他のコンポーネントが知らせたアドレスを読むプール（上限2、`api-addresses`）も別に持ちます。イベント通知用LISTEN接続（`werft:api-listen`）はプール外に1本あります。conversation runtimeを有効にしたapiは、会話ターンのキューの通知を受けるLISTEN接続（`werft:api-listen-turns`）をもう1本持ちます。LISTENは、DBセッションを1つ保ち続ける接続でだけ通知を受け取ります。transactionモードのpoolerを経由すると通知は届きません。その場合apiは警告 `Conversation turn notices do not arrive on the listening connection` を1回記録し、キューを250 msごとに読みます |
+| api | 8 + heartbeat 2 + readiness probe 1 + アドレス通知 2 + LISTEN 1（conversation runtime有効時は2） + 通知送信 1 | リクエストを並列処理します。workerのheartbeatは接続2本の専用プール（`werft:api-heartbeat`）を使い、他のリクエストの後ろに並びません。この2本はリクエスト用プールの10から分けたもので、apiの接続数は変わりません。probeは専用プール（上限1）を使い、通常のリクエストと競合しません。自分のinterfaceアドレスを知らせ、他のコンポーネントが知らせたアドレスを読むプール（上限2、`api-addresses`）も別に持ちます。イベント通知用LISTEN接続（`werft:api-listen`）はプール外に1本あります。conversation runtimeを有効にしたapiは、会話ターンのキューの通知を受けるLISTEN接続（`werft:api-listen-turns`）をもう1本持ちます。LISTENは、DBセッションを1つ保ち続ける接続でだけ通知を受け取ります。transactionモードのpoolerを経由すると通知は届きません。その場合apiは警告 `Conversation turn notices do not arrive on the listening connection` を1回記録し、キューを250 msごとに読みます。トランザクションが出した通知は、commitの後にプール外の接続1本（`werft:api-notify`）で送ります |
 | metrics | 10 | 1回のscrapeで7つの集計を並列に読みます |
-| scheduler | 4 + アドレス通知 1 + LISTEN 1 | pass内のSQLは逐次実行ですが、pass lockが別の接続を保持します。passを動かすloopプロセスが、自分のinterfaceアドレスを知らせる接続を1本と、passを起こす通知を受けるLISTEN接続（`werft:scheduler-listen`）をプール外に1本持ちます |
-| reconciler | 4 + アドレス通知 1 | pass内のSQLを逐次実行します。アドレス通知はschedulerと同じです |
-| slack | 7 + アドレス通知 1 + LISTEN 1 | inboxのイベントをチャンネルごとに1つずつ、同時に4つまで処理してからoutboxを処理します。処理中の1つが接続を1つ使うことがあります。アドレス通知はschedulerと同じで、passを起こす通知を受けるLISTEN接続（`werft:slack-listen`）をプール外に1本持ちます |
+| scheduler | 4 + アドレス通知 1 + LISTEN 1 + 通知送信 1 | pass内のSQLは逐次実行ですが、pass lockが別の接続を保持します。passを動かすloopプロセスが、自分のinterfaceアドレスを知らせる接続を1本と、passを起こす通知を受けるLISTEN接続（`werft:scheduler-listen`）をプール外に1本持ちます。通知を出したpassは、終わるまで通知を送る接続（`werft:scheduler-notify`）をプール外に1本持ちます |
+| reconciler | 4 + アドレス通知 1 + 通知送信 1 | pass内のSQLを逐次実行します。アドレス通知と通知送信（`werft:reconciler-notify`）はschedulerと同じです |
+| slack | 7 + アドレス通知 1 + LISTEN 1 + 通知送信 1 | inboxのイベントをチャンネルごとに1つずつ、同時に4つまで処理してからoutboxを処理します。処理中の1つが接続を1つ使うことがあります。アドレス通知と通知送信（`werft:slack-notify`）はschedulerと同じで、passを起こす通知を受けるLISTEN接続（`werft:slack-listen`）をプール外に1本持ちます |
 | checkpoint GC、session archive、upgrade check、migrate、運用CLI（`keys`・`grants`など） | 10 | 1回実行して終了します。既定値（`DEFAULT_POOL_MAX`）を使います |
 
-Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効）では、常時開き得る接続はapi 28 + scheduler 6 + reconciler 5 + slack 9 = 48です。conversation runtimeを有効にするとapiのreplicaごとに1が加わります。`metrics.enabled` を有効にすると10が加わります。checkpoint GC（既定は日曜04:00）とsession archive（既定は日曜05:00）はCronJobで `concurrencyPolicy: Forbid` のため、それぞれ同時に1つだけ動きます。upgrade checkとmigrateはHelm hookで、1つが終わってから次が始まるため同時に動くのは1つだけです。この3つが重なると最大30が加わります。既定の日程では、GCが1時間を超えて動くか日程を変えた場合にだけGCとsession archiveが重なります。Composeではapi 14 + scheduler 6 + reconciler 5 + slack 9 = 34です。PostgreSQLの既定 `max_connections` は100で、3はsuperuser用です。apiを増やす場合はreplicaごとに14、slackは9を足し、max_connectionsと比較してください。管理DBはインスタンスによって100未満の場合があるため、実際の値を確認します。
+Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効）では、常時開き得る接続はapi 30 + scheduler 7 + reconciler 6 + slack 10 = 53です。conversation runtimeを有効にするとapiのreplicaごとに1が加わります。`metrics.enabled` を有効にすると10が加わります。checkpoint GC（既定は日曜04:00）とsession archive（既定は日曜05:00）はCronJobで `concurrencyPolicy: Forbid` のため、それぞれ同時に1つだけ動きます。upgrade checkとmigrateはHelm hookで、1つが終わってから次が始まるため同時に動くのは1つだけです。この3つが重なると最大30が加わります。既定の日程では、GCが1時間を超えて動くか日程を変えた場合にだけGCとsession archiveが重なります。Composeではapi 15 + scheduler 8 + reconciler 6 + slack 10 = 39です。Composeのschedulerは、インストールが調べるサービスのアドレスを読む接続（`werft:inspected-addresses`）をもう1本持ちます。heartbeatプールの2本はapiの15に含まれます。リクエスト用プールの10から分けたものなので、合計は増えません。通知を送る接続は、役割ごとに1本ずつ合計に含まれます。PostgreSQLの既定 `max_connections` は100で、3はsuperuser用です。apiを増やす場合はreplicaごとに15、slackは10を足し、max_connectionsと比較してください。管理DBはインスタンスによって100未満の場合があるため、実際の値を確認します。
+
+すべてを有効にした最悪の合計は、Helmの既定値53 + conversation runtime 2 + metrics 10 + 重なったjob 30 = 95です。superuser用を除いた97のうち余裕は2しかなく、運用者がpsqlや運用者CLIを1つ足すだけで拒否されることがあります。この構成では `max_connections` を120以上に上げます。95に運用者CLI 1回分（10）、psqlと監視の余裕（5）、superuser用（3）を足した113を切り上げた値です。
 
 <a id="연결마다-거는-세션-설정" />
 イベント通知用LISTEN接続（`werft:api-listen`）の通知は、セッションのイベントストリームと、次の入力を待つアイドル中のworkerのリクエストを起こします。通知が届くと、apiはそのリクエストをすぐに読み直します。通知がない間は5秒ごとに読み直します。キューの先頭の入力が待機中で、まだ渡せないセッション（引き継ぎが必要なセッションなど）は、250 msごとに読み直します。接続が切れると、再接続した時点で待機中のリクエストをすべて起こします。再接続できない間は、切断から遅くとも5秒後以降、250 msごとに読み直します。transactionモードのpoolerを経由すると、この接続でもLISTENは成功しますが、通知は届きません。会話ターンのキューと違い、apiはこれを検知しないため、アイドル中のworkerが新しい入力を受け取るまで最大5秒かかります。
+
+通知を送る接続（`werft:<役割>-notify`）は、トランザクションが出した通知を、そのトランザクションがcommitされた後に送ります。通知を10 msの間集めて1つの文で送り、同じチャンネルの同じ内容は1回だけ送ります。ロールバックされたトランザクションの通知は送りません。トランザクションの中で通知を出すと、そのcommitがサーバー全体に1つしかないロックを待つため、処理中のトランザクションから通知を切り離しています。apiは起動時にこの接続を開きます。scheduler・reconciler・slackは、passが最初に通知を出すときに開き、passの終わりに残りの通知を送ってから閉じます。接続が切れると1秒後に再接続し、その間にたまった通知は再接続の後に送ります。commitと送信の間にプロセスが終了すると、その通知は失われます。失われた通知は、読む側の周期が補います。セッションのイベントストリームは15秒以内に、次の入力を待つworkerと会話ターンのキューは5秒以内に読み直します。schedulerのpassは5秒ごと、slackのpassは2秒ごとに動きます。運用者のCLIと1回実行して終わるjobは、この接続を開かずにトランザクションの中で通知を出します。
 
 schedulerのLISTEN接続（`werft:scheduler-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、セッションがworkerを待つ列に並んだとき（workerのいないセッションに入力が届いたとき、再開や復旧がセッションを列に戻したとき）と、workerが終了したときです。workerの終了を知らせる通知では、0.5秒後にもう一度passを回します。コンテナの終了が少し遅れても、次の周期を待たずにslotを取り戻すためです。100 ms以内に続けて届いた通知は1回のpassにまとめます。passの実行中に届いた通知では、そのpassの終了後にもう1回だけpassを回します。passが失敗した後は、通知が届いても周期を守ります。通知がなくても、passは `SCHEDULER_INTERVAL_SEC`（既定5秒）ごとに動きます。接続するたびに短い接続をもう1本開いて通知を1つ送り、その通知がこの接続に戻ってくるかを確かめます。transactionモードのpoolerのように通知が届かない場合は、警告 `Pass wake notices do not arrive on the listening connection; passes run at the interval only` を1回記録し、周期だけでpassを回します。接続が切れると1秒後に再接続し、再接続したらpassを1回回します。
 
@@ -78,6 +84,8 @@ createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery
 | `application_name` | `werft:<role>` | `werft:migrate` | pg_stat_activityとログで役割を区別します。DATABASE_URLにapplication_nameがあればその値を使います |
 
 アドレス通知用のプール（apiの `werft:api-addresses`、scheduler・reconciler・slackのloopの `werft:<role>-addresses`）は小さなSQLだけを送るため、最初の3つの値が短くなります。接続待ち2秒、`statement_timeout` 2秒、応答読み取り3秒です。残りの2つの設定は表と同じです。
+
+apiのheartbeatプール（`werft:api-heartbeat`）は、表のapiの値に加えて接続ごとに `lock_timeout` 2秒を設定します。heartbeatの更新は1文なので、別のトランザクションがセッション行を2秒を超えて保持していると、そのheartbeatは503で終わり、workerは次のheartbeatを送ります。
 
 <a id="migration이-잠그는-시간" />
 ## migrationによるロック時間

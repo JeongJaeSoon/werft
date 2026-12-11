@@ -35,6 +35,7 @@ import {
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   LARGE_NEW_FILE_BYTES,
   type WorkspaceCapture,
+  workspaceRefusal,
 } from "./workspace-capture.ts";
 
 const procfs = existsSync("/proc/self/fd");
@@ -127,6 +128,7 @@ async function capture(
     signal: new AbortController().signal,
     limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, ...options.limits },
     keepBranches: options.keepBranches ?? true,
+    instructionFiles: ["AGENTS.md", "CLAUDE.md"],
   });
 }
 
@@ -1234,6 +1236,62 @@ exit 91`);
         "small.txt\n",
       );
     });
+  });
+});
+
+describe("workspaceRefusal", () => {
+  const judge = (untracked?: boolean) =>
+    workspaceRefusal({
+      root,
+      signal: new AbortController().signal,
+      ...(untracked === undefined ? {} : { untracked }),
+    });
+
+  test("finds nothing in a workspace a capture takes, and leaves it as it was", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    await writeFile(join(root, "a.txt"), "changed\n");
+    await writeFile(join(root, "new.txt"), "new\n");
+    const before = await git(root, "status", "--porcelain");
+
+    expect(await judge()).toBeUndefined();
+    expect(await git(root, "status", "--porcelain")).toBe(before);
+    expect(
+      (await readdir(join(root, ".git"))).filter((name) =>
+        name.startsWith("werft-"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("names an untracked nested repository as the capture does", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    await mkdir(join(root, "vendor/lib"), { recursive: true });
+    await git(join(root, "vendor/lib"), "init", "--quiet");
+    await writeFile(join(root, "vendor/lib/x"), "x\n");
+    await git(join(root, "vendor/lib"), "add", "x");
+    await git(join(root, "vendor/lib"), "commit", "--quiet", "-m", "x");
+
+    expect(await judge()).toBe(
+      "untracked vendor/lib/ is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)",
+    );
+    // A session whose capture marks new files first is not judged on them.
+    expect(await judge(false)).toBeUndefined();
+  });
+
+  test("names a HEAD with no commit", async () => {
+    expect(await judge()).toBe("HEAD has no commit yet");
+  });
+
+  test("names a tracked file over what a checkpoint restores", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    await writeFile(join(root, "a.txt"), "far too long\n");
+
+    expect(
+      await workspaceRefusal({
+        root,
+        signal: new AbortController().signal,
+        limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, maxFileBytes: 4 },
+      }),
+    ).toBe("a.txt is 13 bytes, over the 4 a checkpoint restores");
   });
 });
 

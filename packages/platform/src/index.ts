@@ -7,6 +7,8 @@ export * from "./github/service/agent-github-service.ts";
 export * from "./extensions/mcp/agent-workspace-mcp-service.ts";
 export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
+export * from "./agents/dm-settings.ts";
+export * from "./agents/ports/dm-settings-store.ts";
 export * from "./agents/release-ids.ts";
 export * from "./agents/instructions-head.ts";
 export * from "./agents/release-instructions.ts";
@@ -19,6 +21,7 @@ export * from "./checkpoints/checkpoint-service.ts";
 export * from "./checkpoints/durability.ts";
 export * from "./limits/budget-accounts.ts";
 export * from "./limits/installation-limits.ts";
+export * from "./limits/limits-service.ts";
 export * from "./limits/metered-calls.ts";
 export * from "./limits/ended-attempt-settlement.ts";
 export * from "./limits/model-prices.ts";
@@ -47,9 +50,12 @@ export * from "./access-control/linked-account-service.ts";
 export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
+export * from "./access-control/console-session.ts";
+export * from "./access-control/password-sign-in.ts";
 export * from "./access-control/policy.ts";
 export * from "./access-control/require-permitted.ts";
-export * from "./access-control/session-share-service.ts";
+export * from "./access-control/sign-in-admin.ts";
+export * from "./sessions/session-share-service.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/action-notice.ts";
@@ -69,7 +75,7 @@ export * from "./surface/ports/channel-kind-readable.ts";
 export * from "./surface/ports/delivery.ts";
 export * from "./surface/ports/notifiable.ts";
 export * from "./surface/ports/session-link-store.ts";
-export * from "./access-control/surface-binding-service.ts";
+export * from "./surface/surface-binding-service.ts";
 export * from "./access-control/team-service.ts";
 export * from "./access-control/ports/agent-admin-store.ts";
 export * from "./access-control/ports/agent-caller-limits-store.ts";
@@ -95,6 +101,7 @@ export * from "./conversations/conversation-routes.ts";
 export * from "./conversations/conversation-tasks.ts";
 export * from "./conversations/thread-sessions.ts";
 export * from "./conversations/conversation-turns.ts";
+export * from "./conversations/mention-turn-retry-store.ts";
 export * from "./conversations/turn-lease-order.ts";
 export * from "./conversations/topic-session-checks.ts";
 export * from "./conversations/conversation-read-tools.ts";
@@ -105,11 +112,21 @@ export * from "./conversations/m1-judgments.ts";
 export * from "./conversations/summary-folds.ts";
 export * from "./conversations/provider-call-grade.ts";
 export * from "./access-control/conversation-turn-list.ts";
-export * from "./access-control/memory-refusal-list.ts";
-export * from "./access-control/judgment-review.ts";
+export * from "./memory/memory-refusal-list.ts";
+export * from "./surface/judgment-review.ts";
 export * from "./conversations/source-sets.ts";
 export * from "./conversations/message-origin.ts";
 export * from "./conversations/web-inputs.ts";
+export * from "./conversations/direct-message-reads.ts";
+export * from "./conversations/direct-message-writes.ts";
+export * from "./conversations/ports/direct-message-read-store.ts";
+export * from "./conversations/ports/thread-post-texts.ts";
+export * from "./conversations/thread-post-texts.ts";
+export * from "./conversations/task-proposal-rules.ts";
+export * from "./conversations/task-proposal-expiry.ts";
+export * from "./conversations/task-proposal-start.ts";
+export * from "./conversations/ports/task-proposal-store.ts";
+export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
 export * from "./checkpoints/ports/checkpoint-verifier.ts";
@@ -166,12 +183,18 @@ export * from "./access-control/ports/team-store.ts";
 export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";
 export * from "./sessions/ports/timeline-store.ts";
+export * from "./sessions/ports/session-cleanup.ts";
 export * from "./sessions/ports/task-closes.ts";
 export * from "./limits/ports/budget-ledger.ts";
+export * from "./limits/ports/limits-reader.ts";
 export * from "./conversations/ports/conversation-call-store.ts";
 export * from "./limits/ports/metered-call-gate.ts";
 export * from "./limits/ports/provider-exchange-ledger.ts";
 export * from "./usage/ports/usage-reader.ts";
+export * from "./workers/egress-destinations-service.ts";
+export * from "./workers/ports/egress-destinations.ts";
+export * from "./workers/egress-forward-service.ts";
+export * from "./workers/ports/egress-forward.ts";
 export * from "./workers/ports/worker-unit-of-work.ts";
 export * from "./workers/ports/workspace-mcp-egress.ts";
 export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
@@ -180,6 +203,7 @@ export { messageOf } from "./scheduler/pass-context.ts";
 export * from "./token-hash.ts";
 export { payloadHash } from "./payload-hash.ts";
 export { delay } from "./polling.ts";
+export * from "./scheduler/execution-backend-common.ts";
 export * from "./scheduler/execution-urls.ts";
 export * from "./scheduler/launch-order.ts";
 export * from "./scheduler/session-scheduler.ts";
@@ -188,7 +212,12 @@ export * from "./scheduler/upgrade-check.ts";
 export * from "./scheduler/worker-images.ts";
 export * from "./scheduler/yield.ts";
 export * from "./secrets/secret-cipher.ts";
+export * from "./catalog/bindings.ts";
 export * from "./catalog/catalog.ts";
+export * from "./catalog/credentials.ts";
+export * from "./catalog/egress-upstreams.ts";
+export * from "./catalog/repository-ceiling.ts";
+export * from "./catalog/startable.ts";
 export * from "./sessions/catalog-registry.ts";
 export * from "./sessions/event-codecs.ts";
 export * from "./sessions/feature-gate.ts";
@@ -206,6 +235,7 @@ export * from "./action/github/github-work-service.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-service.ts";
 export * from "./sessions/session-stop.ts";
+export * from "./sessions/egress-denial-read.ts";
 export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/task-close.ts";
@@ -241,6 +271,16 @@ export * from "./sessions/session-work.ts";
 export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
+export {
+  exchangeBudgetRefusal,
+  meteredCallRefusal,
+} from "./workers/egress-refusals.ts";
+export {
+  type ProviderExchangeCall,
+  type ProviderExchangeDeps,
+  type ProviderExchanges,
+  providerExchangesOf,
+} from "./workers/provider-exchanges.ts";
 export * from "./extensions/builtin/index.ts";
 export { MASKED, maskSecrets } from "./text-checks.ts";
 export * from "./memory/index.ts";
@@ -248,6 +288,7 @@ export * from "./workers/legacy-runtime-configs.ts";
 export * from "./github/egress/github-packages.ts";
 export * from "./github/egress/github-packages-egress.ts";
 export * from "./workers/package-registries.ts";
+export { publicUpstreamJudge } from "./workers/private-upstream.ts";
 export * from "./workers/worker-gateway.ts";
 export * from "./extensions/bundles/bundle-service.ts";
 export * from "./extensions/bundles/bundle-validator.ts";
@@ -275,6 +316,10 @@ export * from "./extensions/skills/skill-github-reader.ts";
 export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-names.ts";
 export * from "./extensions/skills/skill-repositories.ts";
+export {
+  needsAttention,
+  skillRepositoryView,
+} from "./extensions/skills/skill-repository-views.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {
   listSkillRepository,
@@ -287,6 +332,8 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
+export * from "./extensions/mcp/server-view.ts";
+export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";
 
 export * from "./sessions/achievements/achievement-judge.ts";

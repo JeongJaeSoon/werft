@@ -207,6 +207,10 @@ export function runtimeEnvironment(
     ...(config.memoryDirectory === undefined
       ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
       : {}),
+    // No ENABLE_TOOL_SEARCH or CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS here:
+    // the engine's tool search is what keeps a session's many workspace MCP
+    // tools out of its context until asked for, so it stays on unless the
+    // user's own variables say otherwise.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,
@@ -220,6 +224,11 @@ export function runtimeEnvironment(
     environment[name] = name.toLowerCase().startsWith("no_")
       ? value
       : proxyUrlWithReportToken(value, config.egressReportToken);
+  }
+  // What makes a `bun` or `node` script a tool runs follow those variables:
+  // without it their node:http looks its destination up itself.
+  if (host.NODE_USE_ENV_PROXY !== undefined) {
+    environment.NODE_USE_ENV_PROXY = host.NODE_USE_ENV_PROXY;
   }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));

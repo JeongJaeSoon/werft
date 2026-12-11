@@ -16,11 +16,13 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { queueDatabaseUrl } from "./database-url.ts";
 import type {
+  PassAnswer,
   PassLoopLogger,
   PassLoopRoleName,
   PassWakeup,
 } from "./pass-loop/loop.ts";
 import type { PassWakeListener } from "./pass-loop/wake.ts";
+import { onStopSignals } from "./role-start.ts";
 
 const ROLES = ["api", "metrics", "scheduler", "reconciler", "slack"] as const;
 const MODES = ["--once", "--health", "--serve"] as const;
@@ -47,9 +49,9 @@ function parse(args: readonly string[]): { role: Role; mode: Mode } | string {
   return { role: role as Role, mode: mode as Mode };
 }
 
-// `admin <command>`: an operator's one-shot command (api/admin.ts), not a role.
+// `admin <command>`: an operator's one-shot command (cli/admin.ts), not a role.
 if (process.argv[2] === "admin") {
-  const { runAdmin } = await import("./api/admin.ts");
+  const { runAdmin } = await import("./cli/admin.ts");
   process.exit(await runAdmin(process.argv.slice(3)));
 }
 
@@ -82,14 +84,14 @@ if (role === "api") {
     // for a lost pass lock, so no reservation starts after it; a second one
     // is the default and ends the process.
     const controller = new AbortController();
-    for (const name of ["SIGTERM", "SIGINT"] as const) {
-      process.once(name, () =>
+    onStopSignals(
+      (name) =>
         controller.abort(new Error(`${name} received; the pass stopped early`)),
-      );
-    }
+      { once: true },
+    );
     stop = controller.signal;
   }
-  process.exitCode = await runOnce(role, stop);
+  process.exitCode = (await runOnce(role, stop)).code;
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => runOnce(role, stop), {
@@ -102,13 +104,13 @@ if (role === "api") {
 async function runOnce(
   role: PassLoopRoleName,
   stop: AbortSignal | undefined,
-): Promise<number> {
+): Promise<PassAnswer> {
   if (role === "reconciler") {
     // No SIGTERM handler: every write is a transaction re-judged under row
     // locks, so ending the pass anywhere loses nothing.
     const { main } = await import("./reconciler/main.ts");
     await main();
-    return 0;
+    return { code: 0 };
   }
   if (role === "slack") {
     // No SIGTERM handler either: an event claimed by a pass that ends early
@@ -117,12 +119,10 @@ async function runOnce(
     // Every pass, the loop's or one run by hand, passes the startup gate.
     await slackRoleStartup(process.env);
     await main();
-    return 0;
+    return { code: 0 };
   }
-  const { exitCodeFor, main } = await import("./scheduler/main.ts");
-  return exitCodeFor(
-    await main(process.env, stop === undefined ? {} : { stop }),
-  );
+  const { answerFor, main } = await import("./scheduler/main.ts");
+  return answerFor(await main(process.env, stop === undefined ? {} : { stop }));
 }
 
 async function supervise(role: PassLoopRoleName): Promise<number> {
@@ -236,8 +236,8 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     void wakeListener.start();
   }
   const shutdown = new AbortController();
-  for (const name of ["SIGTERM", "SIGINT"] as const) {
-    process.on(name, () => {
+  onStopSignals(
+    (name) => {
       if (!shutdown.signal.aborted) {
         logger.info(`${name} received; stopping the ${role} loop`);
       }
@@ -246,8 +246,9 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
       // stop's grace would take the word with it, and the row this process
       // leaves would stand for whatever takes its address.
       void addressReports.stop();
-    });
-  }
+    },
+    { once: false },
+  );
   const name = {
     scheduler: "Scheduler",
     reconciler: "Reconciler",

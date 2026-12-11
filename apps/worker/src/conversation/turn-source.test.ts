@@ -54,6 +54,7 @@ function source(answer: (path: string, body: unknown) => Response) {
       runtimeId,
       waitMs: 20_000,
       requestTimeoutMs: 30_000,
+      turnsAtOnce: 30,
       fetch,
     }),
   };
@@ -96,7 +97,20 @@ describe("HttpConversationTurnSource", () => {
     expect(calls[0]).toEqual({
       url: "http://api:3000/internal/conversation-runtime/next-turn",
       authorization: `Bearer ${BEARER}`,
-      body: { runtime_id: runtimeId, wait_ms: 20_000 },
+      body: {
+        runtime_id: runtimeId,
+        wait_ms: 20_000,
+        turns_at_once: 30,
+        // By name, so the control host hands this runtime no tool it cannot
+        // parse, and an older one, which names none, only the first four.
+        known_decision_tools: [
+          "reply",
+          "route_to_task",
+          "spawn_task",
+          "no_reply",
+          "propose_task",
+        ],
+      },
     });
   });
 

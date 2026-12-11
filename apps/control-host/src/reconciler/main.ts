@@ -2,9 +2,11 @@ import type * as schema from "@werft-ai/db";
 import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresSessionCleanup,
   createPostgresTaskCloses,
   deleteExpiredWebSessions,
   expireAuthzDecisions,
+  expireEgressDenials,
   expireOverdueInterrupts,
   expireOverdueTerminations,
   expireParkedGroups,
@@ -20,16 +22,15 @@ import {
   purgeUnknownSlackSourceMarks,
   reconcileAgentOwnership,
   reconcileExpiredLeases,
-  reconcileOrphanedSessions,
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
   remindParkedGroups,
   settleEndedAttemptExchanges,
+  settleExpiredJudgmentExchanges,
   syncHandOffClosing,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
-import { createLogger, logLevelFromEnv } from "@werft-ai/observability";
 import {
   INTERRUPT_RECEIPT_DEADLINE_MS,
   INTERRUPT_SETTLE_DEADLINE_MS,
@@ -37,7 +38,9 @@ import {
 } from "@werft-ai/platform";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { queueDatabaseUrl } from "../database-url.ts";
-import { withJobDatabase } from "../job-database.ts";
+import { withRoleDatabase } from "../job-database.ts";
+import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
+import { roleLogger } from "../role-logger.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -45,6 +48,7 @@ import {
 } from "./budget-unknown.ts";
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
+import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
   type ReconcilerLogger,
@@ -62,14 +66,31 @@ const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.
 const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
 
+// No setting names the cleanup's period yet, so it is off: the pass tells
+// and deletes no session, and has no notice or deleted session to see to.
+const SESSION_CLEANUP_PERIOD_DAYS = 0;
+
+const PASS_SETTINGS = ["RECONCILER_BATCH_SIZE", "RECONCILER_DRY_RUN"] as const;
+
+/** The named variables that are set; an unset one stays absent, not undefined. */
+function setVariables<K extends string>(
+  environment: NodeJS.ProcessEnv,
+  names: readonly K[],
+): { [name in K]?: string } {
+  const set: { [name in K]?: string } = {};
+  for (const name of names) {
+    const value = environment[name];
+    if (value !== undefined) set[name] = value;
+  }
+  return set;
+}
+
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const databaseUrl = queueDatabaseUrl(environment);
-  const logger = createLogger({
-    level: logLevelFromEnv(environment.LOG_LEVEL),
-  });
-  await withJobDatabase(
+  const logger = roleLogger(environment);
+  await withRoleDatabase(
     "reconciler",
     databaseUrl,
     logger,
@@ -78,39 +99,23 @@ export async function main(
       // Before the ledger's pass, so a call it settles is not first logged
       // as expired unsettled.
       await runEndedAttemptExchangeSettle({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-          ...(environment.RECONCILER_DRY_RUN === undefined
-            ? {}
-            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-        },
+        environment: setVariables(environment, PASS_SETTINGS),
         logger,
         settle: (options) => settleEndedAttemptExchanges(db, options),
       });
+      await runJudgmentExchangeSettle({
+        environment: setVariables(environment, PASS_SETTINGS),
+        logger,
+        settle: (options) => settleExpiredJudgmentExchanges(db, options),
+      });
       await runProviderExchangeReconciler({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-          ...(environment.RECONCILER_DRY_RUN === undefined
-            ? {}
-            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-        },
+        environment: setVariables(environment, PASS_SETTINGS),
         logger,
         reconcile: (options) => reconcileProviderExchanges(db, options),
       });
       const conversationCalls = createPostgresConversationCalls(db);
       await runConversationCallReconciler({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-          ...(environment.RECONCILER_DRY_RUN === undefined
-            ? {}
-            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-        },
+        environment: setVariables(environment, PASS_SETTINGS),
         logger,
         releaseExpired: (options) => conversationCalls.releaseExpired(options),
         timeOutStale: (options) => conversationCalls.timeOutStale(options),
@@ -118,23 +123,12 @@ export async function main(
         unknownByAgent: (options) => conversationCalls.unknownByAgent(options),
       });
       await runDeadUnknownBudgetSettle({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-          ...(environment.RECONCILER_DRY_RUN === undefined
-            ? {}
-            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-        },
+        environment: setVariables(environment, PASS_SETTINGS),
         logger,
         settle: settleDeadUnknownIn(db),
       });
       await runUnknownBudgetReport({
-        environment: {
-          ...(environment.RECONCILER_BATCH_SIZE === undefined
-            ? {}
-            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-        },
+        environment: setVariables(environment, ["RECONCILER_BATCH_SIZE"]),
         logger,
         unknownByAccount: (limit) => unknownBudgetByAccount(db, limit),
       });
@@ -149,20 +143,13 @@ export function reconcileOnce(
   environment: NodeJS.ProcessEnv,
   logger: ReconcilerLogger,
 ): Promise<ReconcilerRun> {
+  const diskBytes = judgmentBufferDiskBytesFromEnv(environment);
   return runReconciler({
-    environment: {
-      ...(environment.HEARTBEAT_TTL_SEC === undefined
-        ? {}
-        : { HEARTBEAT_TTL_SEC: environment.HEARTBEAT_TTL_SEC }),
-      ...(environment.RECONCILER_BATCH_SIZE === undefined
-        ? {}
-        : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
-      ...(environment.RECONCILER_DRY_RUN === undefined
-        ? {}
-        : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
-    },
+    environment: setVariables(environment, [
+      "HEARTBEAT_TTL_SEC",
+      ...PASS_SETTINGS,
+    ]),
     logger,
-    reconcile: (options) => reconcileOrphanedSessions(db, options),
     reconcileLeases: (options) => reconcileExpiredLeases(db, options),
     reconcileInterrupts: (options) =>
       reconcileOverdueInterrupts(db, {
@@ -187,12 +174,14 @@ export function reconcileOnce(
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     expireDecisions: (options) => expireAuthzDecisions(db, options),
     expireToolAudits: (options) => expireToolCallAudits(db, options),
+    expireEgressDenials: (options) => expireEgressDenials(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),
     purgeExpiredEnvStart: (options) => purgeExpiredEnvStart(db, options),
     purgeFailedSlackInboundPayloads: (options) =>
       purgeFailedSlackInboundPayloads(db, options),
-    purgeJudgmentBuffer: (options) => purgeJudgmentBuffer(db, options),
+    purgeJudgmentBuffer: (options) =>
+      purgeJudgmentBuffer(db, { ...options, diskBytes }),
     purgeSlackSourceMarks: (options) =>
       purgeUnknownSlackSourceMarks(db, options),
     pruneChannelSummaryHistory: (options) =>
@@ -207,6 +196,14 @@ export function reconcileOnce(
     syncHandOffClosing: (options) => syncHandOffClosing(db, options),
     applyTaskTimeRules: (limit) =>
       createPostgresTaskCloses(db).applyTimeRules(limit),
+    applySessionCleanup: () =>
+      createPostgresSessionCleanup(db).apply(
+        SESSION_CLEANUP_PERIOD_DAYS,
+        (error) =>
+          logger.warn("Inactive session cleanup failed for a session", {
+            error: String(error),
+          }),
+      ),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {

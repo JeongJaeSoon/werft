@@ -33,6 +33,51 @@ describe("native SDK message mapping", () => {
     }
   });
 
+  test("marks the result of a call that never ran, and leaves the others as the engine wrote them", () => {
+    const frame = frameFromNativeMessage(
+      {
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_ran",
+              content: "exit 1",
+              is_error: true,
+            },
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_stopped",
+              content: "rejected",
+              is_error: true,
+            },
+          ],
+        },
+      },
+      "correlation-1",
+      "cursor",
+      undefined,
+      (toolUseId) => toolUseId === "toolu_stopped",
+    );
+    expect(frame.events.map((item) => item.data)).toEqual([
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_ran",
+        content: "exit 1",
+        is_error: true,
+      },
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_stopped",
+        content: "rejected",
+        is_error: true,
+        not_run: true,
+      },
+    ]);
+    // The engine's own message is kept as it came.
+    expect(JSON.stringify(frame.envelope)).not.toContain("not_run");
+  });
+
   test("keeps partials only in the native envelope and versions unknown events", () => {
     const partial = frameFromNativeMessage(
       { type: "stream_event", event: { type: "content_block_delta" } },

@@ -2,7 +2,7 @@
   "name": "werft",
   "private": true,
   "license": "PolyForm-Small-Business-1.0.0",
-  "packageManager": "bun@1.3.14",
+  "packageManager": "bun@1.4.5",
   "workspaces": [
     "apps/*",
     "packages/*",
@@ -17,17 +17,17 @@
     "test": "bun test tests packages apps examples",
     "check": "bun run typecheck && bun run lint && bun run test",
     "check:fast": "biome check --diagnostic-level=error . && bun .github/scripts/integration-jobs.ts files db 1 >/dev/null && bun test ./packages/core/src/bundle-budget.test.ts ./tests/architecture.test.ts ./packages/client/src/schema.gen.test.ts ./packages/db/src/schema.test.ts ./packages/db/src/migration-folder.test.ts ./tests/docs-self-hosting-facts.test.ts",
-    "keys": "docker compose --profile apps exec -T api bun run apps/control-host/src/api/keys.ts",
-    "grants": "docker compose --profile apps exec -T api bun run apps/control-host/src/api/grants.ts",
-    "settings": "docker compose --profile apps exec -T api bun run apps/control-host/src/api/settings.ts",
-    "slack-install": "docker compose --profile apps exec -T -e SLACK_BOT_TOKEN -e MOCK_SLACK_API_URL api bun run apps/control-host/src/api/slack-install.ts",
+    "keys": "docker compose --profile apps exec -T api bun run apps/control-host/src/cli/keys.ts",
+    "grants": "docker compose --profile apps exec -T api bun run apps/control-host/src/cli/grants.ts",
+    "settings": "docker compose --profile apps exec -T api bun run apps/control-host/src/cli/settings.ts",
+    "slack-install": "docker compose --profile apps exec -T -e SLACK_BOT_TOKEN -e MOCK_SLACK_API_URL api bun run apps/control-host/src/cli/slack-install.ts",
     "keys:k8s": "scripts/k8s-api.sh keys",
     "grants:k8s": "scripts/k8s-api.sh grants",
     "settings:k8s": "scripts/k8s-api.sh settings"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.4",
-    "@types/bun": "1.3.14",
+    "@types/bun": "1.4.5",
     "playwright-core": "1.64.1",
     "typescript": "5.9.2"
   },

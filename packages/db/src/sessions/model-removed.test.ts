@@ -4,7 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import {
@@ -330,21 +330,35 @@ describe("a session whose model left its connection's list", () => {
     ).toBe("first input");
   });
 
-  test("is stopped the same way while it awaits takeover, and after the takeover runs from the message that waited once the model is listed", async () => {
+  test("stops at once while it awaits takeover, its thread told of the model once, and after the takeover runs from the message that waited once the model is listed", async () => {
     const sessionId = await queuedSession();
+    const { linkId, workspaceId } = await fixtureSessionThread(db, sessionId);
     const launch = await launchSession(db, { sessionId });
-    // Its requester left between the launch and the worker's claim.
+    // Its requester left between the launch and the worker's claim. A
+    // takeover has no end, so the session is not left to wait for it.
     await db
       .update(schema.sessions)
       .set({ takeoverRequiredAt: new Date() })
       .where(eq(schema.sessions.id, sessionId));
-    expect(await stopped(removed, launch)).toMatchObject(REFUSED);
-    expect(await state(sessionId)).toMatchObject({
+    expect(await stopped(removed, launch)).toMatchObject({
+      status: 409,
+      code: "CATALOG_MISMATCH",
+    });
+    expect(await state(sessionId)).toEqual({
       model: TEST_MODEL,
+      status: "failed",
+      admission: "active",
       turns: ["queued"],
       inLine: false,
       stops: [STOP],
     });
+    const { turnIds, notices } = await told(sessionId);
+    expect(notices).toEqual([
+      {
+        kind: "model_notice",
+        dedupeKey: `model-not-allowed:${workspaceId}:${sessionId}:${linkId}:${turnIds[0]}`,
+      },
+    ]);
     // Taken over, with the model still off the list: the same stop.
     await db
       .update(schema.sessions)
@@ -358,5 +372,34 @@ describe("a session whose model left its connection's list", () => {
     expect(
       (await listed.nextInput(worker.principal, worker.scope)).input?.message,
     ).toBe("first input");
+  });
+
+  test("is left in line while its restore backoff runs on the database clock, though the claiming host's clock is past the backoff's end", async () => {
+    const sessionId = await queuedSession();
+    const launch = await launchSession(db, { sessionId });
+    await db
+      .update(schema.sessions)
+      .set({ restoreRetryAt: sql`clock_timestamp() + interval '1 hour'` })
+      .where(eq(schema.sessions.id, sessionId));
+    const hostAhead = testWorkerGateway(db, catalogOf([NEWER]), {
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 60_000,
+        sleep: async () => {},
+        now: () => new Date(Date.now() + 2 * 3_600_000),
+      },
+    });
+    await expect(bootstrap(hostAhead, launch)).rejects.toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    expect(await state(sessionId)).toEqual({
+      model: TEST_MODEL,
+      status: "queued",
+      admission: "active",
+      turns: ["queued"],
+      inLine: true,
+      stops: [],
+    });
   });
 });

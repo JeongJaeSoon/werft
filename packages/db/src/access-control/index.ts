@@ -18,6 +18,8 @@ export {
 } from "./agent-caller-limits.ts";
 export {
   agentIdentityOfInstall,
+  installStillLive,
+  liveIdentityOfInstall,
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";
@@ -26,8 +28,12 @@ export {
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
-export { expireByAuditRetention } from "./authz-decisions.ts";
-export { plainEnvOf } from "./env-variables.ts";
+export {
+  expireByAuditRetention,
+  pastAuditRetention,
+} from "./authz-decisions.ts";
+export { dmTopicLinkedSince } from "./dm-topic-links.ts";
+export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,
@@ -36,7 +42,11 @@ export {
   enqueueRuntimeRetiredNotices,
   enqueueWorkerImageReplacedNotices,
 } from "./model-cut-notices.ts";
-export { sessionAllowCovers } from "./request-places.ts";
+export {
+  actorStillMember,
+  lockActorAccount,
+  lockPeople,
+} from "./people-locks.ts";
 export {
   keyReaches,
   lockAgentUsage,
@@ -49,7 +59,7 @@ export {
   type Requester,
 } from "./requester-locks.ts";
 export {
-  approverCandidates,
+  approverCandidatePages,
   behindPrivateChannel,
   channelKindOf,
   createPostgresSessionShareStore,

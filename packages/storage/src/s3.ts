@@ -136,11 +136,9 @@ export class BoundedNodeHttpHandler extends NodeHttpHandler {
  *
  * https is left to Bun: dialing an address would lose the server name the
  * certificate is checked against, and no https endpoint here is a container
- * that restarts. So is any request while `http_proxy` (or `all_proxy`) is
- * set: Bun then sends
- * it to the proxy, which dials the name itself, and both the proxy's
- * allowlist and `NO_PROXY` judge it by name — the worker's case, which is
- * why its handlers stay {@link BoundedNodeHttpHandler}.
+ * that restarts. The proxy variables play no part: from Bun 1.4 `node:http`
+ * sends a request through them only on the global agent, and the SDK brings
+ * agents of its own, so every request here is dialed directly.
  */
 export class FreshAddressHttpHandler extends BoundedNodeHttpHandler {
   readonly #lookupMs: number;
@@ -231,10 +229,6 @@ function onAbort(
 async function atFreshAddress(request: HttpRequest): Promise<HttpRequest> {
   const { hostname, port, protocol } = request;
   if (protocol !== "http:" || isIP(hostname) !== 0) return request;
-  const { env } = process;
-  if (env.http_proxy || env.HTTP_PROXY || env.all_proxy || env.ALL_PROXY) {
-    return request;
-  }
   const addresses = await resolveEveryTime(hostname);
   // One answer, as Docker gives for a container. A name with several (a
   // dual-stack `localhost`) stays with Bun, which tries each in turn.
@@ -262,26 +256,29 @@ function guardResponseBody(body: unknown, idleMs: number): void {
   const stream = body as GuardableBody | null;
   if (typeof stream?.destroy !== "function") return;
 
+  // Listening on the socket rather than the body: a `data` listener on the
+  // body would put it in flowing mode and eat the bytes its real consumer
+  // is waiting for. The socket is held here because a keep-alive socket
+  // outlives the response and the body no longer points at it once it ends
+  // (Bun 1.4), so the listener must come off the socket it went onto.
+  const socket = stream.socket;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const onData = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(onIdle, idleMs);
   };
   const onIdle = () => {
-    // Listening on the socket rather than the body: a `data` listener on the
-    // body would put it in flowing mode and eat the bytes its real consumer
-    // is waiting for.
-    stream.socket?.off?.("data", onData);
+    socket?.off?.("data", onData);
     stream.destroy?.(
       new BodyStallError(`S3 response body delivered nothing for ${idleMs}ms`),
     );
   };
   const settle = () => {
     if (timer) clearTimeout(timer);
-    stream.socket?.off?.("data", onData);
+    socket?.off?.("data", onData);
   };
 
-  stream.socket?.on?.("data", onData);
+  socket?.on?.("data", onData);
   stream.on?.("close", settle);
   stream.on?.("end", settle);
   timer = setTimeout(onIdle, idleMs);

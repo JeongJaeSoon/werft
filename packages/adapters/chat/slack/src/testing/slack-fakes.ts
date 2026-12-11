@@ -1,9 +1,11 @@
+import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import type { SlackEventsGate } from "../slack-events-service.ts";
 import type {
   SlackNoticeRecord,
   SlackNoticeSink,
   SlackThreadNoticeRecord,
 } from "../slack-notice-sink.ts";
+import { slackThreadNoticeEntry } from "../slack-outbox-enqueue.ts";
 
 export * from "./slack-store-fakes.ts";
 
@@ -30,6 +32,12 @@ export function createMemorySlackNoticeSink() {
         return;
       }
       threadNotices.push(notice);
+    },
+    async threadEntry(notice) {
+      return slackThreadNoticeEntry(
+        notice,
+        notice.locale ?? DEFAULT_USER_LOCALE,
+      );
     },
   };
   return { sink, notices, threadNotices };

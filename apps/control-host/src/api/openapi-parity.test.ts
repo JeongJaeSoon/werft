@@ -21,6 +21,11 @@ import type {
   AuditLogService,
   ConversationTurnListService,
   CredentialBindingService,
+  DirectMessageReadService,
+  DirectMessageWriteService,
+  DmSettingsService,
+  EgressDenialReadService,
+  EgressDestinationService,
   EnvVariableService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -96,6 +101,7 @@ import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-reque
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
+import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
@@ -122,6 +128,7 @@ import {
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
+import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import {
   registerInstallationSettingsRoutes,
@@ -135,6 +142,8 @@ import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
+import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
+import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -147,6 +156,7 @@ import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
+import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
 import type { SlackNoticeService } from "./slack-notice-service.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
 
@@ -212,9 +222,13 @@ function apiApp() {
         service: {} as SlackChannelSearchService,
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
+      registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
+      registerDirectMessageRoutes(router, {} as DirectMessageReadService);
+      registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
+      registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,
@@ -232,6 +246,7 @@ function apiApp() {
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
       registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
+      registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerSkillRoutes(router, {} as SkillService);
       registerSkillRepositoryRoutes(router, {} as SkillRepositoryService);
       registerPauseRoutes(router, {} as SessionService);

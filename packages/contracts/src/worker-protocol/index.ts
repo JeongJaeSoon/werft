@@ -4,9 +4,9 @@ import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import {
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
-  SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "../agents/agents.ts";
 import { runtimeEnvSchema } from "../agents/env-variables.ts";
+import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
   postSessionAnswerRequestSchema,
@@ -64,6 +64,7 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
+import { workerCapabilitiesSchema } from "./capabilities.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
@@ -71,6 +72,7 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
 
+export * from "./capabilities.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
 
@@ -107,132 +109,6 @@ export const checkpointRefSchema = z.object({
   // that requires versions refuses a checkpoint without one.
   manifest_version: objectVersionSchema.optional(),
 });
-
-// What this worker's image can do beyond the protocol's first version, sent
-// on the calls whose answer the server shapes by it (the claim and the
-// pending-control poll). The server never stores it: the worker that is
-// asking is the one that has to parse the answer. Each key is a promise to
-// parse a field an older worker's strict schemas refuse. A server older
-// than a key refuses the body as a 400 whose `details.issues` names it; the
-// worker sends once more without the refused key, so neither side has to
-// deploy first.
-export const workerCapabilitiesSchema = z
-  .object({
-    /** A permission answer may carry `remember`. */
-    approval_remember: z.literal(true).optional(),
-    /**
-     * An `mcp_servers` entry may carry `platform` and `trusted`, and the
-     * worker lets the named tools past the engine's permission stage.
-     */
-    platform_tool_trust: z.literal(true).optional(),
-    /**
-     * `runtime_config` may carry `env`, the user variables the engine process
-     * is started with.
-     */
-    user_env: z.literal(true).optional(),
-    /**
-     * `runtime_config` may carry `disallowed_tools`, the deny rules the engine
-     * is started with in every permission mode.
-     */
-    permission_rules: z.literal(true).optional(),
-    /**
-     * `runtime_config` may carry `engine_settings`, the merged permission and
-     * auto mode rules the engine's settings are extended with. Run rules no
-     * longer apply: the server sends neither field and ignores the key, which
-     * a worker in the support window may still announce.
-     */
-    engine_settings: z.literal(true).optional(),
-    /**
-     * `runtime_config` may carry `response_language`, the language the engine
-     * is asked to answer in.
-     */
-    response_language: z.literal(true).optional(),
-    /**
-     * `runtime_config` may carry `skip_web_fetch_preflight`, which turns off
-     * the engine's check of a WebFetch host with Anthropic.
-     */
-    web_fetch_preflight: z.literal(true).optional(),
-    /**
-     * A pending-control answer may carry `answer_surface`, where the
-     * person answered.
-     */
-    answer_surface: z.literal(true).optional(),
-    /**
-     * An additional repository and an attach order may carry `commit`, which
-     * the worker fetches instead of the branch tip, and the worker reports
-     * what it pinned on `/repository-pins`.
-     */
-    repository_pins: z.literal(true).optional(),
-    /**
-     * `runtime_config.mcp_servers` may hold the workspace's remote MCP servers
-     * besides a catalog server and `github`, up to 10 entries.
-     */
-    workspace_mcp: z.literal(true).optional(),
-    /**
-     * With `workspace_mcp`: `runtime_config.mcp_servers` may hold up to
-     * `2 + SESSION_WORKSPACE_MCP_SERVERS_MAX` entries. A worker without it is
-     * never handed a claim of more than AGENT_WORKSPACE_MCP_SERVERS_MAX
-     * workspace servers.
-     */
-    workspace_mcp_wide: z.literal(true).optional(),
-    /**
-     * `runtime_config.extensions[].name` may be a repository skill's
-     * `<source>:<name>`. A worker without it is never handed a claim that
-     * pins such a name.
-     */
-    qualified_extension_names: z.literal(true).optional(),
-    /**
-     * The worker gives the engine `runtime_config.extensions[].plugin_name`
-     * in place of the bundle's own plugin name. A worker without it is never
-     * handed a claim that carries one.
-     */
-    renamed_extension_plugins: z.literal(true).optional(),
-    /**
-     * `runtime_config.mcp_servers` may hold the built-in `werft` server. The
-     * worker leaves that entry out of the checkpoint fingerprint, shows the
-     * engine what the server says of itself, and serves the tools its
-     * `trusted` names though no `tools` list holds them.
-     */
-    werft_mcp: z.literal(true).optional(),
-    /**
-     * The worker keeps a permission answer's `remember` itself, never in the
-     * engine, and asks before each call it would cover (`/allow-check`, or
-     * `/session-allow` from an older image). A worker without the key gets no
-     * `remember`, in answers or grants.
-     */
-    session_allow_check: z.literal(true).optional(),
-    /**
-     * `runtime_config` may carry `classifier_approval`, and the worker then
-     * asks a person about a call auto mode refused (a permission request
-     * with `classifier`) and lets the same call through once if allowed.
-     */
-    classifier_approval: z.literal(true).optional(),
-    /**
-     * A grant may carry `policy_digest`, and the worker spends it only on
-     * a run whose permission policy has that digest.
-     */
-    grant_policy: z.literal(true).optional(),
-    /**
-     * `runtime_config.project_settings` may name its switch
-     * `repository_instructions` in place of the engine's `claude_md`.
-     */
-    repository_instructions: z.literal(true).optional(),
-    /**
-     * A claim may carry `agent_memory`: the worker then lays the agent's
-     * memory folder out from `/memory-files` before its engine starts, turns
-     * the engine's own memory on at that folder, and lets a turn write there
-     * only as its `memory_access` says. A worker without the key is handed
-     * no folder, and its engine's memory stays off.
-     */
-    agent_memory: z.literal(true).optional(),
-    /**
-     * A pending-control answer may carry a `boundary_stop`: the worker stops
-     * the turn before its next tool, or says on a later poll that it will
-     * not (`boundary_stop_declined`). A worker without the key is sent none.
-     */
-    boundary_stop: z.literal(true).optional(),
-  })
-  .strict();
 
 export const bootstrapClaimRequestSchema = z
   .object({
@@ -398,9 +274,8 @@ export function repositoryInstructionsOn(
 // place of the token. The worker calls the proxy's `/mcp/<name>` route from
 // its own process and never hands the token to the engine.
 //
-// Absent when the release names none: a worker built before the field
-// refuses unknown keys, which is the right answer from a worker that could
-// not call it.
+// Absent when the release names none: a worker built before the field refuses
+// unknown keys, which is the right answer from a worker that could not call it.
 //
 // `platform` marks a built-in server and `trusted` names the tools of it
 // the server judges itself (push, pull request, repository read), which the
@@ -450,8 +325,7 @@ export const platformPromptSchema = z
     // 3 adds to 2 that the pull request is scheduled in the same turn and
     // that a push carries one repository's commit per turn. 4 and 5 are 1 and
     // 3 with the paragraph for a session that starts without a repository.
-    // 6 pushes each repository
-    // from its own local branch in the one reply.
+    // 6 pushes each repository from its own local branch in the one reply.
     prompt_revision: z.union([
       z.literal(1),
       z.literal(2),
@@ -582,13 +456,15 @@ export const runtimeConfigSchema = z
     mcp_servers: z
       .array(runtimeMcpServerSchema)
       .min(1)
-      .max(2 + SESSION_WORKSPACE_MCP_SERVERS_MAX)
       .refine(
         (servers) =>
           new Set(servers.map((s) => s.name)).size === servers.length,
         { message: "must not repeat a server" },
       )
       .optional(),
+    // Servers the snapshot left out, whole. Only sent to a worker that
+    // announced `workspace_mcp_ordered`; not part of any fingerprint.
+    workspace_mcp_left_out: workspaceMcpLeftOutSchema.min(1).optional(),
     // Here and not at the claim's top level, where an older worker would
     // drop it and run without it: such a worker refuses the claim instead.
     // Absent for a session created without it (revision 0), so its claims
@@ -614,9 +490,8 @@ export const runtimeConfigSchema = z
   .strict();
 
 // The name for the settings in `runtime_config`: the session's spec digest,
-// which holds no credential. The settings still ride in full — the engine
-// needs them — and this is what a log line or a later comparison can hold
-// instead.
+// which holds no credential. The settings still ride in full — the engine needs
+// them — and this is what a log line or a later comparison can hold instead.
 export const specDigestSchema = z
   .string()
   .regex(/^sha256:[0-9a-f]{64}$/, "must be sha256:<64 hex>");
@@ -643,9 +518,8 @@ export const WORKER_LEASE_SAFETY_MARGIN_MS = 10_000;
 // reclaims the execution can record that without reading its output.
 export const WORKER_EXIT_LEASE_LOST = 75;
 
-// How many earlier runtime configs a claim offers for a restore: one per
-// change the checkpoints still reachable from the pointer went through, at
-// most.
+// How many earlier runtime configs a claim offers for a restore: one per change
+// the checkpoints still reachable from the pointer went through, at most.
 export const MAX_RESTORE_CONFIGS = 16;
 
 // What a restore plan request may list: for the claim's config and each earlier
@@ -872,13 +746,12 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
     .optional(),
   // The attempt's repository route token, also when the claim names no
   // repository: a repository the agent attaches mid-session is fetched with
-  // it. Top-level so an older
-  // worker drops it.
+  // it. Top-level so an older worker drops it.
   repository_access: egressTokenAuthSchema.optional(),
   // The attempt's marker for the forward proxy: the engine's proxy variables
   // carry it as userinfo, so a refusal the proxy reports names its attempt.
-  // It opens nothing: no route authorizes it, and the proxy reads it only off
-  // a request it already refused. Top-level so an older worker drops it.
+  // No credential route takes it; the proxy reads it off a request no operator
+  // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
 });
 
@@ -1463,12 +1336,12 @@ export const memoryFilesResponseSchema = z.object({
 // worker's word. `unread` names a file by path, size and hash without its
 // body, for the record of what was not taken: one too large for a request
 // (`size`; one larger than the folder holds is not read, and is named by its
-// size under the hash of no body), every file of a turn that changed more
-// than the folder holds (`file_count`, `folder_size`), or what the folder
-// holds under a name or at a depth no memory file has (`path`: a name that
-// is no UTF-8 written with `%XX` for each such byte, a directory by its path
-// and a slash, and a folder that could not be listed as the whole turn's
-// path, under the hash the server's own refusal of the turn has).
+// size under the hash of no body), or what the folder holds under a name or
+// at a depth no memory file has (`path`: a name that is no UTF-8 written with
+// `%XX` for each such byte, a directory by its path and a slash, and a folder
+// that could not be listed as the whole turn's path, under the hash the
+// server's own refusal of the turn has). Older workers also named so, as
+// `file_count`/`folder_size`, each file of a turn over what the folder holds.
 export const memoryHarvestRequestSchema = workerScopeSchema
   .extend({
     turn_id: turnIdSchema,
@@ -1623,9 +1496,8 @@ export const restorePlanRequestSchema = workerScopeSchema
   })
   .strict();
 
-// `version`, when present, is the only thing the worker may download: the
-// key's current object can be a later write than the one the checkpoint
-// verified.
+// `version`, when present, is the only thing the worker may download: the key's
+// current object can be a later write than the one the checkpoint verified.
 const restoreObjectSchema = z.object({
   key: z.string().min(1),
   bytes: z.number().int().nonnegative(),

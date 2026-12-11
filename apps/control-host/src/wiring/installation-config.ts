@@ -9,11 +9,13 @@ import {
 import {
   createPostgresInstallationConfigStore,
   type Database,
+  INSTALLATION_CONFIG_LEGACY_KEYS,
   type InstallationConfigStore,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
+  type ExecutionSeats,
   InstallationConfigUnavailableError,
   type LongWorkSettings,
   type SeatSettings,
@@ -143,8 +145,11 @@ function entryOf<K extends InstallationConfigKey>(
   all: Record<string, unknown>,
   key: K,
 ): Entry<K> {
-  if (!(key in all)) return { kind: "default" };
-  const parsed = INSTALLATION_CONFIG[key].schema.safeParse(all[key]);
+  const legacy = INSTALLATION_CONFIG_LEGACY_KEYS[key];
+  const savedKey =
+    key in all ? key : legacy !== undefined && legacy in all ? legacy : null;
+  if (savedKey === null) return { kind: "default" };
+  const parsed = INSTALLATION_CONFIG[key].schema.safeParse(all[savedKey]);
   return parsed.success
     ? { kind: "saved", value: parsed.data as InstallationConfigValues[K] }
     : { kind: "blocked" };
@@ -156,9 +161,7 @@ const tokenLimitOf = (saved: number): number | null =>
 
 /** The scheduler and the api judge long work by the same read. */
 const longWorkOf = (read: InstallationConfigRead): LongWorkSettings => ({
-  longSharePercent: read.get("queue_long_share_percent"),
   longTurnSec: read.get("queue_long_turn_sec"),
-  longSessionSec: read.get("queue_long_session_sec"),
 });
 
 const budgetOf = (read: InstallationConfigRead): SessionBudget => ({
@@ -166,7 +169,10 @@ const budgetOf = (read: InstallationConfigRead): SessionBudget => ({
   tokens: tokenLimitOf(read.get("session_token_limit")),
 });
 
-/** How the slots are shared is one read; how many there are is env's. */
+/**
+ * How the slots are shared is one read; how many there are is the
+ * scheduler's, from its row.
+ */
 const seatsOf = (
   read: InstallationConfigRead,
   slotLimit: number,
@@ -310,12 +316,15 @@ export function createInstallationConfigSource(options: {
      * What the session reader tells the scheduler's line by, from one read.
      * Without the slot count a session's place in line is not counted.
      */
-    lineRules(slotLimit?: number) {
+    lineRules(seats?: () => Promise<ExecutionSeats>) {
       return async () => {
         const read = readOf(await saved());
         return {
           budget: budgetOf(read),
-          seats: slotLimit === undefined ? undefined : seatsOf(read, slotLimit),
+          seats:
+            seats === undefined
+              ? undefined
+              : seatsOf(read, (await seats()).seats),
         };
       };
     },
@@ -339,7 +348,6 @@ export function createInstallationConfigSource(options: {
       const read = readOf(await saved());
       return {
         enabled: read.get("turn_yield_enabled"),
-        afterSec: read.get("turn_yield_after_sec"),
         holdSec: read.get("queue_slot_hold_sec"),
       };
     },
@@ -367,14 +375,14 @@ export function createInstallationConfigSource(options: {
 
     /**
      * What the gateway reads when a worker asks for its next turn. How the
-     * slots are shared is one read; how many there are is env's.
+     * slots are shared is one read; how many there are is the scheduler's.
      */
-    turnSettings(slotLimit: number) {
+    turnSettings(seats: () => Promise<ExecutionSeats>) {
       return {
         turnStallAfterSec: async () =>
           readOf(await saved()).get("turn_stall_after_sec"),
         seats: async (): Promise<SeatSettings> =>
-          seatsOf(readOf(await saved()), slotLimit),
+          seatsOf(readOf(await saved()), (await seats()).seats),
       };
     },
 

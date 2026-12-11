@@ -1,6 +1,7 @@
 import { rename, writeFile } from "node:fs/promises";
 import { integerSetting } from "@werft-ai/contracts/settings";
 import { messageOf } from "@werft-ai/platform";
+import { onStopSignals } from "../role-start.ts";
 
 /**
  * Runs a role's passes in a child process, forever. This loop is what turns
@@ -22,7 +23,8 @@ import { messageOf } from "@werft-ai/platform";
  *
  * A `wakeup` ends the wait between passes early, so a pass starts when there
  * is work rather than at the next interval; the interval still runs passes
- * for any wake that never comes.
+ * for any wake that never comes. A pass that answers `more` left work it
+ * stopped short of, and the next one starts as it would after a wake.
  */
 
 export type PassLoopConfig = {
@@ -194,10 +196,17 @@ export type PassLoopLogger = {
 };
 
 type PassOutcome =
-  | { outcome: "succeeded" }
+  | { outcome: "succeeded"; more: boolean }
   | { outcome: "skipped" }
-  | { outcome: "degraded" }
+  | { outcome: "degraded"; more: boolean }
   | { outcome: "failed"; reason: string };
+
+/**
+ * What a serving pass answers: its exit code, and `more` when it stopped at
+ * its time with work it could go on with at once. The loop then starts the
+ * next pass without waiting out the interval.
+ */
+export type PassAnswer = { code: number; more?: boolean };
 
 /**
  * Resolves with the process exit code: 1 once `maxConsecutiveFailures`
@@ -268,12 +277,18 @@ export async function runPassLoop(input: {
       status.passDeadlineAt = null;
       status.passes += 1;
       status.lastPassDurationMs = durationMs;
+      // Said only by a pass that left work for the next one.
+      const more =
+        (result.outcome === "succeeded" || result.outcome === "degraded") &&
+        result.more;
+      const left = more ? { more: true } : {};
       if (result.outcome === "succeeded") {
         status.lastSuccessAt = now().toISOString();
         status.consecutiveFailures = 0;
         logger.info(`${name} pass completed`, {
           duration_ms: durationMs,
           ...startedBy,
+          ...left,
         });
       } else if (result.outcome === "degraded") {
         status.lastDegradedAt = now().toISOString();
@@ -281,6 +296,7 @@ export async function runPassLoop(input: {
         logger.warn(`${name} pass completed degraded`, {
           duration_ms: durationMs,
           ...startedBy,
+          ...left,
         });
       } else if (result.outcome === "skipped") {
         status.lastSkippedAt = now().toISOString();
@@ -310,6 +326,9 @@ export async function runPassLoop(input: {
         await sleep(config.intervalMs, signal);
         woken = false;
       } else {
+        // Work the pass left is a wake that came while it ran: the next
+        // pass starts as it would for one.
+        if (more) wakeup.wake();
         woken = await wakeup.wait(config.intervalMs, signal);
       }
     }
@@ -455,9 +474,10 @@ async function runPass(
     if (event !== "exited" && !timedOut && !signal?.aborted) {
       passChild.serving = true;
       const code = answerCode(event.message);
-      if (code === 0) return { outcome: "succeeded" };
+      const more = (event.message as { more?: unknown } | null)?.more === true;
+      if (code === 0) return { outcome: "succeeded", more };
       if (code === PASS_SKIPPED_EXIT) return { outcome: "skipped" };
-      if (code === PASS_DEGRADED_EXIT) return { outcome: "degraded" };
+      if (code === PASS_DEGRADED_EXIT) return { outcome: "degraded", more };
       // `servePasses` exits on any other outcome rather than answering; a
       // child that answers one anyway does not get the next pass.
       stop();
@@ -494,9 +514,11 @@ async function runPass(
         reason: `pass process exited with code ${code} without answering`,
       };
     }
-    if (code === 0) return { outcome: "succeeded" };
+    // An exit code says nothing of work left; the interval runs the next.
+    if (code === 0) return { outcome: "succeeded", more: false };
     if (code === PASS_SKIPPED_EXIT) return { outcome: "skipped" };
-    if (code === PASS_DEGRADED_EXIT) return { outcome: "degraded" };
+    if (code === PASS_DEGRADED_EXIT)
+      return { outcome: "degraded", more: false };
     return { outcome: "failed", reason: `pass exited with code ${code}` };
   } finally {
     passChild.listen(undefined);
@@ -545,7 +567,7 @@ async function retire(
  * signal ends the process; the others keep the default, ending at once.
  */
 export function servePasses(
-  pass: (stop: AbortSignal | undefined) => Promise<number>,
+  pass: (stop: AbortSignal | undefined) => Promise<PassAnswer>,
   options: { stopsAtSafePoint: boolean },
 ): void {
   const send = process.send?.bind(process);
@@ -555,28 +577,30 @@ export function servePasses(
   let current: AbortController | undefined;
   let stopping = false;
   if (options.stopsAtSafePoint) {
-    for (const name of ["SIGTERM", "SIGINT"] as const) {
-      process.once(name, () => {
+    onStopSignals(
+      (name) => {
         if (current === undefined) process.exit(0);
         stopping = true;
         current.abort(new Error(`${name} received; the pass stopped early`));
-      });
-    }
+      },
+      { once: true },
+    );
   }
   process.on("message", async () => {
     current = options.stopsAtSafePoint ? new AbortController() : undefined;
-    let code: number;
+    let answer: PassAnswer;
     try {
-      code = await pass(current?.signal);
+      answer = await pass(current?.signal);
     } catch (error) {
       console.error(error);
-      code = 1;
+      answer = { code: 1 };
     }
     current = undefined;
+    const { code } = answer;
     const reusable =
       code === 0 || code === PASS_SKIPPED_EXIT || code === PASS_DEGRADED_EXIT;
     if (stopping || !reusable) process.exit(code);
-    send({ code });
+    send(answer);
   });
   // The loop is gone; nothing will ask for another pass.
   process.on("disconnect", () => process.exit(0));

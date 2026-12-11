@@ -1,0 +1,175 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import ts from "typescript";
+import { typescriptFiles } from "./typescript-files.ts";
+
+/**
+ * A NOTIFY inside a transaction makes its commit wait for a lock the whole
+ * server shares. The roles that serve the product (api, scheduler, slack,
+ * reconciler) therefore hold only databases that send their notices after
+ * commit (packages/db/src/commit-notices.ts). A database opened any other
+ * way tells inside its transactions, which is fine for a command an operator
+ * runs once and for a reader: each of those is named here with why. A new
+ * one fails this test until it is wrapped or named.
+ */
+
+const ROOT = join(import.meta.dir, "..");
+const SCANNED = ["apps/control-host/src", "packages/db/src"];
+
+// What opens a database that tells inside its transactions.
+const OPENERS = new Set([
+  "drizzle",
+  "openJobDatabase",
+  "withJobDatabase",
+  "openJobConnections",
+]);
+// A database handed straight to one of these sends after commit.
+const WRAPPERS = new Set(["sendNoticesAfterCommit", "sendNoticesAs"]);
+
+/**
+ * Each product role's entry file and what gives it its database. The api's
+ * comes from api/databases.ts, which wraps every pool it opens.
+ */
+const ROLES: Record<string, string> = {
+  "apps/control-host/src/api/server.ts": "apiDatabases",
+  "apps/control-host/src/reconciler/main.ts": "withRoleDatabase",
+  "apps/control-host/src/scheduler/main.ts": "withRoleDatabase",
+  "apps/control-host/src/slack/main.ts": "sendNoticesAfterCommit",
+};
+
+/** The files that open a database that tells inside, how often, and why. */
+const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
+  "apps/control-host/src/api/address-reports.ts": [
+    1,
+    "a role's own address rows, on a pool of its own; tells nothing",
+  ],
+  "apps/control-host/src/cli/admin.ts": [2, "operator command"],
+  "apps/control-host/src/cli/budget-unknown.ts": [1, "operator command"],
+  "apps/control-host/src/cli/checkpoint-gc.ts": [1, "one-shot job"],
+  "apps/control-host/src/cli/conversation-records.ts": [1, "operator command"],
+  "apps/control-host/src/cli/demo-accounts.ts": [1, "operator command"],
+  "apps/control-host/src/cli/demo-data.ts": [1, "operator command"],
+  "apps/control-host/src/cli/forget-lost-checkpoints.ts": [
+    1,
+    "operator command",
+  ],
+  "apps/control-host/src/cli/grants.ts": [1, "operator command"],
+  "apps/control-host/src/cli/keys.ts": [1, "operator command"],
+  "apps/control-host/src/cli/login-recovery.ts": [1, "operator command"],
+  "apps/control-host/src/cli/one-shot-job.ts": [
+    1,
+    "openJobConnections itself: a one-shot job's database",
+  ],
+  "apps/control-host/src/cli/private-channel-sessions.ts": [
+    1,
+    "operator command",
+  ],
+  "apps/control-host/src/cli/session-archive.ts": [1, "one-shot job"],
+  "apps/control-host/src/cli/settings.ts": [1, "operator command"],
+  "apps/control-host/src/cli/slack-app.ts": [1, "operator command"],
+  "apps/control-host/src/cli/slack-inbound-payloads.ts": [
+    1,
+    "operator command",
+  ],
+  "apps/control-host/src/cli/slack-install.ts": [1, "operator command"],
+  "apps/control-host/src/cli/slack-interaction-sign.ts": [
+    1,
+    "operator command",
+  ],
+  "apps/control-host/src/cli/slack-notice.ts": [1, "operator command"],
+  "apps/control-host/src/cli/upgrade-check.ts": [4, "operator command"],
+  "apps/control-host/src/job-database.ts": [
+    3,
+    "openJobDatabase itself, withJobDatabase over it, and withRoleDatabase, which wraps what it opens",
+  ],
+  "apps/control-host/src/metrics/server.ts": [1, "a reader: writes nothing"],
+  "apps/control-host/src/scheduler/migrate-workspace.ts": [
+    1,
+    "operator command",
+  ],
+  "apps/control-host/src/wiring/installation-config-carry.ts": [
+    1,
+    "operator command",
+  ],
+};
+
+const calleeName = (call: ts.CallExpression) =>
+  ts.isIdentifier(call.expression) ? call.expression.text : undefined;
+
+/** The names `source` calls, and how many of its opens no wrapper takes. */
+function read(source: ts.SourceFile): { calls: Set<string>; opens: number } {
+  const calls = new Set<string>();
+  let opens = 0;
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const name = calleeName(node);
+      if (name !== undefined) calls.add(name);
+      const parent = node.parent;
+      const wrapped =
+        ts.isCallExpression(parent) &&
+        WRAPPERS.has(calleeName(parent) ?? "") &&
+        parent.arguments[0] === node;
+      if (name !== undefined && OPENERS.has(name) && !wrapped) opens += 1;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return { calls, opens };
+}
+
+async function scan() {
+  const found = new Map<string, ReturnType<typeof read>>();
+  for (const directory of SCANNED) {
+    const files = await typescriptFiles(
+      join(ROOT, directory),
+      (name) => !/\.(test|e2e|conformance)\.tsx?$/.test(name),
+    );
+    for (const file of files) {
+      const path = relative(ROOT, file);
+      // The db package's fixtures open what a test asks for.
+      if (path.startsWith("packages/db/src/testing/")) continue;
+      found.set(
+        path,
+        read(
+          ts.createSourceFile(
+            path,
+            readFileSync(file, "utf8"),
+            ts.ScriptTarget.Latest,
+            true,
+          ),
+        ),
+      );
+    }
+  }
+  return found;
+}
+
+describe("the product roles send their notices after commit", () => {
+  test("only the named commands and readers open a database that tells inside its transactions", async () => {
+    const opens: Record<string, number> = {};
+    for (const [path, { opens: count }] of await scan()) {
+      if (count > 0) opens[path] = count;
+    }
+    expect(opens).toEqual(
+      Object.fromEntries(
+        Object.entries(TELLS_INSIDE).map(([path, [count]]) => [path, count]),
+      ),
+    );
+  });
+
+  test("each product role's entry file gets its database from what sends after commit, and opens no other", async () => {
+    const found = await scan();
+    const given: Record<string, boolean> = {};
+    for (const [path, giver] of Object.entries(ROLES)) {
+      given[path] =
+        found.get(path)?.calls.has(giver) === true && !(path in TELLS_INSIDE);
+    }
+    expect(given).toEqual({
+      "apps/control-host/src/api/server.ts": true,
+      "apps/control-host/src/reconciler/main.ts": true,
+      "apps/control-host/src/scheduler/main.ts": true,
+      "apps/control-host/src/slack/main.ts": true,
+    });
+  });
+});

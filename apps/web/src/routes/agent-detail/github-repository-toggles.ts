@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { useEffect, useRef, useState } from "react";
+import { reasonCode } from "../../components/refusal.ts";
 import { errorKey, type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { githubKey } from "./github-activity.ts";
 
@@ -82,8 +83,7 @@ export function useRepositoryToggles(
   }, [cache, client, agentId]);
 
   const refuse = (error: ApiError): string => {
-    const reason = (error.details as { reason_code?: string } | null)
-      ?.reason_code;
+    const reason = reasonCode(error) as string | undefined;
     const key = reason === undefined ? undefined : REFUSALS[reason];
     return t("agentGitHub.repositoryRefused", {
       reason: t(key ?? errorKey(error.code)),

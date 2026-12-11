@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { transactionWithBindingRetry } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import { attempts, sessions, workerCredentials } from "../schema.ts";
 import {
   controlClock,
   earliestUnknownTurn,
   lockSessionForControl,
-  transactionWithBindingRetry,
-} from "../control-shared.ts";
-import type { Database } from "../queries.ts";
-import { attempts, sessions, workerCredentials } from "../schema.ts";
+} from "./control-locks.ts";
 import {
   announceStopped,
   REVOKE_EXECUTION,
@@ -15,7 +15,6 @@ import {
   stoppedAdmission,
   terminateReceiptResult,
 } from "./control-unit-of-work.ts";
-import { deleteSessionEgressDenials } from "./egress-denials.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { recordEvent } from "./session-events.ts";
 
@@ -102,7 +101,6 @@ export async function revokeExecutionAtomic(
         ),
       )
       .returning({ attemptId: workerCredentials.attemptId });
-    await deleteSessionEgressDenials(tx, sessionId);
     const into = stoppedAdmission(session, pendingKill);
     const [after] = await tx
       .update(sessions)

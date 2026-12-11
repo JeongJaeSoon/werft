@@ -91,7 +91,9 @@ function harness() {
       },
       body: JSON.stringify(body),
     });
-  const enqueue = async () => {
+  const enqueue = async (
+    decisionTools?: ConversationRuntimeTurn["decision_tools"],
+  ) => {
     const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
     await turns.queue.enqueue(
       {
@@ -111,6 +113,9 @@ function harness() {
         call: { max_tokens: 1_024 },
         input: { id: crypto.randomUUID(), text: "hello" },
         fresh_input: { id: crypto.randomUUID(), text: "hello" },
+        ...(decisionTools === undefined
+          ? {}
+          : { decision_tools: decisionTools }),
       },
       {
         inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
@@ -197,6 +202,64 @@ describe("the conversation runtime's routes", () => {
       outcome: "completed",
       text: "answer",
     });
+  });
+
+  test("a poll says how many turns the runtime runs at once, a whole number from 1", async () => {
+    const h = harness();
+    const poll = (turnsAtOnce: unknown) =>
+      h.post("/conversation-runtime/next-turn", CURRENT, {
+        runtime_id: runtimeId,
+        turns_at_once: turnsAtOnce,
+      });
+    expect((await poll(30)).status).toBe(200);
+    expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
+    for (const refused of [0, 2.5, "30"]) {
+      expect(await errorOf(await poll(refused))).toEqual({
+        status: 400,
+        code: "BAD_REQUEST",
+      });
+    }
+    expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
+  });
+
+  test("an agent's own turn hands propose_task only to a runtime that said it knows it; one that said nothing gets reply and no_reply", async () => {
+    const h = harness();
+    const tools = ["reply", "no_reply", "propose_task"] as const;
+    const take = async (body: Record<string, unknown>) => {
+      await h.enqueue([...tools]);
+      const response = await h.post(
+        "/conversation-runtime/next-turn",
+        CURRENT,
+        {
+          runtime_id: runtimeId,
+          ...body,
+        },
+      );
+      expect(response.status).toBe(200);
+      return conversationNextTurnResponseSchema.parse(await response.json())
+        .turn?.decision_tools;
+    };
+    expect(await take({})).toEqual(["reply", "no_reply"]);
+    expect(
+      await take({ known_decision_tools: ["reply", "later_tool"] }),
+    ).toEqual(["reply", "no_reply"]);
+    expect(
+      await take({
+        known_decision_tools: ["reply", "no_reply", "propose_task"],
+      }),
+    ).toEqual([...tools]);
+  });
+
+  test("a turn queued with no decision tools is handed out with none, whatever the runtime knows", async () => {
+    const h = harness();
+    await h.enqueue();
+    const response = await h.post("/conversation-runtime/next-turn", CURRENT, {
+      runtime_id: runtimeId,
+      known_decision_tools: ["propose_task"],
+    });
+    const body = (await response.json()) as { turn: Record<string, unknown> };
+    expect(response.status).toBe(200);
+    expect(Object.hasOwn(body.turn, "decision_tools")).toBe(false);
   });
 
   test("the bearer being rotated out is taken beside the current one", async () => {
@@ -375,6 +438,60 @@ describe("the conversation runtime's routes", () => {
       h.answerReads({ outcome });
       expect(await errorOf(await read(call))).toEqual({ status, code });
     }
+  });
+
+  describe("a turn's tool calls only read", () => {
+    const callFor = (tool: string, extra: Record<string, unknown> = {}) => ({
+      runtime_id: runtimeId,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+      tool,
+      ...extra,
+    });
+
+    test("read_task_progress is a listed read tool, and takes no session of the turn's choosing", async () => {
+      const h = harness();
+      const read = (body: unknown) =>
+        h.post("/conversation-runtime/read-tool", CURRENT, body);
+      expect((await read(callFor("read_task_progress"))).status).toBe(200);
+      expect(h.readCalls).toMatchObject([{ tool: "read_task_progress" }]);
+      for (const extra of [
+        { session_id: crypto.randomUUID() },
+        { arguments: { task_id: crypto.randomUUID() } },
+      ]) {
+        expect(
+          (await errorOf(await read(callFor("read_task_progress", extra))))
+            .status,
+        ).toBe(400);
+      }
+      expect(h.readCalls).toHaveLength(1);
+    });
+
+    test("a call to write a file is refused before the service", async () => {
+      const h = harness();
+      for (const tool of ["Write", "Edit", "write_file"]) {
+        const refused = await h.post(
+          "/conversation-runtime/read-tool",
+          CURRENT,
+          callFor(tool),
+        );
+        expect((await errorOf(refused)).status).toBe(400);
+      }
+      expect(h.readCalls).toEqual([]);
+    });
+
+    test("a call to run a command is refused before the service", async () => {
+      const h = harness();
+      for (const tool of ["Bash", "run_command"]) {
+        const refused = await h.post(
+          "/conversation-runtime/read-tool",
+          CURRENT,
+          callFor(tool),
+        );
+        expect((await errorOf(refused)).status).toBe(400);
+      }
+      expect(h.readCalls).toEqual([]);
+    });
   });
 
   test("the runtime's bearer is 403 on every session worker route and on any other internal path, before any credential lookup", async () => {

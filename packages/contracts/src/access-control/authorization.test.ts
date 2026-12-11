@@ -14,6 +14,7 @@ import {
   authorizationSubjectSchema,
   type Grant,
   grantSchema,
+  isWorkspaceManager,
   ownerScopeOf,
   type Principal,
   principalSchema,
@@ -158,6 +159,17 @@ describe("principal and scopes", () => {
         scopes: ["sessions:recover"],
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("isWorkspaceManager", () => {
+  test("an admin manages the workspace; a member, no role and an unknown role do not", () => {
+    expect(isWorkspaceManager("admin")).toBe(true);
+    expect(isWorkspaceManager("member")).toBe(false);
+    expect(isWorkspaceManager(null)).toBe(false);
+    expect(isWorkspaceManager(undefined)).toBe(false);
+    expect(isWorkspaceManager("owner")).toBe(false);
+    expect(isWorkspaceManager("Admin")).toBe(false);
   });
 });
 

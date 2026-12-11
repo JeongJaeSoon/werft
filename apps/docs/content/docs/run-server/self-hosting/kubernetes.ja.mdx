@@ -226,6 +226,8 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 
 NetworkPolicy を強制しない CNI では worker は隔離されません。Secret key の欠落、不正な installationId、S3 保護設定エラー、image pull 失敗を Pod・Job ログで切り分けます。fixture chart の render 成功と公開 chart の設置成功は異なります。
 
+worker が egress proxy に届く道は、chart が作るクラスタ内 Service(ClusterIP)だけにします。proxy は attempt のトークンを、worker が開始時に送った送信元アドレス(古い worker では、そのトークンで最初に問い合わせた送信元アドレス)に結び付け、別のアドレスから同じトークンが来るとトークンを取り消します。そのため proxy を NodePort や LoadBalancer のアドレスで公開して worker をそこへ届かせるなら、`externalTrafficPolicy: Local` のときだけにします。`Cluster` ではノードが送信元アドレスを書き換える SNAT の道になります。接続がどの replica に届くかによって proxy はノードのアドレスかノードの Pod ネットワークのアドレスを見るため、正常な worker のトークンも取り消され、その attempt が終わるまで[許可アドレス](/agents/network-access)は開きません。api ログの `Egress token revoked: its source address changed` の行と、セッションの `revoke_egress_token` receipt がその印です。IPv4・IPv6 の両方を持つデュアルスタック Service を名前で呼ぶ道も、接続ごとに family が分かれて同じことが起きますが、Werft は worker Pod を作るときに proxy の名前を ClusterIP 一つに解決してその Pod の `hostAliases` に書くため、既定の設置はこの道を通りません。
+
 ノードを再起動したあと、api の準備には時間がかかることがあります。api は起動時に object store と PostgreSQL が応答するまで最大 90 秒間再試行し、待っているあいだ `Waiting for the object store before starting` または `Waiting for the database before starting` をログに残します。90 秒以内に応答がなければ `Refusing to start` で始まる行を残して終了し、Kubernetes が起動し直します。そのあいだ `kubectl rollout status` は再起動前の状態を見て成功で終わることがあります。準備状態は[確認](#확인)のブロックで `/readyz` を直接見ます。30 回以内に準備できなければ数分後に再実行し、`kubectl -n werft get pods` で api Pod の状態と `RESTARTS` を、`kubectl -n werft logs deploy/werft-api` でログを併せて確認します。
 
 手順 5 のコンソールが切れたら、`sudo journalctl -u werft-console.service` で port-forward のログを見ます。`lost connection to pod` の後に `Forwarding from 127.0.0.1:3000` が再び出ていれば、新しい api Pod に接続し直しています。

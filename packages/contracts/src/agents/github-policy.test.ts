@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
-import { githubCeilingSchema } from "../access-control/github-settings.ts";
+import { githubCeilingSchema } from "../github/github-settings.ts";
+import {
+  type EffectiveGitHubPolicy,
+  effectiveGitHubPolicy,
+  newSessionGitHubPolicy,
+} from "../github/policy.ts";
 import {
   type AgentGitHub,
   type AgentGitHubSettingsRow,
@@ -9,13 +14,10 @@ import {
   agentGitHubSchema,
   agentGitHubSettingsInputSchema,
   agentGitHubSettingsSchema,
-  type EffectiveGitHubPolicy,
-  effectiveGitHubPolicy,
   GITHUB_POLICY_CLOSED,
   type GitHubPolicyStart,
   meetGitHubSettings,
   meetPushAttached,
-  newSessionGitHubPolicy,
   policyPinsSchema,
   pushAttachedOf,
   pushDecisionOf,

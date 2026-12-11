@@ -42,6 +42,17 @@ export interface InstallationConfigStore {
 
 const OPERATION = "update_installation_config";
 
+/**
+ * The key a setting was saved under before it was renamed. Rows are never
+ * deleted, so an installation that saved the old key keeps its value until it
+ * saves the new one, which then wins.
+ */
+export const INSTALLATION_CONFIG_LEGACY_KEYS: Readonly<
+  Partial<Record<string, string>>
+> = {
+  conversation_cells: "conversation_slots",
+};
+
 export function createPostgresInstallationConfigStore(
   db: Database,
 ): InstallationConfigStore {
@@ -65,18 +76,28 @@ export function createPostgresInstallationConfigStore(
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
         );
+        const legacyKeys = keys.flatMap(
+          (key) => INSTALLATION_CONFIG_LEGACY_KEYS[key] ?? [],
+        );
         const rows = await tx
           .select({
             key: installationConfig.key,
             value: installationConfig.value,
           })
           .from(installationConfig)
-          .where(inArray(installationConfig.key, keys));
-        const before = new Map(rows.map((row) => [row.key, row.value]));
+          .where(inArray(installationConfig.key, [...keys, ...legacyKeys]));
+        const stored = new Map(rows.map((row) => [row.key, row.value]));
+        // What a reader applied before this save: the key's own row, else the
+        // row of the key it was saved under before its rename.
+        const appliedBefore = (key: string): unknown => {
+          if (stored.has(key)) return stored.get(key);
+          const legacy = INSTALLATION_CONFIG_LEGACY_KEYS[key];
+          return legacy === undefined ? undefined : stored.get(legacy);
+        };
         const changedKeys = keys.filter(
           (key) =>
-            !before.has(key) ||
-            JSON.stringify(before.get(key)) !== JSON.stringify(values[key]),
+            !stored.has(key) ||
+            JSON.stringify(stored.get(key)) !== JSON.stringify(values[key]),
         );
         if (changedKeys.length === 0) return { changed: false };
         for (const key of changedKeys) {
@@ -105,7 +126,7 @@ export function createPostgresInstallationConfigStore(
                 changedKeys.map((k) => [k, values[k]]),
               ),
               previous: Object.fromEntries(
-                changedKeys.map((k) => [k, before.get(k) ?? null]),
+                changedKeys.map((k) => [k, appliedBefore(k) ?? null]),
               ),
             },
             actor: {

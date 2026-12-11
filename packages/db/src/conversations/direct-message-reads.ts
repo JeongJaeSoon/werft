@@ -1,0 +1,591 @@
+import {
+  type ConversationId,
+  type ConversationInputId,
+  type ConversationInputSlackMirror,
+  type ConversationTopicId,
+  type ConversationTurnDecision,
+  type ConversationTurnId,
+  type ConversationTurnState,
+  DM_TOPIC_PREVIEW_CHARS,
+  type DmMessage,
+  type DmNotStartedReason,
+  type DmTopicItem,
+  type DmTurn,
+  type DmTurnEndReason,
+  slackMessageUrl,
+} from "@werft-ai/contracts";
+import type { DirectMessageReadStore } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
+import { rolloutOf } from "../agents/index.ts";
+import {
+  decodeCreatedAtCursor,
+  decodeMicrosCursor,
+  encodeCreatedAtCursor,
+  encodeMicrosCursor,
+  rethrowCursorCastError,
+} from "../cursors.ts";
+import type { Database } from "../queries.ts";
+import { fromSessions, sessionAlias } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
+import { threadWorkSession } from "./session-work.ts";
+
+type TurnRow = {
+  id: ConversationTurnId;
+  created_at: Date | string;
+  ended_at: Date | string | null;
+  state: ConversationTurnState;
+  decision: ConversationTurnDecision | null;
+  end_reason: string | null;
+  limit_reached: DmTurnEndReason | null;
+  refusal: DmTurnEndReason | null;
+  input_id: ConversationInputId | null;
+  attempt: number | null;
+  queue_state: string | null;
+  queued_at: Date | string | null;
+  outcome: unknown;
+};
+
+// One conversation turn `ct` that ran (never a web input's holder row), with
+// its queue entry, which names the input it answers and which try it was.
+const TURN_COLUMNS = sql`ct.id, ct.created_at, ct.ended_at, ct.state,
+  ct.decision, ct.end_reason, ct.limit_reached,
+  -- An older image keeps no refused_by: its budget refusal was the account's.
+  (SELECT COALESCE(p.refused_by, 'budget') FROM conversation_turn_permits p
+    WHERE p.turn_id = ct.id AND p.refusal = 'budget'
+      AND ct.state = 'no_decision') AS refusal,
+  q.input_id, q.attempt, q.state AS queue_state, q.created_at AS queued_at,
+  q.outcome`;
+const TURN_FROM = sql`conversation_turns ct
+  LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id`;
+// A turn whose input is no web message: a Slack message's, or one queued
+// before the queue kept its input.
+const notWebTurn = (input: SQL) => sql`NOT EXISTS (
+  SELECT 1 FROM conversation_inputs w
+  WHERE w.id = ${input} AND w.client_message_id IS NOT NULL)`;
+
+/**
+ * The topic `tp`'s first Slack message is in no row of its own: no turn took
+ * a Slack message of it and its thread is no web message's mirror. An agent
+ * whose conversations were not on hands such a message to a task session.
+ */
+const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM ${TURN_FROM}
+    WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+      AND ${notWebTurn(sql`q.input_id`)})
+  AND NOT EXISTS (SELECT 1 FROM conversation_inputs w
+    WHERE w.topic_id = tp.id AND w.client_message_id IS NOT NULL
+      AND w.slack_ts = tp.slack_thread_ts))`;
+// Of a topic in SLACK_ROOT_ONLY alone: the session its thread opened, named
+// only when the DM's person sees it, whoever reads the DM. The subquery names
+// its own `tp`, so the topic comes in as `own`; sessionVisibleTo reads the
+// table by its own name.
+const taskSession = (db: Database, person: string | null) => {
+  if (person === null) return sql`NULL::uuid`;
+  const s = sessionAlias("sessions");
+  return sql`CASE WHEN ${SLACK_ROOT_ONLY} THEN (SELECT ${s}.id
+  ${fromSessions("sessions")}
+  WHERE ${s}.id = ${threadWorkSession(sql`own.agent_id`, sql`own.topic_id`)}
+    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}) END`;
+};
+
+async function dmPerson(
+  db: Database,
+  workspaceId: string,
+  conversationId: ConversationId,
+): Promise<string | null> {
+  const [row] = rowsOf<{ person_user_id: string | null }>(
+    await db.execute(sql`
+      SELECT person_user_id FROM conversations
+      WHERE id = ${conversationId}::uuid
+        AND workspace_id = ${workspaceId}::uuid`),
+  );
+  return row?.person_user_id ?? null;
+}
+
+const OWN_TOPIC = sql`CROSS JOIN LATERAL
+  (SELECT tp.id AS topic_id, tp.agent_id) own`;
+
+const iso = (value: Date | string) => new Date(value).toISOString();
+
+const QUEUE_FAILURES: Record<string, DmTurnEndReason> = {
+  not_taken: "not_taken",
+  stale: "not_taken",
+  lease_expired: "lease_expired",
+  emergency_stopped: "stopped",
+  rollout_lowered: "stopped",
+  dm_turned_off: "dm_turned_off",
+};
+
+function endReasonOf(row: TurnRow): DmTurnEndReason | null {
+  switch (row.state) {
+    case "running":
+    case "received":
+      return null;
+    case "decided":
+      return "decided";
+    case "voided_by_delete":
+      return "deleted";
+  }
+  if (row.refusal !== null) return row.refusal;
+  if (row.limit_reached !== null) return row.limit_reached;
+  // The queue's word on it, while the queue still keeps it.
+  const outcome = row.outcome as { outcome?: unknown; reason?: unknown } | null;
+  if (outcome?.outcome === "failed" && typeof outcome.reason === "string") {
+    return QUEUE_FAILURES[outcome.reason] ?? "failed";
+  }
+  // Ended before it was queued, the queue never holding it.
+  if (row.queue_state === null && row.end_reason === "dm_turned_off") {
+    return "dm_turned_off";
+  }
+  return "failed";
+}
+
+function turnStateOf(row: TurnRow): DmTurn["state"] {
+  if (row.state !== "running") return "ended";
+  return row.queue_state === "queued" ? "waiting" : "running";
+}
+
+function turnOf(
+  row: TurnRow,
+  answers: Map<ConversationTurnId, string>,
+): DmTurn {
+  const state = turnStateOf(row);
+  return {
+    id: row.id,
+    attempt: row.attempt,
+    state,
+    waiting:
+      state === "waiting" && row.queued_at !== null
+        ? { since: iso(row.queued_at), reason: "queued" }
+        : null,
+    started_at: iso(row.created_at),
+    ended_at: row.ended_at === null ? null : iso(row.ended_at),
+    decision: row.decision,
+    end_reason: endReasonOf(row),
+    answer: row.decision === "reply" ? (answers.get(row.id) ?? null) : null,
+  };
+}
+
+const slackThreadOf = (channelId: string | null, ts: string | null) =>
+  channelId === null || ts === null
+    ? null
+    : { url: slackMessageUrl(channelId, ts) };
+
+/** A web message's first line with text, cut to the preview's length. */
+function previewOf(text: string): string {
+  const line = text.split(/\r?\n/).find((part) => part.trim() !== "") ?? "";
+  return Array.from(line.trim()).slice(0, DM_TOPIC_PREVIEW_CHARS).join("");
+}
+
+type TopicRow = {
+  id: ConversationTopicId;
+  cursor_at: string;
+  created_at: Date | string;
+  last_activity_at: Date | string;
+  slack_channel_id: string | null;
+  slack_thread_ts: string | null;
+  first_web_id: ConversationInputId | null;
+  first_web_at: Date | string | null;
+  first_other_at: Date | string | null;
+  task_session_id: string | null;
+  open: boolean;
+} & { [K in keyof TurnRow as `last_${K}`]: TurnRow[K] | null };
+
+function lastTurnOf(row: TopicRow): DmTopicItem["last_turn"] {
+  if (row.last_id === null || row.last_state === null) return null;
+  const turn: TurnRow = {
+    id: row.last_id,
+    created_at: row.last_created_at ?? row.created_at,
+    ended_at: row.last_ended_at,
+    state: row.last_state,
+    decision: row.last_decision,
+    end_reason: row.last_end_reason,
+    limit_reached: row.last_limit_reached,
+    refusal: row.last_refusal,
+    input_id: row.last_input_id,
+    attempt: row.last_attempt,
+    queue_state: row.last_queue_state,
+    queued_at: row.last_queued_at,
+    outcome: row.last_outcome,
+  };
+  return {
+    state: turnStateOf(turn),
+    decision: turn.decision,
+    end_reason: endReasonOf(turn),
+  };
+}
+
+function firstMessageOf(
+  row: TopicRow,
+  texts: Map<ConversationInputId, string>,
+): DmTopicItem["first_message"] {
+  const web = row.first_web_at === null ? null : new Date(row.first_web_at);
+  const other =
+    row.first_other_at === null ? null : new Date(row.first_other_at);
+  if (
+    web !== null &&
+    row.first_web_id !== null &&
+    (other === null || web <= other)
+  ) {
+    const text = texts.get(row.first_web_id);
+    return text === undefined
+      ? { source: "web", preview: null, body_state: "unavailable" }
+      : { source: "web", preview: previewOf(text), body_state: null };
+  }
+  if (other === null) return null;
+  // The list never reads Slack.
+  return { source: "slack", preview: null, body_state: "not_loaded" };
+}
+
+type WebInputRow = {
+  id: ConversationInputId;
+  us: string;
+  received_at: Date | string;
+  slack_channel_id: string | null;
+  slack_ts: string | null;
+  slack_mirror: ConversationInputSlackMirror;
+  not_started_reason: Exclude<DmNotStartedReason, "can_start"> | null;
+};
+
+type TopicTurnRow = TurnRow & {
+  us: string;
+  engaged_channel_id: string | null;
+  engaged_ts: string | null;
+};
+
+type Placed = { us: bigint; key: string; message: DmMessage };
+
+function compare(
+  a: { us: bigint; key: string },
+  b: { us: bigint; key: string },
+) {
+  if (a.us !== b.us) return a.us < b.us ? -1 : 1;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+
+export function createPostgresDirectMessageReadStore(
+  db: Database,
+): DirectMessageReadStore {
+  return {
+    async dmConversation(input) {
+      const [row] = rowsOf<{ id: ConversationId }>(
+        await db.execute(sql`
+          SELECT id FROM conversations
+          WHERE workspace_id = ${input.workspaceId}::uuid
+            AND agent_id = ${input.agentId}::uuid
+            AND kind = 'dm' AND person_user_id = ${input.personUserId}::uuid`),
+      );
+      return row?.id ?? null;
+    },
+
+    async topics(input) {
+      const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
+      const person = await dmPerson(
+        db,
+        input.workspaceId,
+        input.conversationId,
+      );
+      const rows = rowsOf<TopicRow>(
+        await db
+          .execute(
+            sql`
+            SELECT tp.id, tp.created_at::text AS cursor_at, tp.created_at,
+              tp.slack_channel_id, tp.slack_thread_ts,
+              GREATEST(tp.created_at,
+                (SELECT max(i.received_at) FROM conversation_inputs i
+                  WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL),
+                (SELECT max(COALESCE(ct.ended_at, ct.created_at))
+                  FROM conversation_turns ct
+                  WHERE ct.topic_id = tp.id AND ct.origin = 'm2')
+              ) AS last_activity_at,
+              first_web.id AS first_web_id,
+              first_web.received_at AS first_web_at,
+              COALESCE((SELECT min(ct.created_at) FROM ${TURN_FROM}
+                WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+                  AND ${notWebTurn(sql`q.input_id`)}),
+                CASE WHEN ${SLACK_ROOT_ONLY} THEN tp.created_at END
+              ) AS first_other_at,
+              ${taskSession(db, person)} AS task_session_id,
+              EXISTS (SELECT 1 FROM conversation_turns ct
+                WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+                  AND ct.state = 'running') AS open,
+              lt.id AS last_id, lt.created_at AS last_created_at,
+              lt.ended_at AS last_ended_at, lt.state AS last_state,
+              lt.decision AS last_decision, lt.end_reason AS last_end_reason,
+              lt.limit_reached AS last_limit_reached,
+              lt.refusal AS last_refusal, lt.input_id AS last_input_id,
+              lt.attempt AS last_attempt, lt.queue_state AS last_queue_state,
+              lt.queued_at AS last_queued_at, lt.outcome AS last_outcome
+            FROM conversation_topics tp
+            ${OWN_TOPIC}
+            LEFT JOIN LATERAL (
+              SELECT i.id, i.received_at FROM conversation_inputs i
+              WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL
+              ORDER BY i.seq LIMIT 1
+            ) first_web ON true
+            LEFT JOIN LATERAL (
+              SELECT ${TURN_COLUMNS} FROM ${TURN_FROM}
+              WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+              ORDER BY ct.created_at DESC, ct.id DESC LIMIT 1
+            ) lt ON true
+            WHERE tp.workspace_id = ${input.workspaceId}::uuid
+              AND tp.conversation_id = ${input.conversationId}::uuid
+              ${
+                cursor === null
+                  ? sql``
+                  : sql`AND (tp.created_at, tp.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
+              }
+            ORDER BY tp.created_at DESC, tp.id DESC
+            LIMIT ${input.limit + 1}`,
+          )
+          .catch(rethrowCursorCastError),
+      );
+      const page = rows.slice(0, input.limit);
+      const texts = await inputTexts(
+        db,
+        page.flatMap((row) =>
+          row.first_web_id === null ? [] : [row.first_web_id],
+        ),
+      );
+      const last = page[page.length - 1];
+      return {
+        items: page.map((row) => ({
+          id: row.id,
+          started_at: iso(row.created_at),
+          last_activity_at: iso(row.last_activity_at),
+          first_message: firstMessageOf(row, texts),
+          open: row.open,
+          last_turn: lastTurnOf(row),
+          slack_thread: slackThreadOf(
+            row.slack_channel_id,
+            row.slack_thread_ts,
+          ),
+          task_session_id: row.task_session_id,
+        })),
+        nextCursor:
+          rows.length > input.limit && last
+            ? encodeCreatedAtCursor({ created_at: last.cursor_at, id: last.id })
+            : null,
+      };
+    },
+
+    async topic(input) {
+      const cursor = input.cursor ? decodeMicrosCursor(input.cursor) : null;
+      const person = await dmPerson(
+        db,
+        input.workspaceId,
+        input.conversationId,
+      );
+      const [topic] = rowsOf<{
+        id: ConversationTopicId;
+        created_at: Date | string;
+        agent_id: string;
+        conversation_kind: string;
+        slack_team_id: string | null;
+        slack_channel_id: string | null;
+        slack_thread_ts: string | null;
+        us: string;
+        slack_root: boolean;
+        task_session_id: string | null;
+        open: boolean;
+      }>(
+        await db.execute(sql`
+          SELECT tp.id, tp.created_at, tp.agent_id, tp.conversation_kind,
+            tp.slack_team_id,
+            tp.slack_channel_id, tp.slack_thread_ts,
+            floor(extract(epoch FROM tp.created_at) * 1000000)::text AS us,
+            ${SLACK_ROOT_ONLY} AS slack_root,
+            ${taskSession(db, person)} AS task_session_id,
+            EXISTS (SELECT 1 FROM conversation_turns ct
+              WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+                AND ct.state = 'running') AS open
+          FROM conversation_topics tp
+          ${OWN_TOPIC}
+          WHERE tp.id = ${input.topicId}::uuid
+            AND tp.workspace_id = ${input.workspaceId}::uuid
+            AND tp.conversation_id = ${input.conversationId}::uuid`),
+      );
+      if (topic === undefined) return null;
+      const webRows = rowsOf<WebInputRow>(
+        await db.execute(sql`
+          SELECT i.id, floor(extract(epoch FROM i.received_at) * 1000000)::text AS us,
+            i.received_at, i.slack_channel_id, i.slack_ts, i.slack_mirror,
+            i.not_started_reason
+          FROM conversation_inputs i
+          WHERE i.topic_id = ${topic.id}::uuid
+            AND i.client_message_id IS NOT NULL`),
+      );
+      const turnRows = rowsOf<TopicTurnRow>(
+        await db.execute(sql`
+          SELECT ${TURN_COLUMNS},
+            floor(extract(epoch FROM ct.created_at) * 1000000)::text AS us,
+            engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
+          FROM ${TURN_FROM}
+          LEFT JOIN LATERAL (
+            SELECT e.channel_id, e.ts FROM conversation_engagements e
+            WHERE e.conversation_turn_id = ct.id
+            ORDER BY e.ts LIMIT 1
+          ) engaged ON true
+          WHERE ct.topic_id = ${topic.id}::uuid AND ct.origin = 'm2'
+          ORDER BY q.attempt NULLS FIRST, ct.created_at, ct.id`),
+      );
+      // A message is the input its tries share; a turn the queue never named
+      // an input for is one of its own.
+      const tries = new Map<string, TopicTurnRow[]>();
+      for (const row of turnRows) {
+        const key = row.input_id ?? row.id;
+        tries.set(key, [...(tries.get(key) ?? []), row]);
+      }
+      const answers = await turnAnswerTexts(
+        db,
+        turnRows.flatMap((row) => (row.decision === "reply" ? [row.id] : [])),
+      );
+      const placed: Placed[] = [];
+      for (const web of webRows) {
+        const turns = tries.get(web.id) ?? [];
+        tries.delete(web.id);
+        placed.push({
+          us: BigInt(web.us),
+          key: web.id,
+          message: {
+            id: web.id,
+            source: "web",
+            sent_at: iso(web.received_at),
+            body: null,
+            body_state: null,
+            slack:
+              web.slack_channel_id === null || web.slack_ts === null
+                ? null
+                : {
+                    ts: web.slack_ts,
+                    url: slackMessageUrl(web.slack_channel_id, web.slack_ts),
+                  },
+            mirror: web.slack_ts === null ? web.slack_mirror : "posted",
+            // A turn it got since answers for it instead.
+            not_started:
+              turns.length > 0 || web.not_started_reason === null
+                ? null
+                : { reason: web.not_started_reason },
+            turns: turns.map((row) => turnOf(row, answers)),
+          },
+        });
+      }
+      for (const [key, rows] of tries) {
+        const [first] = rows;
+        if (first === undefined) continue;
+        const earliest = rows.reduce((a, b) =>
+          BigInt(b.us) < BigInt(a.us) ? b : a,
+        );
+        const engaged = rows.find((row) => row.engaged_ts !== null);
+        placed.push({
+          us: BigInt(earliest.us),
+          key,
+          message: {
+            id: first.input_id,
+            source: "slack",
+            sent_at: iso(earliest.created_at),
+            body: null,
+            body_state: "not_loaded",
+            slack:
+              engaged?.engaged_channel_id == null || engaged.engaged_ts === null
+                ? null
+                : {
+                    ts: engaged.engaged_ts,
+                    url: slackMessageUrl(
+                      engaged.engaged_channel_id,
+                      engaged.engaged_ts,
+                    ),
+                  },
+            mirror: null,
+            not_started: null,
+            turns: rows.map((row) => turnOf(row, answers)),
+          },
+        });
+      }
+      if (
+        topic.slack_root &&
+        topic.slack_channel_id !== null &&
+        topic.slack_thread_ts !== null
+      ) {
+        placed.push({
+          us: BigInt(topic.us),
+          key: topic.id,
+          message: {
+            id: null,
+            source: "slack",
+            sent_at: iso(topic.created_at),
+            body: null,
+            body_state: "not_loaded",
+            slack: {
+              ts: topic.slack_thread_ts,
+              url: slackMessageUrl(
+                topic.slack_channel_id,
+                topic.slack_thread_ts,
+              ),
+            },
+            mirror: null,
+            not_started: null,
+            turns: [],
+          },
+        });
+      }
+      placed.sort(compare);
+      const before =
+        cursor === null
+          ? placed
+          : placed.filter(
+              (item) =>
+                compare(item, { us: BigInt(cursor.us), key: cursor.id }) < 0,
+            );
+      const page = before.slice(-input.limit);
+      const texts = await inputTexts(
+        db,
+        page.flatMap(({ message }) =>
+          message.source === "web" && message.id !== null ? [message.id] : [],
+        ),
+      );
+      const [oldest] = page;
+      return {
+        agentId: topic.agent_id,
+        thread:
+          topic.slack_team_id === null ||
+          topic.slack_channel_id === null ||
+          topic.slack_thread_ts === null
+            ? null
+            : {
+                teamId: topic.slack_team_id,
+                channelId: topic.slack_channel_id,
+                ts: topic.slack_thread_ts,
+              },
+        dm: topic.conversation_kind === "dm",
+        topic: {
+          id: topic.id,
+          started_at: iso(topic.created_at),
+          open: topic.open,
+          slack_thread: slackThreadOf(
+            topic.slack_channel_id,
+            topic.slack_thread_ts,
+          ),
+          task_session_id: topic.task_session_id,
+        },
+        messages: page.map(({ message }) => {
+          if (message.source !== "web" || message.id === null) return message;
+          const body = texts.get(message.id);
+          return body === undefined
+            ? { ...message, body_state: "unavailable" }
+            : { ...message, body };
+        }),
+        nextCursor:
+          before.length > page.length && oldest !== undefined
+            ? encodeMicrosCursor({ us: oldest.us.toString(), id: oldest.key })
+            : null,
+      };
+    },
+
+    rollout(input) {
+      return rolloutOf(db, input);
+    },
+  };
+}

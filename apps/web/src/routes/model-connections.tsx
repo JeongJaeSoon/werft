@@ -40,6 +40,7 @@ import { refusalText, useRole } from "../auth/guard.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import {
@@ -398,11 +399,8 @@ function discoveryFailure(
   ) {
     return t("settings.models.error.unknown");
   }
-  const details = error.details as {
-    reason_code?: unknown;
-    provider_status?: unknown;
-  } | null;
-  const reason = details?.reason_code;
+  const details = error.details as { provider_status?: unknown } | null;
+  const reason = reasonCode(error);
   const known = DISCOVERY_REASONS.find((item) => item === reason);
   if (known === "provider_answered") {
     return t("settings.models.error.provider_answered", {

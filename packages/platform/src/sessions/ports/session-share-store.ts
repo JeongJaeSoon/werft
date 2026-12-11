@@ -160,14 +160,15 @@ export interface SessionShareStore {
     turnId: string,
   ): Promise<RequestPlace | null>;
   /**
-   * The live members who are the workspace's owners or admins, the agent's
-   * admins, or the requester: everyone the table could name.
+   * The live members who are the workspace's admins, the agent's
+   * admins, or the requester: everyone the table could name, a page at a
+   * time, the requester first. Each is in one page only.
    */
-  approverCandidates(
+  approverCandidatePages(
     workspaceId: string,
     agentId: string | null,
     requesterUserId: string | null,
-  ): Promise<ApproverCandidate[]>;
+  ): AsyncIterable<ApproverCandidate[]>;
   get(ownerId: string, sessionId: string): Promise<SessionShare | null>;
   /** Wakes the session's open streams so each re-checks what it may see. */
   set(input: SetSessionShareInput): Promise<SetSessionShareResult>;

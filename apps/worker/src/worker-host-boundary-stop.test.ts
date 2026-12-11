@@ -84,6 +84,7 @@ function host(
   run: ScriptedRun,
   checkpoints: Partial<WorkerCheckpointPort> = {},
   memory?: WorkerHostOptions["memory"],
+  times: Partial<WorkerTimeouts> = {},
 ) {
   const gateway = new FakeWorkerGateway(
     memory === undefined ? {} : { agentMemory: true },
@@ -111,7 +112,7 @@ function host(
       error: (event) => log.push(event),
     },
     runtimes: { launcherFor: () => ({ start: () => run }) },
-    timeouts,
+    timeouts: { ...timeouts, ...times },
     workspace: noWorkspace,
     ...(memory === undefined ? {} : { memory }),
   });
@@ -183,7 +184,8 @@ describe("WorkerHost boundary stop", () => {
           seen.push("put back");
           return [];
         },
-        indexNotice: () => undefined,
+        folderNotice: () => undefined,
+        noticeSent: () => {},
       },
     );
     const { loop } = await asked(run, gateway, worker, {
@@ -428,5 +430,173 @@ describe("WorkerHost boundary stop", () => {
 
     expect(summary.turns[0]?.status).toBe("interrupted");
     expect(summary.turns[0]?.reason).not.toBe("slot_yielded");
+  });
+});
+
+/** Starts turn 1 with `maxTurnMs` and returns once its time came. */
+async function ranLong(
+  run: ScriptedRun,
+  checkpoints: Partial<WorkerCheckpointPort> = {},
+) {
+  const made = host(run, checkpoints, undefined, { maxTurnMs: 30 });
+  made.gateway.enqueue("go");
+  const loop = made.worker.runLoop();
+  await waitFor(() => run.inputs.length === 1, "the input");
+  await waitFor(() => run.admissionGuard !== undefined, "the gate");
+  // The ask is the worker's own: polls that hand none out leave it standing.
+  const polls = made.gateway.pollRequests.length;
+  await waitFor(
+    () => made.gateway.pollRequests.length > polls + 1,
+    "polls after the time came",
+  );
+  return { ...made, loop };
+}
+
+describe("WorkerHost turn that ran long", () => {
+  test("a turn past its time stops before its next tool and goes on in a new turn of the same worker: interrupted as ran_long with its checkpoint, nothing failed", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, log, loop } = await ranLong(run);
+
+    // The time alone cut nothing: the turn stops where a tool is asked for.
+    expect(state.interrupts).toBe(0);
+    expect(await run.admit("c1")).toBe(false);
+    await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    gateway.enqueue("carry on");
+    await waitFor(() => run.inputs.length === 2, "the turn that carries on");
+    const [, next] = state.sent;
+    if (next !== undefined) run.push(ended(next, false));
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(1);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "ran_long" },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    expect(gateway.finalized[0]?.terminal).toMatchObject({
+      status: "interrupted",
+      reason: "ran_long",
+    });
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+    // The worker neither wound down nor left the session to recovery.
+    expect(summary.outcome).toBe("idle");
+    expect(log).not.toContain("worker.turn.timeout");
+    expect(declines(gateway)).toEqual([]);
+  });
+
+  test("a tool call running when the time comes is not cut: a call made beside it is admitted, and the turn stops at the next one", async () => {
+    const { run, state } = stoppableRun();
+    run.parkReadiness = { ok: false, reason: "tool_executing" };
+    const { gateway, loop } = await ranLong(run);
+
+    expect(state.interrupts).toBe(0);
+    expect(await run.admit("c1")).toBe(true);
+    expect(state.interrupts).toBe(0);
+
+    run.parkReadiness = { ok: true, resume: "s-1" };
+    expect(await run.admit("c2")).toBe(false);
+    expect(state.interrupts).toBe(1);
+    await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    const summary = await loop;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "ran_long" },
+    ]);
+  });
+
+  test("a turn past its time that reaches its own end is completed, not failed", async () => {
+    const { run, state } = stoppableRun();
+    const { loop } = await ranLong(run);
+
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(0);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+    expect(summary.outcome).toBe("idle");
+  });
+
+  test("a turn with tasks in the background runs on past its time, no gateway is told, and it stops once they are gone", async () => {
+    const { run, state } = stoppableRun();
+    run.parkReadiness = {
+      ok: false,
+      reason: "tool_executing",
+      background: true,
+    };
+    const { gateway, log, loop } = await ranLong(run);
+
+    expect(await run.admit("c1")).toBe(true);
+    expect(await run.admit("c2")).toBe(true);
+    expect(state.interrupts).toBe(0);
+    expect(log).toContain("worker.turn.long_run_waits");
+
+    run.parkReadiness = { ok: true, resume: "s-1" };
+    expect(await run.admit("c3")).toBe(false);
+    await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    const summary = await loop;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "ran_long" },
+    ]);
+    expect(declines(gateway)).toEqual([]);
+  });
+
+  test("a capture that fails after the cut still ends the turn interrupted as ran_long, with no checkpoint, and the worker carries it on", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, loop } = await ranLong(run, { capture: async () => null });
+
+    expect(await run.admit("c1")).toBe(false);
+    await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    gateway.enqueue("carry on");
+    await waitFor(() => run.inputs.length === 2, "the turn that carries on");
+    const [, next] = state.sent;
+    if (next !== undefined) run.push(ended(next, false));
+    const summary = await loop;
+
+    expect(gateway.finalized[0]?.terminal).toMatchObject({
+      status: "interrupted",
+      reason: "ran_long",
+    });
+    expect(gateway.finalized[0]?.checkpoint).toBeNull();
+    expect(summary.outcome).toBe("idle");
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "interrupted",
+      "completed",
+    ]);
+  });
+
+  test("an ask of the platform's that comes after the time gives the slot up: the turn ends as slot_yielded", async () => {
+    const { run } = stoppableRun();
+    run.parkReadiness = { ok: false, reason: "tool_executing" };
+    const { gateway, log, loop } = await ranLong(run);
+
+    gateway.control = stopOf("1");
+    await waitFor(
+      () =>
+        log.filter((event) => event === "worker.boundary_stop.asked").length ===
+        2,
+      "the platform's ask",
+    );
+    run.parkReadiness = { ok: true, resume: "s-1" };
+    expect(await run.admit("c1")).toBe(false);
+    gateway.control = null;
+    const summary = await loop;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "slot_yielded" },
+    ]);
+  });
+
+  test("a person's interrupt of a turn past its time ends it as the person's stop, not as ran_long", async () => {
+    const { run } = stoppableRun();
+    const { gateway, loop } = await ranLong(run);
+
+    gateway.interrupt("1");
+    const summary = await loop;
+
+    expect(summary.turns[0]?.status).toBe("interrupted");
+    expect(summary.turns[0]?.reason).not.toBe("ran_long");
   });
 });

@@ -5,10 +5,14 @@ import type {
   UpdateInstallationConfigResponse,
 } from "@werft-ai/contracts";
 import type { InstallationConfigStore } from "@werft-ai/db";
-import type { AuthorizationPolicy, Caller } from "@werft-ai/platform";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  type ConversationRuntimeReport,
+  requireSignInAdmin,
+} from "@werft-ai/platform";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
-import { requireSignInAdmin } from "./provider-admin.ts";
 
 /** Whether this API's object store could hold archived events. */
 export function sessionArchiveStatusOf(
@@ -28,13 +32,23 @@ export function createInstallationConfigAdmin(deps: {
   source: InstallationConfigSource;
   store: Pick<InstallationConfigStore, "setValues">;
   sessionArchive: SessionArchiveStatus;
+  /** What the conversation runtime last said when asking for a turn. */
+  runtimeReport: () => Promise<ConversationRuntimeReport | null>;
 }) {
+  const turnsAtOnce = async () => {
+    const report = await deps.runtimeReport();
+    return {
+      conversation_turns_at_once: report?.turnsAtOnce ?? null,
+      conversation_turns_reported_at: report?.reportedAt.toISOString() ?? null,
+    };
+  };
   return {
     async read(caller: Caller): Promise<InstallationConfig> {
       await requireSignInAdmin(deps.authorization, caller);
       return {
         ...(await deps.source.view()),
         session_archive: deps.sessionArchive,
+        ...(await turnsAtOnce()),
       };
     },
 
@@ -50,6 +64,7 @@ export function createInstallationConfigAdmin(deps: {
       return {
         ...(await deps.source.view()),
         session_archive: deps.sessionArchive,
+        ...(await turnsAtOnce()),
         ...(changed ? { receipt_id: audit.receiptId } : {}),
       };
     },

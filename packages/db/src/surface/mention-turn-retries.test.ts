@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationTurnId,
+  conversationInputIdSchema,
+  conversationRuntimeIdSchema,
   conversationTurnIdSchema,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
@@ -9,13 +12,16 @@ import {
 import {
   derivedSecretKey,
   PERSON_TURN_TAKE_MS,
+  type QueuedConversationTurn,
   SecretKey,
   sealWithKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import {
   createPostgresMentionTurnRetries,
   MENTION_RETRY_NOTICE_KEY_PREFIX,
@@ -301,6 +307,11 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
   expect(await retries.tell(leased.turn, "waiting")).toBe("silent");
   expect(await retries.tell(ended.turn, "waiting")).toBe("silent");
   expect(await retries.tell(queued.turn, "waiting")).toBe("enqueued");
+  // Werft's own line, shown grey though its kind is an answer's.
+  const { rows } = await client.query<{ kind: string; look: string | null }>(
+    "SELECT kind, body->>'look' AS look FROM slack_outbox",
+  );
+  expect(rows).toEqual([{ kind: "conversation_reply", look: "notice" }]);
 });
 
 test("a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again", async () => {
@@ -478,7 +489,320 @@ test("the line to call again is the try's one last line, keyed as its answer wou
       body: {
         text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionExpired,
         locale: DEFAULT_USER_LOCALE,
+        look: "notice",
       },
     },
   ]);
+});
+
+test("a mention's try its writer never queued is told once, as its one line, to send it again; with the rollout not on, nothing is said", async () => {
+  const topic = randomUUID();
+  await client.query(
+    `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id,
+       conversation_rollout)
+     VALUES ($1, $2, 'notes', 'Notes', $3, 'on')`,
+    [AGENT, WORKSPACE, PERSON],
+  );
+  await client.query(
+    `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+       conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+       slack_thread_ts)
+     VALUES ($1, $2, $3, $4, 'channel', 'T1', 'C1', '100.1')`,
+    [topic, WORKSPACE, AGENT, CONVERSATION],
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+     VALUES ($1, $2, 'A0LOST', 'T1')`,
+    [INSTALLATION, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       redirect_url)
+     VALUES ($1, $2, 'agent', $3, 'creating', 'A0LOST', 'https://example.test')`,
+    [randomUUID(), WORKSPACE, AGENT],
+  );
+  // Written and ended, its queue row never: no input id to key a line by.
+  const unqueued = async () => {
+    const turn = conversationTurnIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, slack_installation_id, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'no_decision', 'user', $6, $7, now())`,
+      [turn, WORKSPACE, AGENT, CONVERSATION, topic, PERSON, INSTALLATION],
+    );
+    posted += 1;
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+         channel_id, ts, kind, conversation_turn_id)
+       VALUES ($1, $2, 'T1', 'C1', $3, 'mention', $4)`,
+      [WORKSPACE, AGENT, `100.${posted}`, turn],
+    );
+    return turn;
+  };
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const lost = await unqueued();
+
+  expect(await retries.tell(lost, "unfinished")).toBe("enqueued");
+  expect(await retries.tell(lost, "unfinished")).toBe("duplicate");
+  const lines = await client.query<{ dedupe_key: string; text: string }>(
+    `SELECT dedupe_key, body ->> 'text' AS text FROM slack_outbox
+     WHERE conversation_turn_id = $1`,
+    [lost],
+  );
+  expect(lines.rows).toEqual([
+    {
+      dedupe_key: conversationReplyDedupeKey(lost),
+      text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionUnfinished,
+    },
+  ]);
+
+  await client.query(
+    `UPDATE agents SET conversation_rollout = 'shadow' WHERE id = $1`,
+    [AGENT],
+  );
+  expect(await retries.tell(await unqueued(), "unfinished")).toBe("silent");
+});
+
+/**
+ * A try of `input` that ended with no decision `ageMs` before AT for
+ * `endReason`, its topic's place refused it when `refused`.
+ */
+async function undecidedTry(c: {
+  input: string;
+  attempt: number;
+  ageMs: number;
+  endReason: string;
+  refused?: boolean;
+}) {
+  const { turn } = await tryOf({
+    ageMs: c.ageMs,
+    input: c.input,
+    attempt: c.attempt,
+    state: "ended",
+    engagement: c.attempt === 1 ? "mention" : null,
+  });
+  await client.query(
+    `UPDATE conversation_turns SET state = 'no_decision', ended_at = created_at,
+       end_reason = $2
+     WHERE id = $1`,
+    [turn, c.endReason],
+  );
+  await client.query(
+    `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+       connection_id, path, model, max_tokens, max_request_bytes, call_key,
+       expires_at, refusal)
+     VALUES ($1, $2, 'user', 'conn', '/v1/messages', 'model', 256, 4096, $3,
+       now() + interval '1 hour', $4)`,
+    [
+      turn,
+      randomBytes(32),
+      `turn-${turn}:m2`,
+      c.refused === true ? "concurrency" : null,
+    ],
+  );
+  return turn;
+}
+
+test("a try's clock reads its input's tries: those that ended outside the model apart from the model's three, the first try's time, and what tries refused a place held after it", async () => {
+  const input = randomUUID();
+  // Refused before any try counted: neither the first try nor time held.
+  await undecidedTry({
+    input,
+    attempt: 1,
+    ageMs: 50 * MINUTE_MS,
+    endReason: "concurrency",
+    refused: true,
+  });
+  await undecidedTry({
+    input,
+    attempt: 2,
+    ageMs: 40 * MINUTE_MS,
+    endReason: "engine_failed",
+  });
+  // Holds its place from when it was queued to when the try after it was.
+  await undecidedTry({
+    input,
+    attempt: 3,
+    ageMs: 30 * MINUTE_MS,
+    endReason: "concurrency",
+    refused: true,
+  });
+  await undecidedTry({
+    input,
+    attempt: 4,
+    ageMs: 18 * MINUTE_MS,
+    endReason: "completed_no_decision",
+  });
+  const last = await undecidedTry({
+    input,
+    attempt: 5,
+    ageMs: 10 * MINUTE_MS,
+    endReason: "not_taken",
+  });
+
+  expect(await clockOf(last)).toEqual({
+    attempt: 5,
+    counted: 1,
+    outsideTries: 2,
+    firstTriedAt: "2026-12-07T02:20:00.000Z",
+    placeHeldMs: 12 * MINUTE_MS,
+  });
+});
+
+/** A try's clock as attemptOf reads it, its time as text: matched as a value. */
+async function clockOf(turn: ConversationTurnId) {
+  const read = await retriesOf().attemptOf(turn);
+  return {
+    attempt: read?.attempt,
+    counted: read?.counted,
+    outsideTries: read?.outsideTries,
+    firstTriedAt: read?.firstTriedAt?.toISOString(),
+    placeHeldMs: read?.placeHeldMs,
+  };
+}
+
+test("a try given up after its tries writes gave_up_after_retries as its turn's end, over the reason its try ended for", async () => {
+  const turn = await undecidedTry({
+    input: randomUUID(),
+    attempt: 1,
+    ageMs: 40 * MINUTE_MS,
+    endReason: "engine_failed",
+  });
+
+  await retriesOf().gaveUp(turn);
+  const { rows } = await client.query<{ end_reason: string }>(
+    "SELECT end_reason FROM conversation_turns WHERE id = $1",
+    [turn],
+  );
+  expect(rows).toEqual([{ end_reason: "gave_up_after_retries" }]);
+});
+
+/**
+ * A try of `input` queued through the queue 20 minutes before AT, a person's
+ * take time to wait, in a topic another turn holds all that while. At AT a
+ * lease finds the place still held, and its sweep starts the try's wait
+ * again; then the try ends outside the model.
+ */
+async function triedAfterWaiting(input: string, attempt: number) {
+  const queue = createPostgresConversationTurnQueue(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const queuedAt = new Date(AT.getTime() - 20 * MINUTE_MS);
+  const topic = randomUUID();
+  const queued = async (requesterId: string, inputId: string, n: number) => {
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, slack_installation_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7)`,
+      [turnId, WORKSPACE, AGENT, CONVERSATION, topic, PERSON, INSTALLATION],
+    );
+    const turn: QueuedConversationTurn = {
+      turn_id: turnId,
+      scope: {
+        workspace_id: WORKSPACE,
+        agent_id: AGENT,
+        conversation_id: CONVERSATION,
+        topic_id: topic,
+      },
+      model: "claude-haiku-5",
+      provider: {
+        kind: "anthropic",
+        endpoint: "https://api.anthropic.com",
+        auth: { kind: "egress_token", token: ["wec", randomUUID()].join("_") },
+      },
+      call: { max_tokens: 1_024 },
+      input: { id: randomUUID(), text: "hello" },
+      fresh_input: { id: randomUUID(), text: "hello" },
+    } as QueuedConversationTurn;
+    expect(
+      await queue.enqueue(turn, {
+        inputId: conversationInputIdSchema.parse(inputId),
+        attempt: n,
+        priorityClass: "called",
+        requester: { kind: "user", id: requesterId },
+        takeBy: new Date(queuedAt.getTime() + PERSON_TURN_TAKE_MS),
+        now: queuedAt,
+      }),
+    ).toBe("queued");
+    return turnId;
+  };
+  const lease = (now: Date) =>
+    queue.lease({
+      runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+      now,
+      leaseMs: 60 * MINUTE_MS,
+      cells: 4,
+    });
+  const holder = await queued("U0HOLD", randomUUID(), 1);
+  expect((await lease(queuedAt))?.turn_id).toBe(holder);
+  const turn = await queued("U0WAIT", input, attempt);
+
+  expect(await lease(AT)).toBeNull();
+  const { rows } = await client.query<{ take_by: Date }>(
+    "SELECT take_by FROM conversation_turn_queue WHERE turn_id = $1",
+    [turn],
+  );
+  // Its take time moved on: 30 min from AT, not from when it was queued.
+  expect(rows.map((row) => new Date(row.take_by).toISOString())).toEqual([
+    "2026-12-07T03:30:00.000Z",
+  ]);
+  await client.query(
+    `UPDATE conversation_turn_queue SET state = 'ended', ended_at = $2,
+       turn_nonce = NULL, turn_ciphertext = NULL,
+       outcome = '{"outcome":"failed","reason":"engine_failed"}'
+     WHERE turn_id = $1`,
+    [turn, AT],
+  );
+  await client.query(
+    `UPDATE conversation_turns SET state = 'no_decision', ended_at = $2,
+       end_reason = 'engine_failed' WHERE id = $1`,
+    [turn, AT],
+  );
+  return turn;
+}
+
+test("a try that waited 20 min for its topic's place, its wait started again by a lease's sweep, then failed in its engine, is first tried 20 min ago: when it was queued, not when its take time last moved", async () => {
+  const turn = await triedAfterWaiting(randomUUID(), 1);
+
+  expect(await clockOf(turn)).toEqual({
+    attempt: 1,
+    counted: 0,
+    outsideTries: 1,
+    firstTriedAt: "2026-12-07T02:40:00.000Z",
+    placeHeldMs: 0,
+  });
+});
+
+test("a try refused a place holds it until the try after it was queued, however long that one then waited: its wait started again by a sweep takes nothing off the 30 min", async () => {
+  const input = randomUUID();
+  await undecidedTry({
+    input,
+    attempt: 1,
+    ageMs: 40 * MINUTE_MS,
+    endReason: "engine_failed",
+  });
+  await undecidedTry({
+    input,
+    attempt: 2,
+    ageMs: 30 * MINUTE_MS,
+    endReason: "concurrency",
+    refused: true,
+  });
+  const turn = await triedAfterWaiting(input, 3);
+
+  expect(await clockOf(turn)).toEqual({
+    attempt: 3,
+    counted: 0,
+    outsideTries: 2,
+    firstTriedAt: "2026-12-07T02:20:00.000Z",
+    // From 02:30, when it was queued, to 02:40, when the try after it was.
+    placeHeldMs: 10 * MINUTE_MS,
+  });
 });

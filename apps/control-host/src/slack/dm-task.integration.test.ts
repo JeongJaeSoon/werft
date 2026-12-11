@@ -21,7 +21,7 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationDecision,
   type ConversationTurnId,
@@ -544,7 +544,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       runtimeId: RUNTIME,
       now: new Date(),
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     if (turn === null) throw new Error("no turn was queued");
     return turn;
@@ -833,7 +833,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     });
     await sendOutbox();
     expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.en.taskRepository}\n\nAI agent · Werft`,
+      SLACK_NOTICE_MESSAGES.en.taskRepository,
     ]);
     expect(ephemerals()).toEqual([]);
   });
@@ -864,7 +864,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     expect(await endings()).toMatchObject({ spawned: 0 });
     await sendOutbox();
     expect(ephemerals().map((posted) => posted.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.en.guestDisabled}\n\nAI agent · Werft`,
+      SLACK_NOTICE_MESSAGES.en.guestDisabled,
     ]);
     expect(threadPosts()).toEqual([]);
   });

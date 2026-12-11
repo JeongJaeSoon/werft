@@ -286,7 +286,7 @@ fetch_retried "$out/build-stack.log" dc build &&
 dc up -d >"$out/up.log" 2>&1 || { tail -50 "$out/up.log" >&2; exit 1; }
 
 echo "== key" >&2
-api_key="$(dc exec -T api bun run apps/control-host/src/api/keys.ts create e2e-owner \
+api_key="$(dc exec -T api bun run apps/control-host/src/cli/keys.ts create e2e-owner \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)"
 
 image_id() { docker image inspect --format '{{.Id}}' "$1"; }
@@ -346,7 +346,7 @@ elif [ -n "$local_model" ]; then
 else
   # The fake providers take any key.
   placeholder_key=local-placeholder-key
-  seeds+=(connections:fake-messages=placeholder_key)
+  seeds+=(connections:fake-messages=placeholder_key connections:fake-decisions=placeholder_key)
 fi
 seed_credentials e2e_owner_cookie "${seeds[@]}" -- \
   dc exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts \
@@ -372,12 +372,12 @@ else
   # The MCP suites first: the other suites leave their sessions holding
   # every execution slot.
   case "$shard" in
-    "") suites=(./tests/e2e/workspace-mcp.e2e.ts ./tests/e2e/alpha-path.e2e.ts ./tests/e2e/db-outage.e2e.ts ./tests/e2e/pause-coverage.e2e.ts ./tests/e2e/workspace-loss.e2e.ts ./tests/e2e/skill-repository.e2e.ts) ;;
+    "") suites=(./tests/e2e/workspace-mcp.e2e.ts ./tests/e2e/alpha-path.e2e.ts ./tests/e2e/db-outage.e2e.ts ./tests/e2e/pause-coverage.e2e.ts ./tests/e2e/workspace-loss.e2e.ts ./tests/e2e/skill-repository.e2e.ts ./tests/e2e/judgment-usage.e2e.ts) ;;
     # Each file in exactly one shard (tests/e2e/real-model.test.ts), split by
     # run time.
     1) suites=(./tests/e2e/alpha-path.e2e.ts) ;;
     2) suites=(./tests/e2e/workspace-mcp.e2e.ts ./tests/e2e/workspace-loss.e2e.ts) ;;
-    3) suites=(./tests/e2e/db-outage.e2e.ts ./tests/e2e/pause-coverage.e2e.ts ./tests/e2e/skill-repository.e2e.ts) ;;
+    3) suites=(./tests/e2e/db-outage.e2e.ts ./tests/e2e/pause-coverage.e2e.ts ./tests/e2e/skill-repository.e2e.ts ./tests/e2e/judgment-usage.e2e.ts) ;;
   esac
 fi
 # A path that names no file would make bun test match nothing for it and

@@ -127,7 +127,35 @@ export function registerWorkerRoutes(
     return gateway.bootstrapClaim(principal, body);
   });
   call("/next-input", (principal, body) => gateway.nextInput(principal, body));
-  call("/heartbeat", (principal, body) => gateway.heartbeat(principal, body));
+  // The token is judged in the statement that writes the beat, on the
+  // heartbeat's own connections, so nothing here reads storage first. A body
+  // that will not parse is refused after the token, as on every route.
+  router.post(`${WORKER_ROUTE_PREFIX}/heartbeat`, async (context) => {
+    const token = bearerToken(context.req.header("Authorization"));
+    const { request, response } = WORKER_PROTOCOL_ROUTES["/heartbeat"];
+    const body = await parseJsonBody(
+      context,
+      request,
+      REQUEST_BODY_MAX_BYTES,
+      storable,
+    ).catch(async (error: unknown) => {
+      await mapped(() => gateway.authenticate(token));
+      throw error;
+    });
+    const gone = context.req.raw.signal;
+    const started = Date.now();
+    const result = await mapped(() =>
+      gateway.heartbeat(token, body, gone),
+    ).catch((error: unknown) => {
+      if (gone.aborted) return undefined;
+      throw error;
+    });
+    // Its caller left before a batch took it: nobody reads this.
+    if (result === undefined) return context.body(null);
+    // Only now is the token known to act for the session the body names.
+    tracing.gatewayCallAnswered(context, body, started, 200);
+    return jsonWithSchema(context, response, result);
+  });
   call("/append-events", (principal, body) =>
     gateway.appendEvents(principal, body),
   );

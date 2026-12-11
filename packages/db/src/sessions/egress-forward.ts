@@ -1,0 +1,324 @@
+import { randomUUID } from "node:crypto";
+import type {
+  ClaimInput,
+  EgressForwardBinding,
+  EgressForwardRead,
+  EgressForwardRevocation,
+} from "@werft-ai/platform";
+import { egressClientAddressOf } from "@werft-ai/platform";
+import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { agentIdOfRelease } from "../agents/index.ts";
+import { DB_NOW, type fromDbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import {
+  attempts,
+  egressDenials,
+  sessions,
+  turns,
+  workerCredentials,
+  workspaceEgressDestinations,
+} from "../schema.ts";
+import { EGRESS_DENIALS_PER_ATTEMPT } from "./egress-denials.ts";
+import { attemptHoldsConditions } from "./fence.ts";
+import { insertSystemReceipt } from "./receipt-writes.ts";
+
+/** Why a token was revoked, as its receipt and the audit line say it. */
+export const SOURCE_ADDRESS_CHANGED = "source_address_changed";
+
+/**
+ * The binding of an `egress_report` token issued to a worker that binds it
+ * itself (`egress_start_bind`): no address and no session id, so no
+ * `/forward` question binds it or is held to it.
+ */
+export const EGRESS_START_BIND_PENDING = "start_bind_pending";
+
+/**
+ * The attempt's `egress_report` row, none when the caller issues no token.
+ * Its binding is the session's id, which the first `/forward` question
+ * replaces with its address; for a worker that binds it itself, the value
+ * only that worker's bind replaces.
+ */
+export function egressReportCredentials(
+  input: Pick<ClaimInput, "egress" | "egressStartBind">,
+  attemptId: string,
+  sessionId: string,
+  expiresAt: ReturnType<typeof fromDbNow>,
+) {
+  const tokenHash = input.egress.reportHash;
+  if (tokenHash === undefined) return [];
+  return [
+    {
+      tokenHash,
+      attemptId,
+      purpose: "egress_report" as const,
+      binding:
+        input.egressStartBind === true ? EGRESS_START_BIND_PENDING : sessionId,
+      expiresAt,
+    },
+  ];
+}
+
+/**
+ * The egress proxy's question about one destination, read and never locked:
+ * the attempt behind the `egress_report` token must hold its session as an
+ * egress refusal's does, and the row is its workspace's, the agent's own
+ * first. A row taken away is seen by the next question.
+ */
+export function createPostgresEgressForwardRead(
+  db: Database,
+): EgressForwardRead {
+  return {
+    async find({ tokenHash, host, port }) {
+      const [token] = await db
+        .select({
+          live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
+          owns: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
+          workspaceId: sessions.workspaceId,
+          agentId: agentIdOfRelease(sessions.agentReleaseId),
+        })
+        .from(workerCredentials)
+        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+        .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+        .where(
+          and(
+            eq(workerCredentials.tokenHash, tokenHash),
+            eq(workerCredentials.purpose, "egress_report"),
+          ),
+        )
+        .limit(1);
+      if (!token?.live) return { outcome: "invalid_token" };
+      if (!token.owns) return { outcome: "stale" };
+      // A session of no workspace has no allowed addresses.
+      if (token.workspaceId === null) return { outcome: "unlisted" };
+      const agentId = token.agentId;
+      const [row] = await db
+        .select({ network: workspaceEgressDestinations.network })
+        .from(workspaceEgressDestinations)
+        .where(
+          and(
+            eq(workspaceEgressDestinations.workspaceId, token.workspaceId),
+            eq(workspaceEgressDestinations.host, host),
+            eq(workspaceEgressDestinations.port, port),
+            agentId === null
+              ? isNull(workspaceEgressDestinations.agentId)
+              : or(
+                  isNull(workspaceEgressDestinations.agentId),
+                  eq(workspaceEgressDestinations.agentId, agentId),
+                ),
+          ),
+        )
+        .orderBy(sql`${workspaceEgressDestinations.agentId} NULLS LAST`)
+        .limit(1);
+      return row === undefined
+        ? { outcome: "unlisted" }
+        : {
+            outcome: "listed",
+            workspaceId: token.workspaceId,
+            network: row.network,
+          };
+    },
+  };
+}
+
+/**
+ * The `egress_report` token held to the address of the first `/forward` that
+ * named it. Issued, its binding is the session's id; the first question
+ * writes its address there, so every proxy replica and every API process
+ * sees one first address. A token issued to a worker that binds it itself
+ * waits for that bind (`start`) instead, and no question stands in for it. Binding locks the token's row alone; a heartbeat
+ * locks it last, after the attempt and the session.
+ */
+export function createPostgresEgressForwardBinding(
+  db: Database,
+): EgressForwardBinding {
+  const byToken = (tokenHash: Uint8Array) =>
+    and(
+      eq(workerCredentials.tokenHash, tokenHash),
+      eq(workerCredentials.purpose, "egress_report"),
+    );
+  return {
+    async bind({ tokenHash, client }) {
+      const live = and(
+        isNull(workerCredentials.revokedAt),
+        gt(workerCredentials.expiresAt, DB_NOW),
+      );
+      const bound = await db
+        .update(workerCredentials)
+        .set({ binding: client })
+        .where(
+          and(
+            byToken(tokenHash),
+            live,
+            sql`${workerCredentials.binding} = (SELECT ${attempts.sessionId}::text FROM ${attempts} WHERE ${attempts.id} = ${workerCredentials.attemptId})`,
+          ),
+        )
+        .returning({ binding: workerCredentials.binding });
+      if (bound.length > 0) return { outcome: "held" };
+      // Bound already, by this question's address or another's: a question
+      // that waited on one bound at the same moment reads that one here.
+      const [token] = await db
+        .select({
+          binding: workerCredentials.binding,
+          live: sql<boolean>`${live}`,
+        })
+        .from(workerCredentials)
+        .where(byToken(tokenHash))
+        .limit(1);
+      if (token?.live && token.binding === EGRESS_START_BIND_PENDING) {
+        return { outcome: "unbound" };
+      }
+      // A binding that is no address is the session's id still: not bound.
+      const first =
+        token?.live && token.binding !== null
+          ? egressClientAddressOf(token.binding)
+          : null;
+      if (first === null) return { outcome: "gone" };
+      return first === client
+        ? { outcome: "held" }
+        : { outcome: "moved", first };
+    },
+
+    async start({ tokenHash, client }) {
+      const token = and(
+        eq(workerCredentials.tokenHash, tokenHash),
+        eq(workerCredentials.purpose, "egress_report"),
+      );
+      const live = and(
+        isNull(workerCredentials.revokedAt),
+        gt(workerCredentials.expiresAt, DB_NOW),
+      );
+      const bound = await db
+        .update(workerCredentials)
+        .set({ binding: client })
+        .where(
+          and(
+            token,
+            live,
+            eq(workerCredentials.binding, EGRESS_START_BIND_PENDING),
+          ),
+        )
+        .returning({ binding: workerCredentials.binding });
+      if (bound.length > 0) return { outcome: "held" };
+      // A bind sent again, after an answer that never reached the worker,
+      // finds its own address.
+      // Still waiting, or the session's id of a token the first question
+      // binds: no address, so nothing this bind may take.
+      const [found] = await db
+        .select({
+          binding: workerCredentials.binding,
+          live: sql<boolean>`${live}`,
+        })
+        .from(workerCredentials)
+        .where(token)
+        .limit(1);
+      const first =
+        found?.live && found.binding !== null
+          ? egressClientAddressOf(found.binding)
+          : null;
+      if (first === null) return { outcome: "gone" };
+      return first === client
+        ? { outcome: "held" }
+        : { outcome: "moved", first };
+    },
+
+    revoke({ tokenHash, first, entrance }) {
+      return db.transaction(async (tx): Promise<EgressForwardRevocation> => {
+        const [attempt] = await tx
+          .select({
+            attemptId: workerCredentials.attemptId,
+            sessionId: attempts.sessionId,
+            ownerId: sessions.ownerId,
+          })
+          .from(workerCredentials)
+          .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+          .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+          .where(byToken(tokenHash))
+          .limit(1);
+        if (!attempt) return { revoked: false };
+        // The rows the receipt and the refusal point at, before the token's:
+        // a path that locks the session and then the credentials (a lease
+        // reconcile, an execution revocation) never waits on this one.
+        await tx
+          .select({ id: attempts.id })
+          .from(attempts)
+          .where(eq(attempts.id, attempt.attemptId))
+          .for("key share");
+        await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.id, attempt.sessionId))
+          .for("key share");
+        const [revoked] = await tx
+          .update(workerCredentials)
+          .set({ revokedAt: DB_NOW })
+          .where(
+            and(
+              byToken(tokenHash),
+              isNull(workerCredentials.revokedAt),
+              eq(workerCredentials.binding, first),
+            ),
+          )
+          .returning({ attemptId: workerCredentials.attemptId });
+        if (!revoked) return { revoked: false };
+        const [turn] = await tx
+          .select({ id: turns.id, sequence: turns.sequence })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.sessionId, attempt.sessionId),
+              eq(turns.attemptId, revoked.attemptId),
+              eq(turns.status, "running"),
+            ),
+          )
+          .orderBy(desc(turns.id))
+          .limit(1);
+        // The one refusal the session's list gets: the token reports none
+        // after this, as no dead token does. A bind asked about no
+        // destination, so it puts none there.
+        if (entrance.via === "forward") {
+          const [held] = await tx
+            .select({ n: count() })
+            .from(egressDenials)
+            .where(eq(egressDenials.attemptId, revoked.attemptId));
+          if ((held?.n ?? 0) < EGRESS_DENIALS_PER_ATTEMPT) {
+            await tx
+              .insert(egressDenials)
+              .values({
+                id: randomUUID(),
+                sessionId: attempt.sessionId,
+                attemptId: revoked.attemptId,
+                turnId: turn?.id ?? null,
+                host: entrance.host,
+                port: entrance.port,
+              })
+              .onConflictDoNothing();
+          }
+        }
+        // The session owner's list, where revoke_execution's goes too; the
+        // addresses stay in the operator's audit line.
+        await insertSystemReceipt(tx, {
+          id: randomUUID(),
+          requestId: null,
+          ownerId: attempt.ownerId,
+          operation: "revoke_egress_token",
+          targetRef: {
+            session_id: attempt.sessionId,
+            turn_id: turn === undefined ? null : String(turn.sequence),
+            request_id: null,
+          },
+          status: "succeeded",
+          result: {
+            attempt_id: revoked.attemptId,
+            reason: SOURCE_ADDRESS_CHANGED,
+            ...entrance,
+          },
+        });
+        return {
+          revoked: true,
+          attemptId: revoked.attemptId,
+          sessionId: attempt.sessionId,
+        };
+      });
+    },
+  };
+}

@@ -7,6 +7,7 @@ import {
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
   scopesForRole,
+  type TaskProposalStartResult,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -27,6 +28,7 @@ import {
   type SlackInteractionDeps,
 } from "./slack-interactions.ts";
 import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
+import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 import { openSlackEventsGate } from "./testing/slack-fakes.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -79,6 +81,8 @@ let taskClose: "closed" | "not_permitted" | "already_closed" | "refused" =
   "closed";
 // Set: the press reaches the platform's own close, judged by the policy.
 let realTaskClose: boolean;
+// What starting a proposal answers its [Start]; an Error is thrown.
+let proposalStart: TaskProposalStartResult | Error;
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
 let postedCards: {
@@ -116,6 +120,7 @@ beforeEach(() => {
   posted = null;
   postedScope = undefined;
   realTaskClose = false;
+  proposalStart = "started";
   recorded = [];
   postedCards = [
     {
@@ -410,6 +415,13 @@ function deps(): SlackInteractionDeps {
             return taskClose;
           }) as never,
         },
+    proposals: {
+      start: async (input) => {
+        calls.push({ method: "proposal_start", args: [input] });
+        if (proposalStart instanceof Error) throw proposalStart;
+        return proposalStart;
+      },
+    },
     slack: {
       userInfo: async (_token, id) => {
         if (userDelayMs > 0)
@@ -863,9 +875,26 @@ describe("Slack interactions", () => {
     expect(called("answer")).toEqual([]);
     expect(called("update")).toEqual([]);
     const [notice] = called("ephemeral");
-    const sent = notice?.args[1] as { userId: string; text: string };
+    const sent = notice?.args[1] as {
+      userId: string;
+      text: string;
+      blocks?: unknown[];
+    };
     expect(sent.userId).toBe(STRANGER);
     expect(sent.text).toContain("https://app.example/settings/linked-accounts");
+    // The grey line an outbox notice is, its words the same.
+    expect(sent.blocks).toEqual([
+      {
+        type: "context",
+        elements: [
+          {
+            type: "mrkdwn",
+            text: `ℹ️ Werft notice · ${sent.text}`,
+            verbatim: true,
+          },
+        ],
+      },
+    ]);
   });
 
   test("a press the web would refuse answers nothing", async () => {
@@ -1489,6 +1518,109 @@ describe("the close buttons on a task's progress message", () => {
     );
     expect((outcome as { result: string }).result).toBe("task_already_closed");
     expect(called("ephemeral")).toEqual([]);
+  });
+});
+
+describe("the [Start] button on a task the agent proposed", () => {
+  const proposal = () => crypto.randomUUID();
+  const startButton = (proposalId: string) => {
+    const { blocks } = slackTaskProposalMessage({
+      locale: "en",
+      proposalId,
+      text: "The nightly build has failed three times; I can look into it.",
+    });
+    const actions = blocks.find(
+      (block) => (block as { type: string }).type === "actions",
+    ) as { elements: { action_id: string; value: string }[] };
+    return actions.elements[0];
+  };
+
+  test('the button carries action id "proposal.start", and a press of it calls the starter once for the presser', async () => {
+    const proposalId = proposal();
+    const button = startButton(proposalId);
+    expect(button?.action_id).toBe("proposal.start");
+    expect(SLACK_INTERACTION_ACTIONS.proposalStart).toBe("proposal.start");
+    expect(JSON.parse(button?.value ?? "")).toEqual({ p: proposalId });
+
+    const outcome = await send(press("proposal.start", { p: proposalId }));
+    expect((outcome as { result: string }).result).toBe("proposal:started");
+    expect(called("proposal_start").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        threadTs: THREAD_TS,
+        messageTs: CARD_TS,
+        proposalId,
+      },
+    ]);
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test.each([
+    "proposal.begin",
+    "proposal.Start",
+    "proposal.start ",
+    "proposal.start:1",
+    "task.start",
+    "task.complete",
+    "turn.continue",
+  ])(
+    "an action id the handler does not take as [Start] (%s) never calls the starter",
+    async (actionId) => {
+      await send(press(actionId, { p: proposal() }));
+      expect(called("proposal_start")).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["no proposal id", { s: SESSION, r: LINK }],
+    ["a proposal id that is no uuid", { p: "nightly-build" }],
+    ["a session beside the proposal", { p: crypto.randomUUID(), s: SESSION }],
+  ])(
+    "a [Start] value with %s is ignored and calls no starter",
+    async (_name, value) => {
+      const outcome = await send(press("proposal.start", value));
+      expect((outcome as { result: string }).result).toBe("ignored");
+      expect(called("proposal_start")).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["expired", SLACK_NOTICE_MESSAGES.en.proposalExpired],
+    ["already_started", SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted],
+    ["unavailable", SLACK_NOTICE_MESSAGES.en.proposalUnavailable],
+  ] as const)(
+    "a press the starter answers %s tells the presser alone why",
+    async (result, text) => {
+      proposalStart = result;
+      const outcome = await send(press("proposal.start", { p: proposal() }));
+      expect((outcome as { result: string }).result).toBe(`proposal:${result}`);
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      expect(JSON.stringify(told[0]?.args)).toContain(text);
+      expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
+    },
+  );
+
+  test("a press the starter answers refused adds no line: the starter told the presser why", async () => {
+    proposalStart = "refused";
+    const outcome = await send(press("proposal.start", { p: proposal() }));
+    expect((outcome as { result: string }).result).toBe("proposal:refused");
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test("a starter that throws reads as cannot start now, told to the presser", async () => {
+    proposalStart = new Error("store down");
+    const outcome = await send(press("proposal.start", { p: proposal() }));
+    expect((outcome as { result: string }).result).toBe("proposal:unavailable");
+    expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.proposalUnavailable,
+    );
   });
 });
 

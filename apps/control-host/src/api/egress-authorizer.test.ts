@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { BudgetAccountId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  createJudgmentExchangeLedger,
   createPostgresJudgmentEgress,
   createPostgresWorkerUnitOfWork,
   createProviderExchangeLedger,
@@ -12,8 +13,10 @@ import {
   admitsReservations,
   createWorkerGateway,
   hashJudgmentToken,
+  type ProviderExchangeDeps,
   type ProviderExchangeInput,
   type ProviderExchangeLedger,
+  providerExchangesOf,
   type SessionBudget,
   WorkerGatewayError,
 } from "@werft-ai/platform";
@@ -32,9 +35,11 @@ import {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGES_PATH,
   EGRESS_FEATURES_HEADER,
+  EGRESS_FIRST_HEADER_MS_HEADER,
   EGRESS_PRIVATE_DENY_PATH,
   EGRESS_USAGE_PATH,
   egressAuthorizerConfigFromEnv,
+  throttleSecondsOf,
 } from "./egress-authorizer.ts";
 import { registerWorkerRoutes } from "./routes/workers/worker.ts";
 
@@ -422,6 +427,53 @@ describe("usage reports", () => {
     // A replay prices nothing: the answer is what was charged.
     expect(await retry.json()).toEqual({ cost_usd: 0.025, priced_by: "table" });
   });
+
+  /** The row's time to its answer's head, of a report sent with `header`. */
+  async function firstHeaderMsOf(header: string | undefined) {
+    const claim = await claimed(db, gateway);
+    const exchangeId = crypto.randomUUID();
+    const response = await ask(
+      {
+        exchange_id: exchangeId,
+        session_id: claim.session_id,
+        attempt_id: claim.attempt_id,
+        usage: { model: "claude-opus-5", ...counts },
+      },
+      {
+        path: EGRESS_USAGE_PATH,
+        headers:
+          header === undefined
+            ? {}
+            : { [EGRESS_FIRST_HEADER_MS_HEADER]: header },
+      },
+    );
+    expect(response.status).toBe(200);
+    const [row] = await db
+      .select({ firstHeaderMs: schema.providerUsage.firstHeaderMs })
+      .from(schema.providerUsage)
+      .where(eq(schema.providerUsage.exchangeId, exchangeId));
+    return row?.firstHeaderMs;
+  }
+
+  test("a report's time to its answer's head is kept on the call's row", async () => {
+    expect(await firstHeaderMsOf("1234")).toBe(1234);
+  });
+
+  test("a report from a proxy that sends no time leaves the column null", async () => {
+    expect(await firstHeaderMsOf(undefined)).toBeNull();
+  });
+
+  test("the time column keeps digits only: a header carrying anything else, a body's text or a figure too long for it, is not kept and the report still counts", async () => {
+    for (const header of [
+      '{"messages":[{"role":"user","content":"hello"}]}',
+      "12 hello",
+      "-5",
+      "1.5",
+      "1234567890",
+    ]) {
+      expect([header, await firstHeaderMsOf(header)]).toEqual([header, null]);
+    }
+  });
 });
 
 describe("the provider exchange ledger route", () => {
@@ -453,13 +505,17 @@ describe("the provider exchange ledger route", () => {
     throttles = [];
     keeping = [];
     keepThrottle = (throttle) => schema.recordProviderThrottle(db, throttle);
+    const logger = createLogger({
+      sinks: [{ write: (record) => void records.push(record) }],
+    });
     withLedger = createEgressAuthorizer({
       gateway,
-      logger: createLogger({
-        sinks: [{ write: (record) => void records.push(record) }],
-      }),
-      exchanges: createProviderExchangeLedger(db, {
-        admits: async () => admitsReservations(budget),
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: createProviderExchangeLedger(db, {
+          admits: async () => admitsReservations(budget),
+        }),
+        logger,
       }),
       recordThrottle: (throttle) => {
         throttles.push(throttle);
@@ -640,6 +696,33 @@ describe("the provider exchange ledger route", () => {
     });
     expect(conflict.status).toBe(409);
     expect(await ledgerRows()).toHaveLength(1);
+  });
+
+  test("a release of another owner's exchange id is 409 and the row stays the opener's", async () => {
+    const opener = await claimed(db, gateway);
+    const exchangeId = crypto.randomUUID();
+    await send({
+      op: "open",
+      exchange_id: exchangeId,
+      session_id: opener.session_id,
+      attempt_id: opener.attempt_id,
+      reserve,
+    });
+    const other = await claimed(db, gateway);
+    const conflict = await send({
+      op: "release",
+      exchange_id: exchangeId,
+      session_id: other.session_id,
+      attempt_id: other.attempt_id,
+      reserve,
+    });
+    expect(conflict.status).toBe(409);
+    const rows = await ledgerRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      exchangeId,
+      sessionId: opener.session_id,
+    });
   });
 
   test("a usage report deletes the row; a late open then answers settled and makes none", async () => {
@@ -1003,7 +1086,7 @@ describe("the provider exchange ledger route", () => {
       expect(row?.waitSeconds).toBeGreaterThanOrEqual(55);
     });
 
-    test("keeps nothing for another status, or a 429 with no wait in whole seconds", async () => {
+    test("keeps nothing for an answer that is a failure: another 5xx, or a 503 that neither says when to come back nor names the overload or a rate limit", async () => {
       const { call } = await callOf();
       for (const headers of [
         {},
@@ -1011,17 +1094,53 @@ describe("the provider exchange ledger route", () => {
           "x-werft-provider-status": "500",
           "x-werft-provider-retry-after": "7",
         },
-        { "x-werft-provider-status": "429" },
-        limited("Wed, 21 Oct 2026 07:28:00 GMT"),
-        limited("1.5"),
-        limited("-1"),
-        limited("1234567"),
+        { "x-werft-provider-status": "503" },
+        {
+          "x-werft-provider-status": "503",
+          "x-werft-provider-error-type": "api_error",
+        },
+        {
+          "x-werft-provider-status": "502",
+          "x-werft-provider-error-type": "overloaded_error",
+        },
       ]) {
         const released = await send({ op: "release", ...call() }, { headers });
         expect(released.status).toBe(200);
       }
       expect(throttles).toEqual([]);
       expect(await throttleRows()).toEqual([]);
+    });
+
+    test("a 429 that names no wait in whole seconds, a 529 and a busy 503 are kept as long as askAgainAfter waits: the first in a row 10 s, the next doubled", async () => {
+      const { claim, call } = await callOf();
+      await send(
+        { op: "release", ...call() },
+        {
+          headers: {
+            "x-werft-provider-status": "529",
+            "x-werft-provider-asked-again": "2",
+          },
+        },
+      );
+      await Promise.all(keeping);
+      const connectionId = await connectionOf(claim.session_id);
+      expect(await throttleRows()).toEqual([
+        { connectionId, model: reserve.model, count: 1, waitSeconds: 20 },
+      ]);
+      for (const headers of [
+        { "x-werft-provider-status": "429" },
+        limited("Wed, 21 Oct 2026 07:28:00 GMT"),
+        {
+          "x-werft-provider-status": "503",
+          "x-werft-provider-error-type": "overloaded_error",
+        },
+      ]) {
+        await send({ op: "release", ...call() }, { headers });
+      }
+      await Promise.all(keeping);
+      expect(throttles.map((throttle) => throttle.retryAfterSeconds)).toEqual([
+        20, 10, 10, 10,
+      ]);
     });
 
     test("keeps nothing on an open, a renewal or a cut", async () => {
@@ -1217,6 +1336,256 @@ describe("the judgment route", () => {
     const refused = await ask({ token: TOKEN, purpose: "judgment" });
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ code: "BUDGET_EXCEEDED" });
+  });
+});
+
+describe("the judgment exchange route", () => {
+  // A request of 40,000 bytes: the estimate is a quarter of it.
+  const reserve = {
+    model: "gpt-6-luna",
+    input_tokens: 40_000,
+    output_tokens: 1_000,
+    cache_creation_input_tokens: 0,
+    cache_creation_1h_input_tokens: 0,
+    cache_read_input_tokens: 0,
+    estimated: true,
+  };
+  let records: LogRecord[];
+  let withLedgers: (request: Request) => Promise<Response>;
+
+  beforeEach(() => {
+    records = [];
+    const logger = createLogger({
+      sinks: [{ write: (record) => void records.push(record) }],
+    });
+    withLedgers = createEgressAuthorizer({
+      gateway,
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: createProviderExchangeLedger(db, {
+          admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+        }),
+        logger,
+      }),
+      judgmentExchanges: createJudgmentExchangeLedger(db),
+      token: AUTHORIZER_TOKEN,
+    });
+  });
+
+  function send(body: unknown) {
+    return withLedgers(
+      new Request(`http://authorizer.invalid${EGRESS_EXCHANGES_PATH}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${AUTHORIZER_TOKEN}`,
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
+  async function judgment() {
+    const claim = await claimed(db, gateway);
+    const workspaceId = crypto.randomUUID();
+    await db.insert(schema.workspaces).values({
+      id: workspaceId,
+      slug: `judge-${workspaceId.slice(0, 8)}`,
+      name: "judge",
+    });
+    await db
+      .update(schema.sessions)
+      .set({ workspaceId })
+      .where(eq(schema.sessions.id, claim.session_id));
+    const judgmentId = crypto.randomUUID();
+    await db.insert(schema.achievementJudgments).values({
+      id: judgmentId,
+      workspaceId,
+      ownerId: TEST_OWNER,
+      sessionId: claim.session_id,
+      trigger: "evidence",
+      status: "running",
+      nextAttemptAt: new Date(),
+      leaseToken: crypto.randomUUID(),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      tokenHash: hashJudgmentToken(crypto.randomUUID()),
+    });
+    return judgmentId;
+  }
+
+  async function rows() {
+    return db
+      .select({
+        exchangeId: schema.achievementJudgmentExchanges.exchangeId,
+        judgmentId: schema.achievementJudgmentExchanges.judgmentId,
+        released: sql<boolean>`${schema.achievementJudgmentExchanges.releasedAt} IS NOT NULL`,
+      })
+      .from(schema.achievementJudgmentExchanges);
+  }
+
+  async function totals(judgmentId: string) {
+    const [row] = await db
+      .select({
+        calls: schema.achievementJudgments.calls,
+        inputTokens: schema.achievementJudgments.inputTokens,
+        estimatedCalls: schema.achievementJudgments.estimatedCalls,
+      })
+      .from(schema.achievementJudgments)
+      .where(eq(schema.achievementJudgments.id, judgmentId));
+    return row;
+  }
+
+  test("an open makes the judgment's row once and repeating it extends it, without a session's ledger row", async () => {
+    const judgmentId = await judgment();
+    const open = {
+      op: "open",
+      exchange_id: crypto.randomUUID(),
+      judgment_id: judgmentId,
+      reserve,
+    };
+    const created = await send(open);
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ state: "open" });
+    const again = await send(open);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ state: "open" });
+    expect(await rows()).toEqual([
+      { exchangeId: open.exchange_id, judgmentId, released: false },
+    ]);
+    expect(await db.select().from(schema.providerExchanges)).toEqual([]);
+  });
+
+  test("an unknown judgment is 404, another judgment's id 409, and a body of both owners 400", async () => {
+    const judgmentId = await judgment();
+    const exchangeId = crypto.randomUUID();
+    const missing = await send({
+      op: "open",
+      exchange_id: exchangeId,
+      judgment_id: crypto.randomUUID(),
+      reserve,
+    });
+    expect(missing.status).toBe(404);
+    expect(
+      (
+        await send({
+          op: "open",
+          exchange_id: exchangeId,
+          judgment_id: judgmentId,
+          reserve,
+        })
+      ).status,
+    ).toBe(201);
+    const other = await judgment();
+    expect(
+      (
+        await send({
+          op: "open",
+          exchange_id: exchangeId,
+          judgment_id: other,
+          reserve,
+        })
+      ).status,
+    ).toBe(409);
+    const both = await send({
+      op: "open",
+      exchange_id: crypto.randomUUID(),
+      judgment_id: judgmentId,
+      session_id: crypto.randomUUID(),
+      attempt_id: "att-1",
+      reserve,
+    });
+    expect(both.status).toBe(400);
+    expect(
+      (
+        await send({
+          op: "renew",
+          exchange_id: exchangeId,
+          judgment_id: judgmentId,
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  test("a release charges nothing; a cut settles the call at once as estimated and logs it, once", async () => {
+    const judgmentId = await judgment();
+    const released = {
+      exchange_id: crypto.randomUUID(),
+      judgment_id: judgmentId,
+      reserve,
+    };
+    await send({ op: "open", ...released });
+    const release = await send({ op: "release", ...released });
+    expect(release.status).toBe(200);
+    expect(await release.json()).toEqual({ state: "released" });
+
+    const call = { ...released, exchange_id: crypto.randomUUID() };
+    await send({ op: "open", ...call });
+    const cut = await send({ op: "cut", ...call });
+    expect(cut.status).toBe(200);
+    expect(await cut.json()).toEqual({ state: "estimated" });
+    expect(await totals(judgmentId)).toEqual({
+      calls: 1,
+      inputTokens: 10_000,
+      estimatedCalls: 1,
+    });
+    const logged = records.filter(
+      (record) =>
+        record.message ===
+        "Judgment exchange cut before its answer settled as estimated",
+    );
+    expect(logged.map((record) => record.fields)).toEqual([
+      {
+        exchange_id: call.exchange_id,
+        judgment_id: judgmentId,
+        cost_usd: 0.001,
+      },
+    ]);
+    const again = await send({ op: "cut", ...call });
+    expect(await again.json()).toEqual({ state: "settled" });
+    expect((await totals(judgmentId))?.calls).toBe(1);
+    expect(await rows()).toEqual([
+      { exchangeId: released.exchange_id, judgmentId, released: true },
+    ]);
+  });
+
+  test("an API without the judgment ledger answers a judgment's exchange 404, a session's as before", async () => {
+    const judgmentId = await judgment();
+    const logger = createLogger({ sinks: [] });
+    const sessionOnly = createEgressAuthorizer({
+      gateway,
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: createProviderExchangeLedger(db, {
+          admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+        }),
+        logger,
+      }),
+      token: AUTHORIZER_TOKEN,
+    });
+    const post = (body: unknown) =>
+      sessionOnly(
+        new Request(`http://authorizer.invalid${EGRESS_EXCHANGES_PATH}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${AUTHORIZER_TOKEN}`,
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const judged = await post({
+      op: "open",
+      exchange_id: crypto.randomUUID(),
+      judgment_id: judgmentId,
+      reserve,
+    });
+    expect(judged.status).toBe(404);
+    expect(await rows()).toEqual([]);
+    const renewed = await post({
+      op: "renew",
+      exchange_id: crypto.randomUUID(),
+    });
+    expect(await renewed.json()).toEqual({ state: "gone" });
   });
 });
 
@@ -1710,12 +2079,8 @@ describe("the budget account an open holds its call on", () => {
   function authorizerWith(
     open: ProviderExchangeLedger["open"],
     records: LogRecord[] = [],
-    recordAccountRefusal?: Parameters<
-      typeof createEgressAuthorizer
-    >[0]["recordAccountRefusal"],
-    recordSessionRefusal?: Parameters<
-      typeof createEgressAuthorizer
-    >[0]["recordSessionRefusal"],
+    recordAccountRefusal?: ProviderExchangeDeps["recordAccountRefusal"],
+    recordSessionRefusal?: ProviderExchangeDeps["recordSessionRefusal"],
   ) {
     const seen: { op: string; input: ProviderExchangeInput }[] = [];
     const asked: {
@@ -1724,32 +2089,36 @@ describe("the budget account an open holds its call on", () => {
       attemptId: string;
       title?: boolean;
     }[] = [];
+    const logger = createLogger({
+      sinks: [{ write: (record) => void records.push(record) }],
+    });
     const handle = createEgressAuthorizer({
       gateway,
-      logger: createLogger({
-        sinks: [{ write: (record) => void records.push(record) }],
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: {
+          open: async (input) => {
+            seen.push({ op: "open", input });
+            return open(input);
+          },
+          renew: async () => "open",
+          release: async (input) => {
+            seen.push({ op: "release", input });
+            return "released";
+          },
+          cut: async (input) => {
+            seen.push({ op: "cut", input });
+            return { outcome: "estimated", costUsd: 0.25 };
+          },
+        },
+        logger,
+        budgetOf: async (call) => {
+          asked.push(call);
+          return { choice, turnId: "3" };
+        },
+        ...(recordAccountRefusal === undefined ? {} : { recordAccountRefusal }),
+        ...(recordSessionRefusal === undefined ? {} : { recordSessionRefusal }),
       }),
-      exchanges: {
-        open: async (input) => {
-          seen.push({ op: "open", input });
-          return open(input);
-        },
-        renew: async () => "open",
-        release: async (input) => {
-          seen.push({ op: "release", input });
-          return "released";
-        },
-        cut: async (input) => {
-          seen.push({ op: "cut", input });
-          return { outcome: "estimated", costUsd: 0.25 };
-        },
-      },
-      budgetOf: async (call) => {
-        asked.push(call);
-        return { choice, turnId: "3" };
-      },
-      ...(recordAccountRefusal === undefined ? {} : { recordAccountRefusal }),
-      ...(recordSessionRefusal === undefined ? {} : { recordSessionRefusal }),
       token: proxyAuth,
     });
     const send = (body: unknown, extra: Record<string, string> = {}) =>
@@ -2397,5 +2766,82 @@ describe("egress authorizer: the installation's hosts told again at a connection
     const older = telling(undefined);
     expect((await older.hosts()).status).toBe(404);
     expect((await older.grant()).upstream).toEqual(PRIVATE);
+  });
+});
+
+describe("throttleSecondsOf", () => {
+  const seconds = (headers: Record<string, string>) =>
+    throttleSecondsOf(new Headers(headers));
+
+  test("a busy answer waits the seconds it asked for, from the second in a row no less than 10; one that asked none waits 10 s doubled with each in a row, up to 300", () => {
+    for (const [name, headers, wait] of [
+      ["429 7s", { status: "429", ra: "7" }, 7],
+      ["429 7s second", { status: "429", ra: "7", again: "2" }, 10],
+      ["429 30s second", { status: "429", ra: "30", again: "2" }, 30],
+      ["429 none", { status: "429" }, 10],
+      ["429 date", { status: "429", ra: "Wed, 21 Oct 2026 07:28:00 GMT" }, 10],
+      ["429 1.5", { status: "429", ra: "1.5" }, 10],
+      ["429 7 digits", { status: "429", ra: "1234567" }, 10],
+      ["529 none", { status: "529" }, 10],
+      ["529 first", { status: "529", again: "1" }, 10],
+      ["529 second", { status: "529", again: "2" }, 20],
+      ["529 third", { status: "529", again: "3" }, 40],
+      ["529 ninth", { status: "529", again: "9" }, 300],
+      ["529 4s", { status: "529", ra: "4" }, 4],
+      ["503 4s", { status: "503", ra: "4" }, 4],
+      ["503 overloaded", { status: "503", type: "overloaded_error" }, 10],
+      [
+        "503 rate limit second",
+        { status: "503", type: "rate_limit_error", again: "2" },
+        20,
+      ],
+    ] as const) {
+      expect([
+        name,
+        seconds({
+          "x-werft-provider-status": headers.status,
+          ...("ra" in headers
+            ? { "x-werft-provider-retry-after": headers.ra }
+            : {}),
+          ...("again" in headers
+            ? { "x-werft-provider-asked-again": headers.again }
+            : {}),
+          ...("type" in headers
+            ? { "x-werft-provider-error-type": headers.type }
+            : {}),
+        }),
+      ]).toEqual([name, wait]);
+    }
+  });
+
+  test("a failure waits nothing: no status, another status, or a 503 that says nothing of its load", () => {
+    for (const [name, headers] of [
+      ["none", {}],
+      ["200", { "x-werft-provider-status": "200" }],
+      [
+        "500 7s",
+        {
+          "x-werft-provider-status": "500",
+          "x-werft-provider-retry-after": "7",
+        },
+      ],
+      ["503", { "x-werft-provider-status": "503" }],
+      [
+        "503 api_error",
+        {
+          "x-werft-provider-status": "503",
+          "x-werft-provider-error-type": "api_error",
+        },
+      ],
+      [
+        "502 overloaded",
+        {
+          "x-werft-provider-status": "502",
+          "x-werft-provider-error-type": "overloaded_error",
+        },
+      ],
+    ] as const) {
+      expect([name, seconds(headers)]).toEqual([name, null]);
+    }
   });
 });

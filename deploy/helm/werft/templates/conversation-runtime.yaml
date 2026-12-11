@@ -58,6 +58,9 @@ spec:
             # The credential routes are the proxy's own, not behind its forward port.
             - name: NO_PROXY
               value: {{ printf "localhost,127.0.0.1,::1,%s" $proxy | quote }}
+            # Bun's node:http follows the proxy variables only when told to.
+            - name: NODE_USE_ENV_PROXY
+              value: "1"
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
           # Healthy while its loop keeps reaching the api.

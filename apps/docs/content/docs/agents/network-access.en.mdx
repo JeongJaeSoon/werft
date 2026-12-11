@@ -1,0 +1,42 @@
+---
+title: "Allowed addresses"
+description: The list of addresses a workspace's agents may reach without a credential
+---
+
+The allowed addresses list holds the `host:port` addresses a workspace's agents may reach without a credential. Each address is allowed either for the whole workspace or for one agent. There is no console screen for it; it is read and changed only through the API.
+
+## When it opens
+
+The egress proxy asks this list about every connection to an address that is not on the operator's lists. An added address opens for new connections after at most 5 seconds, and a removed one is blocked from the next new connection. A connection already open is asked about again every 30 seconds and closed once its row is gone. A connection blocked because the address is not listed is recorded in the session as a [blocked destination](/sessions/lifecycle#blocked-destinations). Before it starts the engine, the worker sends the token each run (attempt) is given to the proxy, which binds it to the worker's source address. A question asked before that bind opens no address on this list. An attempt whose bind fails starts without the token, opens no address on this list, and leaves a `worker.egress_bind.failed` warning in the worker log. An older worker that does not bind binds its token to the source address that first asks with it. When the same token comes from another source address, the token is revoked and no address on this list opens until that attempt ends. The address asked then is recorded as a blocked destination, and the session gets a `revoke_egress_token` receipt (reason `source_address_changed`, the source address changed). A worker's bind that finds the token already bound to another source address revokes it too. No address was asked then, so nothing is recorded as a blocked destination, only the receipt (`via` `start_bind`). The next attempt opens them again with a new token. Even when listed, nothing goes to a metadata address, this installation's own addresses, or an address a credential is carried to. An address on a plaintext port (such as 80) opens unencrypted. The judging and mixed versions are in [Isolation](/run-server/self-hosting/explanation/isolation).
+
+## Who changes it
+
+A workspace admin signed in to the console reads, adds and removes addresses with their own session. Other members and API keys get 403.
+
+## Add an address
+
+Send the address to `POST /v1/workspace/egress-destinations`.
+
+```json
+{ "host": "api.example.com" }
+```
+
+- `host` is one exact name or IP address. A wildcard, scheme, path, port or zone id in it is 400 `host_invalid`.
+- `port` left out is 443.
+- `agent_id` left out or null allows the address for the whole workspace; an agent id allows it for that agent only. An id that is no agent of this workspace is 404 `agent_not_found`.
+- A host and port a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 `credential_route_host`; the host and the port are judged together. Agents reach that host and port only through that route.
+- Every address the name resolves to is judged. Metadata, loopback, link-local, multicast, reserved and unspecified addresses, this installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`.
+- When every address is private (the internal network), it is added as `private` only with `"acknowledge_private": true`; without it, 400 `private_address_unacknowledged`. Agents' code reaches an internal address with no credential and no request check, so send it only once you have checked they should. The proxy finds the session by the token each run (attempt) is given, so if an attempt's token leaks, another run on the same installation can reach the address by asking before that attempt does. The moment the attempt asks from its own address, the token is revoked, and open connections are cut within 30 seconds.
+- A name that does not resolve is 503 `unreachable`, and nothing is saved.
+- When this installation's own host list is not yet known or cannot be read, it is 503 `installation_hosts_pending` or `installation_hosts_unavailable`, and nothing is saved. A `retry` to try again soon is attached only when the cause is not yet known.
+- When the same `host:port` is already allowed for the same scope, the answer is 200 with that row as it is. A new address is 201 and leaves a receipt (`allow_egress_destination`).
+- The number of addresses is not counted.
+
+## Read and remove
+
+- `GET /v1/workspace/egress-destinations`: the whole workspace's addresses first, then each agent's, by host and port.
+- `DELETE /v1/workspace/egress-destinations/{id}`: removes that row and leaves a receipt (`remove_egress_destination`). Another workspace's id is 404.
+
+## Read next
+
+[Permissions](/agents/permissions), [Status and lifecycle](/sessions/lifecycle).

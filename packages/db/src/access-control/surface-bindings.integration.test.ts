@@ -317,7 +317,6 @@ integration("surface bindings on PostgreSQL", () => {
             ts,
             buffered: { body: "unmentioned", slackUserId: "U0PERSON" },
           },
-          100,
         ),
       );
       expect(held.outcome).toBe("held");
@@ -671,7 +670,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       bindingId: first.binding.id,
       reason: "a leak suspected",
-      text: "stopped",
       managerRoles: MANAGERS,
     });
     expect(stopped.outcome).toBe("stopped");
@@ -750,7 +748,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       bindingId,
       reason: "a leak suspected",
-      text: "stopped",
       managerRoles: MANAGERS,
     });
     expect(stopped.outcome).toBe("stopped");

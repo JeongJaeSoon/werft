@@ -17,7 +17,7 @@ const app = createApiApp({
       createUsageService({
         authorization: createAuthorizationPolicy(),
         limits: {
-          executionSlotLimit: 1,
+          executionSeats: { seats: 1, basis: "configured" },
           queuedInputLimitPerSession: 3,
           storageLimitBytes: 1e15,
           maxTurnSeconds: 60,
@@ -64,6 +64,9 @@ const app = createApiApp({
             throw new Error("not read in these tests");
           },
           usageTools: async () => {
+            throw new Error("not read in these tests");
+          },
+          usageToolFindings: async () => {
             throw new Error("not read in these tests");
           },
           usageToolCalls: async () => {

@@ -36,8 +36,8 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_tool_calls` | gauge | `tool`, `outcome` | 도구 호출 수를 지금의 결과별로. `ok`, `failed`, `denied`, `unknown`(결과가 아직 없음) |
 | `werft_provider_tokens_total` | counter | `model`, `priced_by`, `kind` | provider 호출에서 잰 토큰 수. `kind`는 `input`·`output`·`cache_read`·`cache_creation` |
 | `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | provider 추정 비용(USD). Kubernetes 인프라 비용이 아니다 |
-| `werft_provider_throttled` | gauge | `connection`, `model` | provider가 마지막 429에 적은 retry-after가 아직 지나지 않았으면 1, 지났으면 0. `model="other"`에서는 그 상태인 접힌 모델 수. 1인 동안 그 연결과 모델의 호출은 줄에 서서 차례를 기다린다. 한도가 평균 수요에 가깝거나 낮으면 줄이 풀리지 않아 배경 일이 늦거나 실패한다. 모델 회사의 한도 등급을 올려야 한다 |
-| `werft_provider_throttles_total` | counter | `connection`, `model` | provider가 호출에 retry-after(초)를 붙여 답한 429 수 |
+| `werft_provider_throttled` | gauge | `connection`, `model` | provider가 마지막으로 바쁘다고 답한 429·529·503의 기다릴 시간이 아직 지나지 않았으면 1, 지났으면 0. `model="other"`에서는 그 상태인 접힌 모델 수. 1인 동안 그 연결과 모델의 호출은 줄에 서서 차례를 기다린다. 한도가 평균 수요에 가깝거나 낮으면 줄이 풀리지 않아 배경 일이 늦거나 실패한다. 모델 회사의 한도 등급을 올려야 한다 |
+| `werft_provider_throttles_total` | counter | `connection`, `model` | provider가 호출에 바쁘다고 답한 429·529·503 수 |
 | `werft_launch_queue_sessions` | gauge | 없음 | worker launch를 기다리는 세션 수 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | 없음 | launch 대기열에서 가장 오래 기다린 세션의 대기 시간. 비면 0 |
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker Pod를 띄웠지만 들어갈 node가 없어 시작을 기다리는 세션 수. Kubernetes가 Pod를 `Unschedulable`로 둔 경우다. Docker에서는 daemon이 worker 망을 `EXECUTION_NETWORK_LIMIT`개 쥐고 있어 worker를 만들지 못한 세션도 센다 |
@@ -87,8 +87,10 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 
 ### provider 429
 
-- egress-proxy가 provider의 status와 `retry-after`를 control-host에 넘기고, control-host가 호출의 연결과 모델별로 한 행에 남긴다. 세션 호출과 대화 호출을 함께 센다.
-- status가 429이고 `retry-after`가 초 단위 정수인 답만 센다. 날짜 형식의 `retry-after`나 `retry-after` 없는 429는 세지 않는다.
+- egress-proxy가 provider의 status와 `retry-after`, 503 본문의 오류 종류, 한 호출에서 연달아 몇 번째 바쁜 답인지를 control-host에 넘기고, control-host가 호출의 연결과 모델별로 한 행에 남긴다. 세션 호출과 대화 호출을 함께 센다.
+- 바쁘다는 답만 센다. 429와 529, 그리고 `retry-after`를 주거나 본문의 오류 종류가 `overloaded_error`·`rate_limit_error`인 503이다. 그 밖의 503과 5xx는 실패라 세지 않는다.
+- 기다릴 시간은 `retry-after`가 초 단위 정수이면 그만큼이고, 연달아 두 번째부터는 적어도 10초다. `retry-after`가 없거나 날짜 형식이면 연달아 첫 번째는 10초, 그 뒤로 두 배씩 늘어 5분까지다.
+- egress-proxy는 호출을 붙잡아 둔 동안 기다림이 끝나는 바쁜 답을 워커에 넘기지 않는다. `retry-after` 초 뒤에, 없으면 1초 뒤에 줄에 다시 묻고 같은 요청을 다시 보낸다.
 - 기다릴 시각은 DB 시계로 잰다. 더 이른 시각으로 끝나는 429가 뒤에 와도 이미 남은 더 늦은 시각을 줄이지 않는다.
 - 남기기에 실패해도 호출과 그 답은 바뀌지 않는다. control-host 로그에 `Provider 429 not kept`(warn)가 남는다.
 

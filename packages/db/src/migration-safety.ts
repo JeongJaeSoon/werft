@@ -56,6 +56,7 @@ export const GROWING_TABLES: readonly string[] = [
   "push_requests",
   "receipts",
   "session_achievements",
+  "session_cleanups",
   "session_event_archives",
   "session_links",
   "session_model_usage",

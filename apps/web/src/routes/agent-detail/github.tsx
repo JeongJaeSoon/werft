@@ -2,7 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiError, type components, unwrap } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
-import { privateChannelsPending } from "@werft-ai/core";
+import {
+  AGENT_GITHUB_ACTIONS_ALLOW_MAX,
+  AGENT_GITHUB_REF_MAX_LENGTH,
+  AGENT_GITHUB_WORKFLOW_FILE,
+  githubRefNamesAgentBranch,
+  privateChannelsPending,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
@@ -108,13 +114,11 @@ function withoutRetiredApproval<T extends object>(settings: T): T {
 }
 type Draft = {
   readonly settings: Settings;
-  readonly start: string | null;
   readonly pushAttached: PushAttached;
   // What the draft was made from. A refetch after another save cannot turn
   // the draft into an overwrite: the revision it sends is the one it read.
   readonly from: {
     readonly base: Settings;
-    readonly start: string | null;
     readonly pushAttached: PushAttached;
     readonly revision: number | null;
   };
@@ -123,8 +127,8 @@ type Draft = {
 /**
  * A repository switch saves at once and raises the settings revision. A draft
  * made just before it moves along only when that save is the very next one
- * after its own base, applying the same change as the server (add, or remove
- * and clear a start that named it); a gap means another save came between, and
+ * after its own base, applying the same change as the server (add or
+ * remove); a gap means another save came between, and
  * the draft stays stale. A switch that made the first row took the push policy
  * of the release active then, which a read must show before the draft follows.
  */
@@ -146,21 +150,15 @@ function followSwitch(
         : [...settings.repositories, id]
       : settings.repositories.filter((other) => other !== id),
   });
-  const startFor = (settings: Settings, start: string | null) =>
-    start !== null && settings.repositories.includes(start) ? start : null;
-  const settings = apply(held.settings);
-  const base = apply(held.from.base);
   return {
     ...held,
-    settings,
-    start: startFor(settings, held.start),
+    settings: apply(held.settings),
     ...(pushAttached !== null && held.pushAttached === held.from.pushAttached
       ? { pushAttached }
       : {}),
     from: {
       ...held.from,
-      base,
-      start: startFor(base, held.from.start),
+      base: apply(held.from.base),
       revision: saved.revision,
       ...(pushAttached !== null ? { pushAttached } : {}),
     },
@@ -205,20 +203,6 @@ const FEATURE_HELP = {
   review: "agentGitHub.feature.reviewHelp",
   merge: "agentGitHub.feature.mergeHelp",
 } as const satisfies Record<(typeof FEATURES)[number], MessageKey>;
-const WORKFLOW_FILE = /^[A-Za-z0-9._-]+\.ya?ml$/;
-const ALLOW_MAX = 32;
-const REF_MAX = 255;
-
-/** Whether a ref pattern can name an `agent/` branch, which never runs. */
-export function refusesAgentRef(ref: string): boolean {
-  const slash = ref.indexOf("/");
-  if (slash < 0) return false;
-  const head = ref
-    .slice(0, slash)
-    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-    .replaceAll("*", "[^/]*");
-  return new RegExp(`^${head}$`).test("agent");
-}
 
 const sameEntry = (a: AllowEntry, b: AllowEntry) =>
   a.workflow === b.workflow && (a.ref ?? null) === (b.ref ?? null);
@@ -463,15 +447,18 @@ function AllowAddDialog({
       workflow: workflow.trim(),
       ...(ref.trim() === "" ? {} : { ref: ref.trim() }),
     };
-    const refused: MessageKey | null = !WORKFLOW_FILE.test(entry.workflow)
+    const refused: MessageKey | null = !AGENT_GITHUB_WORKFLOW_FILE.test(
+      entry.workflow,
+    )
       ? "agentGitHub.workflowInvalid"
-      : entry.ref !== undefined && entry.ref.length > REF_MAX
+      : entry.ref !== undefined &&
+          entry.ref.length > AGENT_GITHUB_REF_MAX_LENGTH
         ? "agentGitHub.refInvalid"
-        : entry.ref !== undefined && refusesAgentRef(entry.ref)
+        : entry.ref !== undefined && githubRefNamesAgentBranch(entry.ref)
           ? "agentGitHub.refAgent"
           : entries.some((held) => sameEntry(held, entry))
             ? "agentGitHub.duplicate"
-            : entries.length >= ALLOW_MAX
+            : entries.length >= AGENT_GITHUB_ACTIONS_ALLOW_MAX
               ? "agentGitHub.full"
               : null;
     setError(refused);
@@ -618,8 +605,6 @@ function GitHubSettings({
   });
   // The settings the server holds, or what a first save starts from.
   const base = draft?.from.base ?? data.github ?? data.legacy_defaults;
-  // `null` is a real start value, so `??` would swap it for the server's.
-  const baseStart = draft ? draft.from.start : data.start_repository_id;
   // An older server may still answer "ask", or its approval switch on beside
   // "allow": both now refuse a push.
   const legacyPush =
@@ -648,11 +633,9 @@ function GitHubSettings({
         (firstSave && base
           ? {
               settings: base,
-              start: baseStart,
               pushAttached: basePushAttached,
               from: {
                 base,
-                start: baseStart,
                 pushAttached: basePushAttached,
                 revision: data.settings_revision,
               },
@@ -665,7 +648,8 @@ function GitHubSettings({
           body: {
             expected_revision: toSave.from.revision,
             settings: withoutRetiredApproval(toSave.settings),
-            start_repository_id: toSave.start,
+            // Read by nothing now, but an API from before requires it.
+            start_repository_id: null,
             // Left out when untouched: the server keeps the row's policy, or
             // on a first save reads the release active under its lock, not
             // what this tab loaded before a switch or activation landed.
@@ -708,11 +692,9 @@ function GitHubSettings({
     }
     setDraft({
       settings: next,
-      start: baseStart,
       pushAttached: nextAttached,
       from: draft?.from ?? {
         base,
-        start: baseStart,
         pushAttached: basePushAttached,
         revision: data.settings_revision,
       },

@@ -49,6 +49,8 @@ export type FakeGitHubApiRequest = {
   /** The JSON body of a POST or PATCH, as received. */
   body?: unknown;
   status: number;
+  /** A GraphQL answer's bytes, as sent. */
+  responseBytes?: number;
 };
 
 export type FakeGitHubPullRequest = {
@@ -151,6 +153,8 @@ export type FakeGitHub = {
   setInternal(owner: string, name: string): void;
   /** While on, a recursive tree listing is cut short and says `truncated`. */
   truncateTrees(on: boolean): void;
+  /** While on, GraphQL answers a text blob of 2+ bytes cut to its first one. */
+  truncateBlobs(on: boolean): void;
   /** Points `branch` at a bundle's commit (`seedServedBranch`). */
   seedBranch(
     owner: string,
@@ -172,12 +176,16 @@ export type FakeGitHub = {
   /**
    * The next `count` REST calls (not token issues) answer a rate limit:
    * `secondary` is a 403 with `retry-after`, `primary` a 429 with
-   * `x-ratelimit-remaining: 0` and `x-ratelimit-reset`.
+   * `x-ratelimit-remaining: 0` and `x-ratelimit-reset` (GraphQL: a 200
+   * with a RATE_LIMITED error). `unheaded` is `primary` with no
+   * `x-ratelimit-*` or `retry-after` header at all. With `path`, only calls
+   * whose `/{rest}?{query}` under the repository, or `/graphql`, matches.
    */
   rateLimitNext(
     count: number,
-    limit: "primary" | "secondary",
+    limit: "primary" | "secondary" | "unheaded",
     retryAfterSeconds?: number,
+    path?: RegExp,
   ): void;
   pullRequests(owner: string, name: string): FakeGitHubPullRequest[];
   /** Merges, closes or reopens a pull request as a person on GitHub would. */
@@ -349,6 +357,45 @@ type Served = {
  * as on GitHub.
  */
 const APP_BOT_USER_ID = 9000;
+
+/** A repository's GraphQL node id, as the fake names it. */
+const nodeIdOf = (id: number) => `R_fake${id}`;
+
+/** Each of `shas` in `bare` by one `git cat-file --batch`; null where no blob is. */
+async function catBlobs(
+  bare: string,
+  shas: readonly string[],
+): Promise<(Buffer | null)[]> {
+  const child = Bun.spawn(["git", "cat-file", "--batch"], {
+    cwd: bare,
+    env: {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      HOME: bare,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+    },
+    stdin: new Blob([shas.map((sha) => `${sha}\n`).join("")]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const out = Buffer.from(await new Response(child.stdout).arrayBuffer());
+  await child.exited;
+  const blobs: (Buffer | null)[] = [];
+  let at = 0;
+  for (const _ of shas) {
+    const end = out.indexOf(10, at);
+    // `<sha> <kind> <size>`, then the object and a newline; `<sha> missing`.
+    const [, kind, size] = out.subarray(at, end).toString().split(" ");
+    at = end + 1;
+    if (size === undefined) {
+      blobs.push(null);
+      continue;
+    }
+    blobs.push(kind === "blob" ? out.subarray(at, at + Number(size)) : null);
+    at += Number(size) + 1;
+  }
+  return blobs;
+}
 
 export async function startFakeGitHub(
   options: FakeGitHubOptions,
@@ -533,6 +580,7 @@ export async function startFakeGitHub(
     const repo = served.get(key);
     return {
       id: repo?.id,
+      node_id: repo === undefined ? undefined : nodeIdOf(repo.id),
       name,
       full_name: key,
       owner: { login: owner, id: repo?.ownerId },
@@ -559,8 +607,9 @@ export async function startFakeGitHub(
   }>();
   let limited: {
     count: number;
-    limit: "primary" | "secondary";
+    limit: "primary" | "secondary" | "unheaded";
     retryAfter: number;
+    path?: RegExp | undefined;
   } = { count: 0, limit: "secondary", retryAfter: 1 };
   let rateHeaders: Record<string, string> = {};
   let failures: { count: number; status: number; path?: RegExp | undefined } = {
@@ -603,8 +652,11 @@ export async function startFakeGitHub(
   const origin = () =>
     `http://${options.hostname ?? "127.0.0.1"}:${server.port}`;
 
-  function rateLimited(): Response | undefined {
+  function rateLimited(path: string): Response | undefined {
     if (limited.count <= 0) return undefined;
+    if (limited.path !== undefined && !limited.path.test(path)) {
+      return undefined;
+    }
     limited.count -= 1;
     if (limited.limit === "secondary") {
       return Response.json(
@@ -613,6 +665,12 @@ export async function startFakeGitHub(
             "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.",
         },
         { status: 403, headers: { "retry-after": String(limited.retryAfter) } },
+      );
+    }
+    if (limited.limit === "unheaded") {
+      return Response.json(
+        { message: "API rate limit exceeded" },
+        { status: 429 },
       );
     }
     const reset = Math.ceil(now().getTime() / 1000) + limited.retryAfter;
@@ -627,6 +685,126 @@ export async function startFakeGitHub(
         },
       },
     );
+  }
+
+  // The one GraphQL query the skill reader sends: a repository's `node`
+  // with `bN: object(oid: $oN) { ... on Blob { oid text isTruncated } }`
+  // fields, read from git. A blob with a NUL is binary: no text.
+  async function graphqlAnswer(
+    grant: Issued,
+    body: { query?: unknown; variables?: Record<string, unknown> } | null,
+  ): Promise<{
+    status: number;
+    payload: unknown;
+    headers?: Record<string, string>;
+  }> {
+    const variables = body?.variables ?? {};
+    const key = [...served.entries()].find(
+      ([, repo]) => nodeIdOf(repo.id) === variables.repository,
+    )?.[0];
+    const [owner = "", name = ""] = key?.split("/") ?? [];
+    const repo = key === undefined ? undefined : served.get(key);
+    const readable =
+      repo !== undefined &&
+      (repo.private === false ||
+        (reaches(grant, owner, name) &&
+          ["read", "write"].includes(grant.permissions.contents ?? "")));
+    if (!readable) {
+      return {
+        status: 200,
+        payload: {
+          data: { node: null },
+          errors: [
+            { type: "NOT_FOUND", message: "Could not resolve to a node" },
+          ],
+        },
+      };
+    }
+    const waited = rateLimited("/graphql");
+    if (waited) {
+      const headers = Object.fromEntries(
+        [...waited.headers].filter(
+          ([name]) => name.startsWith("x-ratelimit-") || name === "retry-after",
+        ),
+      );
+      // GitHub answers GraphQL's primary limit with a 200 that names it.
+      return waited.status === 429
+        ? {
+            status: 200,
+            payload: {
+              errors: [
+                { type: "RATE_LIMITED", message: "API rate limit exceeded" },
+              ],
+            },
+            headers,
+          }
+        : { status: waited.status, payload: await waited.json(), headers };
+    }
+    const shas: string[] = [];
+    for (let n = 0; typeof variables[`o${n}`] === "string"; n += 1) {
+      const field = `b${n}: object(oid: $o${n}) { ... on Blob { oid text isTruncated } }`;
+      if (typeof body?.query !== "string" || !body.query.includes(field)) {
+        return { status: 200, payload: { errors: [{ message: "Bad query" }] } };
+      }
+      shas.push(variables[`o${n}`] as string);
+    }
+    const blobs = await catBlobs(join(root, owner, `${name}.git`), shas);
+    const node: Record<string, unknown> = { databaseId: repo.id };
+    blobs.forEach((bytes, n) => {
+      const binary = bytes?.includes(0) === true;
+      const cut = truncatedBlobs && !binary && (bytes?.byteLength ?? 0) > 1;
+      node[`b${n}`] =
+        bytes === null
+          ? null
+          : {
+              oid: shas[n],
+              text: binary
+                ? null
+                : bytes.subarray(0, cut ? 1 : undefined).toString("utf8"),
+              isTruncated: cut,
+            };
+    });
+    return { status: 200, payload: { data: { node } } };
+  }
+
+  async function graphql(request: Request, path: string): Promise<Response> {
+    const carried = installationToken(
+      request.headers.get("authorization"),
+      "token",
+    );
+    const body = (await request.json().catch(() => null)) as Parameters<
+      typeof graphqlAnswer
+    >[1];
+    let answer: {
+      status: number;
+      payload: unknown;
+      headers?: Record<string, string>;
+    };
+    if (carried === undefined) {
+      answer = { status: 401, payload: { message: "Bad credentials" } };
+    } else if (answered?.path.test("/graphql")) {
+      answer = { status: 200, payload: answered.body };
+      answered = null;
+    } else {
+      answer = await graphqlAnswer(carried[1], body);
+    }
+    const json = JSON.stringify(answer.payload);
+    apiRequests.push({
+      at: now().toISOString(),
+      method: "POST",
+      path,
+      token: carried?.[1].index ?? null,
+      ...(body === null ? {} : { body }),
+      status: answer.status,
+      responseBytes: Buffer.byteLength(json),
+    });
+    return new Response(json, {
+      status: answer.status,
+      headers: {
+        ...answer.headers,
+        "content-type": "application/json; charset=utf-8",
+      },
+    });
   }
 
   // The REST calls a forge adapter makes, with GitHub's permission rules:
@@ -662,7 +840,7 @@ export async function startFakeGitHub(
     ) {
       return notFound();
     }
-    const limit = rateLimited();
+    const limit = rateLimited(`${rest}${url.search}`);
     if (limit) return limit;
     if (
       failures.count > 0 &&
@@ -690,6 +868,7 @@ export async function startFakeGitHub(
     if (rest === "" && method === "GET") {
       return Response.json({
         id: found.id,
+        node_id: nodeIdOf(found.id),
         name,
         full_name: `${owner}/${name}`,
         owner: { login: owner, id: found.ownerId },
@@ -1366,6 +1545,13 @@ export async function startFakeGitHub(
           ? Response.json(installationRepository(key))
           : Response.json({ message: "Not Found" }, { status: 404 });
       }
+      // GHES serves GraphQL at `/api/graphql`, beside `/api/v3`.
+      if (
+        (path === "/graphql" || url.pathname === "/api/graphql") &&
+        request.method === "POST"
+      ) {
+        return await graphql(request, url.pathname);
+      }
       const tokens = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(path);
       if (tokens?.[1] && request.method === "POST") {
         return await accessTokens(request, Number(tokens[1]));
@@ -1483,6 +1669,7 @@ export async function startFakeGitHub(
   });
   let nextId = 1000;
   let truncatedTrees = false;
+  let truncatedBlobs = false;
   const ownerIds = new Map<string, number>();
   return {
     origin: origin(),
@@ -1524,8 +1711,8 @@ export async function startFakeGitHub(
         (entry) => entry.pull_number === pullNumber,
       );
     },
-    rateLimitNext(count, limit, retryAfterSeconds = 1) {
-      limited = { count, limit, retryAfter: retryAfterSeconds };
+    rateLimitNext(count, limit, retryAfterSeconds = 1, path) {
+      limited = { count, limit, retryAfter: retryAfterSeconds, path };
     },
     pullRequests(owner, name) {
       return served.get(`${owner}/${name}`)?.pulls ?? [];
@@ -1646,6 +1833,9 @@ export async function startFakeGitHub(
     },
     truncateTrees(on) {
       truncatedTrees = on;
+    },
+    truncateBlobs(on) {
+      truncatedBlobs = on;
     },
     seedBranch(owner, name, branch, bundle) {
       return seedServedBranch(

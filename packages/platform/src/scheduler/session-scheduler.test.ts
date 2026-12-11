@@ -7,12 +7,15 @@ import {
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { InstallationConfigUnavailableError } from "../limits/installation-limits.ts";
-import type { ExecutionIncarnation } from "../workers/ports/worker-unit-of-work.ts";
+import type {
+  ExecutionIncarnation,
+  LongWorkSettings,
+} from "../workers/ports/worker-unit-of-work.ts";
 import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
-import { longShare, ownerShare, SEAT_RULES } from "./launch-order.ts";
+import { type OwnerFacts, ownerThreshold, SEAT_RULES } from "./launch-order.ts";
 import type { ProxyRefusal, TurnYieldSettings } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -130,6 +133,10 @@ class MemoryStore implements SchedulerStore {
     };
   }
 
+  async awaitsTakeover() {
+    return false;
+  }
+
   async workerImageRefusals() {
     return [...this.refusals];
   }
@@ -243,6 +250,7 @@ class MemoryStore implements SchedulerStore {
         source: queueSourceKeySchema.parse("chat"),
         since: new Date(place),
         releasedAt: null,
+        waitedMs: this.storageNow() - place,
         long: this.longSessions.has(id),
       }))
       .filter(
@@ -254,10 +262,6 @@ class MemoryStore implements SchedulerStore {
       waiting: limit > 0 ? waiting : [],
       owners: [],
       truncated: false,
-      longRunning: this.live().filter((e) => this.longSessions.has(e.sessionId))
-        .length,
-      longHeld: this.live().filter((e) => this.longSessions.has(e.sessionId))
-        .length,
     };
   }
 
@@ -698,9 +702,23 @@ class MemoryStore implements SchedulerStore {
     return "requested";
   }
 
+  /** Each read of one row's kill intent, by execution id, in order. */
+  readonly desiredStateReads: string[] = [];
+
   async desiredStateOf(ref: ExecutionRef) {
+    this.desiredStateReads.push(ref.executionId);
     const row = this.executions.get(ref.executionId);
     return row && row.generation === ref.generation ? row.desiredState : null;
+  }
+
+  /** Runs as the kill requests are read, after the pass's listing. */
+  duringKillRequests: (() => void) | null = null;
+
+  async listKillRequests(backend: ActiveExecution["backend"]) {
+    this.duringKillRequests?.();
+    return this.live()
+      .filter((e) => e.backend === backend && e.desiredState === "terminated")
+      .map(({ executionId, generation }) => ({ executionId, generation }));
   }
 
   /** Terminate receipts as the store would hold them: created_at only. */
@@ -756,15 +774,35 @@ class MemoryStore implements SchedulerStore {
     });
   }
 
+  /** Each write of one row's observation, by execution id, in order. */
+  readonly observationWrites: string[] = [];
+
   async recordObservation(
     ref: ExecutionRef,
     observation: ExecutionObservation,
   ) {
+    this.observationWrites.push(ref.executionId);
     const row = this.executions.get(ref.executionId);
     if (!row) throw new Error(`unknown execution ${ref.executionId}`);
     row.observedState = observation.state;
     row.observedAt = observation.observedAt;
     row.providerRef = observation.providerRef;
+  }
+
+  /** The execution ids of each write of launches still running, in order. */
+  readonly stillRunningWrites: string[][] = [];
+
+  async recordStillRunning(refs: ExecutionRef[], observedAt: Date) {
+    this.stillRunningWrites.push(refs.map((ref) => ref.executionId));
+    for (const ref of refs) {
+      const row = this.executions.get(ref.executionId);
+      if (
+        row?.generation === ref.generation &&
+        row.observedState === "running"
+      ) {
+        row.observedAt = observedAt;
+      }
+    }
   }
 
   /** Sessions whose workspace must survive; everything else is reclaimable. */
@@ -1064,7 +1102,11 @@ class FakeBackend implements ExecutionBackend {
     }
   }
 
+  /** Every inspect asked for, by name, in order. */
+  readonly inspectCalls: string[] = [];
+
   async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
+    this.inspectCalls.push(nameOf(ref));
     // The one place a pass is demonstrably out on the network, and so the
     // place a test can make the rows move underneath it.
     this.duringInspect?.(ref);
@@ -1090,13 +1132,7 @@ class FakeBackend implements ExecutionBackend {
       launchSpec: container.launchSpec ?? null,
       observedAt: new Date(),
       providerRef: this.providerRefOf(nameOf(ref), container),
-      state: container.exited
-        ? "terminated"
-        : container.removing
-          ? "terminating"
-          : container.started === false
-            ? "pending"
-            : "running",
+      state: this.stateOf(container),
       ...(container.workerLimits === undefined
         ? {}
         : { workerLimits: container.workerLimits }),
@@ -1111,14 +1147,41 @@ class FakeBackend implements ExecutionBackend {
     };
   }
 
+  /** How many listings were asked for; a pass asks one for each of its two steps. */
+  listCalls = 0;
+  /** The next listing throws, and the one after answers again. */
+  failNextList = false;
+  /** Listed a second time under the same name, as no real provider should. */
+  listedTwice = new Set<string>();
+
   async listManaged(): Promise<ManagedExecution[]> {
-    return [...this.containers.entries()].map(([name, c]) => ({
-      executionId: name.split("#")[0] ?? name,
-      generation: c.generation,
-      providerRef: this.providerRefOf(name, c),
-      sessionId: c.sessionId,
-      state: c.exited ? "terminated" : "running",
-    }));
+    this.listCalls += 1;
+    if (this.failNextList) {
+      this.failNextList = false;
+      throw new Error("daemon unreachable");
+    }
+    return [...this.containers.entries()].flatMap(([name, c]) => {
+      const listed: ManagedExecution = {
+        current: !this.staleFor.has(name),
+        executionId: name.split("#")[0] ?? name,
+        generation: c.generation,
+        providerRef: this.providerRefOf(name, c),
+        sessionId: c.sessionId,
+        state: this.stateOf(c),
+      };
+      return this.listedTwice.has(name) ? [listed, listed] : [listed];
+    });
+  }
+
+  /** One state for a listing and an inspect, as one provider reports it. */
+  private stateOf(container: Container): ManagedExecution["state"] {
+    return container.exited
+      ? "terminated"
+      : container.removing
+        ? "terminating"
+        : container.started === false
+          ? "pending"
+          : "running";
   }
 
   /** Hand-seeded containers have no id; they are named like before. */
@@ -1208,7 +1271,10 @@ function harness(
     engineOfKind?: (kind: string) => string | undefined;
     idleStopsPerPass?: number;
     imageRuntime?: ImageRuntime;
+    longWork?: () => Promise<LongWorkSettings>;
+    now?: () => Date;
     olderImages?: { image: string; runtime: ImageRuntime }[];
+    passIntervalMs?: number;
     ownerSharePercent?: number;
     proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
     resources?: ExecutionResources;
@@ -1239,6 +1305,10 @@ function harness(
         ? {}
         : { workspaceTtls: options.workspaceTtls }),
       ...(options.stop === undefined ? {} : { stop: options.stop }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.passIntervalMs === undefined
+        ? {}
+        : { passIntervalMs: options.passIntervalMs }),
       ...(options.imageRuntime === undefined
         ? {}
         : { imageRuntime: options.imageRuntime }),
@@ -1266,6 +1336,7 @@ function harness(
       ...(options.ownerSharePercent === undefined
         ? {}
         : { ownerSharePercent: options.ownerSharePercent }),
+      ...(options.longWork === undefined ? {} : { longWork: options.longWork }),
       ...(options.turnYield === undefined
         ? {}
         : { turnYield: options.turnYield }),
@@ -1285,6 +1356,39 @@ function harness(
     });
   return { backend, logger, reclaim, records, run, store };
 }
+
+/**
+ * The line read with each waiting session's owner running `running` of it
+ * elsewhere, and `others` as they are given.
+ */
+function ownersRunning(
+  h: ReturnType<typeof harness>,
+  running: (sessionId: string) => number,
+  others: OwnerFacts[] = [],
+) {
+  const inspect = h.store.inspectDemand.bind(h.store);
+  h.store.inspectDemand = async (input) => {
+    const demand = await inspect(input);
+    return {
+      ...demand,
+      owners: [
+        ...demand.waiting.map((session) => ({
+          owner: session.owner,
+          running: running(session.sessionId),
+          releasedAt: null,
+          lastSource: null,
+        })),
+        ...others,
+      ],
+    };
+  };
+}
+
+/** The sessions the pass's launches are for. */
+const launchedSessions = (
+  h: ReturnType<typeof harness>,
+  launched: readonly ExecutionRef[],
+) => launched.map((ref) => h.store.executions.get(ref.executionId)?.sessionId);
 
 describe("worker image per session", () => {
   const current: ImageRuntime = {
@@ -1388,7 +1492,7 @@ describe("worker image per session", () => {
         imageRuntime: current,
       });
       const codexSession = on(store, "codex_app_server");
-      const unknown = on(store, "pi_coding_agent");
+      const unknown = on(store, "other_runtime");
       const unnamed = store.addUnassigned(1)[0] as string;
       const claudeSession = on(store, "claude_agent_sdk");
       store.pointers.set(unknown, {
@@ -5218,6 +5322,497 @@ describe("runScheduler launch failures", () => {
   });
 });
 
+describe("a pass over launches still running", () => {
+  const LIMITS = { maxTurnSeconds: 600, providerMaxRetries: 2 };
+  const ref = (executionId: string) => ({ executionId, generation: 1 });
+
+  /**
+   * Three launches a worker claimed, each last recorded running on the very
+   * container the provider still lists.
+   */
+  function threeRunning(
+    options: Parameters<typeof harness>[1] = {},
+    overrides: Partial<Launch> = {},
+  ) {
+    const h = harness(10, options);
+    const rows = ["exec-1", "exec-2", "exec-3"].map((executionId) => {
+      const row = h.store.seedActive({
+        claimed: true,
+        executionId,
+        observedState: "running",
+        providerRef: `ctr-${executionId}`,
+        ...overrides,
+      });
+      h.backend.containers.set(`${executionId}#1`, {
+        exited: false,
+        generation: 1,
+        operationId: row.operationId ?? "op",
+        sessionId: row.sessionId,
+      });
+      return row;
+    });
+    return { ...h, rows };
+  }
+
+  test("is told from one listing and one read of the kill requests, and recorded in one write", async () => {
+    const at = new Date("2026-12-08T03:00:00.000Z");
+    const { backend, rows, run, store } = threeRunning({ now: () => at });
+
+    const summary = await run();
+
+    expect(backend.inspectCalls).toEqual([]);
+    expect(store.desiredStateReads).toEqual([]);
+    expect(store.observationWrites).toEqual([]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-2", "exec-3"]]);
+    expect(rows.map((row) => row.observedAt?.toISOString())).toEqual([
+      "2026-12-08T03:00:00.000Z",
+      "2026-12-08T03:00:00.000Z",
+      "2026-12-08T03:00:00.000Z",
+    ]);
+    // One listing for this step, one for the resources nobody owns.
+    expect(backend.listCalls).toBe(2);
+    expect(summary.activeBefore).toBe(3);
+    expect(summary.activeAfter).toBe(3);
+    expect(summary.terminatedObserved).toEqual([]);
+    expect(backend.terminateCalls).toEqual([]);
+  });
+
+  test("a pass with no launch open asks the provider for no listing of its own", async () => {
+    const { backend, run, store } = harness();
+    await run();
+    // Only the one for the resources nobody owns.
+    expect(backend.listCalls).toBe(1);
+    expect(store.stillRunningWrites).toEqual([]);
+  });
+
+  test("one that ends after the listing is left as it is, and the next pass finds it gone", async () => {
+    const { backend, rows, run, store } = threeRunning();
+    // After the listing answered and before the pass ends.
+    store.duringKillRequests = () => {
+      backend.containers.delete("exec-2#1");
+    };
+
+    const listedAlive = await run();
+    expect(backend.inspectCalls).toEqual([]);
+    expect(listedAlive.terminatedObserved).toEqual([]);
+    expect(rows[1]?.slotReleased).toBe(false);
+
+    store.duringKillRequests = null;
+    const next = await run();
+    expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+    expect(next.terminatedObserved).toEqual([ref("exec-2")]);
+    expect(store.confirmedGone).toEqual(["exec-2"]);
+    expect(rows[1]?.slotReleased).toBe(true);
+    expect(store.stillRunningWrites).toEqual([
+      ["exec-1", "exec-2", "exec-3"],
+      ["exec-1", "exec-3"],
+    ]);
+  });
+
+  test("one the listing shows exited is inspected, reclaimed pinned to what was inspected, and its slot handed back", async () => {
+    const { backend, rows, run, store } = threeRunning();
+    const container = backend.containers.get("exec-2#1");
+    if (!container) throw new Error("no container");
+    container.exited = true;
+
+    const summary = await run();
+
+    expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+    expect(backend.terminateCalls).toEqual([ref("exec-2")]);
+    expect(backend.terminateOptions).toEqual([{ providerRef: "ctr-exec-2" }]);
+    expect(summary.terminatedObserved).toEqual([ref("exec-2")]);
+    expect(rows[1]?.slotReleased).toBe(true);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("a terminate that commits while the pass is out for the listing is carried out in that pass, after an inspect", async () => {
+    const { backend, rows, run, store } = threeRunning();
+    store.duringKillRequests = () => {
+      const row = rows[1];
+      if (row) row.desiredState = "terminated";
+    };
+
+    const summary = await run();
+
+    expect(summary.killed).toEqual([ref("exec-2")]);
+    // The kill reads the worker's last word before it removes the resource.
+    expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+    expect(backend.terminateCalls).toEqual([ref("exec-2")]);
+    expect(store.desiredStateReads).toEqual(["exec-2"]);
+    expect(rows[1]?.slotReleased).toBe(true);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("one built under an older isolation contract is inspected before it is torn down", async () => {
+    const { backend, run, store } = threeRunning();
+    backend.staleFor.add("exec-2#1");
+    const order: string[] = [];
+    backend.duringInspect = (inspected) =>
+      order.push(`inspect ${nameOf(inspected)}`);
+    backend.duringTerminate = (terminated) =>
+      order.push(`terminate ${nameOf(terminated)}`);
+
+    const summary = await run();
+
+    expect(summary.replaced).toEqual([ref("exec-2")]);
+    expect(order).toEqual(["inspect exec-2#1", "terminate exec-2#1"]);
+    // Pinned to the container that was inspected, not to the name.
+    expect(backend.terminateOptions).toEqual([
+      { providerRef: "ctr-exec-2", waitForExit: false },
+    ]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("one started with other worker limits is inspected before it is torn down", async () => {
+    const { backend, rows, run, store } = threeRunning(
+      { resources: { ...RESOURCES, workerLimits: LIMITS } },
+      { resources: { ...RESOURCES, workerLimits: LIMITS } },
+    );
+    const row = rows[1];
+    if (!row) throw new Error("no row");
+    row.resources = {
+      ...RESOURCES,
+      workerLimits: { maxTurnSeconds: 300, providerMaxRetries: 2 },
+    };
+    const order: string[] = [];
+    backend.duringInspect = (inspected) =>
+      order.push(`inspect ${nameOf(inspected)}`);
+    backend.duringTerminate = (terminated) =>
+      order.push(`terminate ${nameOf(terminated)}`);
+
+    const summary = await run();
+
+    expect(summary.replaced).toEqual([ref("exec-2")]);
+    expect(order).toEqual(["inspect exec-2#1", "terminate exec-2#1"]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("one on a retracted worker image is inspected before it is torn down", async () => {
+    const runtime: ImageRuntime = {
+      engine: "claude",
+      sdkVersion: "0.3.280",
+      cliVersion: "2.1.280",
+      profileDigestScheme: 1,
+    };
+    const { backend, rows, run, store } = threeRunning({
+      imageRuntime: runtime,
+      retractedImages: [
+        {
+          image: "worker:previous",
+          runtime: { ...runtime, sdkVersion: "0.3.270" },
+        },
+      ],
+    });
+    const row = rows[1];
+    if (!row) throw new Error("no row");
+    // As the backend pinned the retracted reference when it was reserved.
+    row.image = "sha256:worker:previous";
+    const order: string[] = [];
+    backend.duringInspect = (inspected) =>
+      order.push(`inspect ${nameOf(inspected)}`);
+    backend.duringTerminate = (terminated) =>
+      order.push(`terminate ${nameOf(terminated)}`);
+
+    const summary = await run();
+
+    expect(summary.replaced).toEqual([ref("exec-2")]);
+    expect(order).toEqual(["inspect exec-2#1", "terminate exec-2#1"]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test.each([
+    [
+      "its limits are on the resource alone",
+      (row: Launch) => {
+        row.resources = null;
+      },
+    ],
+    [
+      "no worker claimed it",
+      (row: Launch) => {
+        row.claimed = false;
+      },
+    ],
+    [
+      "it was never recorded running",
+      (row: Launch) => {
+        row.observedState = "pending";
+      },
+    ],
+    [
+      "the row names another resource than the one listed",
+      (row: Launch) => {
+        row.providerRef = "ctr-exec-2-before";
+      },
+    ],
+    [
+      "it waited for room and no pass has seen it find some",
+      (row: Launch) => {
+        row.capacityWaitSince = new Date(0);
+      },
+    ],
+  ])(
+    "one is inspected, not taken at the listing's word, when %s",
+    async (_why, change) => {
+      const { backend, rows, run, store } = threeRunning(
+        { resources: { ...RESOURCES, workerLimits: LIMITS } },
+        { resources: { ...RESOURCES, workerLimits: LIMITS } },
+      );
+      const row = rows[1];
+      if (!row) throw new Error("no row");
+      change(row);
+
+      const summary = await run();
+
+      expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+      expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+      // Found running under the current contract: recorded, nothing removed.
+      expect(store.observationWrites).toEqual(["exec-2"]);
+      expect(row.observedState).toBe("running");
+      expect(row.providerRef).toBe("ctr-exec-2");
+      expect(backend.terminateCalls).toEqual([]);
+      expect(summary.terminatedObserved).toEqual([]);
+    },
+  );
+
+  test("one the provider lists twice is inspected", async () => {
+    const { backend, run, store } = threeRunning();
+    backend.listedTwice.add("exec-2#1");
+
+    await run();
+
+    expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("a listing that fails leaves every launch to its own inspect, and says so", async () => {
+    const { backend, records, run, store } = threeRunning();
+    backend.failNextList = true;
+
+    const summary = await run();
+
+    expect(backend.inspectCalls).toEqual(["exec-1#1", "exec-2#1", "exec-3#1"]);
+    expect(store.stillRunningWrites).toEqual([]);
+    expect(store.observationWrites).toEqual(["exec-1", "exec-2", "exec-3"]);
+    expect(summary.reconcileFailed).toEqual([]);
+    expect(
+      records.filter(
+        (r) =>
+          r.message === "Listing execution resources failed; each is inspected",
+      ),
+    ).toEqual([
+      {
+        fields: { error: "daemon unreachable" },
+        level: "warn",
+        message: "Listing execution resources failed; each is inspected",
+      },
+    ]);
+  });
+});
+
+describe("a pass that launches past its time", () => {
+  /** A clock only the test moves. */
+  function clockAt(start = "2026-12-08T03:00:00.000Z") {
+    let at = Date.parse(start);
+    return {
+      advance: (ms: number) => {
+        at += ms;
+      },
+      now: () => new Date(at),
+    };
+  }
+
+  /**
+   * Ten sessions in line for ten free slots, on a provider that takes three
+   * seconds to build each, under a pass interval of five.
+   */
+  function slowLine(options: Parameters<typeof harness>[1] = {}) {
+    const clock = clockAt();
+    const h = harness(10, {
+      now: clock.now,
+      passIntervalMs: 5_000,
+      ...options,
+    });
+    const line = h.store.addUnassigned(10);
+    const order: string[] = [];
+    h.backend.duringEnsure = (intent) => {
+      order.push(`ensure ${line.indexOf(intent.sessionId)}`);
+      clock.advance(3_000);
+    };
+    h.backend.duringTerminate = (terminated) =>
+      order.push(`terminate ${nameOf(terminated)}`);
+    return { ...h, clock, line, order };
+  }
+
+  test("stops reserving two intervals after its first launch and says more; the passes after it take the rest of the line in order", async () => {
+    const { line, order, records, run } = slowLine();
+
+    // Launches begin at 0, 3, 6 and 9 seconds; at 12 the ten seconds are up.
+    const first = await run();
+    expect(first.launched).toHaveLength(4);
+    expect(first.moreToLaunch).toBe(true);
+    expect(order).toEqual(["ensure 0", "ensure 1", "ensure 2", "ensure 3"]);
+    expect(
+      records.filter(
+        (r) =>
+          r.message ===
+          "Launching stopped at the pass's time; the next pass goes on",
+      ),
+    ).toEqual([
+      {
+        fields: { free: 6, launched_count: 4 },
+        level: "info",
+        message: "Launching stopped at the pass's time; the next pass goes on",
+      },
+    ]);
+
+    const second = await run();
+    expect(second.launched).toHaveLength(4);
+    expect(second.moreToLaunch).toBe(true);
+
+    const third = await run();
+    expect(third.launched).toHaveLength(2);
+    expect(third.moreToLaunch).toBe(false);
+    expect(order.slice(4)).toEqual([
+      "ensure 4",
+      "ensure 5",
+      "ensure 6",
+      "ensure 7",
+      "ensure 8",
+      "ensure 9",
+    ]);
+    expect(line).toHaveLength(10);
+  });
+
+  test.each([
+    // Launches begin at 0 and 5 seconds; at 10 the time is up exactly.
+    [5_000, 2],
+    // At 0, 4.999 and 9.998 seconds: the third begins just inside it.
+    [4_999, 3],
+  ])(
+    "launches that take %i ms each: %i begin before two intervals of five seconds are up",
+    async (buildMs, launched) => {
+      const clock = clockAt();
+      const { backend, run, store } = harness(10, {
+        now: clock.now,
+        passIntervalMs: 5_000,
+      });
+      store.addUnassigned(10);
+      backend.duringEnsure = () => clock.advance(buildMs);
+
+      const summary = await run();
+
+      expect(summary.launched).toHaveLength(launched);
+      expect(summary.moreToLaunch).toBe(true);
+    },
+  );
+
+  test("a caller that names no interval gets the whole line in one pass", async () => {
+    const clock = clockAt();
+    const { backend, run, store } = harness(10, { now: clock.now });
+    store.addUnassigned(10);
+    backend.duringEnsure = () => clock.advance(3_000);
+
+    const summary = await run();
+
+    expect(summary.launched).toHaveLength(10);
+    expect(summary.moreToLaunch).toBe(false);
+  });
+
+  test("the pass after one cut short hands back an exited worker's slot and carries out a kill before it launches again", async () => {
+    const { backend, order, run, store } = slowLine();
+    const cut = await run();
+    expect(cut.moreToLaunch).toBe(true);
+    const [exited, asked] = cut.launched;
+    if (!exited || !asked) throw new Error("nothing launched");
+    // While the cut pass was launching: one worker ended its session and
+    // exited, and another launch was asked to go.
+    const exitedRow = claimLaunchOf(store, nameOf(exited));
+    const container = backend.containers.get(nameOf(exited));
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    store.unassigned.delete(exitedRow.sessionId);
+    const askedRow = claimLaunchOf(store, nameOf(asked));
+    askedRow.desiredState = "terminated";
+    store.unassigned.delete(askedRow.sessionId);
+    order.length = 0;
+
+    const next = await run();
+
+    expect(next.terminatedObserved).toEqual([exited, asked]);
+    expect(next.killed).toEqual([asked]);
+    expect(exitedRow.slotReleased).toBe(true);
+    expect(askedRow.slotReleased).toBe(true);
+    // Reclaimed and killed first, then four more of the line.
+    expect(order).toEqual([
+      `terminate ${nameOf(exited)}`,
+      `terminate ${nameOf(asked)}`,
+      "ensure 4",
+      "ensure 5",
+      "ensure 6",
+      "ensure 7",
+    ]);
+    expect(next.launched).toHaveLength(4);
+    expect(next.moreToLaunch).toBe(true);
+  });
+
+  test("time spent passing over sessions that cannot launch does not count: the ones behind them are launched", async () => {
+    const runtime: ImageRuntime = {
+      engine: "claude",
+      sdkVersion: "0.3.280",
+      cliVersion: "2.1.280",
+      profileDigestScheme: 1,
+    };
+    const clock = clockAt();
+    const { backend, run, store } = harness(10, {
+      engineOfKind: (kind) =>
+        kind === "claude_agent_sdk" ? "claude" : "codex",
+      imageRuntime: runtime,
+      now: clock.now,
+      passIntervalMs: 5_000,
+    });
+    // Three sessions of an engine no listed image runs, then two that launch.
+    const waiting = store.addUnassigned(3);
+    for (const id of waiting) store.runtimeKinds.set(id, "codex_app_server");
+    const launchable = store.addUnassigned(2);
+    for (const id of launchable) store.runtimeKinds.set(id, "claude_agent_sdk");
+    // Judging each session takes six seconds: eighteen before the first
+    // that can launch, more than the pass's ten.
+    const read = store.pointerRuntimeOf.bind(store);
+    store.pointerRuntimeOf = async (sessionId) => {
+      clock.advance(6_000);
+      return read(sessionId);
+    };
+    backend.duringEnsure = () => clock.advance(3_000);
+
+    const summary = await run();
+
+    expect(summary.waitingForEngine).toEqual(waiting);
+    expect(backend.ensureCalls.map((intent) => intent.sessionId)).toEqual(
+      launchable,
+    );
+    expect(summary.launched).toHaveLength(2);
+    expect(summary.moreToLaunch).toBe(false);
+  });
+
+  test("an interval that is not a time is refused", async () => {
+    const { backend, logger, store } = harness();
+    for (const passIntervalMs of [-1, Number.NaN]) {
+      await expect(
+        runScheduler({
+          backend,
+          image: "worker:test",
+          logger,
+          passIntervalMs,
+          resources: RESOURCES,
+          slotLimit: 1,
+          store,
+        }),
+      ).rejects.toThrow("passIntervalMs");
+    }
+  });
+});
+
 describe("queue samples", () => {
   test("a pass ends with one sample carrying its slot limit", async () => {
     const { run, store } = harness(3);
@@ -6512,6 +7107,38 @@ describe("a launch without room on the host", () => {
     expect(row.nonce).toBeNull();
     expect(row.nonceExpiresAt).toBeNull();
   });
+
+  test("with no room on the host for anyone, seven passes in a row fail nothing, and the pass after room comes back launches it", async () => {
+    const h = harness(10);
+    // The daemon has no network address left: every build is refused.
+    h.backend.roomLimit = 0;
+    const [sessionId] = h.store.addUnassigned(1);
+    if (!sessionId) throw new Error("no session");
+
+    for (let pass = 0; pass < 7; pass += 1) {
+      h.store.elapse(11 * 60_000);
+      const summary = await h.run();
+      expect(summary.waitingForRoom).toHaveLength(1);
+      expect(summary.failedLaunches).toEqual([]);
+      expect(summary.launchesQuarantined).toEqual([]);
+    }
+    const [row] = h.store.executions.values();
+    if (!row) throw new Error("no row");
+    expect(h.backend.ensureCalls).toHaveLength(7);
+    expect(row.launchFailureCount).toBe(0);
+    expect(row.desiredState).toBe("running");
+    expect(row.slotReleased).toBe(false);
+    expect(h.store.launchFailures).toEqual([]);
+    expect(h.store.quarantined.size).toBe(0);
+    expect(roomLogs(h.records)).toHaveLength(1);
+
+    h.backend.roomLimit = undefined;
+    const freed = await h.run();
+
+    expect(freed.waitingForRoom).toEqual([]);
+    expect(h.backend.containers.has(`${row.executionId}#1`)).toBe(true);
+    expect(h.store.launchFailures).toEqual([]);
+  });
 });
 
 describe("a full slot limit", () => {
@@ -6571,36 +7198,22 @@ describe("a full slot limit", () => {
     ]);
   });
 
-  test("with no slot free a session past its owner's share asks no idle worker to stop", async () => {
-    const h = harness(1);
-    const idle = idleWorker(h, "idle-a", 1_000);
-    h.store.addUnassigned(1);
-    // The owner of the session in line already runs its share elsewhere.
-    const inspect = h.store.inspectDemand.bind(h.store);
-    h.store.inspectDemand = async (input) => {
-      const demand = await inspect(input);
-      return {
-        ...demand,
-        owners: demand.waiting.map((session) => ({
-          owner: session.owner,
-          running: ownerShare(1),
-          releasedAt: null,
-          lastSource: null,
-        })),
-      };
-    };
+  test("with no slot free a session whose owner already runs slots, first in line, asks an idle worker to stop, and so does the one behind it", async () => {
+    const h = harness(2);
+    const older = idleWorker(h, "idle-a", 1_000);
+    const newer = idleWorker(h, "idle-b", 2_000);
+    h.store.addUnassigned(2);
+    // The owners of both sessions in line already run slots elsewhere, as
+    // many as the per-owner percent setting counts for two slots.
+    ownersRunning(h, () => ownerThreshold(2));
 
     const summary = await h.run();
 
     expect(summary.launched).toEqual([]);
-    expect(summary.idleWorkersStopped).toEqual([]);
-    expect(idle.row.drainRequestedAt).toBeUndefined();
-    // Under its owner's share the same session does ask for the slot.
-    h.store.inspectDemand = inspect;
-    expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
+    expect(summary.idleWorkersStopped).toEqual([older.ref, newer.ref]);
   });
 
-  test("the installation's own share decides whose demand asks an idle worker to stop", async () => {
+  test("the installation's per-owner percent setting does not change how many idle workers a full line asks to stop", async () => {
     const pass = async (ownerSharePercent?: number) => {
       const h = harness(
         10,
@@ -6608,48 +7221,46 @@ describe("a full slot limit", () => {
       );
       for (let i = 0; i < 10; i += 1) idleWorker(h, `idle-${i}`, 1_000 + i);
       h.store.addUnassigned(1);
-      const inspect = h.store.inspectDemand.bind(h.store);
-      h.store.inspectDemand = async (input) => {
-        const demand = await inspect(input);
-        return {
-          ...demand,
-          owners: demand.waiting.map((session) => ({
-            owner: session.owner,
-            running: 1,
-            releasedAt: null,
-            lastSource: null,
-          })),
-        };
-      };
+      ownersRunning(h, () => 1);
       return (await h.run()).idleWorkersStopped.length;
     };
-    // One slot is the default share of ten and two is 20%'s: the owner
-    // running one borrows only at the default.
-    expect(ownerShare(10)).toBe(1);
-    expect(ownerShare(10, 20)).toBe(2);
-    expect(await pass()).toBe(0);
+    // Of ten slots the default percent counts one and 20% counts two: the
+    // owner running one reaches that count at the default only.
+    expect(ownerThreshold(10)).toBe(1);
+    expect(ownerThreshold(10, 20)).toBe(2);
+    expect(await pass()).toBe(1);
     expect(await pass(20)).toBe(1);
   });
 
-  test("long work the share holds back asks no idle worker to stop", async () => {
+  test("an idle worker's slot goes to the session whose owner runs fewer before the one whose owner runs more ahead of it in line", async () => {
+    const h = harness(1);
+    const idle = idleWorker(h, "idle-a", 1_000);
+    const [past, under] = h.store.addUnassigned(2);
+    ownersRunning(h, (sessionId) =>
+      sessionId === past ? ownerThreshold(1) : 0,
+    );
+
+    expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
+    const container = h.backend.containers.get(nameOf(idle.ref));
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    const next = await h.run();
+
+    expect(launchedSessions(h, next.launched)).toEqual([under]);
+  });
+
+  test("long work in line with every slot taken asks an idle worker to stop, as short work does", async () => {
     const h = harness(1);
     const idle = idleWorker(h, "idle-a", 1_000);
     const [waiting] = h.store.addUnassigned(1);
-    // The idle worker's session is long work, and long work's share is one.
-    expect(longShare(1)).toBe(1);
+    // The one slot is long work's already, and long work waits for it.
     h.store.longSessions.add(idle.row.sessionId);
     h.store.longSessions.add(waiting as string);
 
-    const summary = await h.run();
-
-    expect(summary.idleWorkersStopped).toEqual([]);
-    expect(idle.row.drainRequestedAt).toBeUndefined();
-    // Short work in its place does ask for the slot.
-    h.store.longSessions.delete(waiting as string);
     expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
   });
 
-  test("a pass that holds long work back reads the line once, launches what is behind it, and has the long launches counted again", async () => {
+  test("four free slots, three long sessions ahead of a short one in line: one read of the line launches the short session first and then all three long ones", async () => {
     const h = harness(4);
     const [long1, long2, long3, short1] = h.store.addUnassigned(4) as [
       string,
@@ -6665,54 +7276,44 @@ describe("a full slot limit", () => {
       if (reads.length > 5) throw new Error("the line is read again and again");
       return inspect(input);
     };
-    const reserved: Array<[string, number | undefined]> = [];
+    const reserved: string[] = [];
     const reserve = h.store.reserveLaunch.bind(h.store);
     h.store.reserveLaunch = async (input) => {
-      reserved.push([input.sessionId, input.long?.slots]);
+      reserved.push(input.sessionId);
       return reserve(input);
     };
 
     const summary = await h.run();
 
-    // Two slots of four are long work's: the third long session waits.
-    expect(longShare(4)).toBe(2);
-    expect(summary.launched).toHaveLength(3);
+    // Long work takes three of the four slots: nothing holds it to fewer.
+    expect(summary.launched).toHaveLength(4);
     expect(reads).toHaveLength(1);
-    expect(reserved).toEqual([
-      [long1, longShare(4)],
-      [long2, longShare(4)],
-      [short1, undefined],
-    ]);
+    expect(reserved).toEqual([short1, long1, long2, long3]);
   });
 
-  test("a session carrying a yielded long turn back into its place has the long share judged again when it is reserved", async () => {
+  test("a session carrying a yielded long turn back launches after the short session behind it in line", async () => {
     const h = harness(4);
     const [back, short1] = h.store.addUnassigned(2) as [string, string];
     const inspect = h.store.inspectDemand.bind(h.store);
     h.store.inspectDemand = async (input) => {
       const demand = await inspect(input);
-      const carried = demand.waiting.some((w) => w.sessionId === back);
       return {
         ...demand,
         waiting: demand.waiting.map((w) =>
           w.sessionId === back ? { ...w, long: true, carriesYield: true } : w,
         ),
-        longRunning: demand.longRunning + (carried ? 1 : 0),
       };
     };
-    const reserved: Array<[string, number | undefined]> = [];
+    const reserved: string[] = [];
     const reserve = h.store.reserveLaunch.bind(h.store);
     h.store.reserveLaunch = async (input) => {
-      reserved.push([input.sessionId, input.long?.slots]);
+      reserved.push(input.sessionId);
       return reserve(input);
     };
 
     await h.run();
 
-    expect(reserved).toEqual([
-      [back, longShare(4)],
-      [short1, undefined],
-    ]);
+    expect(reserved).toEqual([short1, back]);
   });
 
   test("asks ten at most in one pass, and the rest on the next", async () => {
@@ -6969,12 +7570,10 @@ describe("a full slot limit", () => {
 });
 
 describe("turns asked to yield", () => {
-  const YIELD = {
-    enabled: true,
-    afterSec: SEAT_RULES.turnYieldAfterSec,
-    holdSec: SEAT_RULES.slotHoldSec,
-  };
-  const LONG_S = YIELD.afterSec * 2;
+  const YIELD = { enabled: true, holdSec: SEAT_RULES.slotHoldSec };
+  /** Long work's turn time: a turn is asked once it ran past it. */
+  const AFTER_S = SEAT_RULES.longTurnSec;
+  const LONG_S = AFTER_S * 2;
 
   /** A claimed worker whose turn has run `ranS` seconds. */
   function runningTurn(
@@ -7004,6 +7603,8 @@ describe("turns asked to yield", () => {
       source: queueSourceKeySchema.parse("chat"),
       ranMs: ranS * 1_000,
       asked: false,
+      requestedAt: new Date(Date.now() - ranS * 1_000),
+      yieldedRecently: false,
     };
     h.store.slotTurns.push(turn);
     return turn;
@@ -7012,10 +7613,10 @@ describe("turns asked to yield", () => {
   const refsOf = (turns: SlotTurn[]) =>
     turns.map(({ executionId, generation }) => ({ executionId, generation }));
 
-  test("a pass with every slot taken asks a turn that ran the yield time to stop for a session that waits, and asks it once", async () => {
+  test("a pass with every slot taken asks a turn that ran past the yield time to stop for a session that waits, and asks it once", async () => {
     const h = harness(2, { turnYield: async () => YIELD });
-    const long = runningTurn(h, "busy-long", YIELD.afterSec);
-    runningTurn(h, "busy-short", YIELD.afterSec - 1);
+    const long = runningTurn(h, "busy-long", AFTER_S + 1);
+    runningTurn(h, "busy-short", AFTER_S);
     h.store.addUnassigned(1);
 
     const first = await h.run();
@@ -7049,6 +7650,36 @@ describe("turns asked to yield", () => {
       sessionId: idle.sessionId,
     });
     h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(summary.idleWorkersStopped).toHaveLength(1);
+    expect(summary.yieldsRequested).toEqual([]);
+    expect(long.asked).toBe(false);
+  });
+
+  test("a session whose owner already runs slots asks an idle worker to stop and no turn to yield: the slot coming back is counted once", async () => {
+    const h = harness(3, { turnYield: async () => YIELD });
+    const long = runningTurn(h, "busy-long", LONG_S);
+    // The long turn's owner runs one more slot, so it runs more than the
+    // owner waiting.
+    runningTurn(h, "busy-short", AFTER_S - 1).owner = long.owner;
+    const idle = h.store.seedActive({
+      claimed: true,
+      executionId: "idle-1",
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("idle-1#1", {
+      exited: false,
+      generation: 1,
+      operationId: idle.operationId ?? "op",
+      sessionId: idle.sessionId,
+    });
+    h.store.addUnassigned(1);
+    ownersRunning(h, () => ownerThreshold(3), [
+      { owner: long.owner, running: 2, releasedAt: null, lastSource: null },
+    ]);
 
     const summary = await h.run();
 
@@ -7110,9 +7741,10 @@ describe("turns asked to yield", () => {
     expect(summary.yieldsWithdrawn).toEqual(refsOf([long]));
   });
 
-  test("a turn is listed from the later of the yield time and the hold time", async () => {
+  test("a turn is listed from the later of long work's turn time and the hold time", async () => {
     const h = harness(1, {
-      turnYield: async () => ({ enabled: true, afterSec: 60, holdSec: 120 }),
+      longWork: async () => ({ longTurnSec: 60 }),
+      turnYield: async () => ({ enabled: true, holdSec: 120 }),
     });
     runningTurn(h, "busy", 90);
     h.store.addUnassigned(1);
@@ -7121,6 +7753,23 @@ describe("turns asked to yield", () => {
 
     expect(h.store.yieldAfterSecs).toEqual([120]);
     expect(summary.yieldsRequested).toEqual([]);
+  });
+
+  test("an operator who sets long work's turn time to ten minutes moves the yield time with it: a turn of six minutes is not asked, one past ten is", async () => {
+    const h = harness(1, {
+      longWork: async () => ({ longTurnSec: 600 }),
+      turnYield: async () => YIELD,
+    });
+    const six = runningTurn(h, "busy-six", 360);
+    h.store.addUnassigned(1);
+
+    const first = await h.run();
+
+    expect(h.store.yieldAfterSecs).toEqual([600]);
+    expect(first.yieldsRequested).toEqual([]);
+    expect(six.asked).toBe(false);
+    six.ranMs = 600_001;
+    expect((await h.run()).yieldsRequested).toEqual(refsOf([six]));
   });
 
   test("a turn the store will not ask is logged and the pass goes on", async () => {
@@ -7187,7 +7836,7 @@ describe("turns asked to yield", () => {
 
   test("with no turn that ran the yield time, the line is not read again", async () => {
     const h = harness(1, { turnYield: async () => YIELD });
-    runningTurn(h, "busy", YIELD.afterSec - 1);
+    runningTurn(h, "busy", AFTER_S - 1);
     h.store.addUnassigned(1);
     let reads = 0;
     const inspect = h.store.inspectDemand.bind(h.store);
@@ -7335,28 +7984,32 @@ describe("turns that hold a slot while they wait on a person", () => {
     expect(h.store.parksHastened).toEqual([next.sessionId]);
   });
 
-  test("with no slot free a session past its owner's share brings no park forward", async () => {
+  test("with no slot free a session whose owner already runs slots brings a park forward too", async () => {
     const h = harness(1);
     const wait = waitingTurn(h, "wait-a", 1_000);
     h.store.addUnassigned(1);
-    const inspect = h.store.inspectDemand.bind(h.store);
-    h.store.inspectDemand = async (input) => {
-      const demand = await inspect(input);
-      return {
-        ...demand,
-        owners: demand.waiting.map((session) => ({
-          owner: session.owner,
-          running: ownerShare(1),
-          releasedAt: null,
-          lastSource: null,
-        })),
-      };
-    };
+    ownersRunning(h, () => ownerThreshold(1));
 
-    expect((await h.run()).parksHastened).toEqual([]);
-    // Under its owner's share the same session does ask for the slot.
-    h.store.inspectDemand = inspect;
     expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
+  });
+
+  test("a parking turn's slot goes to the session whose owner runs fewer before the one whose owner runs more ahead of it in line", async () => {
+    const h = harness(1);
+    const wait = waitingTurn(h, "wait-a", 1_000);
+    const [past, under] = h.store.addUnassigned(2);
+    ownersRunning(h, (sessionId) =>
+      sessionId === past ? ownerThreshold(1) : 0,
+    );
+
+    expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
+    // The turn parked and its worker went.
+    h.store.personWaiting = { parking: 0, later: [] };
+    const container = h.backend.containers.get(nameOf(refOf(wait)));
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    const next = await h.run();
+
+    expect(launchedSessions(h, next.launched)).toEqual([under]);
   });
 
   test("a session whose last launch just gave its slot back for want of a node brings no park forward", async () => {
@@ -7381,12 +8034,53 @@ describe("turns that hold a slot while they wait on a person", () => {
     expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
   });
 
-  test("no running turn is asked to yield for a slot a parking turn is giving back", async () => {
-    const turnYield = {
-      enabled: true,
-      afterSec: SEAT_RULES.turnYieldAfterSec,
-      holdSec: SEAT_RULES.slotHoldSec,
+  test("a session carrying a yielded turn back with both slots taken, one by long work, asks for a held slot as any waiting session does: the idle worker is stopped, and it launches once that slot is free", async () => {
+    const h = harness(2);
+    const wait = waitingTurn(h, "wait-a", 1_000);
+    h.store.longSessions.add(wait.sessionId);
+    const idle = h.store.seedActive({
+      claimed: true,
+      executionId: "idle-a",
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("idle-a#1", {
+      exited: false,
+      generation: 1,
+      operationId: idle.operationId ?? "op",
+      sessionId: idle.sessionId,
+    });
+    h.store.idleSince.set(idle.sessionId, 1_000);
+    const [back] = h.store.addUnassigned(1) as [string];
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      const demand = await inspect(input);
+      return {
+        ...demand,
+        waiting: demand.waiting.map((w) =>
+          w.sessionId === back ? { ...w, long: true, carriesYield: true } : w,
+        ),
+      };
     };
+
+    const full = await h.run();
+
+    expect(full.launched).toEqual([]);
+    expect(full.idleWorkersStopped.map((ref) => ref.executionId)).toEqual([
+      "idle-a",
+    ]);
+    expect(full.parksHastened).toEqual([]);
+    expect(idle.drainRequestedAt).toBeDefined();
+    const container = h.backend.containers.get("idle-a#1");
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    const free = await h.run();
+
+    expect(launchedSessions(h, free.launched)).toEqual([back]);
+  });
+
+  test("no running turn is asked to yield for a slot a parking turn is giving back", async () => {
+    const turnYield = { enabled: true, holdSec: SEAT_RULES.slotHoldSec };
     const h = harness(2, { turnYield: async () => turnYield });
     const wait = waitingTurn(h, "wait-a", 1_000);
     const busy = h.store.seedActive({
@@ -7409,8 +8103,10 @@ describe("turns that hold a slot while they wait on a person", () => {
       turnRowId: 1,
       owner: queueOwnerKeySchema.parse(`session:${busy.sessionId}`),
       source: queueSourceKeySchema.parse("chat"),
-      ranMs: turnYield.afterSec * 2_000,
+      ranMs: SEAT_RULES.longTurnSec * 2_000,
       asked: false,
+      requestedAt: new Date(0),
+      yieldedRecently: false,
     };
     h.store.slotTurns.push(long);
     h.store.addUnassigned(1);

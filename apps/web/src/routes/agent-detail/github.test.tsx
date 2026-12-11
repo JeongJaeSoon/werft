@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
+import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, RECEIPT_ID } from "../../test-support/fake-api.ts";
@@ -8,7 +9,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
 // against the test DOM.
-const { pendingCount, refusesAgentRef } = await import("./github.tsx");
+const { pendingCount } = await import("./github.tsx");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=github`;
 const SESSION = "00000000-0000-4000-8000-0000000000c1";
@@ -1375,9 +1376,9 @@ describe("에이전트 GitHub 탭", () => {
     expect(sent[0]?.settings).not.toHaveProperty("push_approval");
   });
 
-  test("시작 저장소 칸은 없고, 저장은 서버가 가진 시작 저장소를 그대로 보낸다", async () => {
+  test("시작 저장소 칸은 없고, 저장은 시작 저장소를 늘 null로 보내 그 칸이 필수인 옛 API도 받는다", async () => {
     const { server } = await activeAgent();
-    const sent: { start_repository_id: string | null }[] = [];
+    const sent: Record<string, unknown>[] = [];
     renderAt(
       DETAIL,
       routesFor(
@@ -1385,9 +1386,7 @@ describe("에이전트 GitHub 탭", () => {
         { ...TAB, start_repository_id: "werft-sandbox" },
         {
           [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push(
-              (await request.json()) as { start_repository_id: string | null },
-            );
+            sent.push((await request.json()) as Record<string, unknown>);
             return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
           },
         },
@@ -1400,7 +1399,15 @@ describe("에이전트 GitHub 탭", () => {
     await user.click(switchNamed(WORKFLOWS));
     await user.click(await screen.findByRole("button", { name: "저장" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.start_repository_id).toBe("werft-sandbox");
+    expect(sent[0]?.start_repository_id).toBeNull();
+    // The request as an API from before checks it: strict, field required.
+    const before = putAgentGitHubSettingsRequestSchema.required({
+      start_repository_id: true,
+    });
+    const { start_repository_id: _left, ...without } = sent[0] ?? {};
+    expect(before.safeParse(without).success).toBe(false);
+    expect(before.safeParse({ ...sent[0], extra: 1 }).success).toBe(false);
+    expect(before.safeParse(sent[0]).success).toBe(true);
   });
 
   test("저장소 스위치 하나는 요청 하나이고, 저장 버튼 없이 바로 반영된다", async () => {
@@ -2775,15 +2782,6 @@ describe("에이전트 GitHub 탭", () => {
 });
 
 describe("GitHub 탭 계산", () => {
-  test("agent/ 브랜치를 가리킬 수 있는 ref 패턴을 알아본다", () => {
-    expect(refusesAgentRef("agent/*")).toBe(true);
-    expect(refusesAgentRef("ag*/x")).toBe(true);
-    expect(refusesAgentRef("*/x")).toBe(true);
-    expect(refusesAgentRef("release/*")).toBe(false);
-    expect(refusesAgentRef("main")).toBe(false);
-    expect(refusesAgentRef("agent")).toBe(false);
-  });
-
   test("바뀐 권한·허용 목록 항목을 하나씩 세고, 저장소는 세지 않는다", () => {
     expect(pendingCount(SETTINGS, SETTINGS)).toBe(0);
     expect(

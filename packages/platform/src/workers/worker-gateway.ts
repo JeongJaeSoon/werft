@@ -3,12 +3,10 @@ import type {
   AdditionalWorkspaceRepository,
   AllowCheckRequest,
   AllowCheckResponse,
-  ApiErrorCode,
   AppendEventsRequest,
   AppendEventsResponse,
   ApprovalPlace,
   AttemptId,
-  AttemptState,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointCommitRequest,
@@ -22,8 +20,6 @@ import type {
   FinalizeResponse,
   GitHubMcpTool,
   GitHubPackagesRegistry,
-  HeartbeatRequest,
-  HeartbeatResponse,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -77,7 +73,6 @@ import {
   type RuntimeKind,
   repositoryInstructionsOn,
   sanitizeToolDecision,
-  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import { messageOf } from "@werft-ai/runtime-core";
@@ -188,6 +183,7 @@ import type {
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import {
   appendNew,
   legacyConfigsFromRow,
@@ -212,21 +208,19 @@ import {
   type PackageRegistry,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
-import {
-  controlIntentOf,
-  pendingControlInputOf,
-} from "./pending-control-wire.ts";
+import { controlIntentOf, pollPendingControl } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
   EgressIssue,
   EgressPurpose,
-  FenceRejection,
   FinalizeResult,
+  ProviderUsageInput,
   ResolvedCredential,
   WorkerBinding,
   WorkerFence,
+  WorkerTokenHash,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
@@ -243,39 +237,23 @@ import {
 } from "./private-upstream.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
+import {
+  fenceOf,
+  heartbeatCall,
+  rejected,
+  tokenRefused,
+  WorkerGatewayError,
+} from "./worker-gateway-heartbeat.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
-export type WorkerGatewayStatus = 400 | 401 | 403 | 404 | 409 | 503;
-
-// A heartbeat says the attempt is alive. "allocated" would walk the attempt
-// back to the state a claim leaves behind, which reopens the one-shot
-// bootstrap replay; the terminal states belong to release and to the
-// backend's own observation, not to a self-report.
-export const HEARTBEAT_STATES = new Set<AttemptState>([
-  "starting",
-  "running",
-  "draining",
-]);
-
-export class WorkerGatewayError extends Error {
-  constructor(
-    readonly status: WorkerGatewayStatus,
-    readonly code: ApiErrorCode,
-    message: string,
-    readonly retryable = false,
-    readonly receiptId?: string,
-    readonly reasonCode?: string,
-    // Sent as Retry-After.
-    readonly retryAfterSeconds?: number,
-    // More of the refusal for the proxy, beside the reason code.
-    readonly details?: Readonly<Record<string, string | null>>,
-  ) {
-    super(message);
-  }
-}
+export {
+  HEARTBEAT_STATES,
+  WorkerGatewayError,
+  type WorkerGatewayStatus,
+} from "./worker-gateway-heartbeat.ts";
 
 /** The public registries switch of a session's agent, as it stands. */
 export type PackagesSwitch = {
@@ -391,6 +369,9 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
 };
 
 export const DEFAULT_LEASE_TTL_MS = 30_000;
+
+export const workerTokenHash = (token: string): WorkerTokenHash =>
+  hashWorkerToken(token) as WorkerTokenHash;
 const DEFAULT_SESSION_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 export const DEFAULT_NONCE_TTL_MS = 10 * 60 * 1000;
 export const DEFAULT_PENDING_TTL_MS = 30 * 60 * 1000;
@@ -605,16 +586,6 @@ export function earlierGitHubServers(
     });
 }
 
-function fenceOf(scope: WorkerScope): WorkerFence {
-  return {
-    sessionId: scope.session_id,
-    attemptId: scope.attempt_id,
-    leaseEpoch: scope.lease_epoch,
-    executionGeneration: scope.execution_generation,
-    authRevision: scope.auth_revision,
-  };
-}
-
 /**
  * The answer as the polling worker can parse it. A permission answer's
  * `remember` goes only to an image that keeps it bound to its giver
@@ -635,21 +606,6 @@ function withoutUnparsedRemember(
   }
   const { remember: _remember, ...plain } = answer;
   return plain;
-}
-
-function rejected(rejection: FenceRejection): never {
-  if (rejection.outcome === "lease_expired") {
-    throw new WorkerGatewayError(
-      409,
-      "LEASE_EXPIRED",
-      "Lease expired; the attempt must stop writing",
-    );
-  }
-  throw new WorkerGatewayError(
-    409,
-    "STALE_EPOCH",
-    "Another epoch owns this session",
-  );
 }
 
 /**
@@ -1168,13 +1124,6 @@ export function createWorkerGateway(deps: {
     }
   }
 
-  // A hint like hasUndelivered: a failed read waits for the next beat.
-  async function attachmentsWaiting(sessionId: string): Promise<boolean> {
-    if (deps.attachments === undefined) return false;
-    const rows = await deps.attachments.pending(sessionId).catch(() => []);
-    return rows.length > 0;
-  }
-
   // The pending attachments a worker of the session fetches next, at the
   // catalog's URL; one that left the catalog is settled failed rather than
   // handed out forever.
@@ -1247,6 +1196,9 @@ export function createWorkerGateway(deps: {
     ...(deps.githubMcp === undefined ? {} : { github: deps.githubMcp }),
     ...(deps.werftMcp === undefined ? {} : { werft: deps.werftMcp }),
   });
+  const unfingerprinted = new Set(
+    builtinMcp.flatMap((server) => (server.fingerprinted ? [] : [server.name])),
+  );
   const decideMcpRoute = createMcpEgressRoute({
     builtin: builtinMcp,
     audit: {
@@ -1446,15 +1398,13 @@ export function createWorkerGateway(deps: {
     >,
     current: RuntimeConfig,
     providerToken: string,
-    // The session's servers but the built-in `werft`, which is in no
-    // checkpoint fingerprint: the worker that is given it leaves it out, so
-    // no config here names it.
+    // The session's servers but a built-in one in no checkpoint fingerprint
+    // (`werft`): the worker given it leaves it out, so no config names it.
     before: readonly ClaimedMcpServer[],
     mcpToken: string,
   ): { restore_runtime_configs?: RuntimeConfig[] } {
-    // A workspace server registered as `werft` before the name was reserved
-    // is no longer claimed: the name is the built-in server's.
-    const mcp = before.filter((server) => server.name !== WERFT_MCP_SERVER);
+    // A workspace server that held such a name before it was reserved: dropped.
+    const mcp = before.filter((server) => !unfingerprinted.has(server.name));
     const squatted = mcp.length === before.length ? undefined : before;
     // First, ahead of the cap: what the session ran before its limit removed
     // a tool is the config its own checkpoints carry.
@@ -2061,50 +2011,41 @@ export function createWorkerGateway(deps: {
   // body against it closes the race where a holder of a token that is about
   // to be revoked sends the next revision's numbers ahead of time and has
   // them accepted once the rotation lands.
+  // The heartbeat's batch statement judges the same, in the same order.
   function requireScope(principal: WorkerPrincipal, scope: WorkerScope) {
-    if (principal.kind !== "session") {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "Bootstrap credentials may only call bootstrapClaim",
-      );
-    }
+    if (principal.kind !== "session") tokenRefused("bootstrap");
     const fence = fenceOf(scope);
     if (
       principal.sessionId !== fence.sessionId ||
       principal.attemptId !== fence.attemptId
     ) {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "Token does not match the requested binding",
-      );
+      tokenRefused("other_binding");
     }
-    const behind =
+    if (
       fence.leaseEpoch < principal.leaseEpoch ||
       fence.executionGeneration < principal.executionGeneration ||
-      fence.authRevision < principal.authRevision;
-    const ahead =
+      fence.authRevision < principal.authRevision
+    ) {
+      tokenRefused("behind");
+    }
+    if (
       fence.leaseEpoch > principal.leaseEpoch ||
       fence.executionGeneration > principal.executionGeneration ||
-      fence.authRevision > principal.authRevision;
-    if (behind) {
-      throw new WorkerGatewayError(
-        409,
-        "STALE_EPOCH",
-        "The request carries an epoch older than the token's binding",
-      );
-    }
-    if (ahead) {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "The request claims an epoch the token was not issued for",
-      );
+      fence.authRevision > principal.authRevision
+    ) {
+      tokenRefused("ahead");
     }
     // The token's own view can still be stale against the row; the fenced
     // SQL below is what decides that.
     return fence;
+  }
+
+  async function authenticate(token: string | null): Promise<WorkerPrincipal> {
+    const principal = token
+      ? await work.resolveCredential(hashWorkerToken(token))
+      : null;
+    if (!principal) tokenRefused("unauthorized");
+    return principal;
   }
 
   function requirePending(): WorkerPendingStore {
@@ -2194,19 +2135,18 @@ export function createWorkerGateway(deps: {
   }
 
   return {
-    async authenticate(token: string | null): Promise<WorkerPrincipal> {
-      const principal = token
-        ? await work.resolveCredential(hashWorkerToken(token))
-        : null;
-      if (!principal) {
-        throw new WorkerGatewayError(
-          401,
-          "UNAUTHORIZED",
-          "Worker token is missing, expired or revoked",
-        );
-      }
-      return principal;
-    },
+    authenticate,
+
+    heartbeat: heartbeatCall({
+      work,
+      hashToken: workerTokenHash,
+      admit: async (token, request) => {
+        requireScope(await authenticate(token), request);
+      },
+      now,
+      leaseTtlMs,
+      credentialTtlMs: sessionTokenTtlMs,
+    }),
 
     async bootstrapClaim(
       principal: WorkerPrincipal,
@@ -2273,21 +2213,7 @@ export function createWorkerGateway(deps: {
         },
         leaseTtlMs,
         now: at,
-        ...(request.capabilities?.user_env === true
-          ? { userEnv: true as const }
-          : {}),
-        ...(request.capabilities?.workspace_mcp === true
-          ? { workspaceMcp: true as const }
-          : {}),
-        ...(request.capabilities?.workspace_mcp_wide === true
-          ? { workspaceMcpWide: true as const }
-          : {}),
-        ...(request.capabilities?.qualified_extension_names === true
-          ? { qualifiedExtensionNames: true as const }
-          : {}),
-        ...(request.capabilities?.renamed_extension_plugins === true
-          ? { renamedExtensionPlugins: true as const }
-          : {}),
+        ...claimCapabilitiesOf(request.capabilities),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2326,49 +2252,16 @@ export function createWorkerGateway(deps: {
             "CATALOG_MISMATCH",
             "The session this launch was reserved for runs on a connection, model or repository this host's catalog no longer holds; the session was failed",
           );
-        // Retryable, and nothing was consumed: the session waits for a worker
-        // that announces `user_env`. It never runs without its variables.
         case "user_env_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session holds variables and this worker does not carry them yet",
-            true,
-          );
-        // Retryable, nothing consumed: the session waits for a worker that
-        // announces `workspace_mcp`, so it never runs without those servers.
         case "workspace_mcp_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has workspace MCP servers and this worker does not carry them yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `workspace_mcp_wide`.
         case "workspace_mcp_wide_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has more workspace MCP servers than this worker carries yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `qualified_extension_names`.
+        case "workspace_mcp_ordered_unsupported":
         case "qualified_extension_names_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has a repository skill named <source>:<name> and this worker does not take such names yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `renamed_extension_plugins`.
         case "renamed_extension_plugins_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
-            "The session's skills need a plugin renamed and this worker does not rename plugins yet",
+            UNCARRIED_CLAIMS[result.outcome],
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.
@@ -2427,6 +2320,10 @@ export function createWorkerGateway(deps: {
                 // Only for a worker that announced `user_env` (the claim
                 // refused otherwise), and absent when there are none.
                 ...(binding.env === undefined ? {} : { env: binding.env }),
+                // Likewise only for one that announced `workspace_mcp_ordered`.
+                ...(binding.workspaceMcpLeftOut === undefined
+                  ? {}
+                  : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
                 // Only for a worker that announced `response_language`: an
                 // older one refuses the field, so it runs without the language
                 // rather than not at all. Outside every fingerprint.
@@ -3088,12 +2985,9 @@ export function createWorkerGateway(deps: {
     // What one Messages call through the provider route used, as the proxy
     // read it off the answer. This is the session's spend: the
     // engine's calls and any a tool made with the engine's token alike.
-    async recordProviderUsage(report: {
-      exchangeId: string;
-      sessionId: string;
-      attemptId: string;
-      usage: ProviderUsage;
-    }): Promise<{
+    async recordProviderUsage(
+      report: Omit<ProviderUsageInput, "priceFor" | "priceVersion">,
+    ): Promise<{
       costUsd: number;
       pricedBy: PricedBy;
       ledgerForeignRow?: true;
@@ -3303,52 +3197,6 @@ export function createWorkerGateway(deps: {
       }
     },
 
-    async heartbeat(
-      principal: WorkerPrincipal,
-      request: HeartbeatRequest,
-    ): Promise<HeartbeatResponse> {
-      const fence = requireScope(principal, request);
-      if (!HEARTBEAT_STATES.has(request.attempt_state)) {
-        throw new WorkerGatewayError(
-          400,
-          "BAD_REQUEST",
-          `attempt_state ${request.attempt_state} cannot be reported by a heartbeat`,
-        );
-      }
-      const at = now();
-      const result = await work.heartbeatAtomic({
-        credentialTtlMs: sessionTokenTtlMs,
-        fence,
-        now: at,
-        leaseTtlMs,
-        attemptState: request.attempt_state,
-        ...(request.transcript === undefined
-          ? {}
-          : {
-              transcript: {
-                persistedAt:
-                  request.transcript.persisted_at === null
-                    ? null
-                    : new Date(request.transcript.persisted_at),
-                mirrorError: request.transcript.mirror_error,
-              },
-            }),
-      });
-      if (result.outcome !== "ok") rejected(result);
-      return {
-        lease_expires_at: result.leaseExpiresAt.toISOString(),
-        lease_remaining_ms: result.leaseRemainingMs,
-        // A hint, read after the fenced write: the worker's pendingControl
-        // poll is what actually hands anything over. A failed read must not
-        // turn the lease already renewed into an error the worker reads as
-        // lost; the next beat reads it again.
-        control_pending:
-          ((await pending?.hasUndelivered(fence).catch(() => false)) ??
-            false) ||
-          (await attachmentsWaiting(fence.sessionId)),
-      };
-    },
-
     async appendEvents(
       principal: WorkerPrincipal,
       request: AppendEventsRequest,
@@ -3520,9 +3368,7 @@ export function createWorkerGateway(deps: {
       request: PendingControlRequest,
     ): Promise<PendingControlResponse> {
       const fence = requireScope(principal, request);
-      const result = await requirePending().pendingControlAtomic(
-        pendingControlInputOf(fence, request),
-      );
+      const result = await pollPendingControl(requirePending(), fence, request);
       if (result.outcome !== "ok") return rejected(result);
       if (request.attached !== undefined && deps.attachments !== undefined) {
         // Not in the poll's transaction: a report that arrives after the

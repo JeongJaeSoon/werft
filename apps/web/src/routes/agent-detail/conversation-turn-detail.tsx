@@ -1,0 +1,332 @@
+import { queryOptions, useQuery } from "@tanstack/react-query";
+import { Link as RouterLink } from "@tanstack/react-router";
+import { type ApiClient, unwrap } from "@werft-ai/client";
+import type {
+  ConversationProposalEffect,
+  ConversationTurnBodyState,
+  ReadConversationTurnResponse,
+  TaskProposalState,
+  TaskProposalView,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import { Markdown } from "@werft-ai/react/components";
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Heading,
+  Link,
+  Skeleton,
+  TableTime,
+  Text,
+} from "@werft-ai/ui";
+import type { ReactNode } from "react";
+import { scopedKey } from "../../api/queries.ts";
+import { LoadFailure } from "../../components/load-failure.tsx";
+import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+
+const BODY_STATE_LABEL = {
+  withheld: "agent.conversations.withheld",
+  loading: "agent.conversations.detail.body.loading",
+  not_loaded: "agent.conversations.detail.body.not_loaded",
+  unavailable: "agent.conversations.detail.body.unavailable",
+  deleted: "agent.conversations.detail.body.deleted",
+} as const satisfies Record<ConversationTurnBodyState, MessageKey>;
+
+const TOOL_LABEL: Record<string, MessageKey> = {
+  read_thread: "agent.conversations.tool.read_thread",
+  read_channel_summary: "agent.conversations.tool.read_channel_summary",
+  read_turns: "agent.conversations.tool.read_turns",
+  list_open_tasks: "agent.conversations.tool.list_open_tasks",
+  read_task_progress: "agent.conversations.tool.read_task_progress",
+};
+
+const PROPOSAL_RESULT_LABEL = {
+  started: "agent.conversations.proposal.result.started",
+  expired: "agent.conversations.proposal.result.expired",
+  completed: "agent.conversations.proposal.result.completed",
+  failed: "agent.conversations.proposal.result.failed",
+} as const satisfies Record<
+  NonNullable<TaskProposalView["result"]>,
+  MessageKey
+>;
+
+const PROPOSAL_STATE_LABEL = {
+  open: "agent.conversations.proposal.state.open",
+  started: "agent.conversations.proposal.result.started",
+  expired: "agent.conversations.proposal.result.expired",
+  withdrawn: "agent.conversations.proposal.state.withdrawn",
+} as const satisfies Record<TaskProposalState, MessageKey>;
+
+const PROPOSAL_EFFECT_LABEL = {
+  proposed: "agent.conversations.proposal.effect.proposed",
+  open_proposal: "agent.conversations.proposal.effect.open_proposal",
+  open_work: "agent.conversations.proposal.effect.open_work",
+  expired_without_new_signal:
+    "agent.conversations.proposal.effect.expired_without_new_signal",
+  rollout_not_on: "agent.conversations.proposal.effect.rollout_not_on",
+  no_thread: "agent.conversations.proposal.effect.no_thread",
+} as const satisfies Record<ConversationProposalEffect, MessageKey>;
+
+/** A label table's key for a value a later server release may have added. */
+function labelKey(
+  table: Readonly<Record<string, MessageKey>>,
+  value: string | null | undefined,
+): MessageKey | undefined {
+  return value && Object.hasOwn(table, value) ? table[value] : undefined;
+}
+
+/** A proposal result as people say it; one a later release added, as named. */
+export function proposalResultLabel(t: Translate, result: string): string {
+  const key = labelKey(PROPOSAL_RESULT_LABEL, result);
+  return key ? t(key) : result;
+}
+
+/**
+ * Where a proposal stands: its result, else its state, else what its effect
+ * did. A value this screen does not know falls to the next one down, and the
+ * last unknown one shows as named.
+ */
+export function proposalStatus(
+  t: Translate,
+  proposal: TaskProposalView,
+): string {
+  const key =
+    labelKey(PROPOSAL_RESULT_LABEL, proposal.result) ??
+    labelKey(PROPOSAL_STATE_LABEL, proposal.state) ??
+    labelKey(PROPOSAL_EFFECT_LABEL, proposal.effect);
+  if (key) return t(key);
+  const named = proposal.effect ?? proposal.state ?? proposal.result;
+  return named ?? t("agent.conversations.proposal.pending");
+}
+
+/** A read tool's name as people say it; one a later release added, as named. */
+export function toolLabel(t: Translate, tool: string): string {
+  const key = Object.hasOwn(TOOL_LABEL, tool) ? TOOL_LABEL[tool] : undefined;
+  return key ? t(key) : tool;
+}
+
+function turnQuery(client: ApiClient, agentId: string, turnId: string) {
+  return queryOptions({
+    queryKey: scopedKey(client, "agent-conversation-turn", agentId, turnId),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/conversation-turns/{turn_id}", {
+          params: { path: { id: agentId, turn_id: turnId } },
+        }),
+      ) as Promise<ReadConversationTurnResponse>,
+    retry: false,
+  });
+}
+
+/**
+ * One turn opened from the list: the message it answered, its reason and
+ * reads, and its answer. A person's text is shown as text; the answer as
+ * the session screen shows a reply, raw HTML as written.
+ */
+export function TurnDetailDialog({
+  agentId,
+  turnId,
+  onClose,
+  onCloseAutoFocus,
+}: {
+  readonly agentId: string;
+  readonly turnId: string;
+  readonly onClose: () => void;
+  readonly onCloseAutoFocus: (event: Event) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const turn = useQuery(turnQuery(client, agentId, turnId));
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[40rem]"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
+        <DialogHeader>
+          <DialogTitle>{t("agent.conversations.detail.title")}</DialogTitle>
+          <DialogDescription>
+            {turn.data ? (
+              <TableTime value={turn.data.turn.started_at} locale={locale} />
+            ) : (
+              t("agent.conversations.detail.description")
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        {turn.isPending ? (
+          <Skeleton lines={4} label={t("agent.conversations.detail.loading")} />
+        ) : turn.error ? (
+          <LoadFailure error={turn.error} onRetry={() => void turn.refetch()} />
+        ) : (
+          <TurnBody read={turn.data} />
+        )}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline">
+              {t("agent.conversations.detail.close")}
+            </Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Part({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section className="flex min-w-0 flex-col gap-1">
+      <Heading level={3}>{title}</Heading>
+      {children}
+    </section>
+  );
+}
+
+function Missing({ state }: { readonly state: ConversationTurnBodyState }) {
+  const { t } = useI18n();
+  return (
+    <Text variant="sub" role="note">
+      {t(BODY_STATE_LABEL[state])}
+    </Text>
+  );
+}
+
+function TurnBody({ read }: { readonly read: ReadConversationTurnResponse }) {
+  const { t, locale } = useI18n();
+  const { turn, messages, answer } = read;
+  const slackOnly = read.slack_only ?? null;
+  const proposal = read.proposal ?? null;
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {turn.withheld ? <Missing state="withheld" /> : null}
+      <Part title={t("agent.conversations.detail.message")}>
+        {messages.length === 0 && slackOnly ? (
+          <div className="flex min-w-0 flex-col gap-1">
+            <Text variant="sub">
+              {t("agent.conversations.detail.slackOnlyMessage")}
+            </Text>
+            {slackOnly.slack ? (
+              <Link
+                href={slackOnly.slack.url}
+                target="_blank"
+                rel="noreferrer"
+                variant="table"
+              >
+                {t("agent.conversations.detail.openInSlack")}
+              </Link>
+            ) : null}
+          </div>
+        ) : messages.length === 0 ? (
+          <Text variant="sub">{t("agent.conversations.detail.noMessage")}</Text>
+        ) : (
+          messages.map((message) => (
+            <div key={message.id} className="flex min-w-0 flex-col gap-1">
+              <Text variant="meta">
+                {t(
+                  message.source === "web"
+                    ? "agent.conversations.detail.source.web"
+                    : "agent.conversations.detail.source.slack",
+                )}{" "}
+                · <TableTime value={message.sent_at} locale={locale} />
+              </Text>
+              {message.body !== null ? (
+                // A person's words: shown as text, never as markup.
+                <p className="m-0 wrap-anywhere whitespace-pre-wrap">
+                  {message.body}
+                </p>
+              ) : message.body_state && !turn.withheld ? (
+                <Missing state={message.body_state} />
+              ) : null}
+              {message.slack ? (
+                <Link
+                  href={message.slack.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  variant="table"
+                >
+                  {t("agent.conversations.detail.openInSlack")}
+                </Link>
+              ) : null}
+            </div>
+          ))
+        )}
+      </Part>
+      {turn.withheld ? null : (
+        <Part title={t("agent.conversations.detail.reason")}>
+          <p className="m-0 wrap-anywhere whitespace-pre-wrap">
+            {turn.decision_reason ?? t("agent.conversations.detail.noReason")}
+          </p>
+        </Part>
+      )}
+      <Part title={t("agent.conversations.detail.tools")}>
+        <Text variant="sub">
+          {turn.read_tools === null
+            ? t("agent.conversations.detail.toolsUnknown")
+            : turn.read_tools.length === 0
+              ? t("agent.conversations.detail.noTools")
+              : turn.read_tools.map((tool) => toolLabel(t, tool)).join(", ")}
+        </Text>
+      </Part>
+      {proposal ? (
+        <Part title={t("agent.conversations.detail.proposal")}>
+          <Text variant="sub">{proposalStatus(t, proposal)}</Text>
+        </Part>
+      ) : null}
+      {answer && !turn.withheld ? (
+        <Part
+          title={t(
+            turn.decision === "propose_task"
+              ? "agent.conversations.detail.proposalText"
+              : "agent.conversations.detail.answer",
+          )}
+        >
+          {answer.body !== null ? (
+            <Markdown text={answer.body} className="wrap-anywhere" />
+          ) : answer.body_state ? (
+            <Missing state={answer.body_state} />
+          ) : null}
+        </Part>
+      ) : null}
+      {turn.slack_thread || turn.thread_task_session_id ? (
+        <div className="flex flex-wrap gap-3">
+          {turn.slack_thread ? (
+            <Link
+              href={turn.slack_thread.url}
+              target="_blank"
+              rel="noreferrer"
+              variant="table"
+            >
+              {t("agent.conversations.slackThread")}
+            </Link>
+          ) : null}
+          {turn.thread_task_session_id ? (
+            <Link asChild variant="table">
+              <RouterLink
+                to="/sessions/$id"
+                params={{ id: turn.thread_task_session_id }}
+              >
+                {t("agent.conversations.taskSession")}
+              </RouterLink>
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

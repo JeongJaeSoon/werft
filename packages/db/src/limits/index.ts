@@ -22,11 +22,16 @@ export {
   unknownCallHolders,
   unknownPriceJudgeIn,
 } from "./conversation-calls.ts";
-export { conversationCallGradeFacts } from "./provider-call-grade.ts";
+export {
+  conversationCallGradeFacts,
+  conversationCallLineFacts,
+} from "./provider-call-grade.ts";
 export {
   type EndedAttemptExchange,
   endedAttemptExchanges,
   lockProviderExchange,
+  PROVIDER_EXCHANGE_KEEP_DAYS,
+  PROVIDER_EXCHANGE_LEASE_MS,
 } from "./provider-exchanges.ts";
 export { askProviderLine, providerCallAnswered } from "./provider-line.ts";
 export {

@@ -1,0 +1,237 @@
+import { isIP } from "node:net";
+import { egressHostOf } from "./egress-destinations-service.ts";
+import type {
+  EgressClientAddress,
+  EgressForwardBinding,
+  EgressForwardRead,
+  EgressRevokeEntrance,
+} from "./ports/egress-forward.ts";
+
+/**
+ * The egress proxy's question about a destination off its lists: does the
+ * workspace of the attempt that asks allow it. Asked for every connection,
+ * so a row added opens the next one and a row taken away closes it. Judged
+ * cheapest first: the token, the address it is bound to, the row, the
+ * credential routes' hosts as text, then the installation's own hosts,
+ * which the answer carries for the proxy to hold the addresses it dials off.
+ */
+
+export type EgressForwardAnswer =
+  | {
+      decision: "allow";
+      network: "public" | "private";
+      /** The installation's own hosts. */
+      deny: string[];
+      /** The workspace's credential route hosts at the asked port. */
+      credential_hosts: string[];
+      /** A private row is asked about again once its connection stands. */
+      recheck?: true;
+    }
+  | { decision: "deny"; reason: "not_listed" | "credential_route" | "stale" };
+
+export type EgressForwardOutcome =
+  | { kind: "answer"; answer: EgressForwardAnswer }
+  /** Not judged: the installation's own hosts are not told yet. */
+  | { kind: "unavailable"; reasonCode: "installation_hosts_pending" };
+
+/** A token asked about or bound from an address it was not bound to, revoked. */
+export type EgressForwardMove = {
+  attemptId: string;
+  sessionId: string;
+  firstAddress: EgressClientAddress;
+  otherAddress: EgressClientAddress;
+} & EgressRevokeEntrance;
+
+export type EgressForwardServiceDeps = {
+  read: EgressForwardRead;
+  binding: EgressForwardBinding;
+  /** The security audit's line for a revocation; once per token. */
+  revoked: (move: EgressForwardMove) => void;
+  /** Whether a credential is carried to host:port for the workspace. */
+  credentialRoute: (
+    workspaceId: string,
+    host: string,
+    port: number,
+  ) => Promise<boolean>;
+  /** The hosts a credential is carried to for the workspace, at `port`. */
+  credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
+  /** The installation's own hosts; null while they are not all told. */
+  installationHosts: () => Promise<readonly string[] | null>;
+  /** Puts a refusal on the session's list, as the proxy's report would. */
+  recordDenial: (report: {
+    tokenHash: Uint8Array;
+    host: string;
+    port: number;
+  }) => Promise<unknown>;
+  /** A refusal that could not be recorded; the answer goes out all the same. */
+  recordFailed: (error: unknown) => void;
+};
+
+/**
+ * The host as the table keeps it, or null when no row can name it: a name
+ * only as the table writes it, an address in the table's one spelling
+ * (`2001:db8::0:1` finds the row for `2001:db8::1`).
+ */
+export function forwardHostOf(host: string): string | null {
+  const kept = egressHostOf(host);
+  if (kept === null) return null;
+  return isIP(kept) !== 0 || kept === host ? kept : null;
+}
+
+/**
+ * The peer address as the proxy saw it, in one spelling: a proxy that listens
+ * on `::` sees an IPv4 peer as `::ffff:a.b.c.d`, which is the same peer as
+ * `a.b.c.d` seen by one on `0.0.0.0`. Null for anything that is no address.
+ */
+export function egressClientAddressOf(
+  client: string,
+): EgressClientAddress | null {
+  const family = isIP(client);
+  if (family === 4) return client as EgressClientAddress;
+  if (family !== 6) return null;
+  let spelled: string;
+  try {
+    spelled = new URL(`http://[${client}]/`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(spelled);
+  if (mapped === null) return spelled as EgressClientAddress;
+  const high = Number.parseInt(mapped[1] ?? "", 16);
+  const low = Number.parseInt(mapped[2] ?? "", 16);
+  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}` as EgressClientAddress;
+}
+
+export function createEgressForwardService(deps: EgressForwardServiceDeps) {
+  async function refuse(
+    tokenHash: Uint8Array,
+    host: string,
+    port: number,
+    reason: "not_listed" | "credential_route",
+  ): Promise<EgressForwardOutcome> {
+    try {
+      await deps.recordDenial({ tokenHash, host, port });
+    } catch (error) {
+      deps.recordFailed(error);
+    }
+    return { kind: "answer", answer: { decision: "deny", reason } };
+  }
+
+  // Neither address can be told from the other, so the attempt loses its
+  // allowed addresses altogether.
+  async function revokeMoved(
+    tokenHash: Uint8Array,
+    first: EgressClientAddress,
+    other: EgressClientAddress,
+    entrance: EgressRevokeEntrance,
+  ): Promise<void> {
+    const revocation = await deps.binding.revoke({
+      tokenHash,
+      first,
+      entrance,
+    });
+    if (revocation.revoked) {
+      deps.revoked({
+        attemptId: revocation.attemptId,
+        sessionId: revocation.sessionId,
+        firstAddress: first,
+        otherAddress: other,
+        ...entrance,
+      });
+    }
+  }
+
+  return {
+    async answer(question: {
+      tokenHash: Uint8Array;
+      host: string;
+      port: number;
+      client: EgressClientAddress;
+    }): Promise<EgressForwardOutcome> {
+      const { tokenHash, port, client } = question;
+      const host = forwardHostOf(question.host);
+      const stale: EgressForwardOutcome = {
+        kind: "answer",
+        answer: { decision: "deny", reason: "stale" },
+      };
+      const found = await deps.read.find({
+        tokenHash,
+        host: host ?? question.host,
+        port,
+      });
+      if (found.outcome === "invalid_token" || found.outcome === "stale") {
+        return stale;
+      }
+      // Before the row: a token asked about from a second address was taken
+      // off its worker, whatever it asks for.
+      const bound = await deps.binding.bind({ tokenHash, client });
+      // Unbound, it waits for its worker's own bind: whoever asks first is
+      // not told apart from the worker, so it opens nothing and is held to
+      // no one.
+      if (bound.outcome === "gone" || bound.outcome === "unbound") {
+        return stale;
+      }
+      if (bound.outcome === "moved") {
+        await revokeMoved(tokenHash, bound.first, client, {
+          via: "forward",
+          host: host ?? question.host,
+          port,
+        });
+        return stale;
+      }
+      if (host === null || found.outcome === "unlisted") {
+        return refuse(tokenHash, question.host, port, "not_listed");
+      }
+      // A row that was added before a model connection or MCP server took
+      // the same host:port is closed here, whatever order they came in.
+      if (await deps.credentialRoute(found.workspaceId, host, port)) {
+        return refuse(tokenHash, host, port, "credential_route");
+      }
+      const [deny, credentialHosts] = await Promise.all([
+        deps.installationHosts(),
+        deps.credentialHosts(found.workspaceId, port),
+      ]);
+      // Untold, a public row waits too: its name may answer one of them.
+      if (deny === null) {
+        return {
+          kind: "unavailable",
+          reasonCode: "installation_hosts_pending",
+        };
+      }
+      return {
+        kind: "answer",
+        answer: {
+          decision: "allow",
+          network: found.network,
+          deny: [...deny],
+          credential_hosts: credentialHosts,
+          ...(found.network === "private" ? { recheck: true as const } : {}),
+        },
+      };
+    },
+
+    /**
+     * The worker's own bind, through the proxy that saw `client`, before its
+     * engine holds the token. One from a second address revokes the token as
+     * a question from one does: whoever bound it first is not the worker, or
+     * the worker's token is held elsewhere too.
+     */
+    async start(question: {
+      tokenHash: Uint8Array;
+      client: EgressClientAddress;
+    }): Promise<{ bound: true } | { bound: false; elsewhere: boolean }> {
+      const found = await deps.binding.start(question);
+      if (found.outcome === "held") return { bound: true };
+      if (found.outcome === "moved") {
+        await revokeMoved(question.tokenHash, found.first, question.client, {
+          via: "start_bind",
+        });
+      }
+      return { bound: false, elsewhere: found.outcome === "moved" };
+    },
+  };
+}
+
+export type EgressForwardService = ReturnType<
+  typeof createEgressForwardService
+>;
