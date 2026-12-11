@@ -13,7 +13,7 @@ import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// v1-b/N1: a row's send, as it begins, reads the agent's name and, for a
+// A row's send, as it begins, reads the agent's name and, for a
 // task (a session with a Slack link), its session's title, under the locks
 // that order it against a Slack delete.
 
