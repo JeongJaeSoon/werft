@@ -1,0 +1,5 @@
+### 운영자가 할 일
+
+- **감사 기록 내보내기가 100,000행이나 10분에서 끊기지 않고 끝까지 가며, 같은 workspace의 둘째 내보내기는 `429` 대신 차례를 기다린다.** api를 web보다 먼저 올린다. 새 web은 옛 api의 100,000행 끊김을 알아보지 못한다. migration은 없다.
+  - `Accept: application/x-ndjson` 내보내기를 읽는 스크립트는 첫 행 앞에 오는 `{"kind":"waiting","ahead":N}` 줄을 건너뛰게 고친다. 끝 줄은 `{"kind":"end","rows":N}`이고, `truncated`와 `next_cursor`는 더 없다.
+  - 차례는 API 프로세스마다 센다. API를 여러 개 띄웠으면 다른 프로세스의 내보내기는 지금처럼 함께 돈다.

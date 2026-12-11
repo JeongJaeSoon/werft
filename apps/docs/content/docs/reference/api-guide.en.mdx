@@ -483,7 +483,7 @@ fi
 
 **Expected response.** The list gives `checkpoint_revision` and `items` (`path`, `bytes`, `sha256`, `omitted`). If there is no checkpoint yet, it is `checkpoint_revision: null` and empty `items`. A file over the limit is shown only as `omitted: "too_large"` and `sha256: null`, and its content was not stored. A download returns the file content as is, as `application/octet-stream`, with `Content-Disposition: attachment` (the file name in `filename*`) and `X-Content-Type-Options: nosniff`. The sha256 of the content you receive equals the `sha256` in the list. If the object in storage differs from what the checkpoint verified, the transfer is cut off before it finishes.
 
-**Common errors.** 404 `NOT_FOUND` means the session does not exist or is not visible, the path is not in the list (including when `/` was not encoded), or the file is an `omitted` one. 409 `CHECKPOINT_UNAVAILABLE` means the latest checkpoint's manifest or its file object cannot be read. If a download breaks off partway (the size or sha256 you received differs from the list), download it again from the start.
+**Common errors.** 404 `NOT_FOUND` means the session does not exist or is not visible, the path is not in the list (including when `/` was not encoded), or the file is an `omitted` one. 409 `CHECKPOINT_UNAVAILABLE` means the latest checkpoint's manifest or its file object cannot be read. If a download breaks off partway (the size or sha256 you received differs from the list), download it again from the start. If an audit log export or a session event SSE stream breaks off partway, receive it again from the start too (Bun 1.4.5 closes the connection when a response fails partway).
 
 ## 12. Clean up the local example
 
