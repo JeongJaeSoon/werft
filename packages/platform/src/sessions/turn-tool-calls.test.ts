@@ -23,12 +23,16 @@ const engine: EventCodec = {
   kind: "claude_agent_sdk",
   withNeutralFields: (event) => event,
   describeToolCall(call: ToolCall) {
-    const kind = ({ Read: "read", Bash: "run", WebFetch: "web" } as const)[
-      call.name as "Read" | "Bash" | "WebFetch"
-    ];
+    const kind = (
+      { Read: "read", Bash: "run", WebFetch: "web", WebSearch: "web" } as const
+    )[call.name as "Read" | "Bash" | "WebFetch" | "WebSearch"];
     const target = (call.input as { target?: unknown } | null)?.target;
-    return kind === undefined || typeof target !== "string"
-      ? { kind: "other", target: null }
+    if (kind === undefined || typeof target !== "string") {
+      return { kind: "other", target: null };
+    }
+    // A fetch's field holds a URL; a search's holds words.
+    return call.name === "WebFetch"
+      ? { kind, target, targetIsUrl: true }
       : { kind, target };
   },
 };
@@ -349,6 +353,78 @@ describe("what a line shows of its target", () => {
       bad: null,
       words: "bun release notes",
     });
+  });
+
+  // The secret is made at run time: nothing here is a real key.
+  const secret = () => crypto.randomUUID().replaceAll("-", "");
+
+  test("a field known to hold a URL loses its login, query and fragment whatever spaces it holds", () => {
+    const key = secret();
+    const shown = [" ", "\t", " ", " "].flatMap((space) => [
+      shownTarget("web", `example.com/a${space}b?key=${key}`, true),
+      shownTarget("web", `example.com/a?key=${key}${space}x`, true),
+      shownTarget("web", `user:${key}@example.com/a${space}b#x`, true),
+      shownTarget("web", `example.com/a#${key}${space}x`, true),
+      shownTarget("web", `login${space}example.com/a?key=${key}`, true),
+    ]);
+    for (const line of shown) {
+      expect(line === null || !line.includes(key)).toBe(true);
+    }
+    // The same words in a search's field stay as they are.
+    expect(shownTarget("web", `is bun faster? ${key}`)).toBe(
+      `is bun faster? ${key}`,
+    );
+    expect(shownTarget("web", "example.com/a b?x=1", true)).toBe(
+      "example.com/a%20b",
+    );
+    expect(shownTarget("web", "exa mple.com/a", true)).toBeNull();
+    expect(shownTarget("web", "bun release notes", true)).toBeNull();
+  });
+
+  test("a URL field shows the host and path however its scheme and slashes are spelled", () => {
+    const key = secret();
+    const rows: string[] = [];
+    for (const prefix of ["", "/", "//", "https:", "https:/", "https://"]) {
+      for (const login of ["", `user:${key}@`, `${key}@`]) {
+        for (const tail of ["", `?k=${key}`, `#${key}`, `?k=${key}#${key}`]) {
+          const target = `${prefix}${login}example.com/a${tail}`;
+          const shown = shownTarget("web", target, true);
+          // `https:example.com` reads as a port that is not one: nothing shows.
+          const expected =
+            prefix === "https://"
+              ? "https://example.com/a"
+              : prefix === "https:" && login === ""
+                ? null
+                : "example.com/a";
+          if (shown !== expected || (shown?.includes(key) ?? false)) {
+            rows.push(`${target.replaceAll(key, "KEY")} -> ${shown}`);
+          }
+        }
+      }
+    }
+    expect(rows).toEqual([]);
+    expect(shownTarget("web", "example.com:8080/a?k=1", true)).toBe(
+      "example.com:8080/a",
+    );
+    expect(shownTarget("web", "https:\\\\user:pw@example.com/a", true)).toBe(
+      "example.com/a",
+    );
+  });
+
+  test("a fetch's url loses its login and query when a line is made, a search's words stay", async () => {
+    const key = secret();
+    const { list } = service({
+      pages: [
+        [
+          use("a", "WebFetch", { target: `example.com/a b?key=${key}` }, 1),
+          use("b", "WebSearch", { target: `is bun faster? ${key}` }, 2),
+        ],
+      ],
+    });
+    expect((await list()).items.map((line) => line.target)).toEqual([
+      "example.com/a%20b",
+      `is bun faster? ${key}`,
+    ]);
   });
 
   test("a target is one line of at most 200 characters, no surrogate cut in half", () => {

@@ -39,10 +39,37 @@ function commandName(line: string): string | null {
   return word === null || word.includes("=") ? null : word;
 }
 
-// A URL keeps where it goes, not the login or the query that may carry a key.
+const SCHEME_AUTHORITY = /^[a-z][a-z0-9+.-]*:\/\//i;
+// A `scheme:` that no authority follows, then slashes (`https:/host`,
+// `//host`, `https:\\host`); `host:8080` and `user:pw@host` keep their colon.
+const SCHEME_WITHOUT_AUTHORITY = /^(?:[a-z][a-z0-9+.-]*:(?=[/\\]))?[/\\]*/i;
+
+// What a field known to hold a URL shows: where it goes, nothing else. Only
+// the URL parser splits the value, so no spelling keeps a login, query or
+// fragment; what it cannot read shows nothing.
+function urlWithoutCredentials(target: string): string | null {
+  const hasScheme = SCHEME_AUTHORITY.test(target);
+  try {
+    const url = new URL(
+      hasScheme
+        ? target
+        : `https://${target.replace(SCHEME_WITHOUT_AUTHORITY, "")}`,
+    );
+    // `url.origin` is "null" for a scheme the URL standard does not call special.
+    return hasScheme
+      ? `${url.protocol}//${url.host}${url.pathname}`
+      : `${url.host}${url.pathname === "/" ? "" : url.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+// A field that may hold words as well as a URL: words (a search query) stay
+// as they are; a URL keeps where it goes, not the login or the query that may
+// carry a key.
 function withoutCredentials(target: string): string | null {
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(target)) {
-    // Words (a search query) stay as they are; one token is a URL with no scheme.
+    // One token is a URL with no scheme.
     if (/\s/.test(target)) return target;
     const cut = target.search(/[?#]/);
     const kept = cut === -1 ? target : target.slice(0, cut);
@@ -69,6 +96,7 @@ function shortened(text: string): string {
 export function shownTarget(
   kind: ToolCallKind,
   target: string | null,
+  isUrl = false,
 ): string | null {
   if (target === null) return null;
   const line = target.trim().split("\n")[0]?.trim() ?? "";
@@ -76,7 +104,9 @@ export function shownTarget(
     kind === "run"
       ? commandName(line)
       : kind === "web"
-        ? withoutCredentials(line)
+        ? isUrl
+          ? urlWithoutCredentials(line)
+          : withoutCredentials(line)
         : line;
   return shown ? shortened(shown) : null;
 }
@@ -109,7 +139,11 @@ export function createTurnToolCallService(deps: {
       // A turn whose Slack message was deleted keeps no words of its own.
       target:
         frame.data.source_deleted_at === undefined
-          ? shownTarget(described.kind, described.target)
+          ? shownTarget(
+              described.kind,
+              described.target,
+              described.targetIsUrl === true,
+            )
           : null,
       is_error: null,
       started_at: frame.data.occurred_at,

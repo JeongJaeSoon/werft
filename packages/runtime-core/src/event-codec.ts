@@ -10,10 +10,13 @@ import type {
  * call is about (a file path, a command line, a URL, a search pattern), as
  * the engine's input gave it; null when the input names none. The control
  * plane shortens it and takes out what could be a secret.
+ * `targetIsUrl` is set when the input field it came from holds a URL and
+ * nothing else (a fetch's `url`, not a search's query).
  */
 export interface ToolCallDescription {
   readonly kind: ToolCallKind;
   readonly target: string | null;
+  readonly targetIsUrl?: true;
 }
 
 /**

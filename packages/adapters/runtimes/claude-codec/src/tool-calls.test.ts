@@ -57,7 +57,12 @@ describe("claudeEventCodec.describeToolCall", () => {
       Bash: { kind: "run", target: "bun test src/a.test.ts" },
       Grep: { kind: "search", target: "createSession" },
       Glob: { kind: "search", target: "**/*.test.ts" },
-      WebFetch: { kind: "web", target: "https://example.com/docs" },
+      // Only a fetch's url is known to hold a URL; a search's query is words.
+      WebFetch: {
+        kind: "web",
+        target: "https://example.com/docs",
+        targetIsUrl: true,
+      },
       WebSearch: { kind: "web", target: "bun 1.4.5 release notes" },
     });
   });
