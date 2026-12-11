@@ -25,6 +25,7 @@ import {
   admitsReservations,
   createWorkerGateway,
   launchNonceFingerprint,
+  providerExchangesOf,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
@@ -262,12 +263,15 @@ integration(
         fetch: createEgressAuthorizer({
           gateway,
           // As server.ts wires it: a billed call waits for its open.
-          exchanges: createProviderExchangeLedger(db, {
-            admits: async () =>
-              admitsReservations({
-                costUsd: 25,
-                tokens: null,
-              }),
+          exchanges: providerExchangesOf({
+            ledger: createProviderExchangeLedger(db, {
+              admits: async () =>
+                admitsReservations({
+                  costUsd: 25,
+                  tokens: null,
+                }),
+            }),
+            logger: createLogger({ sinks: [] }),
           }),
           logger: createLogger({ sinks: [] }),
           token: AUTHORIZER_BEARER,

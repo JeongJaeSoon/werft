@@ -273,6 +273,12 @@ export {
   exchangeBudgetRefusal,
   meteredCallRefusal,
 } from "./workers/egress-refusals.ts";
+export {
+  type ProviderExchangeCall,
+  type ProviderExchangeDeps,
+  type ProviderExchanges,
+  providerExchangesOf,
+} from "./workers/provider-exchanges.ts";
 export * from "./extensions/builtin/index.ts";
 export { MASKED, maskSecrets } from "./text-checks.ts";
 export * from "./memory/index.ts";
