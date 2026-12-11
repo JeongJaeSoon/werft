@@ -2,7 +2,9 @@ import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission } from "./admission.ts";
+import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
+import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -38,6 +40,7 @@ import {
   MAX_CLIENT_HELLO_BYTES,
   parseClientHelloSni,
 } from "./tls.ts";
+import { createUnlisted, type UnlistedOpen } from "./unlisted.ts";
 import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
 
 /**
@@ -149,10 +152,12 @@ export type EgressProxyOptions = {
   selfAddresses?: () => readonly string[];
   /**
    * Told of each destination refused as not allowlisted, when the request
-   * carried an `egress_report` token. Called after the refusal is answered;
-   * it must not throw or wait.
+   * carried an `egress_report` token. Called with the refusal's answer; it
+   * must not throw or wait.
    */
   reportDenial?: (denial: EgressDenial) => void;
+  /** Asked about such a destination first (unlisted.ts); unset, it is not. */
+  forwardAllow?: ForwardAllow;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */
@@ -281,6 +286,7 @@ export async function startEgressProxy(
 ): Promise<EgressProxyServer> {
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
+  const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
@@ -767,54 +773,34 @@ export async function startEgressProxy(
       return;
     }
     if (closed()) return;
+    let opened: UnlistedOpen | null = null;
     if (!decision.allowed) {
-      const unresolved = decision.failure === "unresolved";
-      logger.warn(unresolved ? "Egress lookup failed" : "Egress denied", {
-        ...loggedHost(request.host, { reason: decision.reason }),
-        method: request.kind,
-        port: request.port,
-      });
-      if (unresolved) {
-        reply(socket, 502, decision.reason);
-        return;
-      }
-      const destination = { host: request.host, port: request.port };
       // A CONNECT authority is only split at its last colon, so a malformed
       // one can carry a path or userinfo, and an absolute-form URL can name
-      // port 0; neither is echoed or reported.
+      // port 0; neither is echoed, reported or asked about.
       const unlisted =
         decision.reason === NOT_ALLOWLISTED &&
         nameable(request.host) &&
         request.port >= 1 &&
         request.port <= 65_535;
-      // npm falls back from a GitHub tarball to `git clone` only on an
-      // HTTP error, so a refusal answers rather than drops
-      // (npm-git-dependency.test.ts). The host and port are the client's own
-      // words back; the reason's text stays first for whoever matches it.
-      reply(
-        socket,
-        403,
-        unlisted
-          ? `egress denied: ${decision.reason} (${describe(destination)})`
-          : `egress denied: ${decision.reason}`,
+      const token = unlisted
+        ? reportTokenOf(request.proxyAuthorization())
+        : undefined;
+      const verdict = await judgeUnlisted(
+        request,
+        decision,
+        token,
+        refusalWords(request, decision.reason, unlisted),
+        state.remote,
+        left,
       );
-      // Only off a refused request, and only for the one refusal the
-      // allowlist decides: an address the proxy never dials is no one's to
-      // add.
-      if (unlisted && options.reportDenial !== undefined) {
-        const token = reportTokenOf(request.proxyAuthorization());
-        if (token !== undefined) {
-          try {
-            options.reportDenial({ token, ...destination });
-          } catch (error) {
-            logger.warn("Egress denial report failed", {
-              ...destination,
-              error: messageOf(error),
-            });
-          }
-        }
+      if (closed()) return;
+      if (verdict.kind === "reply") {
+        reply(socket, verdict.status, verdict.message, verdict.head);
+        return;
       }
-      return;
+      opened = verdict;
+      decision = verdict.decision;
     }
     // Not a destination: a request sent through this proxy to one of its
     // own listeners would arrive there as the proxy's, not as the client's.
@@ -858,6 +844,7 @@ export async function startEgressProxy(
     // to fail the request.
     const candidates = decision.addresses.slice(0, MAX_CONNECT_ATTEMPTS);
     let upstream: UpstreamAttempt | null = null;
+    let dialled = "";
     let lastError = "no address to connect to";
     for (const address of candidates) {
       const budget = Math.min(connectTimeoutMs, left());
@@ -909,11 +896,26 @@ export async function startEgressProxy(
         scope: decision.scope,
       });
       upstream = attempt;
+      dialled = address;
       break;
     }
     if (upstream === null) {
       reply(socket, 502, `upstream connection failed: ${lastError}`);
       return;
+    }
+    if (opened !== null) {
+      const piped = upstream.socket;
+      const refusal = await opened.settle(
+        dialled,
+        () => drop(socket),
+        () => !closed() && socket.data.upstream === piped,
+      );
+      if (closed() || refusal !== null) upstream.abandon();
+      if (closed()) return;
+      if (refusal !== null) {
+        reply(socket, refusal.status, refusal.message, refusal.head);
+        return;
+      }
     }
     state.upstream = upstream.socket;
     if (request.kind === "connect") {
@@ -952,6 +954,20 @@ export async function startEgressProxy(
       new TextEncoder().encode(request.head),
     );
     releaseEarly(socket, upstream.socket);
+  }
+
+  /**
+   * The lists' 403 text. The host and port are the client's own words back;
+   * the reason's text stays first for whoever matches it.
+   */
+  function refusalWords(
+    destination: EgressDestination,
+    reason: string,
+    unlisted: boolean,
+  ): string {
+    return unlisted
+      ? `egress denied: ${reason} (${describe(destination)})`
+      : `egress denied: ${reason}`;
   }
 
   /** Hands the client's early bytes to the upstream once it may have them. */
@@ -1306,22 +1322,6 @@ export async function startEgressProxy(
     });
   }
 
-  /** Bounds a promise that has no deadline of its own; the loser is dropped. */
-  function withDeadline<T>(
-    pending: Promise<T>,
-    ms: number,
-    message: string,
-  ): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), Math.max(0, ms));
-      timer.unref();
-    });
-    return Promise.race([pending, deadline]).finally(() => {
-      if (timer !== undefined) clearTimeout(timer);
-    });
-  }
-
   /**
    * A queue past its cap means one side is slower than the other. Stop
    * reading from the fast side rather than dropping the pair: the bytes
@@ -1449,6 +1449,7 @@ export async function startEgressProxy(
     socket: Socket<ClientState>,
     status: number,
     message: string,
+    head = "",
   ): void {
     const body = `${message}\n`;
     socket.data.phase = "closed";
@@ -1456,6 +1457,7 @@ export async function startEgressProxy(
     socket.end(
       `HTTP/1.1 ${status} ${reasonPhrase(status)}\r\n` +
         "content-type: text/plain; charset=utf-8\r\n" +
+        head +
         `content-length: ${new TextEncoder().encode(body).byteLength}\r\n` +
         "connection: close\r\n\r\n" +
         body,

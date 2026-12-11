@@ -1,14 +1,12 @@
-import {
-  createPostgresEgressDestinationStore,
-  createPostgresWorkspaceMcpStore,
-} from "@werft-ai/db";
+import { createPostgresEgressDestinationStore } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
   createEgressDestinationService,
   type EgressDestinationNetworkCheck,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
-import { egressCredentialRoute } from "./egress-credential-route.ts";
+import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
+import { freshLookup } from "./installation-hosts.ts";
 import type { WorkspaceMcpHosts } from "./routes/extensions/mcp/workspace-mcp.ts";
 import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
 
@@ -23,19 +21,15 @@ export function egressDestinationRoutes(deps: {
   network: EgressDestinationNetworkCheck;
   listed: WorkspaceMcpHosts | null;
 }): (router: ApiRouter) => void {
-  const store = createPostgresEgressDestinationStore(deps.db);
-  // Server URLs are read only, so the store needs no secret key.
-  const mcpServers = createPostgresWorkspaceMcpStore(deps.db, null);
+  const credential = egressCredentialRoutesOf(deps.db, deps.listed);
   const service = createEgressDestinationService({
     authorization: deps.authorization,
-    store,
+    store: createPostgresEgressDestinationStore(deps.db),
     network: deps.network,
-    credentialRoute: egressCredentialRoute({
-      listed: deps.listed,
-      connectionEndpoints: () => store.connectionEndpoints(),
-      mcpServerUrls: async (workspaceId) =>
-        (await mcpServers.list(workspaceId)).map((server) => server.url),
-    }),
+    credentialRoute: credential.route,
+    credentialHosts: credential.hosts,
+    resolve: async (host) =>
+      (await freshLookup(host)).map((answer) => answer.address),
   });
   return (router) => registerEgressDestinationRoutes(router, service);
 }
