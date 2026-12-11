@@ -1,0 +1,63 @@
+// On an open, `title`: a session title call, which serves no turn and so is
+// held on the account of the session's first turn, whichever turn runs now.
+// A header, not the body: the open's body is strict, and an API before it
+// ignores a header it does not know.
+export const EGRESS_EXCHANGE_CALL_HEADER = "x-werft-exchange-call";
+// On a provider authorize, the proxy's id for the exchange asking, which a
+// conversation call's token is bound to. A header for the reason above.
+export const EGRESS_EXCHANGE_ID_HEADER = "x-werft-exchange-id";
+// On an authorize, what the proxy keeps to, comma separated:
+// `registered-upstream`, a grant's `upstream.allow` mark,
+// `registered-private-upstream`, its `private` value with `upstream.deny`,
+// and `registered-public-deny`, `upstream.deny` on a public grant.
+// A header for the reason above; a proxy from before sends none.
+export const EGRESS_FEATURES_HEADER = "x-werft-egress-features";
+// On a release, and on a conversation call's usage report, after the
+// provider answered an error: its status and its retry-after as sent.
+// Headers for the reason above; a proxy from before sends none.
+export const EGRESS_PROVIDER_STATUS_HEADER = "x-werft-provider-status";
+export const EGRESS_PROVIDER_RETRY_AFTER_HEADER =
+  "x-werft-provider-retry-after";
+// On a model call's grant question from a proxy that holds the call while
+// it waits its turn in the provider's line. A proxy from before sends none,
+// and is answered as it always was: it would hand the wait on as a failure.
+export const EGRESS_PROVIDER_LINE_HEADER = "x-werft-provider-line";
+// On the answer that tells such a call to wait: when to ask again.
+export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
+// On that answer for a judgment's or a summary's one-call token: its caller
+// waits, not the proxy, which hands the wait on at once. Asked of a proxy
+// that says EGRESS_LINE_CALLER_WAITS among its features; one from before
+// would hold the call past what its caller waits.
+export const EGRESS_LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
+export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
+// On a report of a busy answer (throttleSecondsOf): the proxy kept it from
+// the engine and asks the call again in its place, and how many such answers
+// in a row the call has had, this one included. A proxy from before sends 1.
+export const EGRESS_PROVIDER_ASKED_AGAIN_HEADER =
+  "x-werft-provider-asked-again";
+// On a report of a 503 whose body the proxy read: the error type it named.
+export const EGRESS_PROVIDER_ERROR_TYPE_HEADER = "x-werft-provider-error-type";
+// On a report of a 429: all the input tokens a minute its provider said the
+// connection and model are given, when it said.
+export const EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER =
+  "x-werft-provider-minute-input-tokens";
+// On a waiting call's grant question, of a request with nothing marked for
+// the provider's cache: the bytes of its text.
+export const EGRESS_UNCACHED_REQUEST_BYTES_HEADER =
+  "x-werft-uncached-request-bytes";
+// On a session call's usage report: how long its answer's head took from the
+// request's going, in ms. Digits that fit the column, or it is not kept.
+export const EGRESS_FIRST_HEADER_MS_HEADER = "x-werft-first-header-ms";
+export const firstHeaderMsOf = (headers: Headers) => {
+  const ms = headers.get(EGRESS_FIRST_HEADER_MS_HEADER);
+  return ms !== null && /^\d{1,9}$/.test(ms) ? Number(ms) : undefined;
+};
+export const countOf = (header: string | null) =>
+  header !== null && /^\d{1,12}$/.test(header) ? Number(header) : undefined;
+
+/** Whether the proxy that asks said it keeps to `feature`. */
+export function proxyKeepsTo(request: Request, feature: string): boolean {
+  return (request.headers.get(EGRESS_FEATURES_HEADER) ?? "")
+    .split(",")
+    .some((said) => said.trim() === feature);
+}
