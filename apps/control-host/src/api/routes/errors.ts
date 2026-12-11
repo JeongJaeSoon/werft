@@ -18,8 +18,10 @@ import {
   ApiHttpError,
   type ApiRouter,
   apiRoute,
+  isStorageUnavailable,
   jsonWithSchema,
   parseJsonBody,
+  storageUnavailableError,
 } from "../app.ts";
 
 // The one table from a service error code to its HTTP status on the /v1
@@ -138,6 +140,16 @@ export async function mapped<T>(work: () => Promise<T>): Promise<T> {
     if (error instanceof InvalidCursorError) {
       throw new ApiHttpError(400, "BAD_REQUEST", "Invalid cursor");
     }
+    throw error;
+  }
+}
+
+/** For the routes that answer a storage outage themselves, outside `mapped`. */
+export async function storageMapped<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (isStorageUnavailable(error)) throw storageUnavailableError();
     throw error;
   }
 }

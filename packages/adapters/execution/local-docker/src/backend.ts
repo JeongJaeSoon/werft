@@ -156,9 +156,9 @@ export { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
  * egress proxy, so workers no longer reach one another.
  * 6: that network gives the host no address on it, so a host process
  * listening on a wildcard address is out of reach too.
- * 7: the workspace volume carries an inode ceiling beside its byte one
- * . A version, not only the fingerprint, so a host rolled back
- *    past it reads these workers as newer and leaves them be.
+ * 7: the workspace volume carries an inode ceiling beside its byte one.
+ * A version, not only the fingerprint, so a host rolled back past it reads
+ * these workers as newer and leaves them be.
  *
  * Each bump records in isolation-contract.test.ts whether it needs the
  * worker image's cooperation.
@@ -1749,8 +1749,8 @@ export class LocalDockerBackend implements ExecutionBackend {
    * Starts a container nothing has run in yet. A start the daemon answered
    * with a refusal — an OCI runtime error, a mount it cannot make — leaves a
    * `created` container that every retry would adopt and be refused on the
-   * same way, so it is removed, by id, and the next attempt creates afresh
-   * . A start whose answer never came may have taken: that
+   * same way, so it is removed, by id, and the next attempt creates afresh.
+   * A start whose answer never came may have taken: that
    * container is left in place, and the caller's timeout surfaces as
    * `LaunchOutcomeUnknownError`, which the scheduler does not count as a
    * failure — the next pass inspects it and adopts or starts it.

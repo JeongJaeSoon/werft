@@ -712,11 +712,11 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admi
 
 | # | 지금 상태 | 다음 상태 | 조건 | 누가 |
 | --- | --- | --- | --- | --- |
-| W1 | launch claimed, 슬롯을 쥠, worker가 쉼(열린 turn·queued turn·답 대기 없음, 시작이 끝남, pending 사유 없음), drain 요청 없음 | drain 요청됨(`drain_requested_at`), `session_events` NOTIFY | 이번 pass가 띄울 수 있는 것을 다 띄운 뒤 남은 자리가 0이다. 자리가 있었다면 떴을 대기 세션 k개(이미지·engine 판정을 통과한 세션, 주인이 많이 돌려도 센다, 상한 + s개까지만 센다)가 이미 내려가는 worker s개보다 많다. 오래 쉰 순으로, 이번 pass에 요청한 수가 min(k − s, pass당 상한)에 닿을 때까지. 요청은 session 잠금 아래에서 다시 판정해 덮이지 않은 turn이 없을 때만 적는다 | scheduler (`fillSlots` → `makeSlotRoom` → `requestIdleStop`) |
+| W1 | launch claimed, 슬롯을 쥠, worker가 쉼(열린 turn·queued turn·답 대기 없음, 시작이 끝남, pending 사유 없음), drain 요청 없음 | drain 요청됨(`drain_requested_at`), `session_events` NOTIFY | 이번 pass가 띄울 수 있는 것을 다 띄운 뒤 남은 자리가 0이다. 자리가 있었다면 떴을 대기 세션 k개(이미지·engine 판정을 통과한 세션, 주인이 많이 돌려도 센다, 쉬는 worker와 당길 park가 낼 수 있는 자리 수까지만 센다)가 이미 내려가는 worker s개보다 많다. 오래 쉰 순으로, 이번 pass에 요청한 수가 k − s에 닿을 때까지. 요청은 session 잠금 아래에서 다시 판정해 덮이지 않은 turn이 없을 때만 적는다 | scheduler (`fillSlots` → `makeSlotRoom` → `requestIdleStop`) |
 | W2 | drain 요청됨 또는 attempt `draining`(T21), 열린 turn 없음, 슬롯을 쥠 | 슬롯 반납. 기다리는 입력이 있으면 그 세션을 `unassigned_sessions`에 다시 신호하고, `signaled_at`은 가장 이른 queued turn의 `created_at`이다. 줄의 순서는 그 세션의 가장 앞 queued turn의 줄 기준 시각과 그 세션이 슬롯을 반납한 때(`slot_released_at`) 가운데 늦은 쪽으로 읽는다. 그래서 자리를 내놓은 세션은 내놓은 때로 줄에 선다 | worker가 내려가고 컨테이너가 사라진 것을 pass가 확인함 | worker, scheduler (`confirmExecutionGone`) |
-| W5 | launch claimed, 슬롯을 쥠, 세션 `active`(pause 없음), 그 turn의 열린 요청에 park 시각이 60초보다 뒤에 있음 | 그 요청의 `park_at`이 지금이 됨. 세션과 turn은 그대로다. park는 1절 "시간 park"의 pass가 연다 | W1 다음에 본다. 남은 자리가 0이고, 자리가 있었다면 떴을 대기 세션 k개가 이미 돌아오는 자리 s개(W1의 s, 이번 pass가 W1로 요청한 worker, 이미 열린 park, park 시각이 60초 안인 turn)보다 많다. 가장 오래 기다린 요청 순으로 min(k − s, pass당 상한)개까지 | scheduler (`fillSlots` → `hastenParks` → `hastenPark`) |
+| W5 | launch claimed, 슬롯을 쥠, 세션 `active`(pause 없음), 그 turn의 열린 요청에 park 시각이 60초보다 뒤에 있음 | 그 요청의 `park_at`이 지금이 됨. 세션과 turn은 그대로다. park는 1절 "시간 park"의 pass가 연다 | W1 다음에 본다. 남은 자리가 0이고, 자리가 있었다면 떴을 대기 세션 k개가 이미 돌아오는 자리 s개(W1의 s, 이번 pass가 W1로 요청한 worker, 이미 열린 park, park 시각이 60초 안인 turn)보다 많다. 가장 오래 기다린 요청 순으로 k − s개까지 | scheduler (`fillSlots` → `hastenParks` → `hastenPark`) |
 
-- pass당 상한은 `DEFAULT_IDLE_STOPS_PER_PASS`(10)이고 scheduler 옵션 `idleStopsPerPass`로 바꾼다. W1과 W5가 같은 수를 따로 쓴다. 남은 수요는 다음 pass가 요청한다.
+- 한 pass에 청하는 수를 따로 묶지 않는다. 자리가 있었다면 떴을 세션 수만큼 한 pass에 청한다. 떼인 worker는 열린 일이 없고, 당긴 park는 사람 답을 기다리던 turn이 checkpoint 뒤 내려놓는 것이라 일을 잃지 않는다. 자리가 다 찼을 때 줄을 더 읽는 수는 쉬는 worker, 이미 내려가는 worker, park를 당길 수 있는 turn, 이미 열린 park를 더한 수에서 이미 센 대기를 뺀 수다(`launch.ts` `stillToCount`). 그래서 내놓을 자리가 없는데 줄을 끝까지 읽지는 않는다.
 - 자리가 없는 세션은 판정만 한다. 맞는 이미지가 없어도 이때는 hold(`incompatible_checkpoint`·`runtime_retired`)를 쓰지 않고 `waitingForEngine`에도 넣지 않는다. 그런 세션은 수요로 세지 않는다.
 - 쉬는 worker도, 사람 답을 기다리며 자리를 쥔 turn(W5의 대상)도 없으면 더 세지 않는다.
 - 순서는 싼 것부터다: 쉬는 worker(W1), 사람 답을 기다리는 turn(W5), 오래 돈 turn의 양보(W3). 뒤 단계는 앞 단계가 돌려받는 자리를 센다. W5의 판정표와 시험은 1절 "시간 park"의 "막을 전이"에 있다.
@@ -725,7 +725,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admi
 
 | 장면 | 결과 | 시험 |
 | --- | --- | --- |
-| 자리가 차고 띄울 수 있는 세션이 k개, 내려가는 worker가 s개(s < k) | 오래 쉰 순으로 min(k − s, 10)개에 요청(`requested`). 로그 `reason: slot_pressure` | `packages/platform/src/scheduler/session-scheduler.test.ts`의 `asks the workers idle longest to stop, one for each session that would launch`, `asks ten at most in one pass, and the rest on the next`, `the per-pass cap is the scheduler's option` |
+| 자리가 차고 띄울 수 있는 세션이 k개, 내려가는 worker가 s개(s < k) | 오래 쉰 순으로 k − s개에 요청(`requested`). 로그 `reason: slot_pressure` | `packages/platform/src/scheduler/session-scheduler.test.ts`의 `asks the workers idle longest to stop, one for each session that would launch`, `thirty sessions waiting ask thirty idle workers to stop in one pass, the ones idle longest, and leave the thirty-first`, `thirty sessions waiting, ten idle workers and twenty-five turns on a person: one pass stops the ten and brings twenty parks forward, those asked longest ago`, `packages/platform/src/scheduler/capacity.test.ts`의 `a full limit asks one stop per session that would launch, less the workers already going, however many that is` |
 | 열린 turn, queued turn, 답 대기, 시작 중인 worker | 요청하지 않는다(`not_idle`) | 같은 파일의 `never asks a worker with a turn open, nor one whose checkpoint leaves a turn uncovered; the next idle one goes instead`, `packages/db/src/launch-drain.test.ts`의 `a worker with a turn open is not idle, nor one awaiting a person's answer`, `a worker still starting up, or with input queued for it, is not idle` |
 | 덮이지 않은 turn이 있는 worker | 건너뛰고 다음 worker에 요청(`uncovered`, 로그 `refused`) | 같은 시험, `launch-drain.test.ts`의 `a worker whose last turn no checkpoint covers is not asked to stop` |
 | 이미 요청받은 worker | 다시 요청하지 않는다(`moved_on`). 수요에서 뺀다 | `workers already on their way out count against the demand, so later passes ask no more`, `launch-drain.test.ts`의 `an idle worker is listed, asked to stop, told so on its next poll, and handed no new input` |
@@ -737,9 +737,9 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admi
 
 지킬 성질:
 
-- 한 pass의 새 요청은 pass당 상한을 넘지 않고, 새 요청 + 내려가는 worker는 띄울 수 있는 대기 세션 수를 넘지 않는다. 슬롯 상한이 0이거나 남은 자리가 있으면 요청은 0이다. `packages/platform/src/scheduler/capacity.test.ts`의 `new stops plus those already going never pass the demand, and new ones never the cap`, `no slots or a free slot asks nothing`(fast-check).
+- 새 요청 + 내려가는 worker는 띄울 수 있는 대기 세션 수를 넘지 않고, 그 수에 모자라지도 않는다. 슬롯 상한이 0이거나 남은 자리가 있으면 요청은 0이다. `packages/platform/src/scheduler/capacity.test.ts`의 `new stops plus those already going never pass the demand`, `it asks exactly for the demand the workers going leave`, `no slots or a free slot asks nothing`(fast-check).
 - 떼기는 세션을 `recovery_required`로 보내지 않고, 요청 뒤의 입력은 잃지 않는다. 덮이지 않은 turn의 worker는 요청받지 않으므로 T10의 조건이 서지 않는다. 위 판정표의 `launch-drain.test.ts` 시험.
-- 모델 체크: `session-scheduler.test.ts`의 `model check: across inputs, passes, exits, claims and turns, each pass asks only idle workers, no more than the cap or the demand, none while a slot is free, and every input launches in the end`. 무작위 사건열(입력, pass, 컨테이너 종료, claim, turn 시작·끝)을 돌리고 pass마다 쉬는 worker만 요청했는지, 상한·수요를 넘지 않았는지, 빈 자리가 있을 때 요청하지 않았는지 보고, 끝에 모든 입력이 떴는지 본다. 실패하면 seed와 path가 찍히고 `PROPERTY_SEED`·`PROPERTY_PATH`로 다시 돈다.
+- 모델 체크: `session-scheduler.test.ts`의 `model check: across inputs, passes, exits, claims and turns, each pass asks only idle workers, no more than the demand, none while a slot is free, and every input launches in the end`. 무작위 사건열(입력, pass, 컨테이너 종료, claim, turn 시작·끝)을 돌리고 pass마다 쉬는 worker만 요청했는지, 수요를 넘지 않았는지, 빈 자리가 있을 때 요청하지 않았는지 보고, 끝에 모든 입력이 떴는지 본다. 실패하면 seed와 path가 찍히고 `PROPERTY_SEED`·`PROPERTY_PATH`로 다시 돈다.
 
 ### turn 끝에 자리 내놓기
 
@@ -789,11 +789,11 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 
 | # | 지금 상태 | 다음 상태 | 조건 | 누가 |
 | --- | --- | --- | --- | --- |
-| W3 | turn running, 슬롯을 쥔 launch의 worker가 돎(drain 요청 없음, attempt `running`), 그 turn에 경계 멈춤 요청도 거절도 없음 | 경계 멈춤이 요청됨(`boundary_stop_requested_at`, 까닭 `yield`) → T22 또는 T23 | 턴 양보가 켜져 있다(설치 설정 `turn_yield_enabled`). 그 turn이 긴 턴 시간(설치 설정 `queue_long_turn_sec`)을 넘게, 그리고 자리 지키는 시간(`queue_slot_hold_sec`) 이상 돌았다. 빈 자리와 돌아오는 자리를 줄 앞에서부터 나눠 준 뒤에도 띄울 수 있는 짧은 대기 세션(긴 일도, 양보한 turn을 이어 가는 세션도 아님)이 남고, 그 세션이 줄에 선 때(돌려준 때가 더 늦으면 그때)부터 DB 시계로 10초(`SEAT_RULES.yieldAskAfterWaitMs`) 넘게 기다렸고, 이 자리를 비웠다고 쳤을 때 짧은 대기 가운데 뽑는 순서(`planLaunches`)가 다른 주인의 세션을 뽑는다. 이번 pass의 새 요청이 pass당 상한 아래다. 요청은 launch → 세션 잠금 아래에서 다시 판정한다(R42·R43) | scheduler (`fillSlots` → `requestYields` → `yieldsWanted` → `requestTurnYield` → `requestBoundaryStop`) |
+| W3 | turn running, 슬롯을 쥔 launch의 worker가 돎(drain 요청 없음, attempt `running`), 그 turn에 경계 멈춤 요청도 거절도 없음 | 경계 멈춤이 요청됨(`boundary_stop_requested_at`, 까닭 `yield`) → T22 또는 T23 | 턴 양보가 켜져 있다(설치 설정 `turn_yield_enabled`). 그 turn이 긴 턴 시간(설치 설정 `queue_long_turn_sec`)을 넘게, 그리고 자리 지키는 시간(`queue_slot_hold_sec`) 이상 돌았다. 빈 자리와 돌아오는 자리를 줄 앞에서부터 나눠 준 뒤에도 띄울 수 있는 짧은 대기 세션(긴 일도, 양보한 turn을 이어 가는 세션도 아님)이 남고, 그 세션이 줄에 선 때(돌려준 때가 더 늦으면 그때)부터 DB 시계로 10초(`SEAT_RULES.yieldAskAfterWaitMs`) 넘게 기다렸고, 이 자리를 비웠다고 쳤을 때 짧은 대기 가운데 뽑는 순서(`planLaunches`)가 다른 주인의 세션을 뽑는다. 한 pass에 새로 청하는 수는 따로 묶지 않는다. 요청은 launch → 세션 잠금 아래에서 다시 판정한다(R42·R43) | scheduler (`fillSlots` → `requestYields` → `yieldsWanted` → `requestTurnYield` → `requestBoundaryStop`) |
 | W4 | turn running, 까닭이 `yield`인 요청이 서 있음(거절 없음) | 요청이 지워짐(`boundary_stop_requested_at`·`boundary_stop_reason`이 null). worker의 다음 폴링은 control을 받지 않고, worker는 그 요청을 버린다 | 이번 pass의 판정이 그 turn을 고르지 않는다: 기다리던 세션이 다른 자리로 떴거나 없어졌다, 같은 주인만 기다린다, 턴 양보가 꺼졌다 | scheduler (`requestYields` → `withdrawTurnYield` → `withdrawBoundaryStop`) |
 
 - 후보는 이 순서로 고른다. 이미 요청한 turn, 주인이 지금 많이 돌리는 turn, 최근 30분(`SEAT_RULES.yieldedRecentlyMs`) 안에 `slot_yielded`로 끝난 turn이 없는 세션의 turn, 일이 늦게 들어온 turn 순이다. 일이 들어온 때는 양보를 이어 간 turn이면 그 사슬의 첫 turn이 줄에 선 때다(`runningTurns`의 `requestedAt`). 그래서 같은 주인 안에서는 가장 오래 돈 turn이 아니라 가장 늦게 청한 일이 먼저 비키고, 방금 양보한 세션은 다른 후보가 없을 때만 다시 비킨다(`yield.test.ts`의 `the order a turn is asked by, as a truth table: the owner running most, then not yielded just now, then the work asked for last`, `a session that yielded just now stands behind the others, and still yields when it is the only turn left`, `scheduler-store.test.ts`의 `a turn carried on twice is asked for when the first turn of the chain was, and a turn of its own when it got in line`, `a session that yielded 29 minutes 59 seconds ago yielded just now; one that yielded 30 minutes and a second ago, or never, did not`). 하나 고를 때마다 주는 주인은 하나 줄이고 받는 주인은 하나 늘려 다시 묻는다. 고르는 수는 자리를 받지 못한 대기 세션 수를 넘지 않는다.
-- 이미 요청한 turn을 먼저 다시 판정한다. 아직 뽑히면 그대로 두고 pass당 상한에 세지 않는다. 그래서 요청이 pass마다 다른 turn으로 옮겨 다니지 않는다.
+- 이미 요청한 turn을 먼저 다시 판정한다. 아직 뽑히면 그대로 둔다. 그래서 요청이 pass마다 다른 turn으로 옮겨 다니지 않는다.
 - 같은 주인의 세션이 뽑히는 자리에는 요청하지 않는다. 한 주인 안의 순서는 turn 끝(T21)이 정한다. 많이 돌리는 주인의 대기도 뽑히면 후보다. W1이 그런 대기를 위해 쉬는 worker를 떼면, 그 worker의 자리는 돌아오는 자리로 먼저 세어 같은 대기를 위해 turn에 양보를 청하지 않는다(`session-scheduler.test.ts`의 `a session whose owner already runs slots asks an idle worker to stop and no turn to yield: the slot coming back is counted once`). `planLaunches`는 적게 돌리는 주인을 먼저 뽑으므로 받는 쪽은 언제나 주는 쪽보다 적게 돌린다.
 - 양보로 멈춘 turn을 이어 가는 세션(돌아오는 세션)은 줄에서 짧은 일 뒤, 새로 뜨는 긴 일 앞에 선다. `slot_yielded`로 끝난 turn을 이어 가는 queued turn이 있고(`carriesYield`), 그 turn이 멈춘 때 긴 일이었다: `queue_long_turn_sec` 이상 돌았다. 사람이 이어 가는 turn을 멈추면 더는 아니다. 양보는 긴 턴 시간을 넘게 돈 turn에만 요청하므로, 양보한 turn의 세션은 짧은 일로 돌아오지 않고 다른 turn에 양보를 부르지 않는다. 운영자가 긴 턴 시간을 바꾸면 양보를 요청하는 시간도 함께 옮겨 간다(`session-scheduler.test.ts`의 `an operator who sets long work's turn time to ten minutes moves the yield time with it: a turn of six minutes is not asked, one past ten is`).
   - 기다리는 짧은 일(사람이 보낸 turn 포함)이 있으면 그 뒤에 선다. 새로 뜨는 긴 일보다는 앞이다: 그 긴 일이 줄에 먼저 섰거나 주인이 덜 돌려도 같다. 줄에 기다리는 다른 일이 없으면 빈 자리로 바로 돌아온다. 돌아오는 세션끼리는 보통 순서를 따른다. 긴 일이 자리를 얼마나 쥐고 있는지는 세지 않는다.
@@ -811,7 +811,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 - 이어 가는 turn이 받는 고정 문구(`BOUNDARY_STOP_CONTINUATION_MESSAGE`)는 남는 것(대화, commit, git이 무시하지 않는 파일)과 없을 수 있는 것(git이 무시하는 파일, 작업 공간 밖의 파일, 돌던 프로세스)을 적는다. engine이 아는 배경 작업이 있는 turn은 멈추지 않는다(T23). `nohup`이나 `&`로 띄운 프로세스는 engine이 알지 못하지만, worker가 멈추기 전에 저장과 같은 검사(engine 프로세스 아래에 남았거나 작업 폴더 안에서 도는 프로세스, `engine-processes.ts:56-118`)로 찾아 거절한다(T23, 아래 B11). turn은 자리를 쥔 채 돌고 그 프로세스도 남는다. engine 아래를 떠났고 작업 폴더 밖에서 도는 프로세스는 미리 보기도 저장도 보지 못하므로, 저장은 되고 worker와 함께 사라진다.
 - 띄울 수 없는 대기(맞는 이미지 없음, engine 없음)는 수요가 아니다. 판정이 자리를 받는다고 본 세션 가운데 그런 세션이 있으면 줄에서 빼고 다시 판정한다.
 - turn이 돈 시간은 그 turn의 `started_at`부터 DB 시계로 센다(긴 turn 판정과 같은 식).
-- 기본값은 한 곳에 있다: `packages/contracts/src/api/installation-config.ts`의 `TURN_YIELD_ENABLED_DEFAULT`(`SEAT_RULES`가 그대로 읽는다), 기다린 시간 10초·방금 양보한 30분·맡김 30초는 `SEAT_RULES`(`launch-order.ts`), 그리고 pass당 상한 `DEFAULT_TURN_YIELDS_PER_PASS`(scheduler 옵션 `turnYieldsPerPass`로 바꾼다). 시험은 값을 적지 않고 그 이름을 읽는다.
+- 기본값은 한 곳에 있다: `packages/contracts/src/api/installation-config.ts`의 `TURN_YIELD_ENABLED_DEFAULT`(`SEAT_RULES`가 그대로 읽는다), 기다린 시간 10초·방금 양보한 30분·맡김 30초는 `SEAT_RULES`(`launch-order.ts`). 시험은 값을 적지 않고 그 이름을 읽는다.
 - 설정 값을 읽지 못한 pass는 요청도 거두기도 하지 않는다(로그 `Turn yields skipped: the setting cannot be read`). launch는 그대로 한다.
 - 거두기는 그 turn 행의 문장 하나이고 다른 잠금을 잡지 않는다. finalize가 먼저 끝냈으면 지울 것이 없고, worker가 이미 끊었으면 turn은 `slot_yielded`로 끝나 그대로 이어 간다.
 - 요청·거두기는 pass 요약의 `yieldsRequested`·`yieldsWithdrawn`과 로그(`Turn asked to yield before its next tool; another owner's session waits for its slot`, `Turn let off its yield; its slot is no longer wanted`, 적지 못하면 `Turn not asked to yield`)에 남는다.
@@ -843,8 +843,9 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 | 같거나 더 많이 돌리는 주인만 기다림, 방금 자리를 내놓은 주인 | 요청하지 않는다 | `owners running as many or more ask no turn to yield`, `an owner that just gave a slot back asks no turn of an owner running the same to yield` |
 | 긴 턴 시간 이하로 돎, 긴 턴 시간이 자리 지키는 시간보다 짧음 | 요청하지 않는다. 긴 턴 시간을 넘고 자리 지키는 시간 이상 돈 turn부터 후보다. 운영자가 긴 턴 시간을 바꾸면 함께 옮겨 간다 | `a turn under the yield time is not asked`, `a turn is asked only once it ran past long work's turn time`, `a yield time under the hold time asks no turn that ran less than the hold time`, `session-scheduler.test.ts`의 `a turn is listed from the later of long work's turn time and the hold time`, `an operator who sets long work's turn time to ten minutes moves the yield time with it: a turn of six minutes is not asked, one past ten is`, `turn-end-return.integration.test.ts`의 `the turns a pass may ask are those that ran the yield time in the slot of a worker nothing asked to go, each with its turn's owner` |
 | 턴 양보가 꺼짐 | 요청하지 않고, 서 있던 요청은 거둔다(W4) | `yield.test.ts`의 `switched off, nothing yields and what was asked is withdrawn`, `session-scheduler.test.ts`의 `switched off, a pass asks no turn and lets off the ones asked`, `turn-end-return.integration.test.ts`의 `switched off, a pass asks no turn however long it ran, and lets off one asked before` |
-| 후보가 대기보다 많음, 대기가 pass당 상한보다 많음 | 자리를 받지 못한 대기 수까지만, 새 요청은 상한까지만 | `yield.test.ts`의 `no more turns are asked than sessions ahead are left without a slot`, `no more new turns are asked in one pass than the cap`, `session-scheduler.test.ts`의 `the per-pass cap of new asks is the scheduler's option, and must be a whole number` |
-| 이미 요청한 turn이 아직 뽑힘 | 그대로 둔다. 상한에 세지 않는다 | `yield.test.ts`의 `a turn asked before stands while it is still wanted, ahead of any other, and is not counted against the cap` |
+| 후보가 대기보다 많음 | 자리를 받지 못한 대기 수까지만 | `yield.test.ts`의 `no more turns are asked than sessions ahead are left without a slot` |
+| 자리를 받지 못한 짧은 대기 20, 후보 turn 20 | 한 pass에 20에 요청한다 | `yield.test.ts`의 `twenty short sessions waiting ask twenty turns in one pass`, `session-scheduler.test.ts`의 `twenty short sessions waiting with every slot taken ask twenty turns to yield in one pass` |
+| 이미 요청한 turn이 아직 뽑힘 | 그대로 둔다 | `yield.test.ts`의 `a turn asked before stands while it is still wanted, ahead of any other` |
 | 이미 요청한 turn이 더는 뽑히지 않음 | 거둔다(W4). worker는 멈춤을 받지 않는다 | `a yield no longer needed is withdrawn before the turn stops`, `session-scheduler.test.ts`의 `a turn asked before is let off once nobody waits for its slot`, `turn-end-return.integration.test.ts`의 `a yield no longer needed is withdrawn before the turn stops, and its worker is handed no stop` |
 | 띄울 수 없는 대기뿐 | 요청하지 않는다 | `session-scheduler.test.ts`의 `no turn is asked for a session no image would launch` |
 | 슬롯 상한 0 | 요청하지 않는다 | `yield.test.ts`의 `with no slots nothing is asked` |
@@ -929,7 +930,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 | S5 | turn이 정말 돌고 있다: 세션 `active`, 실행 running, attempt `running`, drain 요청 없음, 이미 요청하지 않음, 거절한 적 없음 | 끝나 가는 작업이나 거절했던 turn에는 요청하지 않는다 | BS-db:88-136, `slot-room.ts:196-214` |
 | S6 | 사람의 답을 기다리는 요청이 열려 있지 않다 | 에이전트가 "어느 브랜치에 올릴까요?" 하고 기다리면 요청하지 않는다 | BS-db:137-148 |
 | S7 | 저장이 밀려 있지 않다. 저장 대기 사유가 서 있거나, 마지막 checkpoint 뒤에 돈 turn이 있으면(context gap) 요청하지 않는다 | 앞 turn의 저장이 아직 안 끝났으면 요청하지 않는다 | BS-db:149-154, `context-gap.ts:128-138` |
-| S8 | 한 pass에 새로 요청하는 수(`DEFAULT_TURN_YIELDS_PER_PASS`, 기본 10)를 넘지 않는다 | 짧은 일이 셋이면 셋까지만 요청한다 | `yield.ts` `yieldsWanted`, `options.ts` `DEFAULT_TURN_YIELDS_PER_PASS` |
+| S8 | 새 요청 수는 자리를 받지 못한 짧은 대기 수를 넘지 않는다. pass마다 따로 묶는 수는 없다 | 짧은 일이 셋이면 셋까지, 스물이면 스물까지 요청한다 | `yield.ts` `yieldsWanted` |
 
 worker가 요청을 받을 때:
 
@@ -1049,7 +1050,7 @@ B7·B8·B11·B12는 멈춤의 까닭을 가리지 않는다. 양보 요청이든
 | R46 | 끊은 뒤에 그 turn의 도구가 도는 것(끊은 호출과 병렬로 온 호출, turn이 닫힌 뒤 온 호출). interrupt가 두 번 나가는 것 | 모두 거절하고 interrupt는 한 번이다 | `apps/worker/src/boundary-stop.test.ts`의 `refuses calls made in parallel with the one that cut, without a second interrupt`, `refuses a call that comes after the cut turn closed` |
 | R47 | 사람이 멈춘 turn을 이어 가는 것. 제 끝까지 간 turn에 이어 가는 turn을 만드는 것. `slot_yielded`가 아닌 `interrupted`를 checkpoint 없이 받는 것 | 사람의 stop이 같은 turn에 있으면 이어 가는 turn을 만들지 않는다. 요청 뒤 제 끝으로 간 turn은 그 끝 그대로다. 다른 reason의 checkpoint 없는 `interrupted`는 전처럼 409 `CHECKPOINT_UNAVAILABLE` | `boundary-stop.test.ts`의 `a person's stop of the same turn stands: nothing carries it on`, `a turn that ended on its own after the ask is left as it ended`, `an interrupted turn with another reason and no checkpoint is still refused`, `worker-host-boundary-stop.test.ts`의 `a person's interrupt that reaches the turn first ends it as the person's stop, not as slot_yielded` |
 | R48 | 자리가 남거나 돌아오는데, 같은 주인만 기다리는데, 같거나 더 많이 돌리는 주인만 기다리는데, 띄울 수 없는 세션만 기다리는데, 긴 대기만 기다리는데, 짧은 대기가 10초 넘게 기다리지 않았는데 도는 turn에 양보를 요청하는 것(헛양보). 긴 턴 시간 이하로, 또는 자리 지키는 시간보다 짧게 돈 turn에 요청하는 것 | 요청하지 않는다 | `packages/platform/src/scheduler/yield.test.ts`의 `slots free or on their way back for everyone ahead: no turn is asked to yield`, `a short session asks no turn until it waited past ten seconds on the storage clock, wherever the scheduler's clock stands`, `a turn is asked only once it ran past long work's turn time`, `only its own owner waiting: no yield`, `owners running as many or more ask no turn to yield`, `long work in line asks no turn to yield, however long the turn ran`, `a turn under the yield time is not asked`, `a yield time under the hold time asks no turn that ran less than the hold time`, `packages/platform/src/scheduler/session-scheduler.test.ts`의 `no turn is asked for a session no image would launch` |
-| R49 | 자리를 받지 못한 대기 세션보다 많은 turn에 요청하는 것. 한 pass에 상한보다 많이 새로 요청하는 것 | 대기 수와 상한까지만 요청한다 | `yield.test.ts`의 `no more turns are asked than sessions ahead are left without a slot`, `no more new turns are asked in one pass than the cap` |
+| R49 | 자리를 받지 못한 대기 세션보다 많은 turn에 요청하는 것 | 대기 수까지만 요청한다. 대기가 스물이면 한 pass에 스물까지 | `yield.test.ts`의 `no more turns are asked than sessions ahead are left without a slot`, `twenty short sessions waiting ask twenty turns in one pass` |
 | R50 | worker가 거절한 turn, 끝난 turn의 요청을 거두는 것 | 지우지 않는다(`false`). 거절한 turn은 후보에도 다시 오르지 않는다 | `packages/db/src/sessions/turn-end-return.integration.test.ts`의 `a turn whose worker declined is not listed again, and nothing is taken back from it`, `a turn that ended before it was let off has nothing taken back`, 실제 PostgreSQL에서 `packages/db/src/sessions/boundary-stop.integration.test.ts`의 `an ask taken back as its turn stops is taken back or left on the ended turn, and the turn is carried on once either way` |
 | R51 | 입력이 엔진에 간 turn을 턴 시간이 찼다고 `failed`(`turn_timeout`)로 끝내는 것, 그때 도는 도구 호출을 끊는 것, 열린 요청을 취소하는 것, worker를 drain하는 것 | 하지 않는다. 턴 시간이 찬 것만으로는 아무것도 끊지 않는다. turn은 다음 도구 앞에서 `interrupted`(`ran_long`)로 멈춰 이어 가거나(T25), 제 끝까지 가서 engine이 말한 대로 끝난다. 사람의 답을 기다리는 turn은 그대로 기다린다. 작업 공간 quota 같은 다른 판정은 그 뒤에도 그 turn을 제 reason으로 끝낸다 | `apps/worker/src/worker-host-boundary-stop.test.ts`의 `a turn past its time stops before its next tool and goes on in a new turn of the same worker: interrupted as ran_long with its checkpoint, nothing failed`, `a tool call running when the time comes is not cut: a call made beside it is admitted, and the turn stops at the next one`, `a turn past its time that reaches its own end is completed, not failed`, `apps/worker/src/worker-host.test.ts`의 `a turn that waits on an approval past its time is not ended: the request stays open, and the answer lets it finish`, `a turn past its time is not ended by the time: the quota still cuts it, and it fails as the quota's` |
 | R52 | 멈출 수 없는 긴 turn(배경 작업이 남음, checkpoint가 담을 수 없는 transcript, 게이트 없는 런타임)을 끊거나 실패시키는 것, 그 판정을 한 번으로 굳히는 것, gateway에 거절을 알리는 것 | 그 호출은 통과시키고 다음 도구에서 다시 판정한다. 플랫폼이 묻지 않았으므로 `boundary_stop_declined`를 보내지 않는다 | `apps/worker/src/boundary-stop.test.ts`의 `a long run that cannot stop yet is not declined: the call is admitted, no gateway is told, and the next call is judged again`, `a long run no checkpoint would cover is judged again once one would`, `on a runtime with no gate the platform's ask is declined, and a long run is left to run`, `apps/worker/src/worker-host-boundary-stop.test.ts`의 `a turn with tasks in the background runs on past its time, no gateway is told, and it stops once they are gone` |
@@ -2104,7 +2105,9 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `purging`, `purged` | 완전히 지우는 중, 완전히 지움 |
 | `restored` | 되살림. 지우기 전 상태로 돌아왔고, 되살린 때부터 기간을 새로 잰다 |
 
-지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. `deleted` 세션을 읽기 길에서 가리는 일, 되살리기, 완전히 지우기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. 완전히 지우기는 DB 쪽 세 걸음(`createPostgresSessionPurge`, `packages/db/src/sessions/cleanup-purge.ts`)이 있다: 잡기(`claim`), 행 지우기(`rows`), 끝내기(`finish`). 이 걸음을 차례로 부르고 그 사이에 객체를 지우는 job은 아직 없어서, 제품에서는 어떤 세션도 `purging`으로 가지 않는다. `deleted` 세션을 읽기 길에서 가리는 일과 되살리기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+
+완전히 지울 때 표마다 하는 일은 `SESSION_TABLES_ON_PURGE`(`packages/db/src/sessions/cleanup-tables.ts`)가 정한다: 지우거나(`purge`) 남긴다(`keep`). 세션 행과 그 turn, 거절된 permission 요청은 지우지 않고 뼈대로 남긴다(`packages/db/src/sessions/cleanup-skeleton.ts`). 뼈대는 상태, 시각, id, 수, 비용을 남기고 사람이나 모델이 쓴 글, 출처, trace, 설정, 지운 것을 가리키는 값을 비운다. 사용량과 지표가 turn과 세션 행을 읽을 때마다 세기 때문이다. DELETE trigger가 남은 행을 다시 세는 표(`tool_calls`, `provider_usage`)는 지우면 합계가 줄어서 남긴다.
 
 ### 값
 
@@ -2115,6 +2118,9 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `SESSION_CLEANUP_RESTORE_DAYS` | 7 | 지움 표시부터 되살릴 수 있는 기간의 끝까지 |
 | `SESSION_CLEANUP_RUN_EVERY_MS` | 1시간 | 단계가 도는 간격. 모든 replica를 통틀어 한 번 |
 | `SESSION_CLEANUPS_PER_RUN` | 200 | 한 번에 알리는 수, 한 번에 지움 표시하는 수(각각). 넘는 세션은 다음 run이 한다. 재기 전의 시작값이다 |
+| `SESSION_PURGES_PER_RUN` | 200 | 완전히 지우기 한 번이 잡는 세션 수. 넘는 세션은 다음 run이 한다. 재기 전의 시작값이다 |
+| `SESSION_PURGE_ROWS_PER_STATEMENT` | 5,000 | 쓸수록 자라는 표(`events`)에서 한 문장이 지우는 행 수 |
+| `SESSION_PURGE_CLAIM_MS` | 15분 | 지우다 멈춘 run의 claim을 다른 run이 넘겨받을 수 있는 때 |
 
 "썼다" 시각 U는 작업의 시간 규칙이 쓰는 시계 하나다(`turnClock`, 1절 "작업 내림"). 정리는 닫힌 link의 스레드에 온 사람 글도 센다. 되살린 세션은 되살린 때를 바닥값으로 쓴다: U′ = greatest(U, `restored_at`). 알림 줄은 U에 들지 않는다.
 
@@ -2122,7 +2128,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 ### 전이 표
 
-판정은 모두 세션을 잠근 뒤 같은 SQL로 다시 한다. 누가 일으키나는 모두 reconciler의 단계다(system, `inactive_cleanup`).
+판정은 모두 세션을 잠근 뒤 같은 SQL로 다시 한다. C1~C11b는 reconciler의 단계가, C12~C15는 완전히 지우기가 일으킨다(둘 다 system, `inactive_cleanup`). C12~C16의 시험은 `packages/db/src/sessions/cleanup-purge.test.ts`에 있다.
 
 | 번호 | 지금 상태 | 다음 상태 | 조건 | 시험(`packages/db/src/sessions/cleanup-sweep.test.ts`) |
 | --- | --- | --- | --- | --- |
@@ -2137,6 +2143,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | C9 | `notified` | `deleted` | `delete_after` ≤ now. `slack_notice`가 `pending`이 아니다. N > 0이고 U′ ≤ now − N. 알린 뒤 쓴 것이 없다. 지우지 않는 세션이 아니다. `deleted_at` = now, `purge_after` = now + 7일, 같은 transaction에서 receipt `delete_inactive_session`. 세션은 닫지 않는다: admission, revision, `updated_at`, link가 그대로다 | "a session deleted is hidden and nothing of it is closed", "its receipt names the system, the period and the times, and nothing a person wrote" |
 | C11 | `deleted` | 그대로 | 설정을 끄거나 기간을 바꿨다. `purge_after`는 그대로 간다 | "the setting turned off does not stop it: a deleted session goes on to its close" |
 | C11b | `deleted` | 그대로(세션이 닫힌다) | `purge_after` ≤ now이고 세션이 열려 있다. 지우지 않는 세션이 아니다. 닫는 잠금 아래에서 상태가 여전히 `deleted`인지 다시 본다. 세션의 닫기(`closeAtomic`)를 actor `{kind: system, by: inactive_cleanup}`으로 부른다. 작업 세션에도 닫은 사유(`task_closed_reason`)는 쓰지 않는다. 닫기가 거절하면 `held`로 세고 다음 run이 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a deleted session already closed is left as it is" |
+| C12 | `deleted` | `purging` | `purge_after` ≤ now. 세션이 `closed`다. 지우지 않는 세션이 아니다(`cleanupKeep`). 작업 공간을 남기는 것이 없다: `workspace_retained_until`이 없거나 지났고, 걸린 회수 claim(`workspace_reclaim_id`)이 없다. 세션 잠금 아래 `deleted`에서만 바꾸고 `purge_claimed_at` = now | "a deleted session is kept whole for seven days: purged at 7 days, not at 6 days 23 hours", "two runs at once claim a session once" |
+| C13 | `deleted` | 그대로 | `purge_after`가 지났지만 C12의 조건이 차지 않았다. `waiting`으로 세고 다음 run이 다시 본다 | "a session still closing is not purged, nor one still open: it waits", "a session whose workspace is still kept is not purged", "a deleted session something keeps is not purged, whatever keeps it" |
+| C14 | `purging` | `purged` | 끝내기. 한 transaction에서 `purging`일 때만 `purged`로 바꾸고 `purged_at` = now, 세션 행을 뼈대로 비우고, receipt `purge_inactive_session`(시각과 지운 수)을 쓴다. 이미 끝난 세션이면 아무것도 쓰지 않는다 | "its receipt names the system, the times and the counts, and nothing a person wrote", "a purge ended twice writes one receipt" |
+| C15 | `purging`(claim이 15분 지남) | `purging` | 멈춘 run의 claim을 넘겨받는다: `purge_claimed_at` = now. 되돌아갈 길이 없으므로 C12의 조건은 다시 보지 않는다. receipt의 `taken_over`가 참이 되고, 그 수는 끝낸 run이 지운 것만이다 | "a claim 14 minutes old is left to its run, and one 15 minutes old is taken over", "a purge stopped before its last step leaves no receipt and is finished by the next run with one" |
+| C16 | `purged` | — | 끝 상태. 다시 잡히지 않는다 | "a purged session is not claimed again" |
 
 ### 막을 전이
 
@@ -2155,6 +2166,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 닫으면 일을 잃는 세션을 닫는다 | 세션의 닫기가 거절한다 | "a deleted session a close would lose work of is left open, and counted held" |
 | 되살리기 기간이 끝났지만 그 사이 지우지 않는 세션이 된 것을 닫는다 | 닫는 잠금 아래에서 지우지 않는 세션인지 다시 보고, 그러면 `waiting`으로 세어 다음 run이 다시 본다. 복구 결정을 기다리는 세션은 세션의 닫기가 그보다 먼저 거절해 `held`로 센다 | "a deleted session waiting on a person's answer is not closed when its restore days ran out", "a deleted session with work running is not closed when its restore days ran out", "a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", "a deleted session waiting on a recovery decision is not closed either, and is counted held", "a deleted session kept past its restore days by a person's answer is closed by the next run once the answer comes", "a deleted session kept by an input never answered is closed once that input's seven days end and its pass lets it go, not before" |
 | dry run에서 무엇이든 쓴다 | reconciler가 dry run에서는 단계를 부르지 않는다 | `apps/control-host/src/reconciler/reconcile.test.ts`의 "a dry run asks every pass not to write and logs what it would do" |
+| 지움 표시 뒤 7일이 되기 전에 완전히 지운다 | 잡기가 잠금 아래에서 `purge_after` ≤ now를 다시 본다 | `cleanup-purge.test.ts`의 "a deleted session is kept whole for seven days: purged at 7 days, not at 6 days 23 hours" |
+| 닫히지 않은 세션, 작업 공간을 남기는 세션, 지우지 않는 세션을 완전히 지운다 | 잡기가 잠금 아래에서 다시 보고 `waiting`으로 센다 | `cleanup-purge.test.ts`의 "a session still closing is not purged, nor one still open: it waits", "a session whose workspace is still kept is not purged", "a deleted session something keeps is not purged, whatever keeps it" |
+| `purging`이 아닌 세션의 행을 지운다 | 행 지우기가 첫 문장 전에 상태를 보고 거절한다 | `cleanup-purge.test.ts`의 "the rows of a session not being purged are refused, and none goes" |
+| 남길 표의 행이나 `sessions` 행을 지운다 | 지우는 표는 분류표의 `purge`뿐이고, `PURGED_BY`가 그 표를 빠짐없이 적는다(빠지면 compile되지 않는다) | `cleanup-purge.test.ts`의 "a kept table loses no row, and the sessions row stays", "no row of the session is left in a purged table, and another session's rows stay" |
+| 한 지움에 receipt가 둘 생긴다, receipt 없이 `purged`가 된다 | 상태 바꿈과 receipt가 한 transaction이고 `purging`에서만 나간다 | `cleanup-purge.test.ts`의 "a purge ended twice writes one receipt", `cleanup-purge.integration.test.ts`의 "two runs on two connections claim a session once, and it ends with one receipt" |
 
 ### 지킬 성질
 
@@ -2167,6 +2183,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 한 run이 알리는 수는 `SESSION_CLEANUPS_PER_RUN` 이하이고, 다음 run은 멈춘 곳에서 잇는다. 시험: "a run tells at most its number, and the next goes on from where it stopped".
 - receipt와 로그에는 id, 시각, 수만 있다. 제목, 글, 사람 이름이 없다. 로그 한 줄에는 세션 id도 없다. 시험: "its receipt names the system, the period and the times, and nothing a person wrote", `reconcile.test.ts`의 "runs one bounded batch and logs the affected session IDs"(정리 줄의 칸은 수뿐이다).
 - 판정 함수는 표의 모든 칸과 맞는다. 시험: `cleanup-verdict.test.ts`의 "answers as the transition table, row by row, for all 1920".
+- 완전히 지운 뒤에도 지난 사용량과 비용은 지우기 전과 같다: 사용량 요약, 세션 사용량, 끝난 turn 수와 실행 시간, 도구 호출 수(거절 포함), provider 합계. 시험: `cleanup-purge.test.ts`의 "usage and cost of a purged session read as before".
+- 뼈대에는 사람이나 모델이 쓴 글이 남지 않는다. 시험: `cleanup-purge.test.ts`의 "the skeleton holds nothing a person or the model wrote".
+- 세션을 가리키는 표는 모두 `purge`나 `keep`으로 분류되어 있고, 뼈대로 남는 세 표의 열은 모두 남김이나 비움으로 분류되어 있다. 표나 열을 더하면서 분류를 빠뜨리면 시험이 실패한다. 지울 표에 DELETE trigger가 새로 붙어도 실패한다. 시험: `cleanup-tables.test.ts`의 "every table that names a session or points at a purged table is classed purge or keep, and the classes name no other table", "a table with a trigger on delete that keeps a count is kept", `cleanup-skeleton.test.ts`의 "every column of sessions is classed kept or emptied, and the classes name no other".
+- 완전히 지우기의 걸음은 다시 해도 결과가 같다. 저장 사용량은 비운 글과 놓은 출력만큼만, 한 번만 준다. 시험: `cleanup-purge.test.ts`의 "the stored bytes fall by the text emptied and the outputs no longer kept, once", "a purge stopped before its last step leaves no receipt and is finished by the next run with one".
+- 세션이 연 pull request는 목록에 남는다. push 요청만 지워지고, pull request 행은 그 요청을 더는 가리키지 않는다. 시험: `cleanup-purge.test.ts`의 "a pull request the session opened stays listed, no longer naming its push request".
 - 가려진(`deleted`·`purging`) 세션의 Slack 스레드 글은 어떤 turn도 되지 않는다. 스레드의 마지막 link(열린 것, 없으면 가장 늦게 닫힌 것)가 가려진 세션이면, 받는 길이 stop, M1 판정, judgment buffer, 멘션 표보다 먼저 멈춘다. 세션 turn, 대화 turn queue, resume, stop을 만들지 않으므로 답하지 못한 글 표시도 남기지 않는다. 사람의 글이면 지움 한 번에 줄 하나("지워졌고 {되살릴 수 있는 끝}까지 관리자가 되살릴 수 있다")를 스레드에 넣고, 그 outbox 행에 가장 이른 글의 ts와 `held_kind` `hidden`을 적는다. 글 본문은 Werft에 두지 않는다. 되살린 뒤 열린 세션의 첫 Slack turn이 그 ts부터 Slack에서 다시 읽어 참고로 붙이고, 이때는 멘션 글도 넣는다(가려진 동안 아무것도 답하지 않았다). 봇의 글과 지움 표시가 있는 글에는 아무것도 하지 않는다. 시험: `apps/control-host/src/slack/session-handler.integration.test.ts`의 "a mention in a hidden session's thread leaves no unanswered mark and makes no turn (work open)", "a mention in a hidden session's thread leaves no unanswered mark and makes no turn (work closed)", "two posts in a hidden session's thread get one line, marked from the earlier", "the first turn after a restore reads the posts from the hidden days again from Slack, the mentions among them".
 - 가려진 세션은 작업의 PR 사건 닫기와 시간 규칙(내려놓기, 닫기)의 후보가 아니다. 되살리면 다시 후보다. 시험: `packages/db/src/sessions/task-close.test.ts`의 "pull request close: a hidden session is no candidate, and is one again once restored", "time rules: a hidden session is no candidate, and is one again once restored".
 
@@ -2178,6 +2199,9 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 한 시간에 200개씩 알리므로, 처음 켠 설치의 오래된 세션 5만 개는 열흘쯤 걸린다.
 - 기한이 된 알림과 닫을 세션은 run마다 무작위로 200개씩 고른다. 계속 남는 세션(`held`, `waiting`)이 다른 세션을 밀어내지 않게 하려는 것이다.
 - 복구 결정을 기다리는 세션 가운데 작업이 아닌 것, 그리고 닫으면 일을 잃는 세션은 정리되지 않고 남는다. 작업의 시간 규칙에서도 남는 세션이다.
+- 넘겨받은 지움의 receipt는 끝낸 run이 지운 수만 적는다(`taken_over`). 멈춘 run이 이미 지운 행은 수에 없다.
+- 완전히 지우기 전에 outcome이 없던 pull request는 지울 때 outcome을 얻는다. 새 outcome은 성과 판정 하나를 줄에 넣는데, 그 세션의 기록은 이미 없다.
+- turn의 저장 바이트는 지금 글의 크기만큼 뺀다. counter가 0 아래로 가지는 않는다.
 - 가려진 세션의 스레드 줄은 권한 판정보다 앞에서 넣는다. 그래서 그 세션에 말할 권한이 없는 사람의 글에도 지움 한 번에 한 번 나갈 수 있다. 줄에는 지워졌다는 것과 되살릴 수 있는 끝만 있고 세션의 내용은 없다.
 - PR 사건 닫기와 시간 규칙은 후보 쿼리에서만 가려진 세션을 뺀다. 후보를 고른 뒤 잠그기 전에 지움 표시가 커밋되면 그 세션을 닫거나 내려놓을 수 있다.
 - Slack 받는 길이 가림을 본 뒤 세션에 글을 넣기 전에 지움 표시가 커밋되면 그 글은 turn이 된다. 세션이 가려진 세션의 새 turn을 거절하는 일은 읽기 길 가림과 함께 들어온다.

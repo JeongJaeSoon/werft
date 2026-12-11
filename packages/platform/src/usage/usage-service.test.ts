@@ -1046,8 +1046,8 @@ describe("usage service", () => {
     }
   });
 
-  // P6: the rollup's sums are read past the largest safe integer, as
-  // provider_tokens stops there (#334): each breakdown token figure is its
+  // The rollup's sums are read past the largest safe integer, as
+  // provider_tokens stops there: each breakdown token figure is its
   // sum stopped at it, never past it and exact below it.
   test("breakdown token figures are their sums stopped at the largest safe integer, however far the sums go", async () => {
     const max = Number.MAX_SAFE_INTEGER;

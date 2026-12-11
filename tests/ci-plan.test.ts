@@ -175,20 +175,18 @@ const full = {
   helm: "true",
   k8s: "true",
   domains: JSON.stringify(allDomains),
-  demo: "true",
   ui_pack: "true",
 };
 
 /**
  * The full plan of a pull request that touches nothing k8s-smoke, the docs
- * site, the chart checks, the demo build or the packed UI library build from.
+ * site, the chart checks or the packed UI library build from.
  */
 const shared = {
   ...full,
   k8s: "false",
   site: "false",
   helm: "false",
-  demo: "false",
   ui_pack: "false",
 };
 /** A main push of such a path: it keeps every conditional job but the site. */
@@ -221,9 +219,6 @@ function prPlan(path: string) {
     k8s: K8S_PATHS.has(path) ? "true" : "false",
     site: on(/^(apps\/docs|packages\/ui)\//.test(path)),
     helm: on(path.startsWith("deploy/helm/")),
-    demo: on(
-      /^(apps\/web|packages\/(ui|react|core|client|contracts))\//.test(path),
-    ),
     ui_pack: on(path.startsWith("packages/ui/")),
   };
 }
@@ -240,7 +235,6 @@ test("prose-only PRs keep a small explicit plan", () => {
     helm: "false",
     k8s: "false",
     domains: "[]",
-    demo: "false",
     ui_pack: "false",
   });
 });
@@ -369,7 +363,6 @@ test("a web-only PR drops the domains, chart jobs and guides no changed path rea
       helm: "false",
       k8s: "false",
       domains: '["surface"]',
-      demo: "true",
       ui_pack: "false",
     });
   }
@@ -398,10 +391,9 @@ test("any shared path next to a web change brings back everything", () => {
     "compose.yaml",
     "scripts/a.ts",
   ]) {
-    // apps/web is what the demo builds.
     expect(
       plan(fixture(undefined, ["apps/web/src/a.ts", path])).output,
-    ).toEqual({ ...prPlan(path), demo: "true" });
+    ).toEqual(prPlan(path));
   }
 });
 
@@ -519,7 +511,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     helm: "false",
     k8s: "false",
     domains: "[]",
-    demo: "false",
     ui_pack: "false",
   };
   /**
@@ -642,7 +633,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ...everySuite,
       helm: "true",
       k8s: "true",
-      demo: "true",
       ui_pack: "true",
     });
   });
@@ -675,7 +665,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ...everySuite,
       helm: "true",
       k8s: "true",
-      demo: "true",
       ui_pack: "true",
     });
     expect(result.stdout).toContain("lack a passed push run");
@@ -693,7 +682,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ...everySuite,
       helm: "true",
       k8s: "true",
-      demo: "true",
       ui_pack: "true",
     });
   });
@@ -722,7 +710,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ...everySuite,
       helm: "true",
       k8s: "true",
-      demo: "true",
       ui_pack: "true",
     });
     // No call starts once the budget is spent.
@@ -1354,7 +1341,6 @@ test.each([
   ["is_site_path", ["docs", "pages"], () => source("apps/docs")],
   ["is_helm_path", ["helm-chart"], () => filesUnder("deploy/helm")],
   ["is_ui_pack_path", ["ui-pack"], () => source("packages/ui")],
-  ["is_demo_path", ["demo"], () => source("apps/web")],
 ] as const)("%s names every path its job's files reach", (fn, jobs, own) => {
   const named = stepPaths(...jobs);
   // A directory a step names counts whole: its files are what the job reads.
@@ -1381,13 +1367,12 @@ test.each([
     expect(plan(fixture(undefined, [path])).output).toMatchObject({
       site: "true",
       helm: "true",
-      demo: "true",
       ui_pack: "true",
     });
   },
 );
 
-test("a web change with its package.json runs docs, helm-chart, demo and ui-pack", () => {
+test("a web change with its package.json runs docs, helm-chart and ui-pack", () => {
   // Every package.json is a core path of each conditional job.
   expect(
     plan(fixture(undefined, ["apps/web/src/a.ts", "apps/web/package.json"]))
@@ -1395,7 +1380,6 @@ test("a web change with its package.json runs docs, helm-chart, demo and ui-pack
   ).toMatchObject({
     site: "true",
     helm: "true",
-    demo: "true",
     ui_pack: "true",
     domains: '["surface"]',
   });
@@ -1406,13 +1390,11 @@ test("a pull request of a path no conditional job builds from leaves them all ou
   expect(plan(repo).output).toMatchObject({
     site: "false",
     helm: "false",
-    demo: "false",
     ui_pack: "false",
   });
   // A main push of it keeps them for ci-reuse.sh to take from the PR run.
   expect(plan(repo, "push").output).toMatchObject({
     helm: "true",
-    demo: "true",
     ui_pack: "true",
   });
 });

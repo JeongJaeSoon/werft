@@ -114,7 +114,6 @@ function userOf(caller: Caller): string {
   return userId;
 }
 
-/** The author App's manifest. */
 export function githubAppManifest(input: {
   origin: string;
   callbackUrl: string;

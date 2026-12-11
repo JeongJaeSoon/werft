@@ -31,7 +31,7 @@ const OLD_FEATURES = {
 };
 
 /**
- * The two workflow switches (94S-2406): every stored ceiling and agent row
+ * The two workflow switches: every stored ceiling and agent row
  * takes workflow edits on and direct runs off, in the stored shape images
  * before the switches read.
  */

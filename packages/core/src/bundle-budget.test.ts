@@ -18,8 +18,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // by how much it went over. Two installation keys for task proposal expiry
   // (how long a proposal is open, how many a pass closes) put ./schemas at
   // 107,791 (15 over) and ./forms at 104,844 (12 over) on tree 4049ac2a, so
-  // each takes 128 bytes more.
-  "./schemas": 105 * 1024 + 384,
+  // each takes 128 bytes more. A turn's tool call lines put ./schemas at
+  // 107,913 (9 over) and ./forms at 104,943 (within) on tree 69273eed, so
+  // ./schemas alone takes 128 bytes more.
+  "./schemas": 105 * 1024 + 512,
   "./forms": 102 * 1024 + 512,
 };
 

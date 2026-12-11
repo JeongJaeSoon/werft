@@ -22,7 +22,7 @@ import type {
 } from "./ports/conversation-access.ts";
 import type { DecisionEntry } from "./ports/decision-log.ts";
 
-// Design 9-3, one row per permission: conversation.view, conversation.post,
+// One row per permission: conversation.view, conversation.post,
 // session.submit (unchanged, see policy-shares.test.ts), task.spawn,
 // session.approve as task.approve (unchanged, ditto) and session.audit_read
 // widened to conversations as conversation.audit.
@@ -565,7 +565,7 @@ describe("every conversation decision", () => {
   });
 });
 
-// v1-b/S1: Slack opens task.spawn as the linked person; view and post stay
+// Slack opens task.spawn as the linked person; view and post stay
 // on the web and the API.
 const INSTALLATION: Principal = {
   kind: "installation",
