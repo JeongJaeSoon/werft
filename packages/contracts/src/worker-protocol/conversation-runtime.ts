@@ -132,6 +132,17 @@ export function conversationDecisionTools(
   const tools = Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
     ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
     : ANSWER_ONLY;
+  return conversationDecisionToolsKnown(tools, runtimeKnows);
+}
+
+/**
+ * Of a turn's decision tools, those a runtime that said it knows
+ * `runtimeKnows` can parse: the first four, and the others it named.
+ */
+export function conversationDecisionToolsKnown(
+  tools: readonly ConversationTurnDecision[],
+  runtimeKnows: readonly string[] = [],
+): ConversationTurnDecision[] {
   return tools.filter(
     (tool) =>
       (PERSON_DECISIONS as readonly string[]).includes(tool) ||

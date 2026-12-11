@@ -117,7 +117,12 @@ async function turnOf(input: {
 }
 
 const outbox = () => createPostgresSlackOutboxStore(db);
-const replies = () => createPostgresConversationReplies(db, outbox());
+const replies = () =>
+  createPostgresConversationReplies(
+    db,
+    outbox(),
+    createPostgresConversationProposals(db),
+  );
 
 const rowsOfTurn = async (turnId: string) =>
   (
@@ -247,22 +252,13 @@ describe("a conversation turn's reply decision", () => {
       ],
     );
 
-    const proposing = () =>
-      createPostgresConversationReplies(
-        db,
-        outbox(),
-        createPostgresConversationProposals(db),
-      );
     try {
-      // Given no effect to run, a proposal's turn says nothing.
-      expect(await replies().post(turnId)).toBe("none");
-      expect(await rowsOfTurn(turnId)).toEqual([]);
-      expect(await proposing().post(turnId)).toBe("enqueued");
+      expect(await replies().post(turnId)).toBe("enqueued");
     } finally {
       await setRollout(before);
     }
     // Run again: its effect is written, so nothing more is said.
-    expect(await proposing().post(turnId)).toBe("none");
+    expect(await replies().post(turnId)).toBe("none");
     const [proposal] = (
       await client.query<{ id: string }>(
         "SELECT id FROM task_proposals WHERE turn_id = $1",

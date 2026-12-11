@@ -26,12 +26,12 @@ export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
  * decision recorded, the topic's channel and thread, the turn's sources
  * (checked for deletes at send), and the requester the turn was written with.
  * An agent's own turn's "propose_task" decision is said here too, by
- * `proposals`, its effect; given none, such a turn says nothing.
+ * `proposals`, its effect.
  */
 export function createPostgresConversationReplies(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
-  proposals?: ConversationProposalStore,
+  proposals: ConversationProposalStore,
 ): ConversationReplyStore {
   return {
     async post(turnId): Promise<ConversationReplyEffect> {
@@ -94,7 +94,7 @@ export function createPostgresConversationReplies(
       );
       // A proposal is said with its [Start], under the thread's rule.
       if (turn?.state === "decided" && turn.decision === "propose_task") {
-        const effect = await proposals?.propose(turnId);
+        const effect = await proposals.propose(turnId);
         return effect === "proposed" ? "enqueued" : "none";
       }
       // Only a recorded reply posts; a turn a delete voided holds none.
