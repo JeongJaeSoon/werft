@@ -1768,7 +1768,7 @@ describe("WorkerGateway", () => {
     ledgerDown = false;
     expect((await claimOf()).git_author).toBeNull();
 
-    // No author pin on the primary repository yet (decision D11): the claim
+    // No author pin on the primary repository yet: the claim
     // pins it the way a token issue would, then reads the App back through
     // the pin. Anything that stops the pin leaves the image's author.
     repositories = {

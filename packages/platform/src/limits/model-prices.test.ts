@@ -916,12 +916,12 @@ describe("a model neither table names", () => {
   });
 });
 
-// P6: what a call costs, against rules written apart from the tables. A
-// model nothing prices has no amount and no other model's rate stands in
-// (#1048); a price never falls as the tokens grow; a settlement is the
+// What a call costs, against rules written apart from the tables. A
+// model nothing prices has no amount and no other model's rate stands in;
+// a price never falls as the tokens grow; a settlement is the
 // dearer of two priced models, or has none; and a speed, geo or cache write
 // a card does not list pays the dearest multiple the cards give it, no less
-// and no more (#1630, #1644).
+// and no more.
 describe("what a call costs, whatever it used", () => {
   const UNPRICED = { costUsd: 0, pricedBy: "unknown" } as const;
   const CARD_NAMES = [
