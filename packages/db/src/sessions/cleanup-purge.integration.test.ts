@@ -195,13 +195,13 @@ describe("the purge of a session on a database of many connections", () => {
       ),
       session: rowsOf(
         await db.execute(sql`
-          SELECT cost_usd::text, provider_tokens FROM sessions
+          SELECT cost_usd::text, provider_tokens::text FROM sessions
           WHERE id = ${sessionId}::uuid`),
       ),
     });
     const before = await totals();
     expect(before.session).toEqual([
-      { cost_usd: "0.750000", provider_tokens: 130 },
+      { cost_usd: "0.750000", provider_tokens: "130" },
     ]);
 
     // The plan of one statement's pick, printed for the pull request to
