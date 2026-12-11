@@ -4384,6 +4384,7 @@ describe.each(ENGINES)(
           .createPostgresConversationReplies(
             db,
             schema.createPostgresSlackOutboxStore(db),
+            schema.createPostgresConversationProposals(db),
           )
           .post(turn.turn_id),
       ).toBe("duplicate");

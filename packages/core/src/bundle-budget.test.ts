@@ -188,8 +188,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // each takes 128 bytes more. A workspace's allowed addresses (their list,
   // request and answers, and two receipt operations) put ./schemas 128 bytes
   // over main's 173,053 (125 over its budget) and ./forms 178 bytes over
-  // main's 169,969 (35 over its budget), so each takes 128 bytes more.
-  "./schemas": 169 * 1024 + 128,
+  // main's 169,969 (35 over its budget), so each takes 128 bytes more. The
+  // propose_task decision of an agent's own turn (its schema, what became of
+  // it, and the decision tools a runtime says it knows) put ./schemas at
+  // 173,302 (118 over its budget), so it takes 128 bytes more; ./forms, at
+  // 170,187, fits.
+  "./schemas": 169 * 1024 + 256,
   "./forms": 166 * 1024 + 256,
 };
 

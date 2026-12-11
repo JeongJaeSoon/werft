@@ -2,6 +2,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   BuiltinMcpGrant,
   JsonRpcResponse,
+  JudgmentExchangeLedger,
   ProviderExchanges,
   ProviderLineAnswer,
   WerftMcpResponse,
@@ -34,6 +35,8 @@ export type EgressAuthorizerDeps = {
   logger: StructuredLogger;
   /** Absent, the exchanges route answers 404 as an older API does. */
   exchanges?: ProviderExchanges;
+  /** Absent, a judgment's exchange answers 404 as an older API does. */
+  judgmentExchanges?: JudgmentExchangeLedger;
   /**
    * Keeps a provider's 429 on the connection and model of the call it
    * answered. Absent, the 429 is not kept; a report's answer is the same.

@@ -1,6 +1,7 @@
 import {
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_RUNTIME_ROUTES,
+  conversationDecisionToolsKnown,
 } from "@werft-ai/contracts";
 import type {
   ConversationReadTools,
@@ -73,7 +74,20 @@ export function registerConversationRuntimeRoutes(
           : { turnsAtOnce: body.turns_at_once }),
         ...(deps.stop === undefined ? {} : { stop: deps.stop }),
       });
-      return jsonWithSchema(context, response, { turn });
+      // A turn is queued with every tool its requester may use; a runtime
+      // gets only those it can parse.
+      return jsonWithSchema(context, response, {
+        turn:
+          turn?.decision_tools === undefined
+            ? turn
+            : {
+                ...turn,
+                decision_tools: conversationDecisionToolsKnown(
+                  turn.decision_tools,
+                  body.known_decision_tools,
+                ),
+              },
+      });
     },
   );
 
