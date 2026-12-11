@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import { createPostgresSettingsDocumentStore } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -11,6 +10,7 @@ import {
   settingsDocumentOf,
 } from "@werft-ai/platform";
 import { withJobDatabase } from "../job-database.ts";
+import { readArgs, withUsage } from "./cli-args.ts";
 
 // The operator's settings import and export, and migrate's seed of an empty
 // installation.
@@ -38,13 +38,11 @@ export type SettingsCommand =
   | { command: "seed"; document: string };
 
 export function parseSettingsCommand(argv: string[]): SettingsCommand {
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch (error) {
-    throw new Error(`${messageOf(error)}\n${USAGE}`);
-  }
-  const { positionals, values } = parsed;
+  const { positionals, values } = readArgs(
+    argv,
+    { document: { type: "string" }, "dry-run": { type: "boolean" } },
+    (error) => new Error(withUsage(USAGE, messageOf(error))),
+  );
   const [command, ...extra] = positionals;
   if (extra.length > 0) throw new Error(USAGE);
   const { document } = values;
@@ -61,18 +59,6 @@ export function parseSettingsCommand(argv: string[]): SettingsCommand {
     return { command, document };
   }
   return { command, document, dryRun: values["dry-run"] === true };
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
-      document: { type: "string" },
-      "dry-run": { type: "boolean" },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 /** `-` is stdin: the document reaches a container through `exec -T`. */

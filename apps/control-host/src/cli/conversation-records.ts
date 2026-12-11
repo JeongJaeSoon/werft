@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import {
   type ConversationId,
   conversationIdSchema,
@@ -8,6 +7,7 @@ import {
 import { type Database, deleteConversationRecords } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { openJobDatabase } from "../job-database.ts";
+import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 
 // An admin's delete of one channel conversation's records. There is no route:
 // whoever can run a command in the API container runs it, naming the workspace
@@ -46,13 +46,16 @@ export function parseConversationRecordsCommand(
   argv: string[],
 ): ConversationRecordsCommand {
   const usage = (message?: string) =>
-    new ConversationRecordsUsageError(message ? `${message}\n${USAGE}` : USAGE);
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch {
-    throw usage("unknown option or argument, or an option without its value");
-  }
+    new ConversationRecordsUsageError(withUsage(USAGE, message));
+  const parsed = readArgs(
+    argv,
+    {
+      conversation: { type: "string" },
+      by: { type: "string" },
+      "dry-run": { type: "boolean" },
+    },
+    () => usage(UNREADABLE_ARGS),
+  );
   const [command, ...extra] = parsed.positionals;
   if (command !== "delete" || extra.length > 0) throw usage();
   const { conversation, by } = parsed.values;
@@ -70,19 +73,6 @@ export function parseConversationRecordsCommand(
     by: normalizeEmail(address.data),
     dryRun: parsed.values["dry-run"] === true,
   };
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
-      conversation: { type: "string" },
-      by: { type: "string" },
-      "dry-run": { type: "boolean" },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 export type ConversationRecordsIo = {
