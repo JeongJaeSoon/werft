@@ -234,7 +234,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The value holds a NUL byte or is not valid UTF-8 text.",
   VARIABLE_VALUE_TOO_LARGE: "The value is more than 48 KB (UTF-8 bytes).",
   MCP_SERVER_QUOTA_EXCEEDED:
-    "The workspace's MCP settings would be larger than one session carries (64 servers, every one on for an agent until turned off); delete one first.",
+    "No longer returned: workspace MCP servers are not counted. A release before it refused a 65th server with it.",
   SECRET_ACK_REQUIRED:
     "A secret asked for engine delivery without `acknowledge_engine_exposure: true`.",
   SECRET_GRANT_ALL_FORBIDDEN:

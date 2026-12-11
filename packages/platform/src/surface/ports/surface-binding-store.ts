@@ -272,7 +272,6 @@ export interface SurfaceBindingStore {
     agentId: string;
     bindingId: string;
     reason: string;
-    text: string;
     managerRoles: readonly WorkspaceRole[];
   }): Promise<EmergencyStopResult>;
   /** The agent's live bindings, home first, then oldest first. */

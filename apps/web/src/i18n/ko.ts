@@ -2,10 +2,17 @@ import { flowKo, formsKo, sessionsKo } from "@werft-ai/react";
 import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
+import { agentAdminsKo } from "./agent-admins.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
+import { agentCredentialsKo } from "./agent-credentials.ts";
 import { agentGitHubKo } from "./agent-github.ts";
+import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
-import { agentsKo } from "./agents.ts";
+import { agentNewKo } from "./agent-new.ts";
+import { agentOverviewKo } from "./agent-overview.ts";
+import { agentReleasesKo } from "./agent-releases.ts";
+import { agentSettingsKo } from "./agent-settings.ts";
+import { agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
@@ -30,7 +37,12 @@ import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
 import { shellKo } from "./shell.ts";
-import { skillsKo } from "./skills.ts";
+import { skillLibraryKo } from "./skill-library.ts";
+import { skillRepositoriesKo } from "./skill-repositories.ts";
+import { skillRepositoryKo } from "./skill-repository.ts";
+import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
+import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
+import { skillReviewKo } from "./skill-review.ts";
 import { teamBudgetKo } from "./team-budget.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
@@ -82,8 +94,14 @@ export const slackKo = {
   "agent.tabs.slack": "Slack",
   "agents.flow.channels": "채널 연결",
   "slack.app": "Slack 앱",
-  "slack.verifyNeeded":
-    "앱은 설치했지만 이벤트 등록 확인이 필요합니다. 관리자에게 확인을 요청하세요.",
+  "slack.installLeft.eventsUrl":
+    "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 탭에서 다시 확인을 누르세요.",
+  "slack.installLeft.finalize":
+    "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 탭에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.",
+  "slack.installLeft.configError":
+    "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.",
+  "slack.installLeft.joinFailed":
+    "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.",
   "slack.joinHintAuto":
     "공개 채널은 반응을 켜면 봇이 자동으로 참여합니다. 비공개 채널은 /invite로 봇을 초대하세요.",
   "slack.appId": "앱 ID",
@@ -243,7 +261,7 @@ export const slackKo = {
   "slack.judgments.hintOn":
     "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
-    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 시간당 판단 상한, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다.",
+    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 팀의 월 예산으로 정합니다.",
   "slack.judgments.forbidden":
     "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
@@ -298,8 +316,8 @@ export const slackKo = {
   "slack.judgments.reason.unclear": "분명하지 않음",
   "slack.judgments.reason.invalid_target": "답할 글을 고르지 못함",
   "slack.judgments.reason.budget_refused": "예산 거절",
-  "slack.judgments.reason.concurrency_limited": "동시 호출 상한",
-  "slack.judgments.reason.rate_limited": "시간당 상한 넘김",
+  "slack.judgments.reason.concurrency_limited": "순서를 기다려 미룸",
+  "slack.judgments.reason.rate_limited": "이전 판의 시간당 상한 넘김",
   "slack.judgments.reason.input_too_large": "입력이 너무 큼",
   "slack.judgments.reason.no_active_release": "활성 릴리스 없음",
   "slack.judgments.reason.model_unavailable": "모델을 쓸 수 없음",
@@ -312,6 +330,7 @@ export const slackKo = {
   "slack.homeChannel": "홈 채널",
   "slack.homeUnset": "선택 안 됨",
   "slack.channelId": "채널 ID: {id}",
+  "slack.archivedChannel": "#{name} (보관됨)",
   "slack.channelsLoading": "채널을 불러오는 중입니다",
   "slack.botId": "봇 ID",
   "slack.mentionOnlyHint":
@@ -336,6 +355,9 @@ export const slackKo = {
   "slack.botsSave": "저장",
   "slack.botsSaved": "답할 봇을 저장했습니다.",
   "slack.botGone": "Slack에서 사라짐",
+  "slack.botUnverified": "확인 안 됨",
+  "slack.botsUnverifiedHint":
+    "Slack 워크스페이스가 커서 '확인 안 됨' 봇은 지금 확인하지 못했습니다. 저장되어 있고 그대로 동작합니다.",
   "slack.botsTruncated":
     "워크스페이스가 커서 Slack 목록을 끝까지 읽지 못했습니다. 위에 없는 봇은 Slack 사용자 ID로 추가하세요. 추가하면 바로 저장됩니다.",
   "slack.botAddById": "Slack 사용자 ID로 추가",
@@ -344,6 +366,17 @@ export const slackKo = {
   "slack.botIdInvalid": "U 또는 W로 시작하는 Slack 사용자 ID를 넣으세요.",
   "slack.search": "채널 찾기",
   "slack.privateInvite": "/invite 필요",
+  "slack.joinFailed": "참여 실패",
+  "slack.joinFailedWhy":
+    "보관된 채널이거나 워크스페이스 정책이 봇의 참여를 막았습니다.",
+  "slack.joinFailedRetry":
+    "보관을 풀거나 정책을 바꾼 뒤 이 채널의 사용을 껐다 켜면 다시 참여합니다.",
+  "slack.configError": "채널 설정 확인 필요",
+  "slack.configErrorWhy":
+    "Slack이 앱의 토큰이나 권한을 거절해 봇이 채널에 있는지 알 수 없습니다.",
+  "slack.configErrorRetry":
+    "Slack 앱을 다시 설치하면 다시 확인하고 참여합니다.",
+  "slack.slackErrorCode": "(Slack 오류: {code})",
   "slack.pendingApproval": "승인 대기",
   "slack.pendingApprovalHint":
     "에이전트 관리자가 승인하기 전에는 이 채널의 메시지에 답하지 않습니다.",
@@ -416,7 +449,13 @@ export const ko = {
   ...membersKo,
   ...teamsKo,
   ...teamBudgetKo,
-  ...agentsKo,
+  ...agentListKo,
+  ...agentNewKo,
+  ...agentSettingsKo,
+  ...agentReleasesKo,
+  ...agentCredentialsKo,
+  ...agentOverviewKo,
+  ...agentAdminsKo,
   ...modelsKo,
   ...settingsKo,
   ...sessionsKo,
@@ -434,7 +473,13 @@ export const ko = {
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceMcpKo,
-  ...skillsKo,
+  ...skillLibraryKo,
+  ...skillRepositoriesKo,
+  ...skillRepositoryKo,
+  ...skillRepositorySkillsKo,
+  ...skillReviewKo,
+  ...agentSkillsKo,
+  ...skillRepositoryWaitKo,
   ...githubKo,
   ...githubUserLinkKo,
   ...agentGitHubKo,

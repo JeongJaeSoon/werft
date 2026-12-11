@@ -1,0 +1,40 @@
+import { createLogger, type StructuredLogger } from "@werft-ai/observability";
+import { createStorageS3Client, S3_REQUEST_BOUNDS } from "@werft-ai/storage";
+import { openJobDatabase } from "../job-database.ts";
+
+/** The database and object store client a one-shot job over the bucket opens. */
+export function openJobConnections(input: {
+  s3: Parameters<typeof createStorageS3Client>[0]["s3"];
+  databaseUrl: string;
+  logger: StructuredLogger;
+  poolName: string;
+}) {
+  const database = openJobDatabase(
+    input.poolName,
+    input.databaseUrl,
+    input.logger,
+  );
+  const client = createStorageS3Client(
+    { s3: input.s3 },
+    S3_REQUEST_BOUNDS,
+    (message, fields) => input.logger.warn(message, fields),
+  );
+  return {
+    client,
+    db: database.db,
+    async close() {
+      client.destroy();
+      await database.close();
+    },
+  };
+}
+
+/** Runs a job's entry point with a logger at `LOG_LEVEL` and exits with its code. */
+export async function exitWithJob(
+  run: (logger: StructuredLogger) => Promise<number>,
+): Promise<never> {
+  const logger = createLogger(
+    process.env.LOG_LEVEL === undefined ? {} : { level: process.env.LOG_LEVEL },
+  );
+  process.exit(await run(logger));
+}

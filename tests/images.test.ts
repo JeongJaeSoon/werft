@@ -146,7 +146,7 @@ describe("app Dockerfiles", () => {
     );
     expect(local.match(/^(COPY|RUN) .*$/gm)).toEqual([
       "COPY --from=deps --chown=1000:1000 /app/packages/testkit /app/packages/testkit",
-      "COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/api/demo-accounts.ts /app/apps/control-host/src/api/demo-data.ts /app/apps/control-host/src/api/",
+      "COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/cli/demo-accounts.ts /app/apps/control-host/src/cli/demo-data.ts /app/apps/control-host/src/cli/",
       // fake-git's App key file, on a volume or emptyDir mounted over it.
       "RUN install -d -o 1000 -g 1000 -m 0700 /var/lib/fake-github",
     ]);
@@ -889,8 +889,8 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(maintenance?.profiles).toEqual(["apps"]);
     expect(maintenance?.restart).toBe("unless-stopped");
     const script = maintenance?.command?.join(" ") ?? "";
-    expect(script).toContain("apps/control-host/src/api/checkpoint-gc.ts");
-    expect(script).toContain("apps/control-host/src/api/session-archive.ts");
+    expect(script).toContain("apps/control-host/src/cli/checkpoint-gc.ts");
+    expect(script).toContain("apps/control-host/src/cli/session-archive.ts");
     // A restart keeps the weekly slot instead of starting a fresh week.
     expect(script).toMatch(/% \$\$\{MAINTENANCE_INTERVAL_SEC\}/);
     expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toEndWith(

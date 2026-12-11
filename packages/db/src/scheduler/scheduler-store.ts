@@ -63,12 +63,13 @@ import {
   workerImageRefusals,
   workerLaunches,
 } from "../schema.ts";
-import { expireOverdueTerminations } from "../sessions/control-unit-of-work.ts";
 import {
   afterRoomReturn,
   awaitingLaunch,
+  confirmExecutionGone,
   contextCoverage,
   contextGap,
+  expireOverdueTerminations,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
   idleSince,
@@ -83,12 +84,9 @@ import {
   setAsideReclaimable,
   slotOnItsWayBack,
   turnYieldStore,
+  type WorkerSources,
   waitedSinceCapacityWait,
 } from "../sessions/index.ts";
-import {
-  createPostgresWorkerUnitOfWork,
-  type WorkerSources,
-} from "../sessions/worker-unit-of-work.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
 
@@ -159,6 +157,18 @@ function launchStillWanted(db: Database) {
   );
 }
 
+/** The session columns the `reserve` launch gate reads. */
+const RESERVE_FACTS = {
+  admissionState: sessions.admissionState,
+  costUsd: sessions.costUsd,
+  providerTokens: sessions.providerTokens,
+  executionRevokedAt: sessions.executionRevokedAt,
+  sourceDeletedAt: sessions.sourceDeletedAt,
+  takeoverRequiredAt: sessions.takeoverRequiredAt,
+  restoreRetryAt: sessions.restoreRetryAt,
+  workspaceReclaimId: sessions.workspaceReclaimId,
+};
+
 /** The scheduler, with the surface's part its worker side reads sources through. */
 export function createPostgresSchedulerStore(
   db: Database,
@@ -167,7 +177,7 @@ export function createPostgresSchedulerStore(
 ): SchedulerStore {
   const nonceTtlMs = options.nonceTtlMs ?? DEFAULT_NONCE_TTL_MS;
   const budgetNow = () => readSetting(options.sessionBudget);
-  const work = createPostgresWorkerUnitOfWork(db, sources, {
+  const confirmGone = confirmExecutionGone(db, sources, {
     ...(options.logger ? { logger: options.logger } : {}),
   });
   return {
@@ -213,17 +223,7 @@ export function createPostgresSchedulerStore(
           .where(holdsSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
         const [session] = await tx
-          .select({
-            admissionState: sessions.admissionState,
-            costUsd: sessions.costUsd,
-            providerTokens: sessions.providerTokens,
-            executionRevokedAt: sessions.executionRevokedAt,
-            sourceDeletedAt: sessions.sourceDeletedAt,
-            takeoverRequiredAt: sessions.takeoverRequiredAt,
-            partition: sessions.partition,
-            restoreRetryAt: sessions.restoreRetryAt,
-            workspaceReclaimId: sessions.workspaceReclaimId,
-          })
+          .select({ ...RESERVE_FACTS, partition: sessions.partition })
           .from(sessions)
           .where(eq(sessions.id, input.sessionId))
           .limit(1)
@@ -349,6 +349,21 @@ export function createPostgresSchedulerStore(
     },
 
     pointerRuntimeOf: (sessionId) => readPointerImageRuntime(db, sessionId),
+
+    async awaitsTakeover(sessionId) {
+      const [session] = await db
+        .select(RESERVE_FACTS)
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .limit(1);
+      return (
+        session !== undefined &&
+        (await launchRefusal("reserve", session, {
+          budget: await budgetNow(),
+          now: () => dbNow(db),
+        })) === "no_takeover"
+      );
+    },
 
     async workerImageRefusals(): Promise<WorkerImageRefusal[]> {
       const rows = await db.select().from(workerImageRefusals);
@@ -1344,7 +1359,7 @@ export function createPostgresSchedulerStore(
     },
 
     async confirmExecutionGone(executionId, now, incarnation, endReason) {
-      const result = await work.confirmExecutionGoneAtomic({
+      const result = await confirmGone({
         executionId,
         now,
         ...(incarnation === null ? {} : { incarnation }),

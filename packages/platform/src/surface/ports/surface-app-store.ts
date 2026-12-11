@@ -228,14 +228,13 @@ export interface SurfaceAppStore {
    * to or taken off the list as it stands under the row's lock, so two
    * runs at once do not undo each other. When the list changed, a
    * `set_slack_allowed_bots` receipt with `by: operator_cli` is written in
-   * the same transaction. `too_many` when the list would pass `max`.
+   * the same transaction.
    */
   changeAllowedBotAsOperator(input: {
     workspaceId: string;
     agentId: string;
     change: { action: "allow" | "disallow"; botUserId: string };
-    max: number;
-  }): Promise<"not_found" | "too_many" | { before: string[]; after: string[] }>;
+  }): Promise<"not_found" | { before: string[]; after: string[] }>;
   beginAgentApp(input: {
     workspaceId: string;
     agentId: string;

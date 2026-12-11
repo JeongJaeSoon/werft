@@ -174,6 +174,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedInputHeld:
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
+  // The channel's one line when an admin emergency-stops the agent there.
+  emergencyStop: "관리자가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
     "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   taskRepository:
@@ -245,6 +247,22 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // answer or a person's input carries it on.
   approvalWaitExpired:
     "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
+  // A task the agent proposed on its own: its [Start] button, and what the
+  // presser alone is told when the press starts nothing.
+  proposalStart: "시작",
+  proposalExpired:
+    "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+  proposalAlreadyStarted:
+    "이 제안은 이미 시작됐어요. 스레드의 진행 글을 봐 주세요",
+  proposalUnavailable:
+    "지금은 이 제안을 시작할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // Once per notice in the thread of a session long unused, its {days} the
+  // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
+  // It is gone from then on, not on the dot, and a person's post keeps it.
+  cleanupNoticeTask:
+    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+  cleanupNoticeSession:
+    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -379,6 +397,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
+    emergencyStop: "管理者がこのエージェントを停止しました",
     workPausedEmergencyStop:
       "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
     taskRepository:
@@ -426,6 +445,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
       "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
+    proposalStart: "開始",
+    proposalExpired:
+      "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
+    proposalAlreadyStarted:
+      "この提案はすでに始まっています。スレッドの進行メッセージをご覧ください",
+    proposalUnavailable:
+      "今はこの提案を開始できません。しばらくしてからもう一度押してください",
+    cleanupNoticeTask:
+      "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+    cleanupNoticeSession:
+      "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -550,6 +580,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
+    emergencyStop: "An admin stopped this agent",
     workPausedEmergencyStop:
       "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
     taskRepository:
@@ -597,6 +628,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
       "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
+    proposalStart: "Start",
+    proposalExpired:
+      "This proposal expired and is closed. Mention me to ask again if you still need it",
+    proposalAlreadyStarted:
+      "This proposal has already started. See the progress message in the thread",
+    proposalUnavailable:
+      "This proposal can't start right now. Press again in a moment",
+    cleanupNoticeTask:
+      "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+    cleanupNoticeSession:
+      "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
   },
 };
 
@@ -705,6 +747,13 @@ const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
   "dm",
 ]);
 
+/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
+function slackDateTime(at: Date): string {
+  const seconds = Math.floor(at.getTime() / 1000);
+  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+}
+
 /**
  * A parked turn's approval wait line for its stage: when its group lapses,
  * as a Slack date each reader sees in their own time zone, and where the
@@ -723,9 +772,7 @@ export function approvalWaitText(
   const messages = SLACK_NOTICE_MESSAGES[locale];
   let text: string = messages.approvalWaitExpired;
   if (input.stage !== "expired") {
-    const seconds = Math.floor(input.expiresAt.getTime() / 1000);
-    const fallback = `${input.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-    const time = `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+    const time = slackDateTime(input.expiresAt);
     text = messages[
       input.stage === "parked"
         ? "approvalWaitParked"
@@ -742,4 +789,24 @@ export function approvalWaitText(
         : "approvalWaitContinueWeb"
     ],
   );
+}
+
+/**
+ * The line told in the thread of a session long unused: how many whole days
+ * it went unused and the earliest it is deleted, as a Slack date.
+ */
+export function cleanupNoticeText(
+  locale: UserLocale,
+  input: { task: boolean; idleDays: number; deleteAfter: Date },
+): string {
+  if (!Number.isSafeInteger(input.idleDays) || input.idleDays < 1) {
+    throw new RangeError("idleDays must be a whole number of days, 1 or more");
+  }
+  if (Number.isNaN(input.deleteAfter.getTime())) {
+    throw new RangeError("deleteAfter must be a valid date");
+  }
+  const messages = SLACK_NOTICE_MESSAGES[locale];
+  return messages[input.task ? "cleanupNoticeTask" : "cleanupNoticeSession"]
+    .replaceAll("{days}", String(input.idleDays))
+    .replaceAll("{time}", slackDateTime(input.deleteAfter));
 }

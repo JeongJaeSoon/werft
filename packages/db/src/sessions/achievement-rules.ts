@@ -14,7 +14,8 @@ import {
 import type { AchievementRuleStore, TeamActor } from "@werft-ai/platform";
 import { MANAGEMENT_ROLES } from "@werft-ai/platform";
 import { and, asc, count, desc, eq, isNull, max, ne, sql } from "drizzle-orm";
-import { findPgError, lockPeople } from "../control-shared.ts";
+import { lockPeople } from "../access-control/index.ts";
+import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   achievementCategories,

@@ -28,6 +28,7 @@ import {
   createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
+  DatabaseIdentityStore,
   deletedSources,
   memberships,
   memberTeamMembers,
@@ -67,7 +68,6 @@ import {
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import {
@@ -694,6 +694,28 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
         "session.control",
       ]),
     );
+  });
+
+  test("reading a private session's share is the creator's alone; owner and admin included, everyone else gets not_found", async () => {
+    const readShare = (who: Who) =>
+      send("GET", `/v1/sessions/${sessionId}/share`, asCookie(cookies[who]));
+    for (const who of ["outsider", "admin", "owner"] as const) {
+      const response = await readShare(who);
+      expect({
+        who,
+        status: response.status,
+        code: (await codeOf(response)).code,
+      }).toEqual({ who, status: 404, code: "NOT_FOUND" });
+    }
+    const own = await readShare("creator");
+    expect(own.status).toBe(200);
+    expect(await own.json()).toMatchObject({
+      session_id: sessionId,
+      scope: "private",
+      user_ids: [],
+      team_ids: [],
+      updated_by: ids.creator,
+    });
   });
 
   test("outside the share no filter or count shows a private session", async () => {

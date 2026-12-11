@@ -57,7 +57,7 @@ export async function runConversationCallReconciler(input: {
     );
   }
   const { unknown } = await input.markUnknown({ dryRun, limit });
-  // Unknown calls hold the installation's conversation slots until a report
+  // Unknown calls hold the installation's conversation cells until a report
   // settles them, the dead-call settle takes them (their turn ended and an
   // hour passed since they began), or an operator resolves them. Counted per agent: calls spread one to an agent go unwarned.
   for (const held of await input.unknownByAgent({

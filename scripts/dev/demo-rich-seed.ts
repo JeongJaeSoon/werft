@@ -1,5 +1,5 @@
 // A demo installation with many display states, layered on the local demo
-// data (apps/control-host/src/api/demo-data.ts). Runs inside the api
+// data (apps/control-host/src/cli/demo-data.ts). Runs inside the api
 // container of a --fake-model stack started with the mock Slack overlay:
 //   scripts/dev/demo-rich-seed.sh <verify run dir> [--keep-running]
 // Public API first; the states no route can make (archived and paused
@@ -18,8 +18,8 @@ import { messageOf } from "@werft-ai/runtime-core";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { loadSecretKey } from "../../apps/control-host/src/api/catalog-config.ts";
-import { DEMO_PASSWORD } from "../../apps/control-host/src/api/demo-accounts.ts";
-import { FAKE_MESSAGES_ENDPOINT } from "../../apps/control-host/src/api/demo-data.ts";
+import { DEMO_PASSWORD } from "../../apps/control-host/src/cli/demo-accounts.ts";
+import { FAKE_MESSAGES_ENDPOINT } from "../../apps/control-host/src/cli/demo-data.ts";
 
 const BASE = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
 const MOCK_SLACK = "http://mock-slack:4020";

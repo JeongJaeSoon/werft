@@ -406,6 +406,12 @@ export interface SchedulerStore {
     checkpointRevision: number;
     runtimeKind: string | null;
   }>;
+  /**
+   * Whether a reservation now refuses the session for the takeover it awaits
+   * and for nothing before it. No worker claims it until a takeover or its
+   * release clears the mark, and no reservation is made for it meanwhile.
+   */
+  awaitsTakeover(sessionId: string): Promise<boolean>;
   /** Every recorded image refusal (`WorkerImageRefusal`). */
   workerImageRefusals(): Promise<WorkerImageRefusal[]>;
   /**

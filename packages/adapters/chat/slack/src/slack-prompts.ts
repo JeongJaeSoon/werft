@@ -383,7 +383,7 @@ const clip = (value: string, max: number) => {
   const chars = [...value];
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value;
 };
-const plain = (text: string, max = PLAIN_TEXT_MAX) => ({
+export const plain = (text: string, max = PLAIN_TEXT_MAX) => ({
   type: "plain_text",
   text: clip(text, max),
   emoji: false,
@@ -523,7 +523,7 @@ export function slackPromptValue(
   return JSON.stringify(value);
 }
 
-function button(
+export function button(
   text: string,
   actionId: string,
   value: string,
@@ -594,7 +594,7 @@ function inputPreview(input: unknown): string | null {
 }
 
 /** The three characters Slack reads as controls in mrkdwn. */
-const escapeMrkdwn = (text: string) =>
+export const escapeMrkdwn = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**

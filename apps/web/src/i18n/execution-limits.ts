@@ -159,27 +159,27 @@ export const executionLimitsKo = {
   "limits.yield.applies":
     "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
   "limits.yield.saved": "턴 양보 설정을 저장했습니다.",
-  "limits.conversationSlots.title": "대화 칸",
-  "limits.conversationSlots.hint":
+  "limits.conversationCells.title": "대화 칸",
+  "limits.conversationCells.hint":
     "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
-  "limits.conversationSlots.detail":
+  "limits.conversationCells.detail":
     "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 끝을 모르는 호출도 정산되거나 풀릴 때까지 칸 하나를 차지합니다.",
-  "limits.conversationSlots.label": "대화 칸 (개)",
-  "limits.conversationSlots.unit": "칸",
-  "limits.conversationSlots.value": "{value}칸",
-  "limits.conversationSlots.refused":
+  "limits.conversationCells.label": "대화 칸 (개)",
+  "limits.conversationCells.unit": "칸",
+  "limits.conversationCells.value": "{value}칸",
+  "limits.conversationCells.refused":
     "대화 턴을 내주지 않고 새 판단을 하지 않습니다.",
-  "limits.conversationSlots.applies":
+  "limits.conversationCells.applies":
     "저장하면 10초 안에 다음에 칸을 내줄 때부터 적용됩니다. 도는 턴과 판단은 끊지 않습니다.",
-  "limits.conversationSlots.invalid": "2부터 {max}까지의 정수를 적으세요.",
-  "limits.conversationSlots.saved": "대화 칸을 저장했습니다.",
-  "limits.conversationSlots.turns":
-    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개까지 함께 돌립니다.",
-  "limits.conversationSlots.turnsOver":
-    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개까지 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
-  "limits.conversationSlots.turnsUnknown":
-    "대화 런타임이 대화 턴을 몇 개까지 함께 돌리는지 아직 모릅니다. 런타임이 턴을 받아 가기 시작하면 보입니다.",
-  "limits.conversationSlots.turnsReportedAt":
+  "limits.conversationCells.invalid": "2부터 {max}까지의 정수를 적으세요.",
+  "limits.conversationCells.saved": "대화 칸을 저장했습니다.",
+  "limits.conversationCells.turns":
+    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다.",
+  "limits.conversationCells.turnsOver":
+    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
+  "limits.conversationCells.turnsUnknown":
+    "대화 런타임이 대화 턴을 몇 개 함께 돌리는지 아직 모릅니다. 런타임이 턴을 받아 가기 시작하면 보입니다.",
+  "limits.conversationCells.turnsReportedAt":
     "런타임이 {at}에 턴을 받으러 오며 마지막으로 알린 값입니다.",
   "limits.storage.title": "입력 보관",
   "limits.storage.hint": "이 설치 전체에 보관하는 입력 메시지의 합입니다.",
@@ -434,27 +434,27 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "A save applies within 10 seconds. No worker is restarted.",
     "limits.yield.saved": "Saved the turn yield setting.",
-    "limits.conversationSlots.title": "Conversation slots",
-    "limits.conversationSlots.hint":
-      "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free slot; while they run short, a turn a person called by a mention or a DM takes the next one first.",
-    "limits.conversationSlots.detail":
-      "While every slot is taken, new turns and judgments wait for one. A call of unknown end takes a slot too, until it is settled or resolved.",
-    "limits.conversationSlots.label": "Conversation slots",
-    "limits.conversationSlots.unit": "slots",
-    "limits.conversationSlots.value": "{value} slots",
-    "limits.conversationSlots.refused":
+    "limits.conversationCells.title": "Conversation cells",
+    "limits.conversationCells.hint":
+      "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free cell; while they run short, a turn a person called by a mention or a DM takes the next one first.",
+    "limits.conversationCells.detail":
+      "While every cell is taken, new turns and judgments wait for one. A call of unknown end takes a cell too, until it is settled or resolved.",
+    "limits.conversationCells.label": "Conversation cells",
+    "limits.conversationCells.unit": "cells",
+    "limits.conversationCells.value": "{value} cells",
+    "limits.conversationCells.refused":
       "no conversation turn is handed out and no new judgment is made.",
-    "limits.conversationSlots.applies":
-      "A save applies within 10 seconds, from the next time a slot is given out. A running turn or judgment is not cut.",
-    "limits.conversationSlots.invalid": "Enter a whole number from 2 to {max}.",
-    "limits.conversationSlots.saved": "Saved the conversation slots.",
-    "limits.conversationSlots.turns":
-      "The conversation runtime runs up to {turns} conversation turns at once, as its memory allows.",
-    "limits.conversationSlots.turnsOver":
-      "The conversation runtime runs up to {turns} conversation turns at once, as its memory allows. Slots past that are used by judgments alone. To run more turns, give the runtime more memory.",
-    "limits.conversationSlots.turnsUnknown":
+    "limits.conversationCells.applies":
+      "A save applies within 10 seconds, from the next time a cell is given out. A running turn or judgment is not cut.",
+    "limits.conversationCells.invalid": "Enter a whole number from 2 to {max}.",
+    "limits.conversationCells.saved": "Saved the conversation cells.",
+    "limits.conversationCells.turns":
+      "The conversation runtime runs {turns} conversation turns at once, as its memory allows.",
+    "limits.conversationCells.turnsOver":
+      "The conversation runtime runs {turns} conversation turns at once, as its memory allows. Cells past that are used by judgments alone. To run more turns, give the runtime more memory.",
+    "limits.conversationCells.turnsUnknown":
       "How many conversation turns the conversation runtime runs at once is not known yet. It shows once the runtime starts taking turns.",
-    "limits.conversationSlots.turnsReportedAt":
+    "limits.conversationCells.turnsReportedAt":
       "As the runtime last said when it came for a turn at {at}.",
     "limits.storage.title": "Kept input",
     "limits.storage.hint": "All the input messages this installation keeps.",
@@ -711,28 +711,28 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
     "limits.yield.saved": "ターンの譲りの設定を保存しました。",
-    "limits.conversationSlots.title": "会話の枠",
-    "limits.conversationSlots.hint":
+    "limits.conversationCells.title": "会話の枠",
+    "limits.conversationCells.hint":
       "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",
-    "limits.conversationSlots.detail":
+    "limits.conversationCells.detail":
       "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。終わりのわからない呼び出しも、精算されるか解消されるまで枠を 1 つ取ります。",
-    "limits.conversationSlots.label": "会話の枠",
-    "limits.conversationSlots.unit": "枠",
-    "limits.conversationSlots.value": "{value} 枠",
-    "limits.conversationSlots.refused":
+    "limits.conversationCells.label": "会話の枠",
+    "limits.conversationCells.unit": "枠",
+    "limits.conversationCells.value": "{value} 枠",
+    "limits.conversationCells.refused":
       "会話のターンを渡さず、新しい判断をしません。",
-    "limits.conversationSlots.applies":
+    "limits.conversationCells.applies":
       "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンと判断は止めません。",
-    "limits.conversationSlots.invalid":
+    "limits.conversationCells.invalid":
       "2 から {max} までの整数を入力してください。",
-    "limits.conversationSlots.saved": "会話の枠を保存しました。",
-    "limits.conversationSlots.turns":
-      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件まで同時に動かします。",
-    "limits.conversationSlots.turnsOver":
-      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件まで同時に動かします。それを超える枠は判断だけが使います。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
-    "limits.conversationSlots.turnsUnknown":
+    "limits.conversationCells.saved": "会話の枠を保存しました。",
+    "limits.conversationCells.turns":
+      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。",
+    "limits.conversationCells.turnsOver":
+      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。それを超える枠は判断だけが使います。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
+    "limits.conversationCells.turnsUnknown":
       "会話ランタイムが会話のターンを同時に何件動かすかは、まだわかりません。ランタイムがターンを受け取り始めると表示されます。",
-    "limits.conversationSlots.turnsReportedAt":
+    "limits.conversationCells.turnsReportedAt":
       "ランタイムが {at} にターンを受け取りに来たときに最後に伝えた値です。",
     "limits.storage.title": "入力の保管",
     "limits.storage.hint":

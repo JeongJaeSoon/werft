@@ -25,6 +25,7 @@ import {
   copiesMessage,
   createM1Judge,
   M1_ASK_AGAIN_LONGEST_MS,
+  M1_ATTEMPTS,
   M1_RECHECK_MS,
   M1_SUMMARY_COPY_RUN,
   type M1Release,
@@ -724,7 +725,7 @@ describe("createM1Judge", () => {
       {
         outcome: "provider_error",
         callId: callId(),
-        status: 529,
+        status: 503,
         retryable: true,
       },
       {
@@ -1000,7 +1001,7 @@ describe("M1 after a 429 from the provider", () => {
         {
           outcome: "provider_error",
           callId: callId(),
-          status: 529,
+          status: 503,
           retryable: true,
         },
         rateLimited(),
@@ -1027,7 +1028,7 @@ describe("M1 after a 429 from the provider", () => {
         {
           outcome: "provider_error",
           callId: callId(),
-          status: 529,
+          status: 503,
           retryable: true,
         },
         quietAnswer(),
@@ -1066,7 +1067,7 @@ describe("M1 after a 429 from the provider", () => {
         {
           outcome: "provider_error",
           callId: callId(),
-          status: 529,
+          status: 503,
           retryable: true,
         },
         rateLimited(),
@@ -1084,7 +1085,7 @@ describe("M1 after a 429 from the provider", () => {
   });
 });
 
-describe("M1 back from its 429 wait asks for its slot again", () => {
+describe("M1 back from its 429 wait asks for its cell again", () => {
   // The posts were heard at 0: worth a judgment for three minutes.
   const till = new Date(OVERHEARD_FRESH_MS);
   const back = MENTION_TURN_RETRY_DELAYS_MS[1];
@@ -1093,7 +1094,7 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
   const ONCE_ENDED_AT =
     JUDGMENT_BATCH_DEADLINE_MS / 2 - CONVERSATION_CALL_TIMEOUT_MS;
 
-  test("with no slot free it waits in line: given back till its posts are three minutes old, it asks again each second and calls again once one is free, a minute after it began", async () => {
+  test("with no cell free it waits in line: given back till its posts are three minutes old, it asks again each second and calls again once one is free, a minute after it began", async () => {
     const time = virtualTime();
     const asked: { at: number; until: number }[] = [];
     const called: number[] = [];
@@ -1126,7 +1127,7 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
     expect(judged.record?.attempts).toBe(2);
   });
 
-  test("with no slot free till its posts are three minutes old, it has waited them out: it asks no more, calls no more and records nothing, failed or other", async () => {
+  test("with no cell free till its posts are three minutes old, it has waited them out: it asks no more, calls no more and records nothing, failed or other", async () => {
     const time = virtualTime();
     const asked: number[] = [];
     const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
@@ -1137,7 +1138,7 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
       wait: {
         till,
         start: async () => {},
-        // A slot is never free.
+        // A cell is never free.
         resume: async () => {
           asked.push(time.clock());
           return "waiting";
@@ -1218,6 +1219,31 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
       M1_ASK_AGAIN_LONGEST_MS,
       M1_ASK_AGAIN_LONGEST_MS,
     ]);
+  });
+
+  test("529 after 529, more than a failure's tries, is waited as a 429 that asks for no wait, and the answer after them is the record", async () => {
+    const time = virtualTime();
+    const overloaded = (): ConversationCallResult<unknown> => ({
+      outcome: "provider_error",
+      callId: callId(),
+      status: 529,
+      retryable: true,
+    });
+    const { judge, runs } = judgeWith(
+      [overloaded(), overloaded(), overloaded(), quietAnswer()],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: { till, start: async () => {}, resume: async () => true },
+    });
+    expect(M1_ATTEMPTS).toBe(2);
+    expect(time.sleeps).toEqual([10_000, 20_000, 40_000]);
+    expect(runs.map((run) => run.attempt)).toEqual([1, 2, 3, 4]);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "judged",
+      decision: "quiet",
+      reason: "unclear",
+    });
   });
 
   test("the wait starts over when the 429 stops, and a retry-after is followed as asked", async () => {
@@ -1321,14 +1347,14 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
 
   test("a failure that is no limit still ends it at its second: a 5xx before a waited 429 and one after it are failed(provider_error)", async () => {
     const time = virtualTime();
-    const overloaded = (): ConversationCallResult<unknown> => ({
+    const unavailable = (): ConversationCallResult<unknown> => ({
       outcome: "provider_error",
       callId: callId(),
-      status: 529,
+      status: 503,
       retryable: true,
     });
     const { judge, runs } = judgeWith(
-      [overloaded(), rateLimited(), overloaded(), quietAnswer()],
+      [unavailable(), rateLimited(), unavailable(), quietAnswer()],
       { clock: time.clock, sleep: time.sleep },
     );
     const judged = await judge.judge(subjectOf(post("a", "1.1")), {

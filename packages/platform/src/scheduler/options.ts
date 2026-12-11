@@ -354,6 +354,11 @@ export type SchedulerRunSummary = {
    * runs: given back unbuilt, so the next reservation takes the current ones.
    */
   launchesLimitsChanged: ExecutionRef[];
+  /**
+   * Unclaimed launches whose session was marked for a takeover since: given
+   * back unbuilt and uncounted, so their sessions wait for it without a slot.
+   */
+  launchesAwaitingTakeover: ExecutionRef[];
   orphansTerminated: ExecutionRef[];
   /** Orphans the provider would not terminate; each still holds a slot. */
   orphansUnresolved: ExecutionRef[];

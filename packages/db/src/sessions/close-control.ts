@@ -15,10 +15,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
-  earliestUnknownTurn,
   type IdempotencyScope,
-  liveDrainer,
-  openControl,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
 import { dbNow, fromDbNow } from "../db-clock.ts";
@@ -32,6 +29,11 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import {
+  earliestUnknownTurn,
+  liveDrainer,
+  openControl,
+} from "./control-locks.ts";
 import { CLOSE } from "./drain.ts";
 import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";

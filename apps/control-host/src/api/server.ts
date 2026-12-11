@@ -99,6 +99,7 @@ import {
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
   createProviderLine,
+  DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
@@ -205,6 +206,7 @@ import {
   createWorkspaceMcpService,
   derivedSecretKey,
   messageOf,
+  publicUpstreamJudge,
   registryCatalog,
   resolveAgentRelease,
   SessionServiceError,
@@ -217,7 +219,9 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
+import { requiredDatabaseUrl } from "../database-url.ts";
 import { installationProfileFromEnv } from "../installation-profile.ts";
+import { onStopSignals } from "../role-start.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
@@ -273,7 +277,6 @@ import {
   createInternalApiApp,
   isStorageUnavailable,
 } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedRuntimeKinds,
@@ -304,7 +307,6 @@ import {
   carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
-  publicUpstreamJudge,
 } from "./connection-network.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
@@ -334,6 +336,7 @@ import {
   createEgressDenialHandler,
   routeEgressDenials,
 } from "./egress-denials.ts";
+import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   githubApiEnvWarnings,
@@ -520,13 +523,9 @@ import {
 } from "./tracing-startup.ts";
 
 const authMode = process.env.AUTH_MODE;
-const databaseUrl = process.env.DATABASE_URL;
-
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is required");
-}
+const databaseUrl = requiredDatabaseUrl(process.env);
 
 const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup. The SDK
@@ -1790,7 +1789,7 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        slots: () => installationConfig.get("conversation_slots"),
+        cells: () => installationConfig.get("conversation_cells"),
         // A judgment that spoke, under the rollout on: the agent's own turn.
         speaker: createUnsolicitedTurnSpeaker({
           start: createUnsolicitedConversationTurns({
@@ -1982,7 +1981,7 @@ const conversationTurns = createConversationRuntimeTurns({
       until: new Date(turn.lease_expires_at),
     }),
   topicSessions: topicSessionChecks,
-  slots: () => installationConfig.get("conversation_slots"),
+  cells: () => installationConfig.get("conversation_cells"),
 });
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({
@@ -2479,6 +2478,12 @@ const app = createApiApp({
     registerCredentialBindingRoutes(router, credentialBindingService);
     registerEnvVariableRoutes(router, envVariableService);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
+    egressDestinationRoutes({
+      db,
+      authorization,
+      network: connectionNetwork,
+      listed: workspaceMcpHosts,
+    })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {
       registerSkillRepositoryRoutes(router, skillRepositories);
@@ -2594,8 +2599,8 @@ if (ingestListener !== undefined) {
 }
 
 // Pools close last: requests still draining hold their clients until then.
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
-  process.on(signal, () => {
+onStopSignals(
+  (signal) => {
     // Said before the drain, not after it: a replica killed while it drains
     // would leave a row that stands for whatever takes its address.
     void addressReports.stop();
@@ -2659,5 +2664,6 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
         { name: "probe-pool", close: () => probePool.end() },
       ],
     );
-  });
-}
+  },
+  { once: false },
+);

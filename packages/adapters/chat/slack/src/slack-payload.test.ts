@@ -53,6 +53,7 @@ import {
   slackSessionStatus,
   writeSlackThreadStatuses,
 } from "./slack-session-status.ts";
+import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 import { deploymentWelcome } from "./slack-welcome.ts";
 
 const FIXTURES = join(import.meta.dir, "__fixtures__", "slack-payload");
@@ -374,6 +375,26 @@ describe("Slack payload fixtures: cards", () => {
         LOCALES.map((locale) => [locale, slackDoneCard(locale, LINK)]),
       ),
       "done-no-link": slackDoneCard("en", null),
+    });
+  });
+
+  test("a task proposal and its [Start] button in every language", () => {
+    expectFixture("task-proposal", {
+      proposal: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackTaskProposalMessage({
+            locale,
+            proposalId: SESSION,
+            text: "The nightly build has failed three times since <@U0ASKER> merged; I can look into it.",
+          }),
+        ]),
+      ),
+      "long-text": slackTaskProposalMessage({
+        locale: "en",
+        proposalId: SESSION,
+        text: "x".repeat(3001),
+      }).text.length,
     });
   });
 

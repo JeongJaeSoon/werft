@@ -66,6 +66,14 @@ function openInBrowser(path: string, routes: Parameters<typeof fakeApi>[0]) {
 }
 
 const shown = () => document.querySelector("output")?.textContent;
+const EVENTS_URL_UNSET =
+  "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 탭에서 다시 확인을 누르세요.";
+const NOT_FINALIZED =
+  "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 탭에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.";
+const CONFIG_ERROR =
+  "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.";
+const JOIN_FAILED =
+  "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.";
 
 function completed(): components["schemas"]["CompleteSlackInstallResponse"] {
   const id = "00000000-0000-4000-8000-000000000001";
@@ -179,14 +187,12 @@ describe("Slack install callback", () => {
       "GET /v1/auth/me": () => json(200, me()),
       "POST /v1/slack/install/complete": () => json(200, result),
     });
-    expect(
-      await screen.findByText(/이벤트 등록 확인이 필요합니다/),
-    ).toBeDefined();
+    expect(await screen.findByText(EVENTS_URL_UNSET)).toBeDefined();
     // Not a plain success, and said once: the page's own output reads it.
     await waitFor(() =>
       expect(
         document.querySelector("[data-slot=toast]")?.textContent,
-      ).toContain("이벤트 등록 확인이 필요합니다"),
+      ).toContain(EVENTS_URL_UNSET),
     );
     const toast = document.querySelector("[data-slot=toast]");
     expect(toast?.getAttribute("aria-hidden")).toBe("true");
@@ -308,9 +314,7 @@ describe("Slack install callback over the browser's history", () => {
     const { posts } = openInBrowser(APPROVED, {
       [COMPLETE]: () => json(200, result),
     });
-    await waitFor(() =>
-      expect(shown()).toContain("이벤트 등록 확인이 필요합니다"),
-    );
+    await waitFor(() => expect(shown()).toBe(EVENTS_URL_UNSET));
     expect(window.location.search).toBe("");
     expect(posts().map((call) => call.body)).toEqual([
       { agent_id: AGENT_ID, state: "state1", code: "abc" },
@@ -318,7 +322,6 @@ describe("Slack install callback over the browser's history", () => {
   });
 
   type Warning = ReturnType<typeof completed>["warnings"][number]["code"];
-  const VERIFY = "이벤트 등록 확인이 필요합니다";
 
   function approve(finalized: boolean, warnings: readonly Warning[]) {
     const result = completed();
@@ -350,7 +353,7 @@ describe("Slack install callback over the browser's history", () => {
   }
 
   async function staysSaying(text: string, posts: () => unknown[]) {
-    await waitFor(() => expect(shown()).toContain(text));
+    await waitFor(() => expect(shown()).toBe(text));
     expect(window.location.pathname).toBe(`/agents/${AGENT_ID}/slack/callback`);
     expect(document.body.textContent).not.toContain(
       "Slack에 앱을 설치했습니다.",
@@ -368,29 +371,34 @@ describe("Slack install callback over the browser's history", () => {
     );
   });
 
-  test("a channel the bot failed to join keeps the install on the callback page", async () => {
+  test("a channel the bot failed to join keeps the install on the callback page and points at the channel list", async () => {
     await staysSaying(
-      VERIFY,
+      JOIN_FAILED,
       approve(true, ["awaiting_invite", "join_failed"]).posts,
     );
   });
 
-  test("a channel Slack's settings refused keeps the install on the callback page", async () => {
+  test("a channel Slack's settings refused keeps the install on the callback page and says Slack refused the app", async () => {
     await staysSaying(
-      VERIFY,
-      approve(true, ["awaiting_invite", "config_error"]).posts,
+      CONFIG_ERROR,
+      approve(true, ["awaiting_invite", "join_failed", "config_error"]).posts,
     );
   });
 
-  test("events left unregistered keep the install on the callback page, a waiting channel or not", async () => {
+  test("events left unregistered keep the install on the callback page and ask for an events address", async () => {
     await staysSaying(
-      VERIFY,
-      approve(false, ["events_url_unset", "awaiting_invite"]).posts,
+      EVENTS_URL_UNSET,
+      approve(false, ["join_failed", "events_url_unset", "awaiting_invite"])
+        .posts,
     );
+  });
+
+  test("a finalize that threw keeps the install on the callback page and says the steps did not finish", async () => {
+    await staysSaying(NOT_FINALIZED, approve(false, ["finalize_failed"]).posts);
   });
 
   test("steps that did not finish keep the install on the callback page though only an invite is named", async () => {
-    await staysSaying(VERIFY, approve(false, ["awaiting_invite"]).posts);
+    await staysSaying(NOT_FINALIZED, approve(false, ["awaiting_invite"]).posts);
   });
 
   test("a reinstall Slack asks for is said on the callback page, a waiting channel or not", async () => {

@@ -142,7 +142,7 @@ is_publish_path() {
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
       THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | \
       packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fake-github.ts | \
-      packages/testkit/src/git-http.ts | apps/control-host/src/api/settings.ts | \
+      packages/testkit/src/git-http.ts | apps/control-host/src/cli/settings.ts | \
       tests/e2e/owner-cookie.ts | tests/e2e/client.ts | tests/fixtures/settings/*-model.json) return 0 ;;
     *) return 1 ;;
   esac

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationCallKeySchema,
   conversationInputIdSchema,
@@ -10,7 +10,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   DEFAULT_SURFACE_CEILING,
-  SLACK_EMERGENCY_STOP_TEXT,
+  SLACK_NOTICE_MESSAGES,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -284,7 +284,6 @@ const stop = (s: Stage, principal: Caller, reason = "a leak suspected") =>
     agentId: s.agentId,
     bindingId: s.bindingId,
     reason,
-    text: SLACK_EMERGENCY_STOP_TEXT,
     managerRoles: MANAGERS,
   });
 
@@ -428,6 +427,10 @@ async function stoppedAndBack(s: Stage) {
 describe("an emergency stop of a channel", () => {
   test("mid model call: the turn is cut, the session pauses, the channel's posts are cancelled and the stop line queued", async () => {
     const s = await stage();
+    await db
+      .update(users)
+      .set({ locale: "ja" })
+      .where(eq(users.id, s.admin.userId));
     const stopped = await stop(s, s.admin);
     expect(stopped).toMatchObject({
       outcome: "stopped",
@@ -478,7 +481,11 @@ describe("an emergency stop of a channel", () => {
         channelId: CHANNEL,
         status: "pending",
         errorCode: null,
-        body: { text: SLACK_EMERGENCY_STOP_TEXT } as never,
+        body: {
+          text: SLACK_NOTICE_MESSAGES.ja.emergencyStop,
+          locale: "ja",
+          look: "notice",
+        } as never,
       },
     ]);
     // The fenced worker's result is not taken.
@@ -770,7 +777,7 @@ describe("what an emergency stop leaves the channel", () => {
       runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      slots: CONVERSATION_SLOTS_DEFAULT,
+      cells: CONVERSATION_CELLS_DEFAULT,
     });
     expect(taken?.turn_id).toBe(turn.turn_id);
     // The channel's install, in the team of the turn's conversation.

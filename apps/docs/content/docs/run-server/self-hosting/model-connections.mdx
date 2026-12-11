@@ -69,8 +69,8 @@ Codex 엔진(종류 `openai_responses`)의 연결은 더 만들 수 없다. 이�
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/settings.ts export > settings.json
-docker exec -i "$API_CONTAINER" bun run apps/control-host/src/api/settings.ts import --document - --dry-run < settings.json
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts export > settings.json
+docker exec -i "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts import --document - --dry-run < settings.json
 ```
 
 API_CONTAINER는 이 설치의 status와 project label로 확인한다. Kubernetes에서 아래 package script는 설치 버전의 저장소 checkout과 호스트 Bun·kubectl을 필요로 한다. `bun run settings:k8s export`와 `bun run settings:k8s import --document - --dry-run`으로 바꾼다. dry-run의 추가 항목과 오류를 검토한 뒤 같은 명령에서 `--dry-run`을 빼고 가져온다. 기존 DB 행을 파일 내용으로 무조건 덮어쓰는 도구가 아니다. 연결의 `models`는 새 연결을 더할 때 함께 들어가고, 이미 있는 연결의 목록은 콘솔에서 고친다. 이전 버전이 내보낸 문서의 `model_families`는 읽고 버린다. 자격 증명은 문서에 `"stored": true`로만 적고 값은 콘솔에서 넣는다.

@@ -1,3 +1,4 @@
+import { isWorkspaceManager } from "@werft-ai/contracts";
 import type {
   AcceptInviteInput,
   AcceptInviteResult,
@@ -35,11 +36,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import {
-  containsPattern,
-  leftWithoutAdmin,
-  lockActorAccount,
-} from "../control-shared.ts";
+import { containsPattern } from "../control-shared.ts";
 import { decodeMemberCursor, encodeMemberCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -60,6 +57,7 @@ import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
+import { leftWithoutAdmin, lockActorAccount } from "./people-locks.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
 // user, then membership, then web session — the user -> link -> session
@@ -565,9 +563,10 @@ async function changeMemberRole(
         : { outcome: verdict.reason };
     }
     const otherLiveAdmins = locked.filter(
-      (row) => row.role === "admin" && live(row) && row.userId !== userId,
+      (row) =>
+        isWorkspaceManager(row.role) && live(row) && row.userId !== userId,
     );
-    if (target.role === "admin" && otherLiveAdmins.length === 0) {
+    if (isWorkspaceManager(target.role) && otherLiveAdmins.length === 0) {
       return { outcome: "last_admin" };
     }
     // Only an admin is the emergency admin.

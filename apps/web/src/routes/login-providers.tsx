@@ -1,9 +1,4 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -57,11 +52,13 @@ import {
 import { CircleAlert, Plus } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { refusalText, useHasPermission } from "../auth/guard.tsx";
 import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
+import { useScreenWrite } from "../components/screen-write.ts";
 import { Action } from "../components/setting-action.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -98,24 +95,22 @@ function refusal(
   // Starting a test and turning on are refused with the same reason code.
   step: "test" | "other",
 ): string {
-  const details = error.details as {
-    problem?: unknown;
-    reason_code?: unknown;
-  } | null;
   if (error.code === "BAD_REQUEST") {
     // A message key takes no digit; the one problem code that has one loses it.
-    const problem = String(details?.problem).replace("_s256", "");
+    const problem = String(
+      (error.details as { problem?: unknown } | null)?.problem,
+    ).replace("_s256", "");
     const key = `loginProviders.problem.${problem}`;
     if (isMessageKey(key)) return t(key);
   }
   if (error.code === "ALREADY_EXISTS") return t("loginProviders.error.exists");
   if (error.code === "VERSION_MISMATCH") return t("loginProviders.error.stale");
+  const reason = reasonCode(error);
   if (error.code === "REVISION_CONFLICT") {
-    if (details?.reason_code === "provider_enabled")
-      return t("loginProviders.error.enabled");
-    if (details?.reason_code === "last_provider")
+    if (reason === "provider_enabled") return t("loginProviders.error.enabled");
+    if (reason === "last_provider")
       return t("loginProviders.disableReason.last");
-    if (details?.reason_code === "not_tested")
+    if (reason === "not_tested")
       return t(
         step === "test"
           ? "loginProviders.error.clientMissing"
@@ -127,7 +122,7 @@ function refusal(
 }
 
 /** One change to the providers, then the list read again whatever it said. */
-function useProviderWrite<V, R>(
+export function useProviderWrite<V, R>(
   write: (client: ApiClient, variables: V) => Promise<R>,
   handlers: {
     readonly onDone: (answer: R, variables: V) => void;
@@ -135,26 +130,18 @@ function useProviderWrite<V, R>(
     readonly step?: "test";
   },
 ) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const role = useRole();
-  return useMutation<R, ApiError, V>({
-    mutationFn: (variables) => write(client, variables),
-    onSuccess: (answer, variables) => handlers.onDone(answer, variables),
-    onError: (error) =>
-      handlers.onRefused(
+  return useScreenWrite(
+    write,
+    {
+      refusal: (t, error, role) =>
         refusal(t, error, role, handlers.step ?? "other"),
-        error,
-      ),
-    // A refusal is often news about the provider: its revision moved. How
-    // many providers are on decides what the password switch offers.
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: listKey(client) }),
-        queryClient.invalidateQueries({ queryKey: loginSettingsKey(client) }),
-      ]),
-  });
+      // A refusal is often news about the provider: its revision moved. How
+      // many providers are on decides what the password switch offers.
+      reread: (client) => [listKey(client), loginSettingsKey(client)],
+      after: "settled",
+    },
+    handlers,
+  );
 }
 
 const STATE_BADGE: Record<LoginProviderState, "green" | "amber" | "gray"> = {

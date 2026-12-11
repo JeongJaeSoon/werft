@@ -216,6 +216,39 @@ describe("runtime profiles", () => {
       });
     });
 
+    test("the engine's tool search is never turned off by the platform, and a user may set it", () => {
+      const off = [
+        "ENABLE_TOOL_SEARCH",
+        "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+      ];
+      const behindProxy: ClaudeRuntimeConfig = {
+        ...baseConfig,
+        profile: {
+          ...baseConfig.profile,
+          endpoint: "https://gateway.example.com",
+        },
+        compactionOff: true,
+        maxOutputTokens: 8_000,
+        providerMaxRetries: 2,
+        trustedCaBundle: "/etc/egress/ca.pem",
+        memoryDirectory: "/tenant/home/.memory",
+      };
+      for (const config of [baseConfig, behindProxy]) {
+        const environment = runtimeEnvironment(config, {
+          ...host,
+          ENABLE_TOOL_SEARCH: "false",
+          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
+        });
+        for (const name of off) expect(environment).not.toHaveProperty(name);
+      }
+      expect(
+        runtimeEnvironment(
+          { ...baseConfig, userEnvironment: { ENABLE_TOOL_SEARCH: "auto:5" } },
+          host,
+        ).ENABLE_TOOL_SEARCH,
+      ).toBe("auto:5");
+    });
+
     test("without variables the environment is what it was", () => {
       expect(
         runtimeEnvironment({ ...baseConfig, userEnvironment: {} }, host),

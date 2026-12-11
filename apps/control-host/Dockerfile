@@ -200,7 +200,7 @@ CMD ["bun", "run", "packages/testkit/src/fake-mcp-main.ts"]
 # published; demo-data.ts imports demo-accounts.ts, so they travel together.
 FROM runtime AS local
 COPY --from=deps --chown=1000:1000 /app/packages/testkit /app/packages/testkit
-COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/api/demo-accounts.ts /app/apps/control-host/src/api/demo-data.ts /app/apps/control-host/src/api/
+COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/cli/demo-accounts.ts /app/apps/control-host/src/cli/demo-data.ts /app/apps/control-host/src/cli/
 # The fake GitHub App's key directory: a compose volume mounted here takes
 # this owner, so the fake (uid 1000) can write the key it generates.
 USER root

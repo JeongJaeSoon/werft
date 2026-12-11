@@ -6,7 +6,7 @@ import type { ConversationCallClass } from "@werft-ai/contracts";
  * unknown or not. An unknown call still holds its budget, so it holds its
  * place too, until it is settled or an operator releases it. How many calls
  * an agent has at once is not counted: the installation's conversation
- * slots hold its turns and judgments, and a call of unknown end there.
+ * cells hold its turns and judgments, and a call of unknown end there.
  */
 export const CONVERSATION_CALL_LIMIT_VALUES = ["channel", "topic"] as const;
 export type ConversationCallLimit =

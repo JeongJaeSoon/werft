@@ -1,51 +1,5 @@
-import type { SessionBudget } from "../../limits/index.ts";
+import type { LimitsReader } from "../../limits/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
-
-/** Installation-wide figures, summed across every owner. */
-export type InstallationUsage = {
-  /** When the database read them; each figure comes from the same statement. */
-  readAt: Date;
-  executionSlotsUsed: number;
-  /** Sessions waiting in the scheduler's line for a slot. */
-  sessionsInLine: number;
-  /** Of those, the ones that gave a slot back with work still queued. */
-  sessionsAfterSlotReturn: number;
-  queuedInputCount: number;
-  storageUsedBytes: number;
-  /** null until the storage counter row exists. */
-  storageUpdatedAt: Date | null;
-  /** Distinct output objects named by an uncollected checkpoint. */
-  outputsUsedBytes: number;
-  /** null while no checkpoint has recorded an output. */
-  outputsUpdatedAt: Date | null;
-  /** false while an uncollected checkpoint predates output recording. */
-  outputsComplete: boolean;
-  /** Archived event chunks as stored in the object store. */
-  archivedEventsBytes: number;
-  /** null while no chunk was archived. */
-  archivedEventsUpdatedAt: Date | null;
-};
-
-/** The execution queue over the window ending at `readAt`, read at once. */
-export type ExecutionQueueFlowRecord = {
-  readAt: Date;
-  /** Turns a worker ran that ended in the window. */
-  endedTurns: number;
-  /** Over the turns a worker took in the window; null when it took none. */
-  claimWaitP95Ms: number | null;
-  history: ExecutionQueueHistoryRecord;
-};
-
-/**
- * The scheduler's per-minute samples from `from`, one entry a minute up to
- * the current one; null where no pass wrote that minute.
- */
-export type ExecutionQueueHistoryRecord = {
-  from: Date;
-  sessionsInLine: (number | null)[];
-  executionSlotsUsed: (number | null)[];
-  executionSlotLimit: (number | null)[];
-};
 
 /**
  * One session's spend and the turns behind it, read in one statement so the
@@ -388,6 +342,16 @@ export type UsageToolRecord = {
   description?: string;
 };
 
+/**
+ * The tool taking the most time in all, the one failing at the highest rate
+ * and the one slowest per call (median), each among every tool called in the
+ * period, ties to the first name. A kind no tool qualifies for (no time, no
+ * failure) is left out.
+ */
+export type UsageToolFindingRecord = Omit<UsageToolRecord, "description"> & {
+  kind: "most_time" | "fails_often" | "slowest";
+};
+
 export type UsageToolsFilter = {
   period: { since: Date; until?: Date };
   /** Only sessions pinned to a release of this agent. */
@@ -415,10 +379,8 @@ export type UsageToolCallsFilter = UsageToolsFilter & {
   viewer: SessionViewer;
 };
 
-export interface UsageReader {
-  /** `budget` judges which sessions the scheduler's line holds. */
-  installationUsage(budget: SessionBudget): Promise<InstallationUsage>;
-  executionQueueFlow(windowSec: number): Promise<ExecutionQueueFlowRecord>;
+/** The usage reads, and the limits' reads the same store answers. */
+export interface UsageReader extends LimitsReader {
   /** Whether the workspace has this agent, archived or not. */
   agentExists(ownerId: string, agentId: string): Promise<boolean>;
   /** null when the session is not visible to the owner. */
@@ -472,6 +434,11 @@ export interface UsageReader {
     tools: UsageToolsFilter,
     limit: number,
   ): Promise<UsageToolRecord[]>;
+  /** In the order most_time, fails_often, slowest. */
+  usageToolFindings(
+    filter: UsageSummaryFilter,
+    tools: UsageToolsFilter,
+  ): Promise<UsageToolFindingRecord[]>;
   usageToolCalls(
     filter: UsageSummaryFilter,
     calls: UsageToolCallsFilter,

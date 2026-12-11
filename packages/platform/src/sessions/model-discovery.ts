@@ -1,5 +1,9 @@
 import { isRecord } from "@werft-ai/contracts";
-import { type CatalogProvider, providerUpstreamOf } from "../catalog/index.ts";
+import {
+  type CatalogProvider,
+  CONNECTION_KINDS,
+  providerUpstreamOf,
+} from "../catalog/index.ts";
 import {
   type OutboundHttp,
   OutboundRefusedError,
@@ -149,7 +153,7 @@ function pageOf(body: unknown, paged: boolean): Page {
 
 function headersOf(provider: CatalogProvider): Record<string, string> {
   const headers = Object.fromEntries(providerUpstreamOf(provider).headers);
-  return provider.kind === "anthropic"
+  return CONNECTION_KINDS[provider.kind].modelListing.anthropicVersion
     ? {
         ...headers,
         "anthropic-version": ANTHROPIC_VERSION,
@@ -168,11 +172,12 @@ export async function listProviderModels(
   http: OutboundHttp,
 ): Promise<ProviderModelList> {
   const base = `${provider.endpoint.replace(/\/+$/, "")}/v1/models`;
+  const listing = CONNECTION_KINDS[provider.kind].modelListing;
   const headers = headersOf(provider);
   const secret = provider.auth.value;
   const items: unknown[] = [];
   let truncated = false;
-  if (provider.kind === "anthropic") {
+  if (listing.paged) {
     let after: string | null = null;
     for (let page = 0; ; page += 1) {
       if (page === ANTHROPIC_PAGES_MAX) {
@@ -209,7 +214,7 @@ export async function listProviderModels(
       break;
     }
     const name =
-      provider.kind === "anthropic" && typeof item.display_name === "string"
+      listing.displayNames && typeof item.display_name === "string"
         ? item.display_name.trim().slice(0, DISPLAY_NAME_MAX)
         : "";
     models.push({ id, display_name: name === "" ? null : name });

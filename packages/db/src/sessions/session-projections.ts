@@ -105,6 +105,10 @@ export const parentConversationOf = (session: '"session_id"') =>
   sql`(SELECT s.parent_conversation_id FROM sessions s
                WHERE s.id = ${sql.raw(session)})`;
 
+/** The runtime kind `session`'s spec names, in a statement that joined its row. */
+export const sessionRuntimeKind = (session: SessionAlias) =>
+  sql`${session}.runtime_spec -> 'runtime' ->> 'kind'`;
+
 /**
  * Why closed task `session` closed: its own close reason; else completed
  * when its owner closed it (an accepted or succeeded close receipt); else

@@ -759,8 +759,9 @@ describe("what the proxy's log tells apart", () => {
         status: 429,
         headers: retryAfter === null ? {} : { "retry-after": retryAfter },
       });
-    // Kept: it names a wait that ends inside the hold. Handed on: it names none.
-    const up = provider([() => refused("1"), () => refused(null)]);
+    // Kept: it names a wait that ends inside the hold. Handed on: its wait
+    // ends past the hold.
+    const up = provider([() => refused("1"), () => refused("6")]);
     let waits = false;
     const auth = authorizer(() =>
       waits ? waitInLine("second") : sessionGrant(up.port, "first"),
@@ -794,7 +795,7 @@ describe("what the proxy's log tells apart", () => {
       );
     expect(of429(true)).toHaveLength(1);
     expect(of429(false)).toHaveLength(1);
-    // Only a 429 says whether it was kept.
+    // Only a busy answer says whether it was kept.
     expect(
       routed.filter(
         ({ fields }) => fields?.status === 200 && "caught" in fields,

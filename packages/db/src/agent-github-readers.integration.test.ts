@@ -663,7 +663,6 @@ integration("the readers of an agent's GitHub settings", () => {
           features: input.features ?? { ...GITHUB_FEATURES_NONE },
           actions_allow: [],
         },
-        startRepositoryId: null,
         ...(input.pushAttached === undefined
           ? {}
           : { pushAttached: input.pushAttached }),

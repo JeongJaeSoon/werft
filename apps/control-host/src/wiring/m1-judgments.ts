@@ -27,8 +27,8 @@ type Deps = Omit<ExecutorDeps, "logger"> & {
   catalog: Pick<SessionCatalog, "connections">;
   /** Makes the agent's unasked turn of a judgment that spoke. */
   speaker?: M1Speaker;
-  /** The installation's slots, which conversation turns take from too. */
-  slots: NonNullable<Parameters<typeof createM1JudgmentRunner>[0]["slots"]>;
+  /** The installation's cells, which conversation turns take from too. */
+  cells: NonNullable<Parameters<typeof createM1JudgmentRunner>[0]["cells"]>;
   logger: ExecutorDeps["logger"] &
     Parameters<typeof createM1JudgmentRunner>[0]["logger"];
 };
@@ -100,7 +100,7 @@ export function wireM1JudgmentRunner(deps: Deps) {
       executor,
     }),
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
-    slots: deps.slots,
+    cells: deps.cells,
     // Read at startup: a value not read stops the api.
     diskBytes: judgmentBufferDiskBytesFromEnv(process.env),
     logger: deps.logger,

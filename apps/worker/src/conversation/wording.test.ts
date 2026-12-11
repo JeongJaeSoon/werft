@@ -16,7 +16,7 @@ const SOURCES = [
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
     .map((name) => `apps/worker/src/conversation/${name}`),
   "apps/control-host/src/api/conversation-runtime.ts",
-  "apps/control-host/src/api/conversation-turn.ts",
+  "apps/control-host/src/cli/conversation-turn.ts",
   "apps/control-host/src/api/routes/workers/conversation-runtime.ts",
   "packages/contracts/src/worker-protocol/conversation-runtime.ts",
   "packages/platform/src/conversations/conversation-turns.ts",

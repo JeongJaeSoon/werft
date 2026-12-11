@@ -1,9 +1,4 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ListSettingsConnectionsResponse,
@@ -34,13 +29,11 @@ import {
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { queryKeysOf, scopedKey } from "../api/queries.ts";
-import {
-  type ManagedPermission,
-  refusalText,
-  useRole,
-} from "../auth/guard.tsx";
+import { type ManagedPermission, refusalText } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { focusBack } from "../components/row-menu.tsx";
+import { useScreenWrite } from "../components/screen-write.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 
 export type SettingsKind = "connection";
@@ -143,8 +136,7 @@ function settingsRefusal(
   kind: SettingsKind,
   role: string | undefined,
 ): string {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
+  const reason = reasonCode(error);
   const known = REASONS.find((item) => item === reason);
   if (known === "invalid_entry") {
     return t("settings.error.invalid_entry", { detail: error.message });
@@ -165,31 +157,21 @@ export function useSettingsWrite<V>(
     readonly onRefused: (text: string) => void;
   },
 ) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const role = useRole();
-  return useMutation<SettingsChangeResponse, ApiError, V>({
-    mutationFn: (variables) => write(client, variables),
-    onSuccess: async (answer, variables) => {
-      handlers.onDone(answer, variables);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: scopedKey(client, "installation-settings"),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeysOf(client).connections,
-        }),
+  return useScreenWrite(
+    write,
+    {
+      refusal: (t, error, role) => settingsRefusal(t, error, kind, role),
+      reread: (client) => [
+        scopedKey(client, "installation-settings"),
+        queryKeysOf(client).connections,
         // The judge lists the enabled decision connections, which lock or
         // unlock the achievement rules.
-        queryClient.invalidateQueries({
-          queryKey: scopedKey(client, "achievement-judge"),
-        }),
-      ]);
+        scopedKey(client, "achievement-judge"),
+      ],
+      after: "done",
     },
-    onError: (error) =>
-      handlers.onRefused(settingsRefusal(t, error, kind, role)),
-  });
+    handlers,
+  );
 }
 
 function setCredential(

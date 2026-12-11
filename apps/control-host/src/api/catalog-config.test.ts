@@ -378,7 +378,7 @@ describe("where the settings documents' keys come from", () => {
       "packages/testkit/src/local-github-main.ts",
       "tests/e2e/run.sh",
       "tests/e2e/settings-fixture.ts",
-      "apps/control-host/src/api/settings.test.ts",
+      "apps/control-host/src/cli/settings.test.ts",
     ];
     for (const path of files) {
       expect([

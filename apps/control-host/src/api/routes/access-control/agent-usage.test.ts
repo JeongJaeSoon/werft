@@ -110,6 +110,35 @@ describe("PUT /v1/agents/{id}/usage", () => {
     expect(await put.json()).toEqual({ usage: USAGE, receipt_id: RECEIPT });
   });
 
+  test("any number of teams reaches the service while the body fits; a longer list is 413", async () => {
+    const teams = (length: number) =>
+      Array.from({ length }, (_, i) => ({
+        id: `019a0000-0000-7000-8000-${String(i).padStart(12, "0")}`,
+      }));
+    let reached = 0;
+    const api = app({
+      putAgentUsage: async (_caller, _agentId, request) => {
+        reached = request.teams.length;
+        return { usage: USAGE, receipt_id: RECEIPT };
+      },
+    });
+    for (const length of [50, 51, 1000]) {
+      const body = { scope: "private", teams: teams(length) };
+      expect(JSON.stringify(body).length).toBeLessThan(REQUEST_BODY_MAX_BYTES);
+      expect((await call(api, "PUT", body, { "If-Match": '"1"' })).status).toBe(
+        200,
+      );
+      expect(reached).toBe(length);
+    }
+    reached = 0;
+    const over = { scope: "private", teams: teams(1500) };
+    expect(JSON.stringify(over).length).toBeGreaterThan(REQUEST_BODY_MAX_BYTES);
+    expect((await call(api, "PUT", over, { "If-Match": '"1"' })).status).toBe(
+      413,
+    );
+    expect(reached).toBe(0);
+  });
+
   test("a body that breaks the scope rule or the size limit never reaches the service", async () => {
     const never = app({
       putAgentUsage: async () => {

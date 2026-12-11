@@ -27,14 +27,37 @@ import {
   achievementsKo,
 } from "./achievements.ts";
 import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
+import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
 import {
   agentConversationsEn,
   agentConversationsJa,
   agentConversationsKo,
 } from "./agent-conversations.ts";
+import {
+  agentCredentialsEn,
+  agentCredentialsJa,
+  agentCredentialsKo,
+} from "./agent-credentials.ts";
 import { agentGitHubEn, agentGitHubJa, agentGitHubKo } from "./agent-github.ts";
+import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
-import { agentsEn, agentsJa, agentsKo } from "./agents.ts";
+import { agentNewEn, agentNewJa, agentNewKo } from "./agent-new.ts";
+import {
+  agentOverviewEn,
+  agentOverviewJa,
+  agentOverviewKo,
+} from "./agent-overview.ts";
+import {
+  agentReleasesEn,
+  agentReleasesJa,
+  agentReleasesKo,
+} from "./agent-releases.ts";
+import {
+  agentSettingsEn,
+  agentSettingsJa,
+  agentSettingsKo,
+} from "./agent-settings.ts";
+import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
@@ -98,7 +121,32 @@ import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
-import { skillsEn, skillsJa, skillsKo } from "./skills.ts";
+import {
+  skillLibraryEn,
+  skillLibraryJa,
+  skillLibraryKo,
+} from "./skill-library.ts";
+import {
+  skillRepositoriesEn,
+  skillRepositoriesJa,
+  skillRepositoriesKo,
+} from "./skill-repositories.ts";
+import {
+  skillRepositoryEn,
+  skillRepositoryJa,
+  skillRepositoryKo,
+} from "./skill-repository.ts";
+import {
+  skillRepositorySkillsEn,
+  skillRepositorySkillsJa,
+  skillRepositorySkillsKo,
+} from "./skill-repository-skills.ts";
+import {
+  skillRepositoryWaitEn,
+  skillRepositoryWaitJa,
+  skillRepositoryWaitKo,
+} from "./skill-repository-wait.ts";
+import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
 import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
@@ -421,7 +469,13 @@ describe("i18n", () => {
         membersKo,
         teamsKo,
         teamBudgetKo,
-        agentsKo,
+        agentListKo,
+        agentNewKo,
+        agentSettingsKo,
+        agentReleasesKo,
+        agentCredentialsKo,
+        agentOverviewKo,
+        agentAdminsKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -438,7 +492,13 @@ describe("i18n", () => {
         apiKeysKo,
         workspaceKo,
         workspaceMcpKo,
-        skillsKo,
+        skillLibraryKo,
+        skillRepositoriesKo,
+        skillRepositoryKo,
+        skillRepositorySkillsKo,
+        skillReviewKo,
+        agentSkillsKo,
+        skillRepositoryWaitKo,
         githubKo,
         githubUserLinkKo,
         agentGitHubKo,
@@ -464,7 +524,13 @@ describe("i18n", () => {
         membersJa,
         teamsJa,
         teamBudgetJa,
-        agentsJa,
+        agentListJa,
+        agentNewJa,
+        agentSettingsJa,
+        agentReleasesJa,
+        agentCredentialsJa,
+        agentOverviewJa,
+        agentAdminsJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -481,7 +547,13 @@ describe("i18n", () => {
         apiKeysJa,
         workspaceJa,
         workspaceMcpJa,
-        skillsJa,
+        skillLibraryJa,
+        skillRepositoriesJa,
+        skillRepositoryJa,
+        skillRepositorySkillsJa,
+        skillReviewJa,
+        agentSkillsJa,
+        skillRepositoryWaitJa,
         githubJa,
         githubUserLinkJa,
         agentGitHubJa,
@@ -507,7 +579,13 @@ describe("i18n", () => {
         membersEn,
         teamsEn,
         teamBudgetEn,
-        agentsEn,
+        agentListEn,
+        agentNewEn,
+        agentSettingsEn,
+        agentReleasesEn,
+        agentCredentialsEn,
+        agentOverviewEn,
+        agentAdminsEn,
         modelsEn,
         sessionsEn,
         sessionListEn,
@@ -524,7 +602,13 @@ describe("i18n", () => {
         apiKeysEn,
         workspaceEn,
         workspaceMcpEn,
-        skillsEn,
+        skillLibraryEn,
+        skillRepositoriesEn,
+        skillRepositoryEn,
+        skillRepositorySkillsEn,
+        skillReviewEn,
+        agentSkillsEn,
+        skillRepositoryWaitEn,
         githubEn,
         githubUserLinkEn,
         agentGitHubEn,

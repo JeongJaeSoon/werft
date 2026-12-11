@@ -201,7 +201,11 @@ export async function reensure(
  * rebuild would restore its session on a retracted image; `engine_dropped`,
  * no configured image runs its session's engine; `limits_changed`, it was
  * reserved with worker limits the scheduler no longer runs, and a rebuild
- * would start its worker with them again.
+ * would start its worker with them again; `awaiting_takeover`, its session
+ * was marked for a takeover since, and no worker claims it until the mark is
+ * cleared. A takeover waits on a person, so counting each exit as a failed
+ * launch would quarantine the session and fail its input; given back, it
+ * waits in no slot and is reserved again once the mark is cleared.
  */
 export async function giveBackCause(
   ctx: PassContext,
@@ -215,10 +219,17 @@ export async function giveBackCause(
     return "retracted";
   }
   if (await engineDropped(ctx, execution.sessionId)) return "engine_dropped";
-  return limitsChanged(ctx, execution) ? "limits_changed" : null;
+  if (limitsChanged(ctx, execution)) return "limits_changed";
+  return (await ctx.store.awaitsTakeover(execution.sessionId))
+    ? "awaiting_takeover"
+    : null;
 }
 
-export type GiveBackCause = "retracted" | "engine_dropped" | "limits_changed";
+export type GiveBackCause =
+  | "retracted"
+  | "engine_dropped"
+  | "limits_changed"
+  | "awaiting_takeover";
 
 /**
  * The launch runs worker limits other than the ones a launch reserved now
@@ -275,6 +286,12 @@ export function reportGivenBack(
     ctx.summary.launchesEngineDropped.push(ref);
     ctx.logger.warn(
       `No configured worker image runs the launch's session engine; ${done} unbuilt so its session waits for one`,
+      { ...fieldsOf(ref), ...fields },
+    );
+  } else if (cause === "awaiting_takeover") {
+    ctx.summary.launchesAwaitingTakeover.push(ref);
+    ctx.logger.warn(
+      `Launch's session awaits a takeover; ${done} unbuilt so its session waits for it without a slot`,
       { ...fieldsOf(ref), ...fields },
     );
   } else {

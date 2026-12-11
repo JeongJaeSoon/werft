@@ -27,8 +27,8 @@ import {
   deleteChannelSummary,
   holdChannelSummary,
 } from "../conversations/channel-summaries.ts";
+import { cellsInUse } from "../conversations/conversation-cells.ts";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
-import { slotsInUse } from "../conversations/conversation-slots.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
@@ -796,21 +796,21 @@ integration("M1 judgment records", () => {
     expect(await rowsOf(place.channelId)).toEqual([]);
   });
 
-  test("a thread being judged takes a slot: with none left the next thread is not claimed, and is once the first ends", async () => {
+  test("a thread being judged takes a cell: with none left the next thread is not claimed, and is once the first ends", async () => {
     const store = createPostgresM1JudgmentStore(db);
-    // Judgments the tests before left running count too: one slot past them.
-    const before = await db.transaction((tx) => slotsInUse(tx, sql`now()`));
-    const slots = before.total + 1;
+    // Judgments the tests before left running count too: one cell past them.
+    const before = await db.transaction((tx) => cellsInUse(tx, sql`now()`));
+    const cells = before.total + 1;
     const first = await channel();
     const second = await channel();
     await hold(first, "520.000001", "first", "m1_engaged");
     await hold(second, "521.000001", "second", "m1_engaged");
 
-    const [claimed = null] = await store.claimReplies({ slots });
-    const whileJudged = await store.claimReplies({ slots });
+    const [claimed = null] = await store.claimReplies({ cells });
+    const whileJudged = await store.claimReplies({ cells });
     if (claimed === null) throw new Error("none");
     await store.finishReply(claimed.id, null);
-    const after = await store.claimReplies({ slots });
+    const after = await store.claimReplies({ cells });
 
     expect(claimed.subject.channelId).toBe(first.channelId);
     expect(whileJudged).toEqual([]);

@@ -1,5 +1,5 @@
 import {
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -50,6 +50,7 @@ import {
   leaseChoices,
   leaseRequester,
 } from "./turn-lease-order.ts";
+import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
 
 // A lease taken now would come after the turn's `leaseBy`.
@@ -240,7 +241,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return "queued";
     },
 
-    async lease({ runtimeId, now, leaseMs, slots }) {
+    async lease({ runtimeId, now, leaseMs, cells }) {
       restartWaits(now, true);
       sweep(now);
       // One turn of a topic at a time: the next waits for the one out to end.
@@ -270,7 +271,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         if (busy.has(topicId) || heads.has(topicId)) continue;
         heads.set(topicId, { ...entry.order, id });
       }
-      const [first] = leaseChoices([...heads.values()], out, inUse, slots);
+      const [first] = leaseChoices([...heads.values()], out, inUse, cells);
       const entry = first === undefined ? undefined : entries.get(first.id);
       if (first === undefined || entry === undefined) return null;
       const lease: Lease = {
@@ -668,13 +669,16 @@ export interface MentionTurnStatusStore {
  * What a turn's "reply" decision did: `enqueued` its answer's outbox row;
  * `duplicate` when an earlier run did; `none` when the turn holds no reply
  * decision (another one, none, or voided by a delete); `no_thread` when its
- * topic has no Slack thread, or the agent no Slack app, to answer in.
+ * topic has no Slack thread, or the agent no Slack app, to answer in;
+ * `mirror_pending` when a web turn's topic has no thread yet but a mirror
+ * of its input on its way will place it: nothing is enqueued yet.
  */
 export type ConversationReplyEffect =
   | "enqueued"
   | "duplicate"
   | "none"
-  | "no_thread";
+  | "no_thread"
+  | "mirror_pending";
 
 export interface ConversationReplyStore {
   /**
@@ -780,7 +784,7 @@ export type MentionTurnEndings = {
    * topic's place, their next try queued in the same class, uncounted.
    */
   placedAgain: number;
-  /** Mention tries still waiting for a slot whose thread was told so. */
+  /** Mention tries still waiting for a cell whose thread was told so. */
   waiting: number;
   /** Mention turns tried again, their next try queued. */
   retried: number;
@@ -946,7 +950,8 @@ export async function endMentionTurns(deps: {
         if (line === "budget") result.budgetRefused += 1;
         else result.gaveUp += 1;
       }
-      await deps.retries.letGo(turnId);
+      // Unanswered: its input stays its days, for no try after it.
+      await deps.retries.keepUnanswered(turnId, at);
       if (told === "silent") return "none" as const;
       return "told" as const;
     };
@@ -1159,7 +1164,8 @@ export async function endMentionTurns(deps: {
       // A web input's turn answers or keeps quiet, and is tried again as a
       // mention's is, with nothing told in Slack: no 👀, no task, no thread
       // status. Its answer goes where the reply store puts it, nowhere when
-      // its topic has no Slack thread. Marked ended once nothing of it is
+      // its topic has no Slack thread and no mirror is on its way to place
+      // one. Marked ended once nothing of it is
       // left, its next try written or none: as an unasked turn's.
       const web = "web" in turn;
       // Before the thread is set back: a failure here leaves the turn due,
@@ -1174,9 +1180,11 @@ export async function endMentionTurns(deps: {
       if (!web && (await deps.tasks.route(turn.turnId)) === "routed") {
         result.routed += 1;
       }
-      if ((await deps.replies.post(turn.turnId)) === "enqueued") {
-        result.replied += 1;
-      }
+      const replied = await deps.replies.post(turn.turnId);
+      if (replied === "enqueued") result.replied += 1;
+      // Its answer goes to the thread its topic's mirror is placing: the
+      // turn stays due, unmarked, until that mirror is in Slack or failed.
+      if (replied === "mirror_pending") continue;
       const retry = web ? deps.retryWeb : deps.retry;
       const tried = await triedAgain(turn.turnId, outcome, ended, at, retry);
       // Not due yet: the turn stays due, its thread "processing".
@@ -1246,6 +1254,8 @@ export async function endMentionTurns(deps: {
     }
   }
   if (Date.now() >= deps.deadline) return result;
+  result.failed += await letGoUnansweredInputs({ ...deps, at: now() });
+  if (Date.now() >= deps.deadline) return result;
   for (const thread of await deps.statuses.claimThreads(
     deps.limit,
     deps.claimMs,
@@ -1311,10 +1321,10 @@ export function createConversationRuntimeTurns(deps: {
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
   /**
-   * The installation's slots, read at each lease; left out, the setting's
+   * The installation's cells, read at each lease; left out, the setting's
    * default. A read that fails hands out no turn.
    */
-  slots?: Setting<number>;
+  cells?: Setting<number>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1398,23 +1408,23 @@ export function createConversationRuntimeTurns(deps: {
         lastPollAt = at;
         const change = watch("next", input.stop);
         try {
-          const lease = (slots: number) =>
+          const lease = (cells: number) =>
             deps.queue.lease({
               runtimeId: input.runtimeId,
               now: at,
               leaseMs,
-              slots,
+              cells,
             });
-          const slots = await readSetting(
-            deps.slots ?? CONVERSATION_SLOTS_DEFAULT,
+          const cells = await readSetting(
+            deps.cells ?? CONVERSATION_CELLS_DEFAULT,
           ).catch(async (error: unknown) => {
-            // With no slot nothing goes out, but the queue still hears a
+            // With no cell nothing goes out, but the queue still hears a
             // runtime ask: its waiting turns wait on, not ended untaken. The
             // setting's failure is the one answered, whatever this ask meets.
             await lease(0).catch(() => {});
             throw error;
           });
-          const turn = await lease(slots);
+          const turn = await lease(cells);
           if (turn !== null) {
             const handed =
               deps.topicSessions === undefined

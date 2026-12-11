@@ -21,7 +21,6 @@ import {
   lte,
   ne,
   notInArray,
-  or,
   sql,
 } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -34,22 +33,20 @@ import {
   lostCheckpointNotices,
   pushIntents,
   pushRequests,
-  receipts,
   sessions,
   turns,
   unassignedSessions,
 } from "../schema.ts";
 import {
   attemptHolds,
+  CHECKPOINT_OBJECTS_LOST_REASON,
   hasRestorePoint,
-  openDrainReceipt,
-  RESTORE_FAILURES_CLEARED,
-  recordEvent,
-  recordStatus,
+  holdForLostCheckpoints,
+  readCheckpointPointer,
 } from "../sessions/index.ts";
-import { openResumeReceipt } from "../sessions/resume-control.ts";
-import { readCheckpointPointer } from "../sessions/worker-unit-of-work.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+
+export { CHECKPOINT_OBJECTS_LOST_REASON };
 
 /**
  * The checkpoint rows a bundle verdict depends on: its own and those of the
@@ -112,9 +109,6 @@ export async function hasUncollectedCheckpoint(db: Database): Promise<boolean> {
   return row !== undefined;
 }
 
-/** Why forgetLostCheckpoints holds a session, in its status and system events. */
-export const CHECKPOINT_OBJECTS_LOST_REASON = "checkpoint_objects_lost";
-
 /** What forgetLostCheckpoints gave up, by session id. */
 export type LostCheckpoints = {
   /** Sessions now in recovery_required: their restore point was lost. */
@@ -125,12 +119,6 @@ export type LostCheckpoints = {
    */
   readonly unchanged: string[];
 };
-
-const LOST_CHECKPOINT_RECEIPT_ERROR = {
-  code: "RECOVERY_REQUIRED",
-  message:
-    "the object store lost the session's checkpoints; an operator recovery decision is required",
-} as const;
 
 /**
  * Marks every uncollected checkpoint collected, for an operator who has
@@ -192,56 +180,7 @@ export function forgetLostCheckpoints(
         continue;
       }
       held.push(session.id);
-      await tx
-        .update(receipts)
-        .set({
-          status: "failed",
-          error: LOST_CHECKPOINT_RECEIPT_ERROR,
-          updatedAt: now,
-        })
-        .where(or(openDrainReceipt(session.id), openResumeReceipt(session.id)));
-      // Retired the way start_fresh retires a pointer, but with no turn
-      // forgiven: every turn that ran is now a context gap, so the claim
-      // gate, resume and each recovery decision judge the session as having
-      // no restore point, whichever state a later decision leaves it in.
-      await tx
-        .update(sessions)
-        .set({
-          revision: sql`${sessions.revision} + 1`,
-          status: "failed",
-          admissionState: "recovery_required",
-          contextResetCheckpointRevision: session.checkpointRevision,
-          checkpointFallbackRevision: null,
-          checkpointRestoreAttemptId: null,
-          // The failing restores were of a checkpoint that is retired now.
-          ...RESTORE_FAILURES_CLEARED,
-          updatedAt: now,
-        })
-        .where(eq(sessions.id, session.id));
-      await tx
-        .delete(unassignedSessions)
-        .where(eq(unassignedSessions.sessionId, session.id));
-      await recordEvent(tx, {
-        sessionId: session.id,
-        type: "system",
-        payload: {
-          type: "system",
-          subtype: CHECKPOINT_OBJECTS_LOST_REASON,
-          retired_checkpoint_revision: session.checkpointRevision,
-        },
-        turnRowId: null,
-        now,
-      });
-      await recordStatus(tx, {
-        sessionId: session.id,
-        phase: "failed",
-        extra: {
-          admission_state: "recovery_required",
-          reason: CHECKPOINT_OBJECTS_LOST_REASON,
-        },
-        turnRowId: null,
-        now,
-      });
+      await holdForLostCheckpoints(tx, session, now);
     }
     return { held, unchanged };
   });

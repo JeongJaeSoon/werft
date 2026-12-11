@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/ui";
 import { useId } from "react";
 import { retriedByClient } from "../api/retry.ts";
+import { reasonCode } from "../components/refusal.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 type AgentPage = components["schemas"]["ListAgentGitHubRepositoriesResponse"];
@@ -29,8 +30,7 @@ export const installationUnusable = (error: unknown) =>
   isApiError(error) &&
   (error.code === "INSTALLATION_SUSPENDED" ||
     (error.code === "NOT_FOUND" &&
-      (error.details as { reason_code?: unknown } | null)?.reason_code ===
-        "installation_not_found"));
+      reasonCode(error) === "installation_not_found"));
 
 /** react-query's default three retries, none for an unusable installation. */
 export const retryUnlessUnusable = (failures: number, error: unknown) =>

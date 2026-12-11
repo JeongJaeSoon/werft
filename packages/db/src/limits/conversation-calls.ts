@@ -518,7 +518,7 @@ export function createPostgresCallLedger(
   options: {
     /**
      * Run in the transaction that settles a call in flight of unknown end:
-     * it no longer holds a conversation slot.
+     * it no longer holds a conversation cell.
      */
     unknownEnded?: (tx: Database) => Promise<void>;
   } = {},
@@ -895,7 +895,7 @@ export function createPostgresCallLedger(
 /**
  * How many holders of calls in flight whose end is unknown there are, a turn
  * for all its calls and a call of no turn for itself, leaving out the turns
- * `counted` is true of. Each holds a conversation slot until its calls are
+ * `counted` is true of. Each holds a conversation cell until its calls are
  * settled by a late report, resolved by an operator, or settled by the
  * reconciler once a turn ended (settleDeadUnknownBudget).
  */

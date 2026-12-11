@@ -1,0 +1,115 @@
+import type {
+  ConversationId,
+  ConversationTopicId,
+  ConversationTurnId,
+  TaskProposalId,
+  TaskProposalStartResult,
+  UserId,
+} from "@werft-ai/contracts";
+import type { ConversationTaskDraft } from "../conversation-tasks.ts";
+import type {
+  OpenTaskWork,
+  RecordedTaskProposal,
+  TaskProposalSkip,
+} from "../task-proposal-rules.ts";
+
+/**
+ * Tasks an agent proposed in a Slack thread on its own, one row each, moved
+ * only out of `open`: to `started` by the person who starts it, `expired`
+ * once its time is up, `withdrawn` once its source message is deleted. Times
+ * are the database's clock.
+ */
+export interface TaskProposalStore {
+  /**
+   * Opens a proposal of an agent's own turn, with its sources as Slack refs
+   * (the message it is made from and the turn's sources, never text), and
+   * engages that message as `proactive` pointing at the turn, together or
+   * not at all. Under the thread's lock it reads the thread's proposals and
+   * open work and asks `skip`; anything but null opens nothing.
+   */
+  openAtomic(input: TaskProposalOpenInput): Promise<TaskProposalOpen>;
+  /**
+   * Moves an open proposal before its expiry to `started`, `starter` its
+   * requester, once: a second press, at once or later, gets `already_started`
+   * and opens nothing. Whether `starter` may be a requester at all is judged
+   * before this is called.
+   */
+  startAtomic(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    starter: UserId;
+  }): Promise<TaskProposalStart>;
+  /**
+   * Moves up to `limit` open proposals at or past their expiry to `expired`,
+   * the earliest expiry first, and says which, in that order.
+   */
+  expireDue(input: {
+    limit: number;
+    /** Lists what it would expire, and writes nothing. */
+    dryRun: boolean;
+  }): Promise<{
+    expired: ClosedTaskProposal[];
+  }>;
+  /**
+   * Moves the open proposals that have the deleted message among their
+   * sources to `withdrawn`, and says which.
+   */
+  withdrawOfSource(input: {
+    workspaceId: string;
+    teamId: string;
+    channelId: string;
+    ts: string;
+  }): Promise<{ withdrawn: ClosedTaskProposal[] }>;
+}
+
+export type TaskProposalOpenInput = {
+  proposalId: TaskProposalId;
+  workspaceId: string;
+  agentId: string;
+  conversationId: ConversationId;
+  topicId: ConversationTopicId;
+  /** The agent's own turn that proposes it: one proposal a turn. */
+  turnId: ConversationTurnId;
+  /** The message it is made from, in the topic's thread. */
+  sourceTs: string;
+  draft: ConversationTaskDraft;
+  /** How long it stays open; its expiry is its open time plus this. */
+  openForMs: number;
+  /** `now` is the database's clock in epoch ms, as the rule reads it. */
+  skip(thread: {
+    now: number;
+    proposals: readonly RecordedTaskProposal[];
+    openWork: readonly OpenTaskWork[];
+  }): TaskProposalSkip | null;
+};
+
+export type TaskProposalOpen =
+  | { outcome: "opened"; openedAt: Date; expiresAt: Date }
+  | { outcome: "skipped"; reason: TaskProposalSkip }
+  // The turn has its proposal already.
+  | { outcome: "duplicate" }
+  // The turn is not the agent's in that topic, or the topic no Slack thread.
+  | { outcome: "unknown_turn" };
+
+export type TaskProposalStart =
+  | ({ outcome: "started" } & StartedTaskProposal)
+  | { outcome: Exclude<TaskProposalStartResult, "started"> };
+
+/** What a started proposal hands its task. */
+export type StartedTaskProposal = {
+  proposalId: TaskProposalId;
+  workspaceId: string;
+  conversationId: ConversationId;
+  topicId: ConversationTopicId;
+  turnId: ConversationTurnId;
+  draft: ConversationTaskDraft;
+};
+
+/** A proposal moved out of `open` with no task, for its message to be set. */
+export type ClosedTaskProposal = {
+  proposalId: TaskProposalId;
+  workspaceId: string;
+  agentId: string;
+  topicId: ConversationTopicId;
+  turnId: ConversationTurnId;
+};

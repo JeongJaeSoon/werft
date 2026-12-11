@@ -88,8 +88,14 @@ export const LAUNCH_GATES = {
     "within_budget",
     "restore_due",
   ],
-  /** A reserved session given up on because the catalog dropped its pair. */
-  catalogGiveUp: ["unbound", "admission", "within_budget"],
+  /**
+   * A reserved session given up on because the catalog dropped its pair.
+   * A restore backoff ends on its own, so a session waiting for it stays in
+   * line. A takeover waits on a person and has no end, so the takeover is
+   * not read here and the session stops for the model now; a launch the
+   * claim leaves to wait for it is given back unbuilt by the scheduler.
+   */
+  catalogGiveUp: ["unbound", "admission", "within_budget", "restore_due"],
   /** A claim asked for again after its response was lost. */
   replay: ["admission", "not_revoked"],
   /** The write that binds the claimed session. */

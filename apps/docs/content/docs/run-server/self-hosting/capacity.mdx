@@ -126,7 +126,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 - limit을 읽지 못하면(cgroup 밖에서 돌 때, limit이 없을 때) 8로 두고, 시작 로그 `conversation_runtime.turns_at_once`에 그 까닭을 남긴다.
 - 셈이 1보다 작으면 1로 둔다. 턴이 하나씩 차례로 돈다. 권장 최소는 762Mi(1턴)이고, 기본 2560Mi를 권한다.
 
-동시 턴을 늘리려면 `conversationRuntime.resources`의 request와 limit을 함께 올린다. 예를 들어 8Gi면 30턴, 15Gi면 59턴이다. Compose 설치는 `conversation-runtime` 서비스의 `mem_limit`이 같은 limit으로 들어와 같은 셈을 따른다. 웹 콘솔의 실행 한도 화면에서 대화 칸 아래에 런타임이 알린 동시 턴 수가 보인다. 대화 칸(`conversation_slots`)이 그보다 크면 넘는 칸은 판단만 쓴다.
+동시 턴을 늘리려면 `conversationRuntime.resources`의 request와 limit을 함께 올린다. 예를 들어 8Gi면 30턴, 15Gi면 59턴이다. Compose 설치는 `conversation-runtime` 서비스의 `mem_limit`이 같은 limit으로 들어와 같은 셈을 따른다. 웹 콘솔의 실행 한도 화면에서 대화 칸 아래에 런타임이 알린 동시 턴 수가 보인다. 대화 칸(`conversation_cells`)이 그보다 크면 넘는 칸은 판단만 쓴다.
 
 
 #### 지원되는 변경 선택

@@ -14,7 +14,6 @@ export const ENV_VARIABLE_VALUE_MAX_BYTES = 48 * 1024;
 export const ENV_SECRET_MIN_BYTES = 8;
 /** All values of one session together, in UTF-8 bytes. */
 export const ENV_SESSION_VALUES_MAX_BYTES = 128 * 1024;
-export const ENV_CARD_DECLARATION_LIMIT = 32;
 
 /** Set by the platform itself: credentials, settings, git, loaders. */
 export const ENV_RESERVED_PREFIXES = [
@@ -150,7 +149,6 @@ export const cardEnvDeclarationSchema = z
       })
       .strict(),
   )
-  .max(ENV_CARD_DECLARATION_LIMIT)
   .refine(
     (entries) => new Set(entries.map((e) => e.name)).size === entries.length,
     "env must not repeat a name",

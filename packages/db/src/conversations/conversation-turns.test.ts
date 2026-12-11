@@ -380,13 +380,17 @@ describe("conversation turns (0345)", () => {
       ).id;
     });
 
-    const take = (key: string, body: string) =>
+    const take = (
+      key: string,
+      body: string,
+      topicId: ConversationTopicId | null = null,
+    ) =>
       createPostgresConversationInputStore(db).takeWebInput({
         workspaceId,
         agentId,
         requesterUserId: personId,
         conversationId: dmId,
-        topicId: null,
+        topicId,
         clientMessageId: clientMessageIdSchema.parse(key),
         body,
       });
@@ -519,7 +523,9 @@ describe("conversation turns (0345)", () => {
          VALUES ($1, $2, $3, $4, 2, 'user', $5, 'key-old', 'written before', 'not_target')`,
         [oldId, workspaceId, agentId, first.receipt.topicId, personId],
       );
-      expect(await take("key-old", "written before")).toMatchObject({
+      expect(
+        await take("key-old", "written before", first.receipt.topicId),
+      ).toMatchObject({
         outcome: "replayed",
         receipt: { inputId: oldId },
       });
@@ -537,6 +543,52 @@ describe("conversation turns (0345)", () => {
           "SELECT count(*) AS n FROM conversation_turns WHERE origin = 'web_input'",
         ),
       ).toBe(1);
+    });
+
+    test("a web input naming another workspace's conversation is refused and writes no input or turn row", async () => {
+      const opened = await take("key-own", "in my own workspace");
+      if (opened.outcome !== "taken") throw new Error(opened.outcome);
+      // The person is a member there too, so only the conversation's own
+      // workspace stands between them and this agent's DM.
+      const elsewhere = randomUUID();
+      await client.query(
+        "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'elsewhere', 'elsewhere')",
+        [elsewhere],
+      );
+      await client.query(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [elsewhere, personId],
+      );
+      const fromElsewhere = (topicId: ConversationTopicId | null) =>
+        createPostgresConversationInputStore(db).takeWebInput({
+          workspaceId: elsewhere,
+          agentId,
+          requesterUserId: personId,
+          conversationId: dmId,
+          topicId,
+          clientMessageId: clientMessageIdSchema.parse(
+            topicId === null ? "key-new-topic" : "key-old-topic",
+          ),
+          body: "from the other workspace",
+        });
+      await expect(fromElsewhere(null)).rejects.toThrow(
+        "is no conversation of agent",
+      );
+      await expect(fromElsewhere(opened.receipt.topicId)).rejects.toThrow(
+        "is no conversation of agent",
+      );
+      expect(await count("SELECT count(*) AS n FROM conversation_inputs")).toBe(
+        1,
+      );
+      expect(await count("SELECT count(*) AS n FROM conversation_turns")).toBe(
+        1,
+      );
+      expect(
+        await count(
+          "SELECT count(*) AS n FROM conversation_topics WHERE workspace_id = $1",
+          [elsewhere],
+        ),
+      ).toBe(0);
     });
   });
 });

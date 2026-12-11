@@ -4,13 +4,11 @@ import {
   type SessionTitleStore,
 } from "@werft-ai/platform";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
-import {
-  lockSessionForControl,
-  transactionWithBindingRetry,
-} from "../control-shared.ts";
+import { transactionWithBindingRetry } from "../control-shared.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions, sessionTitleRequests, turns } from "../schema.ts";
+import { lockSessionForControl } from "./control-locks.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { recordStatus } from "./session-events.ts";
 

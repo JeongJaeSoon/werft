@@ -58,7 +58,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "../surface/index.ts";
-import { tellSlotFreed } from "./conversation-turn-queue.ts";
+import { tellCellFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import {
   CLOSED_WORK_ADMISSION_STATES,
@@ -372,7 +372,7 @@ export function createPostgresConversationCalls(
   options: { mentionCarried?: MentionTurnCarried } = {},
 ): ConversationCallStore {
   return {
-    ...createPostgresCallLedger(db, { unknownEnded: tellSlotFreed }),
+    ...createPostgresCallLedger(db, { unknownEnded: tellCellFreed }),
     issueAtomic: (input) => issueIn(db, input),
 
     issueTurnPermitAtomic(input) {

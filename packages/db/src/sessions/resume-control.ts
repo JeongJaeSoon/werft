@@ -13,10 +13,7 @@ import {
   storedPendingReasonHoldsWork,
 } from "@werft-ai/platform";
 import { and, count, eq, gt, notInArray, sql } from "drizzle-orm";
-import {
-  earliestUnknownTurn,
-  type IdempotencyScope,
-} from "../control-shared.ts";
+import type { IdempotencyScope } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -28,6 +25,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { earliestUnknownTurn } from "./control-locks.ts";
 import { wakeDormant } from "./dormant.ts";
 import { attemptHolds, leaseHeld } from "./fence.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";

@@ -82,6 +82,7 @@ import {
   lineHeaders,
   lineWait,
   PROVIDER_REQUEST_TOO_LARGE,
+  providerBusy,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
   UNREACHABLE,
@@ -89,9 +90,11 @@ import {
   undecidedMessage,
   undecidedOf,
   waitingHeaders,
+  withErrorType,
 } from "./provider-line-hold.ts";
 import { providerStatusHeaders } from "./provider-status.ts";
 import { systemResolver } from "./proxy.ts";
+import type { EgressPurpose } from "./purposes.ts";
 import { REDACTED, sanitizeText } from "./redaction.ts";
 import {
   arrivingWithin,
@@ -261,19 +264,18 @@ const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
  */
 const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
 /**
- * Request body bytes the object store's exchanges together may hold, and
- * as many again model calls'; the other routes have their own room
- * (request-bodies.ts). Bun takes a body off the socket as fast as the
- * client sends it, read or not, so a body is held from the moment its
- * request arrives, waiting for a slot or not, until its exchange ends: the
- * upstream answers from its head, while the body may still be going out.
- * Each request reserves its declared length on arrival, and one that does
- * not fit is answered at once, before Bun has taken any of it: waiting
- * would hold the same bytes. A chunked body reserves as it arrives. The
- * rooms are counted apart, so bundles going to the object store (two of
- * the largest fit) leave a model call its room. main solves the three from
- * the container's memory (bodyRoomsFor); this is the room when no memory
- * is set.
+ * Request body bytes the object store's exchanges together may hold, and as
+ * many again model calls'; the other routes have their own room
+ * (request-bodies.ts). Bun takes a body off the socket as fast as the client
+ * sends it, read or not, so a body is held from the moment its request arrives,
+ * waiting for a slot or not, until its exchange ends: the upstream answers from
+ * its head, while the body may still be going out. Each request reserves its
+ * declared length on arrival, and one that does not fit is answered at once,
+ * before Bun has taken any of it: waiting would hold the same bytes. A chunked
+ * body reserves as it arrives. The rooms are counted apart, so bundles going to
+ * the object store (two of the largest fit) leave a model call its room. main
+ * solves the three from the container's memory (bodyRoomsFor); this is the room
+ * when no memory is set.
  */
 export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
 /**
@@ -283,14 +285,6 @@ export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
  * sit silent for minutes.
  */
 const UNAUTHORIZED_IDLE_SECONDS = 30;
-
-export type EgressPurpose =
-  | "provider"
-  | "repository"
-  | "object_store"
-  | "mcp"
-  | "packages"
-  | "judgment";
 
 export type CredentialRoute = {
   purpose: EgressPurpose;
@@ -979,10 +973,9 @@ export function registeredPrivate(
 }
 
 /**
- * Whether the grant's upstream, if it is dialled under the public rules,
- * is held off the installation's own hosts its grant names: an API judged
- * the name before it granted, and the name may answer this proxy with
- * another address.
+ * Whether the grant's upstream, if it is dialled under the public rules, is
+ * held off the installation's own hosts its grant names: an API judged the name
+ * before it granted, and the name may answer this proxy with another address.
  */
 export function registeredPublicDeny(
   purpose: EgressPurpose,
@@ -997,9 +990,8 @@ export function registeredPublicDeny(
 }
 
 /**
- * Why an upstream under the public rules is not dialled at `addresses`:
- * its name or one of them is in `installation`, in any spelling. Null
- * when none is.
+ * Why an upstream under the public rules is not dialled at `addresses`: its
+ * name or one of them is in `installation`, in any spelling. Null when none is.
  */
 export function installationRefusal(
   host: string,
@@ -1382,10 +1374,7 @@ export type CredentialProxyOptions = {
   logger?: ProxyLogger;
   maxExchanges?: number;
   maxExchangesPerClient?: number;
-  /**
-   * How long an exchange waits past its client's count, and one that is no
-   * model call for a slot.
-   */
+  /** How long an exchange that is no model call waits for a slot. */
   admissionWaitMs?: number;
   /** Rooms in bytes, as main solves them from the container's memory. */
   bodyRooms?: Partial<Record<BodyRoom, number>>;
@@ -1498,11 +1487,12 @@ export function startCredentialProxy(
     waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
   // One client's count, ahead of the line; the line holds the count in all.
+  // No wait is set: an exchange past it stands until one of its client's
+  // own ends or it hangs up, as the forward proxy's connections do.
   const clientSlots = createAdmission({
     total: Number.POSITIVE_INFINITY,
     perClient:
       options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
-    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
@@ -1529,6 +1519,9 @@ export function startCredentialProxy(
   const askMs = options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS;
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
+  // A usage report still being tried when the proxy stops is given up: a
+  // later try would reach whatever has the authorizer's address by then.
+  const stopped = new AbortController();
   const packagesRedirect = options.packagesRedirect ?? {
     allow: [],
     allowPrivate: [],
@@ -1797,7 +1790,7 @@ export function startCredentialProxy(
     exchangeId: string,
     usage: MessagesUsage,
     provider?: Response,
-    askedAgain = false,
+    askedAgain = 0,
     firstHeaderMs?: number,
   ): Promise<void> {
     const charged = chargedOf(grant);
@@ -1815,7 +1808,7 @@ export function startCredentialProxy(
           },
           body,
           redirect: "error",
-          signal: AbortSignal.timeout(askMs),
+          signal: AbortSignal.any([AbortSignal.timeout(askMs), stopped.signal]),
         });
         status = response.status;
         await response.body?.cancel();
@@ -1830,7 +1823,7 @@ export function startCredentialProxy(
         logger.error("Provider usage went unreported", { ...fields, status });
         return;
       }
-      await Bun.sleep(backoff);
+      await untilEnded(Bun.sleep(backoff), stopped.signal).catch(() => {});
     }
   }
 
@@ -1883,14 +1876,14 @@ export function startCredentialProxy(
   }
 
   // Never rejects; only a cut waits for it. A lost release keeps the row counted.
-  async function toLedger(body: object, provider?: Response) {
+  async function toLedger(body: object, provider?: Response, kept = 0) {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
         headers: {
           authorization: `Bearer ${options.authorizer.token}`,
           "content-type": "application/json",
-          ...providerStatusHeaders(provider),
+          ...providerStatusHeaders(provider, kept),
         },
         body: JSON.stringify(body),
         redirect: "error",
@@ -2593,8 +2586,7 @@ export function startCredentialProxy(
 
   /**
    * The release times a registry document gives, asked of the registry the
-   * request went to, at the address judged for it; null when it could not
-   * be had.
+   * request went to, at the address judged for it; null if none could be had.
    */
   async function releaseTimesAt(
     upstream: URL,
@@ -2812,12 +2804,12 @@ export function startCredentialProxy(
     // newest of them got no answer, so its deny list may be behind.
     // `again` asks the authorizer for its hosts as they are now and takes
     // what it holds off; false when it could not tell them.
-    // `caught`: its answer is kept from the worker (caughtWaitMs).
+    // `caught`: its busy answers in a row kept back (caughtRounds), or 0.
     since?: {
       denied: () => readonly string[];
       unsure: () => boolean;
       again?: () => Promise<boolean>;
-      caught?: (provider: Response) => boolean;
+      caught?: (provider: Response) => number;
     },
     // Told of a download refused for its release's age.
     onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
@@ -2918,8 +2910,7 @@ export function startCredentialProxy(
       return reply(502, "the authorizer signed no request", route.purpose);
     }
     let response: Response;
-    // What a Messages answer that says too little about its usage is
-    // charged from.
+    // Charged from when a Messages answer says too little about its usage.
     let sent: Uint8Array | null = null;
     // When the request began to go: the answer's head is timed from it.
     let sentAt = performance.now();
@@ -3071,14 +3062,15 @@ export function startCredentialProxy(
     if (grant.providerLine !== undefined) {
       response = await tooLargeIfMinuteFree(response);
     }
+    if (route.purpose === "provider") response = await withErrorType(response);
+    const caught = response.ok ? 0 : (since?.caught?.(response) ?? 0);
     // A provider bills no call it answered with an error.
-    if (!response.ok) ledger?.release(response);
-    const caught = !response.ok && since?.caught?.(response) === true;
-    // A 429 says which it was: kept here and asked again, or handed on.
+    if (!response.ok) ledger?.release(response, caught);
+    // A busy answer says which it was: kept here and asked again, or handed on.
     logger.info("Credential route", {
       ...fields,
       status: response.status,
-      ...(response.status === 429 ? { caught } : {}),
+      ...(providerBusy(response) ? { caught: caught > 0 } : {}),
     });
     // A conversation call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
@@ -3316,14 +3308,7 @@ export function startCredentialProxy(
             output_tokens: usage.output_tokens,
           });
         }
-        void reportUsage(
-          grant,
-          exchangeId,
-          usage,
-          undefined,
-          false,
-          firstHeaderMs,
-        );
+        void reportUsage(grant, exchangeId, usage, undefined, 0, firstHeaderMs);
       }),
       { status: response.status, headers },
     );
@@ -3536,8 +3521,7 @@ export function startCredentialProxy(
       const revocation = new AbortController();
       // Aborted with the `BodyStalledError` once the body stopped arriving.
       const bodyStall = new AbortController();
-      // Everything that ends an exchange, the wait for a trickled request
-      // body included.
+      // All that ends an exchange, a trickled request body's wait included.
       const ends = AbortSignal.any([
         request.signal,
         revocation.signal,
@@ -3545,7 +3529,7 @@ export function startCredentialProxy(
         exchangeDeadline(exchangeTimeoutMs),
       ]);
       let regrant: ReturnType<typeof setTimeout> | undefined;
-      // A call asked for again after a caught 429 is a new exchange.
+      // A call asked for again after a caught busy answer is a new exchange.
       let exchangeId = crypto.randomUUID();
       // Set once the ledger opened the call: renewals follow it, never lead.
       let opened = false;
@@ -3893,13 +3877,13 @@ export function startCredentialProxy(
                   route.purpose,
                 );
               },
-              release(provider) {
-                if (entry) toLedger({ op: "release", ...entry }, provider);
+              release(answer, kept) {
+                if (entry) toLedger({ op: "release", ...entry }, answer, kept);
               },
               cut: async () => entry && toLedger({ op: "cut", ...entry }),
             }
           : undefined;
-        // The call's grant as last asked for, and its 429s kept from the worker.
+        // The call's grant as last asked for; its busy answers kept back.
         let grant = authorized.grant;
         const rounds = caughtRounds(
           place.arrivedAt,
@@ -3929,7 +3913,7 @@ export function startCredentialProxy(
               caught: (provider) => {
                 const kept = rounds.caught(provider, grant.providerLine);
                 // Handed on, its next try stands where this call stood.
-                if (!kept && provider.status === 429) turnLine.keep(place);
+                if (!kept && providerBusy(provider)) turnLine.keep(place);
                 return kept;
               },
             },
@@ -3942,8 +3926,8 @@ export function startCredentialProxy(
                     attemptId: authorized.grant.attemptId,
                   }),
           );
-        // The exchange a caught 429 answered is over: the call waits its turn
-        // and goes as a new one, with its own ledger entry and regrants.
+        // The exchange a caught busy answer ended is over: the call waits its
+        // turn and goes as a new one, with its own ledger entry and regrants.
         const askedAgain = async (waitMs: number) => {
           const grade = grant.providerLine ?? "second";
           clearTimeout(regrant);
@@ -4005,6 +3989,7 @@ export function startCredentialProxy(
   return {
     port: server.port ?? 0,
     stop(): void {
+      stopped.abort();
       server.stop(true);
     },
   };
@@ -4028,7 +4013,7 @@ type LedgerCall = {
   /** Null lets the call go upstream; a response answers it instead. */
   open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
   /** Says the provider never billed an opened call; `provider`: its error answer. */
-  release(provider?: Response): void;
+  release(provider?: Response, kept?: number): void;
   /** Says an opened call was sent and no answer came: the API settles it now. */
   cut(): Promise<unknown>;
 };
@@ -4195,11 +4180,10 @@ function s3Error(status: number, message: string): Response {
 }
 
 /**
- * A body read through `meter`, which is settled once however the exchange
- * ends: the body in full, broken or cancelled, or the exchange cut, which is
- * all a worker that hung up leaves behind (Bun neither reads nor cancels the
- * body after that, ). A cut stream was still billed for what the
- * upstream had done.
+ * A body read through `meter`, which is settled once however the exchange ends:
+ * the body in full, broken or cancelled, or the exchange cut, which is all a
+ * worker that hung up leaves behind (Bun neither reads nor cancels the body
+ * after that, ). A cut stream was still billed for what the upstream had done.
  */
 function metered(
   body: ReadableStream<Uint8Array> | null,

@@ -7,6 +7,7 @@ import type {
   DmTurnEndReason,
 } from "@werft-ai/contracts";
 import type { StatusDotStatus } from "@werft-ai/ui";
+import { reasonCode } from "../components/refusal.ts";
 import type { MessageKey } from "../i18n/i18n.tsx";
 
 /** How often a topic, or the topic list, is read again while a turn waits or runs. */
@@ -14,6 +15,9 @@ export const DM_REFETCH_MS = 3_000;
 
 /** The pace after a read again failed, unless the server asks for longer. */
 export const DM_FAILED_REFETCH_MS = 30_000;
+
+/** The longest a Retry-After is waited out: the header comes from outside. */
+export const DM_LONGEST_REFETCH_MS = 5 * 60_000;
 
 /** A turn waiting this long behind others gets the "earlier requests" line. */
 export const QUEUED_NOTICE_MS = 10_000;
@@ -29,8 +33,19 @@ export function dmOn(
 }
 
 /**
+ * A new message's turn may start: what a sent one's `rollout_not_on` says
+ * after it, read before. An older server leaves the field out: on.
+ */
+export function rolloutOn(
+  answer: { readonly rollout_on?: boolean | undefined } | undefined,
+): boolean {
+  return answer?.rollout_on !== false;
+}
+
+/**
  * The pace to read again at: only while some turn waits or runs, and slower
- * after the last read failed, at least as long as its Retry-After.
+ * after the last read failed: its Retry-After, between 30 seconds and 5
+ * minutes.
  */
 export function refetchWhileOpen(
   open: boolean,
@@ -38,8 +53,37 @@ export function refetchWhileOpen(
 ): number | false {
   if (!open) return false;
   if (error === null || error === undefined) return DM_REFETCH_MS;
+  return retryWaitMs(error);
+}
+
+/** How long to wait after a failure: its Retry-After, between 30 seconds and 5 minutes. */
+export function retryWaitMs(error: unknown): number {
   const asked = error instanceof ApiError ? error.retryAfterMs : undefined;
-  return Math.max(asked ?? DM_FAILED_REFETCH_MS, DM_REFETCH_MS);
+  return Math.min(
+    Math.max(asked ?? DM_FAILED_REFETCH_MS, DM_FAILED_REFETCH_MS),
+    DM_LONGEST_REFETCH_MS,
+  );
+}
+
+/**
+ * What a failed send means for the next one. `retry`: it may have been kept
+ * (the connection dropped, a timeout, the server down), so it is sent again
+ * as it was, under the same key. `dmOff` and `refused`: nothing was kept and
+ * the same send gets the same answer.
+ */
+export type SendFailure = "retry" | "dmOff" | "refused";
+
+export function sendFailure(error: unknown): SendFailure {
+  if (!(error instanceof ApiError)) return "retry";
+  if (error.code === "AGENT_NOT_RUNNABLE" && reasonCode(error) === "dm_off") {
+    return "dmOff";
+  }
+  return error.code === "NETWORK_ERROR" ||
+    error.status === 408 ||
+    error.status === 429 ||
+    error.status >= 500
+    ? "retry"
+    : "refused";
 }
 
 export type TopicStatus =
@@ -68,13 +112,15 @@ export const TOPIC_STATUS: Readonly<
 
 /** A topic's state in the list, from its newest turn. */
 export function topicStatus(
-  item: Pick<DmTopicItem, "open" | "last_turn">,
+  // An API from before task_session_id leaves it out.
+  item: Pick<DmTopicItem, "open" | "last_turn"> &
+    Partial<Pick<DmTopicItem, "task_session_id">>,
 ): TopicStatus {
   const turn = item.last_turn;
   if (item.open || (turn !== null && turn.state !== "ended")) {
     return "answering";
   }
-  if (turn === null) return "none";
+  if (turn === null) return item.task_session_id ? "handedToTask" : "none";
   if (turn.end_reason === "dm_turned_off") return "dmTurnedOff";
   if (turn.end_reason !== "decided") return "failed";
   if (turn.decision === "reply") return "answered";
@@ -221,6 +267,19 @@ export function mirrorLine(
   if (message.mirror === "pending") return "dm.mirror.pending";
   if (message.mirror === "unconfirmed") return "dm.mirror.unconfirmed";
   return null;
+}
+
+/**
+ * Some web message's Slack mirror is still on its way: the topic is read
+ * again until each is placed, left on the web or unconfirmed, with or without
+ * a turn open.
+ */
+export function mirrorPending(
+  messages: readonly Pick<DmMessage, "source" | "mirror">[],
+): boolean {
+  return messages.some(
+    (message) => message.source === "web" && message.mirror === "pending",
+  );
 }
 
 /** A topic's first line in the list. */

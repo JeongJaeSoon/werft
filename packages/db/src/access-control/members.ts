@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { SessionStatus } from "@werft-ai/contracts";
+import { isWorkspaceManager, type SessionStatus } from "@werft-ai/contracts";
 import type {
   MemberStore,
   MembershipRole,
@@ -24,7 +24,6 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { actorStillMember, leftWithoutAdmin } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -46,6 +45,7 @@ import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
+import { actorStillMember, leftWithoutAdmin } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 const TAKEOVER = "takeover";
@@ -234,14 +234,14 @@ async function setAccess(
       const otherLiveAdmins = locked.filter(
         (row) =>
           row.workspaceId === workspaceId &&
-          row.role === "admin" &&
+          isWorkspaceManager(row.role) &&
           live(row) &&
           row.userId !== userId,
       );
       if (
         disabled &&
         current === null &&
-        target.role === "admin" &&
+        isWorkspaceManager(target.role) &&
         otherLiveAdmins.length === 0
       ) {
         return { outcome: "last_admin" };

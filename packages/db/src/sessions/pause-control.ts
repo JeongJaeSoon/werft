@@ -9,9 +9,7 @@ import { publicStatus, receiptActorOf } from "@werft-ai/platform";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   type IdempotencyScope,
-  liveDrainer,
   OPEN_TURN_STATUSES,
-  openControl,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -25,6 +23,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { contextCoverage } from "./context-gap.ts";
+import { liveDrainer, openControl } from "./control-locks.ts";
 import { PAUSE } from "./drain.ts";
 import {
   hasRestorePoint,
