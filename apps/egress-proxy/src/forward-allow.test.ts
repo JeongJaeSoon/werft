@@ -179,6 +179,21 @@ describe("asking the authorizer", () => {
     expect(authorizer.asked).toHaveLength(4);
   });
 
+  test("a refusal at one port is not remembered for another", async () => {
+    let answer: Served = {
+      status: 200,
+      body: { decision: "deny", reason: "not_listed" },
+    };
+    const authorizer = fakeAuthorizer(() => answer);
+    servers.push(authorizer.server);
+    const { allow } = forwardAllowAt(authorizer.url, { now: () => 0 });
+    const refused = question({ port: 443 });
+    expect((await allow.ask(refused)).kind).toBe("deny");
+    answer = { status: 200, body: ALLOW };
+    expect((await allow.ask({ ...refused, port: 8443 })).kind).toBe("allow");
+    expect(authorizer.asked).toHaveLength(2);
+  });
+
   test("an answer that could not be read is not remembered", async () => {
     let answer: Served = { status: 503 };
     const authorizer = fakeAuthorizer(() => answer);

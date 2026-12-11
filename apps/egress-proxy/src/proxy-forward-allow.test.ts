@@ -64,6 +64,8 @@ const names: Record<string, string[]> = {
   "public.corp": ["93.184.216.34"],
   "gateway.internal": ["10.0.0.2"],
   "llm.corp": ["10.0.5.20"],
+  // On the operator's public list, yet answering a private address.
+  "floor.example.com": ["10.0.0.8"],
 };
 const resolve: EgressResolver = async (host) => {
   // As the OS resolver does, an address resolves to itself.
@@ -116,7 +118,7 @@ beforeAll(async () => {
       selfAddresses: () => [],
       logger: silent,
       policy: {
-        allow: [],
+        allow: [{ host: "floor.example.com", port: 443 }],
         allowPrivate: [{ host: "gateway.internal", port: 8080 }],
       },
       gateway: { host: "gateway.internal", port: 8080 },
@@ -287,6 +289,17 @@ describe("a destination off the lists, asked about", () => {
     );
     expect(answer).toStartWith("HTTP/1.1 200");
     expect(authority.asked).toEqual([]);
+  });
+
+  test("a host the lists refuse by their own rule is not asked about", async () => {
+    authority.forward = () => ({ status: 200, body: PRIVATE });
+    const answer = await (await client(proxy.port)).send(
+      connect("floor.example.com:443", `wed_${crypto.randomUUID()}`),
+    );
+    expect(answer).toStartWith("HTTP/1.1 403");
+    expect(answer).toContain("10.0.0.8 is private, not public");
+    expect(authority.asked).toEqual([]);
+    expect(dialled).toEqual([]);
   });
 
   test("a request without a token is not asked about", async () => {
