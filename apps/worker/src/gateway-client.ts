@@ -61,7 +61,11 @@ import {
   workerReadyResponseSchema,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
-import { claimWithBoundToken, type EgressBindOutcome } from "./egress-bind.ts";
+import {
+  claimWithBoundToken,
+  type EgressBindOutcome,
+  type EgressBindWarn,
+} from "./egress-bind.ts";
 import { messageOf as message } from "./message-of.ts";
 
 import type { WorkerGatewaySession } from "./worker-host.ts";
@@ -109,7 +113,7 @@ export type HttpWorkerGatewayClientOptions = {
    */
   egressBind?: (token: string) => Promise<EgressBindOutcome>;
   /** Where a bind that failed is told. */
-  warn?: (message: string, fields: Record<string, unknown>) => void;
+  warn?: EgressBindWarn;
 };
 
 /**
@@ -128,10 +132,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
   private readonly egressBind:
     | ((token: string) => Promise<EgressBindOutcome>)
     | undefined;
-  private readonly warn: (
-    message: string,
-    fields: Record<string, unknown>,
-  ) => void;
+  private readonly warn: EgressBindWarn;
 
   constructor(options: HttpWorkerGatewayClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");

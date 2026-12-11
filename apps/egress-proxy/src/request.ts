@@ -85,7 +85,9 @@ export function parseRequestHead(head: string): ProxyRequest {
     if (method === "GET" && target === HEALTH_PATH) return { kind: "health" };
     if (method === "POST" && target === BIND_PATH) {
       const body = bodyOf(headers);
-      return typeof body !== "string" && body.kind === "length" && body.bytes === 0
+      return typeof body !== "string" &&
+        body.kind === "length" &&
+        body.bytes === 0
         ? { kind: "bind", proxyAuthorization: proxyAuthorizationOf(headers) }
         : invalid(400, "a bind carries no body");
     }

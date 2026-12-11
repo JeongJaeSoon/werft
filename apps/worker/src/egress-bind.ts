@@ -1,5 +1,11 @@
 import { connect } from "node:net";
-import type { BootstrapClaimResponse } from "@werft-ai/contracts";
+import {
+  type AttemptId,
+  type BootstrapClaimResponse,
+  brandedAttemptIdSchema,
+  parseSessionId,
+  type SessionId,
+} from "@werft-ai/contracts";
 import { messageOf } from "./message-of.ts";
 
 /**
@@ -38,7 +44,12 @@ const PAUSE_MS = 1_000;
  * launchers set every spelling to the same plain-HTTP proxy.
  */
 export function egressProxyOf(environment: NodeJS.ProcessEnv): URL | null {
-  for (const name of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]) {
+  for (const name of [
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+  ]) {
     const value = environment[name];
     if (value === undefined || value === "") continue;
     try {
@@ -71,10 +82,12 @@ export function createEgressBind(options: {
   const pauseMs = options.pauseMs ?? PAUSE_MS;
   const now = options.now ?? (() => performance.now());
   const pause =
-    options.pause ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
+    options.pause ??
+    ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
   return async (token) => {
     const proxy = options.proxy;
-    if (proxy === null) return { bound: false, reason: "no egress proxy named" };
+    if (proxy === null)
+      return { bound: false, reason: "no egress proxy named" };
     const deadline = now() + totalMs;
     let reason = "not asked";
     for (;;) {
@@ -95,13 +108,29 @@ export function createEgressBind(options: {
 }
 
 /**
+ * The worker log's line for a bind that failed: which attempt, and why. Never
+ * the token or an address.
+ */
+export type EgressBindFailed = {
+  session_id: SessionId;
+  attempt_id: AttemptId;
+  reason: string;
+  effect: string;
+};
+
+export type EgressBindWarn = (
+  message: "worker.egress_bind.failed",
+  fields: EgressBindFailed,
+) => void;
+
+/**
  * The claim as the engine may be handed it: unchanged once its token is bound
  * or when it carries none, else without the token.
  */
 export async function claimWithBoundToken(
   claim: BootstrapClaimResponse,
   bind: (token: string) => Promise<EgressBindOutcome>,
-  warn: (message: string, fields: Record<string, unknown>) => void,
+  warn: EgressBindWarn,
 ): Promise<BootstrapClaimResponse> {
   const token = claim.egress_report?.token;
   if (token === undefined) return claim;
@@ -109,6 +138,8 @@ export async function claimWithBoundToken(
   if (outcome.bound) return claim;
   // The reason only: the token and the addresses stay out of the logs.
   warn("worker.egress_bind.failed", {
+    session_id: parseSessionId(claim.session_id),
+    attempt_id: brandedAttemptIdSchema.parse(claim.attempt_id),
     reason: outcome.reason,
     effect: "the attempt starts without the workspace's allowed addresses",
   });

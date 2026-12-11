@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import {
   addressKeys,
   addressMemory,
@@ -149,17 +156,15 @@ describe("a worker's POST /egress-bind", () => {
   test("no report token, or a body, is refused unasked", async () => {
     expect((await bind(proxy, {})).status).toBe(403);
     expect(
-      (await bind(proxy, { "proxy-authorization": basic("not-a-report-token") }))
-        .status,
+      (
+        await bind(proxy, {
+          "proxy-authorization": basic("not-a-report-token"),
+        })
+      ).status,
     ).toBe(403);
     expect(
-      (
-        await bind(
-          proxy,
-          { "proxy-authorization": basic(reportToken()) },
-          "{}",
-        )
-      ).status,
+      (await bind(proxy, { "proxy-authorization": basic(reportToken()) }, "{}"))
+        .status,
     ).toBe(400);
     expect(authority.asked).toEqual([]);
   });

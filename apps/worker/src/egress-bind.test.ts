@@ -26,7 +26,11 @@ function claimAnswer(report: string | undefined) {
     session_credential: secret(),
     lease_expires_at: new Date().toISOString(),
     lease_remaining_ms: 30_000,
-    runtime: { kind: "claude_agent_sdk", version: "0.3.270", connection_id: "c" },
+    runtime: {
+      kind: "claude_agent_sdk",
+      version: "0.3.270",
+      connection_id: "c",
+    },
     spec_digest: `sha256:${"0".repeat(64)}`,
     runtime_config: {
       model: "claude-sonnet-4-5",
@@ -120,8 +124,11 @@ describe("the claim's token, bound before the engine holds it", () => {
       [
         "worker.egress_bind.failed",
         {
+          session_id: claim.session_id,
+          attempt_id: claim.attempt_id,
           reason: "the egress proxy answered 403",
-          effect: "the attempt starts without the workspace's allowed addresses",
+          effect:
+            "the attempt starts without the workspace's allowed addresses",
         },
       ],
     ]);
@@ -283,10 +290,9 @@ describe("the gateway client's claim", () => {
 
   test("a server that took the key gets the token bound before the claim is handed on", async () => {
     const token = reportToken();
-    const { bound, gateway } = client(
-      () => json(200, claimAnswer(token)),
-      { bound: true },
-    );
+    const { bound, gateway } = client(() => json(200, claimAnswer(token)), {
+      bound: true,
+    });
     const claim = await gateway.bootstrapClaim(claimRequest);
     expect(bound).toEqual([token]);
     expect(claim.egress_report?.token).toBe(token);

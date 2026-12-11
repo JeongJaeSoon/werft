@@ -36,6 +36,10 @@ export function createEgressBind(
     if (bound === "refused") {
       return { status: 403, message: "egress report token refused" };
     }
-    return { status: 503, message: "the token could not be bound", head: AGAIN };
+    return {
+      status: 503,
+      message: "the token could not be bound",
+      head: AGAIN,
+    };
   };
 }
