@@ -255,6 +255,8 @@ describe("database schema", () => {
       "slack_thread_status",
       "storage_usage",
       "surface_bindings",
+      "task_proposal_sources",
+      "task_proposals",
       "task_thread_mirrors",
       "tool_call_audits",
       "tool_call_days",
