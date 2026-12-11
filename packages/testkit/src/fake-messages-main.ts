@@ -22,6 +22,11 @@ const log = createRequestLog(KEEP_RECORDED);
 // Both off unless a load run's stack sets them (tests/e2e/compose.yml).
 const bucket = bucketFrom(process.env.FAKE_MESSAGES_BUCKET);
 const refusals = createRefusalLog(KEEP_RECORDED);
+// While a test holds them (POST /decisions/hold on the control port), the
+// Decisions answers wait, so it can read the judgment's ledger mid-call.
+let holdingDecisions = false;
+const heldDecisions: (() => void)[] = [];
+let answeredDecisions = 0;
 const server = startFakeAnthropicServer(
   (request) => log.reply(request, FALLBACK),
   // The log above is the record; the server keeps no request bodies.
@@ -29,6 +34,12 @@ const server = startFakeAnthropicServer(
     listen: { hostname: "0.0.0.0", port },
     keepRequests: 0,
     latencyMs: latencyFrom(process.env.FAKE_MESSAGES_LATENCY) ?? 0,
+    holdDecision: async () => {
+      if (holdingDecisions) {
+        await new Promise<void>((resolve) => heldDecisions.push(resolve));
+      }
+      answeredDecisions += 1;
+    },
     ...(bucket === undefined
       ? {}
       : {
@@ -68,6 +79,21 @@ Bun.serve({
         : Response.json(
             refusals.after(Number(url.searchParams.get("after") ?? 0) || 0),
           );
+    }
+    if (url.pathname === "/decisions/hold" && request.method === "POST") {
+      holdingDecisions = true;
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/decisions/release" && request.method === "POST") {
+      holdingDecisions = false;
+      for (const release of heldDecisions.splice(0)) release();
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/decisions") {
+      return Response.json({
+        held: heldDecisions.length,
+        answered: answeredDecisions,
+      });
     }
     if (url.pathname !== "/requests") {
       return new Response("not found", { status: 404 });

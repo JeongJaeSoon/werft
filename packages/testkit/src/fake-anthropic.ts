@@ -111,6 +111,11 @@ export type FakeAnthropicOptions = {
    * every request carries its whole conversation.
    */
   keepRequests?: number;
+  /**
+   * Awaited before each Decisions answer, so a test can see what its caller
+   * did while the call is with this upstream.
+   */
+  holdDecision?: () => Promise<void>;
 };
 
 export type FakeAnthropicServer = {
@@ -160,6 +165,50 @@ function modelsPage(
   });
 }
 
+/**
+ * What every fake Decisions answer reports using. A judgment is charged for
+ * its input alone; output is reported as the real API reports it.
+ */
+export const FAKE_DECISIONS_USAGE = {
+  input_tokens: 437,
+  output_tokens: 2,
+} as const;
+
+type DecisionsBody = {
+  model?: string;
+  questions?: { name?: string; choices?: { value?: string }[] }[];
+};
+
+/**
+ * Each question answered with its first choice, certain, in the shape of
+ * packages/platform/src/sessions/achievements/decisions-api.fixture.ts.
+ */
+function decisionsAnswer(body: DecisionsBody) {
+  const { input_tokens, output_tokens } = FAKE_DECISIONS_USAGE;
+  return {
+    model: body.model ?? "gpt-6-luna",
+    answers: (body.questions ?? []).map((question) => {
+      const values = (question.choices ?? []).map(({ value }) => value);
+      return {
+        type: "choice",
+        name: question.name,
+        choice: values[0],
+        probabilities: values.map((value, index) => ({
+          value,
+          probability: index === 0 ? 1 : 0,
+        })),
+        confidence: 1,
+      };
+    }),
+    usage: {
+      input_tokens,
+      input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+      output_tokens,
+      total_tokens: input_tokens + output_tokens,
+    },
+  };
+}
+
 export function startFakeAnthropicServer(
   replies: ReplyScript,
   options: FakeAnthropicOptions = {},
@@ -189,6 +238,12 @@ export function startFakeAnthropicServer(
           url,
           options.modelsPageMax ?? 1000,
         );
+      }
+      if (request.method === "POST" && url.pathname === "/v1/decisions") {
+        const body = (await request.json()) as DecisionsBody;
+        server.timeout(request, 0);
+        await options.holdDecision?.();
+        return Response.json(decisionsAnswer(body));
       }
       if (request.method !== "POST" || !url.pathname.endsWith("/messages")) {
         return new Response("not found", { status: 404 });
