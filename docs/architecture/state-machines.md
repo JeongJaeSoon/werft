@@ -2124,6 +2124,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - `delete_after`는 한 번 정해지면 움직이지 않는다. 시험: "a notice's delete time, once set, never moves", "a notice's days, once set, are not set again".
 - 지움 표시는 그 세션이 받은 알림 아래에서만 일어난다. 시험: "a session is deleted only under a notice it was seen told with".
 - 알림은 세션 행에 아무것도 쓰지 않는다. 시험: "telling a session writes nothing to its row".
+- 알림 줄은 음소거한 스레드와 turn을 알리지 않는 스레드에도 나간다. 세션은 스레드가 일을 듣든 말든 지워지기 때문이다. 예외는 이 줄 하나다: 같은 스레드의 답과 실패 알림은 지금처럼 나가지 않는다. 철회된 link는 줄을 받지 않는다. 시험: "the cleanup line goes to a thread muted or told of no turns", "no other line goes there: a turn's reply and its failure notice are closed as not addressed", "a thread revoked after its line was queued takes it no more, and the notice is settled as failed", "a session whose only thread was revoked has none to tell", `apps/control-host/src/slack/outbox.integration.test.ts`의 "a session cleanup notice goes to its thread once, muted as it is".
 - 지움 표시는 세션을 닫지 않는다. `deleted` 동안 세션의 행과 link는 그대로다. 시험: "a session deleted is hidden and nothing of it is closed".
 - 한 run이 알리는 수는 `SESSION_CLEANUPS_PER_RUN` 이하이고, 다음 run은 멈춘 곳에서 잇는다. 시험: "a run tells at most its number, and the next goes on from where it stopped".
 - receipt와 로그에는 id, 시각, 수만 있다. 제목, 글, 사람 이름이 없다. 로그 한 줄에는 세션 id도 없다. 시험: "its receipt names the system, the period and the times, and nothing a person wrote", `reconcile.test.ts`의 "runs one bounded batch and logs the affected session IDs"(정리 줄의 칸은 수뿐이다).

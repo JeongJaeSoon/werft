@@ -11,10 +11,11 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { sessions, turns } from "../schema.ts";
+import { sessionLinks, sessions, slackOutbox, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
+import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
@@ -723,6 +724,135 @@ describe("closing a deleted session as its restore days run out", () => {
     await workUncovered(sessionId);
     expect(await run(30)).toMatchObject({ closed: 0, held: 1 });
     expect(await admissionOf(sessionId)).toBe("active");
+  });
+});
+
+describe("a thread muted, or told of no turns", () => {
+  // The fixture's thread: it hears of every turn.
+  const HEARS = { muted: false, reportMode: null, visibility: "full" } as const;
+  const SILENCED = [
+    { muted: true },
+    { reportMode: "none" },
+    // A summary link the start pass has not moved yet.
+    { visibility: "summary" },
+  ] as const;
+
+  type Line = typeof slackOutbox.$inferSelect;
+
+  /** A session told in its thread: its link and its line as queued. */
+  async function told(): Promise<{ linkId: string; line: Line }> {
+    const sessionId = await idleSession(23 * DAY);
+    const { linkId } = await fixtureSessionThread(db, sessionId);
+    expect(await run(30)).toMatchObject({ notified: 1 });
+    const [line] = await db
+      .select()
+      .from(slackOutbox)
+      .where(eq(slackOutbox.sessionId, sessionId));
+    if (!line) throw new Error("no line");
+    return { linkId, line };
+  }
+
+  /** Another row to the line's thread, as a turn's report is queued. */
+  async function queued(
+    line: Line,
+    kind: "reply" | "failure_notice",
+    key: string,
+  ): Promise<string> {
+    const id = randomUUID();
+    await db.insert(slackOutbox).values({
+      id,
+      workspaceId: line.workspaceId,
+      agentId: line.agentId,
+      slackAppId: line.slackAppId,
+      installationId: line.installationId,
+      kind,
+      channelId: line.channelId,
+      threadTs: line.threadTs,
+      sessionId: line.sessionId,
+      sessionLinkId: line.sessionLinkId,
+      body: { text: "said" },
+      dedupeKey: `${key}:${randomUUID()}`,
+    });
+    return id;
+  }
+
+  const setLink = (
+    linkId: string,
+    to: Partial<typeof sessionLinks.$inferInsert>,
+  ) => db.update(sessionLinks).set(to).where(eq(sessionLinks.id, linkId));
+
+  const claimed = async () =>
+    (
+      await createPostgresSlackOutboxStore(db).claim({
+        limit: 10,
+        leaseMs: 60_000,
+      })
+    ).map((row) => row.id);
+
+  const endOf = async (id: string) => {
+    const [row] = await db
+      .select({ status: slackOutbox.status, code: slackOutbox.errorCode })
+      .from(slackOutbox)
+      .where(eq(slackOutbox.id, id));
+    return row;
+  };
+
+  test("the cleanup line goes to a thread muted or told of no turns", async () => {
+    const { linkId, line } = await told();
+    // The line as told, then one of each notice after it.
+    let id = line.id;
+    for (const silenced of SILENCED) {
+      await setLink(linkId, { ...HEARS, ...silenced });
+
+      await createPostgresSlackOutboxStore(db).closeUnaddressed();
+      expect(await endOf(id)).toEqual({ status: "pending", code: null });
+      expect(await claimed()).toEqual([id]);
+      id = await queued(line, "failure_notice", "session_cleanup_notice");
+    }
+  });
+
+  test("no other line goes there: a turn's reply and its failure notice are closed as not addressed", async () => {
+    const { linkId, line } = await told();
+    // A thread that hears of its turns takes both.
+    const taken = [
+      await queued(line, "reply", "reply"),
+      await queued(line, "failure_notice", "failure"),
+    ];
+    expect(await claimed()).toEqual([line.id, ...taken]);
+
+    for (const silenced of SILENCED) {
+      await setLink(linkId, { ...HEARS, ...silenced });
+      const others = [
+        await queued(line, "reply", "reply"),
+        await queued(line, "failure_notice", "failure"),
+      ];
+
+      expect(await claimed()).toEqual([]);
+      await createPostgresSlackOutboxStore(db).closeUnaddressed();
+      for (const id of others) {
+        expect(await endOf(id)).toEqual({
+          status: "failed",
+          code: "not_addressed",
+        });
+      }
+    }
+  });
+
+  test("a thread revoked after its line was queued takes it no more, and the notice is settled as failed", async () => {
+    const { linkId, line } = await told();
+    await setLink(linkId, { revokedAt: new Date() });
+
+    expect(await claimed()).toEqual([]);
+    await createPostgresSlackOutboxStore(db).closeUnaddressed();
+    expect(await endOf(line.id)).toEqual({
+      status: "failed",
+      code: "not_addressed",
+    });
+    await run(30);
+    expect(await rowOf(line.sessionId ?? "")).toMatchObject({
+      state: "notified",
+      slack_notice: "failed",
+    });
   });
 });
 

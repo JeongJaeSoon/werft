@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { cleanupNoticeText, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { sessionNoticeThread } from "../access-control/index.ts";
 import { slackOutbox } from "../schema.ts";
 import type { SessionCleanupNotices } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 
 /**
  * The outbox key of the line telling a thread its session is about to be
@@ -12,6 +13,17 @@ import { wakeSlack } from "../slack-wake.ts";
  * one told again after its notice was let go gets a new line.
  */
 export const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
+
+/**
+ * Whether outbox row `row` is that line. A muted thread, and one told of no
+ * turns, still takes it: the session is deleted whether or not its thread
+ * hears of its work, and nobody there would learn of it otherwise. No other
+ * row of its kind is one. The prefix is compared as it is spelled: in a LIKE
+ * its underscores would each stand for any character.
+ */
+export const cleanupNoticeRow = (row: SQL) => sql`(
+  ${row}.kind = 'failure_notice'
+  AND starts_with(${row}.dedupe_key, ${sqlLiterals([SESSION_CLEANUP_NOTICE_KEY_PREFIX])}))`;
 
 /**
  * Slack's part in the cleanup. The line goes to the session's open thread,
