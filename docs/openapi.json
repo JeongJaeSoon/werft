@@ -5146,6 +5146,21 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "cost_usd": {
+            "description": "What the counted sessions created since 00:00 UTC 30 days ago cost. Absent from a server older than the field.",
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "awaiting_me": {
+            "description": "The open question and permission requests of the counted sessions the caller may answer, judged over the oldest 100. Absent from a server older than the field.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "awaiting_me_more": {
+            "description": "True when more than 100 were open, so `awaiting_me` counts only the oldest.",
+            "type": "boolean"
+          },
           "private_channels_pending": {
             "description": "Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.",
             "type": "boolean",
@@ -5616,6 +5631,24 @@
             "default": false,
             "description": "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
             "type": "boolean"
+          },
+          "parent_conversation_id": {
+            "description": "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cost_usd": {
+            "description": "What the session has cost so far. Absent from a server older than the field.",
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$"
           },
           "last_event_at": {
             "anyOf": [
@@ -6214,6 +6247,24 @@
             "default": false,
             "description": "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
             "type": "boolean"
+          },
+          "parent_conversation_id": {
+            "description": "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cost_usd": {
+            "description": "What the session has cost so far. Absent from a server older than the field.",
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$"
           },
           "last_event_at": {
             "anyOf": [
@@ -15681,7 +15732,8 @@
               "purge_memory_file",
               "release_memory_file",
               "erase_memory_revision",
-              "delete_inactive_session"
+              "delete_inactive_session",
+              "purge_inactive_session"
             ]
           },
           "target_ref": {
@@ -18374,6 +18426,26 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "waiting"
+              },
+              "ahead": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "description": "How many exports of this workspace go before this one."
+              }
+            },
+            "required": [
+              "kind",
+              "ahead"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "enum": [
                   "decision",
                   "receipt"
@@ -18514,27 +18586,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "truncated": {
-                "type": "boolean"
-              },
-              "next_cursor": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
               "kind",
-              "rows",
-              "truncated",
-              "next_cursor"
+              "rows"
             ],
             "additionalProperties": false
           }
@@ -29127,6 +29183,47 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "cost_usd": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)?$"
+                    },
+                    "current_task": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "session_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "title": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "session_id",
+                            "title"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "awaiting_me_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "awaiting_me_more": {
+                      "description": "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
+                      "type": "boolean"
                     },
                     "slack_action": {
                       "anyOf": [
@@ -55858,7 +55955,7 @@
           "Audit log"
         ],
         "summary": "List or export the workspace's audit log (admin only)",
-        "description": "Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The last line is `{\"kind\":\"end\",\"rows\":N,\"truncated\":bool,\"next_cursor\":…}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the export ran 10 minutes) and resumes with the `cursor` of the last row received. One export holds at most 100,000 rows; past that `truncated` is true and `next_cursor` continues it. One export per workspace runs at a time.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{\"kind\":\"end\",\"rows\":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{\"kind\":\"waiting\",\"ahead\":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -55966,7 +56063,7 @@
         ],
         "responses": {
           "200": {
-            "description": "One page of audit rows, or with `Accept: application/x-ndjson` the export: one row per line and the end line last.",
+            "description": "One page of audit rows, or with `Accept: application/x-ndjson` the export: any waiting lines first, then one row per line and the end line last.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -56105,44 +56202,6 @@
                               "type": "string",
                               "enum": [
                                 "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "- `RATE_LIMITED`: Too many requests; wait for `Retry-After` and retry. An export of this workspace is already running; `Retry-After` is 60.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "RATE_LIMITED"
                               ]
                             }
                           }

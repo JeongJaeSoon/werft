@@ -346,6 +346,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // kept whole until its purge time. The period, the times, how its notice
   // went and the admission state it was hidden in; no title or text.
   "delete_inactive_session",
+  // A deleted session purged once its restore days ran out, with no actor:
+  // the times and how many rows and objects went; no title or text.
+  "purge_inactive_session",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

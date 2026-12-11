@@ -43,7 +43,6 @@ import {
   createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
-  createPostgresJudgmentAnswers,
   createPostgresJudgmentEgress,
   createPostgresJudgmentReviewStore,
   createPostgresLinkedAccountStore,
@@ -54,7 +53,6 @@ import {
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
-  createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
@@ -65,6 +63,7 @@ import {
   createPostgresSecretStore,
   createPostgresSessionAttributionStore,
   createPostgresSessionControl,
+  createPostgresSessionFleet,
   createPostgresSessionOutcomes,
   createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
@@ -192,7 +191,6 @@ import {
   createThreadPostTexts,
   createTimelineService,
   createTopicSessionChecks,
-  createUnsolicitedTurnSpeaker,
   createUsageService,
   createWerftMcpServer,
   createWorkerGateway,
@@ -308,7 +306,6 @@ import {
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
   createOperatorConversationTurns,
-  createUnsolicitedConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
@@ -795,8 +792,7 @@ const agents = createAgentService({
   catalog,
   credentials: credentialBindings,
   githubSettings: githubSettingsStore,
-  repositoryCeiling: (workspaceId) =>
-    workspaceRepositoryCeiling(db, workspaceId),
+  repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
   keys: createPostgresWorkspaceKeyStore(db),
   runtimes: installedRuntimeVersions,
@@ -807,6 +803,7 @@ const agents = createAgentService({
     logger,
   }),
   extensions: extensionDeps,
+  fleet: createPostgresSessionFleet(db),
 });
 const sessionReader = createPostgresSessionReader(db, {
   logger,
@@ -831,6 +828,7 @@ const sessions = createSessionService({
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
   place: sessionPlace,
+  fleet: createPostgresSessionFleet(db),
 });
 const sessionOutputs = createSessionOutputService({
   sessions,
@@ -1006,8 +1004,7 @@ const {
   installStates: slackInstallStore,
   consoleOrigin,
   eventsPublicUrl: slackEventsBase,
-  appKind: (workspaceId, slackAppId) =>
-    slackAppKind(db, workspaceId, slackAppId),
+  appKind: (ws, appId) => slackAppKind(db, ws, appId),
   activeReleaseWarning: slackActiveReleaseWarning,
   logger,
 });
@@ -1250,10 +1247,10 @@ const askInstallationHosts = createInstallationHosts({
     );
   },
   overflowed: () => hostsHealth.noted("too_many_hosts"),
-  unanswered: (host, reason) => {
-    hostsHealth.noted("component_unresolved");
+  unanswered: (host, reason, held) => {
+    if (!held) hostsHealth.noted("component_unresolved");
     logger.warn(
-      "An installation host did not answer; nothing private is registered or granted until it does",
+      `An installation host did not answer; ${held ? "it is held off at the addresses it answered with in the last five minutes, and nothing private is granted once those lapse" : "nothing private is registered or granted until it does"}`,
       { host, reason },
     );
   },
@@ -1521,8 +1518,7 @@ const githubRepositories = createGitHubRepositoryService({
   pins: githubPins,
   directory: githubAppDirectory,
   agents: agentStore,
-  repositoryCeiling: (workspaceId) =>
-    workspaceRepositoryCeiling(db, workspaceId),
+  repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   changed: () => catalogRegistry.refresh(),
 });
 const githubInstallations = createPostgresGitHubInstallationStore(db);
@@ -1775,27 +1771,22 @@ const m1Judgments =
     ? undefined
     : wireM1JudgmentRunner({
         db,
+        secretKey,
         agents: agentStore,
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
         cells: () => installationConfig.get("conversation_cells"),
-        // A judgment that spoke, under the rollout on: the agent's own turn.
-        speaker: createUnsolicitedTurnSpeaker({
-          start: createUnsolicitedConversationTurns({
-            calls: createConversationCalls({
-              store: createPostgresConversationCalls(db),
-              catalog,
-            }),
-            queue: createPostgresConversationTurnQueue(db, secretKey),
-            statuses: createPostgresMentionTurnStatuses(db),
-            agents: agentStore,
-            catalog,
-            runtimeKinds: installedRuntimeKinds,
-          }).start,
-          answers: createPostgresJudgmentAnswers(db),
-          logger,
-        }),
+        proposals: {
+          secrets: slackSecretStore,
+          botApi: slackBotApi,
+          authorization,
+          agents: slackIdentityStore,
+          bindings: surfaceBindingStore,
+          sessions,
+          outbox: createPostgresSlackOutboxStore(db),
+          consoleOrigin,
+        },
       }).start();
 const interrupts = createInterruptService({
   authorization,

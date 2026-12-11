@@ -9,6 +9,7 @@ import type {
   AuditEvent,
   AuditEventKind,
   AuditExportEnd,
+  AuditExportWaiting,
   CountAuditEventsResponse,
   ListAuditEventsResponse,
   ListMembersResponse,
@@ -56,9 +57,8 @@ import {
 
 /** Rows on one page of the list. */
 export const AUDIT_PAGE_SIZE = 50;
-// The contract's; the web takes contracts as types only, so a test pins them.
+// The contract's; the web takes contracts as types only, so a test pins it.
 export const AUDIT_EXPORT_MEDIA_TYPE = "application/x-ndjson";
-export const AUDIT_EXPORT_MAX_ROWS = 100_000;
 
 const PERIODS = { all: 0, day: 1, week: 7, month: 30 } as const;
 type Period = keyof typeof PERIODS;
@@ -362,7 +362,6 @@ function AuditLog() {
         }
         view={
           <ExportButton
-            // A capped export's rest belongs to the filters it ran with.
             key={JSON.stringify(queryOf(filter))}
             query={queryOf(filter)}
             onOutcome={setOutcome}
@@ -579,6 +578,61 @@ export async function exportEnd(file: Blob): Promise<AuditExportEnd | null> {
   }
 }
 
+function waitingAhead(line: string): number | null {
+  try {
+    const parsed = JSON.parse(line) as Partial<AuditExportWaiting>;
+    return parsed.kind === "waiting" && typeof parsed.ahead === "number"
+      ? parsed.ahead
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads an export as it streams. The waiting lines before the first row say
+ * how many exports go first, through `onWaiting`, and stay out of the file;
+ * `onWaiting(null)` says the wait is over.
+ */
+export async function readExport(
+  body: ReadableStream<Uint8Array>,
+  onWaiting: (ahead: number | null) => void,
+): Promise<Blob> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const parts: string[] = [];
+  let head = "";
+  let waited = false;
+  let leading = true;
+  for (;;) {
+    const { done, value } = await reader.read();
+    const text = done
+      ? decoder.decode()
+      : decoder.decode(value, { stream: true });
+    if (!leading) {
+      parts.push(text);
+    } else {
+      head += text;
+      for (let end = head.indexOf("\n"); end >= 0; end = head.indexOf("\n")) {
+        const ahead = waitingAhead(head.slice(0, end));
+        if (ahead === null) {
+          leading = false;
+          break;
+        }
+        waited = true;
+        onWaiting(ahead);
+        head = head.slice(end + 1);
+      }
+      if (!leading || done) {
+        parts.push(head);
+        leading = false;
+        if (waited) onWaiting(null);
+      }
+    }
+    if (done) return new Blob(parts);
+  }
+}
+
 function save(file: Blob) {
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
@@ -589,8 +643,9 @@ function save(file: Blob) {
 }
 
 /**
- * Downloads what the filters keep, as NDJSON. A file is saved only once its
- * end line has come; a capped export offers the rest from where it stopped.
+ * Downloads what the filters keep, as NDJSON, every row however many. A file
+ * is saved only once its end line has come. While other exports of the
+ * workspace go first, says how many.
  */
 function ExportButton({
   query,
@@ -602,51 +657,55 @@ function ExportButton({
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const [busy, setBusy] = useState(false);
-  const [next, setNext] = useState<string | null>(null);
   // Other filters mount a new button: the export of the old ones is
   // cancelled, so it neither saves a file nor speaks for the new ones.
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
-  const run = async (cursor: string | null) => {
+  const run = async () => {
     const controller = new AbortController();
     running.current = controller;
     setBusy(true);
     onOutcome(null);
     try {
-      const file = (await unwrap(
+      const body = (await unwrap(
         client.GET("/v1/audit/events", {
-          params: { query: { ...query, ...(cursor ? { cursor } : {}) } },
+          params: { query },
           headers: { Accept: AUDIT_EXPORT_MEDIA_TYPE },
-          parseAs: "blob",
+          parseAs: "stream",
           signal: controller.signal,
         }),
-      )) as unknown as Blob;
+      )) as unknown as ReadableStream<Uint8Array>;
+      const file = await readExport(body, (ahead) => {
+        if (controller.signal.aborted) return;
+        onOutcome(
+          ahead === null
+            ? null
+            : {
+                kind: "notice",
+                text: t("auditLog.exportWaiting", {
+                  count: new Intl.NumberFormat(locale).format(ahead),
+                }),
+              },
+        );
+      });
       const end = await exportEnd(file);
       if (controller.signal.aborted) return;
-      // A failure keeps the place to continue from: the rows before it are
-      // already saved.
       if (end === null) {
         onOutcome({ kind: "error", text: t("auditLog.exportCut") });
         return;
       }
       save(file);
-      setNext(end.truncated ? end.next_cursor : null);
-      const count = new Intl.NumberFormat(locale).format(
-        end.truncated ? AUDIT_EXPORT_MAX_ROWS : end.rows,
-      );
       onOutcome({
         kind: "notice",
-        text: t(
-          end.truncated ? "auditLog.exportTruncated" : "auditLog.exported",
-          {
-            count,
-          },
-        ),
+        text: t("auditLog.exported", {
+          count: new Intl.NumberFormat(locale).format(end.rows),
+        }),
       });
     } catch (error) {
       if (controller.signal.aborted) return;
       onOutcome({
         kind: "error",
+        // An API from before exports waited their turn refuses the second.
         text: isApiError(error, "RATE_LIMITED")
           ? t("auditLog.exportBusy")
           : t(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN"),
@@ -656,29 +715,15 @@ function ExportButton({
     }
   };
   return (
-    <div className="flex flex-wrap gap-2">
-      {next ? (
-        <Button
-          type="button"
-          variant="outline"
-          aria-disabled={busy || undefined}
-          onClick={() => {
-            if (!busy) void run(next);
-          }}
-        >
-          {t("auditLog.exportContinue")}
-        </Button>
-      ) : null}
-      <Button
-        type="button"
-        variant="outline"
-        aria-disabled={busy || undefined}
-        onClick={() => {
-          if (!busy) void run(null);
-        }}
-      >
-        {busy ? t("auditLog.exporting") : t("auditLog.export")}
-      </Button>
-    </div>
+    <Button
+      type="button"
+      variant="outline"
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (!busy) void run();
+      }}
+    >
+      {busy ? t("auditLog.exporting") : t("auditLog.export")}
+    </Button>
   );
 }
