@@ -376,6 +376,9 @@ export type ReadEventsQuery = {
   after?: string;
   limit: number;
   maxBytes: number;
+  // Only the events of this turn; the page is null when the session has no
+  // such turn.
+  turnId?: string;
 };
 
 export type EventPage = {
