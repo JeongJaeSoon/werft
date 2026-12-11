@@ -60,10 +60,8 @@ import {
   type ApiRouter,
   apiRoute,
   ingestThenStopClock,
-  isStorageUnavailable,
   jsonWithSchema,
   parseJsonBody,
-  storageUnavailableError,
 } from "../../app.ts";
 import {
   browserRequestViolation,
@@ -84,7 +82,7 @@ import {
   type ProviderLogin,
   ProviderLoginError,
 } from "../../provider-login.ts";
-import { rateLimited, requireParams } from "../errors.ts";
+import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerViewMarkRoutes } from "./view-marks.ts";
 
@@ -180,17 +178,6 @@ function invalidSetupLink(): ApiHttpError {
     "UNAUTHORIZED",
     "Setup link is unknown, expired or already used",
   );
-}
-
-async function storageMapped<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (isStorageUnavailable(error)) {
-      throw storageUnavailableError();
-    }
-    throw error;
-  }
 }
 
 /** The workspace management actions a role holds, from the policy's own table. */
