@@ -12,9 +12,12 @@
 # default of 10 a later suite's first turn waits in `queued`.
 #
 # Two more, for the Mac this runs on beside other stacks. No service
-# restarts on its own: a daemon that comes back from a crash must not bring
-# a test stack back with it (the product's unless-stopped stays in
-# compose.core.yml). And the daemon holds at most E2E_EXECUTION_NETWORK_LIMIT
+# restarts when the daemon does: a daemon that comes back from a crash must
+# not bring a test stack back with it (the product's unless-stopped stays in
+# compose.core.yml). The scheduler, reconciler and slack loops do restart
+# on a failed exit, as the product's would: a loop exits after three failed
+# passes in a row (a database outage, say) and comes back, and on-failure
+# leaves a daemon restart alone. And the daemon holds at most E2E_EXECUTION_NETWORK_LIMIT
 # worker networks, counted over every stack on it: OrbStack sets up a vmnet
 # interface for each, and on 2026-12-05 a run that made and removed them
 # every few seconds took its daemon down. A launch past the limit waits for
@@ -33,11 +36,11 @@ services:
   conversation-runtime:
     restart: "no"
   reconciler:
-    restart: "no"
+    restart: on-failure
   maintenance:
     restart: "no"
   slack:
-    restart: "no"
+    restart: on-failure
   postgres:
     ports: !override
       - "127.0.0.1::5432"
@@ -74,7 +77,7 @@ services:
       # serves a public anthropics/skills (tests/e2e/skill-repository.e2e.ts).
       MOCK_GITHUB_API_URL: http://fake-git:3000
   scheduler:
-    restart: "no"
+    restart: on-failure
     environment:
       EXECUTION_SLOT_LIMIT: ${E2E_EXECUTION_SLOT_LIMIT:-18}
       EXECUTION_NETWORK_LIMIT: ${E2E_EXECUTION_NETWORK_LIMIT:-4}
