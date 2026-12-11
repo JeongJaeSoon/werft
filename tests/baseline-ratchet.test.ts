@@ -133,7 +133,7 @@ describe("baseline ratchet", () => {
     ["past a cap under the room", 1600, 1900, 1601, ["1600 -> 1601"]],
     ["with no room", 2000, 0, 1, ["0 -> 1"]],
   ] as const)(
-    "holds a capped file new to the base, %s, to min(cap, what the removed entries held)",
+    "holds a capped file new to the base, %s, to min(cap, the lines the capped files freed)",
     (_, cap, room, now, grew) => {
       const file = "apps/x/src/fresh.ts";
       expect(linesGrown({ [file]: cap }, {}, { [file]: now }, room)).toEqual(
