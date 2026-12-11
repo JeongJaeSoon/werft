@@ -42,11 +42,14 @@ import {
 } from "drizzle-orm";
 import {
   lockedAdministers,
+  lockPeople,
   lockSessionReach,
 } from "../access-control/index.ts";
-import { findPgError, lockPeople } from "../control-shared.ts";
+import { findPgError } from "../control-shared.ts";
+import { lockProviderExchange } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  achievementJudgmentExchanges,
   achievementJudgments,
   achievementJudgmentUsage,
   achievementRules,
@@ -1066,58 +1069,106 @@ export function createPostgresJudgmentEgress(
       };
     },
 
-    recordUsage({ exchangeId, judgmentId, inputTokens, costUsd }) {
+    recordUsage(input) {
       return db.transaction(async (tx) => {
-        const [judgment] = await tx
-          .select({
-            sessionId: achievementJudgments.sessionId,
-            workspaceId: achievementJudgments.workspaceId,
-          })
-          .from(achievementJudgments)
-          .where(eq(achievementJudgments.id, judgmentId))
-          .limit(1);
-        if (!judgment) return { outcome: "unknown_judgment" as const };
-        // Before the judgment row, as queueAchievementJudgment.
-        await tx.execute(
-          sql`SELECT 1 FROM sessions WHERE id = ${judgment.sessionId} FOR KEY SHARE`,
-        );
-        // Whole micro-dollars, rounded up like a session's spend.
-        const [inserted] = await tx
-          .insert(achievementJudgmentUsage)
-          .values({
-            exchangeId,
-            judgmentId,
-            workspaceId: judgment.workspaceId,
-            inputTokens,
-            costUsd: sql`ceil(${costUsd}::numeric * 1000000) / 1000000`,
-          })
-          .onConflictDoNothing({ target: achievementJudgmentUsage.exchangeId })
-          .returning({ costUsd: achievementJudgmentUsage.costUsd });
-        if (inserted === undefined) {
-          // The proxy reports an exchange again when no answer came back.
-          const [stored] = await tx
-            .select({
-              judgmentId: achievementJudgmentUsage.judgmentId,
-              inputTokens: achievementJudgmentUsage.inputTokens,
-              costUsd: achievementJudgmentUsage.costUsd,
-            })
-            .from(achievementJudgmentUsage)
-            .where(eq(achievementJudgmentUsage.exchangeId, exchangeId));
-          return stored?.judgmentId === judgmentId &&
-            stored.inputTokens === inputTokens
-            ? { outcome: "replayed" as const, costUsd: stored.costUsd }
-            : { outcome: "conflict" as const };
-        }
-        await tx
-          .update(achievementJudgments)
-          .set({
-            calls: sql`${achievementJudgments.calls} + 1`,
-            inputTokens: sql`${achievementJudgments.inputTokens} + ${inputTokens}`,
-            costUsd: sql`${achievementJudgments.costUsd} + ${inserted.costUsd}::numeric`,
-          })
-          .where(eq(achievementJudgments.id, judgmentId));
-        return { outcome: "recorded" as const, costUsd: inserted.costUsd };
+        await lockProviderExchange(tx, input.exchangeId);
+        return recordJudgmentUsageIn(tx, { ...input, estimated: false });
       });
     },
   };
+}
+
+/**
+ * One judgment call's use, once per exchange, and its open row taken off:
+ * the report's write and the estimate's alike. In the caller's transaction,
+ * which holds the exchange's lock first. An `estimated` call is also counted
+ * among the judgment's estimated_calls.
+ */
+export async function recordJudgmentUsageIn(
+  tx: Database,
+  input: {
+    exchangeId: string;
+    judgmentId: string;
+    inputTokens: number;
+    costUsd: number;
+    estimated: boolean;
+  },
+): Promise<
+  | { outcome: "recorded" | "replayed"; costUsd: number }
+  | { outcome: "conflict" | "unknown_judgment" }
+> {
+  const { exchangeId, judgmentId, inputTokens, costUsd } = input;
+  const [judgment] = await tx
+    .select({
+      sessionId: achievementJudgments.sessionId,
+      workspaceId: achievementJudgments.workspaceId,
+    })
+    .from(achievementJudgments)
+    .where(eq(achievementJudgments.id, judgmentId))
+    .limit(1);
+  if (!judgment) return { outcome: "unknown_judgment" };
+  // Before the judgment row, as queueAchievementJudgment.
+  await tx.execute(
+    sql`SELECT 1 FROM sessions WHERE id = ${judgment.sessionId} FOR KEY SHARE`,
+  );
+  // Whole micro-dollars, rounded up like a session's spend.
+  const [inserted] = await tx
+    .insert(achievementJudgmentUsage)
+    .values({
+      exchangeId,
+      judgmentId,
+      workspaceId: judgment.workspaceId,
+      inputTokens,
+      costUsd: sql`ceil(${costUsd}::numeric * 1000000) / 1000000`,
+    })
+    .onConflictDoNothing({ target: achievementJudgmentUsage.exchangeId })
+    .returning({ costUsd: achievementJudgmentUsage.costUsd });
+  if (inserted === undefined) {
+    // The proxy reports an exchange again when no answer came back.
+    const [stored] = await tx
+      .select({
+        judgmentId: achievementJudgmentUsage.judgmentId,
+        inputTokens: achievementJudgmentUsage.inputTokens,
+        costUsd: achievementJudgmentUsage.costUsd,
+      })
+      .from(achievementJudgmentUsage)
+      .where(eq(achievementJudgmentUsage.exchangeId, exchangeId));
+    if (
+      stored?.judgmentId !== judgmentId ||
+      stored.inputTokens !== inputTokens
+    ) {
+      return { outcome: "conflict" };
+    }
+    await deleteOpenRow(tx, exchangeId, judgmentId);
+    return { outcome: "replayed", costUsd: stored.costUsd };
+  }
+  await tx
+    .update(achievementJudgments)
+    .set({
+      calls: sql`${achievementJudgments.calls} + 1`,
+      inputTokens: sql`${achievementJudgments.inputTokens} + ${inputTokens}`,
+      costUsd: sql`${achievementJudgments.costUsd} + ${inserted.costUsd}::numeric`,
+      ...(input.estimated
+        ? { estimatedCalls: sql`${achievementJudgments.estimatedCalls} + 1` }
+        : {}),
+    })
+    .where(eq(achievementJudgments.id, judgmentId));
+  await deleteOpenRow(tx, exchangeId, judgmentId);
+  return { outcome: "recorded", costUsd: inserted.costUsd };
+}
+
+// A row of another judgment stays: the open that made it is told `conflict`.
+async function deleteOpenRow(
+  tx: Database,
+  exchangeId: string,
+  judgmentId: string,
+): Promise<void> {
+  await tx
+    .delete(achievementJudgmentExchanges)
+    .where(
+      and(
+        eq(achievementJudgmentExchanges.exchangeId, exchangeId),
+        eq(achievementJudgmentExchanges.judgmentId, judgmentId),
+      ),
+    );
 }

@@ -7,7 +7,6 @@ import {
   type UsageDecision,
 } from "@werft-ai/platform";
 import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
-import { lockActorAccount } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -27,6 +26,7 @@ import {
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import { adminByManagingRole, reachesBeforePublishNow } from "./administers.ts";
+import { lockActorAccount } from "./people-locks.ts";
 import { behindPrivateChannel } from "./session-shares.ts";
 
 // A session create, input or answer is decided by the policy before its

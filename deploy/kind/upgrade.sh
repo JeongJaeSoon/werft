@@ -635,7 +635,7 @@ direct="$(k exec "deploy/${fullname}-api" -- env -u WORKER_IMAGES \
   UPGRADE_DEPLOYED_WORKER_GATEWAY_URL="$(env_of scheduler WORKER_GATEWAY_URL)" \
   WORKER_GATEWAY_URL="$(env_of scheduler WORKER_GATEWAY_URL)" \
   WORKER_IMAGE="$single_image" WORKER_IMAGE_RUNTIME="$runtime_a" \
-  bun run apps/control-host/src/api/upgrade-check.ts 2>&1 | jq -c 'select(.verdict?)' 2>/dev/null || true)"
+  bun run apps/control-host/src/cli/upgrade-check.ts 2>&1 | jq -c 'select(.verdict?)' 2>/dev/null || true)"
 echo "direct check before the rollback: ${direct}"
 echo "$direct" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
   fail "the direct check from the list to A did not say proceed"

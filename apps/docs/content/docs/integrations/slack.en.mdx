@@ -61,7 +61,7 @@ The link response and each item of `GET /v1/linked-accounts` also carry the name
 When the workspace has no account-link app, the first link start makes it on the spot. If Slack's answer to that creation is lost (timeout, dropped connection, failed save), the app stays in creation and every later link start answers `409 SLACK_APP_CREATING`. After 60 seconds `details.uncertain: true` is added. Then check api.slack.com/apps for an app made at that time and delete it, and run the following in the API container ([Run operator commands](#run-operator-commands)) to give up the lost creation and make a new app. It prints one JSON line. Exit code `6` means the app is still being created (under 60 seconds) or is being deleted.
 
 ```bash
-bun run apps/control-host/src/api/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
+bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
 ```
 
 ## Notice language
@@ -197,19 +197,19 @@ On a [single-server installation](/run-server/self-hosting/single-server) (the t
 
 ```bash
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 On [Kubernetes](/run-server/self-hosting/kubernetes), first [check the installation's context, namespace and fullname](/run-server/self-hosting/kubernetes#준비물). `werft` below is that page's example installation name.
 
 ```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 On the local stack of a repository checkout, run it in the checkout.
 
 ```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 ## Register a Slack installation
@@ -222,7 +222,7 @@ On a single-server installation (the test-ops bundle), find the api container as
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
 read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
 docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
-  bun run apps/control-host/src/api/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
+  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
 unset SLACK_BOT_TOKEN
 ```
 
@@ -231,7 +231,7 @@ On Kubernetes, `kubectl exec` has no option to pass an environment variable, so 
 ```bash
 read -rs SLACK_BOT_TOKEN
 printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
-  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/api/slack-install.ts register --workspace "$1" --app-id "$2"' \
+  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
   sh "$WS" A0123ABCD
 unset SLACK_BOT_TOKEN
 ```
@@ -322,7 +322,7 @@ An agent can answer mentions from other bots, not only from people. It takes onl
 
 `GET /v1/agents/{id}/slack/app/bots` returns `items` and `truncated`. Each item has `user_id`, `name`, `state` (`active`, `gone` or `unverified`) and `allowed`; `truncated` is `true` when Slack's list could not be read to the end. `PUT` replaces the whole list with `{ "allowed_user_ids": ["U0..."] }` and is called by an agent manager with a web session. An added ID that cannot be taken is a 400, and `details.reason_code` says why: `slack_bot_own` (the agent's own bot), `slack_bot_werft_agent` (another agent's bot in the same Werft), `slack_bot_other_team` (a bot of another team) or `slack_bot_unknown` (not a live bot). `details.user_ids` holds the IDs refused for that reason. Without an installed app it is a 409 `SLACK_NOT_INSTALLED`, and a Slack 429 is a 503 with `Retry-After`.
 
-For tests and recovery, an operator with database access can run `bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>`, `allow-bot --agent <agent_id> --bot <bot_user_id>` and `disallow-bot --agent <agent_id> --bot <bot_user_id>` in the API container ([Run operator commands](#run-operator-commands)). The console is the normal place to change the list. `allow-bot` makes the same checks as above (`slack_bot_own`, `slack_bot_werft_agent`, `slack_bot_other_team`, `slack_bot_unknown`) and exits 10 when it refuses. A change writes a `set_slack_allowed_bots` receipt with `by` `operator_cli` (a change in the console writes it with `by` `web` and the user as `actor`); allowing a bot already allowed, or removing one that is not, changes nothing and writes no receipt. The API stays web-session only and takes no API key.
+For tests and recovery, an operator with database access can run `bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>`, `allow-bot --agent <agent_id> --bot <bot_user_id>` and `disallow-bot --agent <agent_id> --bot <bot_user_id>` in the API container ([Run operator commands](#run-operator-commands)). The console is the normal place to change the list. `allow-bot` makes the same checks as above (`slack_bot_own`, `slack_bot_werft_agent`, `slack_bot_other_team`, `slack_bot_unknown`) and exits 10 when it refuses. A change writes a `set_slack_allowed_bots` receipt with `by` `operator_cli` (a change in the console writes it with `by` `web` and the user as `actor`); allowing a bot already allowed, or removing one that is not, changes nothing and writes no receipt. The API stays web-session only and takes no API key.
 
 ## Channel joins and the deployment welcome
 
@@ -341,7 +341,7 @@ When a release is first deployed, the home channel gets `안녕하세요, <agent
 
 ## Channel archive, rename and delete
 
-The agent app receives a channel being archived (`channel_archive`, `group_archive`), unarchived (`channel_unarchive`, `group_unarchive`), renamed (`channel_rename`, `group_rename`) and deleted (`channel_deleted`, `group_deleted`). `channel_*` events are for public channels and `group_*` for private ones. They come on scopes the app already holds, so there is no new scope; by Slack's documentation, adding events on scopes an app holds needs no reinstall. An app made before these events were added is sent its manifest again when the API starts. At each start the API reads every app's manifest from Slack (`apps.manifest.export`); when only the bot events differ it sends the whole manifest, and when the bot scopes differ or the app has user scopes it sends nothing. The outcome is kept in `manifest_sync` of `GET /v1/agents/{id}/slack/app`. When its `error` is not null, the app section of the console's Slack tab shows "Update needed" with the reason: `config_token_inactive` (no active App Configuration Token, so nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`. The next start or **Recheck** (`POST /v1/agents/{id}/slack/app/events/recheck`) tries again; nothing retries on its own in between. API replicas that start together check each app once within 10 minutes. To send it without the console, run `bun run apps/control-host/src/api/slack-app.ts finalize --agent <agent_id>` in the API container ([Run operator commands](#run-operator-commands)). When the manifest sent again asks for a scope the install lacks and Slack answers that the permissions changed, Recheck's answer (`reinstall_required: true`) and the console's notice say to install the app again.
+The agent app receives a channel being archived (`channel_archive`, `group_archive`), unarchived (`channel_unarchive`, `group_unarchive`), renamed (`channel_rename`, `group_rename`) and deleted (`channel_deleted`, `group_deleted`). `channel_*` events are for public channels and `group_*` for private ones. They come on scopes the app already holds, so there is no new scope; by Slack's documentation, adding events on scopes an app holds needs no reinstall. An app made before these events were added is sent its manifest again when the API starts. At each start the API reads every app's manifest from Slack (`apps.manifest.export`); when only the bot events differ it sends the whole manifest, and when the bot scopes differ or the app has user scopes it sends nothing. The outcome is kept in `manifest_sync` of `GET /v1/agents/{id}/slack/app`. When its `error` is not null, the app section of the console's Slack tab shows "Update needed" with the reason: `config_token_inactive` (no active App Configuration Token, so nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`. The next start or **Recheck** (`POST /v1/agents/{id}/slack/app/events/recheck`) tries again; nothing retries on its own in between. API replicas that start together check each app once within 10 minutes. To send it without the console, run `bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>` in the API container ([Run operator commands](#run-operator-commands)). When the manifest sent again asks for a scope the install lacks and Slack answers that the permissions changed, Recheck's answer (`reinstall_required: true`) and the console's notice say to install the app again.
 
 The app also receives `channel_shared` and `channel_unshared`, sent when a channel starts or stops being shared with another organization. They come on `channels:read` and `groups:read`, which the app already holds, so no reinstall is needed; an app made before these events were added receives them after a Recheck, as above. Before the events arrive, whether a channel is shared is asked of Slack when its messages come in.
 

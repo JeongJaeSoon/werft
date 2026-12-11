@@ -51,8 +51,12 @@ import {
   lockAgentKeyIssue,
   lockedRole,
 } from "../access-control/api-keys.ts";
-import { lockTeamsForRule, teamKeepsAdmin } from "../access-control/index.ts";
-import { actorStillMember, containsPattern, UUID } from "../control-shared.ts";
+import {
+  actorStillMember,
+  lockTeamsForRule,
+  teamKeepsAdmin,
+} from "../access-control/index.ts";
+import { containsPattern, UUID } from "../control-shared.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
 import {
   decodeCreatedAtCursor,

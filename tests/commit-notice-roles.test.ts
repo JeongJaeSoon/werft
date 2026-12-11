@@ -18,7 +18,12 @@ const ROOT = join(import.meta.dir, "..");
 const SCANNED = ["apps/control-host/src", "packages/db/src"];
 
 // What opens a database that tells inside its transactions.
-const OPENERS = new Set(["drizzle", "withJobDatabase", "openJobConnections"]);
+const OPENERS = new Set([
+  "drizzle",
+  "openJobDatabase",
+  "withJobDatabase",
+  "openJobConnections",
+]);
 // A database handed straight to one of these sends after commit.
 const WRAPPERS = new Set(["sendNoticesAfterCommit", "sendNoticesAs"]);
 
@@ -39,44 +44,44 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
     1,
     "a role's own address rows, on a pool of its own; tells nothing",
   ],
-  "apps/control-host/src/api/admin.ts": [2, "operator command"],
-  "apps/control-host/src/api/budget-unknown.ts": [1, "operator command"],
-  "apps/control-host/src/api/checkpoint-gc.ts": [1, "one-shot job"],
-  "apps/control-host/src/api/conversation-records.ts": [1, "operator command"],
-  "apps/control-host/src/api/demo-accounts.ts": [1, "operator command"],
-  "apps/control-host/src/api/demo-data.ts": [1, "operator command"],
-  "apps/control-host/src/api/forget-lost-checkpoints.ts": [
+  "apps/control-host/src/cli/admin.ts": [2, "operator command"],
+  "apps/control-host/src/cli/budget-unknown.ts": [1, "operator command"],
+  "apps/control-host/src/cli/checkpoint-gc.ts": [1, "one-shot job"],
+  "apps/control-host/src/cli/conversation-records.ts": [1, "operator command"],
+  "apps/control-host/src/cli/demo-accounts.ts": [1, "operator command"],
+  "apps/control-host/src/cli/demo-data.ts": [1, "operator command"],
+  "apps/control-host/src/cli/forget-lost-checkpoints.ts": [
     1,
     "operator command",
   ],
-  "apps/control-host/src/api/grants.ts": [1, "operator command"],
-  "apps/control-host/src/api/keys.ts": [1, "operator command"],
-  "apps/control-host/src/api/login-recovery.ts": [1, "operator command"],
-  "apps/control-host/src/api/one-shot-job.ts": [
+  "apps/control-host/src/cli/grants.ts": [1, "operator command"],
+  "apps/control-host/src/cli/keys.ts": [1, "operator command"],
+  "apps/control-host/src/cli/login-recovery.ts": [1, "operator command"],
+  "apps/control-host/src/cli/one-shot-job.ts": [
     1,
     "openJobConnections itself: a one-shot job's database",
   ],
-  "apps/control-host/src/api/private-channel-sessions.ts": [
+  "apps/control-host/src/cli/private-channel-sessions.ts": [
     1,
     "operator command",
   ],
-  "apps/control-host/src/api/session-archive.ts": [1, "one-shot job"],
-  "apps/control-host/src/api/settings.ts": [1, "operator command"],
-  "apps/control-host/src/api/slack-app.ts": [1, "operator command"],
-  "apps/control-host/src/api/slack-inbound-payloads.ts": [
+  "apps/control-host/src/cli/session-archive.ts": [1, "one-shot job"],
+  "apps/control-host/src/cli/settings.ts": [1, "operator command"],
+  "apps/control-host/src/cli/slack-app.ts": [1, "operator command"],
+  "apps/control-host/src/cli/slack-inbound-payloads.ts": [
     1,
     "operator command",
   ],
-  "apps/control-host/src/api/slack-install.ts": [1, "operator command"],
-  "apps/control-host/src/api/slack-interaction-sign.ts": [
+  "apps/control-host/src/cli/slack-install.ts": [1, "operator command"],
+  "apps/control-host/src/cli/slack-interaction-sign.ts": [
     1,
     "operator command",
   ],
-  "apps/control-host/src/api/slack-notice.ts": [1, "operator command"],
-  "apps/control-host/src/api/upgrade-check.ts": [4, "operator command"],
+  "apps/control-host/src/cli/slack-notice.ts": [1, "operator command"],
+  "apps/control-host/src/cli/upgrade-check.ts": [4, "operator command"],
   "apps/control-host/src/job-database.ts": [
-    2,
-    "withJobDatabase itself, and withRoleDatabase, which wraps what it opens",
+    3,
+    "openJobDatabase itself, withJobDatabase over it, and withRoleDatabase, which wraps what it opens",
   ],
   "apps/control-host/src/metrics/server.ts": [1, "a reader: writes nothing"],
   "apps/control-host/src/scheduler/migrate-workspace.ts": [

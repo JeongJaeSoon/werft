@@ -46,8 +46,6 @@ import {
 import { toolSummaryContext } from "../action/push-requests.ts";
 import { agentNameOfRelease } from "../agents/index.ts";
 import {
-  type ControlStageMeasure,
-  earliestUnknownTurn,
   findIdempotent,
   lockIdempotencyScope,
   UUID,
@@ -63,6 +61,10 @@ import {
   turns,
 } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
+import {
+  type ControlStageMeasure,
+  earliestUnknownTurn,
+} from "./control-locks.ts";
 import {
   closeParkedGroup,
   continuationMessage,

@@ -1,7 +1,7 @@
 # The conversation runtime overlay: runs the core's conversation-runtime
 # service, which is off without it. For test stacks only: nothing dispatches
 # a person's message to the runtime yet, and an operator's
-# `docker compose exec api bun run apps/control-host/src/api/conversation-turn.ts`
+# `docker compose exec api bun run apps/control-host/src/cli/conversation-turn.ts`
 # is the one way a turn starts. It names no path, so it merges the same under
 # either project directory.
 #

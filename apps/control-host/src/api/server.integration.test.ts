@@ -198,7 +198,7 @@ async function issueKey(
     [
       "bun",
       "run",
-      "src/api/keys.ts",
+      "src/cli/keys.ts",
       "create",
       "--workspace",
       ownerId,
@@ -231,13 +231,13 @@ async function issueKey(
 async function grantsCli(
   ...args: string[]
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  return cli("src/api/grants.ts", args);
+  return cli("src/cli/grants.ts", args);
 }
 
 async function keysCli(
   ...args: string[]
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  return cli("src/api/keys.ts", args);
+  return cli("src/cli/keys.ts", args);
 }
 
 async function cli(

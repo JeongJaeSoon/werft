@@ -5,10 +5,11 @@ import {
   type SessionLinkStore,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { lockSessionForControl, UUID } from "../control-shared.ts";
+import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
+  lockSessionForControl,
   sessionMadeUnderKey,
   stopJoiningSession,
   turnOfOrigin,

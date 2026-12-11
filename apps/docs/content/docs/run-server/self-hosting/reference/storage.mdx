@@ -233,8 +233,8 @@ AWS 생성과 최소 권한은 [bucket 준비](/run-server/self-hosting/prepare-
 조직 관리자(admin)가 요청하면 채널 대화 하나의 기록을 지우는 운영자 명령이다. API route는 없다. API 컨테이너에서 명령을 돌릴 수 있는 운영자가 돌린다. 먼저 `--dry-run`으로 지울 줄 수를 본다.
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
 ```
 
 - **대화 id.** 에이전트와 채널로 `conversations` 표에서 찾는다: `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';`
@@ -253,10 +253,10 @@ lease(5분) 안에 사용량 보고가 없어 끝을 모르는 호출(`unknown_a
 끝난 턴의 예약은 reconciler가 스스로 정산한다. 세 조건이 모두 맞아야 한다: 턴이 끝났다(세션 턴은 `cancelled`·`failed`, 대화 턴은 `decided`·`no_decision`·`voided_by_delete`), 호출의 lease가 지났다, 호출을 연 뒤 provider 호출 최대 시간(1시간)이 지났다. 세션 호출은 자기 턴을 적지 않으므로, 그 attempt에 끝나지 않았거나 결과를 모르는(`outcome_unknown`) 턴이 있으면 기다리고, 호출을 연 시각 앞뒤 5분 안에 걸친 그 attempt의 턴이 모두 `cancelled`·`failed`여야 한다. 풀어 주지 않고 묶인 만큼을 쓴 것으로 확정해 `resolution: "estimated"`로 적는다. 그 밖의 줄(결정을 기다리는 `outcome_unknown` 턴, 턴이 없는 판단·요약 호출)은 이 명령으로 푼다.
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts list --limit 20
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --call <call-id> --by admin@example.com
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
 ```
 
 - **`list`.** 끝을 모르는 예약을 가장 많이 묶은 계정과 모든 계정의 합계를 reconciler 로그(`Budget reservations of unknown end held`·`... reported`)와 같은 이름과 같은 수로 낸다(`accounts`의 `unknown_count`·`held_cost_usd`·`held_tokens`, `total`). `lines`는 예약 하나씩이고 표시가 오래된 것부터다: 호출 id(`call_id`), 종류(`call_kind`: `session`·`conversation`, 두 원장 어디에도 줄이 없으면 `unlinked`), 계정과 그 달, 묶인 금액, 세션 id나 에이전트·대화 턴 id. `--account`로 한 계정의 줄만 보고, `--limit`(기본 100, 최대 1000)으로 수를 정한다. 아무것도 쓰지 않는다.
@@ -278,8 +278,8 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts
 - **대상.** 마지막 활동이 쉰 기간보다 오래된 세션이다. 도는 turn, 답을 기다리는 승인·질문, 열린 push 요청이 있는 세션은 건너뛴다. 옮기는 사이에 세션이 다시 움직이면 그 세션은 그대로 둔다.
 - **쓰는 방식.** 이벤트 1000개 또는 8 MiB마다 `session-archive/<session id>/` 아래 JSONL.gz object 하나를 create-only로 쓰고, legal hold를 걸고, 다시 읽어 대조한 뒤에만 DB 행을 지운다. `locked` 보호 모드에서만 돈다. worker는 이 key를 읽지도 쓰지도 못한다.
 - **읽기.** 이벤트 목록 API, SSE와 `Last-Event-ID`, 세션 목록의 마지막 이벤트 시각이 보관된 범위를 그대로 반영한다. API가 object를 읽으므로 보관된 세션은 API에 checkpoint object store가 설정돼 있어야 읽힌다.
-- **일정.** compose는 `maintenance` 서비스가 checkpoint GC 뒤에 주 1회 돈다(`MAINTENANCE_INTERVAL_SEC`, 기본 604800초). 바로 한 번 돌리려면 `docker compose exec maintenance bun run apps/control-host/src/api/session-archive.ts`를 쓴다. Kubernetes는 CronJob(`sessionArchive.schedule`, 기본 `0 5 * * 0`)이 돈다.
-- **되돌리기.** `bun run apps/control-host/src/api/session-archive.ts restore <session id>`가 그 세션의 이벤트를 같은 id로 DB에 되돌린다. object는 hold가 걸린 채 남는다. 여전히 대상이면 다음 pass가 다시 옮기므로, DB에 계속 두려면 쉰 기간을 먼저 늘리거나 0으로 끈다.
+- **일정.** compose는 `maintenance` 서비스가 checkpoint GC 뒤에 주 1회 돈다(`MAINTENANCE_INTERVAL_SEC`, 기본 604800초). 바로 한 번 돌리려면 `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`를 쓴다. Kubernetes는 CronJob(`sessionArchive.schedule`, 기본 `0 5 * * 0`)이 돈다.
+- **되돌리기.** `bun run apps/control-host/src/cli/session-archive.ts restore <session id>`가 그 세션의 이벤트를 같은 id로 DB에 되돌린다. object는 hold가 걸린 채 남는다. 여전히 대상이면 다음 pass가 다시 옮기므로, DB에 계속 두려면 쉰 기간을 먼저 늘리거나 0으로 끈다.
 - **설정을 읽지 못할 때.** 저장된 값을 읽을 수 없으면 job은 아무것도 옮기지 않고 `Session archive refused: its settings cannot be read`를 남긴 뒤 1로 끝난다. 화면에서 값을 다시 저장하면 풀린다.
 - **백업.** 보관한 object는 그 이벤트의 유일한 사본이다. bucket은 DB와 함께 정본이므로 함께 지킨다([Kubernetes 설치](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
 

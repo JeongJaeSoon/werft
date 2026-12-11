@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import * as ts from "typescript";
 
 /**
@@ -9,6 +10,26 @@ import * as ts from "typescript";
 export const ownersFile = "docs/architecture/table-owners.md";
 export const schemaFile = "packages/db/src/schema.ts";
 const dbSource = "packages/db/src/";
+
+/** schema.ts and every file it passes on with `export *`, as drizzle-kit reads them. */
+export function schemaSource(read: (file: string) => string): string {
+  const barrel = read(schemaFile);
+  const file = ts.createSourceFile(schemaFile, barrel, ts.ScriptTarget.Latest);
+  const sources = [barrel];
+  for (const statement of file.statements)
+    if (
+      ts.isExportDeclaration(statement) &&
+      !statement.exportClause &&
+      statement.moduleSpecifier &&
+      ts.isStringLiteral(statement.moduleSpecifier)
+    )
+      sources.push(
+        read(
+          posix.join(posix.dirname(schemaFile), statement.moduleSpecifier.text),
+        ),
+      );
+  return sources.join("\n");
+}
 
 /** The id and SQL name of every pgTable schema.ts exports. */
 function schemaTables(source: string): Map<string, string> {

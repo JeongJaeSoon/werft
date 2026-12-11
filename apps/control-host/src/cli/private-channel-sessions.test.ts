@@ -36,7 +36,7 @@ const WORKSPACE = "019A0000-0000-7000-8000-0000000000F1";
 const AGENT = "019a0000-0000-7000-8000-0000000000a1";
 
 const CHANNEL_SESSIONS_USAGE =
-  "Usage: bun run apps/control-host/src/api/private-channel-sessions.ts plan [--workspace <workspace_id> | --agent <agent_id>]";
+  "Usage: bun run apps/control-host/src/cli/private-channel-sessions.ts plan [--workspace <workspace_id> | --agent <agent_id>]";
 const UNREADABLE = "unknown option or argument, or an option without its value";
 
 type ChannelSessionsCase = CliCase<PrivateChannelSessionsCommand>;

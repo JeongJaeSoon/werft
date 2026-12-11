@@ -102,12 +102,14 @@ domains:
     shards: 2
     paths:
       - apps/control-host/src/api/
+      - apps/control-host/src/cli/
       - apps/control-host/src/ingest/
       - apps/control-host/src/judgment-buffer-disk
       - apps/control-host/src/main
       - apps/control-host/src/metrics/
       - apps/control-host/src/pass-loop/
       - apps/control-host/src/reconciler/
+      - apps/control-host/src/role-start
       - apps/control-host/src/wiring/
       - packages/adapters/forge/
       - tests/catalog-mismatch.

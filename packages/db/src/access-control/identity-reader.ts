@@ -2,12 +2,7 @@ import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import type { IdentityReader } from "@werft-ai/platform";
 import { and, arrayContains, eq, isNull, ne } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
-import {
-  apiKeyRecordOf,
-  type Database,
-  liveApiKey,
-  selectLiveApiKey,
-} from "../queries.ts";
+import type { Database } from "../queries.ts";
 import {
   agents,
   apiKeys,
@@ -15,6 +10,11 @@ import {
   memberships,
   users,
 } from "../schema.ts";
+import {
+  apiKeyRecordOf,
+  liveApiKey,
+  selectLiveApiKey,
+} from "./api-key-records.ts";
 
 export async function findLiveRole(
   db: Database,

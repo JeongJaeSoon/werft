@@ -29,7 +29,7 @@
 | --- | --- | --- | --- |
 | resuming | recovery_required (status failed). resume receipt는 `failed` | resume을 끝낼 수 없다. worker가 복원한 revision이 resume이 가리킨 것과 다르다(`worker-unit-of-work.ts:4545`), 복원 판정이 실패다(`failResumeAtomic`, `worker-unit-of-work.ts:4592`), 복원을 맡은 실행이 ready 전에 `RESUME_LAUNCH_LIMIT`(3)번 끝났거나 엔진이 설정에 필요한 기능이 없다(`worker-unit-of-work.ts:4926-4941, 5051`), 실행을 띄우는 일을 포기했다(`launch-quarantine.ts:128`), 어느 worker 이미지도 checkpoint를 열 수 없다(`restore-failures.ts:205-260`). 출처 `resume-control.ts:95-118`(`failResume`) | worker(복원 보고), scheduler(실행 종료 확인, launch 포기) |
 | active (launch할 수 있는 상태) | recovery_required (status failed, 입력은 남는다) | worker가 ready 전에 끝난 launch가 `RESTORE_FAILURE_LIMIT`(3)번째이거나, checkpoint가 호환되지 않거나, 엔진에 필요한 기능이 없다. 그 전에는 active로 남고 backoff(30초, 60초) 뒤 다시 launch한다. 출처 `restore-failures.ts:131-147` | scheduler(실행 종료 확인, `recordStartupFailure`) |
-| closed가 아닌 어느 상태든, 복원할 checkpoint가 있는 세션 | recovery_required (status failed, 입력은 남는다) | 운영자가 객체 저장소가 checkpoint를 모두 잃었다고 받아들이고 `forget-lost-checkpoints`를 돌렸다. 세션의 checkpoint pointer가 폐기되고(`context_reset_checkpoint_revision`), 열린 pause·resume receipt는 `failed`다. 복원할 checkpoint가 없거나 `closed`인 세션은 그대로다. 출처 `checkpoint-store.ts:166-240`(`forgetLostCheckpoints`) | 운영자(`apps/control-host/src/api/forget-lost-checkpoints.ts`), 기동 때(`forgetLostCheckpointsAtStart`). sessions가 아니라 checkpoints 폴더가 세션 상태를 바꾼다 |
+| closed가 아닌 어느 상태든, 복원할 checkpoint가 있는 세션 | recovery_required (status failed, 입력은 남는다) | 운영자가 객체 저장소가 checkpoint를 모두 잃었다고 받아들이고 `forget-lost-checkpoints`를 돌렸다. 세션의 checkpoint pointer가 폐기되고(`context_reset_checkpoint_revision`), 열린 pause·resume receipt는 `failed`다. 복원할 checkpoint가 없거나 `closed`인 세션은 그대로다. 출처 `checkpoint-store.ts:166-240`(`forgetLostCheckpoints`) | 운영자(`apps/control-host/src/cli/forget-lost-checkpoints.ts`), 기동 때(`forgetLostCheckpointsAtStart`). sessions가 아니라 checkpoints 폴더가 세션 상태를 바꾼다 |
 | pausing | recovery_required (status failed). pause receipt는 `failed`(`RECOVERY_REQUIRED`) | 사람이 resume으로 pause를 취소했는데 pause가 막혀 있던 까닭(미러 배치 누락, 이 빌드가 모르는 사유)이 checkpoint pending reason에 남아 있다. 취소해도 transcript가 온전해지지 않아 active로 돌아가지 않는다(`resume-control.ts:470-510`, `cancelPause`). 시험: `packages/db/src/sessions/resume-control.integration.test.ts`의 `a pause stuck on mirror_error is not cancelled into active: recovery_required with both receipts failed` | 사람의 resume(API) |
 | pausing | recovery_required (status failed) | pause의 drain이 실패했다(worker가 사라졌고 막는 pending reason이 있거나, 지운 출처 글로 멈춘 세션이다 `source_deleted_at`). 그 밖의 실패는 active로 돌아간다(선언 `worker-unit-of-work.ts:4918-4922`, 상태 쓰기 `worker-unit-of-work.ts:4992-5026`, `pauseFailedInto`). 시험: 같은 파일의 `a pause blocked on mirror_error whose worker is lost goes to recovery_required`, `a pause blocked on a reason this build does not know is treated as blocking when its worker is lost`. 지운 출처 글의 갈래는 시험 없음 | worker·reconciler(실행 종료 확인) |
 
@@ -2003,19 +2003,21 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 결과 기록(`TaskProposalOutcome`)은 점수 없이 무엇이 되었는지만 적는다: `started`, `ignored`, `expired`, `completed`, `failed`. 이 기록은 다음 제안의 중복 판정에 쓰일 뿐, 문턱을 저절로 바꾸지 않는다. `completed`·`failed`는 제안의 전이가 아니라 시작된 작업 세션의 끝에서 읽은 값이다.
 
-지금 main에 있는 것은 낱말과 순수 규칙뿐이다(`packages/contracts/src/conversations/task-proposals.ts`, `packages/platform/src/conversations/task-proposal-rules.ts`). 제안을 저장하는 표, 제안하는 결정, [시작] 입구, "진행해" 읽기, 만료 pass, 거둠은 아직 코드가 없다. 그래서 아래 표의 시험 칸에는 순수 규칙의 시험(`packages/platform/src/conversations/task-proposal-rules.test.ts`)만 적고, 길이 없는 칸은 "없음"이다. 그 길을 만드는 변경이 행마다 성공 시험을, 막을 전이마다 거절 시험을 더하고 이 칸을 채운다.
+지금 main에 있는 것은 낱말, 순수 규칙, 저장이다(`packages/contracts/src/conversations/task-proposals.ts`, `packages/platform/src/conversations/task-proposal-rules.ts`, 표 `task_proposals`·`task_proposal_sources`와 `packages/db/src/conversations/task-proposals.ts`). 저장은 상태를 옮기기만 한다: 열기(`openAtomic`), 시작(`startAtomic`), 만료(`expireDue`), 거둠(`withdrawOfSource`). 제안하는 결정, [시작] 입구와 요청자 판정, "진행해" 읽기, 만료 pass, 거둠을 부르는 곳은 아직 코드가 없다. 그래서 아래 표의 시험 칸에는 순수 규칙의 시험(`packages/platform/src/conversations/task-proposal-rules.test.ts`)과 "저장:"을 앞에 붙인 저장 시험(`packages/db/src/conversations/task-proposals.test.ts`)만 적고, 길이 없는 칸은 "없음"이다. 그 길을 만드는 변경이 행마다 성공 시험을, 막을 전이마다 거절 시험을 더하고 이 칸을 채운다.
+
+제안은 그것을 낸 turn과 함께 지워진다(`task_proposals_turn_fk`의 `ON DELETE CASCADE`). 제품 코드에서 turn을 지우는 길은 운영자가 대화 기록을 통째로 지우는 것 하나뿐이라(`packages/db/src/surface/conversation-records.ts`의 `deleteConversationRecords`), 제안만 남거나 turn 하나만 지워지는 일은 없다. 출처 글 자리(`task_proposal_sources`)는 제안과 함께 지워진다.
 
 ### 전이 표
 
-| 지금 상태 | 다음 상태 | 원인 | 요청자 | 막는 조건 | 결과 기록 | 누가 일으키나 | 시험(`packages/platform/src/conversations/task-proposal-rules.test.ts`) |
+| 지금 상태 | 다음 상태 | 원인 | 요청자 | 막는 조건 | 결과 기록 | 누가 일으키나 | 시험 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| (없음) | 열림 | 에이전트가 스스로 도는 턴에서 그 스레드에 일을 제안한다. 만료 시각은 연 시각 + 24시간이다(`taskProposalExpiresAt`, `TASK_PROPOSAL_OPEN_FOR_MS`) | 없음 | `taskProposalSkip`이 null이 아니면 열지 않는다(아래 "막을 전이"). 같은 스레드만 본다 | 없음 | 에이전트 | "by default a proposal opened at T0 expires at exactly T0 + 24 h" |
+| (없음) | 열림 | 에이전트가 스스로 도는 턴에서 그 스레드에 일을 제안한다. 만료 시각은 연 시각 + 24시간이다(`taskProposalExpiresAt`, `TASK_PROPOSAL_OPEN_FOR_MS`) | 없음 | `taskProposalSkip`이 null이 아니면 열지 않는다(아래 "막을 전이"). 같은 스레드만 본다 | 없음 | 에이전트 | "by default a proposal opened at T0 expires at exactly T0 + 24 h", 저장: "a proposal opens open, expiring its open time plus the time given later, and engages its source as proactive", 저장: "skip reads the thread's proposals with the database's now, and its reason opens nothing" |
 | (없음) | 열림 | 열린 제안이나 시작된 제안(열린 작업)이 있는 스레드에서 사람이 일을 나눠 달라고 했다. 새 제안은 따로 된 일로 열리고, 기존 제안과 작업은 그대로다. 그 글이 `splitRequest`(`ts`, `postedAt`, `author.kind`)로 `taskProposalSkip`에 들어가 null(허락)이 나온다 | 없음 | 셋을 모두 지켜야 null이다: (1) `author.kind`가 `person`이다(에이전트의 글도 `bot`이다), (2) 그 스레드의 모든 제안의 `openedAt`과 모든 열린 작업(`openWork`)의 `startedAt`이 `postedAt`보다 앞선다(같은 시각은 안 된다. 제안은 상태를 가리지 않는다), (3) 그 스레드의 어떤 제안도 이 글(`ts`)에서 만들어지지 않았다(`sourceTs`가 `ts`와 다르다). 만료 시각은 첫 행과 같다 | 없음 | 에이전트(사람의 나눔 요청을 읽음) | "a person's request posted 1 ms after the open proposal and work lets a new proposal through", "a person's request after everything in this thread and made into no proposal there is let through, whatever there is" |
-| 열림 | 시작됨 | 사람이 [시작]을 누른다. 만료 시각 전이어야 한다. 누름의 답은 `started`(`TaskProposalStartResult`)다 | 누른 사람 | 만료 시각부터는 시작하지 않는다. 누른 사람이 요청자가 될 수 없으면 시작하지 않는다 | `started` | 사람 | 없음 |
+| 열림 | 시작됨 | 사람이 [시작]을 누른다. 만료 시각 전이어야 한다. 누름의 답은 `started`(`TaskProposalStartResult`)다 | 누른 사람 | 만료 시각부터는 시작하지 않는다. 누른 사람이 요청자가 될 수 없으면 시작하지 않는다 | `started` | 사람 | 저장: "start moves an open proposal to started once; the second press is already_started"(상태와 누른 사람만 본다. [시작] 입구와 요청자 판정의 시험은 없음) |
 | 열림 | 시작됨 | 제안이 열린 스레드에 사람이 멘션 없이 답했고, 에이전트가 그 답을 "시작하라는 말"로 읽었다 | 답한 사람 | 같음 | `started` | 사람(에이전트의 판단을 거침) | 없음 |
-| 열림 | 만료됨 | 만료 시각이 되었다. 그 시각부터 만료다(`taskProposalExpired`). pass가 닫기 전이라도 만료 시각을 지난 `open` 행은 만료된 것으로 센다 | 없음 | 없음 | `expired` 또는 `ignored`. 둘을 가르는 기준은 만료와 결과 기록을 만드는 변경(D6)에서 정한다 | 시스템 | "at 24 h less 1 ms it is open; at exactly 24 h and 1 ms past it is expired", "any time before the default 24 h is open, and any time from it on is expired" |
+| 열림 | 만료됨 | 만료 시각이 되었다. 그 시각부터 만료다(`taskProposalExpired`). pass가 닫기 전이라도 만료 시각을 지난 `open` 행은 만료된 것으로 센다 | 없음 | 없음 | `expired` 또는 `ignored`. 둘을 가르는 기준은 만료와 결과 기록을 만드는 변경(D6)에서 정한다 | 시스템 | "at 24 h less 1 ms it is open; at exactly 24 h and 1 ms past it is expired", "any time before the default 24 h is open, and any time from it on is expired", 저장: "expireDue closes open proposals at or past their expiry alone, the earliest first, as many as asked" |
 | 열림 | 만료됨 | 듣기가 꺼진 채널(`listen` `off`)에서 사람이 [시작]을 누른다. 처리 표(`packages/platform/src/surface/inbound-handling.ts`)가 `start_button`을 `expire_start`로 답한다. 누름의 답은 `expired`다 | 없음 | 없음 | 위 행과 같다 | 사람(처리 표를 거침) | `packages/platform/src/surface/inbound-handling.test.ts`의 "row 13 · off: the start button → expire_start"(처리 표의 답만 본다. 제안의 전이를 보는 시험은 없음) |
-| 열림 | 거둠 | 제안을 낳은 출처 글이 지워졌다 | 없음 | 없음 | 기록하지 않는다. 결과 낱말 다섯(오너가 정한 Learn의 결과 목록과 `TaskProposalOutcome`)에 거둠이 없다 | 시스템 | 없음 |
+| 열림 | 거둠 | 제안의 출처 글(제안을 낳은 글, 또는 그 turn의 출처 글) 하나가 지워졌다 | 없음 | 없음 | 기록하지 않는다. 결과 낱말 다섯(오너가 정한 Learn의 결과 목록과 `TaskProposalOutcome`)에 거둠이 없다 | 시스템 | 저장: "withdrawOfSource withdraws the open proposals with that message among their sources, in that channel alone"(지워짐을 읽어 부르는 곳의 시험은 없음) |
 
 ### 막을 전이
 
@@ -2027,11 +2029,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 나눔 요청이 그 스레드의 어떤 제안의 `openedAt`이나 열린 작업의 `startedAt`과 같거나 그보다 앞서 쓰였다 | 요청이 없을 때와 같은 결과다 | "a request posted at or before the proposal opened or the work started changes nothing", "a person's request posted at or before some proposal or work in this thread gives what no request gives" |
 | 나눔 요청이 이미 그 스레드의 제안 하나를 낳은 글이다(`sourceTs`가 `ts`와 같다. 그 제안의 `openedAt`이 글보다 앞서 읽혀도, 제안이 거둠이어도, 글이 얼마나 늦게 올라와도 같다) | 요청이 없을 때와 같은 결과다. 글 하나에서는 새 제안 하나만 열린다 | "a request a proposal in this thread was already made from changes nothing, even one read as opened before it", "a person's request a proposal in this thread was made from gives what no request gives, however late it was posted" |
 | 같은 스레드의 제안이 만료된 뒤, 그 만료 시각보다 앞선 글을 신호로 다시 제안한다 | 열지 않는다(`expired_without_new_signal`). 만료 시각이나 그 뒤에 올라온 글만 새 신호다. 만료된 제안이 여럿이면 가장 늦은 만료 시각이 기준이다 | "after an expired proposal only a message posted at or after its expiry is a new signal", "a row still open at its expiry counts as expired: 1 ms before it is open, at it an old message is no new signal", "the latest expiry in this thread decides what is new" |
-| 시작됨인 제안을 다시 시작한다(두 사람이 함께 누름 포함) | 작업을 더 열지 않는다. 누름의 답은 `already_started`다. 제안 하나에서 열리는 작업은 하나다 | 없음 |
-| 만료 시각부터의 누름 | 작업을 열지 않는다. 누름의 답은 `expired`다 | 없음 |
+| 시작됨인 제안을 다시 시작한다(두 사람이 함께 누름 포함) | 작업을 더 열지 않는다. 누름의 답은 `already_started`다. 제안 하나에서 열리는 작업은 하나다 | 저장: "start moves an open proposal to started once; the second press is already_started", 저장: "two presses at once start it once" |
+| 만료 시각부터의 누름 | 작업을 열지 않는다. 누름의 답은 `expired`다 | 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable" |
 | 누른 사람이 요청자가 될 수 없는데 시작한다(`spawn_task`와 같은 판정: 연결된 계정, `task.spawn`, 비공개 채널의 멤버) | 작업을 열지 않는다. 누름의 답은 `unavailable`이고 제안은 열림 그대로다 | 없음 |
-| 거둠인 제안의 누름 | 작업을 열지 않는다. 누름의 답은 `unavailable`이고 제안은 거둠 그대로다 | 없음 |
-| 시작됨·만료됨·거둠에서 나가는 전이 | 없다. 끝 상태다 | 없음 |
+| 거둠인 제안의 누름 | 작업을 열지 않는다. 누름의 답은 `unavailable`이고 제안은 거둠 그대로다 | 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable" |
+| 시작됨·만료됨·거둠에서 나가는 전이 | 없다. 끝 상태다. 저장의 세 길은 모두 `open` 행만 옮긴다 | 저장: "expireDue closes open proposals at or past their expiry alone, the earliest first, as many as asked"(시작됨은 그대로), 저장: "withdrawOfSource withdraws the open proposals with that message among their sources, in that channel alone"(시작됨은 그대로), 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable"(만료됨·거둠은 시작되지 않음) |
 
 ### 같은 일의 뜻
 
@@ -2047,5 +2049,8 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 다른 스레드나 채널의 열린 제안과 열린 작업은 이 스레드의 제안을 막지 않는다. 시험: "an open proposal or open work in another thread never stands in the way of this thread".
 - 시작됨·거둠인 제안은 그 자체로는 새 제안을 막지 않는다. 시작된 작업이 열려 있는 동안은 열린 작업이 막고, 작업이 끝나면 새 제안이 열릴 수 있다. 시험: "started and withdrawn proposals in this thread do not stand in the way".
 - 만료는 만료 시각부터다. 그 1 ms 전은 열림이다. 시험: "at 24 h less 1 ms it is open; at exactly 24 h and 1 ms past it is expired".
-- 제안 하나에서 열리는 작업은 많아야 하나다. 시험: 없음.
+- 제안 하나에서 열리는 작업은 많아야 하나다. 저장은 제안 하나를 한 번만 시작됨으로 옮긴다. 시험: 저장: "two presses at once start it once". 작업을 여는 입구의 시험은 없음.
 - 제안이 열려 있는 동안에는 작업 세션도 쓰기도 없다. 시험: 없음.
+- turn 하나는 제안을 많아야 하나 낸다. 시험: 저장: "a turn proposes once: its second proposal is a duplicate and writes nothing".
+- 제안과 출처 글 자리는 그 turn과 함께 지워진다. 시험: 저장: "an admin's delete of the conversation's records takes its turns, their proposals and their source refs".
+- 출처 글 자리에는 본문이 없다. 시험: 저장: "a proposal keeps as refs its message and its turn's Slack sources, once each, and no input or text".
