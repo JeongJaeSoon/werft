@@ -158,6 +158,7 @@ integration("pending requests and answers on PostgreSQL", () => {
 
   type Worker = {
     principal: WorkerPrincipal;
+    token: string;
     scope: WorkerScope;
     executionId: string;
   };
@@ -189,6 +190,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     if (!next.input) throw new Error("no input delivered");
     return {
       principal,
+      token: claimed.session_credential,
       scope: { ...scope, turn_id: next.input.turn_id },
       executionId: l.executionId,
     };
@@ -469,7 +471,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       (await service.listPendingRequests(owner, sessionId)).items,
     ).toHaveLength(0);
 
-    const beat = await gateway.heartbeat(worker.principal, {
+    const beat = await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
     });
@@ -485,7 +487,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     await poll(worker, 1, [{ request_id: requestId, outcome: "answered" }]);
     expect((await receiptOf(accepted.receipt_id))?.status).toBe("succeeded");
     expect((await poll(worker, 0)).answers).toEqual([]);
-    const after = await gateway.heartbeat(worker.principal, {
+    const after = await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
     });

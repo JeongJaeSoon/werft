@@ -14,10 +14,12 @@ import {
   hashWorkerToken,
   type NeutralizeEvent,
   recordedPointer,
+  type TokenRefusal,
   transcriptWarnBytes,
   type WorkerGateway,
   WorkerGatewayError,
   type WorkerPrincipal,
+  workerTokenHash,
 } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -39,7 +41,6 @@ import {
 } from "../index.ts";
 import {
   createEnforcedPool,
-  HEARTBEAT_BATCH_STATEMENT_MS,
   HEARTBEAT_LOCK_TIMEOUT_MS,
   isConnectionFailure,
   JOB_POOL_TIMEOUTS,
@@ -413,6 +414,12 @@ integration("worker gateway on PostgreSQL", () => {
     };
   }
 
+  // A heartbeat names its caller by the bearer, judged with the write.
+  const tokenOf = (claimed: Awaited<ReturnType<typeof claim>>) =>
+    claimed.session_credential;
+  const tokenHashOf = (claimed: Awaited<ReturnType<typeof claim>>) =>
+    workerTokenHash(claimed.session_credential);
+
   function fenceOf(claimed: Awaited<ReturnType<typeof claim>>) {
     const { kind: _kind, ...fence } = principalOf(claimed) as Extract<
       WorkerPrincipal,
@@ -633,7 +640,7 @@ integration("worker gateway on PostgreSQL", () => {
       "UPDATE worker_credentials SET expires_at = clock_timestamp() + interval '1 minute' WHERE attempt_id = $1 AND revoked_at IS NULL",
       [retry.attempt_id],
     );
-    await gateway.heartbeat(principalOf(retry), {
+    await gateway.heartbeat(tokenOf(retry), {
       ...scopeOf(retry),
       attempt_state: "draining",
     });
@@ -1203,8 +1210,8 @@ integration("worker gateway on PostgreSQL", () => {
   });
 
   // Until a backend in this test's database waits on a lock.
-  async function lockWaitSeen() {
-    for (let tries = 0; tries < 250; tries += 1) {
+  async function lockWaitSeen(polls = 250) {
+    for (let tries = 0; tries < polls; tries += 1) {
       const { rows } = await pool.query(
         "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
       );
@@ -1459,7 +1466,7 @@ integration("worker gateway on PostgreSQL", () => {
     const other = await claimAndDeliver();
     expect(
       await failure(
-        gateway.heartbeat(principalOf(other.claimed), {
+        gateway.heartbeat(tokenOf(other.claimed), {
           ...scopeOf(claimed),
           attempt_state: "running",
         }),
@@ -1544,7 +1551,7 @@ integration("worker gateway on PostgreSQL", () => {
     await sleep(100);
     const floor = await dbNowMs();
     advance(1_000);
-    const beat = await gateway.heartbeat(principalOf(claimed), {
+    const beat = await gateway.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
     });
@@ -1571,7 +1578,7 @@ integration("worker gateway on PostgreSQL", () => {
     await sleep(350);
     expect(
       await failure(
-        gateway.heartbeat(principalOf(claimed), {
+        gateway.heartbeat(tokenOf(claimed), {
           ...scopeOf(claimed),
           attempt_state: "running",
         }),
@@ -2320,7 +2327,7 @@ integration("worker gateway on PostgreSQL", () => {
       payloadHash: crypto.randomUUID(),
       message: "input the worker will not take",
     });
-    await gateway.heartbeat(principalOf(claimed), {
+    await gateway.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "draining",
     });
@@ -2351,7 +2358,7 @@ integration("worker gateway on PostgreSQL", () => {
   test("a heartbeat that commits late cannot shorten a lease already extended", async () => {
     const { claimed } = await claimAndDeliver();
     advance(500);
-    const ahead = await gateway.heartbeat(principalOf(claimed), {
+    const ahead = await gateway.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
     });
@@ -2360,7 +2367,7 @@ integration("worker gateway on PostgreSQL", () => {
     // An overlapping heartbeat carrying an older request timestamp lands
     // second; it must not undo what the first one committed.
     advance(-400);
-    const late = await gateway.heartbeat(principalOf(claimed), {
+    const late = await gateway.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
     });
@@ -2590,18 +2597,21 @@ integration("worker gateway on PostgreSQL", () => {
       const queued = await queuedSession(partition);
       const l = await launch(queued.session_id);
       const claimed = await claim(l);
-      const beats = [0, 1, 2].map(() =>
+      const beat = () =>
         gateway
-          .heartbeat(principalOf(claimed), {
+          .heartbeat(tokenOf(claimed), {
             ...scopeOf(claimed),
             attempt_state: "running",
           })
-          .catch((error: unknown) => error),
+          .catch((error: unknown) => error);
+      const gone = confirmExecutionGone(db, l.executionId).catch(
+        (error: unknown) => error,
       );
-      const settled = await Promise.all([
-        confirmExecutionGone(db, l.executionId),
-        ...beats,
-      ]);
+      const beats = [beat(), beat(), beat()];
+      // A beat the batch skipped while the exit held its rows waits in line
+      // for the next one, which a worker's loop sends and this one sends here.
+      const exited = await gone;
+      const settled = await Promise.all([exited, ...beats, beat()]);
       for (const outcome of settled) {
         // A heartbeat losing to the exit is expected; a lock-order deadlock
         // (SQLSTATE 40P01) is not.
@@ -2699,7 +2709,7 @@ integration("worker gateway on PostgreSQL", () => {
     const token = hashWorkerToken(claimed.session_credential);
     // The heartbeat sets a horizon a whole lease out, so the check below
     // lands past the claim's and well inside its own on a loaded runner.
-    await withTokenTtl(LEASE_TTL_MS).heartbeat(principalOf(claimed), {
+    await withTokenTtl(LEASE_TTL_MS).heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
     });
@@ -2760,23 +2770,28 @@ integration("worker gateway on PostgreSQL", () => {
       await blocker.query("SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE", [
         claimed.attempt_id,
       ]);
-      // The heartbeat blocks on the row lock until after its lease ends, so
-      // the clock it started with must not resurrect it.
-      const blocked = failure(
-        brief.heartbeat(principalOf(claimed), {
-          ...scopeOf(claimed),
-          attempt_state: "running",
-        }),
-      );
+      // The heartbeat waits in line until after its lease ends, so the clock
+      // it started with must not resurrect it.
+      const beat = () =>
+        failure(
+          brief.heartbeat(tokenOf(claimed), {
+            ...scopeOf(claimed),
+            attempt_state: "running",
+          }),
+        );
+      const blocked = beat();
       await sleep(400);
       await blocker.query("COMMIT");
+      // The worker's next beat goes with the next batch, and so does this.
+      const next = beat();
       expect(await blocked).toEqual({ status: 409, code: "LEASE_EXPIRED" });
+      expect(await next).toEqual({ status: 409, code: "LEASE_EXPIRED" });
     } finally {
       blocker.release();
     }
   });
 
-  test("a heartbeat queued behind a held session row gives up within its lock timeout and renews once the row is free", async () => {
+  test("a heartbeat behind a held session row waits in line, never on the lock, and renews with the next beat once the row is free", async () => {
     const partition = partitionFor("sessionlock");
     const queued = await queuedSession(partition);
     const l = await launch(queued.session_id);
@@ -2787,13 +2802,14 @@ integration("worker gateway on PostgreSQL", () => {
       credential: { kind: "launch_nonce", nonce: l.nonce },
     });
     const blocker = await pool.connect();
+    let queuedBeat: Promise<unknown> | undefined;
     try {
       await blocker.query("BEGIN");
       await blocker.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
         queued.session_id,
       ]);
-      const queuedBeat = production
-        .heartbeat(principalOf(claimed), {
+      queuedBeat = production
+        .heartbeat(tokenOf(claimed), {
           ...scopeOf(claimed),
           attempt_state: "running",
         })
@@ -2801,38 +2817,45 @@ integration("worker gateway on PostgreSQL", () => {
           () => "renewed",
           (error: unknown) => pgCode(error) ?? error,
         );
-      // A quarter of the production lease budget: the worker's next beat
-      // still goes out while the lease can be renewed.
       const answered = await Promise.race([
         queuedBeat,
-        sleep((DEFAULT_LEASE_TTL_MS - WORKER_LEASE_SAFETY_MARGIN_MS) / 4).then(
-          () => "still waiting",
-        ),
+        sleep(HEARTBEAT_LOCK_TIMEOUT_MS + 500).then(() => "still waiting"),
       ]);
-      expect(answered).toBe("55P03");
+      expect(answered).toBe("still waiting");
+      expect(await lockWaitSeen(25)).toBe(false);
     } finally {
       await blocker.query("COMMIT");
       blocker.release();
     }
-    const beat = await production.heartbeat(principalOf(claimed), {
+    const beat = await production.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
     });
     expect(beat.lease_remaining_ms).toBeGreaterThan(0);
+    expect(await queuedBeat).toBe("renewed");
   }, 30_000);
 
-  // The heartbeat is one statement on its own connections. While another
-  // transaction holds `hold` (and maybe changes the rows), the beat waits; it
-  // is judged on what the lock returned, at a clock read after the wait.
+  const beatInput = (claimed: Awaited<ReturnType<typeof claim>>) => ({
+    fence: fenceOf(claimed),
+    tokenHash: tokenHashOf(claimed),
+    now: new Date(),
+    leaseTtlMs: LEASE_TTL_MS,
+    credentialTtlMs: 60 * 60_000,
+    attemptState: "running" as const,
+  });
+
+  // While another transaction holds `hold` (and maybe changes the rows), the
+  // beat stands in line, never on the lock. The worker's next beat, once the
+  // row is free, writes both: judged on the rows as committed, at a clock
+  // read in that batch.
   async function beatAfterHold(
     claimed: Awaited<ReturnType<typeof claim>>,
     hold: string,
     change?: string,
   ) {
+    const work = createPostgresWorkerUnitOfWork(db, { heartbeatDb: beatDb });
     const blocker = await pool.connect();
-    let pending: ReturnType<
-      ReturnType<typeof createPostgresWorkerUnitOfWork>["heartbeatAtomic"]
-    >;
+    let pending: ReturnType<typeof work.heartbeatAtomic>;
     let releasedAt: number;
     try {
       await blocker.query("BEGIN");
@@ -2844,18 +2867,12 @@ integration("worker gateway on PostgreSQL", () => {
           change.includes("sessions") ? claimed.session_id : claimed.attempt_id,
         ]);
       }
-      pending = createPostgresWorkerUnitOfWork(db, {
-        heartbeatDb: beatDb,
-      }).heartbeatAtomic({
-        fence: fenceOf(claimed),
-        now: new Date(),
-        leaseTtlMs: LEASE_TTL_MS,
-        credentialTtlMs: 60 * 60_000,
-        attemptState: "running",
-      });
+      pending = work.heartbeatAtomic(beatInput(claimed));
       pending.catch(() => {});
-      expect(await lockWaitSeen()).toBe(true);
-      await sleep(300);
+      expect(await lockWaitSeen(25)).toBe(false);
+      expect(
+        await Promise.race([pending, sleep(300).then(() => "in line")]),
+      ).toBe("in line");
       releasedAt = Math.floor(
         Number(
           (
@@ -2872,12 +2889,16 @@ integration("worker gateway on PostgreSQL", () => {
     } finally {
       blocker.release();
     }
-    return { result: await pending, releasedAt };
+    const next = await work.heartbeatAtomic(beatInput(claimed));
+    const result = await pending;
+    // The newer beat took the waiting one's place: one answer for both.
+    expect(result).toEqual(next);
+    return { result, releasedAt };
   }
 
-  test("a heartbeat waits on the session row, then judges the rows and the clock the lock returned", async () => {
+  test("a heartbeat behind a held session row is judged by the batch that writes it, on the rows and the clock that batch reads", async () => {
     // Only locking, and renewing the lease meanwhile: the answer counts the
-    // lease from a clock read after the wait, on the committed lease.
+    // lease from a clock read after the hold, on the committed lease.
     for (const renew of [false, true]) {
       const session = await queuedSession(partitionFor("beat-clock"));
       const claimed = await claim(await launch(session.session_id));
@@ -2900,7 +2921,7 @@ integration("worker gateway on PostgreSQL", () => {
       expect(result.leaseExpiresAt.getTime()).toBe(
         row?.leaseExpiresAt.getTime() ?? Number.NaN,
       );
-      // A clock read before the wait would leave some 300 ms more.
+      // A clock read when the beat was sent would leave some 800 ms more.
       expect(result.leaseRemainingMs).toBeLessThanOrEqual(
         result.leaseExpiresAt.getTime() - releasedAt,
       );
@@ -2912,7 +2933,7 @@ integration("worker gateway on PostgreSQL", () => {
     }
   });
 
-  test("a lease that ran out while the heartbeat waited is LEASE_EXPIRED; one renewed meanwhile passes", async () => {
+  test("a lease that ran out while the heartbeat stood in line is LEASE_EXPIRED; one renewed meanwhile passes", async () => {
     for (const renew of [false, true]) {
       const session = await queuedSession(partitionFor("beat-lapse"));
       const claimed = await claim(await launch(session.session_id));
@@ -2940,11 +2961,19 @@ integration("worker gateway on PostgreSQL", () => {
     }
   });
 
-  test("an epoch moved while the heartbeat waited is STALE_EPOCH, and nothing is written", async () => {
-    for (const change of [
-      "UPDATE sessions SET lease_epoch = lease_epoch + 1 WHERE id = $1",
-      "UPDATE attempts SET auth_revision = auth_revision + 1 WHERE id = $1",
-    ]) {
+  test("an epoch moved while the heartbeat stood in line refuses it, and nothing is written", async () => {
+    // The token is issued for the attempt's binding, so a moved attempt
+    // refuses the token itself.
+    for (const [change, answer] of [
+      [
+        "UPDATE sessions SET lease_epoch = lease_epoch + 1 WHERE id = $1",
+        { outcome: "stale_epoch" },
+      ],
+      [
+        "UPDATE attempts SET auth_revision = auth_revision + 1 WHERE id = $1",
+        { outcome: "token_refused", refusal: "behind" },
+      ],
+    ] as const) {
       const session = await queuedSession(partitionFor("beat-epoch"));
       const claimed = await claim(await launch(session.session_id));
       const { result } = await beatAfterHold(
@@ -2952,7 +2981,7 @@ integration("worker gateway on PostgreSQL", () => {
         "SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE",
         change,
       );
-      expect(result).toEqual({ outcome: "stale_epoch" });
+      expect(result).toEqual(answer);
       const { rows } = await pool.query(
         "SELECT state, last_heartbeat_at FROM attempts WHERE id = $1",
         [claimed.attempt_id],
@@ -2961,101 +2990,158 @@ integration("worker gateway on PostgreSQL", () => {
     }
   });
 
-  test("a heartbeat takes the session row before the attempt row", async () => {
-    const session = await queuedSession(partitionFor("beat-order"));
+  test("a heartbeat behind a held attempt row or token row stands in line the same way", async () => {
+    for (const hold of [
+      "SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE",
+      "SELECT 1 FROM worker_credentials WHERE attempt_id = $1 FOR UPDATE",
+    ]) {
+      const session = await queuedSession(partitionFor("beat-held"));
+      const claimed = await claim(await launch(session.session_id));
+      await pool.query(
+        "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
+        [claimed.attempt_id],
+      );
+      const { result } = await beatAfterHold(claimed, hold);
+      expect(result.outcome).toBe("ok");
+    }
+  });
+
+  test("a token revoked while its beat's batch runs is not passed: the batch leaves the beat, and the next one refuses it with no row written", async () => {
+    const session = await queuedSession(partitionFor("beat-revoke"));
     const claimed = await claim(await launch(session.session_id));
-    const blocker = await pool.connect();
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query("SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE", [
-        claimed.attempt_id,
-      ]);
-      const pending = createPostgresWorkerUnitOfWork(db, {
-        heartbeatDb: beatDb,
-      }).heartbeatAtomic({
-        fence: fenceOf(claimed),
-        now: new Date(),
-        leaseTtlMs: LEASE_TTL_MS,
-        credentialTtlMs: 60 * 60_000,
-        attemptState: "running",
-      });
-      pending.catch(() => {});
-      expect(await lockWaitSeen()).toBe(true);
-      // Waiting on the attempt, the beat already holds the session row.
-      const probe = await pool.connect();
-      try {
-        await probe.query("BEGIN");
-        const taken = await probe
-          .query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE NOWAIT", [
-            claimed.session_id,
-          ])
-          .then(
-            () => "free",
-            (error: unknown) => pgCode(error),
-          );
-        expect(taken).toBe("55P03");
-      } finally {
-        await probe.query("ROLLBACK");
-        probe.release();
-      }
-      await blocker.query("COMMIT");
-      expect((await pending).outcome).toBe("ok");
-    } finally {
-      blocker.release();
-    }
+    const before = await pool.query(
+      "SELECT lease_expires_at, last_heartbeat_at, state FROM attempts WHERE id = $1",
+      [claimed.attempt_id],
+    );
+    // The revocation is the hold: uncommitted, it locks the token row the
+    // batch would share.
+    const { result } = await beatAfterHold(
+      claimed,
+      "UPDATE worker_credentials SET revoked_at = clock_timestamp() WHERE attempt_id = $1",
+    );
+    expect(result).toEqual({
+      outcome: "token_refused",
+      refusal: "unauthorized",
+    });
+    const after = await pool.query(
+      "SELECT lease_expires_at, last_heartbeat_at, state FROM attempts WHERE id = $1",
+      [claimed.attempt_id],
+    );
+    expect(after.rows).toEqual(before.rows);
   });
 
-  const beatInput = (claimed: Awaited<ReturnType<typeof claim>>) => ({
-    fence: fenceOf(claimed),
-    now: new Date(),
-    leaseTtlMs: LEASE_TTL_MS,
-    credentialTtlMs: 60 * 60_000,
-    attemptState: "running" as const,
-  });
-
-  test("a heartbeat batch does not wait on a row another transaction holds: the other beat answers at once, the held one on its own once the row is free", async () => {
-    const held = await claim(
-      await launch(
-        (await queuedSession(partitionFor("batch-held"))).session_id,
-      ),
-    );
-    const free = await claim(
-      await launch(
-        (await queuedSession(partitionFor("batch-free"))).session_id,
-      ),
-    );
+  test("a revoked, an expired, or another attempt's token renews nothing", async () => {
     const work = createPostgresWorkerUnitOfWork(db, { heartbeatDb: beatDb });
-    const blocker = await pool.connect();
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
-        held.session_id,
-      ]);
-      // Both in one statement: waiting on the held row, it would have
-      // answered neither before the lock_timeout.
-      const started = Date.now();
-      const [heldAnswer, freeAnswer] = await heartbeatBatch(beatDb, [
-        beatInput(held),
-        beatInput(free),
-      ]);
-      expect(Date.now() - started).toBeLessThan(HEARTBEAT_LOCK_TIMEOUT_MS / 2);
-      expect(heldAnswer).toBeUndefined();
-      expect(freeAnswer).toMatchObject({ outcome: "ok" });
-      // Left by the batch, the held beat goes on its own and waits there.
-      const heldBeat = work.heartbeatAtomic(beatInput(held));
-      heldBeat.catch(() => {});
-      expect(await lockWaitSeen()).toBe(true);
-      await blocker.query("COMMIT");
-      expect((await heldBeat).outcome).toBe("ok");
-    } catch (error) {
-      await blocker.query("ROLLBACK");
-      throw error;
-    } finally {
-      blocker.release();
+    const attemptRows = (id: string) =>
+      pool
+        .query(
+          "SELECT lease_expires_at, last_heartbeat_at, state FROM attempts WHERE id = $1",
+          [id],
+        )
+        .then(({ rows }) => rows);
+    const tokenRows = (id: string) =>
+      pool
+        .query(
+          "SELECT expires_at, revoked_at FROM worker_credentials WHERE attempt_id = $1 ORDER BY token_hash",
+          [id],
+        )
+        .then(({ rows }) => rows);
+    const cases: [string, string | undefined, TokenRefusal][] = [
+      [
+        "revoked",
+        "UPDATE worker_credentials SET revoked_at = clock_timestamp() WHERE attempt_id = $1",
+        "unauthorized",
+      ],
+      [
+        "expired",
+        "UPDATE worker_credentials SET expires_at = clock_timestamp() - interval '1 second' WHERE attempt_id = $1",
+        "unauthorized",
+      ],
+      ["another attempt's", undefined, "other_binding"],
+    ];
+    for (const [what, change, refusal] of cases) {
+      const claimed = await claim(
+        await launch(
+          (await queuedSession(partitionFor("beat-token"))).session_id,
+        ),
+      );
+      const other = await claim(
+        await launch(
+          (await queuedSession(partitionFor("beat-token"))).session_id,
+        ),
+      );
+      if (change !== undefined) await pool.query(change, [claimed.attempt_id]);
+      const before = {
+        mine: await attemptRows(claimed.attempt_id),
+        theirs: await attemptRows(other.attempt_id),
+        tokens: await tokenRows(claimed.attempt_id),
+      };
+      const answer = await work.heartbeatAtomic({
+        ...beatInput(claimed),
+        ...(change === undefined ? { tokenHash: tokenHashOf(other) } : {}),
+      });
+      expect({ what, answer }).toEqual({
+        what,
+        answer: { outcome: "token_refused", refusal },
+      });
+      expect(await attemptRows(claimed.attempt_id)).toEqual(before.mine);
+      expect(await attemptRows(other.attempt_id)).toEqual(before.theirs);
+      expect(await tokenRows(claimed.attempt_id)).toEqual(before.tokens);
     }
   });
 
-  test("a heartbeat batch held until its statement gives up still lands its beat, on its own, within the time a worker allows a beat", async () => {
+  test("a heartbeat batch does not wait on a session, attempt or token row another transaction holds: the other beat answers at once, the held one in a later batch once the row is free", async () => {
+    for (const [hold, of] of [
+      ["SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", "session_id"],
+      ["SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE", "attempt_id"],
+      [
+        "SELECT 1 FROM worker_credentials WHERE attempt_id = $1 FOR UPDATE",
+        "attempt_id",
+      ],
+    ] as const) {
+      const held = await claim(
+        await launch(
+          (await queuedSession(partitionFor("batch-held"))).session_id,
+        ),
+      );
+      const free = await claim(
+        await launch(
+          (await queuedSession(partitionFor("batch-free"))).session_id,
+        ),
+      );
+      const blocker = await pool.connect();
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query(hold, [held[of]]);
+        // Both in one statement: waiting on the held row, it would have
+        // answered neither before the lock_timeout.
+        const started = Date.now();
+        const [heldAnswer, freeAnswer] = await heartbeatBatch(beatDb, [
+          beatInput(held),
+          beatInput(free),
+        ]);
+        const waited = Date.now() - started >= HEARTBEAT_LOCK_TIMEOUT_MS / 2;
+        expect({ hold, waited, heldAnswer }).toEqual({
+          hold,
+          waited: false,
+          heldAnswer: undefined,
+        });
+        expect(freeAnswer).toMatchObject({ outcome: "ok" });
+        await blocker.query("COMMIT");
+        const [later] = await heartbeatBatch(beatDb, [beatInput(held)]);
+        expect(later).toMatchObject({ outcome: "ok" });
+      } catch (error) {
+        await blocker.query("ROLLBACK");
+        throw error;
+      } finally {
+        blocker.release();
+      }
+    }
+  });
+
+  // A table lock is one SKIP LOCKED does not pass: every statement that
+  // reads tokens waits on it, until its lock_timeout.
+  async function beatUnderTableLock(holdMs: number) {
     const claimed = await claim(
       await launch(
         (await queuedSession(partitionFor("batch-bound"))).session_id,
@@ -3067,8 +3153,6 @@ integration("worker gateway on PostgreSQL", () => {
       [claimed.attempt_id],
     );
     const work = createPostgresWorkerUnitOfWork(db, { heartbeatDb: beatDb });
-    // A table lock is one SKIP LOCKED does not pass: every statement that
-    // renews credentials waits on it.
     const blocker = await pool.connect();
     let pending: ReturnType<typeof work.heartbeatAtomic> | undefined;
     const started = Date.now();
@@ -3079,7 +3163,7 @@ integration("worker gateway on PostgreSQL", () => {
       );
       pending = work.heartbeatAtomic(beatInput(claimed));
       pending.catch(() => {});
-      await sleep(HEARTBEAT_BATCH_STATEMENT_MS + 300);
+      await sleep(holdMs);
       await blocker.query("COMMIT");
     } catch (error) {
       await blocker.query("ROLLBACK");
@@ -3087,14 +3171,33 @@ integration("worker gateway on PostgreSQL", () => {
     } finally {
       blocker.release();
     }
-    expect((await pending).outcome).toBe("ok");
-    const took = Date.now() - started;
-    expect(took).toBeGreaterThanOrEqual(HEARTBEAT_BATCH_STATEMENT_MS);
+    const answer = await pending.then(
+      (result) => result.outcome,
+      (error: unknown) => pgCode(error) ?? error,
+    );
+    return { answer, took: Date.now() - started };
+  }
+
+  test("a heartbeat batch held until it gives up goes into the line once more and lands its beat, within the time a worker allows a beat", async () => {
+    const { answer, took } = await beatUnderTableLock(
+      HEARTBEAT_LOCK_TIMEOUT_MS + 300,
+    );
+    expect(answer).toBe("ok");
+    expect(took).toBeGreaterThanOrEqual(HEARTBEAT_LOCK_TIMEOUT_MS);
     expect(took).toBeLessThan(
       DEFAULT_LEASE_TTL_MS -
         WORKER_LEASE_SAFETY_MARGIN_MS -
         WORKER_HEARTBEAT_INTERVAL_MS,
     );
+  });
+
+  test("a heartbeat whose batch gives up twice is answered with the second failure", async () => {
+    const { answer, took } = await beatUnderTableLock(
+      2 * HEARTBEAT_LOCK_TIMEOUT_MS + 1_000,
+    );
+    // Lock and statement timeout are the same 2 s, so either may end a batch.
+    expect(["55P03", "57014"]).toContain(answer as string);
+    expect(took).toBeGreaterThanOrEqual(2 * HEARTBEAT_LOCK_TIMEOUT_MS);
   });
 
   test("an exit confirmed with an end reason records it on the attempts it ends", async () => {
@@ -3542,7 +3645,7 @@ integration("worker gateway on PostgreSQL", () => {
     // Judged by its own clock the replica running a minute ahead would call
     // this lease long gone; the database says it is live.
     const floor = await dbNowMs();
-    const beat = await ahead.heartbeat(principalOf(claimed), {
+    const beat = await ahead.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
     });
@@ -3557,7 +3660,7 @@ integration("worker gateway on PostgreSQL", () => {
     // still approve these writes; the database says the lease has ended.
     expect(
       await failure(
-        behind.heartbeat(principalOf(claimed), {
+        behind.heartbeat(tokenOf(claimed), {
           ...scopeOf(claimed),
           attempt_state: "running",
         }),
@@ -3620,7 +3723,7 @@ integration("worker gateway on PostgreSQL", () => {
     await within(sentAt, replayed);
     for (const replica of [ahead, behind]) {
       sentAt = await dbNowMs();
-      const beat = await replica.heartbeat(principalOf(replayed), {
+      const beat = await replica.heartbeat(tokenOf(replayed), {
         ...scopeOf(replayed),
         attempt_state: "running",
       });
@@ -3709,7 +3812,7 @@ integration("worker gateway on PostgreSQL", () => {
     const l = await launch(queued.session_id);
     const claimed = await claim(l);
     const beat = (attempt_state: "starting" | "running" | "draining") =>
-      gateway.heartbeat(principalOf(claimed), {
+      gateway.heartbeat(tokenOf(claimed), {
         ...scopeOf(claimed),
         attempt_state,
       });
@@ -3737,24 +3840,26 @@ integration("worker gateway on PostgreSQL", () => {
     expect(second.auth_revision).toBe(first.auth_revision + 1);
     // A request authenticated before the rotation carries the old revision.
     expect(
-      await failure(
-        gateway.heartbeat(principalOf(first), {
-          ...scopeOf(first),
-          attempt_state: "running",
-        }),
-      ),
+      await failure(gateway.nextInput(principalOf(first), scopeOf(first))),
     ).toEqual({ status: 409, code: "STALE_EPOCH" });
     // ...and it cannot address the new revision either: the token it
     // authenticated with was issued for the old one.
     expect(
-      await failure(
-        gateway.heartbeat(principalOf(first), {
-          ...scopeOf(second),
-          attempt_state: "running",
-        }),
-      ),
+      await failure(gateway.nextInput(principalOf(first), scopeOf(second))),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
-    const beat = await gateway.heartbeat(principalOf(second), {
+    // A heartbeat judges the token in its own statement, after the rotation
+    // revoked it, whichever revision it names.
+    for (const of of [first, second]) {
+      expect(
+        await failure(
+          gateway.heartbeat(tokenOf(first), {
+            ...scopeOf(of),
+            attempt_state: "running",
+          }),
+        ),
+      ).toEqual({ status: 401, code: "UNAUTHORIZED" });
+    }
+    const beat = await gateway.heartbeat(tokenOf(second), {
       ...scopeOf(second),
       attempt_state: "running",
     });
@@ -3776,7 +3881,7 @@ integration("worker gateway on PostgreSQL", () => {
       .where(eq(sessions.id, session.session_id));
     for (const call of [
       () =>
-        gateway.heartbeat(principalOf(claimed), {
+        gateway.heartbeat(tokenOf(claimed), {
           ...scopeOf(claimed),
           attempt_state: "running",
         }),
@@ -4419,7 +4524,7 @@ integration("worker gateway on PostgreSQL", () => {
     for (const state of ["allocated", "exited", "lost"] as const) {
       expect(
         await failure(
-          gateway.heartbeat(principalOf(claimed), {
+          gateway.heartbeat(tokenOf(claimed), {
             ...scopeOf(claimed),
             attempt_state: state,
           }),
@@ -4497,7 +4602,7 @@ integration("worker gateway on PostgreSQL", () => {
       )[0];
     const before = await read();
     await Bun.sleep(5);
-    const beat = await gateway.heartbeat(principalOf(claimed), {
+    const beat = await gateway.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
       transcript: { persisted_at: null, mirror_error: null },
@@ -4549,7 +4654,7 @@ integration("worker gateway on PostgreSQL", () => {
 
     const later = new Date("2026-09-22T00:00:10.000Z");
     const earlier = new Date("2026-09-22T00:00:05.000Z");
-    await gateway.heartbeat(principalOf(claimed), {
+    await gateway.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
       transcript: {
@@ -4563,7 +4668,7 @@ integration("worker gateway on PostgreSQL", () => {
       persistedAt: later,
     });
     // A late heartbeat neither walks the mark back nor clears the reason.
-    await gateway.heartbeat(principalOf(claimed), {
+    await gateway.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
       transcript: { persisted_at: earlier.toISOString(), mirror_error: null },
@@ -5557,7 +5662,7 @@ integration("worker gateway on PostgreSQL", () => {
 
   test("a mirror failure never holds back an interrupt that commits its checkpoint", async () => {
     const { session, claimed } = await claimAndDeliver();
-    await gateway.heartbeat(principalOf(claimed), {
+    await gateway.heartbeat(tokenOf(claimed), {
       ...scopeOf(claimed),
       attempt_state: "running",
       transcript: { persisted_at: null, mirror_error: "batch 2 dropped" },
@@ -5685,7 +5790,7 @@ integration("worker gateway on PostgreSQL", () => {
       expect(await pending()).toBeNull();
 
       // A mirror failure outranks it, and is not replaced by it.
-      await gateway.heartbeat(principalOf(claimed), {
+      await gateway.heartbeat(tokenOf(claimed), {
         ...scopeOf(claimed),
         attempt_state: "running",
         transcript: { persisted_at: null, mirror_error: "batch 3 dropped" },
