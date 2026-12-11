@@ -295,6 +295,12 @@ slack:
   affinity: {}
   extraEnv: {}
 
+# Workers reach the proxy only through its in-cluster Service, a ClusterIP
+# the chart fixes. The proxy binds an attempt's token to the source address
+# that first asked with it and revokes it when another address asks: a
+# NodePort or LoadBalancer in front of it for workers is safe only with
+# externalTrafficPolicy: Local, since the SNAT of Cluster changes a worker's
+# source address from connection to connection and revokes healthy tokens.
 egressProxy:
   replicas: 2
   # The proxy solves its request body rooms from this memory at start,
