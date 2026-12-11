@@ -1,6 +1,7 @@
 import { rename, writeFile } from "node:fs/promises";
 import { integerSetting } from "@werft-ai/contracts/settings";
 import { messageOf } from "@werft-ai/platform";
+import { onStopSignals } from "../role-start.ts";
 
 /**
  * Runs a role's passes in a child process, forever. This loop is what turns
@@ -576,13 +577,14 @@ export function servePasses(
   let current: AbortController | undefined;
   let stopping = false;
   if (options.stopsAtSafePoint) {
-    for (const name of ["SIGTERM", "SIGINT"] as const) {
-      process.once(name, () => {
+    onStopSignals(
+      (name) => {
         if (current === undefined) process.exit(0);
         stopping = true;
         current.abort(new Error(`${name} received; the pass stopped early`));
-      });
-    }
+      },
+      { once: true },
+    );
   }
   process.on("message", async () => {
     current = options.stopsAtSafePoint ? new AbortController() : undefined;

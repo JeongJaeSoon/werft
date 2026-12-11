@@ -30,6 +30,8 @@ export {
   type EndedAttemptExchange,
   endedAttemptExchanges,
   lockProviderExchange,
+  PROVIDER_EXCHANGE_KEEP_DAYS,
+  PROVIDER_EXCHANGE_LEASE_MS,
 } from "./provider-exchanges.ts";
 export { askProviderLine, providerCallAnswered } from "./provider-line.ts";
 export {
