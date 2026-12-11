@@ -1,0 +1,138 @@
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { HiddenWork } from "@werft-ai/platform";
+import {
+  earliestTs,
+  hiddenWorkLineKey,
+  hiddenWorkNotice,
+  tellHiddenWork,
+} from "./slack-hidden-work.ts";
+import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
+
+describe("a post in the thread of work the cleanup hides", () => {
+  const purgeAfter = new Date("2026-12-20T09:30:41.500Z");
+  const ids = {
+    sessionId: randomUUID(),
+    sessionLinkId: randomUUID(),
+    noticeId: randomUUID(),
+    workspaceId: randomUUID(),
+    agentId: randomUUID(),
+    installationId: randomUUID(),
+  };
+  const hidden: HiddenWork = {
+    sessionId: ids.sessionId,
+    sessionLinkId: ids.sessionLinkId,
+    noticeId: ids.noticeId,
+    task: true,
+    purgeAfter,
+    turns: 3,
+    language: null,
+  };
+
+  function told(options: { fromBot?: boolean; deleted?: boolean } = {}) {
+    const lines: SlackThreadNoticeRecord[] = [];
+    const holds: unknown[] = [];
+    const run = tellHiddenWork(
+      {
+        boundReplies: {
+          deletedPosts: async (_place, tss) =>
+            options.deleted === true ? [...tss] : [],
+          holdFrom: async (hold) => {
+            holds.push(hold);
+          },
+        },
+        notices: {
+          recordInThread: async (line) => {
+            lines.push(line);
+          },
+        },
+      },
+      {
+        hidden,
+        workspaceId: ids.workspaceId,
+        agentId: ids.agentId,
+        installationId: ids.installationId,
+        slackAppId: "A0APP",
+        teamId: "T0TEAM",
+        channelId: "C0CHAN",
+        threadTs: "100.000000",
+        surfaceRef: "slack:T0TEAM:C0CHAN:100.000000",
+        ts: "100.000300",
+        batchTs: ["100.000400", "100.000200"],
+        slackUserId: "U0ALICE",
+        fromBot: options.fromBot ?? false,
+      },
+    );
+    return run.then(() => ({ lines, holds }));
+  }
+
+  test("a person's post enqueues the deletion's one line, marked from the earliest post it goes with, as a hidden session's", async () => {
+    const onceKey = `session_cleanup_notice:${ids.installationId}:slack:T0TEAM:C0CHAN:100.000000:session_hidden:${ids.sessionId}:${ids.noticeId}`;
+    expect(
+      hiddenWorkLineKey(
+        {
+          installationId: ids.installationId,
+          surfaceRef: "slack:T0TEAM:C0CHAN:100.000000",
+          sessionId: ids.sessionId,
+        },
+        ids.noticeId,
+      ),
+    ).toBe(onceKey);
+    expect(await told()).toEqual({
+      lines: [
+        {
+          workspaceId: ids.workspaceId,
+          agentId: ids.agentId,
+          installationId: ids.installationId,
+          slackAppId: "A0APP",
+          teamId: "T0TEAM",
+          channelId: "C0CHAN",
+          threadTs: "100.000000",
+          sessionId: ids.sessionId,
+          sessionLinkId: ids.sessionLinkId,
+          notice: { message: "cleanupHiddenTask", time: purgeAfter },
+          onceKey,
+          readerSlackUserId: "U0ALICE",
+          held: { fromTs: "100.000200", turns: 3, hidden: true },
+        },
+      ],
+      holds: [
+        {
+          sessionId: ids.sessionId,
+          // The outbox's key as it is: its start is what a muted thread's
+          // claim lets through.
+          dedupeKey: onceKey,
+          ts: "100.000200",
+          turns: 3,
+          hidden: true,
+        },
+      ],
+    });
+  });
+
+  test("a bot's post, and one with a delete mark, has nothing enqueued", async () => {
+    expect(await told({ fromBot: true })).toEqual({ lines: [], holds: [] });
+    expect(await told({ deleted: true })).toEqual({ lines: [], holds: [] });
+  });
+
+  test("a task is told as one, any other session as a session, with the last moment it may be restored", () => {
+    expect(hiddenWorkNotice({ task: true, purgeAfter })).toEqual({
+      message: "cleanupHiddenTask",
+      time: purgeAfter,
+    });
+    expect(hiddenWorkNotice({ task: false, purgeAfter })).toEqual({
+      message: "cleanupHiddenSession",
+      time: purgeAfter,
+    });
+  });
+
+  test("the earliest ts is read as Slack orders it, past a double's digits", () => {
+    expect(earliestTs("100.000300", [])).toBe("100.000300");
+    expect(earliestTs("100.000300", ["100.00001", "99.999999"])).toBe(
+      "99.999999",
+    );
+    expect(earliestTs("1700000000.000002", ["1700000000.000001"])).toBe(
+      "1700000000.000001",
+    );
+  });
+});

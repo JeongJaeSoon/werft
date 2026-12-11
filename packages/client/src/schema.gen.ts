@@ -321,7 +321,7 @@ export interface paths {
          * List or export the workspace's audit log (admin only)
          * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
          *
-         *     With `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The last line is `{"kind":"end","rows":N,"truncated":bool,"next_cursor":…}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the export ran 10 minutes) and resumes with the `cursor` of the last row received. One export holds at most 100,000 rows; past that `truncated` is true and `next_cursor` continues it. One export per workspace runs at a time.
+         *     With `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.
          *
          *     Only a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.
          *
@@ -1923,6 +1923,28 @@ export interface paths {
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["getSessionTurn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{id}/turns/{turn_id}/tool-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tool calls of one turn, one line each
+         * @description Lists the tool calls the turn's events record, oldest first, subagents' calls included, each once. Read from the events whenever asked; nothing is stored for it. `kind` is what the call did (`read`, `edit`, `run`, `search`, `web`), as the codec of the session's runtime tells it from the tool's name and input; a tool it does not know, an input it cannot read, or a session whose runtime no installed codec reads is `other` with a null `target`. `name` is the engine's own tool name. `target` is the one thing the call is about, cut at 200 characters: a file path, a search pattern or query, a URL without its login, query or fragment (also when it has no scheme), and for `run` only the command's name (its first word that is not a `NAME=value` setting; null when that word still holds an `=`), never the rest of the command line, which may carry a key. A turn whose Slack message was deleted keeps `kind` and `name` with a null `target`. `is_error` and `duration_ms` are null until the call's result arrives, and `is_error` stays null when the engine said neither; `duration_ms` runs from `started_at`, when the call was published, to its result. Whoever may read the turn (`GET /v1/sessions/{id}/turns/{turn_id}`) may read them and is refused alike. It changes nothing.
+         *
+         *     **Scope:** `sessions:read` (API key or cookie session).
+         */
+        get: operations["listSessionTurnToolCalls"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6880,6 +6902,8 @@ export interface components {
             turn_yield_enabled?: boolean;
             turn_yield_after_sec?: number;
             conversation_cells?: number;
+            task_proposal_open_sec?: number;
+            task_proposals_closed_per_pass?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -9701,7 +9725,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "allow_egress_destination" | "remove_egress_destination" | "revoke_egress_token" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "allow_egress_destination" | "remove_egress_destination" | "revoke_egress_token" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "purge_inactive_session";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -10229,6 +10253,11 @@ export interface components {
             };
         };
         AuditExportLine: {
+            /** @constant */
+            kind: "waiting";
+            /** @description How many exports of this workspace go before this one. */
+            ahead: number;
+        } | {
             /** @enum {string} */
             kind: "decision" | "receipt";
             /** Format: uuid */
@@ -10261,8 +10290,6 @@ export interface components {
             /** @constant */
             kind: "end";
             rows: number;
-            truncated: boolean;
-            next_cursor: string | null;
         };
         SlackGuestResponse: {
             slack_guest_enabled: boolean;
@@ -10641,6 +10668,18 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            task_proposal_open_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            task_proposals_closed_per_pass: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -10820,6 +10859,18 @@ export interface components {
                 blocked: boolean;
             };
             conversation_cells: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            task_proposal_open_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            task_proposals_closed_per_pass: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -12188,6 +12239,21 @@ export interface components {
                 bytes: number;
                 sha256: string | null;
                 omitted: "too_large" | null;
+            }[];
+        };
+        ListTurnToolCallsResponse: {
+            /** Format: uuid */
+            session_id: string;
+            turn_id: string;
+            items: {
+                /** @enum {string} */
+                kind: "read" | "edit" | "run" | "search" | "web" | "other";
+                name: string;
+                target: string | null;
+                is_error: boolean | null;
+                /** Format: date-time */
+                started_at: string;
+                duration_ms: number | null;
             }[];
         };
         ListAgentsResponse: {
@@ -18564,7 +18630,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One page of audit rows, or with `Accept: application/x-ndjson` the export: one row per line and the end line last. */
+            /** @description One page of audit rows, or with `Accept: application/x-ndjson` the export: any waiting lines first, then one row per line and the end line last. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -18644,22 +18710,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
-            /** @description - `RATE_LIMITED`: Too many requests; wait for `Retry-After` and retry. An export of this workspace is already running; `Retry-After` is 60. */
-            429: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "RATE_LIMITED";
                         };
                     };
                 };
@@ -26437,6 +26487,18 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "task_proposal_open_sec": {
+                     *         "value": 86400,
+                     *         "default": 86400,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "task_proposals_closed_per_pass": {
+                     *         "value": 50,
+                     *         "default": 50,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -26697,6 +26759,18 @@ export interface operations {
                      *       "conversation_cells": {
                      *         "value": 8,
                      *         "default": 8,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "task_proposal_open_sec": {
+                     *         "value": 86400,
+                     *         "default": 86400,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "task_proposals_closed_per_pass": {
+                     *         "value": 50,
+                     *         "default": 50,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -30719,6 +30793,126 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["TurnDetail"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. Also when `turn_id` names no turn of the session. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSessionTurnToolCalls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+                /** @description The turn's id. */
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The turn's tool calls as its events stand now. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *       "turn_id": "1",
+                     *       "items": [
+                     *         {
+                     *           "kind": "read",
+                     *           "name": "Read",
+                     *           "target": "src/server.ts",
+                     *           "is_error": false,
+                     *           "started_at": "2026-10-11T08:00:07Z",
+                     *           "duration_ms": 42
+                     *         },
+                     *         {
+                     *           "kind": "run",
+                     *           "name": "Bash",
+                     *           "target": "bun",
+                     *           "is_error": true,
+                     *           "started_at": "2026-10-11T08:00:09Z",
+                     *           "duration_ms": 5310
+                     *         },
+                     *         {
+                     *           "kind": "other",
+                     *           "name": "TodoWrite",
+                     *           "target": null,
+                     *           "is_error": null,
+                     *           "started_at": "2026-10-11T08:00:15Z",
+                     *           "duration_ms": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListTurnToolCallsResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */

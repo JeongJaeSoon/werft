@@ -5,11 +5,10 @@ import {
   type SlackInstallationStatus,
   verifySlackInstallation,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { SlackConfigError, slackApiUrlFrom } from "../api/slack-config.ts";
-import { openJobDatabase } from "../job-database.ts";
 import { readArgs, unreadableByCode, withUsage } from "./cli-args.ts";
+import { type DatabaseCommandIo, runIoCommand } from "./database-command.ts";
 
 // Registers the Slack app's install in a team for a workspace and marks it
 // verified, with the team and bot user Slack itself reports for the bot
@@ -242,16 +241,8 @@ async function installSlackApp(
 // The command
 // ---------------------------------------------------------------------------
 
-export type SlackInstallIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
-  fetch?: typeof fetch;
-  /** Opened only once Slack has answered for the token. */
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
-};
+/** The database is opened only once Slack has answered for the token. */
+export type SlackInstallIo = DatabaseCommandIo & { fetch?: typeof fetch };
 
 function apiUrlFrom(env: Record<string, string | undefined>): string {
   try {
@@ -367,19 +358,7 @@ export async function runSlackInstall(
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runSlackInstall(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "slack-install",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
-  });
+  await runIoCommand("slack-install", runSlackInstall);
 }
 
 if (import.meta.main) {

@@ -64,6 +64,8 @@ const DEFAULTS: InstallationConfig = {
   turn_yield_enabled: entry(true),
   turn_yield_after_sec: entry(1800),
   conversation_cells: entry(16),
+  task_proposal_open_sec: entry(86_400),
+  task_proposals_closed_per_pass: entry(50),
   session_archive: { available: true, reason: null },
 };
 
@@ -1085,6 +1087,8 @@ describe("limitValueOf", () => {
         "slack_events_global_per_minute",
         "slack_events_agent_per_minute",
         "slack_events_bot_per_minute",
+        "task_proposal_open_sec",
+        "task_proposals_closed_per_pass",
       ].sort(),
     ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
     const archive = INSTALLATION_CONFIG.session_archive_after_days;

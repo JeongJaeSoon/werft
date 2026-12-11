@@ -18,6 +18,7 @@ import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
+import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
@@ -47,6 +48,7 @@ import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
+import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 
@@ -391,6 +393,14 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCleanupNotices,
   );
 
+/** The purge of deleted sessions, with what Slack holds of them. */
+export const createPostgresSessionPurge = (db: Database) =>
+  createSessionPurgeWith(
+    db,
+    slackSessionCloseParticipation,
+    slackSessionPurgeParticipation,
+  );
+
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, sessionSources);
@@ -483,6 +493,7 @@ export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-thread-bot-turns.ts";
+export * from "./surface/task-proposal-messages.ts";
 export * from "./usage/agent-usage.ts";
 export * from "./usage/metrics-reader.ts";
 export * from "./usage/usage-reader.ts";

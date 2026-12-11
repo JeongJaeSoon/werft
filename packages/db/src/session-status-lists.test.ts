@@ -29,7 +29,7 @@ import {
 } from "./testing/spec-pins.ts";
 
 // The status-filtered lists read through the in-flight index and the open
-// requests (94S-2279): what they return and in which order must not move.
+// requests: what they return and in which order must not move.
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000002a");
 const OTHER = testCaller("00000000-0000-4000-8000-00000000002b");

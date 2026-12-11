@@ -9,7 +9,6 @@ import {
   SEAT_RULES,
 } from "./launch-order.ts";
 import {
-  DEFAULT_IDLE_STOPS_PER_PASS,
   LAUNCH_PASS_INTERVALS,
   launchRetryDelayMs,
   type SchedulerOptions,
@@ -724,8 +723,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   );
   // Once every slot is taken the line is read on only to count the sessions
   // that would launch in a slot an idle worker or a turn waiting on a person
-  // gave back, as many as could be asked for.
-  const perPassCap = options.idleStopsPerPass ?? DEFAULT_IDLE_STOPS_PER_PASS;
+  // gave back, as many as all of them together could give.
   let workers: IdleWorkers | undefined;
   let waits: PersonWaits | undefined;
   let blocked = 0;
@@ -741,7 +739,13 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     lock.throwIfAborted();
     waits ??= await store.personWaits(backend.kind);
     if (workers.idle.length === 0 && waits.later.length === 0) return 0;
-    return perPassCap + workers.stopping.length + waits.parking - blocked;
+    return (
+      workers.idle.length +
+      workers.stopping.length +
+      waits.later.length +
+      waits.parking -
+      blocked
+    );
   };
   // A session passed over (its image refused, held before launch, raced)
   // leaves its slot to the next in line, so the line is read on past what
@@ -917,7 +921,6 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     slotLimit: options.slotLimit,
     free,
     launchableBlocked: blocked,
-    perPassCap,
   };
   // The cheapest room first: an idle worker, then a turn that only waits on
   // a person. Each counts what the one before is already getting back.

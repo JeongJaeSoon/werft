@@ -40,6 +40,7 @@ import {
   type TimeRuleFacts,
   timeRuleVerdict,
 } from "./dormant.ts";
+import { sessionHidden } from "./hidden-session.ts";
 import { resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
@@ -402,6 +403,7 @@ export function createPostgresTaskCloses(
             AND s.admission_state IN
               ('active', 'paused', 'stopped', 'recovery_required')
             AND (s.task_closing ->> 'eventRules')::boolean
+            AND NOT ${sessionHidden("s")}
             AND (${after}::uuid IS NULL OR s.id > ${after}::uuid)
           GROUP BY s.id
           HAVING bool_or(o.state = 'merged' AND ${settledAsTask(close)})
@@ -443,6 +445,7 @@ export function createPostgresTaskCloses(
             AND ${TIME_RULE_DUE}
             AND (s.dormant_since IS NULL
               OR s.admission_state = 'recovery_required')
+            AND NOT ${sessionHidden("s")}
           ORDER BY random()
           LIMIT ${limit}`),
       );

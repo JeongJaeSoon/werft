@@ -12,6 +12,7 @@ import {
   cleanupNoticeText,
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
+  slackNoticeText,
 } from "./slack-notices.ts";
 
 const links = { connectUrl: "https://app.example/settings/accounts" };
@@ -345,6 +346,40 @@ describe("cleanupNoticeText", () => {
         task: true,
         idleDays: 23,
         deleteAfter: new Date(Number.NaN),
+      }),
+    ).toThrow(RangeError);
+  });
+});
+
+describe("the line in a hidden session's thread", () => {
+  const purgeAfter = new Date("2026-12-20T09:30:41.500Z");
+  const date =
+    "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
+
+  // Anyone's post in the thread may bring it, so it says only that the
+  // session was deleted and until when it may be restored.
+  test("says the session was deleted and the last moment it may be restored, and nothing of the session", () => {
+    const said = (message: "cleanupHiddenTask" | "cleanupHiddenSession") =>
+      USER_LOCALE_VALUES.map((locale) =>
+        slackNoticeText(locale, { message, time: purgeAfter }),
+      );
+    expect(said("cleanupHiddenTask")).toEqual([
+      `이 작업 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 관리자가 되살릴 수 있어요.`,
+      `この作業セッションは長く使われなかったため削除されました。${date}まで管理者が復元できます。`,
+      `This task session was deleted after going unused. An admin can restore it until ${date}.`,
+    ]);
+    expect(said("cleanupHiddenSession")).toEqual([
+      `이 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 관리자가 되살릴 수 있어요.`,
+      `このセッションは長く使われなかったため削除されました。${date}まで管理者が復元できます。`,
+      `This session was deleted after going unused. An admin can restore it until ${date}.`,
+    ]);
+  });
+
+  test("a time that is no date is refused", () => {
+    expect(() =>
+      slackNoticeText("ko", {
+        message: "cleanupHiddenTask",
+        time: new Date(Number.NaN),
       }),
     ).toThrow(RangeError);
   });

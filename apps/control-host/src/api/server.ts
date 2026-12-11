@@ -43,7 +43,6 @@ import {
   createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
-  createPostgresJudgmentAnswers,
   createPostgresJudgmentEgress,
   createPostgresJudgmentReviewStore,
   createPostgresLinkedAccountStore,
@@ -54,7 +53,6 @@ import {
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
-  createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
@@ -193,7 +191,6 @@ import {
   createThreadPostTexts,
   createTimelineService,
   createTopicSessionChecks,
-  createUnsolicitedTurnSpeaker,
   createUsageService,
   createWerftMcpServer,
   createWorkerGateway,
@@ -309,7 +306,6 @@ import {
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
   createOperatorConversationTurns,
-  createUnsolicitedConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
@@ -474,6 +470,7 @@ import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
+import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -1776,27 +1773,22 @@ const m1Judgments =
     ? undefined
     : wireM1JudgmentRunner({
         db,
+        secretKey,
         agents: agentStore,
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
         cells: () => installationConfig.get("conversation_cells"),
-        // A judgment that spoke, under the rollout on: the agent's own turn.
-        speaker: createUnsolicitedTurnSpeaker({
-          start: createUnsolicitedConversationTurns({
-            calls: createConversationCalls({
-              store: createPostgresConversationCalls(db),
-              catalog,
-            }),
-            queue: createPostgresConversationTurnQueue(db, secretKey),
-            statuses: createPostgresMentionTurnStatuses(db),
-            agents: agentStore,
-            catalog,
-            runtimeKinds: installedRuntimeKinds,
-          }).start,
-          answers: createPostgresJudgmentAnswers(db),
-          logger,
-        }),
+        proposals: {
+          secrets: slackSecretStore,
+          botApi: slackBotApi,
+          authorization,
+          agents: slackIdentityStore,
+          bindings: surfaceBindingStore,
+          sessions,
+          outbox: createPostgresSlackOutboxStore(db),
+          consoleOrigin,
+        },
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -2225,9 +2217,7 @@ if (authorizerListener === undefined) {
     {},
   );
 } else {
-  logger.info("Egress authorizer listening", {
-    port: authorizerListener.port,
-  });
+  logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
 
 const identity = new DatabaseIdentityStore(db);
@@ -2373,6 +2363,10 @@ const app = createApiApp({
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
     registerSessionOutputRoutes(router, sessionOutputs);
+    registerTurnToolCallRoutes(router, {
+      authorization,
+      reader: sessionReader,
+    });
     registerSessionShareRoutes(router, shares, sessions);
     registerTimelineRoutes(
       router,
@@ -2437,10 +2431,7 @@ const app = createApiApp({
     });
     registerMemberRoutes(router, members, invites);
     registerAgentRoutes(router, agents);
-    registerAgentIdentityRoutes(router, {
-      service: agentIdentities,
-      logger,
-    });
+    registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
       logger,

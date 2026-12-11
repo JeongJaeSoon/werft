@@ -661,11 +661,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         channelId: CHANNEL,
         threadTs: THREAD,
         userId: null,
-        // G7: the group mention goes; the one in code stays escaped.
+        // The group mention goes; the one in code stays escaped.
         text: `Done: ping, &lt;@U0ELSE&gt; and <@${PERSON}>, but \`&lt;!here&gt;\` stays code.\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
         ts: expect.any(String),
         options: {
-          // N1: a task's answer goes under "agent [task]", the session's
+          // A task's answer goes under "agent [task]", the session's
           // title cut from the mention.
           username: "Notes [summarize the thread]",
           link_names: "false",
@@ -989,7 +989,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       {
         threadTs: THREAD,
         // The name shows once, as the sender, not again in the text.
-        // G7: a group mention leaves even a person's instruction.
+        // A group mention leaves even a person's instruction.
         text: "Add a test,",
         username: "owner (웹 콘솔)",
         icon_url: "https://avatars.example/owner.png",
@@ -4091,7 +4091,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     expect((await rows())[0]).toMatchObject({ status: "sent", attempts: 1 });
   });
 
-  // Every send re-reads the installation right before it goes (94S-2273).
+  // Every send re-reads the installation right before it goes.
   const revokingAfterClaim = () => {
     const store = createPostgresSlackOutboxStore(db);
     return {
@@ -4575,7 +4575,7 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     });
   });
 
-  // v1-b/P2: however the work ends, a progress link's thread goes back to
+  // However the work ends, a progress link's thread goes back to
   // active. A timeout is a turn that gave up waiting for room.
   test.each([
     ["completes", { status: "completed" }],
@@ -5802,7 +5802,7 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
       ["instruction:2", "reply:1", "reply:2"],
     ],
     // Each turn here ends with nothing left to run, so every mode but none
-    // posts both replies (v1-b/P2 tells the modes apart on a turn the work
+    // posts both replies (the modes differ on a turn the work
     // goes on past). progress adds its message, from the first turn it sees
     // unfinished; notify_only its one start line.
     [
@@ -5882,7 +5882,7 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
     ]);
   });
 
-  // v1-b/P2: a task whose work goes on past a turn. per_step posts each
+  // A task whose work goes on past a turn. per_step posts each
   // turn's end; progress and notify_only the task's own: each failure, and
   // the reply of the turn that leaves nothing to run, once.
   test.each([
@@ -6371,7 +6371,6 @@ describe.each(ENGINES)("model notices on %s", (engine) => {
     ).toMatchObject({ status: "sent" });
   });
 
-  // Before 94S-2040 a muted thread did not stop it: it went to a person.
   test("a muted thread stops it, as it does any notice", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
@@ -6391,7 +6390,7 @@ describe.each(ENGINES)("model notices on %s", (engine) => {
     expect(posted()).toHaveLength(before);
   });
 
-  // What a release before 94S-2040, or the image before this one beside it,
+  // What an older release, or the image before this one beside it,
   // wrote: a direct message to a person, outside any thread.
   test("a model_notice to a person is never sent", async () => {
     const fixture = await agentInSlack();
@@ -7724,7 +7723,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     expect(await progressRows()).toHaveLength(3);
   });
 
-  // 94S-2502: the work closes after the pass read its progress and before it
+  // The work closes after the pass read its progress and before it
   // closes links, so no closed update is in yet when the link close runs.
   test("a work closed between a pass's progress and its link close keeps its link open for the closed update", async () => {
     const fixture = await agentInSlack();
@@ -7769,7 +7768,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     expect(await linkClosedAt()).not.toBeNull();
   });
 
-  // 94S-2477: the message speaks as the agent answers: its card's language,
+  // The message speaks as the agent answers: its card's language,
   // else, following the user, the starter's, else English.
   test.each([
     ["ja", "ko", "ja"],
@@ -7792,7 +7791,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
   );
 
   // A turn's failure notice reads the same way: the card's language over
-  // the starter's (PM, 94S-2681).
+  // the starter's.
   test.each([
     ["ko", "en", "ko"],
     ["follow-user", "ja", "ja"],
@@ -7961,7 +7960,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     expect(postedLines()).toEqual([ko.capacityWait]);
   });
 
-  // v1-b/P3: a thread whose link and channel pick none reports by its
+  // A thread whose link and channel pick none reports by its
   // agent's rollout; a mode picked anywhere holds whatever the rollout.
   test.each([
     ["off", []],
@@ -8263,7 +8262,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
   });
 });
 
-// v1-b/C1: a task closes on its pull request merged or closed, and on its
+// A task closes on its pull request merged or closed, and on its
 // requester's done or cancel; its progress message says so last.
 describe.each(ENGINES)("a task's close on %s", (engine) => {
   useDatabase(engine);
@@ -8504,7 +8503,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
   });
 });
 
-// v1-b/DM2: a DM's answers, progress message and reports all go in the
+// A DM's answers, progress message and reports all go in the
 // thread of the person's DM post, never at the top of the DM or to a channel.
 describe.each(ENGINES)("a DM's thread on %s", (engine) => {
   useDatabase(engine);
@@ -8645,7 +8644,7 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
     expect(await progressRows()).toEqual([]);
   });
 
-  // v1-b/P3: a channel picks its mode; one that picks none reads its
+  // A channel picks its mode; one that picks none reads its
   // agent's rollout, as a DM does.
   test("rollout on: a channel's binding keeps a mode it picked; one that picks none reads progress, as a DM", async () => {
     const fixture = await agentInSlack();
@@ -8834,7 +8833,7 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
   });
 });
 
-// v1-b/C2: a task its time rules close. The clock is moved by moving the
+// A task its time rules close. The clock is moved by moving the
 // rows' own times back; the rules read the database clock.
 describe.each(ENGINES)("a task's time rules on %s", (engine) => {
   useDatabase(engine);

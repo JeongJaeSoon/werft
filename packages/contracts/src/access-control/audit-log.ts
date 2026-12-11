@@ -11,7 +11,6 @@ export const auditEventKindSchema = z.enum(AUDIT_EVENT_KIND_VALUES);
 
 export const AUDIT_EVENTS_LIMIT_DEFAULT = 50;
 export const AUDIT_EVENTS_LIMIT_MAX = 200;
-export const AUDIT_EXPORT_MAX_ROWS = 100_000;
 
 export const AUDIT_EXPORT_MEDIA_TYPE = "application/x-ndjson";
 
@@ -136,8 +135,16 @@ export const auditExportEndSchema = z
   .object({
     kind: z.literal("end"),
     rows: z.number().int().nonnegative(),
-    truncated: z.boolean(),
-    next_cursor: opaqueCursorSchema.nullable(),
+  })
+  .strict();
+
+// Only before the first row: the workspace's earlier exports still running.
+export const auditExportWaitingSchema = z
+  .object({
+    kind: z.literal("waiting"),
+    ahead: z.number().int().positive().meta({
+      description: "How many exports of this workspace go before this one.",
+    }),
   })
   .strict();
 
@@ -152,6 +159,7 @@ export const auditExportRowSchema = auditEventSchema
   .strict();
 
 export const auditExportLineSchema = z.union([
+  auditExportWaitingSchema,
   auditExportRowSchema,
   auditExportEndSchema,
 ]);
@@ -168,3 +176,4 @@ export type CountAuditEventsResponse = z.infer<
   typeof countAuditEventsResponseSchema
 >;
 export type AuditExportEnd = z.infer<typeof auditExportEndSchema>;
+export type AuditExportWaiting = z.infer<typeof auditExportWaitingSchema>;
