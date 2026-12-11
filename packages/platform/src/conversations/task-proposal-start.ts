@@ -1,0 +1,291 @@
+import {
+  type AuthorizationReason,
+  type AuthorizationSubject,
+  parseSessionId,
+  parseUserId,
+  type SlackNotice,
+  type TaskProposalId,
+  type TaskProposalStartResult,
+} from "@werft-ai/contracts";
+import type { AuthorizationPolicy } from "../access-control/index.ts";
+import { type InboundContext, inboundHandling } from "../surface/index.ts";
+import type {
+  SessionLinkRecord,
+  SessionLinkStore,
+} from "../surface/ports/session-link-store.ts";
+import {
+  type ConversationTaskStore,
+  callerOf,
+  openThreadTask,
+  taskRefusalNotice,
+  taskTerms,
+} from "./conversation-tasks.ts";
+import { messageOrigin } from "./message-origin.ts";
+import type {
+  StartableTaskProposal,
+  TaskProposalStore,
+} from "./ports/task-proposal-store.ts";
+import { isStoredSourceSet } from "./source-sets.ts";
+import type { ThreadSessionRouter } from "./thread-sessions.ts";
+
+/** A press of a proposal's [Start], as Slack sent it. */
+export type TaskProposalPress = {
+  proposalId: string;
+  agentId: string;
+  workspaceId: string;
+  teamId: string;
+  slackUserId: string;
+  channelId: string;
+  threadTs: string;
+};
+
+/**
+ * The presser judged as a mention of theirs is: `dropped` when the press
+ * reached no agent of the app, or a channel the bot is out of.
+ */
+export type ProposalPresserJudgment =
+  | { status: "dropped" }
+  | { status: "refused"; reason: AuthorizationReason }
+  | { status: "allowed"; subject: AuthorizationSubject };
+
+/** What of the channel the handling table reads for the press. */
+export type ProposalPressPlace = Pick<
+  InboundContext,
+  "rollout" | "mode" | "listen" | "lifecycleStop"
+>;
+
+/**
+ * A press of a proposal's [Start]: the presser becomes the requester of the
+ * task the proposal drafted, judged as a spawn_task decision of a mention of
+ * theirs is (their linked account, `task.spawn`, a private channel's
+ * membership), and the proposal is started once, whoever else presses with
+ * them. The task is opened by the way a mention's task is, its budget and
+ * its line the presser's. Where the channel listens to nothing the press
+ * expires the proposal instead.
+ *
+ * A proposal started whose session did not open (a session refusal that
+ * waiting may clear, or a stop in between) has its session opened by its
+ * starter's next press: the thread's link keys the session, so it is one.
+ */
+export async function startTaskProposal(
+  deps: {
+    store: Pick<
+      TaskProposalStore,
+      "startable" | "startAtomic" | "expireOnPress" | "recordSession"
+    >;
+    links: Pick<SessionLinkStore, "find">;
+    threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
+    tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
+    authorization: Pick<AuthorizationPolicy, "authorize">;
+    /** The handling table's view of the proposal's channel; null for none. */
+    placeOf(
+      proposal: StartableTaskProposal,
+    ): Promise<ProposalPressPlace | null>;
+    /** As a mention of theirs on a new conversation of the channel is. */
+    judgePresser(
+      press: TaskProposalPress,
+      proposal: StartableTaskProposal,
+    ): Promise<ProposalPresserJudgment>;
+    /** A line to the presser alone. */
+    tellPresser(press: TaskProposalPress, notice: SlackNotice): Promise<void>;
+    /** The web page where a person links their Slack account. */
+    connectUrl: string;
+    newRequestId?: () => string;
+    logger: {
+      info(message: string, fields?: Record<string, unknown>): void;
+    };
+  },
+  press: TaskProposalPress,
+): Promise<TaskProposalStartResult> {
+  const ids = { proposal_id: press.proposalId, agent_id: press.agentId };
+  const key = {
+    proposalId: press.proposalId as TaskProposalId,
+    agentId: press.agentId,
+  };
+  const not = (
+    result: Exclude<TaskProposalStartResult, "started">,
+    reason: string,
+  ) => {
+    deps.logger.info("Task proposal not started", { ...ids, reason });
+    return result;
+  };
+
+  const proposal = await deps.store.startable(key);
+  if (proposal === null || proposal.workspaceId !== press.workspaceId) {
+    return not("unavailable", "unknown_proposal");
+  }
+  const { thread } = proposal;
+  // A press from a message outside the proposal's own thread starts nothing.
+  if (
+    thread.teamId !== press.teamId ||
+    thread.channelId !== press.channelId ||
+    thread.threadTs !== press.threadTs
+  ) {
+    return not("unavailable", "other_thread");
+  }
+
+  const place = await deps.placeOf(proposal);
+  const handling =
+    place === null
+      ? null
+      : inboundHandling({
+          place: "channel",
+          work: "none",
+          engaged: true,
+          input: "start_button",
+          ...place,
+        });
+  if (handling?.kind === "table" && handling.handling === "expire_start") {
+    if (await deps.store.expireOnPress(key)) {
+      return not("expired", "channel_off");
+    }
+    const now = await deps.store.startable(key);
+    if (now?.state === "started") return not("already_started", "started");
+    return not(
+      now?.state === "expired" ? "expired" : "unavailable",
+      "channel_off",
+    );
+  }
+  if (handling?.kind !== "table" || handling.handling !== "start_task") {
+    return not("unavailable", handling?.kind ?? "no_place");
+  }
+
+  const judged = await deps.judgePresser(press, proposal);
+  if (judged.status === "dropped") return not("unavailable", "dropped");
+  const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
+  const reason =
+    judged.status === "refused"
+      ? judged.reason
+      : await (async () => {
+          const decision = await deps.authorization.authorize({
+            action: "task.spawn",
+            subject: judged.subject,
+            resource: {
+              kind: "conversation",
+              id: proposal.conversationId,
+              owner_scope: proposal.workspaceId,
+            },
+            request_id: requestId,
+          });
+          return decision.outcome === "allow" ? null : decision.reason_code;
+        })();
+  const userId =
+    judged.status === "allowed" ? judged.subject.actor_user_id : undefined;
+  if (reason !== null || judged.status !== "allowed" || !userId) {
+    await deps.tellPresser(
+      press,
+      taskRefusalNotice(reason ?? "unlinked", deps.connectUrl),
+    );
+    return not("refused", reason ?? "unlinked");
+  }
+  const starter = parseUserId(userId);
+
+  // Its starter again, for a session that never opened: anyone else is told
+  // it started.
+  if (
+    proposal.state === "started" &&
+    (proposal.startedByUserId !== starter || proposal.startedSessionId !== null)
+  ) {
+    return not("already_started", "started");
+  }
+  // What no task could open with: nothing is started on it.
+  const { releaseId } = proposal;
+  const bindingId = thread.surfaceBindingId;
+  if (
+    releaseId === null ||
+    bindingId === null ||
+    proposal.sourcesOverflow ||
+    (proposal.sources != null && !isStoredSourceSet(proposal.sources))
+  ) {
+    return not("unavailable", "not_startable");
+  }
+  const surfaceRef = `${thread.channelId}:${thread.threadTs}`;
+  if (proposal.state !== "started") {
+    // Another message opened the thread's work since it was proposed.
+    const held = await deps.links.find(thread.installationId, surfaceRef);
+    if (held !== null && held.openedByTs !== proposal.sourceTs) {
+      return not("unavailable", "thread_taken");
+    }
+    const started = await deps.store.startAtomic({ ...key, starter });
+    if (started.outcome !== "started") {
+      return not(started.outcome, started.outcome);
+    }
+  }
+
+  const link: SessionLinkRecord = await deps.threads.reserveLink({
+    workspaceId: proposal.workspaceId,
+    installationId: thread.installationId,
+    surfaceBindingId: bindingId,
+    surfaceRef,
+    channelId: thread.channelId,
+    threadId: thread.threadTs,
+    openedByTs: proposal.sourceTs,
+    agentId: proposal.agentId,
+    releaseId,
+    createdBy: starter,
+  });
+  const failed = async (line: SlackNotice | null, why: string) => {
+    if (line !== null) await deps.tellPresser(press, line);
+    deps.logger.info("Task proposal started; its task did not open", {
+      ...ids,
+      reason: why,
+    });
+    return "started" as const;
+  };
+  if (link.openedByTs !== proposal.sourceTs) {
+    return failed({ message: "taskFailed" }, "thread_taken");
+  }
+  let sessionId =
+    link.sessionId === null ? null : parseSessionId(link.sessionId);
+  if (sessionId === null) {
+    const opened = await openThreadTask(
+      { threads: deps.threads, store: deps.tasks },
+      callerOf(
+        judged.subject,
+        {
+          workspaceId: proposal.workspaceId,
+          requesterUserId: starter,
+          thread: { installationId: thread.installationId },
+        },
+        requestId,
+      ),
+      link,
+      {
+        message: proposal.draft.goal,
+        ...(proposal.draft.repository === null
+          ? {}
+          : { repositoryId: proposal.draft.repository }),
+        shareScope: proposal.shareScope ?? undefined,
+        parent: { conversationId: proposal.conversationId },
+        origin: messageOrigin(
+          {
+            team_id: thread.teamId,
+            channel_id: thread.channelId,
+            ts: proposal.sourceTs,
+            thread_ts:
+              thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
+            permalink: null,
+          },
+          {
+            topic: { topicId: proposal.topicId, engagement: "proactive" },
+            sources: proposal.sources,
+          },
+        ),
+        task: taskTerms(proposal.draft.goal, proposal.draft),
+      },
+    );
+    if (!("sessionId" in opened)) {
+      return failed(
+        opened.line === null ? null : { message: opened.line },
+        opened.reason,
+      );
+    }
+    sessionId = opened.sessionId;
+  }
+  await deps.store.recordSession({ ...key, sessionId });
+  deps.logger.info("Task proposal started", {
+    ...ids,
+    session_id: sessionId,
+  });
+  return "started";
+}

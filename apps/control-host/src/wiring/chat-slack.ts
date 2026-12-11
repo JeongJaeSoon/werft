@@ -3,6 +3,7 @@
 // arguments.
 export {
   agentSlackBotToken,
+  authorizeSlackInput,
   composeSlackFinalize,
   createOutboxSlackNoticeSink,
   createRowDelivery,
@@ -70,4 +71,5 @@ export {
   slackOriginWording,
   slackPublicUrlsOf,
   slackWerftNoticeEphemeral,
+  type TaskProposalStarter,
 } from "@werft-ai/chat-slack";

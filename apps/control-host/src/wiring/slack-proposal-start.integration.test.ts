@@ -1,0 +1,77 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import type { Database } from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
+import {
+  createTempDatabase,
+  type TempDatabase,
+  testDatabaseUrl,
+} from "@werft-ai/testkit/postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import {
+  proposalPressStage,
+  proposalRow,
+  wiredProposalPresses,
+} from "../testing/proposal-press.ts";
+
+const integration = testDatabaseUrl() ? describe : describe.skip;
+
+// Two people may press one proposal's [Start] at the same moment: each reads
+// it open, and only the database's single start lets one of them win. It
+// takes connections of their own to show.
+integration("two presses of one proposal's [Start] on PostgreSQL", () => {
+  let database: TempDatabase;
+  let pool: Pool;
+  let db: Database;
+
+  beforeAll(async () => {
+    database = await createTempDatabase({ prefix: "proposal_press_it" });
+    // A wait it should not have fails here, not past the test.
+    pool = new Pool({
+      connectionString: database.url,
+      max: 8,
+      options: "-c lock_timeout=5000",
+    });
+    db = drizzle(pool, { schema }) as unknown as Database;
+  }, 60_000);
+
+  afterAll(async () => {
+    await pool.end();
+    await database.drop();
+  }, 60_000);
+
+  test("two members pressing at once open one task; the other is told it already started", async () => {
+    const stage = await proposalPressStage(db);
+    const first = await stage.member();
+    const second = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await Promise.all([
+      wired.press(first.slackUserId),
+      wired.press(second.slackUserId),
+    ]);
+    expect(await wired.results(2)).toEqual([
+      "proposal:already_started",
+      "proposal:started",
+    ]);
+
+    expect(wired.created).toHaveLength(1);
+    const row = await proposalRow(db, stage.proposalId);
+    expect(row?.state).toBe("started");
+    expect(row?.started_session_id).toBe(wired.created[0]?.sessionId ?? "none");
+    const winner = [first, second].find(
+      (m) => m.userId === row?.started_by_user_id,
+    );
+    const loser = [first, second].find((m) => m !== winner);
+    expect(wired.created[0]?.caller).toMatchObject({
+      actor: { userId: winner?.userId },
+    });
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: loser?.slackUserId ?? "none",
+        text: SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted,
+      },
+    ]);
+  }, 60_000);
+});

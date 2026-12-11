@@ -1,0 +1,92 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import type { Database } from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  PROPOSAL_DRAFT,
+  proposalPressStage,
+  proposalRow,
+  wiredProposalPresses,
+} from "../testing/proposal-press.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+afterAll(async () => {
+  await client.close();
+});
+
+// The API role's interactions as wireSlackInteractions builds them: a signed
+// press of a proposal's [Start] reaches the starter over the database.
+describe("a proposal's [Start] through the API role's interactions", () => {
+  test("a linked member's press starts the proposal once and opens its task as theirs, the session recorded on it", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId, slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    const answer = await wired.press(slackUserId);
+    expect(answer).toEqual({
+      kind: "ok",
+      body: { ok: true },
+      result: "accepted",
+    });
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+
+    expect(wired.created).toHaveLength(1);
+    const [made] = wired.created;
+    expect(made?.input).toMatchObject({
+      body: { message: PROPOSAL_DRAFT.goal },
+      task: {
+        requestText: PROPOSAL_DRAFT.goal,
+        interpretation: {
+          goal: PROPOSAL_DRAFT.goal,
+          doneWhen: PROPOSAL_DRAFT.doneWhen,
+        },
+      },
+    });
+    expect(made?.caller).toMatchObject({ actor: { userId } });
+    expect(
+      wired.asked.filter((request) => request.action === "task.spawn"),
+    ).toHaveLength(1);
+
+    const row = await proposalRow(db, stage.proposalId);
+    expect(row?.state).toBe("started");
+    expect(row?.started_by_user_id).toBe(userId);
+    expect(row?.started_session_id).toBe(made?.sessionId ?? "none");
+    expect(wired.ephemerals).toEqual([]);
+  });
+
+  test("another member pressing after the start opens nothing and is told it already started", async () => {
+    const stage = await proposalPressStage(db);
+    const first = await stage.member();
+    const later = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(first.slackUserId);
+    await wired.results(1);
+    await wired.press(later.slackUserId);
+    expect(await wired.results(2)).toEqual([
+      "proposal:already_started",
+      "proposal:started",
+    ]);
+
+    expect(wired.created).toHaveLength(1);
+    expect((await proposalRow(db, stage.proposalId))?.started_by_user_id).toBe(
+      first.userId,
+    );
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: later.slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted,
+      },
+    ]);
+  });
+});

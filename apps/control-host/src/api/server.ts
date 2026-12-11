@@ -2296,7 +2296,7 @@ const slackInteractions = wireSlackInteractions({
   botApi: slackBotApi,
   authorization,
   agents: slackIdentityStore,
-  links: createPostgresLinkedAccountStore(db),
+  db,
   bindings: surfaceBindingStore,
   pending: pendingRequests,
   sessions,

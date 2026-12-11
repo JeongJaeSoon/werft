@@ -2,11 +2,14 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  SessionId,
   TaskProposalId,
   TaskProposalStartResult,
+  TaskProposalState,
   UserId,
 } from "@werft-ai/contracts";
 import type { ConversationTaskDraft } from "../conversation-tasks.ts";
+import type { StoredSourceSet } from "../source-sets.ts";
 import type {
   OpenTaskWork,
   RecordedTaskProposal,
@@ -60,7 +63,58 @@ export interface TaskProposalStore {
     channelId: string;
     ts: string;
   }): Promise<{ withdrawn: ClosedTaskProposal[] }>;
+  /**
+   * What a press on the proposal's [Start] reads of it, its thread and its
+   * turn, in whatever state it is; null when the agent has no such proposal.
+   */
+  startable(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+  }): Promise<StartableTaskProposal | null>;
+  /**
+   * Moves an open proposal to `expired` on a press of its [Start] where the
+   * channel listens to nothing; true when this press moved it.
+   */
+  expireOnPress(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+  }): Promise<boolean>;
+  /**
+   * Writes the session a started proposal opened, once: true when this call
+   * wrote it, false when the proposal is not started or holds one already.
+   */
+  recordSession(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    sessionId: SessionId;
+  }): Promise<boolean>;
 }
+
+/** A proposal as a press of its [Start] finds it. */
+export type StartableTaskProposal = StartedTaskProposal & {
+  agentId: string;
+  state: TaskProposalState;
+  /** Set once started; the session stays null until it is opened. */
+  startedByUserId: string | null;
+  startedSessionId: string | null;
+  /** The message it is made from, in the topic's thread. */
+  sourceTs: string;
+  /** Its turn's sources, which its task's first turn carries on. */
+  sources: StoredSourceSet | null;
+  sourcesOverflow: boolean;
+  /** Its turn's release, or the agent's active one; null for neither. */
+  releaseId: string | null;
+  thread: {
+    installationId: string;
+    /** The channel's ready binding; null when there is none. */
+    surfaceBindingId: string | null;
+    teamId: string;
+    channelId: string;
+    threadTs: string;
+  };
+  /** A private channel's task is its members'. */
+  shareScope: "private_channel" | null;
+};
 
 export type TaskProposalOpenInput = {
   proposalId: TaskProposalId;
@@ -93,7 +147,9 @@ export type TaskProposalOpen =
 
 export type TaskProposalStart =
   | ({ outcome: "started" } & StartedTaskProposal)
-  | { outcome: Exclude<TaskProposalStartResult, "started"> };
+  | {
+      outcome: Exclude<TaskProposalStartResult, "started" | "refused">;
+    };
 
 /** What a started proposal hands its task. */
 export type StartedTaskProposal = {
