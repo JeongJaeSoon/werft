@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  bootstrapClaimResponseSchema,
-  runtimeConfigSchema,
-} from "@werft-ai/contracts";
+import { bootstrapClaimResponseSchema } from "@werft-ai/contracts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
@@ -76,55 +73,36 @@ function claimWith(
   return { claim, asked };
 }
 
-describe("user variables in the claim, across worker versions", () => {
-  test("a worker that announced user_env gets the values in runtime_config.env", async () => {
-    const { claim, asked } = claimWith(
-      {
-        outcome: "claimed",
-        binding: {
-          ...binding,
-          env: { REGION: "ap-northeast-1", TEAM: "core" },
-        },
-      },
-      { user_env: true },
-    );
-    const response = (await claim) as {
-      runtime_config: Record<string, unknown>;
-    };
-    expect(response.runtime_config.env).toEqual({
-      REGION: "ap-northeast-1",
-      TEAM: "core",
-    });
-    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
-    expect(asked[0]?.userEnv).toBe(true);
-  });
-
-  test("a session without variables claims as before, with no env key, for either kind of worker", async () => {
+// User variables are retired. A worker in the support window still announces
+// `user_env` and still parses `env`; this is what it is answered.
+describe("the claim across worker versions, now that no session takes variables", () => {
+  test("no claim carries env, whether or not the worker announced user_env", async () => {
     for (const capabilities of [undefined, { user_env: true as const }]) {
       const { claim } = claimWith(
         { outcome: "claimed", binding },
         capabilities,
       );
-      const response = (await claim) as {
-        runtime_config: Record<string, unknown>;
-      };
+      const response = bootstrapClaimResponseSchema.parse(await claim);
       expect(Object.keys(response.runtime_config)).not.toContain("env");
-      // What a worker from before `env` parses: its schema is strict.
-      expect(
-        runtimeConfigSchema
-          .omit({ env: true })
-          .safeParse(response.runtime_config).success,
-      ).toBe(true);
+      for (const restore of response.restore_runtime_configs ?? []) {
+        expect(Object.keys(restore)).not.toContain("env");
+      }
     }
   });
 
-  test("a worker that did not announce user_env is not asked to carry values: the claim says unsupported and answers 503", async () => {
-    const { claim, asked } = claimWith({ outcome: "user_env_unsupported" });
-    await expect(claim).rejects.toMatchObject({
-      status: 503,
-      code: "BACKEND_UNAVAILABLE",
-      retryable: true,
-    });
-    expect(asked[0]?.userEnv).toBeUndefined();
+  test("announcing user_env is taken and asks nothing of the claim", async () => {
+    const announced = claimWith(
+      { outcome: "claimed", binding },
+      { user_env: true },
+    );
+    const silent = claimWith({ outcome: "claimed", binding });
+    await announced.claim;
+    await silent.claim;
+    expect(announced.asked).toHaveLength(1);
+    // The tokens each claim issues differ; what it asks for does not.
+    const asks = (input: ClaimInput | undefined) =>
+      Object.keys(input ?? {}).sort();
+    expect(asks(announced.asked[0])).toEqual(asks(silent.asked[0]));
+    expect(asks(announced.asked[0])).not.toContain("userEnv");
   });
 });

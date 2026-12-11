@@ -15,15 +15,14 @@ export const LEGACY_CONFIG_TOKEN = "legacy-config-carries-no-credential";
 /**
  * A config as `sessions.legacy_runtime_configs` holds it: one a session ran
  * before its model moved, when models still moved, kept so a checkpoint made
- * under it restores. Without the credentials, MCP servers and variables a
- * claim sets itself, none of which a digest reads.
+ * under it restores. Without the credentials and MCP servers a claim sets
+ * itself, neither of which a digest reads.
  */
 export function storableLegacyConfig(config: RuntimeConfig): RuntimeConfig {
   const {
     disallowed_tools: _denied,
     // Re-merged at every claim from the rules saved then, like the denies.
     engine_settings: _settings,
-    env: _env,
     extensions: _extensions,
     mcp_servers: _mcp,
     ...kept

@@ -17,8 +17,10 @@ export const workerCapabilitiesSchema = z
      */
     platform_tool_trust: z.literal(true).optional(),
     /**
-     * `runtime_config` may carry `env`, the user variables the engine process
-     * is started with.
+     * `runtime_config` could carry `env`, the user variables the engine
+     * process was started with. User variables are retired: the server sends
+     * no `env` and ignores the key, which a worker in the support window may
+     * still announce.
      */
     user_env: z.literal(true).optional(),
     /**

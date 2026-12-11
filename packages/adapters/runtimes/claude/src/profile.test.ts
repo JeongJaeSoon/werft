@@ -151,19 +151,6 @@ describe("runtime profiles", () => {
         host,
       ),
     ).not.toHaveProperty("CLAUDE_CODE_DISABLE_AUTO_MEMORY");
-    // A user variable cannot stand in for it either way: the name is reserved.
-    for (const memoryDirectory of [undefined, "/tenant/home/.memory"]) {
-      expect(() =>
-        runtimeEnvironment(
-          {
-            ...baseConfig,
-            ...(memoryDirectory === undefined ? {} : { memoryDirectory }),
-            userEnvironment: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" },
-          },
-          host,
-        ),
-      ).toThrow("reserved name");
-    }
   });
 
   test("builds a minimal direct API environment without copying the host", () => {
@@ -198,101 +185,32 @@ describe("runtime profiles", () => {
     ).toEqual([]);
   });
 
-  describe("user variables", () => {
-    const host = { PATH: "/bin", LANG: "C.UTF-8" };
-
-    test("an ordinary name reaches the engine next to the platform's keys", () => {
-      const withUser = runtimeEnvironment(
-        {
-          ...baseConfig,
-          userEnvironment: { REGION: "eu", TEAM_TOKEN_NAME: "x" },
-        },
-        host,
-      );
-      expect(withUser).toEqual({
-        ...runtimeEnvironment(baseConfig, host),
-        REGION: "eu",
-        TEAM_TOKEN_NAME: "x",
-      });
-    });
-
-    test("the engine's tool search is never turned off by the platform, and a user may set it", () => {
-      const off = [
-        "ENABLE_TOOL_SEARCH",
-        "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
-      ];
-      const behindProxy: ClaudeRuntimeConfig = {
-        ...baseConfig,
-        profile: {
-          ...baseConfig.profile,
-          endpoint: "https://gateway.example.com",
-        },
-        compactionOff: true,
-        maxOutputTokens: 8_000,
-        providerMaxRetries: 2,
-        trustedCaBundle: "/etc/egress/ca.pem",
-        memoryDirectory: "/tenant/home/.memory",
-      };
-      for (const config of [baseConfig, behindProxy]) {
-        const environment = runtimeEnvironment(config, {
-          ...host,
-          ENABLE_TOOL_SEARCH: "false",
-          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
-        });
-        for (const name of off) expect(environment).not.toHaveProperty(name);
-      }
-      expect(
-        runtimeEnvironment(
-          { ...baseConfig, userEnvironment: { ENABLE_TOOL_SEARCH: "auto:5" } },
-          host,
-        ).ENABLE_TOOL_SEARCH,
-      ).toBe("auto:5");
-    });
-
-    test("without variables the environment is what it was", () => {
-      expect(
-        runtimeEnvironment({ ...baseConfig, userEnvironment: {} }, host),
-      ).toEqual(runtimeEnvironment(baseConfig, host));
-    });
-
-    // The adapter sets some of these only when its config says so, so a
-    // user value would survive for them if the list did not refuse it.
-    test.each([
-      "PATH",
-      "HOME",
-      "CLAUDE_CONFIG_DIR",
-      "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-      "CLAUDE_CODE_MAX_RETRIES",
-      "ANTHROPIC_BASE_URL",
-      "ANTHROPIC_AUTH_TOKEN",
-      "NODE_EXTRA_CA_CERTS",
-      "HTTPS_PROXY",
-      "NO_PROXY",
-      "GIT_AUTHOR_NAME",
-    ])(
-      "%s is refused before the engine starts, without echoing a value",
-      (name) => {
-        let message = "";
-        try {
-          runtimeEnvironment(
-            { ...baseConfig, userEnvironment: { [name]: "never-print-this" } },
-            host,
-          );
-        } catch (error) {
-          message = error instanceof Error ? error.message : String(error);
-        }
-        expect(message).toContain(name);
-        expect(message).not.toContain("never-print-this");
+  test("the engine's tool search is never turned off by the platform", () => {
+    const off = [
+      "ENABLE_TOOL_SEARCH",
+      "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+    ];
+    const behindProxy: ClaudeRuntimeConfig = {
+      ...baseConfig,
+      profile: {
+        ...baseConfig.profile,
+        endpoint: "https://gateway.example.com",
       },
-    );
-
-    test("the engine's key descriptor stays 3 whatever the user sends", () => {
-      const environment = runtimeEnvironment(
-        { ...baseConfig, userEnvironment: { REGION: "eu" } },
-        host,
-      );
-      expect(environment.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR).toBe("3");
-    });
+      compactionOff: true,
+      maxOutputTokens: 8_000,
+      providerMaxRetries: 2,
+      trustedCaBundle: "/etc/egress/ca.pem",
+      memoryDirectory: "/tenant/home/.memory",
+    };
+    for (const config of [baseConfig, behindProxy]) {
+      const environment = runtimeEnvironment(config, {
+        PATH: "/bin",
+        LANG: "C.UTF-8",
+        ENABLE_TOOL_SEARCH: "false",
+        CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
+      });
+      for (const name of off) expect(environment).not.toHaveProperty(name);
+    }
   });
 
   test("forwards the host's egress proxy variables and nothing else", () => {

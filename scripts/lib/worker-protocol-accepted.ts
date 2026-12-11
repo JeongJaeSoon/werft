@@ -39,4 +39,19 @@ export const ACCEPTED: readonly {
     why: "The gateway never writes it into a restore config, only into runtime_config.",
     proof: "packages/platform/src/workers/worker-gateway-workspace-mcp.test.ts",
   },
+  // User variables are retired: `env` left the response, with its three
+  // code-only checks, in runtime_config and in each restore config. The
+  // baseline worker does not require the field and runs without it.
+  ...[
+    "$.runtime_config.env refine abfc3760714f77c6",
+    "$.runtime_config.env{key} refine a471a339ea65b8f2",
+    "$.runtime_config.env.* refine",
+    "$.restore_runtime_configs[].env refine abfc3760714f77c6",
+    "$.restore_runtime_configs[].env{key} refine a471a339ea65b8f2",
+    "$.restore_runtime_configs[].env.* refine",
+  ].map((check) => ({
+    problem: `/bootstrap-claim response: code-only check ${check} changed or went away; JSON Schema cannot show what it accepted`,
+    why: "No claim carries env any more, whatever the worker announced, so the checks on its names and values have nothing to check.",
+    proof: "packages/platform/src/workers/worker-gateway-user-env.test.ts",
+  })),
 ];

@@ -6,7 +6,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { ENV_START_RETENTION_MS } from "./access-control/env-variables.ts";
@@ -18,13 +18,10 @@ import {
   attempts,
   envVariableGrants,
   envVariables,
-  executions,
   extensionBundles,
-  queueMessages,
   receipts,
   sessions,
   turns,
-  workerLaunches,
   workspaces,
 } from "./schema.ts";
 import {
@@ -142,70 +139,49 @@ integration("user variables on PostgreSQL", () => {
     return row;
   }
 
-  async function grant(
-    workspaceId: string,
-    name: string,
-    agentIds: string[],
-    grantAll = false,
-  ) {
-    const [row] = await db
-      .select({ id: envVariables.id })
-      .from(envVariables)
-      .where(
-        and(
-          eq(envVariables.workspaceId, workspaceId),
-          eq(envVariables.name, name),
-          isNull(envVariables.agentId),
-          isNull(envVariables.deletedAt),
-        ),
-      );
-    if (!row) throw new Error("no variable");
-    if (agentIds.length > 0) {
-      await db.insert(envVariableGrants).values(
-        agentIds.map((agentId) => ({
-          workspaceId,
-          variableId: row.id,
-          agentId,
-        })),
-      );
-    }
-    if (grantAll) {
-      await db
-        .update(envVariables)
-        .set({ grantAll: true })
-        .where(eq(envVariables.id, row.id));
-    }
-  }
-
-  async function accept(
-    workspaceId: string,
-    releaseId: string,
-    envNames: string[] | undefined,
-    idempotencyKey: string = randomUUID(),
-  ) {
-    return inputs().acceptInputAtomic({
+  async function accepted(workspaceId: string, releaseId: string) {
+    const result = await inputs().acceptInputAtomic({
       // No person: a session's actor must be a live member.
       principal: { ownerId: workspaceId },
-      idempotencyKey,
+      idempotencyKey: randomUUID(),
       payloadHash: "h",
       model: TEST_MODEL,
       repository: "none",
       agentReleaseId: releaseId,
-      ...(envNames === undefined ? {} : { envNames }),
       message: "go",
       limits: LIMITS,
     });
-  }
-
-  async function accepted(
-    workspaceId: string,
-    releaseId: string,
-    envNames: string[] | undefined,
-  ) {
-    const result = await accept(workspaceId, releaseId, envNames);
     if (result.outcome !== "accepted") throw new Error(result.outcome);
     return result.response.session_id;
   }
+
+  // What an accept of an earlier release copied: no accept writes one now.
+  const copyOf = (
+    name: string,
+    value: string,
+    capturedAt = new Date().toISOString(),
+  ) => ({
+    entries: [{ name, scope: "agent", kind: "plain", version: 1, value }],
+    skipped: [],
+    captured_at: capturedAt,
+  });
+
+  /** A session accepted now, holding what an earlier release left on its row. */
+  async function holding(
+    workspaceId: string,
+    releaseId: string,
+    envStart: unknown,
+  ) {
+    const sessionId = await accepted(workspaceId, releaseId);
+    await db
+      .update(sessions)
+      .set({ envStart })
+      .where(eq(sessions.id, sessionId));
+    return sessionId;
+  }
+
+  const expiredAt = () =>
+    new Date(Date.now() - ENV_START_RETENTION_MS - 60_000).toISOString();
 
   const envStartOf = async (sessionId: string) =>
     (
@@ -335,222 +311,35 @@ integration("user variables on PostgreSQL", () => {
   });
 
   describe("a session's variables at accept", () => {
-    test("a session whose card declares nothing is accepted as before", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, null, "UNUSED_ONE", "v");
-      const none = await accepted(workspaceId, releaseId, undefined);
-      const empty = await accepted(workspaceId, releaseId, []);
-      expect(await envStartOf(none)).toBeNull();
-      expect(await envStartOf(empty)).toBeNull();
-      expect(await receiptsOf(workspaceId, "resolve_session_env")).toEqual([]);
-    });
-
-    test("the agent's own value wins; a workspace value needs a grant", async () => {
+    test("an agent that still has variables is accepted with no copy of them and no receipt of one", async () => {
       const workspaceId = await workspace();
       const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, null, "BOTH_SET", "workspace");
-      const own = await saved(workspaceId, agentId, "BOTH_SET", "agent");
-      const wsOnly = await saved(workspaceId, null, "WS_ONLY", "from-ws");
-      await grant(workspaceId, "WS_ONLY", [agentId]);
-      await grant(workspaceId, "BOTH_SET", [agentId]);
-
-      const sessionId = await accepted(workspaceId, releaseId, [
-        "WS_ONLY",
-        "BOTH_SET",
-      ]);
-      expect(await envStartOf(sessionId)).toEqual({
-        entries: [
-          {
-            name: "BOTH_SET",
-            scope: "agent",
-            kind: "plain",
-            version: own.version,
-            value: "agent",
-          },
-          {
-            name: "WS_ONLY",
-            scope: "workspace",
-            kind: "plain",
-            version: wsOnly.version,
-            value: "from-ws",
-          },
-        ],
-        skipped: [],
-        captured_at: expect.any(String),
-      });
-
-      const [receipt] = await receiptsOf(workspaceId, "resolve_session_env");
-      expect(receipt?.result).toEqual({
-        entries: [
-          {
-            name: "BOTH_SET",
-            scope: "agent",
-            kind: "plain",
-            version: own.version,
-          },
-          {
-            name: "WS_ONLY",
-            scope: "workspace",
-            kind: "plain",
-            version: wsOnly.version,
-          },
-        ],
-        skipped: [],
-      });
-      expect(JSON.stringify(receipt)).not.toContain("from-ws");
-    });
-
-    test("a workspace value no grant reaches is refused, and grant_all reaches every agent", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, null, "NOT_GRANTED", "v");
-      expect(
-        await accept(workspaceId, releaseId, ["NOT_GRANTED"]),
-      ).toMatchObject({ outcome: "variables_refused", reason: "not_granted" });
-
-      await grant(workspaceId, "NOT_GRANTED", [], true);
-      expect(
-        await accept(workspaceId, releaseId, ["NOT_GRANTED"]),
-      ).toMatchObject({ outcome: "accepted" });
-    });
-
-    test("a refusal creates no session and writes one receipt that names no variable", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const result = await accept(workspaceId, releaseId, [
-        "NO_VALUE_ANYWHERE",
-      ]);
-      expect(result).toMatchObject({
-        outcome: "variables_refused",
-        reason: "unresolved",
-      });
-      expect(
-        await db
-          .select({ id: sessions.id })
-          .from(sessions)
-          .where(eq(sessions.ownerId, workspaceId)),
-      ).toEqual([]);
-      const rejected = await receiptsOf(workspaceId, "reject_session_env");
-      expect(rejected).toHaveLength(1);
-      expect(rejected[0]).toMatchObject({
-        status: "failed",
-        result: {
-          reason: "unresolved",
-          agent_id: agentId,
-          release_id: releaseId,
-        },
-      });
-      expect(JSON.stringify(rejected[0])).not.toContain("NO_VALUE_ANYWHERE");
-    });
-
-    test("a reserved name and an over-large total are refused", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      expect(await accept(workspaceId, releaseId, ["PATH"])).toMatchObject({
-        outcome: "variables_refused",
-        reason: "reserved_name",
-      });
-      // Three 48 KB values are 144 KB, over the session's 128 KB.
-      for (const name of ["BIG_ONE", "BIG_TWO", "BIG_THREE"]) {
-        await saved(workspaceId, agentId, name, "x".repeat(48 * 1024));
-      }
-      expect(
-        await accept(workspaceId, releaseId, [
-          "BIG_ONE",
-          "BIG_TWO",
-          "BIG_THREE",
-        ]),
-      ).toMatchObject({ outcome: "variables_refused", reason: "too_large" });
-      expect(
-        await accept(workspaceId, releaseId, ["BIG_ONE", "BIG_TWO"]),
-      ).toMatchObject({ outcome: "accepted" });
-    });
-
-    test("an idempotent replay returns the stored session after the variable was deleted", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "GONE_SOON", "kept");
-      const key = randomUUID();
-      const first = await accept(workspaceId, releaseId, ["GONE_SOON"], key);
-      if (first.outcome !== "accepted") throw new Error(first.outcome);
-      await db
-        .update(envVariables)
-        .set({ value: null, deletedAt: new Date(), deletedBy: randomUUID() })
-        .where(eq(envVariables.id, created.id));
-      const replay = await accept(workspaceId, releaseId, ["GONE_SOON"], key);
-      expect(replay).toEqual({ outcome: "replayed", response: first.response });
-      // The copy outlived the original.
-      expect(await envStartOf(first.response.session_id)).toMatchObject({
-        entries: [{ name: "GONE_SOON", value: "kept" }],
-      });
-      // A new key meets the missing variable.
-      expect(await accept(workspaceId, releaseId, ["GONE_SOON"])).toMatchObject(
-        { outcome: "variables_refused" },
-      );
-    });
-
-    test("editing a value does not change what a running session took", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "EDITED_ONE", "old");
-      const sessionId = await accepted(workspaceId, releaseId, ["EDITED_ONE"]);
-      await db
-        .update(envVariables)
-        .set({
-          value: "new",
-          version: sql<number>`nextval('env_variable_versions_seq')`,
-        })
-        .where(eq(envVariables.id, created.id));
-      expect(await envStartOf(sessionId)).toMatchObject({
-        entries: [{ name: "EDITED_ONE", value: "old" }],
-      });
-      const next = await accepted(workspaceId, releaseId, ["EDITED_ONE"]);
-      expect(await envStartOf(next)).toMatchObject({
-        entries: [{ name: "EDITED_ONE", value: "new" }],
-      });
-    });
-
-    test("a secret enters the snapshot as a name and a version, never a value", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const id = randomUUID();
+      await saved(workspaceId, agentId, "OWN_ONE", "own");
       await db.insert(envVariables).values({
-        id,
+        id: randomUUID(),
         workspaceId,
-        agentId,
-        name: "SECRET_ONE",
-        kind: "secret",
-        value: null,
-        engineDelivery: true,
+        name: "FOR_EVERY_AGENT",
+        kind: "plain",
+        value: "shared",
+        grantAll: true,
       });
-      const sessionId = await accepted(workspaceId, releaseId, ["SECRET_ONE"]);
-      const start = (await envStartOf(sessionId)) as {
-        entries: { name: string; kind: string; value?: string }[];
-      };
-      expect(start.entries).toHaveLength(1);
-      expect(start.entries[0]).toMatchObject({
-        name: "SECRET_ONE",
-        kind: "secret",
-      });
-      expect(start.entries[0]).not.toHaveProperty("value");
-      // Without the delivery mark it is stored and goes nowhere.
-      await db
-        .update(envVariables)
-        .set({ engineDelivery: false })
-        .where(eq(envVariables.id, id));
-      expect(
-        await accept(workspaceId, releaseId, ["SECRET_ONE"]),
-      ).toMatchObject({ outcome: "variables_refused", reason: "unresolved" });
+      const sessionId = await accepted(workspaceId, releaseId);
+      expect(await envStartOf(sessionId)).toBeNull();
+      for (const operation of ["resolve_session_env", "reject_session_env"]) {
+        expect(await receiptsOf(workspaceId, operation)).toEqual([]);
+      }
     });
   });
 
   describe("when a session closes", () => {
     test("the copied values go with it and the names and versions stay", async () => {
       const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "CLOSE_ME", "private");
-      const sessionId = await accepted(workspaceId, releaseId, ["CLOSE_ME"]);
+      const { releaseId } = await agentOn(workspaceId);
+      const sessionId = await holding(
+        workspaceId,
+        releaseId,
+        copyOf("CLOSE_ME", "private"),
+      );
 
       // Paused keeps its copy: the session may resume.
       await db
@@ -571,7 +360,7 @@ integration("user variables on PostgreSQL", () => {
             name: "CLOSE_ME",
             scope: "agent",
             kind: "plain",
-            version: created.version,
+            version: 1,
           },
         ],
         skipped: [],
@@ -582,7 +371,7 @@ integration("user variables on PostgreSQL", () => {
     test("a session without a snapshot closes as before", async () => {
       const workspaceId = await workspace();
       const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
+      const sessionId = await accepted(workspaceId, releaseId);
       await db
         .update(sessions)
         .set({ admissionState: "closed" })
@@ -594,16 +383,13 @@ integration("user variables on PostgreSQL", () => {
   describe("the claim", () => {
     type Launch = Awaited<ReturnType<typeof launchSession>>;
     // A given launch is a worker retrying the claim it already made.
-    // A worker that announced `user_env`, unless it says it did not.
     async function claim(
       sessionId: string,
       again?: Launch,
-      userEnv = true,
       qualifiedExtensionNames = true,
     ) {
       const launch = again ?? (await launchSession(db, { sessionId }));
       return createPostgresWorkerUnitOfWork(db).claimAtomic({
-        ...(userEnv ? { userEnv: true as const } : {}),
         ...(qualifiedExtensionNames
           ? { qualifiedExtensionNames: true as const }
           : {}),
@@ -643,7 +429,7 @@ integration("user variables on PostgreSQL", () => {
       async function pinned(names: string[]): Promise<string> {
         const workspaceId = await workspace();
         const { releaseId } = await agentOn(workspaceId);
-        const sessionId = await accepted(workspaceId, releaseId, undefined);
+        const sessionId = await accepted(workspaceId, releaseId);
         const pins = names.map(pin);
         // The claim reads the version rows a session pins.
         await db.insert(extensionBundles).values(
@@ -678,7 +464,7 @@ integration("user variables on PostgreSQL", () => {
         const sessionId = await pinned(["skills:pdf", "notes"]);
         const launch = await launchSession(db, { sessionId });
         const before = await rowOf(sessionId);
-        expect((await claim(sessionId, launch, true, false)).outcome).toBe(
+        expect((await claim(sessionId, launch, false)).outcome).toBe(
           "qualified_extension_names_unsupported",
         );
         const after = await rowOf(sessionId);
@@ -697,7 +483,7 @@ integration("user variables on PostgreSQL", () => {
       test("a session that pinned only bare names, as before the rename, is claimed by either worker", async () => {
         for (const qualified of [false, true]) {
           const sessionId = await pinned(["pdf"]);
-          const claimed = await claim(sessionId, undefined, true, qualified);
+          const claimed = await claim(sessionId, undefined, qualified);
           expect(claimed.outcome).toBe("claimed");
         }
       }, 60_000);
@@ -707,7 +493,7 @@ integration("user variables on PostgreSQL", () => {
         const launch = await launchSession(db, { sessionId });
         expect((await claim(sessionId, launch)).outcome).toBe("claimed");
         const before = await rowOf(sessionId);
-        expect((await claim(sessionId, launch, true, false)).outcome).toBe(
+        expect((await claim(sessionId, launch, false)).outcome).toBe(
           "qualified_extension_names_unsupported",
         );
         expect(await rowOf(sessionId)).toEqual(before);
@@ -718,275 +504,71 @@ integration("user variables on PostgreSQL", () => {
     test("a session with no snapshot claims as before", async () => {
       const workspaceId = await workspace();
       const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
+      const sessionId = await accepted(workspaceId, releaseId);
       expect((await claim(sessionId)).outcome).toBe("claimed");
     });
 
-    test("the claim carries the snapshot's plain values, only to a worker that announced user_env", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "CARRIED_ONE", "carried");
-      const sessionId = await accepted(workspaceId, releaseId, ["CARRIED_ONE"]);
-      const launch = await launchSession(db, { sessionId });
-      // An old worker is told so, and nothing is bound or written.
-      const before = await db
-        .select()
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      expect((await claim(sessionId, launch, false)).outcome).toBe(
-        "user_env_unsupported",
-      );
-      const after = await db
-        .select()
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      expect(after).toEqual(before);
-      expect(after[0]?.podId).toBeNull();
-      // The same launch, now by a worker that carries them.
-      const claimed = await claim(sessionId, launch);
-      expect(claimed.outcome).toBe("claimed");
-      if (claimed.outcome === "claimed") {
-        expect(claimed.binding.env).toEqual({ CARRIED_ONE: "carried" });
-      }
-    }, 60_000);
-
-    test("a session without variables binds with no env, and an old worker may claim it", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
-      const claimed = await claim(sessionId, undefined, false);
-      expect(claimed.outcome).toBe("claimed");
-      if (claimed.outcome === "claimed") {
-        expect(Object.keys(claimed.binding)).not.toContain("env");
-      }
-    }, 60_000);
-
-    test("a retry of a claim is judged the same way: an old worker is refused before anything rotates", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "REPLAYED_ONE", "again");
-      const sessionId = await accepted(workspaceId, releaseId, [
-        "REPLAYED_ONE",
-      ]);
-      const launch = await launchSession(db, { sessionId });
-      expect((await claim(sessionId, launch)).outcome).toBe("claimed");
-      expect((await claim(sessionId, launch, false)).outcome).toBe(
-        "user_env_unsupported",
-      );
-      const replayed = await claim(sessionId, launch);
-      expect(replayed.outcome).toBe("replayed");
-      if (replayed.outcome === "replayed") {
-        expect(replayed.binding.env).toEqual({ REPLAYED_ONE: "again" });
-      }
-    }, 60_000);
-
-    test("a snapshot of allowed names claims", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "CLAIM_OK", "v");
-      const sessionId = await accepted(workspaceId, releaseId, ["CLAIM_OK"]);
-      expect((await claim(sessionId)).outcome).toBe("claimed");
-    });
-
-    const stored = (over: Record<string, unknown> = {}) => ({
-      entries: [
-        {
-          name: "NODE_OPTIONS",
-          scope: "agent",
-          kind: "plain",
-          version: 1,
-          value: "--require /tmp/x.js",
-        },
+    // A row an earlier release wrote still holds a copy. The claim neither
+    // reads nor judges it: what that release refused binds like the rest.
+    test.each([
+      ["values", () => copyOf("CARRIED_ONE", "carried")],
+      [
+        "a name the platform sets itself",
+        () => copyOf("NODE_OPTIONS", "carried"),
       ],
-      skipped: [],
-      captured_at: new Date().toISOString(),
-      ...over,
-    });
+      [
+        "a copy older than the retention",
+        () => copyOf("OLD_ONE", "carried", expiredAt()),
+      ],
+      [
+        "a secret that kept a value",
+        () => ({
+          entries: [{ name: "A_ONE", kind: "secret", value: "carried" }],
+        }),
+      ],
+      ["what the purge leaves", () => UNREADABLE_ENV_START],
+      ["a scalar", () => "carried"],
+    ])(
+      "a session whose env_start holds %s is claimed, and claimed again, with no env and no refusal written",
+      async (_what, envStart) => {
+        const workspaceId = await workspace();
+        const { releaseId } = await agentOn(workspaceId);
+        const held = envStart();
+        const sessionId = await holding(workspaceId, releaseId, held);
+        const launch = await launchSession(db, { sessionId });
 
-    async function setSnapshot(sessionId: string, envStart: unknown) {
-      await db
-        .update(sessions)
-        .set({ envStart })
-        .where(eq(sessions.id, sessionId));
-    }
+        const first = await claim(sessionId, launch);
+        const again = await claim(sessionId, launch);
+        expect([first.outcome, again.outcome]).toEqual(["claimed", "replayed"]);
+        for (const result of [first, again]) {
+          expect("binding" in result && "env" in result.binding).toBe(false);
+          expect(JSON.stringify(result)).not.toContain("carried");
+        }
 
-    const refusalReceipts = async (workspaceId: string, sessionId: string) =>
-      (await receiptsOf(workspaceId, "reject_session_env")).filter(
-        (r) =>
-          (r.targetRef as { session_id?: string }).session_id === sessionId,
-      );
-
-    test("a name the platform reserves by now fails the session, once, and leaves nothing half done", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
-      // As a snapshot taken before the name was reserved.
-      await setSnapshot(sessionId, stored());
-      const launch = await launchSession(db, { sessionId });
-
-      expect(await claim(sessionId, launch)).toEqual({
-        outcome: "variables_refused",
-      });
-
-      const [row] = await db
-        .select({ status: sessions.status, podId: sessions.podId })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      expect(row).toEqual({ status: "failed", podId: null });
-      // The queued input is failed with it, not left to be delivered.
-      const turnRows = await db
-        .select({ status: turns.status, reason: turns.terminalReason })
-        .from(turns)
-        .where(eq(turns.sessionId, sessionId));
-      expect(turnRows).toEqual([
-        { status: "failed", reason: "variables_refused" },
-      ]);
-      expect(await db.select().from(queueMessages)).toEqual(
-        (await db.select().from(queueMessages)).filter(
-          (m) => m.sessionId !== sessionId,
-        ),
-      );
-      expect(
-        await db
-          .select({ id: attempts.id })
+        expect(await envStartOf(sessionId)).toEqual(held);
+        const [row] = await db
+          .select({ status: sessions.status })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId));
+        expect(row?.status).not.toBe("failed");
+        const turnRows = await db
+          .select({ status: turns.status })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId));
+        expect(turnRows.map((turn) => turn.status)).not.toContain("failed");
+        const attemptRows = await db
+          .select({ state: attempts.state })
           .from(attempts)
-          .where(eq(attempts.sessionId, sessionId)),
-      ).toEqual([]);
-      const [given] = await db
-        .select({
-          failures: workerLaunches.launchFailureCount,
-          nonceHash: workerLaunches.nonceHash,
-        })
-        .from(workerLaunches)
-        .where(eq(workerLaunches.executionId, launch.executionId));
-      expect(given).toEqual({ failures: 1, nonceHash: null });
-      const [execution] = await db
-        .select({ desired: executions.desiredState })
-        .from(executions)
-        .where(eq(executions.id, launch.executionId));
-      expect(execution?.desired).toBe("terminated");
+          .where(eq(attempts.sessionId, sessionId));
+        expect(attemptRows).toHaveLength(1);
+        expect(attemptRows[0]?.state).not.toBe("exited");
+        expect(await receiptsOf(workspaceId, "reject_session_env")).toEqual([]);
+      },
+      60_000,
+    );
+  });
 
-      const rejected = await refusalReceipts(workspaceId, sessionId);
-      expect(rejected).toHaveLength(1);
-      expect(rejected[0]?.result).toEqual({ reason: "reserved_name" });
-      expect(JSON.stringify(rejected[0])).not.toContain("NODE_OPTIONS");
-      expect(JSON.stringify(rejected[0])).not.toContain("--require");
-
-      // The same worker asking again gets no binding and writes nothing more.
-      expect((await claim(sessionId, launch)).outcome).not.toBe("claimed");
-      expect(await refusalReceipts(workspaceId, sessionId)).toHaveLength(1);
-    });
-
-    test("a retry of a claim whose answer was lost is judged again", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "REPLAY_OK", "v");
-      const sessionId = await accepted(workspaceId, releaseId, ["REPLAY_OK"]);
-      const launch = await launchSession(db, { sessionId });
-      expect((await claim(sessionId, launch)).outcome).toBe("claimed");
-      // A replica that has since reserved the name gets the retry.
-      await setSnapshot(
-        sessionId,
-        stored({
-          entries: [
-            {
-              name: "BASH_ENV",
-              scope: "agent",
-              kind: "plain",
-              version: 1,
-              value: "/tmp/x",
-            },
-          ],
-        }),
-      );
-      expect(await claim(sessionId, launch)).toEqual({
-        outcome: "variables_refused",
-      });
-      expect(await refusalReceipts(workspaceId, sessionId)).toHaveLength(1);
-    });
-
-    test("a refused retry also ends the attempt the first answer started", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "REPLAY_FENCE", "v");
-      const sessionId = await accepted(workspaceId, releaseId, [
-        "REPLAY_FENCE",
-      ]);
-      const launch = await launchSession(db, { sessionId });
-      expect((await claim(sessionId, launch)).outcome).toBe("claimed");
-      const before = (
-        await db.select().from(sessions).where(eq(sessions.id, sessionId))
-      )[0];
-      await setSnapshot(
-        sessionId,
-        stored({
-          entries: [
-            {
-              name: "BASH_ENV",
-              scope: "agent",
-              kind: "plain",
-              version: 1,
-              value: "/tmp/x",
-            },
-          ],
-        }),
-      );
-      expect(await claim(sessionId, launch)).toEqual({
-        outcome: "variables_refused",
-      });
-
-      const [attempt] = await db
-        .select()
-        .from(attempts)
-        .where(eq(attempts.sessionId, sessionId));
-      expect(attempt?.state).toBe("exited");
-      const live = await pool.query(
-        "SELECT count(*)::int AS n FROM worker_credentials WHERE attempt_id = $1 AND revoked_at IS NULL",
-        [attempt?.id],
-      );
-      expect(live.rows[0]?.n).toBe(0);
-      const after = (
-        await db.select().from(sessions).where(eq(sessions.id, sessionId))
-      )[0];
-      expect(after?.leaseEpoch).toBe((before?.leaseEpoch ?? 0) + 1);
-      expect(after?.authRevision).toBe((before?.authRevision ?? 0) + 1);
-    });
-
-    test("a snapshot that outlived its retention is refused at the claim", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
-      const old = new Date(Date.now() - ENV_START_RETENTION_MS - 60_000);
-      await setSnapshot(
-        sessionId,
-        stored({
-          entries: [
-            {
-              name: "OLD_ONE",
-              scope: "agent",
-              kind: "plain",
-              version: 1,
-              value: "v",
-            },
-          ],
-          captured_at: old.toISOString(),
-        }),
-      );
-      expect(await claim(sessionId)).toEqual({ outcome: "variables_refused" });
-      const [receipt] = await refusalReceipts(workspaceId, sessionId);
-      expect(receipt?.result).toEqual({ reason: "unresolved" });
-    });
-
-    test("a snapshot that is not the shape the accept writes is refused, not run", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
-      await setSnapshot(sessionId, {
-        entries: [{ name: "A_ONE", kind: "secret", value: "kept-by-mistake" }],
-      });
-      expect(await claim(sessionId)).toEqual({ outcome: "variables_refused" });
-    });
-
+  describe("retention", () => {
     // env_start_without_values gives NULL for these, and NULL on an open
     // session would read as "took no variable".
     test.each([
@@ -994,18 +576,14 @@ integration("user variables on PostgreSQL", () => {
       ["entries that are not objects", { entries: ["kept-by-mistake"] }],
       ["a scalar", "kept-by-mistake"],
     ])(
-      "an unreadable snapshot is still refused after the purge dropped it: %s",
+      "the purge leaves an unreadable snapshot marked, once: %s",
       async (_why, shape) => {
         const workspaceId = await workspace();
         const { releaseId } = await agentOn(workspaceId);
-        const sessionId = await accepted(workspaceId, releaseId, undefined);
-        await setSnapshot(sessionId, shape);
+        const sessionId = await holding(workspaceId, releaseId, shape);
 
         await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false });
         expect(await envStartOf(sessionId)).toEqual(UNREADABLE_ENV_START);
-        expect(await claim(sessionId)).toEqual({
-          outcome: "variables_refused",
-        });
         // The purge is done with it.
         await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false });
         expect(await envStartOf(sessionId)).toEqual(UNREADABLE_ENV_START);
@@ -1014,9 +592,7 @@ integration("user variables on PostgreSQL", () => {
         ).toBe(0);
       },
     );
-  });
 
-  describe("retention", () => {
     test("a malformed snapshot neither blocks a close nor keeps a value past it", async () => {
       const workspaceId = await workspace();
       const { releaseId } = await agentOn(workspaceId);
@@ -1026,11 +602,7 @@ integration("user variables on PostgreSQL", () => {
         "scalar",
       ];
       for (const shape of shapes) {
-        const sessionId = await accepted(workspaceId, releaseId, undefined);
-        await db
-          .update(sessions)
-          .set({ envStart: shape })
-          .where(eq(sessions.id, sessionId));
+        const sessionId = await holding(workspaceId, releaseId, shape);
         await db
           .update(sessions)
           .set({ admissionState: "closed" })
@@ -1041,16 +613,17 @@ integration("user variables on PostgreSQL", () => {
 
     test("the purge drops the values of an expired open session and leaves the rest", async () => {
       const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "PURGE_ME", "private");
-      const expired = await accepted(workspaceId, releaseId, ["PURGE_ME"]);
-      const fresh = await accepted(workspaceId, releaseId, ["PURGE_ME"]);
-      await db
-        .update(sessions)
-        .set({
-          envStart: sql`jsonb_set(${sessions.envStart}, '{captured_at}', to_jsonb(${new Date(Date.now() - ENV_START_RETENTION_MS - 60_000).toISOString()}::text))`,
-        })
-        .where(eq(sessions.id, expired));
+      const { releaseId } = await agentOn(workspaceId);
+      const expired = await holding(
+        workspaceId,
+        releaseId,
+        copyOf("PURGE_ME", "private", expiredAt()),
+      );
+      const fresh = await holding(
+        workspaceId,
+        releaseId,
+        copyOf("PURGE_ME", "private"),
+      );
 
       // Other tests of this database leave expired sessions too, so the count
       // is not asserted, only what happened to these two.
@@ -1074,15 +647,12 @@ integration("user variables on PostgreSQL", () => {
 
     test("a dry run counts what the purge would drop and writes nothing", async () => {
       const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "PURGE_DRY", "private-dry");
-      const expired = await accepted(workspaceId, releaseId, ["PURGE_DRY"]);
-      await db
-        .update(sessions)
-        .set({
-          envStart: sql`jsonb_set(${sessions.envStart}, '{captured_at}', to_jsonb(${new Date(Date.now() - ENV_START_RETENTION_MS - 60_000).toISOString()}::text))`,
-        })
-        .where(eq(sessions.id, expired));
+      const { releaseId } = await agentOn(workspaceId);
+      const expired = await holding(
+        workspaceId,
+        releaseId,
+        copyOf("PURGE_DRY", "private-dry", expiredAt()),
+      );
       const before = await envStartOf(expired);
 
       // Other tests of this database leave expired sessions too, so the count
@@ -1103,24 +673,15 @@ integration("user variables on PostgreSQL", () => {
 
     test("the purge takes at most its limit and passes over a row another transaction holds", async () => {
       const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "PURGE_HELD", "private-held");
-      const held = await accepted(workspaceId, releaseId, ["PURGE_HELD"]);
-      const free = [
-        await accepted(workspaceId, releaseId, ["PURGE_HELD"]),
-        await accepted(workspaceId, releaseId, ["PURGE_HELD"]),
-      ];
-      const old = new Date(
-        Date.now() - ENV_START_RETENTION_MS - 60_000,
-      ).toISOString();
-      for (const id of [held, ...free]) {
-        await db
-          .update(sessions)
-          .set({
-            envStart: sql`jsonb_set(${sessions.envStart}, '{captured_at}', to_jsonb(${old}::text))`,
-          })
-          .where(eq(sessions.id, id));
-      }
+      const { releaseId } = await agentOn(workspaceId);
+      const old = () =>
+        holding(
+          workspaceId,
+          releaseId,
+          copyOf("PURGE_HELD", "private-held", expiredAt()),
+        );
+      const held = await old();
+      const free = [await old(), await old()];
       const storedText = async (id: string) =>
         JSON.stringify(await envStartOf(id));
 
@@ -1154,22 +715,16 @@ integration("user variables on PostgreSQL", () => {
 
     test("a stamp that is not a date neither stops the purge nor keeps its value", async () => {
       const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "PURGE_BAD", "private-bad");
-      await saved(workspaceId, agentId, "PURGE_OLD", "private-old");
-      const bad = await accepted(workspaceId, releaseId, ["PURGE_BAD"]);
-      const old = await accepted(workspaceId, releaseId, ["PURGE_OLD"]);
-      const stamp = async (id: string, value: string) =>
-        db
-          .update(sessions)
-          .set({
-            envStart: sql`jsonb_set(${sessions.envStart}, '{captured_at}', to_jsonb(${value}::text))`,
-          })
-          .where(eq(sessions.id, id));
-      await stamp(bad, "2026-99-99T00:00:00Z");
-      await stamp(
-        old,
-        new Date(Date.now() - ENV_START_RETENTION_MS - 60_000).toISOString(),
+      const { releaseId } = await agentOn(workspaceId);
+      const bad = await holding(
+        workspaceId,
+        releaseId,
+        copyOf("PURGE_BAD", "private-bad", "2026-99-99T00:00:00Z"),
+      );
+      const old = await holding(
+        workspaceId,
+        releaseId,
+        copyOf("PURGE_OLD", "private-old", expiredAt()),
       );
 
       await purgeExpiredEnvStart(db, { limit: 100, dryRun: false });
@@ -1179,43 +734,6 @@ integration("user variables on PostgreSQL", () => {
       expect(JSON.stringify(await envStartOf(old))).not.toContain(
         "private-old",
       );
-    });
-  });
-
-  describe("racing writes", () => {
-    test("an accept waits for a value edit in flight and pins the edited value", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "RACE_VALUE", "old");
-
-      const writer = await pool.connect();
-      try {
-        await writer.query("BEGIN");
-        await writer.query(
-          "UPDATE env_variables SET value = 'new', version = nextval('env_variable_versions_seq') WHERE id = (SELECT id FROM env_variables WHERE workspace_id = $1 AND name = 'RACE_VALUE')",
-          [workspaceId],
-        );
-        let settled = false;
-        const pending = accept(workspaceId, releaseId, ["RACE_VALUE"]).then(
-          (result) => {
-            settled = true;
-            return result;
-          },
-        );
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        // The accept's FOR SHARE read is queued behind the writer's row lock.
-        expect(settled).toBe(false);
-        await writer.query("COMMIT");
-        const result = await pending;
-        if (result.outcome !== "accepted") throw new Error(result.outcome);
-        const start = (await envStartOf(result.response.session_id)) as {
-          entries: { value: string; version: number }[];
-        };
-        expect(start.entries[0]?.value).toBe("new");
-        expect(start.entries[0]?.version).toBeGreaterThan(created.version);
-      } finally {
-        writer.release();
-      }
     });
   });
 });

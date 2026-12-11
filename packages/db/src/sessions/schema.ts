@@ -349,10 +349,9 @@ export const sessions = pgTable(
     // run rules applied. Nothing writes or reads it any more; kept with the
     // rows written then.
     engineSettingsStart: jsonb("engine_settings_start").$type<unknown>(),
-    // The user variables the session took when it was accepted
-    // (`envStartSchema`). A plain entry keeps its value so claims, retries and
-    // restores replay it; a trigger drops the values when the session closes.
-    // Null on a session that declared no variable.
+    // The user variables a session took when it was accepted, while they
+    // existed. Nothing writes it any more: the reconciler and a trigger drop
+    // the values a plain entry kept, and memory harvest scrubs them.
     envStart: jsonb("env_start").$type<unknown>(),
     extensions: jsonb("extensions").$type<unknown>(),
     // The run configs (`RuntimeConfig[]`, newest first, at most

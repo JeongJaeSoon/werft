@@ -74,7 +74,6 @@ import type { WorkerGatewaySession } from "./worker-host.ts";
 // `approval_remember` is not among them: no server old enough exists.
 const REFUSABLE_CAPABILITIES = [
   "platform_tool_trust",
-  "user_env",
   "permission_rules",
   "response_language",
   "web_fetch_preflight",
@@ -182,9 +181,8 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
   // one key. Rather than leave the worker to exit while the two sides are
   // mid-deploy, send once more without the keys it named: for
   // `platform_tool_trust` the server then hands out no `trusted`, and the
-  // tools stay behind the engine's permission stage; for `user_env` it sends
-  // no `env` (and a session that needs one waits, see the claim). Once
-  // refused, a key stays off for this client's lifetime.
+  // tools stay behind the engine's permission stage. Once refused, a key
+  // stays off for this client's lifetime.
   private readonly refusedCapabilities = new Set<string>();
 
   private async withCapabilityFallback<

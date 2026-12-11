@@ -337,9 +337,6 @@ export function createSessionService(deps: {
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
     ): Promise<"agent_inactive" | "release_unapproved" | null>;
-    // The variable names the release's card declares. Absent, no session
-    // takes variables.
-    envNames?(workspaceId: string, releaseId: string): Promise<string[]>;
     agentGitHubSettings(
       agentId: string,
     ): Promise<AgentGitHubSettingsRow | null>;
@@ -504,26 +501,6 @@ export function createSessionService(deps: {
   async function adminContactsOf(workspaceId: string, agentId: string) {
     return adminContactsFrom(
       (await deps.credentials?.contacts(workspaceId, agentId)) ?? [],
-    );
-  }
-
-  // The name that is missing is not in the answer: the requester is not the
-  // administrator who can supply it.
-  async function variableUnresolved(
-    workspaceId: string,
-    agentId: string,
-    receiptId: string,
-  ): Promise<SessionServiceError> {
-    return new SessionServiceError(
-      "VARIABLE_UNRESOLVED",
-      "A variable this agent's card declares has no value for it; ask the agent's administrator",
-      undefined,
-      {
-        reason_code: "variable_unresolved",
-        agent_id: agentId,
-        receipt_id: receiptId,
-        ...(await adminContactsOf(workspaceId, agentId)),
-      },
     );
   }
 
@@ -1043,9 +1020,6 @@ export function createSessionService(deps: {
         model !== undefined &&
         repository !== undefined &&
         !staleRuntime;
-      // What the card declares; the accept resolves them in its transaction.
-      const envNames =
-        (await deps.releases?.envNames?.(actor.ownerId, release.id)) ?? [];
       // `input.body.extensions` is accepted and ignored: a skill is on or off
       // for the agent, the same for every session.
       let extensions: SessionExtension[] | undefined;
@@ -1145,7 +1119,6 @@ export function createSessionService(deps: {
           ? { credentialsUnbound: true as const }
           : {}),
         ...(notRunnableReason === null ? {} : { notRunnableReason }),
-        ...(envNames.length === 0 ? {} : { envNames }),
         ...(preview
           ? { preview: true as const, shareScope: "private" as const }
           : input.shareScope === undefined
@@ -1181,12 +1154,6 @@ export function createSessionService(deps: {
           throw notRunnable(result.reason, release);
         case "credential_unbound":
           throw await credentialUnbound(
-            actor.ownerId,
-            release.agent_id,
-            result.receiptId,
-          );
-        case "variables_refused":
-          throw await variableUnresolved(
             actor.ownerId,
             release.agent_id,
             result.receiptId,

@@ -109,11 +109,6 @@ import {
   recordUnboundRefusal,
 } from "../access-control/credential-bindings.ts";
 import {
-  captureEnvStart,
-  recordEnvRefusal,
-  recordEnvResolution,
-} from "../access-control/env-variables.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
@@ -676,34 +671,6 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return unbound(input.agentReleaseId);
         }
-        // After the credentials, in the same transaction: the rows are locked
-        // FOR SHARE, so the session stores the values that were checked.
-        const envCapture =
-          input.agentReleaseId === undefined
-            ? ({ outcome: "none" } as const)
-            : await captureEnvStart(tx, {
-                workspaceId: scope.principal,
-                releaseId: input.agentReleaseId,
-                names: input.envNames ?? [],
-              });
-        if (envCapture.outcome === "refused") {
-          // `agentReleaseId` is set: an empty name list never refuses.
-          const { receiptId } = await recordEnvRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            reason: envCapture.reason,
-            target: {
-              releaseId: input.agentReleaseId as string,
-              idempotencyKey: input.idempotencyKey,
-            },
-          });
-          return {
-            outcome: "variables_refused" as const,
-            reason: envCapture.reason,
-            receiptId,
-          };
-        }
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
         // count's lock and the GitHub policy's rows below.
@@ -752,8 +719,6 @@ export function createPostgresSessionUnitOfWork(
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
-          envStart:
-            envCapture.outcome === "resolved" ? envCapture.envStart : null,
           title: input.title ?? null,
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
@@ -824,16 +789,6 @@ export function createPostgresSessionUnitOfWork(
               from,
             }),
             text: input.task.requestText,
-          });
-        }
-
-        if (envCapture.outcome === "resolved") {
-          await recordEnvResolution(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            sessionId,
-            envStart: envCapture.envStart,
           });
         }
 

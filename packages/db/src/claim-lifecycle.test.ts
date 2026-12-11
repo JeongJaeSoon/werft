@@ -30,6 +30,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
+import { UNREADABLE_ENV_START } from "./sessions/env-start-purge.ts";
 import { takeOverSession } from "./sessions/takeover-marks.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
@@ -254,7 +255,7 @@ async function queuedSession(
 function claim(
   ref: ExecutionRef,
   nonce: string,
-  announced: { userEnv?: true; qualifiedExtensionNames?: true } = {},
+  announced: { qualifiedExtensionNames?: true } = {},
 ) {
   return work.claimAtomic({
     ...announced,
@@ -615,64 +616,111 @@ describe("claim lifecycle", () => {
   });
 
   test("a claim and its retry refuse alike what the worker did not announce it can carry, and neither changes the session", async () => {
-    const cases = [
-      {
-        holds: {
-          envStart: {
-            entries: [
-              {
-                name: "CARRIED_ONE",
-                scope: "agent",
-                kind: "plain",
-                version: 1,
-                value: "carried",
-              },
-            ],
-            skipped: [],
-            captured_at: new Date().toISOString(),
+    const backend = new NonceHoldingBackend();
+    const sessionId = await queuedSession();
+    await db
+      .update(sessions)
+      .set({
+        extensions: [
+          {
+            bundle_id: crypto.randomUUID(),
+            name: "source-a:skill",
+            digest: "0".repeat(64),
+            scope: "agent",
           },
-        },
-        announcement: { userEnv: true as const },
-        refusal: "user_env_unsupported" as const,
-      },
+        ],
+      })
+      .where(eq(sessions.id, sessionId));
+    const [ref] = (await pass(backend)).launched;
+    if (!ref) throw new Error("nothing launched");
+    const nonce = backend.nonceOf(ref);
+    const row = async () =>
+      (await db.select().from(sessions).where(eq(sessions.id, sessionId)))[0];
+    const refusal = "qualified_extension_names_unsupported";
+    const announcement = { qualifiedExtensionNames: true as const };
+
+    // A new claim: nothing is bound, so a worker that carries it claims.
+    const unbound = await row();
+    expect((await claim(ref, nonce)).outcome).toBe(refusal);
+    expect(await row()).toEqual(unbound);
+    expect((await claim(ref, nonce, announcement)).outcome).toBe("claimed");
+
+    // Its retry: refused before anything rotates.
+    const bound = await row();
+    expect((await claim(ref, nonce)).outcome).toBe(refusal);
+    expect(await row()).toEqual(bound);
+    expect((await claim(ref, nonce, announcement)).outcome).toBe("replayed");
+  });
+
+  // User variables are retired: a row an earlier release wrote still holds
+  // them, and the claim neither reads nor judges what it holds.
+  test.each([
+    [
+      "values",
       {
-        holds: {
-          extensions: [
-            {
-              bundle_id: crypto.randomUUID(),
-              name: "source-a:skill",
-              digest: "0".repeat(64),
-              scope: "agent",
-            },
-          ],
-        },
-        announcement: { qualifiedExtensionNames: true as const },
-        refusal: "qualified_extension_names_unsupported" as const,
+        entries: [
+          {
+            name: "CARRIED_ONE",
+            scope: "agent",
+            kind: "plain",
+            version: 1,
+            value: "carried",
+          },
+        ],
+        skipped: [],
+        captured_at: new Date().toISOString(),
       },
-    ];
-    for (const { holds, announcement, refusal } of cases) {
+    ],
+    [
+      "a name the platform sets itself",
+      {
+        entries: [
+          {
+            name: "PATH",
+            scope: "agent",
+            kind: "plain",
+            version: 1,
+            value: "/x",
+          },
+        ],
+        skipped: [],
+        captured_at: new Date().toISOString(),
+      },
+    ],
+    [
+      "a capture older than the retention",
+      { entries: [], skipped: [], captured_at: "2020-01-01T00:00:00.000Z" },
+    ],
+    ["what the purge leaves", UNREADABLE_ENV_START],
+    ["something no release wrote", "nope"],
+  ])(
+    "a session whose env_start holds %s is claimed and claimed again by a worker that announced nothing, with no env",
+    async (_what, envStart) => {
       const backend = new NonceHoldingBackend();
       const sessionId = await queuedSession();
-      await db.update(sessions).set(holds).where(eq(sessions.id, sessionId));
+      await db
+        .update(sessions)
+        .set({ envStart })
+        .where(eq(sessions.id, sessionId));
       const [ref] = (await pass(backend)).launched;
       if (!ref) throw new Error("nothing launched");
       const nonce = backend.nonceOf(ref);
-      const row = async () =>
-        (await db.select().from(sessions).where(eq(sessions.id, sessionId)))[0];
 
-      // A new claim: nothing is bound, so a worker that carries it claims.
-      const unbound = await row();
-      expect((await claim(ref, nonce)).outcome).toBe(refusal);
-      expect(await row()).toEqual(unbound);
-      expect((await claim(ref, nonce, announcement)).outcome).toBe("claimed");
-
-      // Its retry: refused before anything rotates.
-      const bound = await row();
-      expect((await claim(ref, nonce)).outcome).toBe(refusal);
-      expect(await row()).toEqual(bound);
-      expect((await claim(ref, nonce, announcement)).outcome).toBe("replayed");
-    }
-  });
+      const first = await claim(ref, nonce);
+      const again = await claim(ref, nonce);
+      expect([first.outcome, again.outcome]).toEqual(["claimed", "replayed"]);
+      for (const result of [first, again]) {
+        expect(JSON.stringify(result)).not.toContain("carried");
+        expect("binding" in result && "env" in result.binding).toBe(false);
+      }
+      const [row] = await db
+        .select({ envStart: sessions.envStart, status: sessions.status })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      expect(row?.envStart).toEqual(envStart);
+      expect(row?.status).not.toBe("failed");
+    },
+  );
 });
 
 describe("an unclaimed exit", () => {

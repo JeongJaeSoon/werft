@@ -6,21 +6,17 @@ import { rowsOf } from "../statement-rows.ts";
 
 /**
  * What the purge leaves of a snapshot it cannot read, for which
- * env_start_without_values gives NULL. NULL on an open session would read as
- * "took no variable" and let the next claim run without them. This holds no
- * value, `storedEntries` still cannot read it, so the claim keeps refusing,
- * and the purge does not pick it again.
+ * env_start_without_values gives NULL. This holds no value, and the purge
+ * does not pick it again.
  */
 export const UNREADABLE_ENV_START = { entries: [], unreadable: true } as const;
 
 /**
  * Drops the copied values of sessions that kept them past retention, so a
  * paused or stopped session does not hold a variable that was deleted long
- * ago. Names and versions stay; the next claim refuses the snapshot. Returns
- * how many sessions it changed; a dry run counts them, rows another
- * transaction holds included. The reconciler runs it every pass. The claim
- * already refuses an expired snapshot, so this only shortens how long the
- * value is stored.
+ * ago. Names and versions stay. Returns how many sessions it changed; a dry
+ * run counts them, rows another transaction holds included. The reconciler
+ * runs it every pass.
  */
 export async function purgeExpiredEnvStart(
   db: Database,
@@ -37,8 +33,7 @@ export async function purgeExpiredEnvStart(
     SELECT id FROM sessions
     WHERE admission_state <> 'closed'
       -- CASE keeps the cast from running on text that is not a timestamp. A
-      -- stamp that does not parse counts as expired: the claim refuses such
-      -- a snapshot anyway, so its values have no use left.
+      -- stamp that does not parse counts as expired.
       AND CASE
         WHEN pg_input_is_valid(env_start ->> 'captured_at', 'timestamptz')
         THEN (env_start ->> 'captured_at')::timestamptz < ${cutoff}::timestamptz

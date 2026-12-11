@@ -9,16 +9,6 @@ import {
   workerCapabilitiesSchema,
 } from "../worker-protocol/index.ts";
 import { type AgentCard, agentCardSchema } from "./agents.ts";
-import {
-  ENV_RESERVED_NAMES,
-  ENV_RESERVED_PREFIXES,
-  ENV_VARIABLE_VALUE_MAX_BYTES,
-  type EnvNameProblem,
-  envNameProblem,
-  envStartSchema,
-  envValueProblem,
-  runtimeEnvSchema,
-} from "./env-variables.ts";
 
 const card = {
   role: "재무 분석가",
@@ -32,99 +22,6 @@ function cardHash(value: AgentCard): string {
     .update(canonicalJson(value), "utf8")
     .digest("hex");
 }
-
-describe("variable names", () => {
-  test.each<[string, EnvNameProblem | null]>([
-    ["A", null],
-    ["API_BASE_URL", null],
-    ["X1_2", null],
-    ["A".repeat(64), null],
-    // Close to a reserved name without being one.
-    ["PATHS", null],
-    ["MY_GIT_TOKEN", null],
-    ["GITHUB", null],
-    ["a", "invalid"],
-    ["api_base_url", "invalid"],
-    ["http_proxy", "invalid"],
-    ["1A", "invalid"],
-    ["_A", "invalid"],
-    ["A-B", "invalid"],
-    ["A B", "invalid"],
-    ["", "invalid"],
-    ["A".repeat(65), "invalid"],
-    ["É", "invalid"],
-  ])("%p is %p", (name, problem) => {
-    expect(envNameProblem(name)).toBe(problem);
-  });
-
-  test("every reserved name and prefix is refused, and nothing else under the prefix is spared", () => {
-    for (const name of ENV_RESERVED_NAMES) {
-      expect(envNameProblem(name)).toBe("reserved");
-    }
-    for (const prefix of ENV_RESERVED_PREFIXES) {
-      expect(envNameProblem(`${prefix}X`)).toBe("reserved");
-      expect(envNameProblem(prefix)).toBe("reserved");
-    }
-  });
-
-  test("the names the Claude adapter sets itself are reserved", () => {
-    // profile.ts: runtimeEnvironment.
-    for (const name of [
-      "ANTHROPIC_BASE_URL",
-      "ANTHROPIC_AUTH_TOKEN",
-      "CLAUDE_CONFIG_DIR",
-      "CLAUDE_CODE_MAX_RETRIES",
-      "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-      "GIT_CONFIG_COUNT",
-      "NODE_EXTRA_CA_CERTS",
-      "HOME",
-      "LANG",
-      "PATH",
-      "TMPDIR",
-      "HTTPS_PROXY",
-    ]) {
-      expect(envNameProblem(name)).toBe("reserved");
-    }
-  });
-});
-
-describe("variable values", () => {
-  test("a plain value may be empty and may hold line breaks", () => {
-    expect(envValueProblem("", "plain")).toBeNull();
-    expect(
-      envValueProblem("-----BEGIN KEY-----\nabc\n-----END KEY-----\n", "plain"),
-    ).toBeNull();
-  });
-
-  test("a leading byte order mark is text and is kept", () => {
-    expect(envValueProblem("﻿abc", "plain")).toBeNull();
-  });
-
-  test("NUL and a lone surrogate are refused", () => {
-    expect(envValueProblem("a\0b", "plain")).toBe("invalid_text");
-    expect(envValueProblem("a\ud800b", "plain")).toBe("invalid_text");
-  });
-
-  test("the limit counts UTF-8 bytes, not characters", () => {
-    const limit = ENV_VARIABLE_VALUE_MAX_BYTES;
-    expect(envValueProblem("a".repeat(limit), "plain")).toBeNull();
-    expect(envValueProblem("a".repeat(limit + 1), "plain")).toBe("too_large");
-    // Three bytes each: fewer characters than the limit, more bytes.
-    expect(envValueProblem("가".repeat(limit / 3), "plain")).toBeNull();
-    expect(envValueProblem("가".repeat(limit / 3 + 1), "plain")).toBe(
-      "too_large",
-    );
-  });
-
-  test("a secret under eight bytes is refused, eight is not", () => {
-    expect(envValueProblem("1234567", "secret")).toBe("too_short_secret");
-    expect(envValueProblem("12345678", "secret")).toBeNull();
-    // Two characters, six bytes.
-    expect(envValueProblem("가나", "secret")).toBe("too_short_secret");
-    expect(envValueProblem("1234567", "plain")).toBeNull();
-  });
-});
 
 describe("a card's env declaration", () => {
   const withEnv = (env: unknown) =>
@@ -148,7 +45,7 @@ describe("a card's env declaration", () => {
     );
   });
 
-  test("naming variables is a new version", () => {
+  test("a card that names variables reads with them, under its own hash", () => {
     const named = agentCardSchema.parse({
       ...card,
       capabilities: { ...card.capabilities, env: [{ name: "API_URL" }] },
@@ -179,7 +76,7 @@ describe("a card's env declaration", () => {
   });
 });
 
-describe("runtime_config.env", () => {
+describe("the claim, now that no session takes variables", () => {
   const config = {
     model: "claude-sonnet-5",
     tools: [],
@@ -191,39 +88,14 @@ describe("runtime_config.env", () => {
     },
   };
 
-  test("a config without it parses to the same object, with no env key", () => {
-    const parsed = runtimeConfigSchema.parse(config);
-    expect("env" in parsed).toBe(false);
-    // Pinned, so a default or a reordered key added next to `env` shows up.
-    expect(JSON.stringify(parsed)).toBe(
-      '{"model":"claude-sonnet-5","tools":[],"permission_mode":"default","provider":{"kind":"litellm","endpoint":"http://litellm:4000","auth":{"kind":"egress_token","token":"t"}}}',
-    );
-  });
-
-  test("it carries names and values, and an empty record is refused", () => {
+  test("runtime_config takes no env: a worker of this build refuses a claim that carries one", () => {
+    expect(runtimeConfigSchema.safeParse(config).success).toBe(true);
     expect(
-      runtimeConfigSchema.parse({ ...config, env: { A: "1", B: "" } }).env,
-    ).toEqual({ A: "1", B: "" });
-    expect(runtimeConfigSchema.safeParse({ ...config, env: {} }).success).toBe(
-      false,
-    );
+      runtimeConfigSchema.safeParse({ ...config, env: { A: "1" } }).success,
+    ).toBe(false);
   });
 
-  test("a reserved or lowercase name, or a bad value, is refused", () => {
-    for (const env of [
-      { PATH: "/x" },
-      { lower: "1" },
-      { A: "a\0b" },
-      { A: "a".repeat(ENV_VARIABLE_VALUE_MAX_BYTES + 1) },
-    ]) {
-      expect(runtimeConfigSchema.safeParse({ ...config, env }).success).toBe(
-        false,
-      );
-    }
-    expect(runtimeEnvSchema.safeParse({ A: 1 }).success).toBe(false);
-  });
-
-  test("a worker announces user_env as a literal true", () => {
+  test("a worker in the support window may still announce user_env, as a literal true", () => {
     expect(workerCapabilitiesSchema.parse({ user_env: true })).toEqual({
       user_env: true,
     });
@@ -233,49 +105,7 @@ describe("runtime_config.env", () => {
   });
 });
 
-describe("env_start", () => {
-  test("a secret entry may not hold a value", () => {
-    expect(
-      envStartSchema.safeParse({
-        entries: [
-          {
-            name: "TOKEN_X",
-            scope: "agent",
-            kind: "secret",
-            version: 1,
-            value: "example-value",
-          },
-        ],
-        skipped: [],
-      }).success,
-    ).toBe(false);
-  });
-
-  test("a plain entry holds its value, a secret entry does not need one", () => {
-    const parsed = envStartSchema.parse({
-      entries: [
-        {
-          name: "A",
-          scope: "workspace",
-          kind: "plain",
-          version: 1,
-          value: "x",
-        },
-        { name: "B", scope: "agent", kind: "secret", version: 2 },
-      ],
-      skipped: ["C"],
-    });
-    expect(parsed.entries[1]).not.toHaveProperty("value");
-  });
-
-  test("a later field does not make an older image refuse the snapshot", () => {
-    expect(
-      envStartSchema.safeParse({ entries: [], skipped: [], later: 1 }).success,
-    ).toBe(true);
-  });
-});
-
-describe("codes", () => {
+describe("codes that stored rows hold", () => {
   test("the code stored receipts hold stays; the ones only the retired routes answered are gone", () => {
     expect(apiErrorCodeSchema.safeParse("VARIABLE_UNRESOLVED").success).toBe(
       true,

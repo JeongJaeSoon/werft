@@ -466,7 +466,7 @@ describe("claimFingerprint", () => {
   });
 });
 
-describe("user variables from the claim", () => {
+describe("what runtimeStart takes from the claim", () => {
   const runtimeConfig = runtimeConfigSchema.parse({
     model: "claude-sonnet-5",
     tools: ["Read"],
@@ -478,42 +478,16 @@ describe("user variables from the claim", () => {
     },
   });
   const principal = { owner_scope: "owner-a" };
-  const launch = (env?: Record<string, string>) => ({
+  const launch = () => ({
     mode: "new" as const,
     committedInstructions: () => null,
     correlationId: "corr-1",
     principal,
-    runtimeConfig:
-      env === undefined ? runtimeConfig : { ...runtimeConfig, env },
+    runtimeConfig,
   });
 
-  test("the worker announces user_env now that runtimeStart passes them on", () => {
-    expect(WORKER_CAPABILITIES.user_env).toBe(true);
-  });
-
-  test("runtimeStart hands the claim's variables to the engine side, and only then", () => {
-    expect(
-      runtimeStart(config, claude, launch({ REGION: "eu" })).config
-        .userEnvironment,
-    ).toEqual({ REGION: "eu" });
-    expect(
-      "userEnvironment" in runtimeStart(config, claude, launch()).config,
-    ).toBe(false);
-  });
-
-  test("a variable's value never moves the fingerprint a checkpoint is stamped with", () => {
-    const fingerprint = claimFingerprint(config);
-    const plain = fingerprint({ principal, runtime_config: runtimeConfig });
-    const withEnv = fingerprint({
-      principal,
-      runtime_config: { ...runtimeConfig, env: { REGION: "eu" } },
-    });
-    const other = fingerprint({
-      principal,
-      runtime_config: { ...runtimeConfig, env: { REGION: "us", EXTRA: "1" } },
-    });
-    expect(withEnv).toEqual(plain);
-    expect(other).toEqual(plain);
+  test("the worker does not announce user_env: no claim carries variables", () => {
+    expect(WORKER_CAPABILITIES.user_env).toBeUndefined();
   });
 
   test("runtimeStart names the memory folder the host laid out, and none when there is none", () => {
