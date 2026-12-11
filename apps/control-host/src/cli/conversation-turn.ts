@@ -11,13 +11,13 @@
 // Besides a Slack mention of an agent whose rollout is on, this is the only
 // way one starts.
 import { hostname, userInfo } from "node:os";
-import { parseArgs } from "node:util";
 import {
   conversationRuntimeConfigFromEnv,
   DEFAULT_CONVERSATION_TURN_SOCKET,
   type OperatorTurnResult,
   operatorTurnRequestSchema,
 } from "../api/conversation-runtime.ts";
+import { readArgs } from "./cli-args.ts";
 
 /** Part of the CLI contract: the verify skill branches on these. */
 export const CONVERSATION_TURN_EXIT = {
@@ -40,17 +40,18 @@ export async function main(
 ): Promise<number> {
   let values: Record<string, string | undefined>;
   try {
-    ({ values } = parseArgs({
-      args: [...args],
-      options: {
+    ({ values } = readArgs(
+      args,
+      {
         workspace: { type: "string" },
         agent: { type: "string" },
         conversation: { type: "string" },
         topic: { type: "string" },
         text: { type: "string" },
       },
-      strict: true,
-    }));
+      () => new Error(USAGE),
+      { positionals: false },
+    ));
   } catch {
     out.error(USAGE);
     return CONVERSATION_TURN_EXIT.usage;

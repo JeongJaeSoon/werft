@@ -198,7 +198,11 @@ const missingValue = (option: string) =>
   `Option '${option} <value>' argument missing`;
 
 /** argv, exit code, and the line above the usage (null: the usage alone). */
-type Case = readonly [argv: readonly string[], exit: number, line: string | null];
+type Case = readonly [
+  argv: readonly string[],
+  exit: number,
+  line: string | null,
+];
 
 const CASES: Record<Command, readonly Case[]> = {
   admin: [
