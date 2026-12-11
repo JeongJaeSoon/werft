@@ -37,6 +37,15 @@ export function slackConversationKey(
 }
 
 /**
+ * The claimed row's traceparent as a turn's input takes it, none for none:
+ * the claim's own event's alone, whatever posts its turn carries.
+ */
+export const slackTraceOf = (
+  claim: SurfaceInboundClaim,
+): { traceContext?: string } =>
+  claim.traceContext === null ? {} : { traceContext: claim.traceContext };
+
+/**
  * Acts on one claimed event. Throwing gives it back for a later attempt;
  * returning marks it processed, taking the input it returns with it.
  */

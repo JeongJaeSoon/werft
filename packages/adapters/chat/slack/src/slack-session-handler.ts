@@ -87,6 +87,7 @@ import {
   type SlackInboundHandler,
   type SlackInboxLogger,
   slackInboundLastTry,
+  slackTraceOf,
 } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
@@ -114,10 +115,6 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
-
-/** The event row's traceparent as a turn's input takes it; none for none. */
-const traceOf = (claim: SurfaceInboundClaim): { traceContext?: string } =>
-  claim.traceContext === null ? {} : { traceContext: claim.traceContext };
 
 // A message's place in the forms Slack gives it, which the session's origin
 // reads it in.
@@ -1584,7 +1581,7 @@ export function createSlackSessionHandler(
           text,
           surfaceSubject: slackSubject,
           ...(carried === undefined ? {} : { carried }),
-          ...traceOf(claim),
+          ...slackTraceOf(claim),
         },
         processing,
       );
@@ -2902,7 +2899,7 @@ export function createSlackSessionHandler(
             origin: messageOrigin(slackMessage, {
               topic: { topicId, engagement: openedAs },
             }),
-            ...traceOf(claim),
+            ...slackTraceOf(claim),
           },
           () => {
             accepted = true;
@@ -2919,8 +2916,7 @@ export function createSlackSessionHandler(
           body: { message: sent.text, mode: "enqueue" },
           // The decision asked Slack about this channel as the input came.
           placeObserved: [event.channel],
-          // The claim's own event's alone, whatever posts the turn carries.
-          ...traceOf(claim),
+          ...slackTraceOf(claim),
           origin: messageOrigin(slackMessage, {
             topic: {
               topicId,
