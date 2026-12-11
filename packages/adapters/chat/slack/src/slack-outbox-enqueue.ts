@@ -235,9 +235,21 @@ export function finalReplyText(
   return parts.join("\n\n").trim();
 }
 
-/** The outbox key of a thread line said once per `onceKey`. */
+/**
+ * The start of the outbox keys the cleanup's lines carry. The outbox's claim
+ * takes such a failure notice to a muted thread too; it compares this same
+ * spelling (packages/db session-cleanup-notice.ts).
+ */
+export const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
+
+/**
+ * The outbox key of a thread line said once per `onceKey`. A cleanup line's
+ * `onceKey` already starts as its key must, so it is the key as it is.
+ */
 export function slackThreadNoticeDedupeKey(onceKey: string): string {
-  return `thread_notice:${onceKey}`;
+  return onceKey.startsWith(SESSION_CLEANUP_NOTICE_KEY_PREFIX)
+    ? onceKey
+    : `thread_notice:${onceKey}`;
 }
 
 /**
@@ -272,7 +284,12 @@ export function createOutboxSlackNoticeSink(
           agentId: notice.agentId,
         })) ??
         DEFAULT_USER_LOCALE;
-      const { message: _message, count: _count, ...link } = notice.notice;
+      const {
+        message: _message,
+        count: _count,
+        time: _time,
+        ...link
+      } = notice.notice;
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
@@ -310,7 +327,12 @@ export function slackThreadNoticeEntry(
   notice: SlackThreadNoticeRecord,
   locale: UserLocale,
 ): SurfaceOutboxEntry {
-  const { message: _message, count: _count, ...link } = notice.notice;
+  const {
+    message: _message,
+    count: _count,
+    time: _time,
+    ...link
+  } = notice.notice;
   return {
     workspaceId: notice.workspaceId,
     agentId: notice.agentId,
@@ -331,6 +353,7 @@ export function slackThreadNoticeEntry(
         : {
             held_from_ts: notice.held.fromTs,
             held_turns: notice.held.turns,
+            ...(notice.held.hidden ? { held_kind: "hidden" } : {}),
           }),
     },
     dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),

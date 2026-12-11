@@ -242,6 +242,7 @@ export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/outcome-refresher.ts";
 export * from "./sessions/output-service.ts";
+export * from "./sessions/turn-tool-calls.ts";
 export * from "./sessions/pending-service.ts";
 export * from "./catalog/tool-names.ts";
 export * from "./action/change-request/pull-request-drain.ts";

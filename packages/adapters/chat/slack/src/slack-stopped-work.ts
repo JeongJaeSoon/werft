@@ -4,7 +4,81 @@ import {
   type SlackNoticeMessage,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { type StoppedWork, unaskedTurnText } from "@werft-ai/platform";
+import {
+  isStopRequest,
+  type StoppedWork,
+  unaskedTurnText,
+} from "@werft-ai/platform";
+import type { SlackThreadMessage } from "./slack-config-api.ts";
+import { unescapeSlackText } from "./slack-entities.ts";
+import { SLACKBOT_USER_ID } from "./slack-events-service.ts";
+import { mentionsBot } from "./slack-mention.ts";
+
+/** At most this many posts are read for the replies a stop left unheard. */
+export const SLACK_HELD_REPLY_MAX = 50;
+
+/** Whether Slack ts `a` is before `b`: `<seconds>.<micros>`, past a double's digits. */
+export function slackTsBefore(a: string, b: string): boolean {
+  const [aSec = "0", aMicro = ""] = a.split(".");
+  const [bSec = "0", bMicro = ""] = b.split(".");
+  const [x, y] = [BigInt(aSec), BigInt(bSec)];
+  return x === y
+    ? BigInt(aMicro.padEnd(6, "0")) < BigInt(bMicro.padEnd(6, "0"))
+    : x < y;
+}
+
+/**
+ * Of the posts Slack gave for a thread, the replies a stop left unheard that
+ * a turn may carry: a person's, written from `from` and before the post the
+ * turn is made of, none of `own` (the posts it is made of), none from before
+ * the channel's approval, oldest first, of at most SLACK_HELD_REPLY_MAX read.
+ * A mention of the agent is left out, as it had its own answer, unless the
+ * replies were held by a hidden session's days (`hidden`): nothing answered
+ * a post then.
+ */
+export function heldReplyPosts(
+  posts: readonly SlackThreadMessage[],
+  held: {
+    threadTs: string;
+    postTs: string;
+    own: ReadonlySet<string>;
+    from: string;
+    hidden: boolean;
+    approvedAt: Date | null;
+    agent: { botUserId: string; werftBotUserIds: readonly string[] };
+  },
+): { ts: string; body: string; slackUserId: string }[] {
+  // The thread's first message aside, at most SLACK_HELD_REPLY_MAX of what
+  // Slack gave, oldest first, whatever order it gave them in.
+  const replies = posts
+    .filter((post) => post.ts !== held.threadTs)
+    .sort((a, b) =>
+      slackTsBefore(a.ts, b.ts) ? -1 : slackTsBefore(b.ts, a.ts) ? 1 : 0,
+    )
+    .slice(0, SLACK_HELD_REPLY_MAX);
+  return replies.flatMap((post) => {
+    if (
+      held.own.has(post.ts) ||
+      slackTsBefore(post.ts, held.from) ||
+      !slackTsBefore(post.ts, held.postTs) ||
+      post.user === undefined ||
+      post.botId !== undefined ||
+      (post.subtype !== undefined && post.subtype !== "thread_broadcast") ||
+      post.user === held.agent.botUserId ||
+      post.user === SLACKBOT_USER_ID ||
+      held.agent.werftBotUserIds.includes(post.user) ||
+      (!held.hidden && mentionsBot(post.text, held.agent.botUserId)) ||
+      (held.approvedAt !== null &&
+        Number(post.ts) * 1000 < held.approvedAt.getTime())
+    ) {
+      return [];
+    }
+    const body = unescapeSlackText(post.text);
+    return messageTextSchema.safeParse(body).success && !isStopRequest(body)
+      ? [{ ts: post.ts, body, slackUserId: post.user }]
+      : [];
+  });
+}
 
 /** Tells the turn's model the replies written while its work was stopped are no request. */
 export const HELD_REPLY_REFERENCE_LINE =

@@ -46,8 +46,6 @@ export type YieldFacts = {
   /** Sessions that would launch had a slot been free. */
   waiting: readonly WaitingSession[];
   turns: readonly RunningTurn[];
-  /** The most turns one pass newly asks. */
-  perPassCap: number;
   now: Date;
 };
 
@@ -76,8 +74,8 @@ export type YieldVerdict = {
  * before are judged first, so an ask stands while it is still wanted; then
  * the owner running most gives a turn, one whose session did not yield
  * just now before one that did, and of those the work asked for last.
- * Never more turns than short sessions left waiting, nor more new ones than
- * `perPassCap`. A short session asks only once it waited past
+ * As many turns as short sessions left waiting, and never more. A short
+ * session asks only once it waited past
  * `askAfterWaitMs`. Long work and turns carried back ask no turn: that
  * would trade one long turn for another. Nor does a session whose last
  * launch gave its slot back for room (`returnedForRoom`), as it asks no
@@ -141,7 +139,6 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     (turn) => turn.ranMs > facts.afterMs && turn.ranMs >= facts.holdMs,
   );
   const chosen: RunningTurn[] = [];
-  let fresh = 0;
   while (left.length > 0 && candidates.length > 0) {
     const [next] = [...candidates].sort(
       (a, b) =>
@@ -153,7 +150,6 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     );
     if (next === undefined) break;
     candidates = candidates.filter((turn) => turn !== next);
-    if (!next.asked && fresh >= facts.perPassCap) continue;
     const {
       launches: [picked],
     } = planLaunches({
@@ -179,7 +175,6 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
       continue;
     }
     chosen.push(next);
-    if (!next.asked) fresh += 1;
     const gives = ownerOf(next.owner);
     gives.running = Math.max(0, gives.running - 1);
     gives.releasedAt = now;

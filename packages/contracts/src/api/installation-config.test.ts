@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { TASK_PROPOSAL_OPEN_FOR_MS } from "../conversations/task-proposals.ts";
 import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
@@ -44,6 +45,8 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   turn_yield_enabled: ["true", 1, 0, null],
   turn_yield_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
   conversation_cells: [1, 8.5, 1025, "8"],
+  task_proposal_open_sec: [59, 1.5, 30 * 24 * 60 * 60 + 1, "86400"],
+  task_proposals_closed_per_pass: [0, 1.5, 10_001, "50"],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -80,6 +83,8 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   turn_yield_enabled: [true, false],
   turn_yield_after_sec: [60, 1800, 7 * 24 * 60 * 60],
   conversation_cells: [2, 8, 1024],
+  task_proposal_open_sec: [60, 86_400, 30 * 24 * 60 * 60],
+  task_proposals_closed_per_pass: [1, 50, 10_000],
 };
 
 test("each key holds the range its env variable held", () => {
@@ -99,6 +104,13 @@ test("each default is one its own rule accepts", () => {
     const { schema, default: fallback } = INSTALLATION_CONFIG[key];
     expect(schema.safeParse(fallback).success, key).toBe(true);
   }
+});
+
+test("a proposal stays open 24 hours by default, as long as the rule's own default", () => {
+  expect(INSTALLATION_CONFIG.task_proposal_open_sec.default).toBe(86_400);
+  expect(INSTALLATION_CONFIG.task_proposal_open_sec.default * 1000).toBe(
+    TASK_PROPOSAL_OPEN_FOR_MS,
+  );
 });
 
 test("a carried-in value that failed is a row no rule accepts", () => {

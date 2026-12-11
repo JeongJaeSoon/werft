@@ -36,3 +36,24 @@ export function slackTaskProposalMessage(input: {
     ],
   };
 }
+
+/**
+ * The same post once its proposal expired: its words as they were, a line
+ * saying it expired, and no [Start] left to press.
+ */
+export function slackExpiredTaskProposalMessage(input: {
+  locale: UserLocale;
+  text: string;
+}): { text: string; blocks: unknown[] } {
+  const section = plain(input.text);
+  return {
+    text: escapeMrkdwn(section.text),
+    blocks: [
+      { type: "section", text: section },
+      {
+        type: "context",
+        elements: [plain(SLACK_NOTICE_MESSAGES[input.locale].proposalExpired)],
+      },
+    ],
+  };
+}
