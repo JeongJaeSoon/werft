@@ -44,24 +44,34 @@ const SCHEME_AUTHORITY = /^[a-z][a-z0-9+.-]*:\/\//i;
 // `//host`, `https:\\host`); `host:8080` and `user:pw@host` keep their colon.
 const SCHEME_WITHOUT_AUTHORITY = /^(?:[a-z][a-z0-9+.-]*:(?=[/\\]))?[/\\]*/i;
 
+// A host as the URL parser leaves it: an IDN arrives as punycode, an IPv6
+// address in brackets.
+const HOSTNAME = /^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])$/i;
+
 // What a field known to hold a URL shows: where it goes, nothing else. Only
 // the URL parser splits the value, so no spelling keeps a login, query or
 // fragment; what it cannot read shows nothing.
 function urlWithoutCredentials(target: string): string | null {
   const hasScheme = SCHEME_AUTHORITY.test(target);
+  let url: URL;
   try {
-    const url = new URL(
+    url = new URL(
       hasScheme
         ? target
         : `https://${target.replace(SCHEME_WITHOUT_AUTHORITY, "")}`,
     );
-    // `url.origin` is "null" for a scheme the URL standard does not call special.
-    return hasScheme
-      ? `${url.protocol}//${url.host}${url.pathname}`
-      : `${url.host}${url.pathname === "/" ? "" : url.pathname}`;
   } catch {
     return null;
   }
+  // Text before a scheme (`"https://…`, `_x://…`, `1https:/…`) reads as the
+  // host, and the login after it as the path: such a value shows nothing.
+  if (!hasScheme && !HOSTNAME.test(url.hostname)) return null;
+  if (url.pathname.includes("://")) return null;
+  // `url.origin` is "null" for a scheme the URL standard does not call special.
+  const shown = hasScheme
+    ? `${url.protocol}//${url.host}${url.pathname}`
+    : `${url.host}${url.pathname === "/" ? "" : url.pathname}`;
+  return shown.includes("@") ? null : shown;
 }
 
 // A field that may hold words as well as a URL: words (a search query) stay

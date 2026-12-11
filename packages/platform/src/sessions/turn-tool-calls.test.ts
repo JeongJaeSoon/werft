@@ -411,6 +411,57 @@ describe("what a line shows of its target", () => {
     );
   });
 
+  test("a URL field with text before its scheme shows no login and no host that is not a hostname", () => {
+    const key = secret();
+    const rows: string[] = [];
+    for (const lead of ['"', "'", "(", "`", ".", "1", "*", "-", "_x://"]) {
+      for (const prefix of ["", "/", "//", "https:", "https:/", "https://"]) {
+        for (const login of ["", `user:${key}@`, `${key}@`]) {
+          for (const tail of ["", `?k=${key}`, `#${key}`]) {
+            const target = `${lead}${prefix}${login}example.com/a${tail}`;
+            const shown = shownTarget("web", target, true);
+            if (shown === null) continue;
+            const slash = shown.indexOf("/");
+            const host = slash === -1 ? shown : shown.slice(0, slash);
+            const path = slash === -1 ? "" : shown.slice(slash);
+            if (
+              shown.includes(key) ||
+              shown.includes("@") ||
+              !/^[a-z0-9.-]+(?::\d+)?$/i.test(host) ||
+              path.includes("://")
+            ) {
+              rows.push(`${target.replaceAll(key, "KEY")} -> ${shown}`);
+            }
+          }
+        }
+      }
+    }
+    expect(rows).toEqual([]);
+    expect({
+      quoted: shownTarget("web", '"example.com/a', true),
+      loginInPath: shownTarget(
+        "web",
+        `1https:/user:${key}@example.com/a`,
+        true,
+      ),
+      urlInPath: shownTarget(
+        "web",
+        "example.com/r/https://example.org/a",
+        true,
+      ),
+      atInPath: shownTarget("web", "example.com/@user/repo", true),
+      ipv6: shownTarget("web", "[::1]:8080/a", true),
+      idn: shownTarget("web", "bücher.example/a", true),
+    }).toEqual({
+      quoted: null,
+      loginInPath: null,
+      urlInPath: null,
+      atInPath: null,
+      ipv6: "[::1]:8080/a",
+      idn: "xn--bcher-kva.example/a",
+    });
+  });
+
   test("a fetch's url loses its login and query when a line is made, a search's words stay", async () => {
     const key = secret();
     const { list } = service({
