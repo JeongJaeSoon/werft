@@ -256,6 +256,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 제안은 이미 시작됐어요. 스레드의 진행 글을 봐 주세요",
   proposalUnavailable:
     "지금은 이 제안을 시작할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // Once per notice in the thread of a session long unused, its {days} the
+  // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
+  // It is gone from then on, not on the dot, and a person's post keeps it.
+  cleanupNoticeTask:
+    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+  cleanupNoticeSession:
+    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -445,6 +452,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この提案はすでに始まっています。スレッドの進行メッセージをご覧ください",
     proposalUnavailable:
       "今はこの提案を開始できません。しばらくしてからもう一度押してください",
+    cleanupNoticeTask:
+      "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+    cleanupNoticeSession:
+      "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -624,6 +635,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This proposal has already started. See the progress message in the thread",
     proposalUnavailable:
       "This proposal can't start right now. Press again in a moment",
+    cleanupNoticeTask:
+      "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+    cleanupNoticeSession:
+      "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
   },
 };
 
@@ -732,6 +747,13 @@ const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
   "dm",
 ]);
 
+/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
+function slackDateTime(at: Date): string {
+  const seconds = Math.floor(at.getTime() / 1000);
+  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+}
+
 /**
  * A parked turn's approval wait line for its stage: when its group lapses,
  * as a Slack date each reader sees in their own time zone, and where the
@@ -750,9 +772,7 @@ export function approvalWaitText(
   const messages = SLACK_NOTICE_MESSAGES[locale];
   let text: string = messages.approvalWaitExpired;
   if (input.stage !== "expired") {
-    const seconds = Math.floor(input.expiresAt.getTime() / 1000);
-    const fallback = `${input.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-    const time = `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+    const time = slackDateTime(input.expiresAt);
     text = messages[
       input.stage === "parked"
         ? "approvalWaitParked"
@@ -769,4 +789,24 @@ export function approvalWaitText(
         : "approvalWaitContinueWeb"
     ],
   );
+}
+
+/**
+ * The line told in the thread of a session long unused: how many whole days
+ * it went unused and the earliest it is deleted, as a Slack date.
+ */
+export function cleanupNoticeText(
+  locale: UserLocale,
+  input: { task: boolean; idleDays: number; deleteAfter: Date },
+): string {
+  if (!Number.isSafeInteger(input.idleDays) || input.idleDays < 1) {
+    throw new RangeError("idleDays must be a whole number of days, 1 or more");
+  }
+  if (Number.isNaN(input.deleteAfter.getTime())) {
+    throw new RangeError("deleteAfter must be a valid date");
+  }
+  const messages = SLACK_NOTICE_MESSAGES[locale];
+  return messages[input.task ? "cleanupNoticeTask" : "cleanupNoticeSession"]
+    .replaceAll("{days}", String(input.idleDays))
+    .replaceAll("{time}", slackDateTime(input.deleteAfter));
 }
