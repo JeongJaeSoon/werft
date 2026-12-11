@@ -117,7 +117,6 @@ integration("account recovery on PostgreSQL", () => {
             createSessionService({
               place: { observe: async () => {} },
               limits: {
-                queuedInputLimitPerSession: 1,
                 storageLimitBytes: 1,
                 sessionCostLimitUsd: 1,
                 sessionTokenLimit: null,

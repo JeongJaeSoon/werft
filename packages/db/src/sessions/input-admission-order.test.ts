@@ -57,8 +57,8 @@ const CHANNEL = SLACK_CHANNEL;
 const FIRST = FIRST_TS;
 const SECOND = SECOND_TS;
 const THIRD = THIRD_TS;
-const ROOMY = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
-const FULL = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 0 };
+const ROOMY = { storageLimitBytes: 1e15 };
+const FULL = { storageLimitBytes: 0 };
 
 let client: PGlite;
 let db: Database;

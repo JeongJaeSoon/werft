@@ -42,7 +42,6 @@ afterEach(async () => {
 });
 
 const limitsAt = (storageLimitBytes: number): InputLimits => ({
-  queuedInputLimitPerSession: 1_000,
   storageLimitBytes,
 });
 const roomy = limitsAt(1e15);
@@ -328,11 +327,10 @@ describe("queued input per session", () => {
     return rows.filter((row) => row.status === "queued").length;
   }
 
-  test("a session queues its twenty-first input behind twenty, whatever the saved setting says", async () => {
+  test("a session queues its twenty-first input behind twenty: no count refuses one", async () => {
     const target = await session();
-    const savedAtOne: InputLimits = { ...roomy, queuedInputLimitPerSession: 1 };
     for (let n = 2; n <= 21; n++) {
-      expect((await append(target, savedAtOne)).outcome).toBe("accepted");
+      expect((await append(target, roomy)).outcome).toBe("accepted");
     }
     expect(await queued(target.sessionId)).toBe(21);
   });

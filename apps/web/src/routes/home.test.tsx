@@ -552,7 +552,6 @@ describe("홈 요약", () => {
     refreshed_at: "2026-10-23T09:00:00.000Z",
     limits: {
       execution_slot_limit: 8,
-      queued_input_limit_per_session: 20,
       storage_limit_bytes: 1073741824,
       max_turn_seconds: 3600,
       session_cost_limit_usd: "20",

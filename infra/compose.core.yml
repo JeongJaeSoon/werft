@@ -154,7 +154,6 @@ services:
       # Read by no role any more. A value set the old way is carried into
       # the console once, while that key has nothing saved; blank is unset.
       PENDING_REQUEST_TTL_SEC: ${PENDING_REQUEST_TTL_SEC:-}
-      QUEUED_INPUT_LIMIT_PER_SESSION: ${QUEUED_INPUT_LIMIT_PER_SESSION:-}
       STORAGE_LIMIT_BYTES: ${STORAGE_LIMIT_BYTES:-}
       SESSION_COST_LIMIT_USD: ${SESSION_COST_LIMIT_USD:-}
       SESSION_TOKEN_LIMIT: ${SESSION_TOKEN_LIMIT:-}

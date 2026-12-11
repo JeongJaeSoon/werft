@@ -142,7 +142,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -770,7 +770,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     const appended = await createPostgresSessionUnitOfWork(
       db,
     ).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       sessionId,
       idempotencyKey: crypto.randomUUID(),

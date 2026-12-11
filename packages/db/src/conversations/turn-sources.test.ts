@@ -31,7 +31,7 @@ import {
 } from "./turn-sources.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const TEAM = "T0SRC";
 const CHANNEL = "C0SRC";
 const A = "1792800000.000100";

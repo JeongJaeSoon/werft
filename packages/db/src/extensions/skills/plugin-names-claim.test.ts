@@ -154,7 +154,7 @@ async function created(pins: SessionExtension[], repositories: number[]) {
     plugin_name,
   }));
   const input = {
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: randomUUID() },
     idempotencyKey: randomUUID(),
     payloadHash: randomUUID(),

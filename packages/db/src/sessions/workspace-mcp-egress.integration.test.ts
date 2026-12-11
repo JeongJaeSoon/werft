@@ -51,7 +51,7 @@ import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 integration("workspace MCP servers in the claim and the egress", () => {
   let database: TempDatabase;

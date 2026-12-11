@@ -211,7 +211,7 @@ async function sessionOf(name: Name): Promise<string> {
     repository: "none",
     agentReleaseId: release[name],
     message: "go",
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
   });
   if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
   const id = accepted.response.session_id;

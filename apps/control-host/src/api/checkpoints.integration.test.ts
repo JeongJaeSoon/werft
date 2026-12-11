@@ -205,7 +205,7 @@ integration("API checkpoint composition on LocalStack and PostgreSQL", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: TEST_OWNER },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "hash",

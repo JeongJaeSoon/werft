@@ -206,7 +206,6 @@ beforeAll(async () => {
       reader: createPostgresSessionReader(db),
       catalog: CATALOG,
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -221,7 +220,6 @@ beforeAll(async () => {
       reader: createPostgresSessionReader(db),
       catalog: CATALOG,
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,

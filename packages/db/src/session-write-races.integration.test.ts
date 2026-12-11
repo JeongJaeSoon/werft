@@ -61,7 +61,7 @@ const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 // A write whose turn or answer carries this pauses inside its transaction,
 // every lock it took held (the trigger installed in beforeAll).
 const HOLD = "hold-locks";
-const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 // 94S-834: the policy decides before the write opens. Each test here lets a
 // revocation commit after that decision and before the write, the window the

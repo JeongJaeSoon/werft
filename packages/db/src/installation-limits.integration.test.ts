@@ -57,7 +57,6 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 const COST_LIMIT_USD = 10;
 const TOKEN_LIMIT = 1_000;
 const roomy: InputLimits = {
-  queuedInputLimitPerSession: 1_000,
   storageLimitBytes: Number.MAX_SAFE_INTEGER,
 };
 const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
@@ -301,10 +300,9 @@ integration("installation limits on PostgreSQL", () => {
   }
 
   describe("queued input per session", () => {
-    test("queues the twenty-first input behind twenty, whatever the saved setting, and still replays one it took", async () => {
+    test("queues the twenty-first input behind twenty, no count refusing one, and still replays one it took", async () => {
       const session = await queuedSession();
-      // The saved setting is taken and ignored.
-      const limits = { ...roomy, queuedInputLimitPerSession: 1 };
+      const limits = roomy;
       const key = crypto.randomUUID();
       expect((await append(session, "second", limits, key)).outcome).toBe(
         "accepted",

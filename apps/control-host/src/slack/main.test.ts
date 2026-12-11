@@ -81,7 +81,6 @@ describe("slack role startup", () => {
           },
           environment: {
             EXECUTION_SLOT_LIMIT: "10",
-            QUEUED_INPUT_LIMIT_PER_SESSION: "20",
             SESSION_COST_LIMIT_USD: "25",
             STORAGE_LIMIT_BYTES: "1073741824",
           },

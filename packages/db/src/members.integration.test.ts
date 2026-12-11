@@ -255,7 +255,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
     const starter = principal.actor?.userId;
     if (starter) await joinFixtureTeam(db, principal.ownerId, starter);
     const result = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal,
       idempotencyKey: randomUUID(),
       payloadHash: randomUUID(),
@@ -275,7 +275,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
 
   function append(principal: Principal, sessionId: string) {
     return createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal,
       sessionId,
       idempotencyKey: randomUUID(),
@@ -497,7 +497,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const leaver = await member(ws, "member");
       const commit = await offboardingInFlight(ws, leaver);
       const creating = createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: asUser(ws, leaver),
         idempotencyKey: randomUUID(),
         payloadHash: randomUUID(),

@@ -36,7 +36,6 @@ const entry = <T,>(value: T, saved = false, blocked = false) => ({
 
 const DEFAULTS: InstallationConfig = {
   pending_request_ttl_sec: entry(1800),
-  queued_input_limit_per_session: entry(20),
   storage_limit_bytes: entry(1_073_741_824),
   session_cost_limit_usd: entry(25),
   session_token_limit: entry(0),
@@ -48,7 +47,6 @@ const DEFAULTS: InstallationConfig = {
   workspace_stopped_ttl_sec: entry(86_400),
   workspace_paused_ttl_sec: entry(86_400),
   checkpoint_workspace_limit_bytes: entry(10_737_418_240),
-  judgment_buffer_limit_per_channel: entry(100),
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
   timed_park_enabled: entry(false),
@@ -1073,9 +1071,6 @@ describe("limitValueOf", () => {
         "session_archive_after_days",
         "session_archive_dry_run",
         "turn_yield_enabled",
-        // Taken and ignored until the next release drops them.
-        "queued_input_limit_per_session",
-        "judgment_buffer_limit_per_channel",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_share_percent",
         "queue_long_session_sec",
@@ -1148,7 +1143,6 @@ describe("설정 › 실행 한도의 지금 쓰는 값", () => {
     refreshed_at: "2026-10-24T12:40:00.000Z",
     limits: {
       execution_slot_limit: 8,
-      queued_input_limit_per_session: 20,
       storage_limit_bytes: 10737418240,
       max_turn_seconds: 3600,
       session_cost_limit_usd: "25.00",

@@ -7,7 +7,7 @@ import { releaseIn, TEST_OWNER } from "./releases.ts";
 /** A new session's execution, launched and bootstrap-claimed through the gateway. */
 export async function claimed(db: Database, gateway: WorkerGateway) {
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: TEST_OWNER },
     idempotencyKey: crypto.randomUUID(),
     payloadHash: "hash",

@@ -182,7 +182,7 @@ async function detail(session: Session) {
 
 async function queueSecondInput(session: Session) {
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: session.ownerId },
     sessionId: session.sessionId,
     idempotencyKey: crypto.randomUUID(),

@@ -49,7 +49,6 @@ import { createUsageService } from "./usage-service.ts";
 const limits: InstallationLimits &
   SessionLimits & { maxTurnSeconds: number; providerMaxRetries: number } = {
   executionSeats: { seats: 0, basis: "configured" },
-  queuedInputLimitPerSession: 3,
   storageLimitBytes: Number.MAX_SAFE_INTEGER,
   maxTurnSeconds: 60,
   sessionCostLimitUsd: 0.0000005,
@@ -500,7 +499,6 @@ describe("usage service", () => {
         await service().getMemberLimits(user(role)),
       );
       expect(body.limits).toEqual({
-        queued_input_limit_per_session: 3,
         max_turn_seconds: 60,
         session_cost_limit_usd: "0.0000005",
         session_token_limit: null,

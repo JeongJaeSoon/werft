@@ -88,7 +88,6 @@ function setup(options: {
     controls: {} as never,
     reader: { getSession: async () => null } as never,
     limits: {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e9,
       sessionCostLimitUsd: 100,
       sessionTokenLimit: null,

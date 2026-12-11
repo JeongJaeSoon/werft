@@ -1288,7 +1288,7 @@ export interface paths {
         };
         /**
          * Execution limits for the whole installation
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` (1 to 100000) is still taken and saved but enforces nothing: a session queues every input it is given, and the key is removed in the next release. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. `timed_park_enabled` is still taken and saved but read nowhere: no setting turns parks off, and the key is removed in the next release. The values apply to every workspace of the installation.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. `timed_park_enabled` is still taken and saved but read nowhere: no setting turns parks off, and the key is removed in the next release. The values apply to every workspace of the installation.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -1808,7 +1808,7 @@ export interface paths {
         };
         /**
          * Estimated cost of a session and whether every turn reported it
-         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and how many inputs it has queued (`queued_input_count`). A session queues every input it is given; `queued_input_limit` echoes the saved `queued_input_limit_per_session` setting, which is no longer enforced, and is removed in the next release. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.
+         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and how many inputs it has queued (`queued_input_count`). A session queues every input it is given. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -5947,13 +5947,13 @@ export interface paths {
         };
         /**
          * Installation limits and installation-wide usage
-         * @description Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `queued_input_limit_per_session` echoes the saved setting, which is no longer enforced (a session queues every input it is given), and is removed in the next release. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.
+         * @description Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.
          *
          *     `execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.
          *
          *     Without `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.
          *
-         *     `scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`, and the unenforced `queued_input_limit_per_session`), with no `usage`; an API key gets 403. It changes nothing.
+         *     `scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -6851,7 +6851,6 @@ export interface components {
         };
         UpdateInstallationConfigRequest: {
             pending_request_ttl_sec?: number;
-            queued_input_limit_per_session?: number;
             storage_limit_bytes?: number;
             session_cost_limit_usd?: number;
             session_token_limit?: number;
@@ -6863,7 +6862,6 @@ export interface components {
             session_archive_dry_run?: boolean;
             workspace_stopped_ttl_sec?: number;
             workspace_paused_ttl_sec?: number;
-            judgment_buffer_limit_per_channel?: number;
             pending_request_park_after_sec?: number;
             parked_request_ttl_sec?: number;
             timed_park_enabled?: boolean;
@@ -10459,12 +10457,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            queued_input_limit_per_session: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             storage_limit_bytes: {
                 value: number;
                 default: number;
@@ -10522,12 +10514,6 @@ export interface components {
                 blocked: boolean;
             };
             workspace_paused_ttl_sec: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            judgment_buffer_limit_per_channel: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -10655,12 +10641,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            queued_input_limit_per_session: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             storage_limit_bytes: {
                 value: number;
                 default: number;
@@ -10718,12 +10698,6 @@ export interface components {
                 blocked: boolean;
             };
             workspace_paused_ttl_sec: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            judgment_buffer_limit_per_channel: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -11726,7 +11700,6 @@ export interface components {
                 execution_slot_limit: number;
                 /** @enum {string} */
                 execution_seats_basis?: "configured" | "default" | "computed";
-                queued_input_limit_per_session: number;
                 storage_limit_bytes: number;
                 max_turn_seconds: number;
                 session_cost_limit_usd: string;
@@ -11760,7 +11733,6 @@ export interface components {
             /** Format: date-time */
             refreshed_at: string;
             limits: {
-                queued_input_limit_per_session: number;
                 max_turn_seconds: number;
                 session_cost_limit_usd: string;
                 session_token_limit: number | null;
@@ -12185,7 +12157,6 @@ export interface components {
             };
             budget_exceeded: boolean;
             queued_input_count: number;
-            queued_input_limit: number;
             opening_turn: {
                 cost_usd: string;
                 complete: boolean;
@@ -26272,12 +26243,6 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "queued_input_limit_per_session": {
-                     *         "value": 20,
-                     *         "default": 20,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "storage_limit_bytes": {
                      *         "value": 1073741824,
                      *         "default": 1073741824,
@@ -26341,12 +26306,6 @@ export interface operations {
                      *       "checkpoint_workspace_limit_bytes": {
                      *         "value": 10737418240,
                      *         "default": 10737418240,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "judgment_buffer_limit_per_channel": {
-                     *         "value": 100,
-                     *         "default": 100,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -26547,12 +26506,6 @@ export interface operations {
                      *         "saved": true,
                      *         "blocked": false
                      *       },
-                     *       "queued_input_limit_per_session": {
-                     *         "value": 20,
-                     *         "default": 20,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "storage_limit_bytes": {
                      *         "value": 1073741824,
                      *         "default": 1073741824,
@@ -26616,12 +26569,6 @@ export interface operations {
                      *       "checkpoint_workspace_limit_bytes": {
                      *         "value": 10737418240,
                      *         "default": 10737418240,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "judgment_buffer_limit_per_channel": {
-                     *         "value": 100,
-                     *         "default": 100,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -30041,7 +29988,6 @@ export interface operations {
                      *       },
                      *       "budget_exceeded": false,
                      *       "queued_input_count": 1,
-                     *       "queued_input_limit": 20,
                      *       "opening_turn": {
                      *         "cost_usd": "0.0124",
                      *         "complete": true
@@ -60479,7 +60425,6 @@ export interface operations {
                      *       "limits": {
                      *         "execution_slot_limit": 4,
                      *         "execution_seats_basis": "configured",
-                     *         "queued_input_limit_per_session": 20,
                      *         "storage_limit_bytes": 1073741824,
                      *         "max_turn_seconds": 3600,
                      *         "session_cost_limit_usd": "20",

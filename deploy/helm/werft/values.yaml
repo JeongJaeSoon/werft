@@ -138,8 +138,8 @@ config:
   tracing:
     ingestPort: 4319
   # Read by the api and the scheduler with one parser. The session limits
-  # (QUEUED_INPUT_LIMIT_PER_SESSION, STORAGE_LIMIT_BYTES,
-  # SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT), the turn time
+  # (STORAGE_LIMIT_BYTES, SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT), the
+  # turn time
   # (MAX_TURN_SECONDS) and the provider retries (PROVIDER_MAX_RETRIES) are
   # the owner's, in Settings > Workspace > Execution limits: one still set
   # here goes to the migrate Job only, which carries it in while that limit

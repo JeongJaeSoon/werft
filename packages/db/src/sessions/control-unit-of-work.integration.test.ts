@@ -113,7 +113,7 @@ integration("session terminate on PostgreSQL", () => {
   async function queuedSession(partition: string) {
     const ownerId = crypto.randomUUID();
     const result = await inputs().acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -289,7 +289,7 @@ integration("session terminate on PostgreSQL", () => {
     const { session, launch: l, claimed } = await bound("tx");
     await deliver(claimed);
     const appended = await inputs().appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.session_id,
       idempotencyKey: crypto.randomUUID(),

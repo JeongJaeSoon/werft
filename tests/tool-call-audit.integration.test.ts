@@ -95,7 +95,6 @@ integration("tool call audit end to end", () => {
         reader: createPostgresSessionReader(db),
         catalog,
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -557,7 +556,7 @@ integration("tool call audit end to end", () => {
         },
       });
       const more = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: { ownerId: owner },
         sessionId: worker.sessionId,
         idempotencyKey: crypto.randomUUID(),

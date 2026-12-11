@@ -103,7 +103,6 @@ integration("turn trace context end to end", () => {
         reader: createPostgresSessionReader(db),
         catalog,
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -118,7 +117,6 @@ integration("turn trace context end to end", () => {
         reader: createPostgresSessionReader(db),
         catalog,
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,

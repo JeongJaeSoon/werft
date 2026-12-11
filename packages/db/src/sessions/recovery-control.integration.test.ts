@@ -128,7 +128,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
   async function queuedSession(partition: string): Promise<Session> {
     const ownerId = crypto.randomUUID();
     const result = await inputs().acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -223,7 +223,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
 
   async function append(session: Session, message: string) {
     const appended = await inputs().appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.session_id,
       idempotencyKey: crypto.randomUUID(),
@@ -1201,7 +1201,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       }),
     ).toEqual({ outcome: "rejected", admissionState: "closed" });
     const appended = await inputs().appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.session_id,
       idempotencyKey: crypto.randomUUID(),

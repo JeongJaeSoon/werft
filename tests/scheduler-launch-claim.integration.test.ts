@@ -285,10 +285,7 @@ integration(
       const accepted = await createPostgresSessionUnitOfWork(
         db,
       ).acceptInputAtomic({
-        limits: {
-          queuedInputLimitPerSession: 20,
-          storageLimitBytes: 1073741824,
-        },
+        limits: { storageLimitBytes: 1073741824 },
         // The session's workspace: its release is one of that workspace's.
         principal: { ownerId: TEST_OWNER },
         idempotencyKey: crypto.randomUUID(),

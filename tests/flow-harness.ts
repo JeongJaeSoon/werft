@@ -85,7 +85,6 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     notifier = new PostgresSessionNotifier(database.url, logger);
     await notifier.start();
     const limits = {
-      queuedInputLimitPerSession: 1_000,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,

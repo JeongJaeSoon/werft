@@ -283,7 +283,7 @@ async function seeded(
       )
     : write());
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: {
       ownerId: workspaceId,
       actor: {

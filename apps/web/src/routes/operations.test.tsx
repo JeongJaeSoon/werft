@@ -24,7 +24,6 @@ const LIMITS = {
   refreshed_at: "2026-10-24T12:40:00.000Z",
   limits: {
     execution_slot_limit: 10,
-    queued_input_limit_per_session: 20,
     storage_limit_bytes: 10737418240,
     max_turn_seconds: 3600,
     session_cost_limit_usd: "25.00",
@@ -1915,7 +1914,6 @@ describe("사용량·한도", () => {
     scope: "me",
     refreshed_at: "2026-10-24T12:40:00.000Z",
     limits: {
-      queued_input_limit_per_session: 20,
       max_turn_seconds: 3600,
       session_cost_limit_usd: "25.00",
       session_token_limit: null,

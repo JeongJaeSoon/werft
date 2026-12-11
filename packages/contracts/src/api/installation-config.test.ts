@@ -5,6 +5,7 @@ import {
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigKey,
   installationConfigEnvOf,
+  updateInstallationConfigRequestSchema,
 } from "./installation-config.ts";
 
 const past = Number.MAX_SAFE_INTEGER + 1;
@@ -12,7 +13,6 @@ const past = Number.MAX_SAFE_INTEGER + 1;
 // The ranges the env parsers held before these moved to the console.
 const rejected: Record<InstallationConfigKey, unknown[]> = {
   pending_request_ttl_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
-  queued_input_limit_per_session: [0, 1.5, 100_001],
   storage_limit_bytes: [0, 1.5, past],
   session_cost_limit_usd: [0, -5, Number.POSITIVE_INFINITY, "abc", 1_000_001],
   session_token_limit: [-1, 1.5, "lots", past],
@@ -23,7 +23,6 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   session_archive_dry_run: ["true", 1, 0, null],
   workspace_stopped_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
   workspace_paused_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
-  judgment_buffer_limit_per_channel: [0, 1.5, 100_001, "100"],
   pending_request_park_after_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "300"],
   parked_request_ttl_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "604800"],
   timed_park_enabled: ["true", 1, 0, null],
@@ -51,7 +50,6 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
   pending_request_ttl_sec: [1, 7 * 24 * 60 * 60],
-  queued_input_limit_per_session: [1, 100_000],
   storage_limit_bytes: [1, Number.MAX_SAFE_INTEGER],
   session_cost_limit_usd: [0.5, 1_000_000],
   session_token_limit: [0, 500_000],
@@ -62,7 +60,6 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   session_archive_dry_run: [true, false],
   workspace_stopped_ttl_sec: [0, 86_400, 315_360_000],
   workspace_paused_ttl_sec: [0, 86_400, 315_360_000],
-  judgment_buffer_limit_per_channel: [1, 100, 100_000],
   pending_request_park_after_sec: [1, 300, 7 * 24 * 60 * 60],
   parked_request_ttl_sec: [1, 7 * 24 * 60 * 60],
   timed_park_enabled: [true, false],
@@ -111,6 +108,25 @@ test("a proposal stays open 24 hours by default, as long as the rule's own defau
   expect(INSTALLATION_CONFIG.task_proposal_open_sec.default * 1000).toBe(
     TASK_PROPOSAL_OPEN_FOR_MS,
   );
+});
+
+test("a change naming the removed queued-input or buffer key is refused, with any value", () => {
+  for (const change of [
+    { queued_input_limit_per_session: 20 },
+    { queued_input_limit_per_session: 1 },
+    { judgment_buffer_limit_per_channel: 100 },
+    { judgment_buffer_limit_per_channel: 1, pending_request_ttl_sec: 3600 },
+  ]) {
+    expect(
+      updateInstallationConfigRequestSchema.safeParse(change).success,
+      JSON.stringify(change),
+    ).toBe(false);
+  }
+  expect(
+    updateInstallationConfigRequestSchema.safeParse({
+      pending_request_ttl_sec: 3600,
+    }).success,
+  ).toBe(true);
 });
 
 test("a carried-in value that failed is a row no rule accepts", () => {

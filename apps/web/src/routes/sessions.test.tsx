@@ -325,7 +325,6 @@ const usage: SessionUsageResponse = {
   },
   budget_exceeded: true,
   queued_input_count: 0,
-  queued_input_limit: 10,
   opening_turn: null,
 };
 

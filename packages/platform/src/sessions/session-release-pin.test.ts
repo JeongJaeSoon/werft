@@ -263,7 +263,6 @@ function setup(
       ? {}
       : { launchable: options.launchable }),
     limits: options.limits ?? {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,

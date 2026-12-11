@@ -41,7 +41,7 @@ async function migrateBeforeRemoval(db: Parameters<typeof migrate>[0]) {
   }
 }
 
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 integration("sessions.repository_mode", () => {
   let database: TempDatabase;

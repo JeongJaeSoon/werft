@@ -37,8 +37,6 @@ import type { SessionTitleSource } from "./session-title-store.ts";
 // Checked inside the acceptance transaction, after an idempotent replay has
 // been answered: a replay is never refused for a limit.
 export type InputLimits = {
-  /** Read by nothing: a session queues every input it is given. */
-  queuedInputLimitPerSession?: number;
   storageLimitBytes: number;
 };
 

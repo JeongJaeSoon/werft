@@ -51,7 +51,6 @@ function fakeInventory(options: { dropFromListing?: boolean } = {}) {
         cost: { kind: "estimated", amount_usd: "0.000042", complete: true },
         token_count: 5,
         queued_input_count: 0,
-        queued_input_limit: 20,
       });
     if (rest === "share") return json({ scope: "workspace", revision: 0 });
     if (rest === "close") {

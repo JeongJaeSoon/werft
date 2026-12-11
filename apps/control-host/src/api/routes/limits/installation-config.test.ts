@@ -32,7 +32,6 @@ const CONFIG: InstallationConfig = {
     saved: true,
     blocked: false,
   },
-  queued_input_limit_per_session: unsaved(20),
   storage_limit_bytes: unsaved(1_073_741_824),
   session_cost_limit_usd: {
     value: 25,
@@ -49,7 +48,6 @@ const CONFIG: InstallationConfig = {
   workspace_stopped_ttl_sec: unsaved(86_400),
   workspace_paused_ttl_sec: unsaved(86_400),
   checkpoint_workspace_limit_bytes: unsaved(10_737_418_240),
-  judgment_buffer_limit_per_channel: unsaved(100),
   pending_request_park_after_sec: unsaved(300),
   parked_request_ttl_sec: unsaved(604_800),
   timed_park_enabled: unsaved(false),
@@ -145,7 +143,6 @@ describe("installation config routes", () => {
     [{ pending_request_ttl_sec: 1.5 }, "pending_request_ttl_sec"],
     [{ pending_request_ttl_sec: "3600" }, "pending_request_ttl_sec"],
     [{ pending_request_ttl_sec: null }, "pending_request_ttl_sec"],
-    [{ queued_input_limit_per_session: 0 }, "queued_input_limit_per_session"],
     [{ storage_limit_bytes: 0 }, "storage_limit_bytes"],
     [{ session_cost_limit_usd: 0 }, "session_cost_limit_usd"],
     [{ session_token_limit: -1 }, "session_token_limit"],
@@ -184,6 +181,10 @@ describe("installation config routes", () => {
     // The key it was called before is no longer taken: a saved row under it
     // is read, a request naming it is refused.
     [{ conversation_slots: 8 }, ""],
+    // Removed keys are refused like any unknown key, even with a value the
+    // release before took.
+    [{ queued_input_limit_per_session: 20 }, ""],
+    [{ judgment_buffer_limit_per_channel: 100 }, ""],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.

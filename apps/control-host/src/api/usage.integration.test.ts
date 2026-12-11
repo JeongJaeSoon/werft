@@ -41,7 +41,6 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const limits: InstallationLimits & SessionLimits & WorkerLimits = {
   executionSeats: { seats: 10, basis: "configured" },
-  queuedInputLimitPerSession: 20,
   storageLimitBytes: 1_073_741_824,
   maxTurnSeconds: 3600,
   sessionCostLimitUsd: 2.5,
@@ -49,7 +48,6 @@ const limits: InstallationLimits & SessionLimits & WorkerLimits = {
   providerMaxRetries: 2,
 };
 const roomy: InputLimits = {
-  queuedInputLimitPerSession: 1_000,
   storageLimitBytes: Number.MAX_SAFE_INTEGER,
 };
 
@@ -193,7 +191,6 @@ integration("usage API on PostgreSQL", () => {
       cost_limit_usd: "2.5",
       budget_exceeded: false,
       queued_input_count: 0,
-      queued_input_limit: 20,
     });
   });
 
@@ -477,7 +474,6 @@ integration("usage API on PostgreSQL", () => {
       scope: "installation",
       limits: {
         execution_slot_limit: 10,
-        queued_input_limit_per_session: 20,
         storage_limit_bytes: 1_073_741_824,
         max_turn_seconds: 3600,
         session_cost_limit_usd: "2.5",

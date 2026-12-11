@@ -128,7 +128,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
   async function queuedSession(partition: string) {
     const ownerId = crypto.randomUUID();
     const result = await inputs().acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -296,7 +296,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
   test("one transaction moves auth_revision and the epoch, revokes the tokens, blocks dispatch and records the kill", async () => {
     const { session, launch: l, claimed } = await running("tx");
     const appended = await inputs().appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.session_id,
       idempotencyKey: crypto.randomUUID(),

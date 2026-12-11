@@ -225,7 +225,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const RESOURCES = {
   cpus: 1,
   memoryBytes: 4_608 * 1024 * 1024,

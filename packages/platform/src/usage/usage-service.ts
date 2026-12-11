@@ -30,7 +30,6 @@ import {
   createLimitsService,
   decimalUsd,
   type InstallationLimits,
-  queuedInputEcho,
   readSetting,
   requireInstallationReader,
   type SessionLimits,
@@ -653,7 +652,6 @@ export function createUsageService(deps: {
           sessionBudgetOf(limits),
         ),
         queued_input_count: usage.queuedInputCount,
-        queued_input_limit: queuedInputEcho(limits),
         opening_turn:
           usage.openingTurn === null
             ? null

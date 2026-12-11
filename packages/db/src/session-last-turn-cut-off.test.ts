@@ -30,7 +30,7 @@ import {
 // (94S-2261), and the filter and count the console's tabs read it by.
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000c");
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

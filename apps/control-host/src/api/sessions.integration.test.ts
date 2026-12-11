@@ -83,7 +83,6 @@ integration("sessions API on PostgreSQL", () => {
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
   let tight: ReturnType<typeof createApiApp>;
-  let queuing: ReturnType<typeof createApiApp>;
   // Owners are workspaces: a session runs a release of its own workspace.
   const owner = crypto.randomUUID();
   const stranger = crypto.randomUUID();
@@ -120,7 +119,6 @@ integration("sessions API on PostgreSQL", () => {
       });
     }
     const serviceWith = (limits: {
-      queuedInputLimitPerSession: number;
       storageLimitBytes: number;
       sessionCostLimitUsd: number;
       sessionTokenLimit: number | null;
@@ -142,15 +140,12 @@ integration("sessions API on PostgreSQL", () => {
       );
     };
     const service = serviceWith({
-      queuedInputLimitPerSession: 1_000,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,
     });
-    // One queued input per session, room for no message at all, and a one
-    // dollar or 100 token budget.
+    // Room for no message at all, and a one dollar or 100 token budget.
     const tightService = serviceWith({
-      queuedInputLimitPerSession: 1,
       storageLimitBytes: 1,
       sessionCostLimitUsd: 1,
       sessionTokenLimit: 100,
@@ -158,17 +153,6 @@ integration("sessions API on PostgreSQL", () => {
     tight = createApiApp({
       authMode: "none",
       registerRoutes: (router) => registerSessionRoutes(router, tightService),
-    });
-    // The old queued-input setting at one, and room to store.
-    const queuingService = serviceWith({
-      queuedInputLimitPerSession: 1,
-      storageLimitBytes: 1e15,
-      sessionCostLimitUsd: 1_000,
-      sessionTokenLimit: null,
-    });
-    queuing = createApiApp({
-      authMode: "none",
-      registerRoutes: (router) => registerSessionRoutes(router, queuingService),
     });
     probePool = createProbePool(databaseUrl ?? "", createLogger(), 500);
     app = createApiApp({
@@ -1243,7 +1227,7 @@ integration("sessions API on PostgreSQL", () => {
     }
   }, 60_000);
 
-  test("queues a message behind the one waiting whatever the queued-input setting, and only storage refuses it", async () => {
+  test("queues a message behind the one waiting, and only storage refuses it", async () => {
     const sessionId = await createdSession("limit-queue-1");
     const send = (to: typeof app, key: string) =>
       to.request(`/v1/sessions/${sessionId}/messages`, {
@@ -1255,7 +1239,7 @@ integration("sessions API on PostgreSQL", () => {
         },
         body: JSON.stringify({ message: "one more" }),
       });
-    const queued = await send(queuing, "limit-queue-2");
+    const queued = await send(app, "limit-queue-2");
     expect(queued.status).toBe(202);
     expect((await rowsFor(sessionId)).turns).toBe(2);
     const full = await send(tight, "limit-queue-3");
@@ -1461,7 +1445,6 @@ integration("sessions API on PostgreSQL", () => {
       createSessionService({
         place: { observe: async () => {} },
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,

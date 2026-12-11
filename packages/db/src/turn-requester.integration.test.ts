@@ -38,7 +38,7 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 // AUTH_MODE=none and keys from before workspaces partition on this.
 const LEGACY_OWNER = "00000000-0000-4000-8000-00000000000a";
 const SCOPES: SessionScope[] = ["sessions:read", "sessions:write"];

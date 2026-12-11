@@ -47,7 +47,7 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 async function refusal(query: PromiseLike<unknown>): Promise<string> {
   try {

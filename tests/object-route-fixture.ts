@@ -140,7 +140,7 @@ export async function startObjectRouteFixture(options: {
   const sessions = createPostgresSessionUnitOfWork(db);
   async function openSession(): Promise<ObjectRouteSession> {
     const accepted = await sessions.acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: TEST_OWNER },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),

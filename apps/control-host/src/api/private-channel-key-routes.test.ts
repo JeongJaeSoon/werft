@@ -426,7 +426,6 @@ describe("a key on a private channel's session, over HTTP", () => {
 describe("a key on a session stopped for a deleted Slack source", () => {
   const stopped = {
     limits: {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e9,
       sessionCostLimitUsd: 100,
       sessionTokenLimit: null,
