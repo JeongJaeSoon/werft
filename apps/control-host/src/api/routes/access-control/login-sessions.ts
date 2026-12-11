@@ -4,14 +4,9 @@ import {
   revokeOtherLoginSessionsResponseSchema,
   type WebSessionId,
 } from "@werft-ai/contracts";
-import type { IdentityStore } from "@werft-ai/platform";
+import { type IdentityStore, SessionServiceError } from "@werft-ai/platform";
 import type { Context } from "hono";
-import {
-  ApiHttpError,
-  type ApiRouter,
-  apiRoute,
-  jsonWithSchema,
-} from "../../app.ts";
+import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
 import { clearWebSessionCookie } from "../../auth.ts";
 import { requireParams, storageMapped } from "../errors.ts";
 
@@ -34,8 +29,7 @@ export function registerLoginSessionRoutes(
     const principal = context.get("principal");
     const session = context.get("webSession");
     if (principal.kind !== "user" || !session) {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "A user's sign-ins are seen and ended from their own session only",
       );
@@ -73,7 +67,7 @@ export function registerLoginSessionRoutes(
     );
     // Somebody else's session answers as one that does not exist.
     if (!revoked) {
-      throw new ApiHttpError(404, "NOT_FOUND", "No such sign-in");
+      throw new SessionServiceError("NOT_FOUND", "No such sign-in");
     }
     if (id === own.id) clearWebSessionCookie(context);
     return context.body(null, 204);

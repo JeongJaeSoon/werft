@@ -7,14 +7,15 @@ import {
   webFetchPreflightResponseSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
-import type {
-  AuditRetentionStore,
-  AuthorizationPolicy,
-  SlackGuestSettingStore,
-  WebFetchPreflightSettingStore,
+import {
+  type AuditRetentionStore,
+  type AuthorizationPolicy,
+  NOT_FOUND,
+  SessionServiceError,
+  type SlackGuestSettingStore,
+  type WebFetchPreflightSettingStore,
 } from "@werft-ai/platform";
 import {
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   jsonWithSchema,
@@ -52,13 +53,12 @@ export function registerWorkspaceRoutes(
       request_id: caller.requestId,
     });
     if (decision.reason_code === "not_found") {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     // The policy holds this to the roles that manage it; the principal
     // check keeps the store's adminUserId a person's.
     if (decision.outcome !== "allow" || principal.kind !== "user") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Only an admin can change audit retention",
       );
@@ -72,7 +72,7 @@ export function registerWorkspaceRoutes(
         days: body.audit_retention_days,
       }))
     ) {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     return jsonWithSchema(context, auditRetentionResponseSchema, body);
   });
@@ -93,14 +93,12 @@ export function registerWorkspaceRoutes(
       request_id: caller.requestId,
     });
     if (decision.reason_code === "not_found") {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     if (decision.outcome !== "allow" || principal.kind !== "user") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Only an admin can change the Slack guest setting",
-        false,
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -113,7 +111,7 @@ export function registerWorkspaceRoutes(
         enabled: body.slack_guest_enabled,
       }))
     ) {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     return jsonWithSchema(context, slackGuestResponseSchema, body);
   });
@@ -134,14 +132,12 @@ export function registerWorkspaceRoutes(
       request_id: caller.requestId,
     });
     if (decision.reason_code === "not_found") {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     if (decision.outcome !== "allow" || principal.kind !== "user") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Only an admin can change the WebFetch host check",
-        false,
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -154,7 +150,7 @@ export function registerWorkspaceRoutes(
       enabled: body.web_fetch_preflight,
     });
     if (receiptId === null) {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     return jsonWithSchema(context, webFetchPreflightResponseSchema, {
       web_fetch_preflight: body.web_fetch_preflight,

@@ -4,10 +4,13 @@ import {
   viewMarkParamsSchema,
   viewMarkResponseSchema,
 } from "@werft-ai/contracts";
-import type { IdentityStore, ViewMarkOwner } from "@werft-ai/platform";
+import {
+  type IdentityStore,
+  SessionServiceError,
+  type ViewMarkOwner,
+} from "@werft-ai/platform";
 import type { Context } from "hono";
 import {
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   jsonWithSchema,
@@ -30,8 +33,7 @@ export function registerViewMarkRoutes(
     const principal = context.get("principal");
     const session = context.get("webSession");
     if (principal.kind !== "user" || !session) {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "A view is marked seen from the reader's own session only",
       );

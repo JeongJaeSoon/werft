@@ -47,10 +47,12 @@ import {
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
+  NOT_FOUND,
   PasswordSignIn,
   passwordLoginAccepted,
   passwordResetIssueDenial,
   type ResolvedWebSession,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -172,9 +174,8 @@ const setupTokenOnlySchema = z.looseObject({
   setup_token: z.unknown().optional(),
 });
 
-function invalidSetupLink(): ApiHttpError {
-  return new ApiHttpError(
-    401,
+function invalidSetupLink(): SessionServiceError {
+  return new SessionServiceError(
     "UNAUTHORIZED",
     "Setup link is unknown, expired or already used",
   );
@@ -245,7 +246,7 @@ async function reauthenticate(
   const passwordHash = currentPasswordAccepted(value, who.userId);
   if (passwordHash === null) {
     deps.logger?.warn("Password check failed", { user_id: who.userId });
-    throw new ApiHttpError(403, "FORBIDDEN", "Current password is incorrect");
+    throw new SessionServiceError("FORBIDDEN", "Current password is incorrect");
   }
   await reservation.succeeded();
   return passwordHash;
@@ -306,7 +307,7 @@ export function registerPublicAuthRoutes(
     const parsed = bootstrapRequestSchema.safeParse(raw);
     if (!parsed.success) {
       // The link stays live: a typo in the form is not a used install.
-      throw new ApiHttpError(400, "BAD_REQUEST", "Request body is invalid");
+      throw new SessionServiceError("BAD_REQUEST", "Request body is invalid");
     }
     const body = parsed.data;
     const done = await signInByPassword.bootstrap(
@@ -325,12 +326,11 @@ export function registerPublicAuthRoutes(
       body.password,
     );
     if (done.outcome === "already_done") {
-      throw new ApiHttpError(409, "BOOTSTRAP_DONE", "Bootstrap already done");
+      throw new SessionServiceError("BOOTSTRAP_DONE", "Bootstrap already done");
     }
     if (done.outcome === "link_invalid") throw invalidSetupLink();
     if (done.outcome === "email_mismatch") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "This setup link was issued for another email address",
       );
@@ -368,19 +368,16 @@ export function registerPublicAuthRoutes(
     );
     if (!reset) {
       deps.logger?.warn("Password reset refused: link invalid or expired");
-      throw new ApiHttpError(
-        401,
+      throw new SessionServiceError(
         "UNAUTHORIZED",
         "Password reset link is invalid or has expired",
       );
     }
     if (reset.outcome === "withdrawn") {
       deps.logger?.warn("Password reset refused: link withdrawn");
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an admin who may still issue one, or from the operator's recovery command.",
-        false,
         undefined,
         { reason_code: "reset_link_withdrawn" },
       );
@@ -398,7 +395,7 @@ export function registerPublicAuthRoutes(
   apiRoute(router, "login", ingestThenStopClock, async (context) => {
     const violation = browserRequestViolation(context);
     if (violation) {
-      throw new ApiHttpError(403, "FORBIDDEN", `Refused: ${violation}`);
+      throw new SessionServiceError("FORBIDDEN", `Refused: ${violation}`);
     }
     const body = await parseJsonBody(context, loginRequestSchema);
     const email = normalizeEmail(body.email);
@@ -411,7 +408,7 @@ export function registerPublicAuthRoutes(
     if (!accepted) {
       // The guess stays counted, so probing is bounded.
       deps.logger?.warn("Login failed", { has_user: value.found !== null });
-      throw new ApiHttpError(401, "UNAUTHORIZED", INVALID_CREDENTIALS);
+      throw new SessionServiceError("UNAUTHORIZED", INVALID_CREDENTIALS);
     }
     const { user, membership, verifiedPasswordHash } = accepted;
     const token = generateWebSessionToken();
@@ -432,7 +429,7 @@ export function registerPublicAuthRoutes(
       // wrong password is: neither the answer, the lockout nor the log may
       // say the password was right.
       deps.logger?.warn("Login failed", { has_user: true });
-      throw new ApiHttpError(401, "UNAUTHORIZED", INVALID_CREDENTIALS);
+      throw new SessionServiceError("UNAUTHORIZED", INVALID_CREDENTIALS);
     }
     await reservation.succeeded();
     const { expiresAt } = created;
@@ -456,7 +453,7 @@ export function registerPublicAuthRoutes(
     async (context) => {
       const violation = browserRequestViolation(context);
       if (violation) {
-        throw new ApiHttpError(403, "FORBIDDEN", `Refused: ${violation}`);
+        throw new SessionServiceError("FORBIDDEN", `Refused: ${violation}`);
       }
       const { id } = requireParams(context, loginProviderParamsSchema);
       const providers = deps.providers;
@@ -477,7 +474,7 @@ export function registerPublicAuthRoutes(
     async (context) => {
       const violation = browserRequestViolation(context);
       if (violation) {
-        throw new ApiHttpError(403, "FORBIDDEN", `Refused: ${violation}`);
+        throw new SessionServiceError("FORBIDDEN", `Refused: ${violation}`);
       }
       const { id } = requireParams(context, loginProviderParamsSchema);
       await passwords.admitTokenRequest(passwords.clientOf(context));
@@ -495,9 +492,11 @@ export function registerPublicAuthRoutes(
       );
       if (invite.outcome !== "pending") {
         throw invite.outcome === "used"
-          ? new ApiHttpError(409, "INVITE_USED", "This invite was already used")
-          : new ApiHttpError(
-              410,
+          ? new SessionServiceError(
+              "INVITE_USED",
+              "This invite was already used",
+            )
+          : new SessionServiceError(
               "INVITE_EXPIRED",
               "This invite was revoked, replaced or has expired",
             );
@@ -525,7 +524,7 @@ export function registerPublicAuthRoutes(
     async (context) => {
       const violation = browserRequestViolation(context);
       if (violation) {
-        throw new ApiHttpError(403, "FORBIDDEN", `Refused: ${violation}`);
+        throw new SessionServiceError("FORBIDDEN", `Refused: ${violation}`);
       }
       await passwords.admitTokenRequest(passwords.clientOf(context));
       const body = await parseJsonBody(
@@ -648,8 +647,7 @@ export function registerPublicAuthRoutes(
       reason,
     });
   const linkRequired = () =>
-    new ApiHttpError(
-      409,
+    new SessionServiceError(
       "LOGIN_LINK_REQUIRED",
       "An account with this address exists, and this provider account cannot be connected to it",
     );
@@ -665,13 +663,11 @@ export function registerPublicAuthRoutes(
       login_method_id: loginMethodId,
     });
   const alreadyLinked = (reason: "login_method_linked" | "issuer_linked") =>
-    new ApiHttpError(
-      409,
+    new SessionServiceError(
       "ALREADY_EXISTS",
       reason === "issuer_linked"
         ? "Another account of this provider is connected to you already"
         : "This provider account is connected to a user already",
-      false,
       undefined,
       { reason_code: reason },
     );
@@ -707,7 +703,7 @@ export function registerPublicAuthRoutes(
         throw providerOff();
       case "invite_gone":
         refusedAfterAnswer(provider.id, "invite_gone");
-        throw new ApiHttpError(401, "UNAUTHORIZED", PROVIDER_REJECTED);
+        throw new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
       case "already_linked":
         refusedAfterAnswer(provider.id, "invite_account_linked");
         throw alreadyLinked("login_method_linked");
@@ -766,7 +762,7 @@ export function registerPublicAuthRoutes(
         throw providerOff();
       case "session_gone":
         refusedAfterAnswer(provider.id, "link_session_gone");
-        throw new ApiHttpError(401, "UNAUTHORIZED", PROVIDER_REJECTED);
+        throw new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
       case "already_linked":
         throw alreadyLinked("login_method_linked");
       case "issuer_linked":
@@ -829,7 +825,7 @@ export function registerPublicAuthRoutes(
         kind: "rejected",
         reason: "no_rule_admits",
       });
-      throw new ApiHttpError(401, "UNAUTHORIZED", PROVIDER_REJECTED);
+      throw new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
     }
     if (result.via === "verified_email") {
       linkedByEmail(provider.id, result.userId, newLoginMethodId);
@@ -855,7 +851,7 @@ export function registerPublicAuthRoutes(
 const PROVIDER_REJECTED = "Sign-in was not accepted";
 
 const providerOff = () =>
-  new ApiHttpError(404, "NOT_FOUND", "No such sign-in provider");
+  new SessionServiceError("NOT_FOUND", "No such sign-in provider");
 
 // A flow the browser did not bring back: no flow cookie that opens, or not
 // the session a test was started from. Both are what a flow started on
@@ -884,8 +880,7 @@ async function providerStep<T>(
     });
     if (error.kind === "not_found") throw providerOff();
     if (error.kind === "forbidden") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "This account's domain is not allowed here",
       );
@@ -898,11 +893,9 @@ async function providerStep<T>(
         true,
       );
     }
-    throw new ApiHttpError(
-      401,
+    throw new SessionServiceError(
       "UNAUTHORIZED",
       PROVIDER_REJECTED,
-      false,
       undefined,
       FLOW_ELSEWHERE_REASONS.has(error.reason)
         ? { reason_code: PROVIDER_FLOW_ELSEWHERE }
@@ -932,8 +925,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const principal = context.get("principal");
     const cookie = webSessionCookie(context);
     if (principal.kind !== "user" || !cookie) {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Logout applies to a session cookie only",
       );
@@ -949,8 +941,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const principal = context.get("principal");
     const session = context.get("webSession");
     if (principal.kind !== "user" || !session) {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "A user's settings change from their own session only",
       );
@@ -967,8 +958,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const principal = context.get("principal");
     const session = context.get("webSession");
     if (principal.kind !== "user" || !session) {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "A user's ways to sign in change from their own session only",
       );
@@ -987,11 +977,9 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       }),
     );
   const sessionTooOld = () =>
-    new ApiHttpError(
-      403,
+    new SessionServiceError(
       "FORBIDDEN",
       `Sign in again: ways to sign in change within ${LOGIN_LINK_SESSION_MAX_AGE_MINUTES} minutes of signing in`,
-      false,
       undefined,
       { reason_code: "session_too_old" },
     );
@@ -1080,29 +1068,25 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     );
     if (result.outcome === "session_gone") {
       // Ended between this request's authentication and its turn.
-      throw new ApiHttpError(401, "UNAUTHORIZED", "Sign in again");
+      throw new SessionServiceError("UNAUTHORIZED", "Sign in again");
     }
     // Fresh when asked, and past the age by the time its turn came.
     if (result.outcome === "session_too_old") throw sessionTooOld();
     if (result.outcome === "not_found") {
-      throw new ApiHttpError(404, "NOT_FOUND", "No such way to sign in");
+      throw new SessionServiceError("NOT_FOUND", "No such way to sign in");
     }
     if (result.outcome === "last_method") {
-      throw new ApiHttpError(
-        409,
+      throw new SessionServiceError(
         "REVISION_CONFLICT",
         "This is the only way you can sign in; connect another first",
-        false,
         undefined,
         { reason_code: "last_login_method" },
       );
     }
     if (result.outcome === "emergency_admin") {
-      throw new ApiHttpError(
-        409,
+      throw new SessionServiceError(
         "REVISION_CONFLICT",
         "The emergency admin keeps their password; name another admin first",
-        false,
         undefined,
         { reason_code: "emergency_admin" },
       );
@@ -1123,29 +1107,26 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const session = context.get("webSession");
     const params = requireParams(context, memberParamsSchema);
     if (principal.kind !== "user" || !session) {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Password reset links are issued from an admin's session",
       );
     }
     if (principal.workspace_id !== params.id) {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     const denial = passwordResetIssueDenial(
       { userId: principal.id, role: principal.role },
       params.userId,
     );
     if (denial === "admin_required") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Only an admin can issue a password reset link",
       );
     }
     if (denial === "self_protected") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "An admin cannot issue a password reset link for themselves",
       );
@@ -1179,27 +1160,23 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       case "issued":
         break;
       case "not_found":
-        throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       case "issuer_changed":
         // A reset or a disable landed on the issuer after the check; either
         // one also ends this session.
-        throw new ApiHttpError(
-          401,
+        throw new SessionServiceError(
           "UNAUTHORIZED",
           "Session is no longer valid",
         );
       case "admin_elsewhere":
-        throw new ApiHttpError(
-          403,
+        throw new SessionServiceError(
           "FORBIDDEN",
           "The member administers another workspace; only that workspace can reset them",
         );
       case "password_closed":
-        throw new ApiHttpError(
-          409,
+        throw new SessionServiceError(
           "REVISION_CONFLICT",
           "Password sign-in is closed to this member",
-          false,
           undefined,
           { reason_code: "password_login_closed" },
         );
@@ -1232,8 +1209,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       if (!workspace) {
         // The membership row references a workspace that is gone; treat the
         // session as no longer valid rather than answer half an identity.
-        throw new ApiHttpError(
-          401,
+        throw new SessionServiceError(
           "UNAUTHORIZED",
           "Session is no longer valid",
         );
@@ -1258,7 +1234,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         ? null
         : await storageMapped(() => deps.identity.findWorkspace(workspaceId));
     if (workspaceId !== null && !workspace) {
-      throw new ApiHttpError(401, "UNAUTHORIZED", "Key is no longer valid");
+      throw new SessionServiceError("UNAUTHORIZED", "Key is no longer valid");
     }
     return jsonWithSchema(context, authMeResponseSchema, {
       principal,
