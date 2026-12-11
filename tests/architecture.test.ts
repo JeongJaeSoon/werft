@@ -2716,7 +2716,8 @@ const maskingRuleFiles = new Set([
   "apps/egress-proxy/src/redaction.ts",
 ]);
 // A regular expression that names a credential shape is a masking rule.
-const credentialShape = /gh\[pousr\]|github_pat|xox|xapp|AKIA|PRIVATE KEY|eyJ/;
+const credentialShape =
+  /gh\[pousr\]|github_pat|xox|xapp|AKIA|PRIVATE KEY|eyJ|(?:\\b|[^A-Za-z])sk-|\[a-z\]\{2,4\}_/;
 const otherMarker = /<redacted>|\[redacted\]/;
 
 /**
@@ -4964,6 +4965,8 @@ describe("architecture", () => {
       'const marker = "<redacted>";',
       "const scheduler = `[redacted]`;",
       "const header = /^Bearer (.+)$/;",
+      "const model = /\\bsk-[a-z]/;",
+      "const platform = /\\b[a-z]{2,4}_x/;",
     ].join("\n");
     expect(
       await inFixture(
@@ -4989,6 +4992,8 @@ describe("architecture", () => {
       "packages/platform/src/leak.ts:1 masking rule",
       "packages/platform/src/leak.ts:2 placeholder",
       "packages/platform/src/leak.ts:3 placeholder",
+      "packages/platform/src/leak.ts:5 masking rule",
+      "packages/platform/src/leak.ts:6 masking rule",
     ]);
   });
 

@@ -34,6 +34,10 @@ export function fakeSecrets(): FakeSecret[] {
   );
   // A digit first, so no near miss can start a second token in it.
   const signature = `${drawn(DIGITS, 1)}${drawn(`${LETTERS}${DIGITS}`, 42)}`;
+  const word = `${LETTERS}${DIGITS}`;
+  const classic = ["gh", "p_"].join("");
+  const model = ["s", "k-"].join("");
+  const aws = ["AK", "IA"].join("");
   return [
     {
       shape: "slack",
@@ -65,6 +69,33 @@ export function fakeSecrets(): FakeSecret[] {
       shape: "jwt",
       value: `${header}.${claims}.${signature}`,
       nearMisses: [`${header.slice(0, 7)}.${claims}.${signature}`],
+    },
+    {
+      shape: "github_classic",
+      value: `${classic}${drawn(word, 36)}`,
+      nearMisses: [`${classic}${drawn(word, 15)}`],
+    },
+    // The shortest value each pattern takes, so the length edge has a value on
+    // the hidden side as well as a near miss on the shown side.
+    {
+      shape: "github_classic_shortest",
+      value: `${classic}${drawn(word, 16)}`,
+      nearMisses: [],
+    },
+    {
+      shape: "model_key",
+      value: `${model}${drawn(word, 48)}`,
+      nearMisses: [`${model}${drawn(word, 15)}`],
+    },
+    {
+      shape: "model_key_shortest",
+      value: `${model}${drawn(word, 16)}`,
+      nearMisses: [],
+    },
+    {
+      shape: "aws_access_key",
+      value: `${aws}${drawn(`${LETTERS.slice(0, 26)}${DIGITS}`, 16)}`,
+      nearMisses: [],
     },
   ];
 }

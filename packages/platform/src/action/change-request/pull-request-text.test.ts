@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sanitizeText } from "@werft-ai/system";
 import {
   cleanBody,
   cleanTitle,
@@ -84,6 +85,15 @@ describe("pull request text", () => {
     );
     expect(cleanTitle(`Fix ${pat}`, keep)).toBe("Fix [REDACTED]");
     expect(cleanTitle(`Fix ${pem("BEGIN")}`, keep)).toBe("[REDACTED]");
+  });
+
+  test("a short word that only starts like a classic token stays in a log line, a body and a title", () => {
+    const word = `ghp${"_"}abc123`;
+    expect(sanitizeText(`use ${word} here`)).toBe(`use ${word} here`);
+    expect(cleanBody(`ok\nuse ${word}\nbye`, 1000, keep)).toBe(
+      `ok\nuse ${word}\nbye`,
+    );
+    expect(cleanTitle(`Fix ${word}`, keep)).toBe(`Fix ${word}`);
   });
 
   test("a title is one line, cleaned, at most 256 characters", () => {
