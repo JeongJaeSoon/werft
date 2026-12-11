@@ -1,17 +1,19 @@
 // Tells whether a push changed only regenerated files: given the head before
 // and after, PASS when the new head's generated outputs are what the
 // generators write, its migrations differ from the old head's only by number
-// (with the journal and snapshot that follow), and every other line the
-// branch changes is the same in both heads once main's own changes are set
-// aside. Anything it cannot tell is a FAIL.
+// (with the journal and snapshot that follow), and every other file is what
+// replaying the branch's own change (old base to old head) onto the new base
+// with git merge-file gives. Anything it cannot tell is a FAIL.
 //
 // Run from a clean checkout of the new head:
 //   bun scripts/regen-only-check.ts <old head> [<new head, default HEAD>] [--base <ref, default origin/main>]
-// Exit 0 on PASS, 1 on FAIL. Writes nothing.
-// A stacked PR fails once the PR below it lands on main (the safe side);
-// review that push's diff by hand instead.
+// Exit 0 on PASS, 1 on FAIL. Writes only temporary files for git merge-file.
+// A stacked PR fails once the PR below it lands on main with a migration or
+// a file it adds (the safe side); review that push's diff by hand instead.
 
-import { basename, dirname, relative } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
 
 export const MIGRATIONS = "packages/db/migrations";
 
@@ -44,15 +46,19 @@ interface Journal {
 class Undecidable extends Error {}
 
 function gitIn(cwd: string) {
-  return (...args: string[]): string => {
+  const bytes = (...args: string[]): Buffer => {
     const result = Bun.spawnSync(["git", ...args], { cwd });
     if (result.exitCode !== 0) {
       throw new Undecidable(
         `git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`,
       );
     }
-    return result.stdout.toString();
+    return result.stdout;
   };
+  return Object.assign(
+    (...args: string[]): string => bytes(...args).toString(),
+    { bytes },
+  );
 }
 
 export async function judge(options: JudgeOptions): Promise<Verdict> {
@@ -117,12 +123,17 @@ async function judgeOrThrow(options: JudgeOptions): Promise<Verdict> {
     ...changedFiles(newBase, newHead),
   ]);
   for (const file of [...files].sort()) {
-    if (
-      ownLines(git, oldBase, oldHead, file) !==
-      ownLines(git, newBase, newHead, file)
-    ) {
+    const problem = replayProblem(
+      git,
+      file,
+      oldBase,
+      oldHead,
+      newBase,
+      newHead,
+    );
+    if (problem) {
       reasons.push(
-        `${file}: the branch's own change differs between the heads (not only main's lines)`,
+        `${file}: the branch's own change differs between the heads (${problem})`,
       );
     }
   }
@@ -148,45 +159,81 @@ function show(
   }
 }
 
-// Hunks with their context but without positions, so main's lines
-// elsewhere in the file do not count while a branch line that moved does.
-// main changing a line next to the branch's fails, on the safe side.
-function ownLines(
+function entry(
   git: ReturnType<typeof gitIn>,
-  from: string,
-  to: string,
+  ref: string,
   file: string,
-): string {
-  const lines = git(
-    "diff",
-    "-U3",
-    "--binary",
-    "--no-color",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--no-renames",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-    from,
-    to,
-    "--",
-    `:(literal)${file}`,
-  ).split("\n");
-  // Body lines never start with "@@", and a removed "-- x" reads "--- x",
-  // so the file header is only what comes before the first hunk.
-  const start = lines.findIndex((line) => line.startsWith("@@"));
-  const header = start === -1 ? lines : lines.slice(0, start);
-  const hunks = start === -1 ? [] : lines.slice(start);
-  return [
-    ...header.filter(
-      (line) => !/^(diff --git |index |--- |\+\+\+ )/.test(line),
-    ),
-    // The heading after the numbers quotes a line above the context, which
-    // main may have changed.
-    ...hunks.map((line) => (line.startsWith("@@") ? "@@" : line)),
-  ]
-    .filter((line) => line !== "")
-    .join("\n");
+): { mode: string; blob: string } | undefined {
+  const [meta, path] =
+    git("ls-tree", "-z", "--full-tree", ref, "--", file)
+      .split("\0")[0]
+      ?.split("\t") ?? [];
+  if (path !== file || !meta) return undefined;
+  const [mode = "", , blob = ""] = meta.split(" ");
+  return { mode, blob };
+}
+
+// Lines that touch main's own change conflict in git merge-file, which fails
+// on the safe side.
+function replayProblem(
+  git: ReturnType<typeof gitIn>,
+  file: string,
+  oldBase: string,
+  oldHead: string,
+  newBase: string,
+  newHead: string,
+): string | undefined {
+  const [current, ancestor, branch, next] = [
+    newBase,
+    oldBase,
+    oldHead,
+    newHead,
+  ].map((ref) => entry(git, ref, file));
+  if (!branch || !next) {
+    if (branch || next) return `only on the ${branch ? "old" : "new"} head`;
+    if (!ancestor) return "the new head deletes a file only main adds";
+    return current?.blob === ancestor.blob && current.mode === ancestor.mode
+      ? undefined
+      : "main changes the file the branch deletes";
+  }
+  if (!ancestor) {
+    if (current) return "main and the branch each add it";
+    return branch.blob === next.blob && branch.mode === next.mode
+      ? undefined
+      : "the added file differs between the heads";
+  }
+  if (!current) return "main deletes the file the branch changes";
+  const present = [current, ancestor, branch, next];
+  if (new Set(present.map(({ mode }) => mode)).size > 1) return "mode changes";
+  const contents = present.map(({ blob }) =>
+    git.bytes("cat-file", "blob", blob),
+  );
+  // git's own test: a NUL in the first 8000 bytes.
+  if (contents.some((content) => content.subarray(0, 8000).includes(0))) {
+    return "binary";
+  }
+  const expected = contents.pop() as Buffer;
+  const dir = mkdtempSync(join(tmpdir(), "regen-only-replay-"));
+  try {
+    const paths = contents.map((content, index) => {
+      const path = join(dir, String(index));
+      writeFileSync(path, content);
+      return path;
+    });
+    const merged = Bun.spawnSync(["git", "merge-file", "-p", ...paths]);
+    if (merged.exitCode === 255) {
+      throw new Undecidable(
+        `git merge-file failed for ${file}: ${merged.stderr.toString().trim()}`,
+      );
+    }
+    if (merged.exitCode !== 0)
+      return "replaying it onto the new base conflicts";
+    return merged.stdout.equals(expected)
+      ? undefined
+      : "replaying it onto the new base gives other bytes";
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function migrationReasons(
@@ -259,6 +306,21 @@ function migrationReasons(
   const baseEntries = journal(newBase).entries;
   const newEntries = journal(newHead).entries;
   const lastBase = baseEntries.at(-1);
+  // The entries are matched by name below.
+  for (const [head, ref] of [
+    ["old", oldHead],
+    ["new", newHead],
+  ] as const) {
+    const seen = new Set<string>();
+    for (const { tag } of journal(ref).entries) {
+      if (seen.has(name(tag))) {
+        reasons.push(
+          `${journalPath}: two entries named ${name(tag)} on the ${head} head`,
+        );
+      }
+      seen.add(name(tag));
+    }
+  }
   if (
     JSON.stringify(newEntries.slice(0, baseEntries.length)) !==
     JSON.stringify(baseEntries)

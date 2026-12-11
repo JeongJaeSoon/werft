@@ -48,10 +48,35 @@ const without = (state: State, ...paths: string[]): State =>
   );
 
 const auth = "function f() {\n  a();\n  b();\n  c();\n  d();\n}\n";
+// Three functions with the same body, so a line moved between them keeps
+// the same three lines of context above and below.
+const routesPath = "src/routes.ts";
+const added = "src/added.ts";
+const guard = "  requireAdmin();";
+const body = ["  p1();", "  p2();", "  p3();", "  p4();", "  p5();", "  p6();"];
+type Edit = (lines: string[]) => string[];
+const keep: Edit = (lines) => lines;
+const insertGuard: Edit = (lines) => [
+  ...lines.slice(0, 3),
+  guard,
+  ...lines.slice(3),
+];
+const dropP4: Edit = (lines) => lines.filter((line) => line !== "  p4();");
+const routes = (deleteAll = keep, readOne = keep, other = keep) =>
+  (
+    [
+      ["deleteAll", deleteAll],
+      ["readOne", readOne],
+      ["other", other],
+    ] as const
+  )
+    .flatMap(([name, edit]) => [`function ${name}() {`, ...edit(body), "}", ""])
+    .join("\n");
 const base = withApi(
   {
     "src/other.txt": "x\n",
     "src/auth.ts": auth,
+    [routesPath]: routes(),
     "src/seed.sql": "x\n-- a\ny\n",
     "src/plus.txt": "x\n",
     [sql("0001_one")]: "CREATE TABLE one ();\n",
@@ -95,6 +120,7 @@ const restacked: State = {
 };
 
 interface Case {
+  old?: State;
   main: State;
   next: State;
   dirty?: boolean;
@@ -325,6 +351,158 @@ const cases: [string, Case][] = [
       ],
     },
   ],
+  [
+    "같은 3+3 문맥의 다른 함수로 옮긴 손 줄 FAIL",
+    {
+      old: { ...old, [routesPath]: routes(insertGuard) },
+      main: mainApi,
+      next: { ...regenerated, [routesPath]: routes(keep, insertGuard) },
+      pass: false,
+      reasons: [
+        /^src\/routes\.ts: the branch's own change differs between the heads \(replaying it onto the new base gives other bytes\)$/,
+      ],
+    },
+  ],
+  [
+    "같은 꼴 블록의 다른 줄을 지움 FAIL",
+    {
+      old: { ...old, [routesPath]: routes(dropP4) },
+      main: mainApi,
+      next: { ...regenerated, [routesPath]: routes(keep, dropP4) },
+      pass: false,
+      reasons: [
+        /^src\/routes\.ts: the branch's own change differs between the heads \(replaying it onto the new base gives other bytes\)$/,
+      ],
+    },
+  ],
+  [
+    "셋째 함수의 손 줄을 첫째 함수로 옮김 FAIL",
+    {
+      old: { ...old, [routesPath]: routes(keep, keep, insertGuard) },
+      main: mainApi,
+      next: { ...regenerated, [routesPath]: routes(insertGuard) },
+      pass: false,
+      reasons: [
+        /^src\/routes\.ts: the branch's own change differs between the heads \(replaying it onto the new base gives other bytes\)$/,
+      ],
+    },
+  ],
+  // One unchanged line apart: lines that touch conflict in git merge-file,
+  // which fails on the safe side.
+  [
+    "main이 브랜치 줄 바로 옆 줄을 바꾼 restack PASS",
+    {
+      old: { ...old, [routesPath]: routes(insertGuard) },
+      main: {
+        ...mainApi,
+        [routesPath]: routes((lines) =>
+          lines.map((line) => (line === "  p2();" ? "  q();" : line)),
+        ),
+      },
+      next: {
+        ...regenerated,
+        [routesPath]: routes((lines) =>
+          insertGuard(
+            lines.map((line) => (line === "  p2();" ? "  q();" : line)),
+          ),
+        ),
+      },
+      pass: true,
+      reasons: [],
+    },
+  ],
+  [
+    "journal 한 head 안에 같은 이름 항목이 둘 FAIL",
+    {
+      old: {
+        ...old,
+        [journalPath]: journal(
+          [1, "0001_one", 1000],
+          [2, "0002_pr", 2000],
+          [3, "0003_pr", 2000, false],
+        ),
+      },
+      main: mainMigration,
+      next: {
+        ...restacked,
+        [journalPath]: journal(
+          [1, "0001_one", 1000],
+          [2, "0002_main", 1500],
+          [3, "0003_pr", 3000, false],
+        ),
+      },
+      pass: false,
+      reasons: [/_journal\.json: two entries named pr on the old head$/],
+    },
+  ],
+  [
+    "브랜치가 더한 파일의 두 head 내용이 같음 PASS",
+    {
+      old: { ...old, [added]: "new\n" },
+      main: mainApi,
+      next: { ...regenerated, [added]: "new\n" },
+      pass: true,
+      reasons: [],
+    },
+  ],
+  [
+    "브랜치가 더한 파일의 두 head 내용이 다름 FAIL",
+    {
+      old: { ...old, [added]: "new\n" },
+      main: mainApi,
+      next: { ...regenerated, [added]: "newer\n" },
+      pass: false,
+      reasons: [
+        /^src\/added\.ts: the branch's own change differs between the heads \(the added file differs between the heads\)$/,
+      ],
+    },
+  ],
+  [
+    "브랜치가 지운 파일을 main이 안 바꿈 PASS",
+    {
+      old: without(old, "src/other.txt"),
+      main: mainApi,
+      next: without(regenerated, "src/other.txt"),
+      pass: true,
+      reasons: [],
+    },
+  ],
+  [
+    "main이 바꾼 파일을 브랜치가 지움 FAIL",
+    {
+      old: without(old, "src/other.txt"),
+      main: { ...mainApi, "src/other.txt": "x\nmain\n" },
+      next: without(regenerated, "src/other.txt"),
+      pass: false,
+      reasons: [
+        /^src\/other\.txt: the branch's own change differs between the heads \(main changes the file the branch deletes\)$/,
+      ],
+    },
+  ],
+  [
+    "같은 이름의 파일을 main과 브랜치가 따로 더함 FAIL",
+    {
+      old: { ...old, [added]: "new\n" },
+      main: { ...mainApi, [added]: "new\n" },
+      next: { ...regenerated, [added]: "new\n" },
+      pass: false,
+      reasons: [
+        /^src\/added\.ts: the branch's own change differs between the heads \(main and the branch each add it\)$/,
+      ],
+    },
+  ],
+  [
+    "한 head에만 있는 파일 FAIL",
+    {
+      old: { ...old, [added]: "new\n" },
+      main: mainApi,
+      next: regenerated,
+      pass: false,
+      reasons: [
+        /^src\/added\.ts: the branch's own change differs between the heads \(only on the old head\)$/,
+      ],
+    },
+  ],
 ];
 
 const repos: string[] = [];
@@ -332,7 +510,7 @@ afterAll(() => {
   for (const repo of repos) rmSync(repo, { recursive: true, force: true });
 });
 
-function fixture(main: State, next: State, dirty: boolean) {
+function fixture(main: State, next: State, dirty: boolean, before = old) {
   const repo = mkdtempSync(join(tmpdir(), "regen-only-"));
   repos.push(repo);
   const git = (...args: string[]) => {
@@ -358,7 +536,7 @@ function fixture(main: State, next: State, dirty: boolean) {
   git("init", "-q", "-b", "main");
   commit(base, "base");
   git("switch", "-q", "-c", "pr");
-  const oldHead = commit(old, "old head");
+  const oldHead = commit(before, "old head");
   git("switch", "-q", "main");
   commit(main, "main moved");
   git("switch", "-q", "pr");
@@ -370,27 +548,35 @@ function fixture(main: State, next: State, dirty: boolean) {
 }
 
 describe("regen-only check", () => {
-  test.each(cases)("%s", async (_, { main, next, dirty, pass, reasons }) => {
-    const { repo, oldHead, newHead } = fixture(main, next, dirty ?? false);
-    const verdict = await judge({
-      cwd: repo,
-      oldHead,
-      newHead,
-      base: "main",
-      regenerate: async () => [
-        {
-          path: generated,
-          content: readFileSync(join(repo, api), "utf8").toUpperCase(),
-        },
-      ],
-      migrationProblems: async () => [],
-    });
-    expect(verdict.pass).toBe(pass);
-    expect(verdict.reasons).toHaveLength(reasons.length);
-    reasons.forEach((reason, index) => {
-      expect(verdict.reasons[index]).toMatch(reason);
-    });
-  });
+  test.each(cases)(
+    "%s",
+    async (_, { old, main, next, dirty, pass, reasons }) => {
+      const { repo, oldHead, newHead } = fixture(
+        main,
+        next,
+        dirty ?? false,
+        old,
+      );
+      const verdict = await judge({
+        cwd: repo,
+        oldHead,
+        newHead,
+        base: "main",
+        regenerate: async () => [
+          {
+            path: generated,
+            content: readFileSync(join(repo, api), "utf8").toUpperCase(),
+          },
+        ],
+        migrationProblems: async () => [],
+      });
+      expect(verdict.pass).toBe(pass);
+      expect(verdict.reasons).toHaveLength(reasons.length);
+      reasons.forEach((reason, index) => {
+        expect(verdict.reasons[index]).toMatch(reason);
+      });
+    },
+  );
 
   test("fails a new head that is not checked out, and an unknown ref", async () => {
     const { repo, oldHead } = fixture(mainApi, regenerated, false);
