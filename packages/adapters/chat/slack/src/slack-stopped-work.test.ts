@@ -2,9 +2,48 @@ import { describe, expect, test } from "bun:test";
 import { MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
 import {
   HELD_REPLY_REFERENCE_LINE,
+  heldReplyPosts,
   stoppedWorkHandling,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
+
+describe("the replies a turn carries for reference", () => {
+  const posts = [
+    { ts: "100.000000", user: "U0ROOT", text: "the thread's first message" },
+    { ts: "100.000300", user: "U0ALICE", text: "<@U0AGENT> are you there?" },
+    { ts: "100.000100", user: "U0BOB", text: "one more thing" },
+    { ts: "100.000200", user: "U0AGENT", text: "the agent's own" },
+    { ts: "100.000400", botId: "B0", text: "a bot's" },
+    { ts: "100.000500", user: "U0CAROL", text: "the post of the turn" },
+  ];
+  const held = (hidden: boolean) =>
+    heldReplyPosts(posts, {
+      threadTs: "100.000000",
+      postTs: "100.000500",
+      own: new Set(["100.000500"]),
+      from: "100.000100",
+      hidden,
+      approvedAt: null,
+      agent: { botUserId: "U0AGENT", werftBotUserIds: [] },
+    });
+
+  test("a stop's days leave out a mention of the agent, which had its own answer", () => {
+    expect(held(false)).toEqual([
+      { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
+    ]);
+  });
+
+  test("a hidden session's days keep a mention of the agent too, as nothing answered it", () => {
+    expect(held(true)).toEqual([
+      { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
+      {
+        ts: "100.000300",
+        body: "<@U0AGENT> are you there?",
+        slackUserId: "U0ALICE",
+      },
+    ]);
+  });
+});
 
 // The model check of the session admission table's rows for a Slack post in
 // the thread of stopped or paused work (docs/architecture/state-machines.md):
