@@ -1,0 +1,165 @@
+import { randomUUID } from "node:crypto";
+import {
+  type ConversationId,
+  type ConversationProposalEffect,
+  type ConversationRollout,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  TASK_PROPOSAL_OPEN_FOR_MS,
+  type TaskProposalId,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import {
+  type ConversationProposalStore,
+  type ConversationTaskDraft,
+  type StoredSourceSet,
+  taskProposalSkip,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { createPostgresTaskProposalStore } from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { noticeLocale } from "./notice-locale.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+/** One turn's proposal row: the same turn twice enqueues once. */
+export const taskProposalDedupeKey = (turnId: ConversationTurnId) =>
+  `task_proposal:${turnId}`;
+
+// A Slack ts is the second its message was posted in, and a counter.
+const postedAt = (ts: string) => Math.floor(Number(ts) * 1000);
+
+/**
+ * The effect of an agent's own turn's "propose_task" decision: the proposal,
+ * open, and its post with the [Start], written together with what became of
+ * the decision, or that alone. Everything is the server's: the words and
+ * draft the decision recorded, the topic's channel and thread, the message
+ * the turn was made of, and the turn's sources (checked for deletes at send).
+ */
+export function createPostgresConversationProposals(
+  db: Database,
+): ConversationProposalStore {
+  return {
+    propose: (turnId) =>
+      db.transaction(async (tx) => {
+        const [turn] = rowsOf<{
+          workspace_id: string;
+          agent_id: string;
+          conversation_id: ConversationId;
+          topic_id: ConversationTopicId;
+          task_draft: ConversationTaskDraft | null;
+          answer_text: string | null;
+          sources: StoredSourceSet | null;
+          installation_id: string | null;
+          slack_app_id: string | null;
+          channel_id: string | null;
+          thread_ts: string | null;
+          source_ts: string | null;
+          rollout: ConversationRollout | null;
+          locale: UserLocale | null;
+        }>(
+          // Locked: a pass beside this one finds the effect written.
+          await tx.execute(sql`
+            SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
+              t.task_draft, t.answer_text, t.sources,
+              t.slack_installation_id AS installation_id,
+              (SELECT sa.id FROM slack_installations i
+                JOIN slack_apps sa ON sa.app_id = i.app_id
+                WHERE i.id = t.slack_installation_id
+                  AND sa.agent_id = t.agent_id) AS slack_app_id,
+              tp.slack_channel_id AS channel_id,
+              tp.slack_thread_ts AS thread_ts,
+              -- The post the turn was made of, as its judgment named it.
+              (SELECT j.target_ts FROM conversation_judgments j
+                WHERE j.turn_id = t.id) AS source_ts,
+              (SELECT a.conversation_rollout FROM agents a
+                WHERE a.id = t.agent_id) AS rollout,
+              ${noticeLocale(
+                sql`coalesce(t.release_id, (SELECT a.active_release_id FROM agents a WHERE a.id = t.agent_id))`,
+                sql`NULL`,
+              )} AS locale
+            FROM conversation_turns t
+            JOIN conversation_topics tp ON tp.id = t.topic_id
+            WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
+              AND t.state = 'decided' AND t.decision = 'propose_task'
+              AND t.task_effect IS NULL
+            FOR UPDATE OF t`),
+        );
+        if (
+          turn === undefined ||
+          turn.task_draft === null ||
+          turn.answer_text === null
+        ) {
+          return "none";
+        }
+        const settle = async (effect: ConversationProposalEffect) => {
+          await tx.execute(sql`
+            UPDATE conversation_turns SET task_effect = ${effect}
+            WHERE id = ${turnId}::uuid`);
+          return effect;
+        };
+        // Lowered since the turn was taken: the decision is all that is kept.
+        if (turn.rollout !== "on") return settle("rollout_not_on");
+        if (
+          turn.installation_id === null ||
+          turn.slack_app_id === null ||
+          turn.channel_id === null ||
+          !turn.thread_ts ||
+          turn.source_ts === null
+        ) {
+          return settle("no_thread");
+        }
+        const thread = {
+          channelId: turn.channel_id,
+          threadTs: turn.thread_ts,
+        };
+        const signalAt = postedAt(turn.source_ts);
+        const proposalId = randomUUID() as TaskProposalId;
+        const opened = await createPostgresTaskProposalStore(tx).openAtomic({
+          proposalId,
+          workspaceId: turn.workspace_id,
+          agentId: turn.agent_id,
+          conversationId: turn.conversation_id,
+          topicId: turn.topic_id,
+          turnId,
+          sourceTs: turn.source_ts,
+          draft: turn.task_draft,
+          openForMs: TASK_PROPOSAL_OPEN_FOR_MS,
+          skip: (seen) => taskProposalSkip({ thread, signalAt, ...seen }),
+        });
+        switch (opened.outcome) {
+          case "skipped":
+            return settle(opened.reason);
+          case "unknown_turn":
+            return settle("no_thread");
+          // The thread holds this turn's proposal, written apart from its
+          // effect: nothing more is said of it.
+          case "duplicate":
+            return settle("open_proposal");
+          case "opened":
+            break;
+        }
+        await createPostgresSlackOutboxStore(tx).enqueue({
+          workspaceId: turn.workspace_id,
+          agentId: turn.agent_id,
+          appId: turn.slack_app_id,
+          installationId: turn.installation_id,
+          kind: "task_proposal",
+          channelId: turn.channel_id,
+          threadTs: turn.thread_ts,
+          surfaceUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: {
+            text: turn.answer_text,
+            proposal_id: proposalId,
+            ...(turn.locale === null ? {} : { locale: turn.locale }),
+          },
+          dedupeKey: taskProposalDedupeKey(turnId),
+          sources: turn.sources,
+          conversationTurnId: turnId,
+        });
+        return settle("proposed");
+      }),
+  };
+}

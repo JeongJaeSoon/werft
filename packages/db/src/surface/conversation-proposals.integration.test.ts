@@ -1,0 +1,252 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import {
+  createTempDatabase,
+  type TempDatabase,
+  testDatabaseUrl,
+} from "@werft-ai/testkit/postgres";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
+import { fixtureTeamSql } from "../testing/fixture-team.ts";
+import { createPostgresConversationProposals } from "./conversation-proposals.ts";
+
+const integration = testDatabaseUrl() ? describe : describe.skip;
+
+// Two turns of one thread may end on a proposal at the same moment: each
+// would read the thread with no open proposal and open its own. The thread's
+// lock makes them judge it in turn. It takes a second connection to show.
+integration("task proposals of one thread at once on PostgreSQL", () => {
+  let database: TempDatabase;
+  let pool: Pool;
+  let db: Database;
+  let workspaceId: string;
+  let agentId: string;
+  let installationId: string;
+  let conversationId: string;
+  const TEAM = "T0PROPOSE";
+  const CHANNEL = "C0PROPOSE";
+  let count = 0;
+  // Posted now, each its own message.
+  const nextTs = () => {
+    count += 1;
+    return `${Math.floor(Date.now() / 1000)}.${String(count).padStart(6, "0")}`;
+  };
+
+  beforeAll(async () => {
+    database = await createTempDatabase({ prefix: "task_proposals_it" });
+    // A deadlock or a wait it should not have fails here, not past the test.
+    pool = new Pool({
+      connectionString: database.url,
+      max: 6,
+      options: "-c lock_timeout=5000",
+    });
+    db = drizzle(pool, { schema }) as unknown as Database;
+    workspaceId = randomUUID();
+    await pool.query(
+      "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
+      [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
+    );
+    agentId = randomUUID();
+    await pool.query(
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'proposer', 'proposer', 'active', 'on')",
+      ),
+      [agentId, workspaceId, await fixtureTeamSql(pool, workspaceId)],
+    );
+    installationId = randomUUID();
+    conversationId = randomUUID();
+    // An app and team are installed once across workspaces.
+    const appId = `A0${installationId.slice(0, 8)}`;
+    await unchecked(async (query) => {
+      await query(
+        "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, $4)",
+        [installationId, workspaceId, appId, TEAM],
+      );
+      await query(
+        "INSERT INTO slack_apps (id, workspace_id, kind, state, redirect_url, app_id, client_id, agent_id) VALUES ($1, $2, 'agent', 'created', 'https://console.example/slack', $3, 'client', $4)",
+        [randomUUID(), workspaceId, appId, agentId],
+      );
+      await query(
+        "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
+        [conversationId, workspaceId, agentId, TEAM, CHANNEL],
+      );
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await pool.end();
+    await database.drop();
+  }, 60_000);
+
+  /** Rows whose other references are not under test, on one connection. */
+  async function unchecked(
+    work: (
+      query: (text: string, values: unknown[]) => Promise<unknown>,
+    ) => Promise<void>,
+  ) {
+    const client = await pool.connect();
+    try {
+      await client.query("SET session_replication_role = replica");
+      await work((text, values) => client.query(text, values));
+    } finally {
+      await client.query("SET session_replication_role = DEFAULT");
+      client.release();
+    }
+  }
+
+  /** A thread with two of the agent's own turns, each ended on a proposal. */
+  async function threadOfTwo() {
+    const topicId = randomUUID();
+    const turns = [
+      randomUUID() as ConversationTurnId,
+      randomUUID() as ConversationTurnId,
+    ];
+    await unchecked(async (query) => {
+      await query(
+        "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, $7)",
+        [
+          topicId,
+          workspaceId,
+          agentId,
+          conversationId,
+          TEAM,
+          CHANNEL,
+          nextTs(),
+        ],
+      );
+      for (const turnId of turns) {
+        const sourceTs = nextTs();
+        await query(
+          `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, decision, decision_reason, answer_text, task_draft, sources, slack_installation_id, ended_at)
+           VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'agent', $6, 'propose_task', 'reports of a failure', 'I can look into it.', $7::jsonb, $8::jsonb, $9, now())`,
+          [
+            turnId,
+            workspaceId,
+            agentId,
+            conversationId,
+            topicId,
+            agentId,
+            JSON.stringify({
+              goal: "fix it",
+              doneWhen: "green",
+              repository: null,
+            }),
+            JSON.stringify({
+              direct: [{ team_id: TEAM, channel_id: CHANNEL, ts: sourceTs }],
+              inherited: [],
+            }),
+            installationId,
+          ],
+        );
+        await query(
+          `INSERT INTO conversation_judgments (id, workspace_id, agent_id, conversation_id, grade, slack_team_id, slack_channel_id, refs, prompt_version, outcome, decision, reason, target_ts, turn_id, judged_at)
+           VALUES ($1, $2, $3, $4, 'buffer_m1', $5, $6, ARRAY[$7], 1, 'judged', 'speak', 'needs_agent', $7, $8, now())`,
+          [
+            randomUUID(),
+            workspaceId,
+            agentId,
+            conversationId,
+            TEAM,
+            CHANNEL,
+            sourceTs,
+            turnId,
+          ],
+        );
+      }
+    });
+    return { topicId, turns };
+  }
+
+  const proposals = () => createPostgresConversationProposals(db);
+
+  /** What the thread holds once both effects ran. */
+  async function threadNow(thread: {
+    topicId: string;
+    turns: ConversationTurnId[];
+  }) {
+    const open = rowsOf<{ turn_id: string }>(
+      await db.execute(sql`
+        SELECT turn_id FROM task_proposals
+        WHERE topic_id = ${thread.topicId}::uuid AND state = 'open'`),
+    );
+    const posts = rowsOf<{ conversation_turn_id: string }>(
+      await db.execute(sql`
+        SELECT conversation_turn_id FROM slack_outbox
+        WHERE kind = 'task_proposal'
+          AND conversation_turn_id IN (${thread.turns[0]}::uuid, ${thread.turns[1]}::uuid)`),
+    );
+    return {
+      open: open.map((row) => row.turn_id),
+      posts: posts.map((row) => row.conversation_turn_id),
+    };
+  }
+
+  test("two turns of one thread proposing at once wait on the thread's lock in turn: one proposal opens with its post, the other finds it open", async () => {
+    const thread = await threadOfTwo();
+    const holder = await pool.connect();
+    let settled = 0;
+    try {
+      await holder.query("BEGIN");
+      const pid = (
+        await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+      ).rows[0]?.pid;
+      if (pid === undefined) throw new Error("no backend pid");
+      // The lock the store takes for the thread before it reads it.
+      await holder.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [`task_proposals:${thread.topicId}`],
+      );
+      const both = thread.turns.map((turnId) =>
+        proposals()
+          .propose(turnId)
+          .finally(() => {
+            settled += 1;
+          }),
+      );
+      // Both wait on it: neither read the thread ahead of the lock.
+      let waiting = 0;
+      for (const until = Date.now() + 10_000; Date.now() < until; ) {
+        waiting =
+          rowsOf<{ waiting: number }>(
+            await db.execute(sql`
+              SELECT count(*)::int AS waiting FROM pg_stat_activity
+              WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`),
+          )[0]?.waiting ?? 0;
+        if (waiting === 2 || settled > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect({ waiting, settled }).toEqual({ waiting: 2, settled: 0 });
+      await holder.query("COMMIT");
+      expect((await Promise.all(both)).sort()).toEqual([
+        "open_proposal",
+        "proposed",
+      ]);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => {});
+      holder.release();
+    }
+    const now = await threadNow(thread);
+    expect(now.open).toHaveLength(1);
+    // The post is the open proposal's turn's, and the only one.
+    expect(now.posts).toEqual(now.open);
+  }, 30_000);
+
+  test("left to race with nothing held, each of ten threads still ends with one open proposal and one post", async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const thread = await threadOfTwo();
+      const effects = await Promise.all(
+        thread.turns.map((turnId) => proposals().propose(turnId)),
+      );
+      expect(effects.sort()).toEqual(["open_proposal", "proposed"]);
+      const now = await threadNow(thread);
+      expect(now.open).toHaveLength(1);
+      expect(now.posts).toEqual(now.open);
+    }
+  }, 60_000);
+});
