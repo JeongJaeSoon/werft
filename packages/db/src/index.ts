@@ -184,6 +184,7 @@ export * from "./sessions/execution-seats.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";
+export * from "./sessions/judgment-exchanges.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";

@@ -1,6 +1,10 @@
+import type { z } from "zod";
+
 // A task an agent proposes in a thread on its own. It starts only when a
 // person starts it; until then it is open, and it ends started, expired, or
 // withdrawn (its source message went away).
+
+export type TaskProposalId = string & z.core.$brand<"TaskProposalId">;
 
 export const TASK_PROPOSAL_STATE_VALUES = [
   "open",

@@ -384,7 +384,30 @@ describe("a summary fold", () => {
     expect(run.written).toHaveLength(1);
   });
 
-  test("a 503 is no limit: the fold ends failed after its one call, with no wait", async () => {
+  test("a busy 503 is waited as a 529 is, under the same key, and the answer after it is folded", async () => {
+    const run = folderOf({
+      answer: (request) =>
+        request.attempt <= 2
+          ? {
+              outcome: "provider_error",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              status: 503,
+              retryable: true,
+              busy: true,
+            }
+          : {
+              outcome: "answered",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              value: "people talked about the release",
+            },
+    });
+    expect(await run.folder.fold(subject)).toBe("written");
+    expect(run.slept).toEqual([10_000, 20_000]);
+    expect(run.calls.map((call) => call.attempt)).toEqual([1, 2, 3]);
+    expect(run.written).toHaveLength(1);
+  });
+
+  test("a 503 that is not busy is no limit: the fold ends failed after its one call, with no wait", async () => {
     const run = folderOf({
       answer: () => ({
         outcome: "provider_error",

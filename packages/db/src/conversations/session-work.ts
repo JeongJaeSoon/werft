@@ -34,3 +34,6 @@ export const threadWorkAdmission = threadWork(sql`s.admission_state`);
 
 /** The session id of the thread's work (`threadWork`). */
 export const threadWorkSession = threadWork(sql`l.session_id`);
+
+/** When the thread's work was linked to it (`threadWork`). */
+export const threadWorkLinkedAt = threadWork(sql`l.created_at`);
