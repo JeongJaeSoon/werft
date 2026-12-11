@@ -263,15 +263,16 @@ function failureCode(error: unknown): string | null {
 /**
  * A resolver's answer that the name has no address, as against no answer.
  * Docker's DNS answers a name no container holds with what the host's
- * resolver says, and one that takes no single label says not implemented:
- * taken as absence only of a component the deployment may leave out, as a
- * running one never gets it from the DNS that holds its name.
+ * resolver says, and one that takes no single label says not implemented,
+ * which getaddrinfo reports as EAI_AGAIN (Bun up to 1.3.14 renamed it
+ * ENOTIMP): taken as absence only of a component the deployment may leave
+ * out, as a running one never gets it from the DNS that holds its name.
  */
 function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
   return (
     code === "ENOTFOUND" ||
     code === "ENODATA" ||
-    (mayBeLeftOut && code === "ENOTIMP")
+    (mayBeLeftOut && (code === "ENOTIMP" || code === "EAI_AGAIN"))
   );
 }
 

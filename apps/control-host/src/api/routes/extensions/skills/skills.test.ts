@@ -251,11 +251,12 @@ describe("workspace skills", () => {
         socket.once("end", () => resolve(""));
       });
       await new Promise((resolve) => socket.once("connect", resolve));
-      const bytes = 1024 * 1024;
+      // The refusal comes from the declared length and the body is never
+      // read, so none is sent: a client still sending is reset, and on macOS
+      // that reset can reach it before the answer does.
       socket.write(
-        `POST ${base} HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\nContent-Length: ${bytes}\r\n\r\n`,
+        `POST ${base} HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\nContent-Length: ${1024 * 1024}\r\n\r\n`,
       );
-      socket.write(Buffer.alloc(bytes, 97));
       expect(await answer).toStartWith("HTTP/1.1 413");
       socket.destroy();
       expect(reached).toBe(0);
