@@ -139,6 +139,7 @@ export {
   turnSince,
 } from "./session-parent-commands.ts";
 export {
+  closedTaskReasonOf,
   fromSessions,
   joinSession,
   leftJoinSession,

@@ -8,8 +8,31 @@ import {
   type TaskSplitRequest,
   taskProposalExpired,
   taskProposalExpiresAt,
+  taskProposalResult,
   taskProposalSkip,
 } from "./task-proposal-rules.ts";
+
+describe("taskProposalResult", () => {
+  test("reads each state and the started task's close as its result, literally", () => {
+    const table = [
+      ["open", null, null],
+      ["open", "completed", null],
+      // Started, its task not opened yet or not recorded: still started.
+      ["started", null, "started"],
+      ["started", "completed", "completed"],
+      ["started", "failed", "failed"],
+      ["started", "cancelled", "started"],
+      ["started", "abandoned", "started"],
+      ["expired", null, "expired"],
+      ["withdrawn", null, null],
+    ] as const;
+    expect(
+      table.map(([state, taskClosedReason]) =>
+        taskProposalResult({ state, taskClosedReason }),
+      ),
+    ).toEqual(table.map(([, , result]) => result));
+  });
+});
 
 const T0 = new Date("2026-12-10T00:00:00.000Z").getTime();
 const HERE: TaskProposalThread = {

@@ -4,10 +4,12 @@ import {
   type ConversationTurnRequester,
   slackMessageUrl,
 } from "@werft-ai/contracts";
-import type {
-  ConversationTurnListStore,
-  StoredConversationTurn,
-  StoredConversationTurnDetail,
+import {
+  type ConversationTurnListStore,
+  type StoredConversationTurn,
+  type StoredConversationTurnDetail,
+  type StoredTaskProposal,
+  taskProposalView,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
@@ -20,6 +22,7 @@ import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
+import { turnProposal } from "./task-proposals.ts";
 
 // A turn's Slack channel: its topic's, or a channel conversation's for a
 // web topic Slack has not placed. Null for a web topic of a DM.
@@ -39,9 +42,10 @@ const agentTurns = (workspaceId: string, agentId: string) => sql`
   -- A web input's holder row never runs; its turn is a row of its own.
   AND ct.origin = 'm2'
   -- An unasked message the agent stepped in for and then left unanswered is
-  -- the judgments' list's, by its link alone.
+  -- the judgments' list's, by its link alone. A proposal it posted answered.
   AND NOT (ct.requester_kind = 'agent' AND ct.state <> 'running'
-    AND ct.decision IS DISTINCT FROM 'reply')`;
+    AND ct.decision IS DISTINCT FROM 'reply'
+    AND NOT (ct.decision = 'propose_task' AND ct.task_effect = 'proposed'))`;
 
 type PageRow = {
   id: ConversationTurnItem["id"];
@@ -198,6 +202,11 @@ type MessageRow = {
   thread_team_id: string | null;
   thread_channel_id: string | null;
   thread_ts: string | null;
+  proposal: {
+    effect: StoredTaskProposal["effect"];
+    state: StoredTaskProposal["state"];
+    task_closed_reason: StoredTaskProposal["taskClosedReason"];
+  } | null;
   from_slack: boolean;
   source_channel_id: string | null;
   source_ts: string | null;
@@ -269,6 +278,8 @@ export function createPostgresConversationTurnListStore(
             tp.slack_team_id AS thread_team_id,
             tp.slack_channel_id AS thread_channel_id,
             tp.slack_thread_ts AS thread_ts,
+            (SELECT row_to_json(proposal)
+              FROM ${turnProposal(sql`ct.id`)} proposal) AS proposal,
             ct.slack_installation_id IS NOT NULL AS from_slack,
             src.channel_id AS source_channel_id, src.ts AS source_ts
           FROM conversation_turns ct
@@ -292,8 +303,16 @@ export function createPostgresConversationTurnListStore(
           WHERE ct.id = ${input.turnId}::uuid`),
       );
       const stored = storedOf(row);
+      const proposal = message?.proposal ?? null;
       return {
         ...stored,
+        proposal:
+          proposal &&
+          taskProposalView({
+            effect: proposal.effect,
+            state: proposal.state,
+            taskClosedReason: proposal.task_closed_reason,
+          }),
         thread:
           message?.thread_team_id &&
           message.thread_channel_id &&
