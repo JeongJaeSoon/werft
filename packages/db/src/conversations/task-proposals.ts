@@ -35,6 +35,27 @@ type ProposalRow = {
 
 const ms = (at: Date | string) => new Date(at).getTime();
 
+/**
+ * Notes a person's post in a topic's thread on the proposals there it came
+ * after and before their expiry, in the transaction that takes the post: its
+ * time, read off its Slack ts (a web post, with none, is taken now), on the
+ * first alone. The caller passes a person's posts only; an agent's, a bot's
+ * and a reaction never come here. Kept however the post is judged, and after
+ * its buffered row is gone.
+ */
+export async function noteProposalReply(
+  tx: Database,
+  post: { topicId: string; ts: string | null },
+): Promise<void> {
+  const at =
+    post.ts === null ? sql`now()` : sql`to_timestamp(${post.ts}::numeric)`;
+  await tx.execute(sql`
+    UPDATE task_proposals SET first_reply_at = ${at}
+    WHERE topic_id = ${post.topicId}::uuid
+      AND replies_recorded AND first_reply_at IS NULL
+      AND ${at} > opened_at AND ${at} < expires_at`);
+}
+
 const closed = (row: ProposalRow): ClosedTaskProposal => ({
   proposalId: row.id,
   workspaceId: row.workspace_id,
@@ -125,14 +146,15 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             INSERT INTO task_proposals (
               id, workspace_id, agent_id, conversation_id, topic_id, turn_id,
-              source_ts, draft, state, opened_at, expires_at, sources_overflow
+              source_ts, draft, state, opened_at, expires_at, sources_overflow,
+              replies_recorded
             ) VALUES (
               ${input.proposalId}::uuid, ${input.workspaceId}::uuid,
               ${input.agentId}::uuid, ${input.conversationId}::uuid,
               ${input.topicId}::uuid, ${input.turnId}::uuid,
               ${input.sourceTs}, ${JSON.stringify(input.draft)}::jsonb, 'open',
               now(), now() + ${input.openForMs} * interval '1 millisecond',
-              ${thread.sources?.overflow === true}
+              ${thread.sources?.overflow === true}, true
             )
             RETURNING opened_at, expires_at`),
         );

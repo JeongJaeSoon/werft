@@ -2794,6 +2794,13 @@
       "when": 1796972538420,
       "tag": "0493_propose_task_decision",
       "breakpoints": true
+    },
+    {
+      "idx": 494,
+      "version": "7",
+      "when": 1796979313317,
+      "tag": "0494_task_proposal_replies",
+      "breakpoints": true
     }
   ]
 }
