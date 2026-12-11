@@ -6,10 +6,30 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 
 /**
- * Runs a one-shot job on a pool of its own and ends the pool whether the job
- * returns or throws. `name` tells the job apart in pg_stat_activity and in the
- * pool's idle-error log.
+ * A one-shot job's pool of its own; `close` ends it. `name` tells the job
+ * apart in pg_stat_activity and in the pool's idle-error log.
  */
+export function openJobDatabase(
+  name: string,
+  databaseUrl: string,
+  logger: StructuredLogger,
+  poolOptions?: { max: number },
+): {
+  db: NodePgDatabase<typeof schema>;
+  pool: Pool;
+  close: () => Promise<void>;
+} {
+  const pool = createEnforcedPool(
+    databaseUrl,
+    logger,
+    name,
+    JOB_POOL_TIMEOUTS,
+    poolOptions,
+  );
+  return { db: drizzle(pool, { schema }), pool, close: () => pool.end() };
+}
+
+/** Runs a one-shot job on openJobDatabase and closes it whether the job returns or throws. */
 export async function withJobDatabase<T>(
   name: string,
   databaseUrl: string,
@@ -20,17 +40,16 @@ export async function withJobDatabase<T>(
   }) => Promise<T>,
   poolOptions?: { max: number },
 ): Promise<T> {
-  const pool = createEnforcedPool(
+  const { db, pool, close } = openJobDatabase(
+    name,
     databaseUrl,
     logger,
-    name,
-    JOB_POOL_TIMEOUTS,
     poolOptions,
   );
   try {
-    return await work({ db: drizzle(pool, { schema }), pool });
+    return await work({ db, pool });
   } finally {
-    await pool.end();
+    await close();
   }
 }
 

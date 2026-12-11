@@ -5,7 +5,6 @@ import {
   normalizeEmail,
   PASSWORD_RESET_TTL_MINUTES,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresLoginSettingsStore,
   type Database,
@@ -15,14 +14,13 @@ import {
   loginProviders,
   notDeleted,
 } from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import { asc } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
 import {
   generatePasswordResetToken,
   hashWebSessionToken,
 } from "../api/auth.ts";
+import { openJobDatabase } from "../job-database.ts";
 
 // The way back in when sign-in is broken: for whoever can run a command in the
 // API container, which is whoever holds the database.
@@ -241,13 +239,12 @@ export async function runCommand(): Promise<void> {
     out: (line) => console.log(line),
     err: (line) => console.error(line),
     async openDatabase(databaseUrl) {
-      const pool = createEnforcedPool(
+      const { db, close } = openJobDatabase(
+        "login-recovery",
         databaseUrl,
         createLogger(),
-        "login-recovery",
-        JOB_POOL_TIMEOUTS,
       );
-      return { db: drizzle(pool, { schema }), close: () => pool.end() };
+      return { db, close };
     },
   });
 }
