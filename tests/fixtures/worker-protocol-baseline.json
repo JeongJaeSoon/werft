@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.10",
-  "commit": "084b918d768675b03334a932b996d04258a7d165",
+  "release": "v0.6.11",
+  "commit": "810c22304bfdbe27c406d27bcccb723bad6ad4e2",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -116,7 +116,10 @@
                       "minLength": 1
                     }
                   },
-                  "required": ["kind", "nonce"]
+                  "required": [
+                    "kind",
+                    "nonce"
+                  ]
                 },
                 {
                   "type": "object",
@@ -130,7 +133,10 @@
                       "minLength": 1
                     }
                   },
-                  "required": ["kind", "job_uid"]
+                  "required": [
+                    "kind",
+                    "job_uid"
+                  ]
                 }
               ]
             },
@@ -164,7 +170,11 @@
               "additionalProperties": false
             }
           },
-          "required": ["execution_id", "execution_generation", "credential"],
+          "required": [
+            "execution_id",
+            "execution_generation",
+            "credential"
+          ],
           "additionalProperties": false
         },
         "opaque": []
@@ -218,7 +228,9 @@
                       "const": false
                     }
                   },
-                  "required": ["enabled"],
+                  "required": [
+                    "enabled"
+                  ],
                   "additionalProperties": false
                 },
                 {
@@ -234,7 +246,10 @@
                     },
                     "content_mode": {
                       "type": "string",
-                      "enum": ["full", "metadata"]
+                      "enum": [
+                        "full",
+                        "metadata"
+                      ]
                     },
                     "content_max_bytes": {
                       "type": "integer",
@@ -243,7 +258,11 @@
                     },
                     "sampler": {
                       "type": "string",
-                      "enum": ["always_on", "always_off", "traceidratio"]
+                      "enum": [
+                        "always_on",
+                        "always_off",
+                        "traceidratio"
+                      ]
                     },
                     "sampler_arg": {
                       "type": "number",
@@ -284,7 +303,10 @@
               "properties": {
                 "kind": {
                   "type": "string",
-                  "enum": ["claude_agent_sdk", "pi_coding_agent"]
+                  "enum": [
+                    "claude_agent_sdk",
+                    "pi_coding_agent"
+                  ]
                 },
                 "version": {
                   "type": "string",
@@ -296,7 +318,11 @@
                   "description": "The provider connection the session's model is called through, as its agent release named it."
                 }
               },
-              "required": ["kind", "version", "connection_id"]
+              "required": [
+                "kind",
+                "version",
+                "connection_id"
+              ]
             },
             "spec_digest": {
               "type": "string",
@@ -416,7 +442,11 @@
                 },
                 "response_language": {
                   "type": "string",
-                  "enum": ["ko", "en", "ja"]
+                  "enum": [
+                    "ko",
+                    "en",
+                    "ja"
+                  ]
                 },
                 "skip_web_fetch_preflight": {
                   "type": "boolean",
@@ -462,11 +492,18 @@
                               "minLength": 1
                             }
                           },
-                          "required": ["kind", "token"],
+                          "required": [
+                            "kind",
+                            "token"
+                          ],
                           "additionalProperties": false
                         }
                       },
-                      "required": ["kind", "endpoint", "auth"],
+                      "required": [
+                        "kind",
+                        "endpoint",
+                        "auth"
+                      ],
                       "additionalProperties": false
                     },
                     {
@@ -492,11 +529,18 @@
                               "minLength": 1
                             }
                           },
-                          "required": ["kind", "token"],
+                          "required": [
+                            "kind",
+                            "token"
+                          ],
                           "additionalProperties": false
                         }
                       },
-                      "required": ["kind", "endpoint", "auth"],
+                      "required": [
+                        "kind",
+                        "endpoint",
+                        "auth"
+                      ],
                       "additionalProperties": false
                     }
                   ]
@@ -510,7 +554,9 @@
                           "type": "boolean"
                         }
                       },
-                      "required": ["claude_md"],
+                      "required": [
+                        "claude_md"
+                      ],
                       "additionalProperties": false
                     },
                     {
@@ -520,7 +566,9 @@
                           "type": "boolean"
                         }
                       },
-                      "required": ["repository_instructions"],
+                      "required": [
+                        "repository_instructions"
+                      ],
                       "additionalProperties": false
                     }
                   ]
@@ -556,7 +604,10 @@
                             "minLength": 1
                           }
                         },
-                        "required": ["kind", "token"],
+                        "required": [
+                          "kind",
+                          "token"
+                        ],
                         "additionalProperties": false
                       },
                       "platform": {
@@ -572,7 +623,12 @@
                         }
                       }
                     },
-                    "required": ["name", "endpoint", "binding", "access"],
+                    "required": [
+                      "name",
+                      "endpoint",
+                      "binding",
+                      "access"
+                    ],
                     "additionalProperties": false
                   }
                 },
@@ -628,16 +684,27 @@
                           ]
                         }
                       },
-                      "required": ["name", "description"],
+                      "required": [
+                        "name",
+                        "description"
+                      ],
                       "additionalProperties": false
                     },
                     "origin_surface": {
                       "type": "string",
-                      "enum": ["slack_channel", "slack_dm", "console", "api"]
+                      "enum": [
+                        "slack_channel",
+                        "slack_dm",
+                        "console",
+                        "api"
+                      ]
                     },
                     "language": {
                       "type": "string",
-                      "enum": ["ko", "en"]
+                      "enum": [
+                        "ko",
+                        "en"
+                      ]
                     },
                     "repository": {
                       "anyOf": [
@@ -687,19 +754,32 @@
                       },
                       "scope": {
                         "type": "string",
-                        "enum": ["workspace", "agent", "session"]
+                        "enum": [
+                          "workspace",
+                          "agent",
+                          "session"
+                        ]
                       },
                       "plugin_name": {
                         "type": "string",
                         "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                       }
                     },
-                    "required": ["name", "digest", "scope"],
+                    "required": [
+                      "name",
+                      "digest",
+                      "scope"
+                    ],
                     "additionalProperties": false
                   }
                 }
               },
-              "required": ["model", "tools", "permission_mode", "provider"],
+              "required": [
+                "model",
+                "tools",
+                "permission_mode",
+                "provider"
+              ],
               "additionalProperties": false
             },
             "workspace": {
@@ -741,11 +821,18 @@
                               "minLength": 1
                             }
                           },
-                          "required": ["kind", "token"],
+                          "required": [
+                            "kind",
+                            "token"
+                          ],
                           "additionalProperties": false
                         }
                       },
-                      "required": ["id", "url", "branch"],
+                      "required": [
+                        "id",
+                        "url",
+                        "branch"
+                      ],
                       "additionalProperties": false
                     },
                     {
@@ -782,7 +869,10 @@
                             "minLength": 1
                           }
                         },
-                        "required": ["kind", "token"],
+                        "required": [
+                          "kind",
+                          "token"
+                        ],
                         "additionalProperties": false
                       },
                       "commit": {
@@ -790,12 +880,18 @@
                         "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
                       }
                     },
-                    "required": ["id", "url", "branch"],
+                    "required": [
+                      "id",
+                      "url",
+                      "branch"
+                    ],
                     "additionalProperties": false
                   }
                 }
               },
-              "required": ["repository"],
+              "required": [
+                "repository"
+              ],
               "additionalProperties": false
             },
             "object_store": {
@@ -813,11 +909,16 @@
                       "minLength": 1
                     }
                   },
-                  "required": ["kind", "token"],
+                  "required": [
+                    "kind",
+                    "token"
+                  ],
                   "additionalProperties": false
                 }
               },
-              "required": ["access"],
+              "required": [
+                "access"
+              ],
               "additionalProperties": false
             },
             "packages": {
@@ -835,7 +936,10 @@
                       "minLength": 1
                     }
                   },
-                  "required": ["kind", "token"],
+                  "required": [
+                    "kind",
+                    "token"
+                  ],
                   "additionalProperties": false
                 },
                 "github": {
@@ -860,11 +964,16 @@
                       }
                     }
                   },
-                  "required": ["npm", "rubygems"],
+                  "required": [
+                    "npm",
+                    "rubygems"
+                  ],
                   "additionalProperties": false
                 }
               },
-              "required": ["access"],
+              "required": [
+                "access"
+              ],
               "additionalProperties": false
             },
             "principal": {
@@ -875,7 +984,9 @@
                   "minLength": 1
                 }
               },
-              "required": ["owner_scope"],
+              "required": [
+                "owner_scope"
+              ],
               "additionalProperties": false
             },
             "restore": {
@@ -901,7 +1012,11 @@
                       "minLength": 1
                     }
                   },
-                  "required": ["revision", "manifest_ref", "manifest_sha256"]
+                  "required": [
+                    "revision",
+                    "manifest_ref",
+                    "manifest_sha256"
+                  ]
                 },
                 {
                   "type": "null"
@@ -1026,7 +1141,11 @@
                   },
                   "response_language": {
                     "type": "string",
-                    "enum": ["ko", "en", "ja"]
+                    "enum": [
+                      "ko",
+                      "en",
+                      "ja"
+                    ]
                   },
                   "skip_web_fetch_preflight": {
                     "type": "boolean",
@@ -1072,11 +1191,18 @@
                                 "minLength": 1
                               }
                             },
-                            "required": ["kind", "token"],
+                            "required": [
+                              "kind",
+                              "token"
+                            ],
                             "additionalProperties": false
                           }
                         },
-                        "required": ["kind", "endpoint", "auth"],
+                        "required": [
+                          "kind",
+                          "endpoint",
+                          "auth"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -1102,11 +1228,18 @@
                                 "minLength": 1
                               }
                             },
-                            "required": ["kind", "token"],
+                            "required": [
+                              "kind",
+                              "token"
+                            ],
                             "additionalProperties": false
                           }
                         },
-                        "required": ["kind", "endpoint", "auth"],
+                        "required": [
+                          "kind",
+                          "endpoint",
+                          "auth"
+                        ],
                         "additionalProperties": false
                       }
                     ]
@@ -1120,7 +1253,9 @@
                             "type": "boolean"
                           }
                         },
-                        "required": ["claude_md"],
+                        "required": [
+                          "claude_md"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -1130,7 +1265,9 @@
                             "type": "boolean"
                           }
                         },
-                        "required": ["repository_instructions"],
+                        "required": [
+                          "repository_instructions"
+                        ],
                         "additionalProperties": false
                       }
                     ]
@@ -1166,7 +1303,10 @@
                               "minLength": 1
                             }
                           },
-                          "required": ["kind", "token"],
+                          "required": [
+                            "kind",
+                            "token"
+                          ],
                           "additionalProperties": false
                         },
                         "platform": {
@@ -1182,7 +1322,12 @@
                           }
                         }
                       },
-                      "required": ["name", "endpoint", "binding", "access"],
+                      "required": [
+                        "name",
+                        "endpoint",
+                        "binding",
+                        "access"
+                      ],
                       "additionalProperties": false
                     }
                   },
@@ -1238,16 +1383,27 @@
                             ]
                           }
                         },
-                        "required": ["name", "description"],
+                        "required": [
+                          "name",
+                          "description"
+                        ],
                         "additionalProperties": false
                       },
                       "origin_surface": {
                         "type": "string",
-                        "enum": ["slack_channel", "slack_dm", "console", "api"]
+                        "enum": [
+                          "slack_channel",
+                          "slack_dm",
+                          "console",
+                          "api"
+                        ]
                       },
                       "language": {
                         "type": "string",
-                        "enum": ["ko", "en"]
+                        "enum": [
+                          "ko",
+                          "en"
+                        ]
                       },
                       "repository": {
                         "anyOf": [
@@ -1297,19 +1453,32 @@
                         },
                         "scope": {
                           "type": "string",
-                          "enum": ["workspace", "agent", "session"]
+                          "enum": [
+                            "workspace",
+                            "agent",
+                            "session"
+                          ]
                         },
                         "plugin_name": {
                           "type": "string",
                           "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                         }
                       },
-                      "required": ["name", "digest", "scope"],
+                      "required": [
+                        "name",
+                        "digest",
+                        "scope"
+                      ],
                       "additionalProperties": false
                     }
                   }
                 },
-                "required": ["model", "tools", "permission_mode", "provider"],
+                "required": [
+                  "model",
+                  "tools",
+                  "permission_mode",
+                  "provider"
+                ],
                 "additionalProperties": false
               }
             },
@@ -1326,7 +1495,11 @@
             },
             "workspace_enforce": {
               "type": "string",
-              "enum": ["warn", "fail", "off"]
+              "enum": [
+                "warn",
+                "fail",
+                "off"
+              ]
             },
             "checkpoint_workspace_limit_bytes": {
               "type": "integer",
@@ -1370,7 +1543,9 @@
                           "minLength": 1
                         }
                       },
-                      "required": ["tool_name"],
+                      "required": [
+                        "tool_name"
+                      ],
                       "additionalProperties": false
                     }
                   },
@@ -1379,7 +1554,12 @@
                     "pattern": "^[0-9a-f]{64}$"
                   }
                 },
-                "required": ["request_id", "turn_id", "tool", "input_hash"],
+                "required": [
+                  "request_id",
+                  "turn_id",
+                  "tool",
+                  "input_hash"
+                ],
                 "additionalProperties": false
               }
             },
@@ -1404,7 +1584,10 @@
                           "pattern": "^[^\\r\\n\\0]+$"
                         }
                       },
-                      "required": ["name", "email"],
+                      "required": [
+                        "name",
+                        "email"
+                      ],
                       "additionalProperties": false
                     },
                     {
@@ -1426,7 +1609,10 @@
                   ]
                 }
               },
-              "required": ["co_author", "session_url"],
+              "required": [
+                "co_author",
+                "session_url"
+              ],
               "additionalProperties": false
             },
             "git_author": {
@@ -1447,7 +1633,10 @@
                       "pattern": "^[^\\r\\n\\0]+$"
                     }
                   },
-                  "required": ["name", "email"],
+                  "required": [
+                    "name",
+                    "email"
+                  ],
                   "additionalProperties": false
                 },
                 {
@@ -1487,7 +1676,10 @@
                         "pattern": "^[^\\r\\n\\0]+$"
                       }
                     },
-                    "required": ["name", "email"],
+                    "required": [
+                      "name",
+                      "email"
+                    ],
                     "additionalProperties": false
                   },
                   "co_author": {
@@ -1508,7 +1700,10 @@
                             "pattern": "^[^\\r\\n\\0]+$"
                           }
                         },
-                        "required": ["name", "email"],
+                        "required": [
+                          "name",
+                          "email"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -1530,7 +1725,11 @@
                     ]
                   }
                 },
-                "required": ["author", "co_author", "agent_session"],
+                "required": [
+                  "author",
+                  "co_author",
+                  "agent_session"
+                ],
                 "additionalProperties": false
               }
             },
@@ -1546,7 +1745,10 @@
                   "minLength": 1
                 }
               },
-              "required": ["kind", "token"],
+              "required": [
+                "kind",
+                "token"
+              ],
               "additionalProperties": false
             },
             "egress_report": {
@@ -1561,7 +1763,10 @@
                   "minLength": 1
                 }
               },
-              "required": ["kind", "token"],
+              "required": [
+                "kind",
+                "token"
+              ],
               "additionalProperties": false
             }
           },
@@ -1710,7 +1915,10 @@
                               "pattern": "^[^\\r\\n\\0]+$"
                             }
                           },
-                          "required": ["name", "email"],
+                          "required": [
+                            "name",
+                            "email"
+                          ],
                           "additionalProperties": false
                         },
                         {
@@ -1724,11 +1932,18 @@
                     },
                     "content_mode": {
                       "type": "string",
-                      "enum": ["full", "metadata"]
+                      "enum": [
+                        "full",
+                        "metadata"
+                      ]
                     },
                     "memory_access": {
                       "type": "string",
-                      "enum": ["off", "read_only", "read_write"]
+                      "enum": [
+                        "off",
+                        "read_only",
+                        "read_write"
+                      ]
                     },
                     "stall_after_sec": {
                       "type": "integer",
@@ -1758,10 +1973,15 @@
             },
             "reason": {
               "type": "string",
-              "enum": ["BUDGET_EXCEEDED"]
+              "enum": [
+                "BUDGET_EXCEEDED"
+              ]
             }
           },
-          "required": ["input", "lease_expires_at"]
+          "required": [
+            "input",
+            "lease_expires_at"
+          ]
         },
         "opaque": []
       }
@@ -1844,7 +2064,10 @@
                   ]
                 }
               },
-              "required": ["persisted_at", "mirror_error"],
+              "required": [
+                "persisted_at",
+                "mirror_error"
+              ],
               "additionalProperties": false
             }
           },
@@ -1973,7 +2196,10 @@
                                 ]
                               }
                             },
-                            "required": ["name", "category"]
+                            "required": [
+                              "name",
+                              "category"
+                            ]
                           },
                           "native_type": {
                             "description": "Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead."
@@ -1988,7 +2214,9 @@
                             "description": "Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead."
                           }
                         },
-                        "required": ["type"],
+                        "required": [
+                          "type"
+                        ],
                         "additionalProperties": {}
                       },
                       "source_sequence": {
@@ -2055,10 +2283,16 @@
                               },
                               "input": {}
                             },
-                            "required": ["id", "name", "input"]
+                            "required": [
+                              "id",
+                              "name",
+                              "input"
+                            ]
                           }
                         },
-                        "required": ["type"]
+                        "required": [
+                          "type"
+                        ]
                       },
                       "source_sequence": {
                         "type": "integer",
@@ -2124,10 +2358,16 @@
                               },
                               "input": {}
                             },
-                            "required": ["id", "name", "input"]
+                            "required": [
+                              "id",
+                              "name",
+                              "input"
+                            ]
                           }
                         },
-                        "required": ["type"]
+                        "required": [
+                          "type"
+                        ]
                       },
                       "source_sequence": {
                         "type": "integer",
@@ -2155,7 +2395,7 @@
                         "const": "tool_result"
                       },
                       "data": {
-                        "description": "Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead. An object here carries the engine-neutral `tool_result` field: { tool_call_id, is_error, text }."
+                        "description": "Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead. An object here carries the engine-neutral `tool_result` field: { tool_call_id, is_error, text, not_run? }. `not_run` is `true` when the call never ran."
                       },
                       "source_sequence": {
                         "type": "integer",
@@ -2195,7 +2435,10 @@
                           },
                           "kind": {
                             "type": "string",
-                            "enum": ["permission", "question"]
+                            "enum": [
+                              "permission",
+                              "question"
+                            ]
                           },
                           "tool": {
                             "type": "string",
@@ -2319,10 +2562,15 @@
                                 ]
                               }
                             },
-                            "required": ["kind", "session_ref"]
+                            "required": [
+                              "kind",
+                              "session_ref"
+                            ]
                           }
                         },
-                        "required": ["type"],
+                        "required": [
+                          "type"
+                        ],
                         "additionalProperties": {}
                       },
                       "source_sequence": {
@@ -2385,7 +2633,9 @@
                             "minLength": 1
                           }
                         },
-                        "required": ["phase"],
+                        "required": [
+                          "phase"
+                        ],
                         "additionalProperties": {}
                       },
                       "source_sequence": {
@@ -2425,7 +2675,9 @@
                             "minLength": 1
                           }
                         },
-                        "required": ["message"],
+                        "required": [
+                          "message"
+                        ],
                         "additionalProperties": {}
                       },
                       "source_sequence": {
@@ -2485,7 +2737,11 @@
                       },
                       "decision": {
                         "type": "string",
-                        "enum": ["allow", "deny", "unknown"]
+                        "enum": [
+                          "allow",
+                          "deny",
+                          "unknown"
+                        ]
                       },
                       "basis": {
                         "type": "string",
@@ -2513,7 +2769,12 @@
                         "pattern": "^[0-9a-f]{64}$"
                       }
                     },
-                    "required": ["call_key", "tool_name", "decision", "basis"],
+                    "required": [
+                      "call_key",
+                      "tool_name",
+                      "decision",
+                      "basis"
+                    ],
                     "additionalProperties": false
                   },
                   {}
@@ -2559,7 +2820,10 @@
               "minLength": 1
             }
           },
-          "required": ["accepted_through", "cursor"]
+          "required": [
+            "accepted_through",
+            "cursor"
+          ]
         },
         "opaque": []
       }
@@ -2614,7 +2878,9 @@
                       "const": "ready"
                     }
                   },
-                  "required": ["status"],
+                  "required": [
+                    "status"
+                  ],
                   "additionalProperties": false
                 },
                 {
@@ -2644,7 +2910,11 @@
                       "minLength": 1
                     }
                   },
-                  "required": ["status", "reason", "detail"],
+                  "required": [
+                    "status",
+                    "reason",
+                    "detail"
+                  ],
                   "additionalProperties": false
                 }
               ]
@@ -2683,7 +2953,11 @@
                   "minLength": 1
                 }
               },
-              "required": ["status", "revision", "manifest_ref"]
+              "required": [
+                "status",
+                "revision",
+                "manifest_ref"
+              ]
             },
             {
               "type": "object",
@@ -2712,7 +2986,11 @@
                   "minLength": 1
                 }
               },
-              "required": ["status", "reason", "detail"]
+              "required": [
+                "status",
+                "reason",
+                "detail"
+              ]
             }
           ]
         },
@@ -2773,7 +3051,11 @@
                   "minLength": 1
                 }
               },
-              "required": ["revision", "manifest_ref", "manifest_sha256"]
+              "required": [
+                "revision",
+                "manifest_ref",
+                "manifest_sha256"
+              ]
             }
           },
           "required": [
@@ -2806,7 +3088,10 @@
               "maximum": 2147483647
             }
           },
-          "required": ["turn_id", "checkpoint_revision"]
+          "required": [
+            "turn_id",
+            "checkpoint_revision"
+          ]
         },
         "opaque": []
       }
@@ -2877,7 +3162,9 @@
               }
             }
           },
-          "required": ["commits"],
+          "required": [
+            "commits"
+          ],
           "additionalProperties": false
         },
         "opaque": []
@@ -2938,7 +3225,10 @@
                     "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
                   }
                 },
-                "required": ["repository_id", "commit"],
+                "required": [
+                  "repository_id",
+                  "commit"
+                ],
                 "additionalProperties": false
               }
             },
@@ -2957,7 +3247,10 @@
                     "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
                   }
                 },
-                "required": ["repository_id", "commit"],
+                "required": [
+                  "repository_id",
+                  "commit"
+                ],
                 "additionalProperties": false
               }
             }
@@ -2973,7 +3266,9 @@
           ],
           "additionalProperties": false
         },
-        "opaque": ["$ refine 6bd195a47264088f"]
+        "opaque": [
+          "$ refine 6bd195a47264088f"
+        ]
       },
       "response": {
         "schema": {
@@ -2994,12 +3289,17 @@
                     "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
                   }
                 },
-                "required": ["repository_id", "commit"],
+                "required": [
+                  "repository_id",
+                  "commit"
+                ],
                 "additionalProperties": false
               }
             }
           },
-          "required": ["pins"],
+          "required": [
+            "pins"
+          ],
           "additionalProperties": false
         },
         "opaque": []
@@ -3092,7 +3392,12 @@
                     "type": "string"
                   }
                 },
-                "required": ["path", "revision", "body_sha256", "body"]
+                "required": [
+                  "path",
+                  "revision",
+                  "body_sha256",
+                  "body"
+                ]
               }
             },
             "dropped": {
@@ -3113,10 +3418,15 @@
                   "maximum": 1000000
                 }
               },
-              "required": ["paths", "more"]
+              "required": [
+                "paths",
+                "more"
+              ]
             }
           },
-          "required": ["files"]
+          "required": [
+            "files"
+          ]
         },
         "opaque": [
           "$.files[].path refine 57aaae1646abed70",
@@ -3182,10 +3492,17 @@
                     ]
                   },
                   "body": {
-                    "type": ["string", "null"]
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
-                "required": ["path", "base_revision", "body"],
+                "required": [
+                  "path",
+                  "base_revision",
+                  "body"
+                ],
                 "additionalProperties": false
               }
             },
@@ -3211,10 +3528,20 @@
                   },
                   "reason": {
                     "type": "string",
-                    "enum": ["size", "file_count", "folder_size", "path"]
+                    "enum": [
+                      "size",
+                      "file_count",
+                      "folder_size",
+                      "path"
+                    ]
                   }
                 },
-                "required": ["path", "bytes", "body_sha256", "reason"],
+                "required": [
+                  "path",
+                  "bytes",
+                  "body_sha256",
+                  "reason"
+                ],
                 "additionalProperties": false
               }
             }
@@ -3250,7 +3577,9 @@
                   ]
                 }
               },
-              "required": ["refused"]
+              "required": [
+                "refused"
+              ]
             },
             {
               "type": "object",
@@ -3275,7 +3604,10 @@
                             "maximum": 9007199254740991
                           },
                           "body": {
-                            "type": ["string", "null"]
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "unmerged": {
                             "type": "array",
@@ -3284,7 +3616,12 @@
                             }
                           }
                         },
-                        "required": ["path", "outcome", "revision", "body"]
+                        "required": [
+                          "path",
+                          "outcome",
+                          "revision",
+                          "body"
+                        ]
                       },
                       {
                         "type": "object",
@@ -3302,7 +3639,11 @@
                             "maximum": 9007199254740991
                           }
                         },
-                        "required": ["path", "outcome", "revision"]
+                        "required": [
+                          "path",
+                          "outcome",
+                          "revision"
+                        ]
                       },
                       {
                         "type": "object",
@@ -3315,7 +3656,10 @@
                             "const": "deleted"
                           }
                         },
-                        "required": ["path", "outcome"]
+                        "required": [
+                          "path",
+                          "outcome"
+                        ]
                       },
                       {
                         "type": "object",
@@ -3328,7 +3672,10 @@
                             "const": "unchanged"
                           }
                         },
-                        "required": ["path", "outcome"]
+                        "required": [
+                          "path",
+                          "outcome"
+                        ]
                       },
                       {
                         "type": "object",
@@ -3375,16 +3722,25 @@
                                 "type": "string"
                               }
                             },
-                            "required": ["revision", "body"]
+                            "required": [
+                              "revision",
+                              "body"
+                            ]
                           }
                         },
-                        "required": ["path", "outcome", "reason"]
+                        "required": [
+                          "path",
+                          "outcome",
+                          "reason"
+                        ]
                       }
                     ]
                   }
                 }
               },
-              "required": ["files"]
+              "required": [
+                "files"
+              ]
             }
           ]
         },
@@ -3493,7 +3849,9 @@
                   "const": "none"
                 }
               },
-              "required": ["status"]
+              "required": [
+                "status"
+              ]
             },
             {
               "type": "object",
@@ -3579,11 +3937,19 @@
                                       "minLength": 1
                                     }
                                   },
-                                  "required": ["key", "bytes", "sha256"]
+                                  "required": [
+                                    "key",
+                                    "bytes",
+                                    "sha256"
+                                  ]
                                 }
                               }
                             },
-                            "required": ["kind", "label", "objects"]
+                            "required": [
+                              "kind",
+                              "label",
+                              "objects"
+                            ]
                           },
                           {
                             "type": "object",
@@ -3631,11 +3997,20 @@
                                       "maximum": 9007199254740991
                                     }
                                   },
-                                  "required": ["key", "bytes", "sha256", "path"]
+                                  "required": [
+                                    "key",
+                                    "bytes",
+                                    "sha256",
+                                    "path"
+                                  ]
                                 }
                               }
                             },
-                            "required": ["kind", "label", "objects"]
+                            "required": [
+                              "kind",
+                              "label",
+                              "objects"
+                            ]
                           }
                         ]
                       }
@@ -3671,11 +4046,17 @@
                                 "minLength": 1
                               }
                             },
-                            "required": ["revision", "reason"]
+                            "required": [
+                              "revision",
+                              "reason"
+                            ]
                           }
                         }
                       },
-                      "required": ["pointer_revision", "skipped"]
+                      "required": [
+                        "pointer_revision",
+                        "skipped"
+                      ]
                     }
                   },
                   "required": [
@@ -3691,7 +4072,10 @@
                   ]
                 }
               },
-              "required": ["status", "plan"]
+              "required": [
+                "status",
+                "plan"
+              ]
             },
             {
               "type": "object",
@@ -3709,7 +4093,11 @@
                   "minLength": 1
                 }
               },
-              "required": ["status", "code", "reason"]
+              "required": [
+                "status",
+                "code",
+                "reason"
+              ]
             },
             {
               "type": "object",
@@ -3743,7 +4131,11 @@
                         "type": "string"
                       }
                     },
-                    "required": ["field", "expected", "found"]
+                    "required": [
+                      "field",
+                      "expected",
+                      "found"
+                    ]
                   }
                 },
                 "fallback": {
@@ -3770,7 +4162,10 @@
                             "minLength": 1
                           }
                         },
-                        "required": ["revision", "reason"]
+                        "required": [
+                          "revision",
+                          "reason"
+                        ]
                       }
                     },
                     "revision": {
@@ -3779,10 +4174,18 @@
                       "maximum": 2147483647
                     }
                   },
-                  "required": ["pointer_revision", "skipped", "revision"]
+                  "required": [
+                    "pointer_revision",
+                    "skipped",
+                    "revision"
+                  ]
                 }
               },
-              "required": ["status", "code", "mismatches"]
+              "required": [
+                "status",
+                "code",
+                "mismatches"
+              ]
             }
           ]
         },
@@ -3865,7 +4268,10 @@
                   "maximum": 9007199254740991
                 }
               },
-              "required": ["paths", "count"],
+              "required": [
+                "paths",
+                "count"
+              ],
               "additionalProperties": false
             }
           },
@@ -3890,7 +4296,9 @@
               "type": "boolean"
             }
           },
-          "required": ["activated"]
+          "required": [
+            "activated"
+          ]
         },
         "opaque": []
       }
@@ -3965,7 +4373,9 @@
               "type": "boolean"
             }
           },
-          "required": ["allowed"],
+          "required": [
+            "allowed"
+          ],
           "additionalProperties": false
         },
         "opaque": []
@@ -4006,7 +4416,10 @@
             },
             "allow": {
               "type": "string",
-              "enum": ["session", "grant"]
+              "enum": [
+                "session",
+                "grant"
+              ]
             },
             "request_id": {
               "type": "string",
@@ -4050,7 +4463,12 @@
               "properties": {
                 "dimension": {
                   "type": "string",
-                  "enum": ["repository", "credential", "mcp_server", "tool"]
+                  "enum": [
+                    "repository",
+                    "credential",
+                    "mcp_server",
+                    "tool"
+                  ]
                 },
                 "message": {
                   "type": "string",
@@ -4058,11 +4476,16 @@
                   "maxLength": 512
                 }
               },
-              "required": ["dimension", "message"],
+              "required": [
+                "dimension",
+                "message"
+              ],
               "additionalProperties": false
             }
           },
-          "required": ["allowed"],
+          "required": [
+            "allowed"
+          ],
           "additionalProperties": false
         },
         "opaque": []
@@ -4138,7 +4561,9 @@
                             "minLength": 1
                           }
                         },
-                        "required": ["tool_name"],
+                        "required": [
+                          "tool_name"
+                        ],
                         "additionalProperties": false
                       }
                     },
@@ -4151,7 +4576,10 @@
                       "properties": {
                         "verdict": {
                           "type": "string",
-                          "enum": ["blocked", "unavailable"]
+                          "enum": [
+                            "blocked",
+                            "unavailable"
+                          ]
                         },
                         "reason": {
                           "type": "string",
@@ -4159,7 +4587,10 @@
                           "maxLength": 1000
                         }
                       },
-                      "required": ["verdict", "reason"],
+                      "required": [
+                        "verdict",
+                        "reason"
+                      ],
                       "additionalProperties": false
                     },
                     "policy_digest": {
@@ -4167,7 +4598,11 @@
                       "pattern": "^[0-9a-f]{64}$"
                     }
                   },
-                  "required": ["kind", "tool", "input"],
+                  "required": [
+                    "kind",
+                    "tool",
+                    "input"
+                  ],
                   "additionalProperties": false
                 },
                 {
@@ -4205,7 +4640,10 @@
                                   "minLength": 1
                                 }
                               },
-                              "required": ["option_id", "label"]
+                              "required": [
+                                "option_id",
+                                "label"
+                              ]
                             }
                           },
                           "multi_select": {
@@ -4225,7 +4663,10 @@
                       }
                     }
                   },
-                  "required": ["kind", "questions"],
+                  "required": [
+                    "kind",
+                    "questions"
+                  ],
                   "additionalProperties": false
                 }
               ]
@@ -4242,7 +4683,10 @@
                   "minLength": 1
                 }
               },
-              "required": ["tool_use_id", "tool"],
+              "required": [
+                "tool_use_id",
+                "tool"
+              ],
               "additionalProperties": false
             },
             "checkpoint": {
@@ -4331,7 +4775,11 @@
               "maximum": 9007199254740991
             }
           },
-          "required": ["request_id", "expires_at", "expires_in_ms"]
+          "required": [
+            "request_id",
+            "expires_at",
+            "expires_in_ms"
+          ]
         },
         "opaque": []
       }
@@ -4479,18 +4927,34 @@
                   },
                   "outcome": {
                     "type": "string",
-                    "enum": ["answered", "expired", "cancelled"]
+                    "enum": [
+                      "answered",
+                      "expired",
+                      "cancelled"
+                    ]
                   },
                   "reason": {
                     "type": "string",
-                    "enum": ["park", "shutdown", "interrupt", "refused"]
+                    "enum": [
+                      "park",
+                      "shutdown",
+                      "interrupt",
+                      "refused"
+                    ]
                   },
                   "answer_result": {
                     "type": "string",
-                    "enum": ["applied", "stale", "unknown"]
+                    "enum": [
+                      "applied",
+                      "stale",
+                      "unknown"
+                    ]
                   }
                 },
-                "required": ["request_id", "outcome"],
+                "required": [
+                  "request_id",
+                  "outcome"
+                ],
                 "additionalProperties": false
               }
             },
@@ -4514,7 +4978,10 @@
                     ]
                   }
                 },
-                "required": ["request_id", "outcome"],
+                "required": [
+                  "request_id",
+                  "outcome"
+                ],
                 "additionalProperties": false
               }
             },
@@ -4603,7 +5070,9 @@
           ],
           "additionalProperties": false
         },
-        "opaque": ["$.settled[] refine"]
+        "opaque": [
+          "$.settled[] refine"
+        ]
       },
       "response": {
         "schema": {
@@ -4620,7 +5089,12 @@
                     },
                     "kind": {
                       "type": "string",
-                      "enum": ["interrupt", "pause", "park", "boundary_stop"]
+                      "enum": [
+                        "interrupt",
+                        "pause",
+                        "park",
+                        "boundary_stop"
+                      ]
                     },
                     "target_turn_id": {
                       "anyOf": [
@@ -4640,7 +5114,9 @@
                     },
                     "reason": {
                       "type": "string",
-                      "enum": ["yield"]
+                      "enum": [
+                        "yield"
+                      ]
                     }
                   },
                   "required": [
@@ -4680,7 +5156,10 @@
                           },
                           "decision": {
                             "type": "string",
-                            "enum": ["allow", "deny"]
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
                           },
                           "reason": {
                             "type": "string",
@@ -4691,7 +5170,11 @@
                             "const": "session"
                           }
                         },
-                        "required": ["request_id", "kind", "decision"],
+                        "required": [
+                          "request_id",
+                          "kind",
+                          "decision"
+                        ],
                         "additionalProperties": false
                       },
                       {
@@ -4735,7 +5218,11 @@
                             }
                           }
                         },
-                        "required": ["request_id", "kind", "answers"],
+                        "required": [
+                          "request_id",
+                          "kind",
+                          "answers"
+                        ],
                         "additionalProperties": false
                       }
                     ]
@@ -4746,10 +5233,18 @@
                   },
                   "answer_surface": {
                     "type": "string",
-                    "enum": ["web", "slack", "api"]
+                    "enum": [
+                      "web",
+                      "slack",
+                      "api"
+                    ]
                   }
                 },
-                "required": ["sequence", "answer", "input_hash"]
+                "required": [
+                  "sequence",
+                  "answer",
+                  "input_hash"
+                ]
               }
             },
             "attachments": {
@@ -4778,12 +5273,20 @@
                     "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
                   }
                 },
-                "required": ["id", "url", "branch", "receipt_id"],
+                "required": [
+                  "id",
+                  "url",
+                  "branch",
+                  "receipt_id"
+                ],
                 "additionalProperties": false
               }
             }
           },
-          "required": ["control", "answers"]
+          "required": [
+            "control",
+            "answers"
+          ]
         },
         "opaque": [
           "$.answers[].answer<0> refine d9f17891f9abbc67",
@@ -4838,7 +5341,11 @@
             },
             "reason": {
               "type": "string",
-              "enum": ["answer_applied", "checkpoint_unavailable", "not_now"]
+              "enum": [
+                "answer_applied",
+                "checkpoint_unavailable",
+                "not_now"
+              ]
             }
           },
           "required": [
@@ -4863,7 +5370,9 @@
               "type": "boolean"
             }
           },
-          "required": ["reverted"]
+          "required": [
+            "reverted"
+          ]
         },
         "opaque": []
       }
@@ -4923,7 +5432,9 @@
               "minLength": 1
             }
           },
-          "required": ["pause_control_id"]
+          "required": [
+            "pause_control_id"
+          ]
         },
         "opaque": []
       }
@@ -4994,7 +5505,9 @@
               "type": "boolean"
             }
           },
-          "required": ["invalidated"]
+          "required": [
+            "invalidated"
+          ]
         },
         "opaque": []
       }
@@ -5161,7 +5674,10 @@
                                   "maximum": 9007199254740991
                                 }
                               },
-                              "required": ["threshold_tokens", "max_tokens"]
+                              "required": [
+                                "threshold_tokens",
+                                "max_tokens"
+                              ]
                             },
                             {
                               "type": "null"
@@ -5220,7 +5736,12 @@
                   ]
                 }
               },
-              "required": ["status", "reason", "result", "usage"]
+              "required": [
+                "status",
+                "reason",
+                "result",
+                "usage"
+              ]
             },
             "checkpoint": {
               "anyOf": [
@@ -5245,7 +5766,11 @@
                       "minLength": 1
                     }
                   },
-                  "required": ["revision", "manifest_ref", "manifest_sha256"]
+                  "required": [
+                    "revision",
+                    "manifest_ref",
+                    "manifest_sha256"
+                  ]
                 },
                 {
                   "type": "null"
@@ -5304,7 +5829,11 @@
               ]
             }
           },
-          "required": ["turn_id", "status", "checkpoint_revision"]
+          "required": [
+            "turn_id",
+            "status",
+            "checkpoint_revision"
+          ]
         },
         "opaque": []
       }
@@ -5379,7 +5908,10 @@
                   "maximum": 1000000
                 }
               },
-              "required": ["paths", "more"]
+              "required": [
+                "paths",
+                "more"
+              ]
             }
           },
           "required": [
@@ -5403,7 +5935,9 @@
               "type": "boolean"
             }
           },
-          "required": ["released"]
+          "required": [
+            "released"
+          ]
         },
         "opaque": []
       }
@@ -5545,11 +6079,19 @@
               ]
             }
           },
-          "required": ["code", "message", "retryable", "request_id", "details"],
+          "required": [
+            "code",
+            "message",
+            "retryable",
+            "request_id",
+            "details"
+          ],
           "additionalProperties": false
         }
       },
-      "required": ["error"],
+      "required": [
+        "error"
+      ],
       "additionalProperties": false
     },
     "opaque": []
