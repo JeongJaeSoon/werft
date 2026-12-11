@@ -140,6 +140,33 @@ export class RequestTracing {
     return outcome.response;
   }
 
+  /**
+   * As traceGatewayCall, for a call whose caller is known to act for its
+   * scope only once it is answered: the span is written then, from `started`.
+   */
+  gatewayCallAnswered(
+    context: Context,
+    scope: { readonly session_id?: unknown; readonly turn_id?: unknown },
+    started: number,
+    status: number,
+  ): void {
+    const parent = this.turnParent(context, scope);
+    if (parent === undefined) return;
+    this.tracer
+      .startSpan(spanName(context), {
+        kind: "server",
+        parent,
+        startTime: started,
+        attributes: {
+          "http.request.method": context.req.method,
+          "http.route": routePath(context, -1),
+          "werft.session_id": String(scope.session_id),
+          "http.response.status_code": status,
+        },
+      })
+      .end();
+  }
+
   private turnParent(
     context: Context,
     scope: { readonly session_id?: unknown; readonly turn_id?: unknown },

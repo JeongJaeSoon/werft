@@ -268,6 +268,9 @@ export const slackEn = {
   "slack.judgments.speakOf": "{percent}% ({speak})",
   "slack.judgments.reasons": "Reason codes",
   "slack.judgments.reasonCount": "{reason} {count}",
+  "slack.judgments.proposals":
+    "Task proposals in the last {days} days: {count}",
+  "slack.judgments.proposalResultCount": "{result} {count}",
   "slack.judgments.recent": "Recent judgments",
   "slack.judgments.when": "Judged",
   "slack.judgments.decision": "Decision",

@@ -1,15 +1,16 @@
+import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import type {
   HeartbeatInput,
   HeartbeatResult,
+  TokenRefusal,
   WorkerFence,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
-import { fromDbNow, parseDbNow } from "../db-clock.ts";
+import { parseDbNow } from "../db-clock.ts";
 import {
   HEARTBEAT_BATCH_STATEMENT_MS,
   HEARTBEAT_LOCK_TIMEOUT_MS,
-  HEARTBEAT_SINGLE_STATEMENT_MS,
 } from "../pool.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -21,16 +22,12 @@ import {
   sessions,
   turns,
   workerCredentials,
+  workerLaunches,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { openBoundaryStopWhere } from "./boundary-stop.ts";
 import { DRAINING_STATES } from "./drain.ts";
-import {
-  fencedSession,
-  lockedFenceVerdict,
-  lockFenceRows,
-  ownedAttempt,
-} from "./fence.ts";
+import { fencedSession, lockedFenceVerdict, ownedAttempt } from "./fence.ts";
 import { undelivered } from "./pending-control.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
 import { openInterruptWhere } from "./turn-interrupts.ts";
@@ -52,6 +49,8 @@ const epochMs = (value: SQL) =>
   sql`(extract(epoch from ${value}) * 1000)::text`;
 
 type BeatRow = {
+  n: number;
+  auth: TokenRefusal | "ok";
   verdict: "ok" | "stale_epoch" | "lease_expired";
   at_ms: string;
   a_state: string;
@@ -93,136 +92,6 @@ function controlPending(fence: WorkerFence, admissionState: SQL): SQL {
     )`;
 }
 
-/**
- * The whole heartbeat as one statement: the fence is judged on the rows the
- * lock returned and on the clock read after it, as acquireFence judges it,
- * the writes follow under that lock, and the control hint is read in the
- * same statement. Its lock wait and its run are bounded by the transaction
- * it runs in.
- */
-export async function heartbeat(
-  db: Database,
-  input: HeartbeatInput,
-): Promise<HeartbeatResult> {
-  const { fence, now } = input;
-  // Columns of lockFenceRows are written by the names they come out under.
-  // The first accepted call moves an allocated attempt to starting, as
-  // acquireFence does; the reported phase only ever moves it forward.
-  const current = sql`CASE WHEN "a_state" = 'allocated' THEN 'starting' ELSE "a_state" END`;
-  const reported = ATTEMPT_PHASE_ORDER[input.attemptState] ?? -1;
-  const notBehind = Object.keys(ATTEMPT_PHASE_ORDER).filter(
-    (phase) => (ATTEMPT_PHASE_ORDER[phase] ?? -1) >= reported,
-  );
-  const keepsCurrent =
-    reported < 0
-      ? sql`true`
-      : sql`${current} IN (${sql.join(
-          notBehind.map((phase) => sql`${phase}`),
-          sql`, `,
-        )})`;
-  const persistedAt = input.transcript?.persistedAt ?? null;
-  const mirrorError = input.transcript?.mirrorError ?? null;
-  // A mirror that has written nothing yet reports nulls on every beat until
-  // its first batch lands; there is nothing to record. A late heartbeat
-  // cannot walk the mirror mark backwards, and an error only sets the
-  // reason: clearing is a checkpoint's to do.
-  const transcriptSets = [
-    ...(persistedAt === null
-      ? []
-      : [
-          sql`"last_transcript_persisted_at" = GREATEST(${sessions.lastTranscriptPersistedAt}, ${persistedAt}::timestamptz)`,
-        ]),
-    ...(mirrorError === null
-      ? []
-      : [
-          sql`"checkpoint_pending_reason" = 'mirror_error'`,
-          sql`"checkpoint_pending_attempt_id" = ${fence.attemptId}`,
-        ]),
-  ];
-  const transcript =
-    transcriptSets.length === 0
-      ? sql`SELECT NULL::text AS id WHERE false`
-      : sql`UPDATE ${sessions} SET ${sql.join(transcriptSets, sql`, `)}
-          WHERE ${fencedSession(fence)} AND EXISTS (SELECT 1 FROM beat)
-          RETURNING ${sessions.id}`;
-  const leaseTtl = sql`${input.leaseTtlMs}::double precision * interval '1 millisecond'`;
-  const statement = sql`
-    WITH fence_locked AS ${lockFenceRows(db, fence)},
-    beat_clock AS (
-      SELECT fence_locked.*, clock_timestamp() AS beat_at FROM fence_locked
-    ),
-    beat_judged AS (
-      SELECT beat_clock.*, ${lockedFenceVerdict(fence, sql`beat_clock.beat_at`)} AS verdict
-      FROM beat_clock
-    ),
-    beat AS (
-      -- Overlapping heartbeats can commit out of order, and the loser must
-      -- not shorten a lease the winner already extended, so every clock
-      -- here only moves forward.
-      UPDATE ${attempts} SET
-        "lease_expires_at" = GREATEST(${attempts.leaseExpiresAt}, ${fromDbNow(input.leaseTtlMs)}),
-        "last_heartbeat_at" = GREATEST(${attempts.lastHeartbeatAt}, ${now}::timestamptz),
-        "state" = CASE WHEN ${keepsCurrent} THEN ${current} ELSE ${input.attemptState} END
-      -- The lease is judged in the verdict alone: this scan filters the row
-      -- as the statement's snapshot had it, before a renewal that committed
-      -- during the lock wait, and would drop a lease that is held.
-      FROM beat_judged
-      WHERE beat_judged.verdict = 'ok' AND ${ownedAttempt(fence)}
-      RETURNING ${attempts.leaseExpiresAt} AS lease_expires_at
-    ),
-    transcript AS (${transcript}),
-    observed AS (
-      -- Rewritten only when it would change what a reader sees: another
-      -- state, or a time more than a lease behind.
-      UPDATE ${executions} SET
-        "observed_at" = GREATEST(${executions.observedAt}, ${now}::timestamptz),
-        "observed_state" = 'running'
-      FROM beat_judged
-      WHERE ${executions.id} = beat_judged."a_execution_id"
-        AND EXISTS (SELECT 1 FROM beat)
-        AND (${executions.observedState} IS DISTINCT FROM 'running'
-          OR ${executions.observedAt} IS NULL
-          OR ${executions.observedAt} < ${now}::timestamptz - ${leaseTtl})
-      RETURNING ${executions.id}
-    ),
-    renewed AS (
-      -- Pushed out only once less than half its lifetime is left: a worker
-      -- that keeps beating never comes near the end of it.
-      UPDATE ${workerCredentials} SET
-        "expires_at" = GREATEST(${workerCredentials.expiresAt}, ${fromDbNow(input.credentialTtlMs)})
-      FROM beat_judged
-      WHERE ${workerCredentials.attemptId} = ${fence.attemptId}
-        AND ${workerCredentials.revokedAt} IS NULL
-        AND EXISTS (SELECT 1 FROM beat)
-        AND ${workerCredentials.expiresAt} < beat_judged.beat_at + ${input.credentialTtlMs / 2}::double precision * interval '1 millisecond'
-      RETURNING ${workerCredentials.attemptId}
-    )
-    SELECT
-      beat_judged.verdict,
-      ${epochMs(sql`beat_judged.beat_at`)} AS at_ms,
-      beat_judged."a_state",
-      beat_judged."s_auth_revision",
-      -- Read in this order, the writes lock their rows in the order every
-      -- fenced write takes: attempt, session, execution, credentials.
-      (SELECT ${epochMs(sql`lease_expires_at`)} FROM beat) AS lease_ms,
-      (SELECT count(*) FROM beat) AS beats,
-      (SELECT count(*) FROM transcript) AS transcripts,
-      (SELECT count(*) FROM observed) AS observed,
-      (SELECT count(*) FROM renewed) AS renewed,
-      CASE WHEN beat_judged.verdict <> 'ok' THEN false ELSE
-        ${controlPending(fence, sql`beat_judged."s_admission_state"`)}
-      END AS control_pending
-    FROM beat_judged
-  `;
-  const [row] = rowsOf<BeatRow>(
-    await bounded(db, HEARTBEAT_SINGLE_STATEMENT_MS, statement),
-  );
-  if (!row) return { outcome: "stale_epoch" };
-  const answer = answered(db, input, row);
-  if (answer instanceof Error) throw answer;
-  return answer;
-}
-
 // A connection of either pool may carry no lock_timeout of its own, and a
 // statement_timeout far above what a beat can spend.
 function bounded(db: Database, statementMs: number, statement: SQL) {
@@ -252,14 +121,24 @@ function columnFence(alias: string): WorkerFence {
   } as unknown as WorkerFence;
 }
 
+// A gateway token that is live now, by its hash.
+function liveGatewayToken(tokenHash: SQL): SQL {
+  return sql`${workerCredentials.tokenHash} = ${tokenHash}
+    AND ${workerCredentials.purpose} = 'gateway'
+    AND ${workerCredentials.revokedAt} IS NULL
+    AND ${workerCredentials.expiresAt} > clock_timestamp()`;
+}
+
 /**
- * Many workers' heartbeats as one statement and one commit, each written as
- * the single statement above writes it. A fence that does not hold answers
- * its own beat and no other: verdicts come back per row, and nothing in the
- * statement raises on one. Rows another transaction holds are skipped, not
- * waited on; those beats, and one for a binding the database does not hold,
- * come back undefined for the caller to send on their own. One beat per
- * session: two on one row would be written once.
+ * Many workers' heartbeats as one statement and one commit. Each beat's token
+ * is judged in it, as a gateway call judges a token, before its fence: a
+ * refusal of either answers its own beat and no other, as a value per row,
+ * and nothing in the statement raises on one. The token row is locked with
+ * the fence rows, so a token revoked before the write cannot renew the
+ * lease. Rows another transaction holds are skipped, not waited on; those
+ * beats, and one for a binding the database does not hold, come back
+ * undefined, for the next batch. One beat per session: two on one row would
+ * be written once.
  */
 export async function heartbeatBatch(
   db: Database,
@@ -268,6 +147,10 @@ export async function heartbeatBatch(
   const records = inputs.map((input, n) => ({
     n,
     session_id: input.fence.sessionId,
+    // As sent: the token's session is compared with it as text, the way the
+    // gateway compares a principal with a body.
+    session_text: input.fence.sessionId,
+    token_hex: Buffer.from(input.tokenHash).toString("hex"),
     attempt_id: input.fence.attemptId,
     lease_epoch: input.fence.leaseEpoch,
     execution_generation: input.fence.executionGeneration,
@@ -291,19 +174,60 @@ export async function heartbeatBatch(
   const current = sql`CASE WHEN beat_clock."a_state" = 'allocated' THEN 'starting' ELSE beat_clock."a_state" END`;
   const reported = sql`beat_clock.reported_state`;
   const wrote = sql`EXISTS (SELECT 1 FROM beat WHERE beat.attempt_id = j.attempt_id)`;
+  const epochs = ["lease_epoch", "execution_generation", "auth_revision"];
+  const anyEpoch = (op: string) =>
+    sql.join(
+      epochs.map((name) => sql.raw(`i.${name} ${op} t.${name}`)),
+      sql` OR `,
+    );
+  const ended = sql.join(
+    ENDED_ATTEMPT_STATES.map((state) => sql`${state}`),
+    sql`, `,
+  );
   const statement = sql`
     WITH beat_input AS (
-      SELECT * FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb) AS i(
-        n integer, session_id uuid, attempt_id text, lease_epoch integer,
+      SELECT i.*, decode(i.token_hex, 'hex') AS token_hash
+      FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb) AS i(
+        n integer, session_id uuid, session_text text, token_hex text,
+        attempt_id text, lease_epoch integer,
         execution_generation integer, auth_revision integer,
         reported_state text, beat_now timestamptz,
         lease_ttl_ms double precision, credential_ttl_ms double precision,
         persisted_at timestamptz, mirror_error boolean)
     ),
+    beat_auth AS (
+      -- The binding the token was issued for, as this statement's snapshot
+      -- has it, against the one the beat names, in the gateway's order.
+      SELECT i.*, CASE
+        WHEN t.attempt_id IS NULL THEN CASE WHEN EXISTS (
+            SELECT 1 FROM ${workerLaunches}
+            WHERE ${workerLaunches.nonceHash} = i.token_hash)
+          THEN 'bootstrap' ELSE 'unauthorized' END
+        WHEN t.session_id::text <> i.session_text
+          OR t.attempt_id <> i.attempt_id THEN 'other_binding'
+        WHEN ${anyEpoch("<")} THEN 'behind'
+        WHEN ${anyEpoch(">")} THEN 'ahead'
+        ELSE 'ok' END AS auth
+      FROM beat_input AS i
+      LEFT JOIN LATERAL (
+        SELECT ${attempts.id} AS attempt_id,
+          ${attempts.sessionId} AS session_id,
+          ${attempts.leaseEpoch} AS lease_epoch,
+          ${attempts.executionGeneration} AS execution_generation,
+          ${attempts.authRevision} AS auth_revision
+        FROM ${workerCredentials}
+        INNER JOIN ${attempts} ON ${attempts.id} = ${workerCredentials.attemptId}
+        WHERE ${liveGatewayToken(sql`i.token_hash`)}
+          AND ${attempts.state} NOT IN (${ended})
+        LIMIT 1
+      ) AS t ON true
+    ),
     fence_locked AS (
       -- In session order, the order the rows of every fenced write are
-      -- taken in.
-      SELECT beat_input.*,
+      -- taken in. The token row is judged again as locked: one revoked
+      -- after the snapshot drops out here and leaves its beat to the next
+      -- batch, and one revoked after the lock waits for this commit.
+      SELECT beat_auth.*,
         ${sessions.leaseEpoch} AS s_lease_epoch,
         ${sessions.executionGeneration} AS s_execution_generation,
         ${sessions.authRevision} AS s_auth_revision,
@@ -314,12 +238,17 @@ export async function heartbeatBatch(
         ${attempts.state} AS a_state,
         ${attempts.leaseExpiresAt} AS a_lease_expires_at,
         ${attempts.executionId} AS a_execution_id
-      FROM beat_input
-      INNER JOIN ${sessions} ON ${sessions.id} = beat_input.session_id
-      INNER JOIN ${attempts} ON ${attempts.id} = beat_input.attempt_id
+      FROM beat_auth
+      INNER JOIN ${sessions} ON ${sessions.id} = beat_auth.session_id
+      INNER JOIN ${attempts} ON ${attempts.id} = beat_auth.attempt_id
         AND ${attempts.sessionId} = ${sessions.id}
+      INNER JOIN ${workerCredentials}
+        ON ${liveGatewayToken(sql`beat_auth.token_hash`)}
+        AND ${workerCredentials.attemptId} = ${attempts.id}
+      WHERE beat_auth.auth = 'ok'
       ORDER BY ${sessions.id}
       FOR UPDATE OF ${sessions}, ${attempts} SKIP LOCKED
+      FOR SHARE OF ${workerCredentials} SKIP LOCKED
     ),
     beat_clock AS (
       SELECT fence_locked.*, clock_timestamp() AS beat_at FROM fence_locked
@@ -377,7 +306,8 @@ export async function heartbeatBatch(
       RETURNING ${workerCredentials.attemptId} AS attempt_id
     )
     SELECT
-      j.n,
+      b.n,
+      b.auth,
       j.verdict,
       ${epochMs(sql`j.beat_at`)} AS at_ms,
       j."a_state",
@@ -393,19 +323,25 @@ export async function heartbeatBatch(
         WHERE observed.execution_id = j."a_execution_id") AS observed,
       (SELECT count(*) FROM renewed
         WHERE renewed.attempt_id = j.attempt_id) AS renewed,
-      CASE WHEN j.verdict <> 'ok' THEN false ELSE
+      CASE WHEN j.verdict IS DISTINCT FROM 'ok' THEN false ELSE
         ${controlPending(j, sql`j."s_admission_state"`)}
       END AS control_pending
-    FROM beat_judged AS j
-    ORDER BY j.n
+    FROM beat_auth AS b
+    LEFT JOIN beat_judged AS j ON j.n = b.n
+    WHERE b.auth <> 'ok' OR j.n IS NOT NULL
+    ORDER BY b.n
   `;
-  const rows = rowsOf<BeatRow & { n: number }>(
+  const rows = rowsOf<BeatRow>(
     await bounded(db, HEARTBEAT_BATCH_STATEMENT_MS, statement),
   );
   const answers: (BeatAnswer | undefined)[] = inputs.map(() => undefined);
   for (const row of rows) {
     const input = inputs[row.n];
-    if (input !== undefined) answers[row.n] = answered(db, input, row);
+    if (input === undefined) continue;
+    answers[row.n] =
+      row.auth === "ok"
+        ? answered(db, input, row)
+        : { outcome: "token_refused", refusal: row.auth };
   }
   return answers;
 }

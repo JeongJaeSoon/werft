@@ -270,6 +270,8 @@ export const slackJa = {
   "slack.judgments.speakOf": "{percent}%({speak}件)",
   "slack.judgments.reasons": "理由コード",
   "slack.judgments.reasonCount": "{reason} {count}",
+  "slack.judgments.proposals": "直近{days}日間の作業の提案 {count}件",
+  "slack.judgments.proposalResultCount": "{result} {count}件",
   "slack.judgments.recent": "最近の判断",
   "slack.judgments.when": "判断日時",
   "slack.judgments.decision": "判断",

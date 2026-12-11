@@ -52,6 +52,7 @@ import {
   isStopRequest,
   joinedSession,
   type LifecycleStop,
+  lifecycleStopOf,
   messageOrigin,
   RETRYABLE_SESSION_CODES,
   type SessionService,
@@ -195,21 +196,17 @@ class SlackLeaseLost extends Error {
   }
 }
 
-/**
- * A binding not in use is one the bot is out of, as far as the handling
- * table goes: left, gone, or never finished.
- */
-function lifecycleStopOf(
-  place: {
-    agentActive: boolean;
-    channelState: string;
-  },
-  live: { status: string },
-): LifecycleStop | null {
-  if (!place.agentActive) return "agent_inactive";
-  if (place.channelState !== "active") return "channel_archived";
-  if (live.status === "pending_approval") return "pending_approval";
-  return live.status !== "ready" ? "bot_removed" : null;
+/** At most this many posts are read for the replies a stop left unheard. */
+export const SLACK_HELD_REPLY_MAX = 50;
+
+/** Whether Slack ts `a` is before `b`: `<seconds>.<micros>`, past a double's digits. */
+function slackTsBefore(a: string, b: string): boolean {
+  const [aSec = "0", aMicro = ""] = a.split(".");
+  const [bSec = "0", bMicro = ""] = b.split(".");
+  const [x, y] = [BigInt(aSec), BigInt(bSec)];
+  return x === y
+    ? BigInt(aMicro.padEnd(6, "0")) < BigInt(bMicro.padEnd(6, "0"))
+    : x < y;
 }
 
 /**

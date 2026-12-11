@@ -26,7 +26,8 @@ import type { WorkspaceMcpHosts } from "./routes/extensions/mcp/workspace-mcp.ts
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the
- * workspace of the attempt whose `egress_report` token it read allow it. On
+ * workspace of the attempt whose `egress_report` token it read allow it; and
+ * where it sends on a worker's bind of that token to the address it saw. On
  * the authorizer's listener, behind the proxy's bearer, beside the denial
  * reports.
  */
@@ -36,24 +37,34 @@ const MAX_BODY_BYTES = 4096;
 // Inside the proxy's five seconds, so a slow answer is a 503 it can read.
 const ANSWER_DEADLINE_MS = 4_000;
 
+const tokenSchema = z.string().min(1).max(512);
+
+const clientSchema = z
+  .string()
+  .max(64)
+  .transform((client, context) => {
+    const address = egressClientAddressOf(client);
+    if (address === null) {
+      context.addIssue({ code: "custom", message: "not an address" });
+      return z.NEVER;
+    }
+    return address;
+  });
+
 const questionSchema = z
   .object({
-    token: z.string().min(1).max(512),
+    token: tokenSchema,
     host: z.string().refine((host) => isIP(host) !== 0 || DNS_NAME.test(host)),
     port: z.number().int().min(1).max(65_535),
     // The connection's peer: the token is held to the first that asks.
-    client: z
-      .string()
-      .max(64)
-      .transform((client, context) => {
-        const address = egressClientAddressOf(client);
-        if (address === null) {
-          context.addIssue({ code: "custom", message: "not an address" });
-          return z.NEVER;
-        }
-        return address;
-      }),
+    client: clientSchema,
   })
+  .strict();
+
+// The worker's own bind, sent on by the proxy with the peer it saw. Answered
+// `{ bound }` only: a refusal says nothing of why.
+const startSchema = z
+  .object({ token: tokenSchema, client: clientSchema, start: z.literal(true) })
   .strict();
 
 function problem(
@@ -79,8 +90,8 @@ export function egressTokenRevokedLine(
       session_id: move.sessionId,
       first_address: move.firstAddress,
       other_address: move.otherAddress,
-      host: move.host,
-      port: move.port,
+      via: move.via,
+      ...(move.via === "forward" ? { host: move.host, port: move.port } : {}),
       reason: SOURCE_ADDRESS_CHANGED,
     },
   ];
@@ -97,6 +108,42 @@ export function createEgressForwardHandler(deps: {
 }): (request: Request) => Promise<Response> {
   const expected = hashToken(`Bearer ${deps.token}`);
   const deadlineMs = deps.deadlineMs ?? ANSWER_DEADLINE_MS;
+
+  async function answerStart(
+    question: z.output<typeof startSchema>,
+  ): Promise<Response> {
+    const started = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the answer took too long")),
+        deadlineMs,
+      );
+    });
+    try {
+      // `elsewhere`: bound from another address first, and revoked now.
+      const answer = await Promise.race([
+        deps.service.start({
+          tokenHash: hashToken(question.token),
+          client: question.client,
+        }),
+        late,
+      ]);
+      deps.logger.info("Egress token bind answered", {
+        ...answer,
+        answer_ms: Math.round(performance.now() - started),
+      });
+      return Response.json(answer);
+    } catch (error) {
+      deps.logger.warn("Egress token bind not answered", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return unavailable("The token could not be bound");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return async (request) => {
     if (request.method !== "POST") {
       return problem(405, "METHOD_NOT_ALLOWED", "POST only");
@@ -124,6 +171,8 @@ export function createEgressForwardHandler(deps: {
     } catch {
       return problem(400, "VALIDATION_ERROR", "Body is not JSON");
     }
+    const start = startSchema.safeParse(body);
+    if (start.success) return answerStart(start.data);
     const parsed = questionSchema.safeParse(body);
     if (!parsed.success) {
       return problem(400, "VALIDATION_ERROR", "Not a forward question");

@@ -160,7 +160,8 @@ integration("expired lease reconciliation on PostgreSQL", () => {
       execution_generation: claimed.execution_generation,
       auth_revision: claimed.auth_revision,
     };
-    return { sessionId, executionId, claimed, principal, scope };
+    const token = claimed.session_credential;
+    return { sessionId, executionId, claimed, principal, token, scope };
   }
 
   async function sessionRow(id: string) {
@@ -216,8 +217,8 @@ integration("expired lease reconciliation on PostgreSQL", () => {
         .where(eq(unassignedSessions.sessionId, b.sessionId)),
     ).toHaveLength(0);
     await expect(
-      gateway.heartbeat(b.principal, { ...b.scope, attempt_state: "running" }),
-    ).rejects.toMatchObject({ status: 409, code: "STALE_EPOCH" });
+      gateway.heartbeat(b.token, { ...b.scope, attempt_state: "running" }),
+    ).rejects.toMatchObject({ status: 401, code: "UNAUTHORIZED" });
     const [launchRow] = await db
       .select({ slotReleasedAt: workerLaunches.slotReleasedAt })
       .from(workerLaunches)
@@ -305,7 +306,7 @@ integration("expired lease reconciliation on PostgreSQL", () => {
       const alive = await bound("alive");
       // Each wait leaves the same margin to the deadline it must beat.
       await sleep(LEASE_TTL_MS * 0.55);
-      await gateway.heartbeat(alive.principal, {
+      await gateway.heartbeat(alive.token, {
         ...alive.scope,
         attempt_state: "running",
       });

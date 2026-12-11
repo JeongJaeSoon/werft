@@ -420,7 +420,7 @@ echo '{"status":"ready"}'
     );
     expect(docker).toContain(`${fakeUp} up -d --build`);
     expect(await seeded()).toBe(
-      'cookie=present\n{"connections":{"fake-messages":"local-placeholder-key"},"repositories":["sample-app"]}\n',
+      'cookie=present\n{"connections":{"fake-messages":"local-placeholder-key","fake-decisions":"local-placeholder-key"},"repositories":["sample-app"]}\n',
     );
     expect(result.stderr).not.toContain("stub-cookie");
   });
@@ -519,7 +519,7 @@ echo '{"status":"ready"}'
     const result = await run(["store-keys"], {}, "__Host-werft_session=given");
     expect(result.exitCode).toBe(0);
     expect(await seeded()).toBe(
-      'cookie=present\n{"connections":{"fake-messages":"local-placeholder-key"},"repositories":["sample-app"]}\n',
+      'cookie=present\n{"connections":{"fake-messages":"local-placeholder-key","fake-decisions":"local-placeholder-key"},"repositories":["sample-app"]}\n',
     );
     const docker = await calls("docker-calls");
     expect(docker).toContain(storeKeys(noMode));

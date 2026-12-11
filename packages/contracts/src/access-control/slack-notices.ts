@@ -256,6 +256,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 제안은 이미 시작됐어요. 스레드의 진행 글을 봐 주세요",
   proposalUnavailable:
     "지금은 이 제안을 시작할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // To its starter alone, when the task's session could not open yet.
+  proposalStartUnfinished:
+    "지금은 시작을 마치지 못했어요. 잠시 뒤 다시 누르면 이어서 열어요",
   // Once per notice in the thread of a session long unused, its {days} the
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
@@ -459,6 +462,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この提案はすでに始まっています。スレッドの進行メッセージをご覧ください",
     proposalUnavailable:
       "今はこの提案を開始できません。しばらくしてからもう一度押してください",
+    proposalStartUnfinished:
+      "今は開始を完了できませんでした。しばらくしてからもう一度押すと、続きから開きます",
     cleanupNoticeTask:
       "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
@@ -646,6 +651,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This proposal has already started. See the progress message in the thread",
     proposalUnavailable:
       "This proposal can't start right now. Press again in a moment",
+    proposalStartUnfinished:
+      "Starting didn't finish just now. Press again in a moment to carry on",
     cleanupNoticeTask:
       "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
     cleanupNoticeSession:

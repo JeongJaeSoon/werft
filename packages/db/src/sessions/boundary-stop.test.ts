@@ -226,7 +226,7 @@ describe("asking a running turn to stop before its next tool", () => {
       });
     }
     // The heartbeat's hint is what makes an idle poller ask.
-    const beat = await gateway.heartbeat(worker.principal, {
+    const beat = await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
     });
