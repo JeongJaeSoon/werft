@@ -1,4 +1,5 @@
 import { startAddressReports } from "./address-report.ts";
+import { createWaitRoom } from "./admission.ts";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import {
   addressKeys,
@@ -12,6 +13,7 @@ import {
 import { createDenialReporter } from "./denial-report.ts";
 import { createForwardAllow } from "./forward-allow.ts";
 import { createProxyLogger } from "./logger.ts";
+import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
 import { createPackageHoldReporter } from "./package-hold-report.ts";
 import { startEgressProxy, systemResolver } from "./proxy.ts";
 import {
@@ -72,6 +74,10 @@ export async function main(
             privateRefusal,
           },
         });
+  // Every connection that waits holds one of this process's descriptors,
+  // whichever line it waits in: the forward proxy's two lines and the
+  // credential routes count in one room.
+  const waitRoom = createWaitRoom(connectionsFor(openFileLimitAtStart()));
   const forward = await startEgressProxy({
     ...(config.gateway === null ? {} : { gateway: config.gateway }),
     hostname: config.hostname,
@@ -79,6 +85,7 @@ export async function main(
     policy,
     port: config.port,
     queueRoomBytes: queueRoomMib * MIB,
+    waitRoom,
     // Through the authorizer the credential routes ask: without one, a
     // refusal is answered and reported to nobody.
     ...(config.credential === null
@@ -130,6 +137,7 @@ export async function main(
     },
     reportPackageHold: holds,
     port: config.credential.port,
+    waitRoom,
   });
   // Every address of this proxy, for the API to hold off a private
   // upstream: on a network the API shares, its name answers with one alone.

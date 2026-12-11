@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { createWaitRoom } from "./admission.ts";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
 import type { EgressPolicy } from "./policy.ts";
+import { startEgressProxy } from "./proxy.ts";
 
 // A credential exchange past the proxy's slots: it waits its turn in the
 // line (exchange-line.ts) rather than being refused, a model call as long as
@@ -954,7 +956,7 @@ describe("exchanges waiting past their client's count", () => {
     const lineHoldMs = { conversation: 300, first: 300, second: 300 };
     const server = proxy(auth.url, up.port, {
       maxExchangesPerClient: 1,
-      maxConnections: 3,
+      waitRoom: 3,
       lineHoldMs,
     });
     const key = tokenOf();
@@ -990,6 +992,62 @@ describe("exchanges waiting past their client's count", () => {
     expect((await held).status).toBe(200);
   });
 
+  test("exchanges wait in the forward proxy's wait room: with its connections in it, the room's size in all waits and the rest are answered 503 at once", async () => {
+    const room = createWaitRoom(3);
+    const forward = await startEgressProxy({
+      hostname: "127.0.0.1",
+      logger: silent,
+      maxConnections: 1,
+      maxConnectionsPerClient: 1,
+      policy: { allow: [], allowPrivate: [] },
+      port: 0,
+      waitRoom: room,
+    });
+    const sockets = await Promise.all(
+      [0, 1].map(() =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: forward.port,
+          socket: { data() {} },
+        }),
+      ),
+    );
+    try {
+      await until(() => room.waiting === 1);
+      const up = provider();
+      up.hold();
+      const auth = authorizer(() => sessionGrant(up.port));
+      const lineHoldMs = { conversation: 300, first: 300, second: 300 };
+      const server = proxy(auth.url, up.port, {
+        maxExchangesPerClient: 1,
+        waitRoom: room,
+        lineHoldMs,
+      });
+      const key = tokenOf();
+      const held = messages(server.port, key);
+      await until(() => up.bodies.length === 1);
+
+      const answers = await Promise.all(
+        Array.from({ length: 4 }, () => rawCall(server.port, key)),
+      );
+
+      const refused = answers.filter(({ got }) =>
+        got.endsWith("\r\n\r\nproxy is at its connection limit\n"),
+      );
+      expect(refused).toHaveLength(2);
+      for (const { ms } of refused) expect(ms).toBeLessThan(150);
+      for (const { ms } of answers.filter((one) => !refused.includes(one))) {
+        between(ms, 300, 2_000);
+      }
+      expect(room.waiting).toBe(1);
+      up.letAllGo();
+      expect((await held).status).toBe(200);
+    } finally {
+      for (const socket of sockets) socket.end();
+      forward.stop();
+    }
+  });
+
   test("a connection its worker leaves open after the 503 is closed by the proxy: at once when refused past the wait room, on the idle clock when its hold ended", async () => {
     const up = provider();
     up.hold();
@@ -997,7 +1055,7 @@ describe("exchanges waiting past their client's count", () => {
     const lineHoldMs = { conversation: 300, first: 300, second: 300 };
     const server = proxy(auth.url, up.port, {
       maxExchangesPerClient: 1,
-      maxConnections: 3,
+      waitRoom: 3,
       lineHoldMs,
       idleSeconds: 5,
     });

@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { createAdmission } from "./admission.ts";
+import { createAdmission, createWaitRoom } from "./admission.ts";
 
 describe("admission", () => {
   const never = () => new AbortController().signal;
@@ -115,5 +115,22 @@ describe("admission", () => {
     expect(await stateOf(next)).toBe("waiting");
     release?.();
     expect(typeof (await next)).toBe("function");
+  });
+
+  test("lines given one room wait in it together: once it is full neither lets one more wait, and a place one frees is the other's", async () => {
+    const room = createWaitRoom(2);
+    const work = createAdmission({ total: 1, perClient: 1, waitRoom: room });
+    const control = createAdmission({ total: 1, perClient: 1, waitRoom: room });
+    const working = await work.admit("a", never());
+    await control.admit("a", never());
+    const waitingWork = work.admit("a", never());
+    control.admit("a", never());
+    expect(room.waiting).toBe(2);
+    expect(await work.admit("b", never())).toBeNull();
+    expect(await control.admit("b", never())).toBeNull();
+    working?.();
+    expect(typeof (await waitingWork)).toBe("function");
+    expect(room.waiting).toBe(1);
+    expect(await stateOf(control.admit("b", never()))).toBe("waiting");
   });
 });

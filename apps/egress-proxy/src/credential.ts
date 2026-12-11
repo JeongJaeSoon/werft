@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { createAdmission } from "./admission.ts";
+import { createAdmission, type WaitRoom } from "./admission.ts";
 import { tracked } from "./answer-body.ts";
 import { createExchangeLine } from "./exchange-line.ts";
 import { waitTurn } from "./exchange-wait.ts";
@@ -1380,11 +1380,12 @@ export type CredentialProxyOptions = {
   maxExchanges?: number;
   maxExchangesPerClient?: number;
   /**
-   * Exchanges that may wait past their client's count, from all clients:
-   * past it the next is answered 503 at once. Each holds a file descriptor,
-   * so it is the forward proxy's share of them when unset (open-files.ts).
+   * Where exchanges waiting past their client's count are counted, from all
+   * clients: once it is full the next is answered 503 at once. Each holds a
+   * file descriptor, so main gives the forward proxy's room; unset, a room
+   * of the forward proxy's share (open-files.ts).
    */
-  maxConnections?: number;
+  waitRoom?: number | WaitRoom;
   /** Rooms in bytes, as main solves them from the container's memory. */
   bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
@@ -1505,7 +1506,7 @@ export function startCredentialProxy(
     total: Number.POSITIVE_INFINITY,
     perClient:
       options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
-    waitRoom: options.maxConnections ?? connectionsFor(openFileLimitAtStart()),
+    waitRoom: options.waitRoom ?? connectionsFor(openFileLimitAtStart()),
   });
   const idleSeconds = options.idleSeconds ?? UNAUTHORIZED_IDLE_SECONDS;
   const regrantIntervalMs =
@@ -3745,10 +3746,7 @@ export function startCredentialProxy(
           lineGradeOf(authorized) === null
         ) {
           // Silent for the whole hold, so the idle clock is moved past it.
-          server.timeout(
-            request,
-            idleSeconds + Math.ceil(holdMs / 1000),
-          );
+          server.timeout(request, idleSeconds + Math.ceil(holdMs / 1000));
           authorized = await Promise.race([
             // The first ask is part of the hold, not ahead of it.
             decidedWithin(

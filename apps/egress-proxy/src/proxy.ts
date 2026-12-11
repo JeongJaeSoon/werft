@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { createAdmission } from "./admission.ts";
+import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { createEgressBind } from "./egress-bind.ts";
@@ -126,9 +126,14 @@ export type EgressProxyOptions = {
   maxConnections?: number;
   /**
    * From one client, in each line: one worker cannot take every slot. Those
-   * past it wait, counted in the line's wait room.
+   * past it wait, counted in the wait room.
    */
   maxConnectionsPerClient?: number;
+  /**
+   * Both lines' wait room, `maxConnections` in size unless given; main gives
+   * the one the credential routes wait in too (open-files.ts).
+   */
+  waitRoom?: WaitRoom;
   /**
    * Bytes all connections' queues together may hold. Past it nothing is
    * refused: a peer's bytes that cannot be written at once are queued and
@@ -245,14 +250,19 @@ export async function startEgressProxy(
   // One worker must not be able to spend the global budget on its own, and
   // no work at all may stand between a worker and the control API. Neither
   // line sets a wait: a connection stands until a slot frees or it hangs up.
-  // A waiting connection holds a descriptor, so each line lets as many wait
-  // as the work line may open.
+  // A waiting connection holds a descriptor, so the two lines together let
+  // as many wait as the work line may open.
+  const waitRoom = options.waitRoom ?? createWaitRoom(maxConnections);
   const lines: Record<Lane, ReturnType<typeof createAdmission>> = {
-    work: createAdmission({ total: maxConnections, perClient: maxPerClient }),
+    work: createAdmission({
+      total: maxConnections,
+      perClient: maxPerClient,
+      waitRoom,
+    }),
     control: createAdmission({
       total: Number.POSITIVE_INFINITY,
       perClient: maxPerClient,
-      waitRoom: maxConnections,
+      waitRoom,
     }),
   };
   const stood: Record<Lane, { connections: number; longestMs: number }> = {

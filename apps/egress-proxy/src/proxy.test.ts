@@ -2200,6 +2200,32 @@ describe("egress proxy", () => {
       }
     });
 
+    test("the gateway's line waits in the work line's wait room: with work filling it, a call past its client's count is refused at once", async () => {
+      const server = await gatewayProxy({
+        maxConnections: 1,
+        maxConnectionsPerClient: 1,
+      });
+      try {
+        const holder = await connect(server.port);
+        const waiting = await connect(server.port);
+        waiting.send(work("/waits"));
+        await Bun.sleep(50);
+        const first = await connect(server.port);
+        first.send(
+          call("/internal/worker/heartbeat", "connection: keep-alive"),
+        );
+        await first.waitFor("upstream /internal/worker/heartbeat");
+        const past = await connect(server.port);
+        past.send(call("/internal/worker/finalize"));
+        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        holder.close();
+        expect(await waiting.waitFor("other /waits")).toContain("HTTP/1.1 200");
+        for (const one of [waiting, first, past]) one.close();
+      } finally {
+        server.stop();
+      }
+    });
+
     describe("other work cannot take the control line", () => {
       /** Whether what `send` writes waits behind work's one held slot. */
       async function waitsForWork(
