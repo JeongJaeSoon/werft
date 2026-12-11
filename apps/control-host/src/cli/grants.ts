@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import {
   type RestoreExecutionResult,
   type RevokeExecutionResult,
@@ -8,6 +7,7 @@ import {
 import { createLogger } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { withJobDatabase } from "../job-database.ts";
+import { readArgs, withUsage } from "./cli-args.ts";
 
 // The operator's execution Grant command. Alpha has no Grant management API or
 // UI, so this runs where keys.ts runs: inside the API image, against its
@@ -24,12 +24,11 @@ export type GrantsCommand = {
 };
 
 export function parseGrantsCommand(argv: string[]): GrantsCommand {
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch (error) {
-    throw new Error(`${messageOf(error)}\n${USAGE}`);
-  }
+  const parsed = readArgs(
+    argv,
+    { reason: { type: "string" } },
+    (error) => new Error(withUsage(USAGE, messageOf(error))),
+  );
   const [command, sessionId, ...extra] = parsed.positionals;
   if (
     (command !== "revoke" && command !== "restore") ||
@@ -46,15 +45,6 @@ export function parseGrantsCommand(argv: string[]): GrantsCommand {
   const reason = parsed.values.reason?.trim();
   if (!reason) throw new Error(`--reason is required\n${USAGE}`);
   return { command, sessionId: sessionId.toLowerCase(), reason };
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: { reason: { type: "string" } },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 /** One line for the operator, and whether the command did what it asked. */
