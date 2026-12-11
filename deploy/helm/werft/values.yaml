@@ -141,7 +141,7 @@ config:
   # (STORAGE_LIMIT_BYTES, SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT), the
   # turn time
   # (MAX_TURN_SECONDS) and the provider retries (PROVIDER_MAX_RETRIES) are
-  # the owner's, in Settings > Workspace > Execution limits: one still set
+  # the owner's, in Settings > Workspace > Execution settings: one still set
   # here goes to the migrate Job only, which carries it in while that limit
   # has nothing saved.
   limits:
@@ -404,7 +404,7 @@ checkpointGc:
 
 # Moves events of long-idle sessions into held objects under session-archive/.
 # How long idle, and whether it only counts, are the owner's in Settings >
-# Workspace > Execution limits: an afterDays or dryRun set here is carried
+# Workspace > Execution settings: an afterDays or dryRun set here is carried
 # there once by the migrate Job, while nothing is saved, and read by nothing
 # after. Runs only with CHECKPOINT_OBJECT_PROTECTION=locked. Must not run
 # while a backup is being taken.

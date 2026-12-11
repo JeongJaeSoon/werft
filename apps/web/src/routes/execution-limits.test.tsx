@@ -92,7 +92,7 @@ const field = (area: HTMLElement, label = LABEL) =>
   within(area).getByRole("spinbutton", { name: label }) as HTMLInputElement;
 const saveButton = () => screen.getByRole("button", { name: "저장" });
 
-describe("설정 › 실행 한도의 응답 대기 시간", () => {
+describe("설정 › 실행 설정의 응답 대기 시간", () => {
   test("저장한 값이 없으면 기본값을 보여 주고 그렇다고 적는다", async () => {
     renderAt(
       PAGE,
@@ -198,7 +198,7 @@ describe("설정 › 실행 한도의 응답 대기 시간", () => {
   });
 });
 
-describe("설정 › 실행 한도의 세션 한도", () => {
+describe("설정 › 실행 설정의 세션 한도", () => {
   test("비용 한도는 소수 금액을 그 키만 보내 저장하고, 0은 보내지 않는다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -327,7 +327,7 @@ describe("설정 › 실행 한도의 세션 한도", () => {
   });
 });
 
-describe("설정 › 실행 한도의 작업자 한도", () => {
+describe("설정 › 실행 설정의 작업자 한도", () => {
   test("턴 시간과 재시도는 각각 그 키만 보내 저장하고, 재시도 0도 받는다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -412,7 +412,7 @@ describe("설정 › 실행 한도의 작업자 한도", () => {
   });
 });
 
-describe("설정 › 실행 한도의 작업 공간 용량", () => {
+describe("설정 › 실행 설정의 작업 공간 용량", () => {
   test("고른 동작을 그 키만 보내 저장한다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -448,7 +448,7 @@ describe("설정 › 실행 한도의 작업 공간 용량", () => {
   });
 });
 
-describe("설정 › 실행 한도의 턴 양보", () => {
+describe("설정 › 실행 설정의 턴 양보", () => {
   const yieldSection = () => sectionOf("턴 양보");
   const toggle = (area: HTMLElement) =>
     within(area).getByRole("switch", { name: "오래 돈 턴에 양보 요청" });
@@ -557,7 +557,7 @@ describe("설정 › 실행 한도의 턴 양보", () => {
   });
 });
 
-describe("설정 › 실행 한도의 세션 기록 보관", () => {
+describe("설정 › 실행 설정의 세션 기록 보관", () => {
   const archiveSection = () => sectionOf("세션 기록 보관");
   const days = (area: HTMLElement) =>
     within(area).getByRole("spinbutton", {
@@ -728,7 +728,7 @@ describe("설정 › 실행 한도의 세션 기록 보관", () => {
   });
 });
 
-describe("설정 › 실행 한도의 대화 칸", () => {
+describe("설정 › 실행 설정의 대화 칸", () => {
   const REPORTED_AT = "2026-12-08T03:00:00.000Z";
   const cellsOf = (
     turns: number | null | undefined,
@@ -836,7 +836,7 @@ describe("설정 › 실행 한도의 대화 칸", () => {
   }
 });
 
-describe("설정 › 실행 한도의 한 번 저장", () => {
+describe("설정 › 실행 설정의 한 번 저장", () => {
   const COST = "세션 비용 한도 (USD)";
   const COST_INVALID = "0보다 크고 1,000,000 이하인 금액(USD)을 적으세요.";
 
@@ -976,7 +976,7 @@ describe("설정 › 실행 한도의 한 번 저장", () => {
   });
 });
 
-describe("설정 › 실행 한도의 문구", () => {
+describe("설정 › 실행 설정의 문구", () => {
   test("한국어 문구는 내부 이름이나 영어 용어 대신 우리말과 용어집의 말을 쓴다", () => {
     const english =
       /\b(control[- ]host|workers?|schedulers?|checkpoints?|object stores?|objects?|restore[sd]?|volumes?)\b/i;
@@ -988,7 +988,7 @@ describe("설정 › 실행 한도의 문구", () => {
 
   test("영어 부제는 두 문장으로, 무엇인지와 전에는 어디서 정했는지를 말한다", () => {
     expect(executionLimitsEn["limits.description"]).toBe(
-      "These limits apply to every workspace of this installation. They used to be set with server environment variables.",
+      "These settings apply to every workspace of this installation. They used to be set with server environment variables.",
     );
   });
 });
@@ -997,7 +997,7 @@ describe("설정 › 실행 한도의 문구", () => {
 // here. What it can pin is the two things that decide it: the row's words are
 // the ones that match the scheduler's boundary, and nothing in the row opts
 // out of wrapping.
-describe("설정 › 실행 한도의 먼저 내주는 기준 줄", () => {
+describe("설정 › 실행 설정의 먼저 내주는 기준 줄", () => {
   const checkRow = async (
     locale: "ko" | "en" | "ja",
     copy: Record<keyof typeof executionLimitsKo, string>,
@@ -1137,7 +1137,7 @@ describe("limitValueOf", () => {
   });
 });
 
-describe("설정 › 실행 한도의 지금 쓰는 값", () => {
+describe("설정 › 실행 설정의 지금 쓰는 값", () => {
   const LIMITS = {
     scope: "installation",
     refreshed_at: "2026-10-24T12:40:00.000Z",

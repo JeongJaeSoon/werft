@@ -258,7 +258,7 @@ export function limitValueOf(limit: NumberLimit, text: string): number | null {
   return aboveMin && value <= limit.max ? value : null;
 }
 
-/** Settings > Workspace > Execution limits: the installation admins'. */
+/** Settings > Workspace > Execution settings: the installation admins'. */
 export function ExecutionLimitsScreen() {
   const { t } = useI18n();
   const owns = useHasPermission(PERMISSION);

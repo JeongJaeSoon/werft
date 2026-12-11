@@ -1,14 +1,14 @@
 ---
 title: "Usage and limits"
-description: See and change the team monthly budget limit and the execution limits, read the usage screen, and know what shows when a budget stops a call
+description: See and change the team monthly budget limit and the execution settings, read the usage screen, and know what shows when a budget stops a call
 ---
 
-Two limits cap what models cost in money and tokens, and one screen shows what was spent. The **execution limits** set what one session may use, and the **team monthly budget limit** sets what a team's agents may use in a month for the work they do on their own. Read what was spent on the **Usage & limits** screen. Every cost on this page is an estimate worked out from a price table, not a bill.
+Two limits cap what models cost in money and tokens, and one screen shows what was spent. The **execution settings** set what one session may use, and the **team monthly budget limit** sets what a team's agents may use in a month for the work they do on their own. Read what was spent on the **Usage & limits** screen. Every cost on this page is an estimate worked out from a price table, not a bill.
 
 | What | Where | Who |
 | --- | --- | --- |
 | Team monthly budget limit | **Members** → **Teams** tab → the team's name → **Monthly budget limit** (`/members/teams/<team id>`) | Admins. The team's own members cannot read it |
-| Execution limits | **Workspace settings** in the sidebar → **Execution limits** (`/settings/workspace/limits`) | Admins |
+| Execution settings | **Workspace settings** in the sidebar → **Execution settings** (`/settings/workspace/limits`) | Admins |
 | Execution queue | **Usage & limits** in the sidebar → **Overview** (`/operations`) | Only admins who read whole-installation usage. Members do not get this card |
 | Usage | **Usage & limits** in the sidebar → **Usage** (`/operations/usage`) | Members see their own usage; admins see the whole installation too |
 | The limits in force | **Usage & limits** → **Limits** (`/operations/limits`) | Admins see the installation's; members see those on their own sessions |
@@ -25,9 +25,9 @@ The **Monthly budget limit** section of a team's page describes itself as: "The 
 
 Through the API, read it with `GET /v1/teams/{team_id}/budget-limit` and change it with `PUT /v1/teams/{team_id}/budget-limit`. `PUT` replaces `cost_usd` and `tokens` together, and both `null` takes the limit off. A saved limit holds from the next reservation of a model call, against what the team's account has already spent and holds this month. A change leaves a `set_team_budget_limit` receipt with the limit before and after. Admins only, for reading and writing.
 
-## Execution limits
+## Execution settings
 
-The **Execution limits** apply to every workspace of this installation. They used to be set with server environment variables. Admins open the screen. Saving sends only the changed fields, all at once, and if any is refused nothing changes. Each field has a **Use the default** button.
+The **Execution settings** apply to every workspace of this installation. They used to be set with server environment variables. Admins open the screen. Saving sends only the changed fields, all at once, and if any is refused nothing changes. Each field has a **Use the default** button.
 
 | Limit | What it is |
 | --- | --- |
@@ -90,7 +90,7 @@ The proxy's 403 body has the shape of a Messages API error. `error.message` star
 
 | Who refused | What the session shows | When it lifts |
 | --- | --- | --- |
-| The session's cost or token limit | `attention.code: BUDGET_EXCEEDED`. A session that reached a limit has `budget_exceeded: true` in `GET /v1/sessions/{id}/usage`. A call refused because its expected usage would pass the limit leaves `attention.session_limit` | An admin raises the reached limit under **Execution limits**. A raised limit reaches the session the next time it gets a worker |
+| The session's cost or token limit | `attention.code: BUDGET_EXCEEDED`. A session that reached a limit has `budget_exceeded: true` in `GET /v1/sessions/{id}/usage`. A call refused because its expected usage would pass the limit leaves `attention.session_limit` | An admin raises the reached limit under **Execution settings**. A raised limit reaches the session the next time it gets a worker |
 | The team's monthly budget | `attention.code: BUDGET_EXCEEDED` with `budget_owner: team`. For a session started in Slack, one line goes into the thread: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit" | The 1st of next month (UTC), or sooner when an admin raises the **Monthly budget limit** |
 | A model with no known price | `attention.session_limit: unknown_price_tokens` | On a connection that bills, start a new session on a model with a known price. If the team's budget met a call whose cost could not be counted this month, it lifts on the 1st of next month (UTC) |
 

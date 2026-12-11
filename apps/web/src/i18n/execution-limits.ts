@@ -1,12 +1,12 @@
 /**
- * Settings > Workspace > Execution limits: the installation admin's limits,
+ * Settings > Workspace > Execution settings: the installation admin's limits,
  * once environment variables of the control host.
  */
 export const executionLimitsKo = {
-  "limits.nav": "실행 한도",
-  "limits.title": "실행 한도",
+  "limits.nav": "실행 설정",
+  "limits.title": "실행 설정",
   "limits.description":
-    "이 설치의 모든 워크스페이스에 적용되는 실행 한도입니다. 전에는 서버 환경 변수로 정하던 값입니다.",
+    "이 설치의 모든 워크스페이스에 적용되는 실행 설정입니다. 전에는 서버 환경 변수로 정하던 값입니다.",
   "limits.defaultApplies": "저장한 값이 없어 기본값({value})을 씁니다.",
   "limits.defaultIs": "기본값은 {value}입니다.",
   "limits.blocked":
@@ -125,7 +125,7 @@ export const executionLimitsKo = {
     "실행 자리가 모두 찼을 때, 자리를 받은 세션이 턴이 끝나도 그 자리를 지키는 가장 긴 시간입니다. 0이면 턴이 끝날 때마다 기다리는 다른 일과 차례를 다시 겨룹니다.",
   "limits.hold.detail":
     "이 시간이 지난 뒤 턴이 끝났을 때 차례가 앞서는 일이 기다리면, 작업자를 내리고 자리를 넘깁니다. 넘긴 세션의 다음 턴은 차례를 기다렸다가 저장한 곳에서 이어 갑니다. 도는 턴은 끊지 않습니다.",
-  "limits.hold.label": "자리 지키는 시간 상한 (초)",
+  "limits.hold.label": "자리 지키는 시간 (초)",
   "limits.hold.unit": "초",
   "limits.hold.value": "{value}초",
   "limits.hold.refused": "작업자에게 새 턴을 넘기지 않습니다.",
@@ -275,10 +275,10 @@ export const executionLimitsKo = {
 
 export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "Execution limits",
-    "limits.title": "Execution limits",
+    "limits.nav": "Execution settings",
+    "limits.title": "Execution settings",
     "limits.description":
-      "These limits apply to every workspace of this installation. They used to be set with server environment variables.",
+      "These settings apply to every workspace of this installation. They used to be set with server environment variables.",
     "limits.defaultApplies":
       "Nothing is saved, so the default of {value} applies.",
     "limits.defaultIs": "The default is {value}.",
@@ -399,7 +399,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "While every execution slot is taken, the longest a session keeps the slot it was given after a turn ends. At 0 it competes for the slot again at the end of every turn.",
     "limits.hold.detail":
       "Past it, when a turn ends and work ahead of the session waits, its worker stops and the slot is handed on. The session's next turn waits its place and goes on from what was saved. A running turn is not cut.",
-    "limits.hold.label": "Longest slot hold time (seconds)",
+    "limits.hold.label": "Slot hold time (seconds)",
     "limits.hold.unit": "seconds",
     "limits.hold.value": "{value} seconds",
     "limits.hold.refused": "no new turn is handed to a worker.",
@@ -550,10 +550,10 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
 
 export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "実行の上限",
-    "limits.title": "実行の上限",
+    "limits.nav": "実行の設定",
+    "limits.title": "実行の設定",
     "limits.description":
-      "このインストールのすべてのワークスペースに適用される実行の上限です。以前は control host の環境変数で決めていた値です。",
+      "このインストールのすべてのワークスペースに適用される実行の設定です。以前は control host の環境変数で決めていた値です。",
     "limits.defaultApplies":
       "保存した値がないため、既定 ({value}) を使います。",
     "limits.defaultIs": "既定は {value} です。",
@@ -676,7 +676,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "実行枠がすべて埋まっているとき、枠を受け取ったセッションがターンの終わった後もその枠を保つ最長の時間です。0 にすると、ターンが終わるたびに待っている他の仕事と順番を争います。",
     "limits.hold.detail":
       "この時間を過ぎてターンが終わったとき、順番が先の仕事が待っていれば、worker を止めて枠を渡します。渡したセッションの次のターンは順番を待ち、保存したところから続けます。動いているターンは止めません。",
-    "limits.hold.label": "枠を保つ時間の上限 (秒)",
+    "limits.hold.label": "枠を保つ時間 (秒)",
     "limits.hold.unit": "秒",
     "limits.hold.value": "{value} 秒",
     "limits.hold.refused": "worker に新しいターンを渡しません。",

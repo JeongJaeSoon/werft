@@ -39,7 +39,7 @@ function memoryStore(initial: Record<string, unknown> = {}) {
 }
 
 const carried = (name: string) =>
-  `${name} was carried into Settings > Workspace > Execution limits and is no longer read; remove it`;
+  `${name} was carried into Settings > Workspace > Execution settings and is no longer read; remove it`;
 const IGNORED = "Ignored removed settings: PENDING_REQUEST_TTL_SEC";
 
 describe("carryInstallationConfig", () => {

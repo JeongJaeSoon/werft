@@ -87,7 +87,7 @@ The API accepts this setting only with `INSTALLATION_PROFILE=test` (`config.inst
 <a id="저장량" />
 ### Storage use
 
-Bytes written by checkpoints do not count toward the storage limits of execution limits. Under `locked` every version is held, so lifecycle rules cannot shrink it until GC releases the hold and deletes. Manage storage with the weekly checkpoint GC and by watching the bucket size.
+Bytes written by checkpoints do not count toward the storage limits in execution settings. Under `locked` every version is held, so lifecycle rules cannot shrink it until GC releases the hold and deletes. Manage storage with the weekly checkpoint GC and by watching the bucket size.
 
 <a id="확인" />
 ## Verify

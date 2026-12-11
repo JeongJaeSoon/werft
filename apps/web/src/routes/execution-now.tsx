@@ -40,7 +40,7 @@ export function slotsOf(limits: InstallationLimitsResponse): SlotUseFigures {
 }
 
 /**
- * The execution limits screen's figures in use now, beside the form. Only for
+ * The execution settings screen's figures in use now, beside the form. Only for
  * the installation's readers; a failed read leaves the form as it is.
  */
 export function ExecutionNow() {

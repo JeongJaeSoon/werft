@@ -360,13 +360,16 @@ describe("cost notices send people to a workspace admin", () => {
 
   test("the session-limit notice says an admin raises the limits, in every locale", () => {
     expect(SLACK_NOTICE_MESSAGES.ko.sessionLimitSpend).toContain(
-      "워크스페이스 어드민이 실행 한도에서 닿은 한도를",
+      "워크스페이스 어드민이 실행 설정에서 닿은 한도를",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
       "It lifts when a workspace admin raises every limit reached",
     );
+    expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
+      "under Execution settings",
+    );
     expect(SLACK_NOTICE_MESSAGES.ja.sessionLimitSpend).toContain(
-      "ワークスペースのアドミンが「実行の上限」で",
+      "ワークスペースのアドミンが「実行の設定」で",
     );
   });
 

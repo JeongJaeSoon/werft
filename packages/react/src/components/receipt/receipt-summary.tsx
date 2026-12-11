@@ -139,7 +139,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_emergency_admin: "비상 관리자 지정",
   update_slack_settings: "Slack 이벤트 주소 변경",
   update_github_webhook_settings: "GitHub webhook 주소 변경",
-  update_installation_config: "실행 한도 변경",
+  update_installation_config: "실행 설정 변경",
   set_github_app: "GitHub App 등록",
   delete_github_app: "GitHub App 삭제",
   mint_github_token: "GitHub 토큰 발급",
