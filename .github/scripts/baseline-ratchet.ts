@@ -12,7 +12,8 @@
  * leaves the entry alone, so PRs that touch the same long file do not all
  * edit the baseline. Here a capped file is held to the smaller of its cap and
  * its line count on the base, so it never grows back into that room unless
- * the label allows it.
+ * the label allows it. A file the PR renamed is held to its old path's lines
+ * on the base, so a rename cannot be used to grow into that room.
  */
 import {
   existsSync,
@@ -142,6 +143,24 @@ export function baseOf(
   );
 }
 
+/** Each path the checkout renamed from `base`, mapped to the path it had there. */
+export function renamedFrom(
+  repo: string,
+  base: string,
+): Record<string, string> {
+  const diff = run(["git", "diff", "-M", "-z", "--name-status", base], repo);
+  if (diff.code !== 0) throw new Error(`git diff against ${base}: ${diff.err}`);
+  const parts = diff.out.split("\0");
+  const renames: Record<string, string> = {};
+  for (let i = 0; i < parts.length - 1; ) {
+    if (parts[i]?.startsWith("R")) {
+      renames[parts[i + 2] ?? ""] = parts[i + 1] ?? "";
+      i += 3;
+    } else i += 2;
+  }
+  return renames;
+}
+
 /** A file's text at `base`; "" where the file did not exist there. */
 function baseText(repo: string, base: string, file: string): string {
   if (run(["git", "cat-file", "-e", `${base}^{commit}`], repo).code !== 0)
@@ -194,8 +213,11 @@ async function main() {
   )) as { baseline: { lineCap: Sizes } };
   const linesWere: Sizes = {};
   const linesNow: Sizes = {};
+  const renames = renamedFrom(repo, base);
   for (const file of Object.keys(baseline.lineCap)) {
-    const text = baseText(repo, base, file);
+    const old = renames[file];
+    const text =
+      baseText(repo, base, file) || (old ? baseText(repo, base, old) : "");
     if (text) linesWere[file] = lineCount(text);
     // A file that is gone is the architecture test's to report.
     const path = join(repo, file);
