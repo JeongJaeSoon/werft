@@ -30,19 +30,30 @@ const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
  * line, which may carry a key or a token, shows only the command's name.
  */
 function commandName(line: string): string | null {
-  return (
+  const word =
     line
       .split(/\s+/)
-      .find((word) => word !== "" && !ENV_ASSIGNMENT.test(word)) ?? null
-  );
+      .find((word) => word !== "" && !ENV_ASSIGNMENT.test(word)) ?? null;
+  // A word with `=` that no shell reads as a setting (`MY-NAME=value`,
+  // `'NAME=value'`) still holds its value.
+  return word === null || word.includes("=") ? null : word;
 }
 
 // A URL keeps where it goes, not the login or the query that may carry a key.
 function withoutCredentials(target: string): string | null {
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(target)) return target;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(target)) {
+    // Words (a search query) stay as they are; one token is a URL with no scheme.
+    if (/\s/.test(target)) return target;
+    const cut = target.search(/[?#]/);
+    const kept = cut === -1 ? target : target.slice(0, cut);
+    const slash = kept.indexOf("/");
+    const at = kept.lastIndexOf("@", slash === -1 ? undefined : slash);
+    return kept.slice(at + 1);
+  }
   try {
     const url = new URL(target);
-    return `${url.origin}${url.pathname}`;
+    // `url.origin` is "null" for a scheme the URL standard does not call special.
+    return `${url.protocol}//${url.host}${url.pathname}`;
   } catch {
     return null;
   }

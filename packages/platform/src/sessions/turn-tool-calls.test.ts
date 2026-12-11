@@ -301,6 +301,42 @@ describe("what a line shows of its target", () => {
     });
   });
 
+  test("a first word that is not a name but holds an = shows no command", () => {
+    expect({
+      dashed: shownTarget("run", "MY-NAME=[REDACTED] deploy"),
+      quoted: shownTarget("run", "'NAME=[REDACTED]' deploy"),
+    }).toEqual({ dashed: null, quoted: null });
+  });
+
+  test("a URL with no scheme loses its login, query and fragment too, words stay", () => {
+    expect({
+      login: shownTarget("web", "user:pw@example.com/a/b?key=1#x"),
+      query: shownTarget("web", "example.com/search?token=abc"),
+      fragment: shownTarget("web", "example.com#token"),
+      atInPath: shownTarget("web", "example.com/@user/repo"),
+      words: shownTarget("web", "is bun faster? a@b"),
+    }).toEqual({
+      login: "example.com/a/b",
+      query: "example.com/search",
+      fragment: "example.com",
+      atInPath: "example.com/@user/repo",
+      words: "is bun faster? a@b",
+    });
+  });
+
+  test("a URL of a scheme without an origin keeps scheme and host, never its login", () => {
+    expect({
+      git: shownTarget(
+        "web",
+        "git+ssh://user:pw@example.com:2222/org/repo.git",
+      ),
+      query: shownTarget("web", "custom://host/a?token=1#x"),
+    }).toEqual({
+      git: "git+ssh://example.com:2222/org/repo.git",
+      query: "custom://host/a",
+    });
+  });
+
   test("a URL keeps where it goes, without its login, query or fragment", () => {
     expect({
       login: shownTarget("web", "https://user:pw@example.com/a/b?key=1#x"),
