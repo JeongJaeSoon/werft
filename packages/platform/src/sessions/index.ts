@@ -35,3 +35,4 @@ export {
   TITLE_TOKEN_PREFIX,
   titleRun,
 } from "./session-titler.ts";
+export type { EndpointNetwork } from "./settings-console-service.ts";
