@@ -197,13 +197,13 @@ function toolUseMessage(
 }
 
 /**
- * A run that speaks a second engine's event contract, as the Codex adapter
- * did: each tool item is a public
- * `tool_use` event then its `tool.called`, a turn ends with a public
+ * A run that speaks a second engine's event contract: each tool item is a
+ * public `tool_use` event then its `tool.called`, a turn ends with a public
  * `result` and `turn.ended`, and an interrupt ends it `interrupted`.
- * `calls[n]` is how many tool items the n-th turn starts.
+ * `calls[n]` is how many tool items the n-th turn starts; `settleMs[turn]` is
+ * how long that turn, if not interrupted, waits before it succeeds (50 by
+ * default).
  */
-/** settleMs[turn]: how long that turn, if not interrupted, waits before it succeeds (50 by default). */
 function codexShaped(
   base: AgentRun,
   calls: number[],
@@ -981,7 +981,7 @@ describe("WorkerHost turn loop", () => {
   test("finalizes at the terminal even when the engine keeps talking after it", async () => {
     const gateway = new FakeWorkerGateway();
     // A slow capture leaves room for a frame to land between the flush and
-    // the finalize, which is where a late frame used to move the stream's end.
+    // the finalize, which is where a late frame could move the stream's end.
     const checkpoints: WorkerCheckpointPort = {
       restorePlan: async () => ({ mode: "new" }),
       capture: async () => {

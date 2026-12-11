@@ -479,6 +479,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/turns",
         "/v1/sessions/{id}/turns/{turn_id}",
         "/v1/sessions/{id}/turns/{turn_id}/continue",
+        "/v1/sessions/{id}/turns/{turn_id}/tool-calls",
         "/v1/sessions/{id}/usage",
         "/v1/workspaces/{id}/audit-retention",
         "/v1/workspaces/{id}/slack-guest",

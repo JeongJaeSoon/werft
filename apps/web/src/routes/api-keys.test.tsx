@@ -543,8 +543,7 @@ describe("API key", () => {
         (el) => el.textContent,
       ),
     ).toEqual(["취소", "키 만들기"]);
-    // A crumb above the title, not a button in the head's actions
-    // (V4-PAGE-FRAME).
+    // A crumb above the title, not a button in the head's actions.
     const trail = screen.getByRole("navigation", { name: "위치" });
     const back = within(trail).getByRole("link", { name: "에이전트 키" });
     expect(trail.querySelector("[aria-current=page]")?.textContent).toBe(

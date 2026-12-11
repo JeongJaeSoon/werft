@@ -127,6 +127,7 @@ import {
   listTakeoversResponseSchema,
   listTeamsResponseSchema,
   listTurnsResponseSchema,
+  listTurnToolCallsResponseSchema,
   listUsableAgentsResponseSchema,
   listWorkspaceSlackAppsResponseSchema,
   loginMethodsResponseSchema,
@@ -417,6 +418,8 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/turns/{turn_id}": getTurnResponseSchema,
   "POST /v1/sessions/{id}/turns/{turn_id}/continue":
     postSessionMessageResponseSchema,
+  "GET /v1/sessions/{id}/turns/{turn_id}/tool-calls":
+    listTurnToolCallsResponseSchema,
   "GET /v1/pending-requests": listAnswerablePendingRequestsResponseSchema,
   "GET /v1/sessions/{id}/pending-requests": listPendingRequestsResponseSchema,
   "POST /v1/sessions/{id}/answers": postSessionAnswerResponseSchema,

@@ -3,8 +3,9 @@ import { join } from "node:path";
 import packageJson from "../package.json" with { type: "json" };
 
 // Minified and gzipped, as a browser downloads each entry on its own. The
-// schemas and forms entries each carry zod and every contracts module: the
-// contracts are not marked side-effect free, so a bundler keeps all of them.
+// schemas and forms entries each carry zod and every contracts module their
+// entry point re-exports: the contracts are not marked side-effect free, so a
+// bundler keeps all of those.
 const BUDGET_BYTES: Record<string, number> = {
   ".": 4 * 1024,
   // Set from Bun 1.4.5's bundles, which gzip about 65 KB (38%) under Bun
@@ -14,11 +15,22 @@ const BUDGET_BYTES: Record<string, number> = {
   // On main at 5c6c109c, 1.4.5 gives ./schemas 107,695 and ./forms 104,752.
   // Each budget sits a few bytes over its measure, rounded up to a multiple
   // of 128; a change that puts an entry over takes 128 bytes more, and says
-  // by how much it went over. The session checkpoint list and the files each
-  // checkpoint changed put ./schemas 124 and ./forms 83 bytes over, measured
-  // at 107,900 and 104,915 on tree bfb16ed07874c5ef4901de8f2e90543731add017.
-  "./schemas": 105 * 1024 + 384,
-  "./forms": 102 * 1024 + 512,
+  // by how much it went over. Two installation keys for task proposal expiry
+  // (how long a proposal is open, how many a pass closes) put ./schemas at
+  // 107,791 (15 over) and ./forms at 104,844 (12 over) on tree 4049ac2a, so
+  // each takes 128 bytes more. A turn's tool call lines put ./schemas at
+  // 107,913 (9 over) and ./forms at 104,943 (within) on tree 69273eed, so
+  // ./schemas alone takes 128 bytes more. The fleet's fields (a session's
+  // conversation and cost, a count's cost and awaiting requests, an agent's
+  // cost, current task and awaiting count, and whether that count may be
+  // short) put ./schemas at 108,211 (179 over main's budget) and ./forms at
+  // 105,218 (258 over) on tree 65a20886, so ./schemas takes 256 bytes more
+  // and ./forms 384. The session checkpoint list and the files each
+  // checkpoint changed put ./schemas at 108,409 (121 over) and ./forms at
+  // 105,424 (80 over) on tree 1d43c9e1b0fb2163dcb4606676c57bb0bd015a04, so
+  // each takes 128 bytes more.
+  "./schemas": 105 * 1024 + 896,
+  "./forms": 103 * 1024,
 };
 
 test("every entry has a budget", () => {

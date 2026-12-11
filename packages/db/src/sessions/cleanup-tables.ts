@@ -6,16 +6,19 @@
  * commits, workflow runs, its achievements and its threads, without their
  * text), audits that keep their own days, memory, and the conversation
  * records the cleanup does not reach. The sessions row itself stays, its
- * content columns emptied. A table that names a session goes here when it
- * is added, and so does a table with a foreign key to one that is purged
- * (a row that outlived it would block its delete, or be deleted with it by a
- * cascade).
+ * content columns emptied, and so do its turns (cleanup-skeleton.ts): usage
+ * counts both as they are read. A table whose delete trigger counts its rows
+ * again is kept, or the count would fall. A table that names a session goes
+ * here when it is added, and so does a table with a foreign key to one that
+ * is purged (a row that outlived it would block its delete, or be deleted
+ * with it by a cascade).
  */
 export const SESSION_TABLES_ON_PURGE = {
   achievement_judgments: "keep",
   approval_checkpoint_voids: "purge",
   approval_checkpoints: "purge",
-  attempts: "purge",
+  // No text; the usage ledger and the provider exchanges point at it.
+  attempts: "keep",
   authz_decisions: "keep",
   checkpoint_bundle_verdicts: "purge",
   checkpoint_file_changes: "purge",
@@ -25,8 +28,8 @@ export const SESSION_TABLES_ON_PURGE = {
   checkpoints: "purge",
   control_intents: "purge",
   conversation_engagements: "keep",
-  // Kept because conversation_judgments points at it; its own key to turns is
-  // one of the cases the second purge pass settles.
+  // Kept because conversation_judgments points at it; the copy of a turn's
+  // text an old web input holds is emptied.
   conversation_inputs: "keep",
   conversation_judgments: "keep",
   conversation_turn_sessions: "keep",
@@ -42,11 +45,13 @@ export const SESSION_TABLES_ON_PURGE = {
   memory_dropped_paths: "keep",
   memory_harvest_answers: "keep",
   memory_harvest_refusals: "keep",
-  // Cascades from attempts; the memory files themselves stay.
+  // The memory files themselves stay.
   memory_mounts: "purge",
   memory_promotions: "keep",
   memory_revisions: "keep",
   no_approver_notices: "purge",
+  // But for a denied permission request, which stays emptied: the metrics
+  // count its call as denied by it.
   pending_requests: "purge",
   permission_grants: "purge",
   provider_exchanges: "keep",
@@ -76,11 +81,13 @@ export const SESSION_TABLES_ON_PURGE = {
   task_proposals: "keep",
   task_thread_mirrors: "purge",
   tool_call_audits: "keep",
-  tool_calls: "purge",
-  tool_descriptions: "purge",
-  // Cascades from turns.
+  // Its delete trigger counts the calls left: a delete would lower the count.
+  tool_calls: "keep",
+  // One line a tool, read with tool_calls.
+  tool_descriptions: "keep",
   turn_continuations: "purge",
-  turns: "purge",
+  // Emptied to a skeleton: usage and the metrics count turns as they are read.
+  turns: "keep",
   unassigned_sessions: "purge",
   // Tokens of an attempt, nothing a reader sees; no aggregate trigger.
   worker_credentials: "purge",

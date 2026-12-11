@@ -31,6 +31,7 @@ export * from "./skill-repositories.ts";
 export * from "./skills.ts";
 export * from "./takeovers.ts";
 export * from "./timeline.ts";
+export * from "./tool-call-lines.ts";
 export * from "./tool-names.ts";
 export * from "./turn.ts";
 export * from "./usage.ts";

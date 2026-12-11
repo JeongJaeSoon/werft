@@ -22,7 +22,7 @@ import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
- * An idle worker's nextInput waits without the session row lock (94S-2243):
+ * An idle worker's nextInput waits without the session row lock:
  * what the lock-free question answers, what notifies a waiting poll, and
  * that a poll woken that way still hands a turn out only under the fence.
  */
