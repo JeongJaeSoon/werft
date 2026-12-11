@@ -174,13 +174,14 @@ bun run check:fast
 | --- | --- | --- |
 | `biome check --diagnostic-level=error .` | 형식과 lint. `bun run lint`와 같은 검사이고 error만 보인다 | 14 |
 | `integration-jobs.ts files` | 새 시험 파일이 어느 integration domain에도 속하지 않는다 | 8 |
-| `packages/core/src/bundle-budget.test.ts` | core 번들이 크기 예산을 넘는다 | 26 |
+| `packages/core/src/bundle-budget.test.ts` | core 번들(gzip)이 합친 main보다 entry마다 512 B를 넘게 늘었다. 고정 예산 숫자는 없다 | 26 |
 | `tests/architecture.test.ts` | 패키지 사이의 금지된 import | 22 |
 | `packages/client/src/schema.gen.test.ts` | 생성 파일이 OpenAPI 사양보다 낡았다 | 13 |
 | `packages/db/src/schema.test.ts`, `migration-folder.test.ts` | migration이 적용되지 않거나 고른 기본값·키·제약이 다르다. `schema.ts`가 가장 새 snapshot보다 앞서 있다. journal과 파일이 어긋난다 | 13. 이 수에는 PostgreSQL이 필요한 `schema-drift.integration.test.ts`의 실패가 섞여 있다. 선언과 migration 결과 전체의 비교는 그 시험만 하고, 묶음에는 없다 |
 | `tests/docs-self-hosting-facts.test.ts` | 운영 문서의 한국어 원문과 영어·일본어 번역이 구조, 코드, 명령, 수치, 링크에서 어긋난다 | 14 |
 
 - 새 gate가 아니다. CI는 같은 시험을 그대로 돌린다.
+- 번들 크기 시험은 이 변경이 들어갈 main(PR run은 합친 ref의 첫 부모, 로컬은 `origin/main`과의 merge-base)을 임시 폴더에 내려 `bun install --frozen-lockfile` 뒤 같은 명령으로 빌드하고, entry마다 gzip 바이트가 512 B를 넘게 늘면 실패한다. 줄어들면 통과한다. 두 빌드가 같은 Bun이라 Bun 판은 차이에 들지 않는다. CI에서 base를 못 얻으면 실패한다. 로컬에 `origin/main`이 없으면 "NOT CHECKED"를 찍고 넘어간다.
 - 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 3분, 같은 기간 실패 11 run). 묶음에는 넣지 않았다.
 - `bun run lint`는 진단을 20개까지만 보인다. warning이 그보다 많아서, 실패해도 error의 위치가 "Diagnostics not shown"에 묻힌다. 묶음은 error만 보이게 돌린다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.

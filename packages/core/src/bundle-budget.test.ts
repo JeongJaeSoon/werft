@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import packageJson from "../package.json" with { type: "json" };
 
@@ -6,52 +8,179 @@ import packageJson from "../package.json" with { type: "json" };
 // schemas and forms entries each carry zod and every contracts module their
 // entry point re-exports: the contracts are not marked side-effect free, so a
 // bundler keeps all of those.
-const BUDGET_BYTES: Record<string, number> = {
-  ".": 4 * 1024,
-  // Set from Bun 1.4.5's bundles, which gzip about 65 KB (38%) under Bun
-  // 1.3.14's: on one tree, ./schemas was 107,504 and ./forms 104,551 on 1.4.5
-  // against 173,308 and 170,191 on 1.3.14. The exported names and what every
-  // response schema, validator and form step answers are the same in both.
-  // On main at 5c6c109c, 1.4.5 gives ./schemas 107,695 and ./forms 104,752.
-  // Each budget sits a few bytes over its measure, rounded up to a multiple
-  // of 128; a change that puts an entry over takes 128 bytes more, and says
-  // by how much it went over. Two installation keys for task proposal expiry
-  // (how long a proposal is open, how many a pass closes) put ./schemas at
-  // 107,791 (15 over) and ./forms at 104,844 (12 over) on tree 4049ac2a, so
-  // each takes 128 bytes more. A turn's tool call lines put ./schemas at
-  // 107,913 (9 over) and ./forms at 104,943 (within) on tree 69273eed, so
-  // ./schemas alone takes 128 bytes more.
-  "./schemas": 105 * 1024 + 512,
-  "./forms": 102 * 1024 + 512,
-};
+//
+// An entry may grow PR_GROWTH_BYTES over the main this change lands on. Main
+// is built here, on the same Bun and with its own locked dependencies, so the
+// difference is the change itself and no Bun version moves it. The release
+// gate holds an entry to RELEASE_GROWTH_BYTES over the previous tag.
+const PR_GROWTH_BYTES = 512;
+const RELEASE_GROWTH_BYTES = 4096;
 
-test("every entry has a budget", () => {
-  expect(Object.keys(packageJson.exports).sort()).toEqual(
-    Object.keys(BUDGET_BYTES).sort(),
+type Sizes = Record<string, number>;
+
+/** The entries that grew by more than `limit` bytes over `base`. */
+const grewBeyond = (now: Sizes, base: Sizes, limit: number) =>
+  Object.entries(now)
+    .filter(([entry, bytes]) => bytes - (base[entry] ?? 0) > limit)
+    .map(([entry]) => entry);
+
+const repoRoot = join(import.meta.dir, "..", "..", "..");
+const coreDir = join(import.meta.dir, "..");
+
+async function run(command: string[], cwd: string) {
+  const proc = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { out: out.trim(), err: err.trim(), code };
+}
+
+const git = (...args: string[]) => run(["git", ...args], repoRoot);
+
+async function gzipBytes(dir: string, file: string): Promise<number> {
+  // In its own process: after another suite's Bun.build in the same run
+  // (openapi.test.ts), Bun 1.3.14 fails this one with EISDIR.
+  const build = Bun.spawn(
+    [
+      process.execPath,
+      "build",
+      join(dir, file),
+      "--target=browser",
+      "--minify",
+    ],
+    { stdout: "pipe", stderr: "inherit" },
   );
-});
+  const code = await new Response(build.stdout).text();
+  expect(await build.exited).toBe(0);
+  return Bun.gzipSync(code).length;
+}
+
+/** The commit this change lands on, or undefined where there is no main. */
+async function baseCommit(): Promise<string | undefined> {
+  if (process.env.GITHUB_ACTIONS === "true") {
+    // A pull request run checks out the merge of the head onto main, cut to
+    // one commit; its first parent is that main. A push run's is the commit
+    // before it.
+    const head = (await git("rev-parse", "HEAD")).out;
+    if ((await git("rev-parse", "--is-shallow-repository")).out === "true") {
+      const deepen = await git(
+        "fetch",
+        "--no-tags",
+        "--depth=2",
+        "origin",
+        head,
+      );
+      if (deepen.code !== 0) {
+        throw new Error(`cannot read the parent of ${head}: ${deepen.err}`);
+      }
+    }
+    const parent = await git("rev-parse", "--verify", "HEAD^1");
+    if (parent.code !== 0) {
+      throw new Error(`cannot read the parent of ${head}: ${parent.err}`);
+    }
+    return parent.out;
+  }
+  const base = await git("merge-base", "HEAD", "origin/main");
+  return base.code === 0 ? base.out : undefined;
+}
+
+async function measureBase(): Promise<Sizes | undefined> {
+  const sha = await baseCommit();
+  if (sha === undefined) return undefined;
+  const dir = await mkdtemp(join(tmpdir(), "bundle-base-"));
+  try {
+    const tree = join(dir, "tree");
+    await mkdir(tree);
+    const tar = join(dir, "base.tar");
+    const steps: [string[], string][] = [
+      [["git", "archive", "--format=tar", `--output=${tar}`, sha], repoRoot],
+      [["tar", "-xf", tar, "-C", tree], dir],
+      [
+        [
+          "sh",
+          join(repoRoot, "scripts", "bun-install.sh"),
+          "--frozen-lockfile",
+        ],
+        tree,
+      ],
+    ];
+    for (const [command, cwd] of steps) {
+      const step = await run(command, cwd);
+      if (step.code !== 0) throw new Error(`base ${sha}: ${step.err}`);
+    }
+    const baseCore = join(tree, "packages", "core");
+    const { exports } = (await Bun.file(
+      join(baseCore, "package.json"),
+    ).json()) as {
+      exports: Record<string, string>;
+    };
+    const sizes: Sizes = {};
+    for (const [entry, file] of Object.entries(exports)) {
+      sizes[entry] = await gzipBytes(baseCore, file);
+    }
+    console.log(`bundle growth base ${sha}: ${JSON.stringify(sizes)}`);
+    return sizes;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+let base: Promise<Sizes | undefined> | undefined;
 
 for (const [entry, file] of Object.entries(packageJson.exports)) {
-  test(`${entry} stays within its bundle budget`, async () => {
-    // In its own process: after another suite's Bun.build in the same run
-    // (openapi.test.ts), Bun 1.3.14 fails this one with EISDIR.
-    const build = Bun.spawn(
-      [
-        process.execPath,
-        "build",
-        join(import.meta.dir, "..", file),
-        "--target=browser",
-        "--minify",
-      ],
-      { stdout: "pipe", stderr: "inherit" },
-    );
-    const code = await new Response(build.stdout).text();
-    expect(await build.exited).toBe(0);
-    const gzip = Bun.gzipSync(code).length;
-    const budget = BUDGET_BYTES[entry] ?? 0;
+  test(`${entry} grows at most ${PR_GROWTH_BYTES} bytes gzip over main`, async () => {
+    const bytes = await gzipBytes(coreDir, file);
+    base ??= measureBase();
+    const sizes = await base;
+    if (sizes === undefined) {
+      console.warn(
+        `!!! bundle growth ${entry} NOT CHECKED: no origin/main here to compare with (${bytes} bytes gzip)`,
+      );
+      return;
+    }
+    const before = sizes[entry] ?? 0;
     console.log(
-      `bundle budget ${entry}: ${gzip} / ${budget} bytes gzip (${code.length} minified)`,
+      `bundle growth ${entry}: ${bytes - before > 0 ? "+" : ""}${bytes - before} bytes gzip (${before} -> ${bytes}, limit +${PR_GROWTH_BYTES})`,
     );
-    expect(gzip).toBeLessThanOrEqual(budget);
+    expect(
+      grewBeyond({ [entry]: bytes }, { [entry]: before }, PR_GROWTH_BYTES),
+    ).toEqual([]);
+  }, 600_000);
+}
+
+const before: Sizes = { "./schemas": 107_000, "./forms": 104_000 };
+const grown = (schemas: number, forms = 0): Sizes => ({
+  "./schemas": (before["./schemas"] ?? 0) + schemas,
+  "./forms": (before["./forms"] ?? 0) + forms,
+});
+
+for (const [change, limit, verdict] of [
+  [-4096, PR_GROWTH_BYTES, "passes"],
+  [-1, PR_GROWTH_BYTES, "passes"],
+  [0, PR_GROWTH_BYTES, "passes"],
+  [512, PR_GROWTH_BYTES, "passes"],
+  [513, PR_GROWTH_BYTES, "fails"],
+  [4096, RELEASE_GROWTH_BYTES, "passes"],
+  [4097, RELEASE_GROWTH_BYTES, "fails"],
+] as const) {
+  test(`${change > 0 ? "+" : ""}${change} bytes against a limit of ${limit} ${verdict}`, () => {
+    expect(grewBeyond(grown(change), before, limit)).toEqual(
+      verdict === "passes" ? [] : ["./schemas"],
+    );
   });
 }
+
+test("one entry over its limit fails and names only that entry", () => {
+  expect(grewBeyond(grown(10, 513), before, PR_GROWTH_BYTES)).toEqual([
+    "./forms",
+  ]);
+  expect(grewBeyond(grown(4097, 4096), before, RELEASE_GROWTH_BYTES)).toEqual([
+    "./schemas",
+  ]);
+});
+
+test("an entry with nothing to compare with counts from zero", () => {
+  expect(grewBeyond({ "./new": 513 }, {}, PR_GROWTH_BYTES)).toEqual(["./new"]);
+});
