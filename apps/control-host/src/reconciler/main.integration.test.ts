@@ -1,6 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  type ConversationTurnId,
+  TASK_PROPOSAL_OPEN_FOR_MS,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
-import { sessions } from "@werft-ai/db";
+import {
+  createPostgresConversationStore,
+  createPostgresTaskProposalStore,
+  sessions,
+  workspaces,
+} from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { hashJudgmentToken } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -126,6 +138,77 @@ integration("reconciler process on PostgreSQL", () => {
     const snapshot = await staleSnapshot();
     expect(snapshot).toMatchObject({ entries: [{ name: "STALE_ONE" }] });
     expect(JSON.stringify(snapshot)).not.toContain("stale-value");
+  });
+
+  test("expires a proposal past its time and asks for its post to close", async () => {
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: "proposals", name: "proposals" });
+    const agentId = await fixtureAgent(db, {
+      id: crypto.randomUUID(),
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "proposer",
+      name: "proposer",
+    });
+    const conversations = createPostgresConversationStore(db);
+    const conversation = await conversations.findOrCreateConversation({
+      kind: "channel",
+      workspaceId,
+      agentId,
+      teamId: "T0EXPIRE",
+      channelId: "C0EXPIRE",
+    });
+    const topic = await conversations.findOrCreateThreadTopic(conversation.id, {
+      teamId: "T0EXPIRE",
+      channelId: "C0EXPIRE",
+      threadTs: "1700000000.000100",
+    });
+    const turnId = crypto.randomUUID() as ConversationTurnId;
+    await pool.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'agent', $6)`,
+      [turnId, workspaceId, agentId, conversation.id, topic.id, agentId],
+    );
+    const proposalId = crypto.randomUUID() as TaskProposalId;
+    const opened = await createPostgresTaskProposalStore(db).openAtomic({
+      proposalId,
+      workspaceId,
+      agentId,
+      conversationId: conversation.id,
+      topicId: topic.id,
+      turnId,
+      sourceTs: "1700000000.000200",
+      draft: {
+        goal: "fix the flaky test",
+        doneWhen: "CI green",
+        repository: null,
+      },
+      openForMs: TASK_PROPOSAL_OPEN_FOR_MS,
+      skip: () => null,
+    });
+    expect(opened.outcome).toBe("opened");
+    await pool.query(
+      "UPDATE task_proposals SET opened_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE id = $1",
+      [proposalId],
+    );
+
+    const { exitCode, stdout, stderr } = await runChild({});
+
+    expect(exitCode, stderr).toBe(0);
+    expect(stdout).toContain("Task proposal expiry completed");
+    expect(stdout).toContain('"expired_count":1');
+    // It never reached Slack, so there is no post to close.
+    expect(`${stdout}${stderr}`).toContain(
+      "Expired task proposal's post not closed",
+    );
+    const state = await pool.query<{ state: string }>(
+      "SELECT state FROM task_proposals WHERE id = $1",
+      [proposalId],
+    );
+    expect(state.rows).toEqual([{ state: "expired" }]);
   });
 
   test("settles a judgment call whose lease ran out with no report at the estimate, in one pass", async () => {

@@ -50,6 +50,7 @@ import {
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   TASK_CLOSING_DEFAULT,
+  TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -4384,7 +4385,9 @@ describe.each(ENGINES)(
           .createPostgresConversationReplies(
             db,
             schema.createPostgresSlackOutboxStore(db),
-            schema.createPostgresConversationProposals(db),
+            schema.createPostgresConversationProposals(db, {
+              openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+            }),
           )
           .post(turn.turn_id),
       ).toBe("duplicate");
