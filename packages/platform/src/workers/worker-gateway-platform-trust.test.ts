@@ -118,7 +118,7 @@ describe("push, pull request and repository read tools, across worker versions",
     expect(server?.trusted).not.toContain("mcp__github__submit_review");
     expect(server?.trusted).not.toContain("mcp__github__dispatch_workflow");
     // What a requester's change runs through with no card: push, the pull
-    // request, and watching its CI (94S-2398).
+    // request, and watching its CI.
     for (const tool of [
       "mcp__github__request_push",
       "mcp__github__open_pull_request",

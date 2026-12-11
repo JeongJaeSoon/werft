@@ -183,7 +183,12 @@ import {
 import { contextGapAttention } from "./context-gap.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
-import { eventWithNeutralFields } from "./event-payload.ts";
+import {
+  type EventPageRow,
+  eventPageQuery,
+  lineOfPageTurn,
+  pageTurnRowId,
+} from "./event-page.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import {
   type InputFrom,
@@ -213,7 +218,6 @@ import {
   type ArchivedEventSource,
   archiveChunkHolding,
   archiveChunksAfter,
-  archivedRows,
   createArchivedEventCache,
   sameChunks,
 } from "./session-event-archives.ts";
@@ -1494,77 +1498,7 @@ function withoutTitle(payload: SessionEventPayload): SessionEventPayload {
 const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
 
-// Exported so a test can EXPLAIN it: the work per page must stay bounded
-// by `limit` however long the session history is. The byte total is the
-// serialized length, not pg_column_size: TOAST compresses a repetitive
-// 60 KiB document to under 1 KiB on disk, and it is the serialized form
-// that this process holds.
-//
-// `archived` are lines of the session's archived chunks past `after`: read
-// back as events rows ahead of the ones still stored, so a page reads the
-// same whichever side of an archive its rows are on.
-export function eventPageQuery(
-  sessionId: string,
-  after: number,
-  limit: number,
-  maxBytes: number,
-  archived: readonly string[] = [],
-) {
-  const source =
-    archived.length === 0
-      ? events
-      : sql`(
-          SELECT r.id, r.type, r.payload, r.neutral, r.turn_id, r.attempt_id,
-                 r.occurred_at, r.created_at, ${sessionId}::uuid AS session_id
-          FROM ${archivedRows(archived)}
-          UNION ALL
-          (SELECT s.id, s.type, s.payload, s.neutral, s.turn_id, s.attempt_id,
-                  s.occurred_at, s.created_at, s.session_id
-           FROM ${events} s
-           WHERE s.session_id = ${sessionId} AND s.id > ${after}
-           ORDER BY s.id
-           LIMIT ${limit})
-        )`;
-  return sql`
-    SELECT id, type, payload, bare, attempt_id, occurred_ms, turn_sequence,
-           running_bytes, fetched
-    FROM (
-      SELECT c.id, c.type, c.payload, c.bare, c.attempt_id, c.turn_sequence,
-             c.occurred_ms,
-             sum(octet_length(c.payload::text)) OVER (ORDER BY c.id)
-               AS running_bytes,
-             row_number() OVER (ORDER BY c.id) AS position,
-             count(*) OVER () AS fetched
-      FROM (
-        SELECT e.id, e.type,
-               ${eventWithNeutralFields(sql`e`)} AS payload,
-               e.neutral IS NULL AS bare, e.attempt_id,
-               t.sequence AS turn_sequence,
-               (extract(epoch FROM coalesce(e.occurred_at, e.created_at))
-                 * 1000)::bigint AS occurred_ms
-        FROM ${source} e
-        LEFT JOIN ${turns} t ON t.id = e.turn_id
-        WHERE e.session_id = ${sessionId} AND e.id > ${after}
-        ORDER BY e.id
-        LIMIT ${limit}
-      ) c
-    ) page
-    WHERE position = 1 OR running_bytes <= ${maxBytes}
-    ORDER BY id
-  `;
-}
-
-type EventPageRow = {
-  id: string;
-  type: string;
-  payload: unknown;
-  bare: boolean;
-  attempt_id: string | null;
-  running_bytes: string;
-  occurred_ms: string;
-  turn_sequence: number | null;
-  fetched: string;
-};
+export { eventPageQuery } from "./event-page.ts";
 
 /** A stored spec source as the read model shows it; null when it does not parse. */
 function specOf(stored: unknown): SpecSource | null {
@@ -1631,9 +1565,17 @@ export function createPostgresSessionReader(
     after: number,
     query: ReadEventsQuery,
     archived: readonly string[],
+    turnRowId: number | undefined,
   ): Promise<EventPageRow[]> {
     const result = (await db.execute(
-      eventPageQuery(sessionId, after, query.limit, query.maxBytes, archived),
+      eventPageQuery(
+        sessionId,
+        after,
+        query.limit,
+        query.maxBytes,
+        archived,
+        turnRowId,
+      ),
     )) as { rows: EventPageRow[] };
     return result.rows;
   }
@@ -2511,6 +2453,8 @@ export function createPostgresSessionReader(
       const after = decodeEventCursor(query.after);
       const owned = await ownedSession(ownerId, sessionId);
       if (!owned) return null;
+      const turnRowId = await pageTurnRowId(db, sessionId, query.turnId);
+      if (turnRowId === null) return null;
       // events.id is global, so a well-formed cursor from another session
       // would silently skip this one's history and a forged future cursor
       // would stream nothing forever. A nonzero cursor must name a row of
@@ -2543,12 +2487,16 @@ export function createPostgresSessionReader(
         for (const chunk of chunks) {
           if (archived.length >= query.limit) break;
           for (const { id, line } of await archive().lines(chunk)) {
-            if (id > after && archived.length < query.limit) {
+            if (
+              id > after &&
+              archived.length < query.limit &&
+              lineOfPageTurn(line, turnRowId)
+            ) {
               archived.push(line);
             }
           }
         }
-        rows = await pageRows(sessionId, after, query, archived);
+        rows = await pageRows(sessionId, after, query, archived, turnRowId);
         const again = await archiveChunksAfter(db, sessionId, after);
         if (sameChunks(chunks, again)) break;
         if (attempt >= 4) {

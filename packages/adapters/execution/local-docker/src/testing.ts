@@ -128,7 +128,7 @@ export async function removeInstallation(
   // listing finds exactly what exists — no probing generations that were
   // never created. Stops run in parallel: each one waits out the 1s stop
   // timeout because busybox's `sleep` ignores SIGTERM, and in series that
-  // alone used to eat bun's 5s hook budget.
+  // alone would eat bun's 5s hook budget.
   const owned = [`${LABELS.installation}=${installationId}`];
   const t0 = performance.now();
   // A failed listing is itself a cleanup failure, not an empty daemon:

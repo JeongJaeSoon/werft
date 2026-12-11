@@ -1,6 +1,6 @@
 {
-  "id": "dc8c17ab-2d9e-4c1b-9a7f-76c594533fdd",
-  "prevId": "be224084-d63e-4c0b-8bb5-5d4d8803d412",
+  "id": "73b1100b-e030-4ef3-9757-7270eeba2d97",
+  "prevId": "f898b629-0617-4491-a898-dc7ed4c5dde3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -24682,7 +24682,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"slack_outbox\".\"kind\" = 'input_notice' AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
+          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
           "concurrently": false,
           "method": "btree",
           "with": {}

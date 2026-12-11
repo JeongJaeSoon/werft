@@ -2162,8 +2162,7 @@ describe("the budget account an open holds its call on", () => {
     ]);
   });
 
-  // Before 94S-2019 a title call asked for no account and was held on the
-  // session's limit alone; it is now the session's, its first turn's account.
+  // A title call is held on the session's account: its first turn's.
   test("a title call's open asks for the session's account, not the running turn's", async () => {
     const { send, seen, asked } = authorizerWith(async () => ({
       outcome: "created",

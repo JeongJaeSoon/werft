@@ -64,8 +64,7 @@ const micro = (usd: string | number) => Math.round(Number(usd) * 1e6);
 
 // The conversation cost the breakdown reads against what the budget ledger
 // spent on the same calls: a late report on a call an operator resolved is
-// in both (94S-2678), and a timed-out call keeps the cost incomplete
-// (94S-2677).
+// in both, and a timed-out call keeps the cost incomplete.
 describe("the breakdown's conversation cost against the budget ledger", () => {
   let client: PGlite;
   let db: Database;

@@ -97,7 +97,7 @@ const card = {
 };
 
 /**
- * GITHUB as an agent no person saved switches for reads it (94S-2406): the
+ * GITHUB as an agent no person saved switches for reads it: the
  * pin's old actions edits workflows and reads CI, and runs nothing directly.
  */
 const GITHUB_READ_FROM_PIN = {
