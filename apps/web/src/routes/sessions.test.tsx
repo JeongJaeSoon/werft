@@ -2253,7 +2253,7 @@ describe("session detail", () => {
 
       tab("hidden");
       act(() => stream.rest());
-      const mark = await screen.findByText("쉬는 중");
+      const mark = await screen.findByText("실시간 쉬는 중");
       expect(mark.getAttribute("role")).toBe("status");
       const note = document.getElementById(
         mark.getAttribute("aria-describedby") ?? "",
@@ -2273,7 +2273,7 @@ describe("session detail", () => {
 
       tab("visible");
       expect(await screen.findByText("이어 받는 중")).toBeTruthy();
-      expect(screen.queryByText("쉬는 중")).toBeNull();
+      expect(screen.queryByText("실시간 쉬는 중")).toBeNull();
       await waitFor(() => expect(stream.requests).toHaveLength(2));
       expect(stream.requests[1]?.headers.get("last-event-id")).toBe("ev_1");
       await act(async () => stream.open());
