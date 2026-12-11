@@ -910,10 +910,18 @@ describe("the time to an answer's head", () => {
 });
 
 describe("exchanges waiting past their client's count", () => {
-  /** One call on a connection of its own, as a worker opening many sends it. */
-  async function rawCall(port: number, key: string) {
+  /**
+   * One call on a connection of its own, as a worker opening many sends it.
+   * Left open, the connection is the proxy's to close: `closedMs` says when.
+   */
+  async function rawCall(
+    port: number,
+    key: string,
+    { leaveOpen = false } = {},
+  ) {
     const startedAt = performance.now();
     let got = "";
+    let closedAt: number | undefined;
     const socket = await Bun.connect({
       hostname: "127.0.0.1",
       port,
@@ -921,14 +929,22 @@ describe("exchanges waiting past their client's count", () => {
         data(_, bytes) {
           got += new TextDecoder().decode(bytes);
         },
+        close() {
+          closedAt = performance.now();
+        },
       },
     });
     socket.write(
       `POST /provider/v1/messages HTTP/1.1\r\nhost: proxy\r\nx-api-key: ${key}\r\ncontent-length: ${BODY.length}\r\n\r\n${BODY}`,
     );
     await until(() => /\r\n\r\n[\s\S]*\n$/.test(got), 10_000);
-    socket.end();
-    return { got, ms: performance.now() - startedAt };
+    if (!leaveOpen) socket.end();
+    return {
+      got,
+      ms: performance.now() - startedAt,
+      closedMs: () =>
+        closedAt === undefined ? undefined : closedAt - startedAt,
+    };
   }
 
   test("one client's calls past the wait room are answered 503 at once; those waiting, 503 with retry-after 1 at their hold's end", async () => {
@@ -973,4 +989,41 @@ describe("exchanges waiting past their client's count", () => {
     up.letAllGo();
     expect((await held).status).toBe(200);
   });
+
+  test("a connection its worker leaves open after the 503 is closed by the proxy, refused at once or at its hold's end", async () => {
+    const up = provider();
+    up.hold();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const lineHoldMs = { conversation: 300, first: 300, second: 300 };
+    const server = proxy(auth.url, up.port, {
+      maxExchangesPerClient: 1,
+      maxConnections: 3,
+      lineHoldMs,
+    });
+    const key = tokenOf();
+    const held = messages(server.port, key);
+    await until(() => up.bodies.length === 1);
+
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        rawCall(server.port, key, { leaveOpen: true }),
+      ),
+    );
+    // The hold, the second the idle clock runs past it, and Bun's idle
+    // clock, which ticks every 4 s.
+    await until(
+      () => answers.every((one) => one.closedMs() !== undefined),
+      300 + 1_000 + 4_000,
+    );
+
+    const refused = answers.filter(({ got }) =>
+      got.endsWith("\r\n\r\nproxy is at its connection limit\n"),
+    );
+    expect(refused).toHaveLength(3);
+    for (const one of answers) {
+      expect(one.closedMs()).toBeLessThan(5_300);
+    }
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  }, 15_000);
 });
