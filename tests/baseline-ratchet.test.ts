@@ -46,6 +46,8 @@ describe("baseline ratchet", () => {
     ["grows past cap and main", 2000, 2000, 2001, ["2000 -> 2001"]],
     ["shrinks under cap and main", 2000, 2000, 1999, []],
     ["grows past main inside its cap", 2000, 1900, 1950, ["1900 -> 1950"]],
+    ["grows one line past main", 2000, 1900, 1901, ["1900 -> 1901"]],
+    ["grows from main to its cap", 2000, 1900, 2000, ["1900 -> 2000"]],
     ["stays at main under its cap", 2000, 1900, 1900, []],
     ["shrinks under main", 2000, 1900, 1899, []],
     ["is new to main, at its cap", 1600, undefined, 1600, []],
@@ -250,6 +252,68 @@ describe("baseline ratchet", () => {
         "::error::baseline.lineCap.long.ts: 1900 -> 1950. A baseline never grows",
       );
       expect(grew.out).toContain("baseline.lineCap: 2000 -> 2000");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("holds a renamed capped file to its old path's lines on the base, in GitHub's merge of the head", () => {
+    const repo = mkdtempSync(join(tmpdir(), "ratchet-rename-"));
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        { cwd: repo },
+      );
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString().trim();
+    };
+    const capped = (file: string) =>
+      writeFileSync(
+        join(repo, "tests/architecture.baseline.ts"),
+        `export const baseline = { lineCap: { "${file}": 2000 } };`,
+      );
+    let opened = "";
+    // The PR renames long.ts to moved.ts with `lines` lines, then GitHub
+    // merges its head onto a main that moved on.
+    const merged = (name: string, lines: number) => {
+      git("switch", "-q", "-c", name, opened);
+      git("mv", "long.ts", "moved.ts");
+      writeFileSync(join(repo, "moved.ts"), "x\n".repeat(lines));
+      capped("moved.ts");
+      git("add", ".");
+      git("commit", "-q", "-m", name);
+      const head = git("rev-parse", "HEAD");
+      git("switch", "-q", "-c", `${name}-merge`, "main");
+      git("merge", "-q", "--no-ff", "-m", "merge", name);
+      return head;
+    };
+    const ratchet = (head: string) => {
+      const result = Bun.spawnSync(["bun", script], {
+        cwd: repo,
+        env: { ...Bun.env, HEAD_SHA: head, PR_NUMBER: "", GH_REPO: "" },
+      });
+      return { code: result.exitCode, out: result.stdout.toString() };
+    };
+    try {
+      mkdirSync(join(repo, "tests"));
+      git("init", "-q", "-b", "main");
+      capped("long.ts");
+      writeFileSync(join(repo, "long.ts"), "x\n".repeat(1900));
+      git("add", ".");
+      git("commit", "-q", "-m", "long");
+      opened = git("rev-parse", "HEAD");
+      writeFileSync(join(repo, "main.txt"), "main moved");
+      git("add", ".");
+      git("commit", "-q", "-m", "main moved");
+
+      const grew = ratchet(merged("grow", 1990));
+      expect(grew.code).toBe(1);
+      expect(grew.out).toContain(
+        "::error::baseline.lineCap.moved.ts: 1900 -> 1990. A baseline never grows",
+      );
+
+      expect(ratchet(merged("same", 1900))).toMatchObject({ code: 0 });
+      expect(ratchet(merged("shrink", 1800))).toMatchObject({ code: 0 });
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
