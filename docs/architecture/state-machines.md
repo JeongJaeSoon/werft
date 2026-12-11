@@ -2116,6 +2116,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 알림 줄이 시계를 다시 시작한다 | 알림 줄은 U에 들지 않는다 | "the notice line does not start the clock again: a session told stays told" |
 | 되살리기 기간이 끝나기 전에, 또는 되살린 세션을 닫는다 | 닫는 잠금 아래에서 `deleted`이고 `purge_after` ≤ now인지 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a session restored before its days ran out is not closed" |
 | 닫으면 일을 잃는 세션을 닫는다 | 세션의 닫기가 거절한다 | "a deleted session a close would lose work of is left open, and counted held" |
+| 되살리기 기간이 끝났지만 그 사이 지우지 않는 세션이 된 것을 닫는다 | 닫는 잠금 아래에서 지우지 않는 세션인지 다시 보고, 그러면 `waiting`으로 세어 다음 run이 다시 본다. 복구 결정을 기다리는 세션은 세션의 닫기가 그보다 먼저 거절해 `held`로 센다 | "a deleted session waiting on a person's answer is not closed when its restore days ran out", "a deleted session with work running is not closed when its restore days ran out", "a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", "a deleted session waiting on a recovery decision is not closed either, and is counted held" |
 | dry run에서 무엇이든 쓴다 | reconciler가 dry run에서는 단계를 부르지 않는다 | `apps/control-host/src/reconciler/reconcile.test.ts`의 "a dry run asks every pass not to write and logs what it would do" |
 
 ### 지킬 성질

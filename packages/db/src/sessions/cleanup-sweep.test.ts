@@ -18,6 +18,7 @@ import { slackSessionCloseParticipation } from "../surface/session-close-partici
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
 import {
   createPostgresSessionCleanup,
   DELETE_INACTIVE_SESSION,
@@ -129,6 +130,30 @@ async function workUncovered(sessionId: string) {
     UPDATE turns SET delivery_started_at = started_at
     WHERE session_id = ${sessionId}::uuid`);
 }
+
+/** A question the session asked a person, open for a day more. */
+const askedOfAPerson = (sessionId: string) =>
+  db.execute(sql`
+    INSERT INTO pending_requests (request_id, session_id, turn_id,
+      attempt_id, kind, payload, input_hash, expires_at)
+    SELECT ${`req-${randomUUID()}`}, t.session_id, t.id,
+      ${randomUUID()}, 'question', '{}'::jsonb, ${randomUUID()},
+      now() + interval '1 day'
+    FROM turns t WHERE t.session_id = ${sessionId}::uuid`);
+
+/** A launch for the session that still holds its slot. */
+const launchHoldingItsSlot = (sessionId: string) =>
+  db.execute(sql`
+    INSERT INTO worker_launches (execution_id, generation, session_id,
+      backend)
+    VALUES (${`exec-${randomUUID()}`}, 1, ${sessionId}::uuid,
+      'local-docker')`);
+
+/** The session waits on a recovery decision. */
+const awaitingRecovery = (sessionId: string) =>
+  db.execute(sql`
+    UPDATE sessions SET admission_state = 'recovery_required'
+    WHERE id = ${sessionId}::uuid`);
 
 /** Sessions long closed with nothing but their row, made `count` at once. */
 async function bareSessions(count: number, idleMs: number): Promise<void> {
@@ -277,33 +302,9 @@ describe("telling a session long unused", () => {
 
   test("a session something keeps is neither told nor deleted, whatever keeps it", async () => {
     const keeps: [string, (sessionId: string) => Promise<unknown>][] = [
-      [
-        "a person's answer",
-        (sessionId) =>
-          db.execute(sql`
-            INSERT INTO pending_requests (request_id, session_id, turn_id,
-              attempt_id, kind, payload, input_hash, expires_at)
-            SELECT ${`req-${randomUUID()}`}, t.session_id, t.id,
-              ${randomUUID()}, 'question', '{}'::jsonb, ${randomUUID()},
-              now() + interval '1 day'
-            FROM turns t WHERE t.session_id = ${sessionId}::uuid`),
-      ],
-      [
-        "work running",
-        (sessionId) =>
-          db.execute(sql`
-            INSERT INTO worker_launches (execution_id, generation, session_id,
-              backend)
-            VALUES (${`exec-${randomUUID()}`}, 1, ${sessionId}::uuid,
-              'local-docker')`),
-      ],
-      [
-        "a recovery decision",
-        (sessionId) =>
-          db.execute(sql`
-            UPDATE sessions SET admission_state = 'recovery_required'
-            WHERE id = ${sessionId}::uuid`),
-      ],
+      ["a person's answer", askedOfAPerson],
+      ["work running", launchHoldingItsSlot],
+      ["a recovery decision", awaitingRecovery],
     ];
     for (const [what, keep] of keeps) {
       // Never told while kept.
@@ -725,6 +726,49 @@ describe("closing a deleted session as its restore days run out", () => {
     expect(await run(30)).toMatchObject({ closed: 0, held: 1 });
     expect(await admissionOf(sessionId)).toBe("active");
   });
+
+  /**
+   * A deleted session whose restore days ran out and that `keep` then holds:
+   * the run closes nothing, counts it as `counted`, and leaves it as it was.
+   */
+  async function keptPastItsDays(
+    keep: (sessionId: string) => Promise<unknown>,
+    counted: "waiting" | "held",
+  ) {
+    const sessionId = await deleted("paused");
+    await pass(7 * DAY + HOUR);
+    await keep(sessionId);
+    const kept = await admissionOf(sessionId);
+
+    expect(await run(30)).toMatchObject({
+      closed: 0,
+      waiting: counted === "waiting" ? 1 : 0,
+      held: counted === "held" ? 1 : 0,
+    });
+    expect(await admissionOf(sessionId)).toBe(kept);
+    expect((await rowOf(sessionId))?.state).toBe("deleted");
+  }
+
+  test("a deleted session waiting on a person's answer is not closed when its restore days ran out", async () => {
+    await keptPastItsDays(askedOfAPerson, "waiting");
+  });
+
+  test("a deleted session with work running is not closed when its restore days ran out", async () => {
+    await keptPastItsDays(launchHoldingItsSlot, "waiting");
+  });
+
+  test("a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", async () => {
+    await keptPastItsDays(
+      (sessionId) =>
+        fixtureUnansweredInput(db, sessionId, new Date(Date.now() + DAY)),
+      "waiting",
+    );
+  });
+
+  // The close refuses it before what keeps it is read, so it is held.
+  test("a deleted session waiting on a recovery decision is not closed either, and is counted held", async () => {
+    await keptPastItsDays(awaitingRecovery, "held");
+  });
 });
 
 describe("a thread muted, or told of no turns", () => {
@@ -811,21 +855,30 @@ describe("a thread muted, or told of no turns", () => {
     }
   });
 
+  /**
+   * Lines that are not the cleanup's, to the line's thread: a turn's reply
+   * and its failure notice, and three that only look like the cleanup's.
+   */
+  const otherLines = async (line: Line) => [
+    await queued(line, "reply", "reply"),
+    await queued(line, "failure_notice", "failure"),
+    // Its key, on a line of another kind.
+    await queued(line, "reply", "session_cleanup_notice"),
+    // Its key's start, further in.
+    await queued(line, "failure_notice", "failure:session_cleanup_notice"),
+    // Its key's start but for the underscores.
+    await queued(line, "failure_notice", "session-cleanup-notice"),
+  ];
+
   test("no other line goes there: a turn's reply and its failure notice are closed as not addressed", async () => {
     const { linkId, line } = await told();
-    // A thread that hears of its turns takes both.
-    const taken = [
-      await queued(line, "reply", "reply"),
-      await queued(line, "failure_notice", "failure"),
-    ];
+    // A thread that hears of its turns takes them all.
+    const taken = await otherLines(line);
     expect(await claimed()).toEqual([line.id, ...taken]);
 
     for (const silenced of SILENCED) {
       await setLink(linkId, { ...HEARS, ...silenced });
-      const others = [
-        await queued(line, "reply", "reply"),
-        await queued(line, "failure_notice", "failure"),
-      ];
+      const others = await otherLines(line);
 
       expect(await claimed()).toEqual([]);
       await createPostgresSlackOutboxStore(db).closeUnaddressed();
