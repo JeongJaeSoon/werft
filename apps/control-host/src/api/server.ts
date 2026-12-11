@@ -217,7 +217,9 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
+import { requiredDatabaseUrl } from "../database-url.ts";
 import { installationProfileFromEnv } from "../installation-profile.ts";
+import { onStopSignals } from "../role-start.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
@@ -517,13 +519,9 @@ import {
 } from "./tracing-startup.ts";
 
 const authMode = process.env.AUTH_MODE;
-const databaseUrl = process.env.DATABASE_URL;
-
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is required");
-}
+const databaseUrl = requiredDatabaseUrl(process.env);
 
 const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup. The SDK
@@ -2599,8 +2597,8 @@ if (ingestListener !== undefined) {
 }
 
 // Pools close last: requests still draining hold their clients until then.
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
-  process.on(signal, () => {
+onStopSignals(
+  (signal) => {
     // Said before the drain, not after it: a replica killed while it drains
     // would leave a row that stands for whatever takes its address.
     void addressReports.stop();
@@ -2664,5 +2662,6 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
         { name: "probe-pool", close: () => probePool.end() },
       ],
     );
-  });
-}
+  },
+  { once: false },
+);

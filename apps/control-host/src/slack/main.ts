@@ -54,11 +54,7 @@ import {
   JOB_POOL_TIMEOUTS,
   SEQUENTIAL_ROLE_POOL_MAX,
 } from "@werft-ai/db/pool";
-import {
-  createLogger,
-  logLevelFromEnv,
-  type StructuredLogger,
-} from "@werft-ai/observability";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   agentReleaseReaders,
   type ConversationRouteOutcome,
@@ -101,6 +97,7 @@ import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { booleanFlag } from "../boolean-flag.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
 import { PASS_LOOP_ROLES, passLoopConfigFromEnv } from "../pass-loop/loop.ts";
+import { roleLogger } from "../role-logger.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   createOutboxSlackNoticeSink,
@@ -645,9 +642,7 @@ export async function main(
   environment: Environment = process.env,
 ): Promise<SlackInboxDrain> {
   const settings = slackRoleSettings(environment);
-  const logger = createLogger({
-    level: logLevelFromEnv(environment.LOG_LEVEL),
-  });
+  const logger = roleLogger(environment);
   const pool = createEnforcedPool(
     queueDatabaseUrl(environment),
     logger,
