@@ -19,17 +19,17 @@ const journalPath = `${MIGRATIONS}/meta/_journal.json`;
 const sql = (tag: string) => `${MIGRATIONS}/${tag}.sql`;
 const snapshot = (number: string) =>
   `${MIGRATIONS}/meta/${number}_snapshot.json`;
-const journal = (...entries: [number, string, number][]) =>
+const journal = (...entries: [number, string, number, boolean?][]) =>
   `${JSON.stringify(
     {
       version: "7",
       dialect: "postgresql",
-      entries: entries.map(([idx, tag, when]) => ({
+      entries: entries.map(([idx, tag, when, breakpoints = true]) => ({
         idx,
         version: "7",
         when,
         tag,
-        breakpoints: true,
+        breakpoints,
       })),
     },
     null,
@@ -47,9 +47,13 @@ const without = (state: State, ...paths: string[]): State =>
     Object.entries(state).filter(([path]) => !paths.includes(path)),
   );
 
+const auth = "function f() {\n  a();\n  b();\n  c();\n  d();\n}\n";
 const base = withApi(
   {
     "src/other.txt": "x\n",
+    "src/auth.ts": auth,
+    "src/seed.sql": "x\n-- a\ny\n",
+    "src/plus.txt": "x\n",
     [sql("0001_one")]: "CREATE TABLE one ();\n",
     [journalPath]: journal([1, "0001_one", 1000]),
     [snapshot("0001")]: '{"id":"base"}\n',
@@ -61,6 +65,10 @@ const base = withApi(
 const prSql = "ALTER TABLE one ADD x int;\n";
 const old: State = {
   ...without(withApi(base, "a\nb\nc\nd\ne\n"), snapshot("0001")),
+  "src/auth.ts":
+    "function f() {\n  a();\n  check();\n  b();\n  c();\n  d();\n}\n",
+  "src/seed.sql": "x\ny\n",
+  "src/plus.txt": "x\n++ y\n",
   [sql("0002_pr")]: prSql,
   [journalPath]: journal([1, "0001_one", 1000], [2, "0002_pr", 2000]),
   [snapshot("0002")]: '{"id":"old"}\n',
@@ -163,6 +171,157 @@ const cases: [string, Case][] = [
       reasons: [
         /^packages\/core\/src\/bundle-budget\.test\.ts: the branch's own change differs/,
         /^tests\/architecture\.baseline\.ts: the branch's own change differs/,
+      ],
+    },
+  ],
+  [
+    "같은 손 줄이 같은 파일의 다른 자리로 옮겨짐 FAIL",
+    {
+      main: mainApi,
+      next: {
+        ...regenerated,
+        "src/auth.ts":
+          "function f() {\n  a();\n  b();\n  c();\n  d();\n  check();\n}\n",
+      },
+      pass: false,
+      reasons: [/^src\/auth\.ts: the branch's own change differs/],
+    },
+  ],
+  [
+    "'-- '로 시작하는 지운 줄이 다름 FAIL",
+    {
+      main: { ...mainApi, "src/seed.sql": "x\n-- b\ny\n" },
+      next: regenerated,
+      pass: false,
+      reasons: [/^src\/seed\.sql: the branch's own change differs/],
+    },
+  ],
+  [
+    "'++ '로 시작하는 더한 줄이 다름 FAIL",
+    {
+      main: mainApi,
+      next: { ...regenerated, "src/plus.txt": "x\n++ z\n" },
+      pass: false,
+      reasons: [/^src\/plus\.txt: the branch's own change differs/],
+    },
+  ],
+  [
+    "새 head가 브랜치의 손 변경을 잃음 FAIL",
+    {
+      main: mainApi,
+      next: { ...regenerated, "src/auth.ts": auth },
+      pass: false,
+      reasons: [/^src\/auth\.ts: the branch's own change differs/],
+    },
+  ],
+  [
+    "새 head에만 데이터 migration이 더해짐 FAIL",
+    {
+      main: mainMigration,
+      next: {
+        ...without(restacked, snapshot("0003")),
+        [sql("0004_more")]: "UPDATE one SET x = 1;\n",
+        [journalPath]: journal(
+          [1, "0001_one", 1000],
+          [2, "0002_main", 1500],
+          [3, "0003_pr", 3000],
+          [4, "0004_more", 4000],
+        ),
+        [snapshot("0004")]: '{"id":"new"}\n',
+      },
+      pass: false,
+      reasons: [/^migration more: only on the new head$/],
+    },
+  ],
+  [
+    "브랜치의 migration이 새 head에서 사라짐 FAIL",
+    {
+      main: mainApi,
+      next: {
+        ...without(regenerated, sql("0002_pr"), snapshot("0002")),
+        [journalPath]: journal([1, "0001_one", 1000]),
+        [snapshot("0001")]: '{"id":"base"}\n',
+      },
+      pass: false,
+      reasons: [/^migration pr: only on the old head$/],
+    },
+  ],
+  [
+    "migration 폴더에 .sql 아닌 파일이 더해짐 FAIL",
+    {
+      main: mainMigration,
+      next: { ...restacked, [`${MIGRATIONS}/notes.txt`]: "hi\n" },
+      pass: false,
+      reasons: [
+        /migrations\/notes\.txt: changed beyond the branch's own migration$/,
+      ],
+    },
+  ],
+  [
+    "journal의 base 항목이 바뀜 FAIL",
+    {
+      main: mainMigration,
+      next: {
+        ...restacked,
+        [journalPath]: journal(
+          [1, "0001_one", 1000],
+          [2, "0002_main", 1600],
+          [3, "0003_pr", 3000],
+        ),
+      },
+      pass: false,
+      reasons: [/_journal\.json: changes entries that are on the base$/],
+    },
+  ],
+  [
+    "journal에 더한 항목의 tag가 브랜치 migration과 다름 FAIL",
+    {
+      main: mainMigration,
+      next: {
+        ...restacked,
+        [journalPath]: journal(
+          [1, "0001_one", 1000],
+          [2, "0002_main", 1500],
+          [3, "0003_other", 3000],
+        ),
+      },
+      pass: false,
+      reasons: [
+        /_journal\.json: the entries after the base are not exactly the branch's migrations$/,
+      ],
+    },
+  ],
+  [
+    "journal에 더한 항목의 idx가 base 다음이 아님 FAIL",
+    {
+      main: mainMigration,
+      next: {
+        ...restacked,
+        [journalPath]: journal(
+          [1, "0001_one", 1000],
+          [2, "0002_main", 1500],
+          [4, "0003_pr", 3000],
+        ),
+      },
+      pass: false,
+      reasons: [/^0003_pr: number does not follow 0002_main$/],
+    },
+  ],
+  [
+    "journal의 브랜치 항목에서 when 말고 다른 칸이 바뀜 FAIL",
+    {
+      main: mainMigration,
+      next: {
+        ...restacked,
+        [journalPath]: journal(
+          [1, "0001_one", 1000],
+          [2, "0002_main", 1500],
+          [3, "0003_pr", 3000, false],
+        ),
+      },
+      pass: false,
+      reasons: [
+        /_journal\.json: 0003_pr differs from the old head's entry beyond idx, tag and when$/,
       ],
     },
   ],

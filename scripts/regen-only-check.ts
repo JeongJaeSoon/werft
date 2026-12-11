@@ -8,6 +8,8 @@
 // Run from a clean checkout of the new head:
 //   bun scripts/regen-only-check.ts <old head> [<new head, default HEAD>] [--base <ref, default origin/main>]
 // Exit 0 on PASS, 1 on FAIL. Writes nothing.
+// A stacked PR fails once the PR below it lands on main (the safe side);
+// review that push's diff by hand instead.
 
 import { basename, dirname, relative } from "node:path";
 
@@ -146,17 +148,18 @@ function show(
   }
 }
 
-// Only the changed lines and mode or binary markers: hunk positions and
-// context move when main changes nearby lines, the branch's lines do not.
+// Hunks with their context but without positions, so main's lines
+// elsewhere in the file do not count while a branch line that moved does.
+// main changing a line next to the branch's fails, on the safe side.
 function ownLines(
   git: ReturnType<typeof gitIn>,
   from: string,
   to: string,
   file: string,
 ): string {
-  return git(
+  const lines = git(
     "diff",
-    "-U0",
+    "-U3",
     "--binary",
     "--no-color",
     "--no-ext-diff",
@@ -168,12 +171,21 @@ function ownLines(
     to,
     "--",
     `:(literal)${file}`,
-  )
-    .split("\n")
-    .filter(
-      (line) =>
-        !/^(diff --git |index |@@ |--- |\+\+\+ )/.test(line) && line !== "",
-    )
+  ).split("\n");
+  // Body lines never start with "@@", and a removed "-- x" reads "--- x",
+  // so the file header is only what comes before the first hunk.
+  const start = lines.findIndex((line) => line.startsWith("@@"));
+  const header = start === -1 ? lines : lines.slice(0, start);
+  const hunks = start === -1 ? [] : lines.slice(start);
+  return [
+    ...header.filter(
+      (line) => !/^(diff --git |index |--- |\+\+\+ )/.test(line),
+    ),
+    // The heading after the numbers quotes a line above the context, which
+    // main may have changed.
+    ...hunks.map((line) => (line.startsWith("@@") ? "@@" : line)),
+  ]
+    .filter((line) => line !== "")
     .join("\n");
 }
 
@@ -267,6 +279,22 @@ function migrationReasons(
       );
     }
   });
+  // idx and tag follow the new number (checked above); when may be re-stamped.
+  const rest = ({ idx, tag, when, ...fields }: Journal["entries"][number]) =>
+    JSON.stringify(fields);
+  const oldAdded = new Map(
+    journal(oldHead)
+      .entries.slice(journal(oldBase).entries.length)
+      .map((entry) => [name(entry.tag), entry]),
+  );
+  for (const entry of added) {
+    const before = oldAdded.get(name(entry.tag));
+    if (before && rest(before) !== rest(entry)) {
+      reasons.push(
+        `${journalPath}: ${entry.tag} differs from the old head's entry beyond idx, tag and when`,
+      );
+    }
+  }
 
   const snapshot = (tag: string) =>
     `${MIGRATIONS}/meta/${tag.slice(0, 4)}_snapshot.json`;
