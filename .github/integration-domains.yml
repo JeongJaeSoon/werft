@@ -102,6 +102,7 @@ domains:
     shards: 2
     paths:
       - apps/control-host/src/api/
+      - apps/control-host/src/cli/
       - apps/control-host/src/ingest/
       - apps/control-host/src/judgment-buffer-disk
       - apps/control-host/src/main

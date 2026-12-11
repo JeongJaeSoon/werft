@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { transactionWithBindingRetry } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import { attempts, sessions, workerCredentials } from "../schema.ts";
 import {
   controlClock,
   earliestUnknownTurn,
   lockSessionForControl,
-  transactionWithBindingRetry,
-} from "../control-shared.ts";
-import type { Database } from "../queries.ts";
-import { attempts, sessions, workerCredentials } from "../schema.ts";
+} from "./control-locks.ts";
 import {
   announceStopped,
   REVOKE_EXECUTION,

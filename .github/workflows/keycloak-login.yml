@@ -23,6 +23,7 @@ on:
       - apps/control-host/src/api/oidc/**
       - apps/control-host/src/api/auth.ts
       - apps/control-host/src/api/*login*.ts
+      - apps/control-host/src/cli/*login*.ts
       - apps/control-host/src/api/routes/access-control/auth.ts
       - apps/control-host/src/api/routes/access-control/login-*.ts
       - apps/web/src/auth/**

@@ -37,14 +37,14 @@ outcome: "SSO が壊れた設置に、緊急管理者か復旧コマンドで入
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts status
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts status
 ```
 
 Kubernetes では次を使います。以下の手順の他のコマンドも、`status` の部分だけを替えて同じ方法で実行します。
 
 ```bash
 kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/api/login-recovery.ts status
+  bun run apps/control-host/src/cli/login-recovery.ts status
 ```
 
 出力は stdout の JSON 一行です。
@@ -71,9 +71,9 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 緊急管理者も入れなければ、コマンドで変えます。`<provider-id>` は手順 1 の `providers` の `id` です。
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts disable-provider --id <provider-id>
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts disable-provider --all
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts enable-password
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --id <provider-id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --all
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
 | コマンド | すること |
@@ -92,7 +92,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts
 パスワードを知る admin がいなければ（すべての admin がプロバイダーだけで入ってきたか、緊急管理者がパスワードを忘れた）、一人の admin に一度だけ使える再設定 token を発行します。
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts reset-password --email owner@example.com
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
 - 対象は、アカウントが有効で、最も古い有効なメンバーシップが admin の人です（ログイン時はそのメンバーシップが使われます）。パスワードがなくても構いません。

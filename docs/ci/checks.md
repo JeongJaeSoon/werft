@@ -120,7 +120,7 @@ PR의 merge를 막지 않는다. 경로가 닿는 PR에서 돌고, 일부는 밤
 
 | gate | PR에서 보지 않는 경로 | 뒤를 받치는 것 |
 | --- | --- | --- |
-| D2 gate | API server·app·readiness, `packages/contracts`, `packages/db/src/schema.ts`, `pool.ts`, `control-shared.ts`. checkpoint·transcript·storage·runtime(`packages/platform/src/checkpoints`, `packages/db/src/checkpoints`, `packages/storage`, `packages/adapters/runtimes`)과 egress proxy | 매일 main head의 run |
+| D2 gate | API server·app·readiness, `packages/contracts`, `packages/db/src/schema.ts`와 그것이 모으는 주인 폴더의 schema 파일, `pool.ts`, `control-shared.ts`. checkpoint·transcript·storage·runtime(`packages/platform/src/checkpoints`, `packages/db/src/checkpoints`, `packages/storage`, `packages/adapters/runtimes`)과 egress proxy | 매일 main head의 run |
 | K8s replicas | API의 세션·이벤트 경로, 세션 store | 다음에 경로가 닿는 PR이나 수동 run. 야간 없음 |
 | K8s upgrade | migration, upgrade hook이 부르는 코드 중 `upgrade-check.ts` 밖의 것, 세션 정지와 복원 | 다음에 경로가 닿는 PR이나 수동 run. 야간 없음 |
 | Keycloak login | 로그인 경로 밖의 API 공통 코드(app, 미들웨어, 설정) | 야간 run |

@@ -52,7 +52,7 @@ Schedule this weekly, without overlapping backups, and start with a dry run.
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
 docker exec -e CHECKPOINT_GC_DRY_RUN=1 "$API_CONTAINER" \
-  bun run apps/control-host/src/api/checkpoint-gc.ts
+  bun run apps/control-host/src/cli/checkpoint-gc.ts
 ```
 
 Identify API_CONTAINER from this installation's status and project label. Review the objects to retain and delete in the output, then run without the dry-run environment variable. Do not select another installation in the default Compose project. Kubernetes uses the chart's `checkpointGc.schedule`.

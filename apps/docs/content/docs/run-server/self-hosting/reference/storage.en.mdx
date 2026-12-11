@@ -244,8 +244,8 @@ The platform never deletes sessions. There is no API that deletes one, and the r
 An operator command that deletes the records of one channel conversation when a workspace manager (admin) asks. There is no API route: an operator who can run commands in the API container runs it. Look at the counts with `--dry-run` first.
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
 ```
 
 - **Conversation id.** Find it in the `conversations` table by agent and channel: `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';`
@@ -265,10 +265,10 @@ A reservation whose call got no usage report within its lease (5 minutes), marke
 The reconciler settles a reservation of an ended turn by itself, when all three hold: the turn ended (`cancelled` or `failed` for a session turn; `decided`, `no_decision` or `voided_by_delete` for a conversation turn), the call's lease ran out, and the provider call's maximum time (1 hour) passed since the call opened. A session call does not name its turn, so it waits while any turn of its attempt is not ended or of unknown outcome (`outcome_unknown`), and every turn of the attempt within 5 minutes of the call's open must be `cancelled` or `failed`. It does not give the hold back: it charges what was held and records `resolution: "estimated"`. Resolve the rest (a turn waiting on a decision as `outcome_unknown`, a judgment or summary call with no turn) with this command.
 
 ```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts list --limit 20
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --call <call-id> --by admin@example.com
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
 ```
 
 - **`list`.** The accounts holding the most reservations of unknown end and the total over every account, with the names and the numbers the reconciler logs (`Budget reservations of unknown end held` and `... reported`): `unknown_count`, `held_cost_usd` and `held_tokens` under `accounts`, and `total`. `lines` has one entry per reservation, the oldest mark first: the call id (`call_id`), its kind (`call_kind`: `session` or `conversation`, `unlinked` when neither ledger has a row for it), the account and its month, the amount held, and the session id or the agent and conversation turn ids. `--account` lists one account's lines; `--limit` (default 100, at most 1000) caps the count. It writes nothing.
@@ -290,8 +290,8 @@ A weekly job moves the event rows of long-idle sessions to the checkpoint bucket
 - **Targets.** Sessions whose last activity is older than the idle period. Sessions with a running turn, an approval or question waiting for an answer, or an open push request are skipped. If a session becomes active during the move, it is left as is.
 - **How it writes.** For every 1000 events or 8 MiB it writes one JSONL.gz object under `session-archive/<session id>/` create-only, puts a legal hold on it, reads it back to compare, and only then deletes the database rows. It runs only in `locked` protection mode. Workers can neither read nor write these keys.
 - **Reading.** The event list API, SSE with `Last-Event-ID`, and the last event time in the session list reflect archived ranges as before. The API reads the objects, so an archived session can be read only when the API has a checkpoint object store configured.
-- **Schedule.** In compose, the `maintenance` service runs it once a week after checkpoint GC (`MAINTENANCE_INTERVAL_SEC`, default 604800 seconds). To run it once now, use `docker compose exec maintenance bun run apps/control-host/src/api/session-archive.ts`. In Kubernetes, a CronJob (`sessionArchive.schedule`, default `0 5 * * 0`) runs it.
-- **Undo.** `bun run apps/control-host/src/api/session-archive.ts restore <session id>` puts that session's events back into the database with the same ids. The objects stay with their holds. If the session is still a target, the next pass moves it again, so to keep it in the database, raise the idle period first or turn it off with 0.
+- **Schedule.** In compose, the `maintenance` service runs it once a week after checkpoint GC (`MAINTENANCE_INTERVAL_SEC`, default 604800 seconds). To run it once now, use `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`. In Kubernetes, a CronJob (`sessionArchive.schedule`, default `0 5 * * 0`) runs it.
+- **Undo.** `bun run apps/control-host/src/cli/session-archive.ts restore <session id>` puts that session's events back into the database with the same ids. The objects stay with their holds. If the session is still a target, the next pass moves it again, so to keep it in the database, raise the idle period first or turn it off with 0.
 - **When the settings cannot be read.** If the stored values cannot be read, the job moves nothing, logs `Session archive refused: its settings cannot be read` and exits 1. Saving the values again in the console clears it.
 - **Backup.** An archived object is the only copy of those events. The bucket is canonical together with the database, so protect both ([Kubernetes installations](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
 

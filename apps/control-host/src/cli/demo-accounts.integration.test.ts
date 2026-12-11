@@ -7,7 +7,7 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { hashPassword, verifyPassword } from "./auth.ts";
+import { hashPassword, verifyPassword } from "../api/auth.ts";
 import {
   DEMO_ACCOUNTS,
   DEMO_PASSWORD,

@@ -16,10 +16,7 @@ import {
   type TaskTimeRulesApplied,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import {
-  lockSessionForControl,
-  transactionWithBindingRetry,
-} from "../control-shared.ts";
+import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
@@ -36,6 +33,7 @@ import {
   refuseCloseWithoutSurface,
   type SessionCloseParticipation,
 } from "./close-participation.ts";
+import { lockSessionForControl } from "./control-locks.ts";
 import {
   activeRestorable,
   type TimeRuleFacts,

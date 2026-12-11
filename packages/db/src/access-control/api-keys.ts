@@ -27,7 +27,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { lockActorAccount, UUID } from "../control-shared.ts";
+import { UUID } from "../control-shared.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -41,6 +41,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { administers } from "./administers.ts";
 import { lockedAdministers } from "./agent-admins.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
+import { lockActorAccount } from "./people-locks.ts";
 
 // Keys issued from the web or the API. Lock order: the actor's
 // membership, then the agent, then the key, as the agent store takes them.
