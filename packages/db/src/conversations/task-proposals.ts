@@ -23,12 +23,15 @@ import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 /**
  * The proposal of the turn `turnId` names, as a subquery of one row or none:
  * the decision's `effect`, its proposal's `state` (null when none was
- * posted) and the started task's `task_closed_reason`. No row unless the
- * turn decided `propose_task`.
+ * posted), the started task's `task_closed_reason`, and `unanswered`: no
+ * person wrote in its thread while it was open, as far as its release
+ * recorded replies. No row unless the turn decided `propose_task`.
  */
 export const turnProposal = (turnId: SQL) => sql`(
   SELECT t.task_effect AS effect, p.state,
-    ${closedTaskReasonOf(sql`p.started_session_id`)} AS task_closed_reason
+    ${closedTaskReasonOf(sql`p.started_session_id`)} AS task_closed_reason,
+    COALESCE(p.replies_recorded AND p.first_reply_at IS NULL, false)
+      AS unanswered
   FROM conversation_turns t
   LEFT JOIN task_proposals p ON p.turn_id = t.id
   WHERE t.id = ${turnId} AND t.decision = 'propose_task')`;

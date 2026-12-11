@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { StoredTaskProposal } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -72,11 +73,16 @@ async function judgment(row: {
 /**
  * An unasked turn that decided to propose, with `effect`, and its proposal
  * in `state` when one was posted; a started one's task closed `closed` when
- * given, open when null.
+ * given, open when null. `replies` names a release that records replies:
+ * none came, or a person answered; unnamed, an older release's row.
  */
 async function proposingTurn(
   effect: string,
-  proposal?: { state: string; closed?: string | null },
+  proposal?: {
+    state: string;
+    closed?: string | null;
+    replies?: "none" | "answered";
+  },
 ) {
   const turnId = randomUUID();
   const conversationId = randomUUID();
@@ -110,10 +116,12 @@ async function proposingTurn(
   await client.query(
     `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
       topic_id, turn_id, source_ts, draft, state, opened_at, expires_at,
-      started_by_user_id, started_at, started_session_id, ended_at)
+      started_by_user_id, started_at, started_session_id, ended_at,
+      replies_recorded, first_reply_at)
      VALUES ($1, $2, $3, $4, $5, $6, '100.000001',
       '{"goal":"g","done_when":"d"}'::jsonb, $7, now() - interval '2 hours',
-      now() + interval '22 hours', $8, $9, $10, $11)`,
+      now() + interval '22 hours', $8, $9, $10, $11, $12,
+      CASE WHEN $13 THEN now() - interval '1 hour' END)`,
     [
       randomUUID(),
       WORKSPACE,
@@ -126,6 +134,8 @@ async function proposingTurn(
       started ? new Date() : null,
       sessionId,
       ended ? new Date() : null,
+      proposal.replies !== undefined,
+      proposal.replies === "answered",
     ],
   );
   return turnId;
@@ -343,6 +353,18 @@ test("a judgment whose turn proposed carries the proposal, its state and the sta
     await proposingTurn("proposed", { state: "expired" }),
     "100.000006",
   );
+  // Expired under a release that records replies: no person wrote, then one
+  // did.
+  await at(
+    "30 minutes",
+    await proposingTurn("proposed", { state: "expired", replies: "none" }),
+    "100.000009",
+  );
+  await at(
+    "20 minutes",
+    await proposingTurn("proposed", { state: "expired", replies: "answered" }),
+    "100.000010",
+  );
   // Outside the window: listed nowhere, counted nowhere.
   await at(
     "8 days",
@@ -362,45 +384,53 @@ test("a judgment whose turn proposed carries the proposal, its state and the sta
     channels: [{ teamId: TEAM, channelId: "C0PUBLIC" }],
     limit: 50,
   });
+  const proposed = (
+    state: StoredTaskProposal["state"],
+    taskClosedReason: StoredTaskProposal["taskClosedReason"],
+    unanswered = false,
+  ): StoredTaskProposal => ({
+    effect: "proposed",
+    state,
+    taskClosedReason,
+    unanswered,
+  });
   expect(items.map((item) => [item.ts, item.proposal])).toEqual([
+    ["100.000010", proposed("expired", null)],
+    ["100.000009", proposed("expired", null, true)],
     ["100.000008", null],
-    [
-      "100.000006",
-      { effect: "proposed", state: "expired", taskClosedReason: null },
-    ],
-    [
-      "100.000005",
-      { effect: "proposed", state: "started", taskClosedReason: "failed" },
-    ],
-    [
-      "100.000004",
-      { effect: "proposed", state: "started", taskClosedReason: null },
-    ],
-    [
-      "100.000003",
-      { effect: "proposed", state: "started", taskClosedReason: null },
-    ],
-    [
-      "100.000002",
-      { effect: "proposed", state: "open", taskClosedReason: null },
-    ],
+    ["100.000006", proposed("expired", null)],
+    ["100.000005", proposed("started", "failed")],
+    ["100.000004", proposed("started", null)],
+    ["100.000003", proposed("started", null)],
+    ["100.000002", proposed("open", null)],
     [
       "100.000001",
-      { effect: "open_work", state: null, taskClosedReason: null },
+      {
+        effect: "open_work",
+        state: null,
+        taskClosedReason: null,
+        unanswered: false,
+      },
     ],
   ]);
   const tallies = await store.proposalTallies(input);
   expect(
     [...tallies].sort((a, b) =>
-      `${a.state}${a.taskClosedReason}`.localeCompare(
-        `${b.state}${b.taskClosedReason}`,
+      `${a.state}${a.taskClosedReason}${a.unanswered}`.localeCompare(
+        `${b.state}${b.taskClosedReason}${b.unanswered}`,
       ),
     ),
   ).toEqual([
-    { state: "expired", taskClosedReason: null, count: 1 },
-    { state: "open", taskClosedReason: null, count: 1 },
-    { state: "started", taskClosedReason: "failed", count: 1 },
-    { state: "started", taskClosedReason: null, count: 2 },
+    { state: "expired", taskClosedReason: null, unanswered: false, count: 2 },
+    { state: "expired", taskClosedReason: null, unanswered: true, count: 1 },
+    { state: "open", taskClosedReason: null, unanswered: false, count: 1 },
+    {
+      state: "started",
+      taskClosedReason: "failed",
+      unanswered: false,
+      count: 1,
+    },
+    { state: "started", taskClosedReason: null, unanswered: false, count: 2 },
   ]);
   // Another agent's window holds none of them.
   expect(
