@@ -1,8 +1,6 @@
-import * as schema from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger, type StructuredLogger } from "@werft-ai/observability";
 import { createStorageS3Client, S3_REQUEST_BOUNDS } from "@werft-ai/storage";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { openJobDatabase } from "../job-database.ts";
 
 /** The database and object store client a one-shot job over the bucket opens. */
 export function openJobConnections(input: {
@@ -11,11 +9,10 @@ export function openJobConnections(input: {
   logger: StructuredLogger;
   poolName: string;
 }) {
-  const pool = createEnforcedPool(
+  const database = openJobDatabase(
+    input.poolName,
     input.databaseUrl,
     input.logger,
-    input.poolName,
-    JOB_POOL_TIMEOUTS,
   );
   const client = createStorageS3Client(
     { s3: input.s3 },
@@ -24,10 +21,10 @@ export function openJobConnections(input: {
   );
   return {
     client,
-    db: drizzle(pool, { schema }),
+    db: database.db,
     async close() {
       client.destroy();
-      await pool.end();
+      await database.close();
     },
   };
 }

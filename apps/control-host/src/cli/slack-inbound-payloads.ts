@@ -1,13 +1,11 @@
 import { parseArgs } from "node:util";
-import * as schema from "@werft-ai/db";
 import {
   countSlackInboundPayloads,
   type Database,
   purgeProcessedSlackInboundPayloads,
 } from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { openJobDatabase } from "../job-database.ts";
 
 /** Part of the CLI contract: the docs branch on these. */
 export const SLACK_INBOUND_PAYLOADS_EXIT = {
@@ -145,13 +143,12 @@ export async function runCommand(): Promise<void> {
     out: (line) => console.log(line),
     err: (line) => console.error(line),
     async openDatabase(databaseUrl) {
-      const pool = createEnforcedPool(
+      const { db, close } = openJobDatabase(
+        "slack-inbound-payloads",
         databaseUrl,
         createLogger(),
-        "slack-inbound-payloads",
-        JOB_POOL_TIMEOUTS,
       );
-      return { db: drizzle(pool, { schema }), close: () => pool.end() };
+      return { db, close };
     },
   });
 }
