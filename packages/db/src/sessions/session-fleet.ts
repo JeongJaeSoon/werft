@@ -5,7 +5,7 @@ import {
   type SessionFleetReader,
   type SessionViewer,
 } from "@werft-ai/platform";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, not, or, sql } from "drizzle-orm";
 import {
   sessionRelationIs,
   sessionVisibleTo,
@@ -14,6 +14,7 @@ import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs } from "./pending-requests.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -24,22 +25,19 @@ type FleetSources = Pick<
 
 const ID_PREFIX = /^[0-9a-f-]+$/;
 
-/**
- * What GET /v1/sessions, its counts and the fleet all read, so a count is
- * always the list read to its end with the same filters; agent_id is the
- * list's alone.
- */
-export function sessionFilter(
+function filterSessions(
   db: Database,
   sources: Pick<FleetSources, "titleDeletedAt">,
   ownerId: string,
   query: CountSessionsQuery,
   viewer: SessionViewer,
+  hideCleanedUp: boolean,
 ) {
   const q = query.q?.toLowerCase();
   return and(
     eq(sessions.ownerId, ownerId),
     sessionVisibleTo(db, viewer),
+    hideCleanedUp ? not(sessionCleanedUp(sessions.id)) : undefined,
     query.relation === undefined || query.relation === "all"
       ? undefined
       : sessionRelationIs(db, viewer, query.relation),
@@ -53,6 +51,35 @@ export function sessionFilter(
             : undefined,
         ),
   );
+}
+
+/**
+ * What GET /v1/sessions, its counts and the fleet's lists all read, so a count
+ * is always the list read to its end with the same filters; agent_id is the
+ * list's alone.
+ */
+export function sessionFilter(
+  db: Database,
+  sources: Pick<FleetSources, "titleDeletedAt">,
+  ownerId: string,
+  query: CountSessionsQuery,
+  viewer: SessionViewer,
+) {
+  return filterSessions(db, sources, ownerId, query, viewer, true);
+}
+
+/**
+ * The sessions the viewer may see, cleaned up or not: what money spent is
+ * summed over, since a cleanup hides a session and does not unspend its cost.
+ */
+function sessionScope(
+  db: Database,
+  sources: Pick<FleetSources, "titleDeletedAt">,
+  ownerId: string,
+  query: CountSessionsQuery,
+  viewer: SessionViewer,
+) {
+  return filterSessions(db, sources, ownerId, query, viewer, false);
 }
 
 // From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
@@ -87,7 +114,7 @@ export function createPostgresSessionFleet(
         .from(sessions)
         .where(
           and(
-            sessionFilter(db, sources, ownerId, query, viewer),
+            sessionScope(db, sources, ownerId, query, viewer),
             IN_COST_WINDOW,
           ),
         );
@@ -97,15 +124,22 @@ export function createPostgresSessionFleet(
     async agentFleet(ownerId, agentIds, viewer) {
       if (agentIds.length === 0) return new Map();
       const agent = agentOfSession();
+      const ofAgents = inArray(agent, [...agentIds]);
       const seen = and(
         sessionFilter(db, sources, ownerId, {}, viewer),
-        inArray(agent, [...agentIds]),
+        ofAgents,
       );
       const [costs, tasks] = await Promise.all([
         db
           .select({ agentId: agent, cost: COST_SUM })
           .from(sessions)
-          .where(and(seen, IN_COST_WINDOW))
+          .where(
+            and(
+              sessionScope(db, sources, ownerId, {}, viewer),
+              ofAgents,
+              IN_COST_WINDOW,
+            ),
+          )
           .groupBy(sql`1`),
         db
           .selectDistinctOn([agent], {
