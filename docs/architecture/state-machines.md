@@ -2104,7 +2104,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `purging`, `purged` | 완전히 지우는 중, 완전히 지움 |
 | `restored` | 되살림. 지우기 전 상태로 돌아왔고, 되살린 때부터 기간을 새로 잰다 |
 
-지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. `deleted` 세션을 읽기 길과 Slack 스레드에서 가리는 일, 되살리기, 완전히 지우기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. `deleted` 세션을 읽기 길에서 가리는 일, 되살리기, 완전히 지우기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
 
 ### 값
 
@@ -2153,7 +2153,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 알림 줄이 시계를 다시 시작한다 | 알림 줄은 U에 들지 않는다 | "the notice line does not start the clock again: a session told stays told" |
 | 되살리기 기간이 끝나기 전에, 또는 되살린 세션을 닫는다 | 닫는 잠금 아래에서 `deleted`이고 `purge_after` ≤ now인지 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a session restored before its days ran out is not closed" |
 | 닫으면 일을 잃는 세션을 닫는다 | 세션의 닫기가 거절한다 | "a deleted session a close would lose work of is left open, and counted held" |
-| 되살리기 기간이 끝났지만 그 사이 지우지 않는 세션이 된 것을 닫는다 | 닫는 잠금 아래에서 지우지 않는 세션인지 다시 보고, 그러면 `waiting`으로 세어 다음 run이 다시 본다. 복구 결정을 기다리는 세션은 세션의 닫기가 그보다 먼저 거절해 `held`로 센다 | "a deleted session waiting on a person's answer is not closed when its restore days ran out", "a deleted session with work running is not closed when its restore days ran out", "a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", "a deleted session waiting on a recovery decision is not closed either, and is counted held" |
+| 되살리기 기간이 끝났지만 그 사이 지우지 않는 세션이 된 것을 닫는다 | 닫는 잠금 아래에서 지우지 않는 세션인지 다시 보고, 그러면 `waiting`으로 세어 다음 run이 다시 본다. 복구 결정을 기다리는 세션은 세션의 닫기가 그보다 먼저 거절해 `held`로 센다 | "a deleted session waiting on a person's answer is not closed when its restore days ran out", "a deleted session with work running is not closed when its restore days ran out", "a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", "a deleted session waiting on a recovery decision is not closed either, and is counted held", "a deleted session kept past its restore days by a person's answer is closed by the next run once the answer comes", "a deleted session kept by an input never answered is closed once that input's seven days end and its pass lets it go, not before" |
 | dry run에서 무엇이든 쓴다 | reconciler가 dry run에서는 단계를 부르지 않는다 | `apps/control-host/src/reconciler/reconcile.test.ts`의 "a dry run asks every pass not to write and logs what it would do" |
 
 ### 지킬 성질
@@ -2167,6 +2167,8 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 한 run이 알리는 수는 `SESSION_CLEANUPS_PER_RUN` 이하이고, 다음 run은 멈춘 곳에서 잇는다. 시험: "a run tells at most its number, and the next goes on from where it stopped".
 - receipt와 로그에는 id, 시각, 수만 있다. 제목, 글, 사람 이름이 없다. 로그 한 줄에는 세션 id도 없다. 시험: "its receipt names the system, the period and the times, and nothing a person wrote", `reconcile.test.ts`의 "runs one bounded batch and logs the affected session IDs"(정리 줄의 칸은 수뿐이다).
 - 판정 함수는 표의 모든 칸과 맞는다. 시험: `cleanup-verdict.test.ts`의 "answers as the transition table, row by row, for all 1920".
+- 가려진(`deleted`·`purging`) 세션의 Slack 스레드 글은 어떤 turn도 되지 않는다. 스레드의 마지막 link(열린 것, 없으면 가장 늦게 닫힌 것)가 가려진 세션이면, 받는 길이 stop, M1 판정, judgment buffer, 멘션 표보다 먼저 멈춘다. 세션 turn, 대화 turn queue, resume, stop을 만들지 않으므로 답하지 못한 글 표시도 남기지 않는다. 사람의 글이면 지움 한 번에 줄 하나("지워졌고 {되살릴 수 있는 끝}까지 관리자가 되살릴 수 있다")를 스레드에 넣고, 그 outbox 행에 가장 이른 글의 ts와 `held_kind` `hidden`을 적는다. 글 본문은 Werft에 두지 않는다. 되살린 뒤 열린 세션의 첫 Slack turn이 그 ts부터 Slack에서 다시 읽어 참고로 붙이고, 이때는 멘션 글도 넣는다(가려진 동안 아무것도 답하지 않았다). 봇의 글과 지움 표시가 있는 글에는 아무것도 하지 않는다. 시험: `apps/control-host/src/slack/session-handler.integration.test.ts`의 "a mention in a hidden session's thread leaves no unanswered mark and makes no turn (work open)", "a mention in a hidden session's thread leaves no unanswered mark and makes no turn (work closed)", "two posts in a hidden session's thread get one line, marked from the earlier", "the first turn after a restore reads the posts from the hidden days again from Slack, the mentions among them".
+- 가려진 세션은 작업의 PR 사건 닫기와 시간 규칙(내려놓기, 닫기)의 후보가 아니다. 되살리면 다시 후보다. 시험: `packages/db/src/sessions/task-close.test.ts`의 "pull request close: a hidden session is no candidate, and is one again once restored", "time rules: a hidden session is no candidate, and is one again once restored".
 
 ### 알려진 한계
 
@@ -2176,3 +2178,9 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 한 시간에 200개씩 알리므로, 처음 켠 설치의 오래된 세션 5만 개는 열흘쯤 걸린다.
 - 기한이 된 알림과 닫을 세션은 run마다 무작위로 200개씩 고른다. 계속 남는 세션(`held`, `waiting`)이 다른 세션을 밀어내지 않게 하려는 것이다.
 - 복구 결정을 기다리는 세션 가운데 작업이 아닌 것, 그리고 닫으면 일을 잃는 세션은 정리되지 않고 남는다. 작업의 시간 규칙에서도 남는 세션이다.
+- 가려진 세션의 스레드 줄은 권한 판정보다 앞에서 넣는다. 그래서 그 세션에 말할 권한이 없는 사람의 글에도 지움 한 번에 한 번 나갈 수 있다. 줄에는 지워졌다는 것과 되살릴 수 있는 끝만 있고 세션의 내용은 없다.
+- PR 사건 닫기와 시간 규칙은 후보 쿼리에서만 가려진 세션을 뺀다. 후보를 고른 뒤 잠그기 전에 지움 표시가 커밋되면 그 세션을 닫거나 내려놓을 수 있다.
+- Slack 받는 길이 가림을 본 뒤 세션에 글을 넣기 전에 지움 표시가 커밋되면 그 글은 turn이 된다. 세션이 가려진 세션의 새 turn을 거절하는 일은 읽기 길 가림과 함께 들어온다.
+- 위 두 틈은 기간 설정이 들어오기 전에는 열리지 않는다. 지금 reconciler는 단계에 기간 0을 주어 `deleted` 세션이 생기지 않는다.
+- 가리기 전에 이미 M1 buffer에 잡혔거나 대화 turn으로 들어간 글은 그대로 간다.
+- 닫힌 채 가려진 세션은 turn을 받지 않으므로(그 스레드의 멘션은 대화 turn이 된다), 되살린 뒤 가려진 동안의 글을 다시 읽어 붙이는 turn이 없다. DM 스레드도 지금의 멈춘 작업처럼 다시 읽지 않는다.

@@ -58,6 +58,11 @@ const closed = (row: ProposalRow): ClosedTaskProposal => ({
   turnId: row.turn_id,
 });
 
+/** The state of the proposal a turn made, as a SQL value; null for none. */
+export const taskProposalStateOfTurn = (turnId: SQL) =>
+  sql<TaskProposalState | null>`(
+    SELECT p.state FROM task_proposals p WHERE p.turn_id = ${turnId})`;
+
 export function createPostgresTaskProposalStore(
   db: Database,
 ): TaskProposalStore {

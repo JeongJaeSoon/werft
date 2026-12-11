@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  ConversationInputId,
-  ConversationTurnId,
+import {
+  type ConversationInputId,
+  type ConversationTurnId,
+  TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxEntry } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -121,7 +122,9 @@ const replies = () =>
   createPostgresConversationReplies(
     db,
     outbox(),
-    createPostgresConversationProposals(db),
+    createPostgresConversationProposals(db, {
+      openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+    }),
   );
 
 const rowsOfTurn = async (turnId: string) =>

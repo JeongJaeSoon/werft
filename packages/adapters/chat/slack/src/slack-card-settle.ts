@@ -23,6 +23,7 @@ import {
   slackSettledCard,
   slackSettledResult,
 } from "./slack-prompts.ts";
+import { slackExpiredTaskProposalMessage } from "./slack-task-proposal.ts";
 
 /** Lease 60s, takeover grace 30s, window 5 min. */
 export const SLACK_CARD_SETTLE_TIMING = {
@@ -57,12 +58,13 @@ type DrawnCard = {
 
 /**
  * What the card should show from its request as stored. Null when the
- * request is gone from the owner's sessions.
+ * request is gone from the owner's sessions; "keep" for a card left as
+ * Slack shows it.
  */
 async function drawChoice(
   store: SurfaceCardSettleStore,
   claim: SurfaceCardClaim,
-): Promise<DrawnCard | null> {
+): Promise<DrawnCard | "keep" | null> {
   // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
     kind: "input_notice",
@@ -75,6 +77,18 @@ async function drawChoice(
     blocks: guardSlackCardBlocks(claim.body.blocks ?? [], guard),
   };
   const [prefix] = claim.dedupeKey.split(":");
+  // A proposal's post loses its [Start] once the proposal expired; any other
+  // state is drawn as it was posted.
+  if (prefix === "task_proposal") {
+    if ((await store.proposalState(claim)) !== "expired") return "keep";
+    return {
+      rendered: "expired",
+      ...slackExpiredTaskProposalMessage({
+        locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+        text: claim.body.text,
+      }),
+    };
+  }
   if (prefix !== "prompt" && prefix !== "push") {
     if (await store.turnWaits(claim)) return open;
     return {
@@ -199,9 +213,10 @@ export async function settleSlackCards(deps: {
           continue;
         }
         if (
-          drawn.rendered === claim.rendered &&
-          !claim.uncertain &&
-          !claim.inherited
+          drawn === "keep" ||
+          (drawn.rendered === claim.rendered &&
+            !claim.uncertain &&
+            !claim.inherited)
         ) {
           if (await store.skip(claim)) pass.skipped += 1;
           else pass.lost += 1;
