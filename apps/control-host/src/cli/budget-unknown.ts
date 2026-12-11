@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import {
   type BudgetAccountId,
   budgetAccountIdSchema,
@@ -16,6 +15,7 @@ import {
 } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { openJobDatabase } from "../job-database.ts";
+import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 
 // An operator's view and resolve of budget reservations whose end is unknown
 // (the reconciler's unknown_at). There is no route: whoever can run a command
@@ -66,10 +66,14 @@ export type BudgetUnknownCommand =
       dryRun: boolean;
     };
 
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
+export function parseBudgetUnknownCommand(
+  argv: string[],
+): BudgetUnknownCommand {
+  const usage = (message?: string) =>
+    new BudgetUnknownUsageError(withUsage(USAGE, message));
+  const parsed = readArgs(
+    argv,
+    {
       account: { type: "string" },
       call: { type: "string", multiple: true },
       by: { type: "string" },
@@ -78,22 +82,8 @@ function parse(argv: string[]) {
       limit: { type: "string" },
       "dry-run": { type: "boolean" },
     },
-    allowPositionals: true,
-    strict: true,
-  });
-}
-
-export function parseBudgetUnknownCommand(
-  argv: string[],
-): BudgetUnknownCommand {
-  const usage = (message?: string) =>
-    new BudgetUnknownUsageError(message ? `${message}\n${USAGE}` : USAGE);
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch {
-    throw usage("unknown option or argument, or an option without its value");
-  }
+    () => usage(UNREADABLE_ARGS),
+  );
   const [command, ...extra] = parsed.positionals;
   if ((command !== "list" && command !== "resolve") || extra.length > 0) {
     throw usage();

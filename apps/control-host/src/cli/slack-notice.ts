@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import {
   agentIdSchema,
   type ConversationRollout,
@@ -10,6 +9,7 @@ import { type Database, setConversationRollout } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { eq } from "drizzle-orm";
 import { openJobDatabase } from "../job-database.ts";
+import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 
 // Shows and changes an agent's conversation switch. The Slack notice
 // approval it once listed is retired, and its rows are not read.
@@ -42,13 +42,12 @@ export type SlackNoticeCommand =
 
 export function parseSlackNoticeCommand(argv: string[]): SlackNoticeCommand {
   const usage = (message?: string) =>
-    new SlackNoticeUsageError(message ? `${message}\n${USAGE}` : USAGE);
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch {
-    throw usage("unknown option or argument, or an option without its value");
-  }
+    new SlackNoticeUsageError(withUsage(USAGE, message));
+  const parsed = readArgs(
+    argv,
+    { agent: { type: "string" }, rollout: { type: "string" } },
+    () => usage(UNREADABLE_ARGS),
+  );
   const [command, ...extra] = parsed.positionals;
   const { agent, rollout } = parsed.values;
   if (extra.length > 0) throw usage();
@@ -71,18 +70,6 @@ export function parseSlackNoticeCommand(argv: string[]): SlackNoticeCommand {
     return { command, agentId: id.data };
   }
   throw usage();
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
-      agent: { type: "string" },
-      rollout: { type: "string" },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 export type SlackNoticeIo = {

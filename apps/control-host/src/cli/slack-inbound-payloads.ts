@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import {
   countSlackInboundPayloads,
   type Database,
@@ -6,6 +5,7 @@ import {
 } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { openJobDatabase } from "../job-database.ts";
+import { readArgs, withUsage } from "./cli-args.ts";
 
 /** Part of the CLI contract: the docs branch on these. */
 export const SLACK_INBOUND_PAYLOADS_EXIT = {
@@ -42,18 +42,13 @@ export function parseSlackInboundPayloadsCommand(argv: string[]): {
   batchSize: number;
 } {
   const usage = (message: string) =>
-    new SlackInboundPayloadsUsageError(`${message}\n${USAGE}`);
-  let values: { "batch-size"?: string };
-  try {
-    ({ values } = parseArgs({
-      args: argv,
-      options: { "batch-size": { type: "string" } },
-      strict: true,
-      allowPositionals: false,
-    }));
-  } catch {
-    throw usage(`unknown argument: ${argv.join(" ")}`);
-  }
+    new SlackInboundPayloadsUsageError(withUsage(USAGE, message));
+  const { values } = readArgs(
+    argv,
+    { "batch-size": { type: "string" } },
+    () => usage(`unknown argument: ${argv.join(" ")}`),
+    { positionals: false },
+  );
   const raw = values["batch-size"];
   if (raw === undefined) {
     return { batchSize: SLACK_INBOUND_PAYLOADS_DEFAULT_BATCH };

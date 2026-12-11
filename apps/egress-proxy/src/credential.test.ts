@@ -1015,6 +1015,7 @@ type LedgerRequest = {
   exchange_id: string;
   session_id?: string;
   attempt_id?: string;
+  judgment_id?: string;
   reserve?: Record<string, unknown>;
   /** The x-werft-exchange-call header, when sent. */
   call?: string;
@@ -5613,6 +5614,101 @@ describe("startCredentialProxy", () => {
         output_tokens: 0,
         estimated: false,
       });
+    });
+
+    const decided = () =>
+      Response.json({ model: "gpt-6-luna", usage: { input_tokens: 600 } });
+
+    test("a judgment call opens its exchange before it goes upstream, under its judgment and no session, and its report carries the same id", async () => {
+      const up = upstream(() => decided());
+      // Answered slowly: a proxy that did not wait would have gone upstream.
+      let seenAtOpen = -1;
+      const auth = authorizer(
+        () => judgmentGrant(`http://upstream.test:${up.port}`),
+        undefined,
+        async () => {
+          await Bun.sleep(200);
+          seenAtOpen = up.seen.length;
+          return Response.json({ state: "open" }, { status: 201 });
+        },
+      );
+      const server = proxy(auth.url, up.port);
+      const response = await decide(server.port, WORKER_TOKEN);
+      expect(response.status).toBe(200);
+      await response.json();
+      expect(seenAtOpen).toBe(0);
+      await until(() => auth.reported.length === 1);
+      expect(auth.ledgered).toEqual([
+        {
+          op: "open",
+          exchange_id: auth.reported[0]?.exchange_id ?? "",
+          judgment_id: "judg-1",
+          reserve: expect.objectContaining({
+            model: "gpt-6-luna",
+            input_tokens: '{"model":"gpt-6-luna"}'.length,
+            estimated: true,
+          }),
+        },
+      ]);
+    });
+
+    test("a judgment call the ledger does not open is answered 503, never sent, and released", async () => {
+      const up = upstream(() => decided());
+      // An API from before judgments had a ledger.
+      const auth = authorizer(
+        () => judgmentGrant(`http://upstream.test:${up.port}`),
+        undefined,
+        () => Response.json({ code: "BAD_REQUEST" }, { status: 400 }),
+      );
+      const server = proxy(auth.url, up.port);
+      const response = await decide(server.port, WORKER_TOKEN);
+      expect(response.status).toBe(503);
+      await response.body?.cancel();
+      await until(() => auth.ledgered.length === 2);
+      const [open, release] = auth.ledgered;
+      expect(open?.judgment_id).toBe("judg-1");
+      expect(release).toEqual({ ...open, op: "release" } as LedgerRequest);
+      expect(up.seen).toEqual([]);
+      expect(auth.reported).toEqual([]);
+    });
+
+    test("a judgment call the provider answered with an error is released, never reported", async () => {
+      const up = upstream(() =>
+        Response.json({ error: { type: "server_error" } }, { status: 500 }),
+      );
+      const auth = authorizer(() =>
+        judgmentGrant(`http://upstream.test:${up.port}`),
+      );
+      const server = proxy(auth.url, up.port);
+      const response = await decide(server.port, WORKER_TOKEN);
+      expect(response.status).toBe(500);
+      await response.body?.cancel();
+      await until(() => auth.ledgered.length === 2);
+      expect(auth.ledgered.map((one) => one.op)).toEqual(["open", "release"]);
+      expect(auth.ledgered[1]?.judgment_id).toBe("judg-1");
+      expect(auth.reported).toEqual([]);
+    });
+
+    test("a judgment call cut once it reached the upstream, before any answer, is cut in the ledger", async () => {
+      const up = upstream(() => new Promise<Response>(() => {}));
+      const auth = authorizer(() =>
+        judgmentGrant(`http://upstream.test:${up.port}`),
+      );
+      const deadline = new AbortController();
+      const server = proxy(auth.url, up.port, {
+        exchangeDeadline: () => deadline.signal,
+      });
+      const answering = decide(server.port, WORKER_TOKEN);
+      await until(() => up.seen.length === 1);
+      deadline.abort(new Error("exchange deadline"));
+      const response = await answering;
+      expect(response.status).toBe(502);
+      await response.body?.cancel();
+      const [open, cut] = auth.ledgered;
+      expect(open?.judgment_id).toBe("judg-1");
+      expect(cut).toEqual({ ...open, op: "cut" } as LedgerRequest);
+      expect(auth.ledgered).toHaveLength(2);
+      expect(auth.reported).toEqual([]);
     });
   });
 
