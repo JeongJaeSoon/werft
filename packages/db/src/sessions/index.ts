@@ -2,6 +2,7 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
+export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";

@@ -207,6 +207,8 @@ import {
   listSessionAchievementsResponseSchema,
   listSessionCheckpointsQuerySchema,
   listSessionCheckpointsResponseSchema,
+  listSessionCleanupsQuerySchema,
+  listSessionCleanupsResponseSchema,
   listSessionEgressDenialsQuerySchema,
   listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
@@ -343,6 +345,8 @@ import {
   resendDmMirrorResponseSchema,
   resolveSlackBindingRequestSchema,
   resolveSlackBindingResponseSchema,
+  restoreSessionCleanupParamsSchema,
+  restoreSessionCleanupResponseSchema,
   resumeSessionRequestSchema,
   resumeSessionResponseSchema,
   retryGitHubWebhookUpdatesRequestSchema,
@@ -527,6 +531,7 @@ const requestComponents = {
   ListMyTeamsQuery: listMyTeamsQuerySchema,
   ListMembersQuery: listMembersQuerySchema,
   ListTakeoversQuery: listTakeoversQuerySchema,
+  ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
   TimelineQuery: timelineQuerySchema,
   LimitsQuery: limitsQuerySchema,
@@ -669,6 +674,8 @@ const responseComponents = {
   SetSessionShareResponse: setSessionShareResponseSchema,
   AuditReadResponse: auditReadResponseSchema,
   ListAdminSessionsResponse: listAdminSessionsResponseSchema,
+  ListSessionCleanupsResponse: listSessionCleanupsResponseSchema,
+  RestoreSessionCleanupResponse: restoreSessionCleanupResponseSchema,
   StartSlackLinkResponse: startSlackLinkResponseSchema,
   SlackLinkCallbackResponse: slackLinkCallbackResponseSchema,
   ListLinkedAccountsResponse: listLinkedAccountsResponseSchema,
@@ -4636,6 +4643,69 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     success: { status: 200, schema: "ListAdminSessionsResponse" },
     errors: [401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/session-cleanups",
+    operationId: "listSessionCleanups",
+    tag: "Admin",
+    summary: "The sessions the unused-session cleanup told, hid or put off",
+    description:
+      "Admins. `state=notified` lists the sessions told they go, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those being purged, soonest purge first; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/admin/session-cleanups/{session_id}/restore` can still bring a session back. `title` is null for a session behind a private channel or a DM. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.",
+    auth: "session",
+    query: "ListSessionCleanupsQuery",
+    success: {
+      status: 200,
+      schema: "ListSessionCleanupsResponse",
+      description: "One page of the list asked for, and the counts.",
+      example: {
+        counts: { notified: 1, deleted: 0, purging: 0, purged: 3, deferred: 0 },
+        items: [
+          {
+            session_id: EXAMPLE_SESSION_ID,
+            state: "notified",
+            title: "Fix the flaky checkout test",
+            agent_id: EXAMPLE_AGENT_ID,
+            requested_by_user_id: EXAMPLE_USER_ID,
+            slack_permalink: null,
+            last_used_at: "2026-08-02T09:00:00Z",
+            notified_at: "2026-11-02T09:00:00Z",
+            delete_after: "2026-11-09T09:00:00Z",
+            slack_notice: "sent",
+            deleted_at: null,
+            purge_after: null,
+            restorable: false,
+            deferred_at: null,
+            deferred_reason: null,
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/session-cleanups/{session_id}/restore",
+    operationId: "restoreSessionCleanup",
+    tag: "Admin",
+    summary: "Bring back a session the unused-session cleanup hid",
+    description:
+      "Admins, signed in. Brings back, as it was, a session the cleanup deleted, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not deleted (told only, being purged or purged), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "RestoreSessionCleanupResponse",
+      description: "The session is back, since `restored_at`.",
+      example: {
+        session_id: EXAMPLE_SESSION_ID,
+        state: "restored",
+        restored_at: "2026-11-12T10:30:00Z",
+      },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
   },
   {
     method: "post",
@@ -11490,6 +11560,8 @@ function queryParameters(schema: JsonSchema, operation: string) {
 
 function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
+  if (path.startsWith("/v1/admin/session-cleanups/"))
+    return restoreSessionCleanupParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
   if (path.includes("{binding_id}")) return credentialBindingParamsSchema;
   if (path.startsWith("/v1/workspace/variables/{name}"))

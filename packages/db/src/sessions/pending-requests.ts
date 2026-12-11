@@ -60,6 +60,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
   type ControlStageMeasure,
@@ -605,7 +606,15 @@ function openRows(
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
     .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
     .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-    .where(and(where, sourceKept(sources)))
+    .where(
+      and(
+        where,
+        sourceKept(sources),
+        // The cleanup of unused sessions keeps out only a request still
+        // before its expiry: one held past it can stand on a hidden session.
+        sql`NOT ${sessionCleanedUp(sql`${sessions.id}`)}`,
+      ),
+    )
     .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
   return limit === undefined ? query : query.limit(limit);
 }
