@@ -7,7 +7,10 @@ import {
   type TaskProposalId,
   type TaskProposalStartResult,
 } from "@werft-ai/contracts";
-import type { AuthorizationPolicy } from "../access-control/index.ts";
+import {
+  type AuthorizationPolicy,
+  SessionServiceError,
+} from "../access-control/index.ts";
 import { type InboundContext, inboundHandling } from "../surface/index.ts";
 import type {
   SessionLinkRecord,
@@ -17,6 +20,7 @@ import {
   type ConversationTaskStore,
   callerOf,
   openThreadTask,
+  RETRYABLE_SESSION_CODES,
   taskRefusalNotice,
   taskTerms,
 } from "./conversation-tasks.ts";
@@ -26,7 +30,7 @@ import type {
   TaskProposalStore,
 } from "./ports/task-proposal-store.ts";
 import { isStoredSourceSet } from "./source-sets.ts";
-import type { ThreadSessionRouter } from "./thread-sessions.ts";
+import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
 /** A press of a proposal's [Start], as Slack sent it. */
 export type TaskProposalPress = {
@@ -64,8 +68,9 @@ export type ProposalPressPlace = Pick<
  * expires the proposal instead.
  *
  * A proposal started whose session did not open (a session refusal that
- * waiting may clear, or a stop in between) has its session opened by its
- * starter's next press: the thread's link keys the session, so it is one.
+ * waiting may clear, of which its starter is told, or a stop in between) has
+ * its session opened by its starter's next press: the thread's link keys the
+ * session, so it is one.
  */
 export async function startTaskProposal(
   deps: {
@@ -238,42 +243,56 @@ export async function startTaskProposal(
   let sessionId =
     link.sessionId === null ? null : parseSessionId(link.sessionId);
   if (sessionId === null) {
-    const opened = await openThreadTask(
-      { threads: deps.threads, store: deps.tasks },
-      callerOf(
-        judged.subject,
-        {
-          workspaceId: proposal.workspaceId,
-          requesterUserId: starter,
-          thread: { installationId: thread.installationId },
-        },
-        requestId,
-      ),
-      link,
+    const caller = callerOf(
+      judged.subject,
       {
-        message: proposal.draft.goal,
-        ...(proposal.draft.repository === null
-          ? {}
-          : { repositoryId: proposal.draft.repository }),
-        shareScope: proposal.shareScope ?? undefined,
-        parent: { conversationId: proposal.conversationId },
-        origin: messageOrigin(
-          {
-            team_id: thread.teamId,
-            channel_id: thread.channelId,
-            ts: proposal.sourceTs,
-            thread_ts:
-              thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
-            permalink: null,
-          },
-          {
-            topic: { topicId: proposal.topicId, engagement: "proactive" },
-            sources: proposal.sources,
-          },
-        ),
-        task: taskTerms(proposal.draft.goal, proposal.draft),
+        workspaceId: proposal.workspaceId,
+        requesterUserId: starter,
+        thread: { installationId: thread.installationId },
       },
+      requestId,
     );
+    const opening: ThreadOpening = {
+      message: proposal.draft.goal,
+      ...(proposal.draft.repository === null
+        ? {}
+        : { repositoryId: proposal.draft.repository }),
+      shareScope: proposal.shareScope ?? undefined,
+      parent: { conversationId: proposal.conversationId },
+      origin: messageOrigin(
+        {
+          team_id: thread.teamId,
+          channel_id: thread.channelId,
+          ts: proposal.sourceTs,
+          thread_ts:
+            thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
+          permalink: null,
+        },
+        {
+          topic: { topicId: proposal.topicId, engagement: "proactive" },
+          sources: proposal.sources,
+        },
+      ),
+      task: taskTerms(proposal.draft.goal, proposal.draft),
+    };
+    let opened: Awaited<ReturnType<typeof openThreadTask>>;
+    try {
+      opened = await openThreadTask(
+        { threads: deps.threads, store: deps.tasks },
+        caller,
+        link,
+        opening,
+      );
+    } catch (error) {
+      // Only its starter gets this far: their next press carries it on.
+      if (
+        error instanceof SessionServiceError &&
+        RETRYABLE_SESSION_CODES.has(error.code)
+      ) {
+        return failed({ message: "proposalStartUnfinished" }, error.code);
+      }
+      throw error;
+    }
     if (!("sessionId" in opened)) {
       return failed(
         opened.line === null ? null : { message: opened.line },

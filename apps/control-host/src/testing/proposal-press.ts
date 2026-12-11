@@ -2,8 +2,8 @@
 // open in one of its threads, members whose Slack accounts link to them, and
 // the API role's interactions wired over the database as the role wires them.
 // Slack, the policy and the session service are stand-ins: the policy allows
-// everything, and a created session is a real session row so what points at
-// it holds.
+// everything unless a test decides otherwise, and a created session is a real
+// session row so what points at it holds.
 import { createHmac, randomUUID } from "node:crypto";
 import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
 import {
@@ -173,7 +173,13 @@ export type ProposalPressStage = Awaited<ReturnType<typeof proposalPressStage>>;
  * what it was asked and told kept: sessions created, ephemeral lines, the
  * policy's requests, and the result each handled press logged.
  */
-export function wiredProposalPresses(db: Database, stage: ProposalPressStage) {
+export function wiredProposalPresses(
+  db: Database,
+  stage: ProposalPressStage,
+  /** The policy's answer to a request; allow by default. */
+  decide: (request: AuthorizationRequest) => AuthorizationDecision = () =>
+    allow,
+) {
   const signingSecret = randomUUID();
   const slackAppId = randomUUID();
   const sink = new MemoryLogSink();
@@ -258,7 +264,7 @@ export function wiredProposalPresses(db: Database, stage: ProposalPressStage) {
     authorization: {
       authorize: async (request: AuthorizationRequest) => {
         asked.push(request);
-        return allow;
+        return decide(request);
       },
       refuse: async () => {
         throw new Error("no press here is refused before the policy");

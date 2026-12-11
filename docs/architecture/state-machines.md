@@ -2018,7 +2018,12 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 비공개 채널에서 온 누름은 Slack이 서명한 그 채널의 누름이라 정책이 멤버로 읽는다. 그래서 멤버가 아닌 사람의 누름은 그 채널에서 생기지 않고, 다른 채널·스레드에서 온 누름은 1에서 `unavailable`이다.
 
-알려진 한계: 시작됨으로 옮긴 뒤 세션을 열기 전에 프로세스가 멈추면 `started_session_id`가 빈 시작됨 행이 남는다. 같은 사람이 다시 누르면 세션 열기만 다시 하고(세션은 스레드 링크의 id로 열려 두 번 생기지 않는다), 다른 사람의 누름은 `already_started`다. 아무도 다시 누르지 않으면 빈 채로 남는다.
+세션을 열다 기다리면 풀릴 거절(`RETRYABLE_SESSION_CODES`)을 받으면, 시작한 사람에게만 "지금은 시작을 마치지 못했다. 잠시 뒤 다시 누르면 이어서 연다"(`proposalStartUnfinished`)를 알린다. 제안은 시작됨 그대로이고 누름의 답은 `started`다.
+
+알려진 한계:
+
+- 시작됨으로 옮긴 뒤 세션을 열기 전에 프로세스가 멈추면 `started_session_id`가 빈 시작됨 행이 남는다. 같은 사람이 다시 누르면 세션 열기만 다시 하고(세션은 스레드 링크의 id로 열려 두 번 생기지 않는다), 다른 사람의 누름은 `already_started`다. 아무도 다시 누르지 않으면 빈 채로 남는다.
+- 세션을 여는 최종 거절(링크를 되돌림)로 그 사람이 `taskFailed` 같은 거절 줄을 받은 뒤에도, 같은 사람이 다시 누르면 새 링크로 다시 판정받고 열린다.
 
 ### 제안하는 결정
 
@@ -2063,7 +2068,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 같은 스레드의 제안이 만료된 뒤, 그 만료 시각보다 앞선 글을 신호로 다시 제안한다 | 열지 않는다(`expired_without_new_signal`). 만료 시각이나 그 뒤에 올라온 글만 새 신호다. 만료된 제안이 여럿이면 가장 늦은 만료 시각이 기준이다 | "after an expired proposal only a message posted at or after its expiry is a new signal", "a row still open at its expiry counts as expired: 1 ms before it is open, at it an old message is no new signal", "the latest expiry in this thread decides what is new", 효과: "after an expired proposal only a message posted since is proposed on: expired_without_new_signal for an older one" |
 | 시작됨인 제안을 다시 시작한다(두 사람이 함께 누름 포함) | 작업을 더 열지 않는다. 누름의 답은 `already_started`이고, 진 사람에게 "이미 시작됨"을 알린다. 제안 하나에서 열리는 작업은 하나다 | 저장: "start moves an open proposal to started once; the second press is already_started", 저장: "two presses at once start it once", 입구: "a second press, at once or later, is already_started and opens no second task", 배선: "another member pressing after the start opens nothing and is told it already started", 배선: "two members pressing at once open one task; the other is told it already started"(PostgreSQL) |
 | 만료 시각부터의 누름 | 작업을 열지 않는다. 누름의 답은 `expired`다 | 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable", 저장: "a press read on the database's clock at exactly the expiry is expired; a millisecond before it starts", 입구: "a press the store finds past the expiry is expired, and opens nothing" |
-| 누른 사람이 요청자가 될 수 없는데 시작한다(`spawn_task`와 같은 판정: 연결된 계정, `task.spawn`, 비공개 채널의 멤버) | 작업을 열지 않는다. 누름의 답은 `refused`이고 누른 사람에게만 까닭을 알린다. 제안은 열림 그대로다 | 입구: "a presser refused as their mention would be (%s) starts nothing and is told why alone"(연결된 계정 없음, 채널의 천장, 비공개 채널의 멤버 판정), 입구: "a presser without task.spawn starts nothing and is told so, the proposal left open" |
+| 누른 사람이 요청자가 될 수 없는데 시작한다(`spawn_task`와 같은 판정: 연결된 계정, `task.spawn`, 비공개 채널의 멤버) | 작업을 열지 않는다. 누름의 답은 `refused`이고 누른 사람에게만 까닭을 알린다. 제안은 열림 그대로다 | 입구: "a presser refused as their mention would be (%s) starts nothing and is told why alone"(연결된 계정 없음, 채널의 천장, 비공개 채널의 멤버 판정), 입구: "a presser without task.spawn starts nothing and is told so, the proposal left open", 배선: "a presser a mention of theirs would refuse starts nothing, though task.spawn would allow them: judged on the release, refused, no session, the proposal open" |
 | 거둠인 제안의 누름 | 작업을 열지 않는다. 누름의 답은 `unavailable`이고 제안은 거둠 그대로다 | 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable" |
 | 시작됨·만료됨·거둠에서 나가는 전이 | 없다. 끝 상태다. 저장의 세 길은 모두 `open` 행만 옮긴다 | 저장: "expireDue closes open proposals at or past their expiry alone, the earliest first, as many as asked"(시작됨은 그대로), 저장: "withdrawOfSource withdraws the open proposals with that message among their sources, in that channel alone"(시작됨은 그대로), 저장: "a press at or past the expiry is expired; withdrawn, another agent's or unknown is unavailable"(만료됨·거둠은 시작되지 않음) |
 

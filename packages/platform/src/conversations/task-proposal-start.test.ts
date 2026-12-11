@@ -416,22 +416,32 @@ describe("a press of a proposal's [Start]", () => {
     expect(recorded).toEqual([]);
   });
 
-  test("a refusal waiting may clear is thrown; the starter's next press opens the task, anyone else's is already_started", async () => {
+  test("a refusal waiting may clear tells its starter alone to press again; their next press opens the task, anyone else's is already_started", async () => {
     openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
-    await expect(run()).rejects.toThrow("busy");
+    expect(await run()).toBe("started");
+    expect(told).toEqual([{ message: "proposalStartUnfinished" }]);
     expect(proposal.state).toBe("started");
+    expect(dropped).toEqual([]);
     expect(recorded).toEqual([]);
 
     openError = null;
     judgment = { status: "allowed", subject: subjectOf(presser()) };
     expect(await run()).toBe("already_started");
     expect(opened).toHaveLength(1);
+    expect(told).toHaveLength(1);
 
     judgment = { status: "allowed", subject: subjectOf(PRESSER) };
     expect(await run()).toBe("started");
     expect(opened).toHaveLength(2);
     expect(recorded).toHaveLength(1);
     expect(await run()).toBe("already_started");
+  });
+
+  test("an error that is no session refusal is thrown, the proposal started for its starter's next press", async () => {
+    openError = new Error("store down");
+    await expect(run()).rejects.toThrow("store down");
+    expect(told).toEqual([]);
+    expect(proposal.state).toBe("started");
   });
 
   test("a session made before the stop is the task: the starter's next press writes it and opens none", async () => {

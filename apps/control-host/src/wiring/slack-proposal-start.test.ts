@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import {
+  type AuthorizationDecision,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -62,6 +65,41 @@ describe("a proposal's [Start] through the API role's interactions", () => {
     expect(row?.started_by_user_id).toBe(userId);
     expect(row?.started_session_id).toBe(made?.sessionId ?? "none");
     expect(wired.ephemerals).toEqual([]);
+  });
+
+  test("a presser a mention of theirs would refuse starts nothing, though task.spawn would allow them: judged on the release, refused, no session, the proposal open", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "session.submit"
+        ? ({
+            outcome: "deny",
+            reason_code: "credential_unbound",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : ({
+            outcome: "allow",
+            reason_code: "role",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision),
+    );
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+
+    const judged = wired.asked.filter(
+      (request) => request.action === "session.submit",
+    );
+    expect(judged).toHaveLength(1);
+    expect(judged[0]?.resource).toMatchObject({
+      kind: "surface_binding",
+      release_id: stage.releaseId,
+    });
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+    expect(wired.ephemerals).toEqual([
+      { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en.taskNoRight },
+    ]);
   });
 
   test("another member pressing after the start opens nothing and is told it already started", async () => {
