@@ -307,6 +307,7 @@ describe("runtime profiles", () => {
       NODE_EXTRA_CA_CERTS: "/etc/egress/ca.pem",
       NODE_OPTIONS: "--must-not-pass",
       NODE_TLS_REJECT_UNAUTHORIZED: "0",
+      NODE_USE_ENV_PROXY: "1",
       NO_PROXY: "localhost,127.0.0.1,::1",
       PATH: "/bin",
       SSL_CERT_FILE: "/must/not/pass",
@@ -324,6 +325,8 @@ describe("runtime profiles", () => {
       HTTP_PROXY: "http://egress-proxy:3128",
       HTTPS_PROXY: "http://egress-proxy:3128",
       LANG: "en_US.UTF-8",
+      // What makes a tool's bun or node script follow the proxy variables.
+      NODE_USE_ENV_PROXY: "1",
       NO_PROXY: "localhost,127.0.0.1,::1",
       PATH: "/bin",
       TMPDIR: expect.any(String),
@@ -379,6 +382,7 @@ describe("runtime profiles", () => {
     expect("HTTPS_PROXY" in environment).toBe(false);
     expect("HTTP_PROXY" in environment).toBe(false);
     expect("NO_PROXY" in environment).toBe(false);
+    expect("NODE_USE_ENV_PROXY" in environment).toBe(false);
   });
 
   test("uses the profile-specific LiteLLM authentication transport", () => {

@@ -1,20 +1,44 @@
 import { describe, expect, test } from "bun:test";
 import {
   createEgressForwardService,
+  type EgressForwardMove,
   type EgressForwardServiceDeps,
+  egressClientAddressOf,
   forwardHostOf,
 } from "./egress-forward-service.ts";
-import type { EgressForwardFinding } from "./ports/egress-forward.ts";
+import type {
+  EgressClientAddress,
+  EgressForwardBindFinding,
+  EgressForwardFinding,
+  EgressForwardRevocation,
+} from "./ports/egress-forward.ts";
 
 const WORKSPACE = crypto.randomUUID();
+const ATTEMPT = crypto.randomUUID();
+const SESSION = crypto.randomUUID();
+
+const address = (text: string): EgressClientAddress => {
+  const parsed = egressClientAddressOf(text);
+  if (parsed === null) throw new Error(`${text} is no address`);
+  return parsed;
+};
 
 function service(
   finding: EgressForwardFinding,
   over: Partial<EgressForwardServiceDeps> = {},
+  bindFinding: EgressForwardBindFinding = { outcome: "held" },
+  revocation: EgressForwardRevocation = {
+    revoked: true,
+    attemptId: ATTEMPT,
+    sessionId: SESSION,
+  },
 ) {
   const calls: string[] = [];
   const recorded: Array<{ host: string; port: number }> = [];
   const found: Array<{ host: string; port: number }> = [];
+  const bound: string[] = [];
+  const revokes: Array<{ first: string; host: string; port: number }> = [];
+  const moves: EgressForwardMove[] = [];
   const deps: EgressForwardServiceDeps = {
     read: {
       async find({ host, port }) {
@@ -22,6 +46,21 @@ function service(
         found.push({ host, port });
         return finding;
       },
+    },
+    binding: {
+      async bind({ client }) {
+        calls.push("bind");
+        bound.push(client);
+        return bindFinding;
+      },
+      async revoke({ first, host, port }) {
+        calls.push("revoke");
+        revokes.push({ first, host, port });
+        return revocation;
+      },
+    },
+    revoked(move) {
+      moves.push(move);
     },
     async credentialRoute() {
       calls.push("credentialRoute");
@@ -44,10 +83,19 @@ function service(
     ...over,
   };
   const tokenHash = crypto.getRandomValues(new Uint8Array(32));
-  const answer = (host = "api.example.com", port = 443) =>
-    createEgressForwardService(deps).answer({ tokenHash, host, port });
-  return { answer, calls, recorded, found };
+  const answer = (
+    host = "api.example.com",
+    port = 443,
+    client = address("10.0.3.2"),
+  ) =>
+    createEgressForwardService(deps).answer({ tokenHash, host, port, client });
+  return { answer, calls, recorded, found, bound, revokes, moves };
 }
+
+const STALE = {
+  kind: "answer",
+  answer: { decision: "deny", reason: "stale" },
+} as const;
 
 const LISTED = (network: "public" | "private"): EgressForwardFinding => ({
   outcome: "listed",
@@ -90,7 +138,7 @@ describe("the proxy's question about a destination", () => {
       answer: { decision: "deny", reason: "not_listed" },
     });
     expect(recorded).toEqual([{ host: "api.example.com", port: 443 }]);
-    expect(calls).toEqual(["find"]);
+    expect(calls).toEqual(["find", "bind"]);
   });
 
   test("a dead token or a lost session is answered stale and recorded nowhere", async () => {
@@ -120,7 +168,7 @@ describe("the proxy's question about a destination", () => {
       answer: { decision: "deny", reason: "credential_route" },
     });
     expect(recorded).toEqual([{ host: "mcp.example.com", port: 443 }]);
-    expect(calls).toEqual(["find", "credentialRoute"]);
+    expect(calls).toEqual(["find", "bind", "credentialRoute"]);
   });
 
   test("untold installation hosts hold the answer", async () => {
@@ -168,6 +216,101 @@ describe("the proxy's question about a destination", () => {
       kind: "answer",
       answer: { decision: "deny", reason: "not_listed" },
     });
-    expect(calls).toEqual(["find", "recordFailed"]);
+    expect(calls).toEqual(["find", "bind", "recordFailed"]);
+  });
+});
+
+describe("the token held to the address that first asked", () => {
+  test("the first address, and the same one again, is judged on", async () => {
+    const { answer, bound, revokes, moves } = service(LISTED("public"));
+    expect((await answer()).kind).toBe("answer");
+    expect(await answer()).toMatchObject({
+      answer: { decision: "allow" },
+    });
+    expect(bound).toEqual(["10.0.3.2", "10.0.3.2"]);
+    expect(revokes).toEqual([]);
+    expect(moves).toEqual([]);
+  });
+
+  test("another address revokes the token, refuses, and is told once", async () => {
+    const { answer, calls, recorded, revokes, moves } = service(
+      LISTED("public"),
+      {},
+      { outcome: "moved", first: address("10.0.3.2") },
+    );
+    expect(await answer("api.example.com", 443, address("10.0.9.9"))).toEqual(
+      STALE,
+    );
+    expect(calls).toEqual(["find", "bind", "revoke"]);
+    expect(revokes).toEqual([
+      { first: "10.0.3.2", host: "api.example.com", port: 443 },
+    ]);
+    // The revocation writes the session's refusal itself.
+    expect(recorded).toEqual([]);
+    expect(moves).toEqual([
+      {
+        attemptId: ATTEMPT,
+        sessionId: SESSION,
+        firstAddress: address("10.0.3.2"),
+        otherAddress: address("10.0.9.9"),
+        host: "api.example.com",
+        port: 443,
+      },
+    ]);
+  });
+
+  test("another address revokes it even for a destination with no row", async () => {
+    const { answer, calls, recorded } = service(
+      { outcome: "unlisted" },
+      {},
+      { outcome: "moved", first: address("10.0.3.2") },
+    );
+    expect(await answer("API.example.com")).toEqual(STALE);
+    expect(calls).toEqual(["find", "bind", "revoke"]);
+    expect(recorded).toEqual([]);
+  });
+
+  test("a revocation another question made first is not told again", async () => {
+    const { answer, moves } = service(
+      LISTED("public"),
+      {},
+      { outcome: "moved", first: address("10.0.3.2") },
+      { revoked: false },
+    );
+    expect(await answer("api.example.com", 443, address("10.0.9.9"))).toEqual(
+      STALE,
+    );
+    expect(moves).toEqual([]);
+  });
+
+  test("a token gone between the two reads is answered stale", async () => {
+    const { answer, calls } = service(
+      LISTED("public"),
+      {},
+      { outcome: "gone" },
+    );
+    expect(await answer()).toEqual(STALE);
+    expect(calls).toEqual(["find", "bind"]);
+  });
+
+  test("a dead token binds nothing", async () => {
+    const { answer, bound } = service({ outcome: "invalid_token" });
+    expect(await answer()).toEqual(STALE);
+    expect(bound).toEqual([]);
+  });
+
+  test("an IPv4 peer is one address however the proxy listens", () => {
+    expect(egressClientAddressOf("10.244.1.7")).toBe(address("10.244.1.7"));
+    expect(egressClientAddressOf("::ffff:10.244.1.7")).toBe(
+      address("10.244.1.7"),
+    );
+    expect(egressClientAddressOf("::FFFF:0a f4:0107")).toBeNull();
+    expect(egressClientAddressOf("::ffff:af4:107")).toBe(address("10.244.1.7"));
+    expect(egressClientAddressOf("FD00:10:244:1:0:0:0:7")).toBe(
+      address("fd00:10:244:1::7"),
+    );
+    for (const text of ["", "undefined", "host.example", "fe80::1%eth0"]) {
+      expect(egressClientAddressOf(text)).toBeNull();
+    }
   });
 });

@@ -26,7 +26,7 @@ export type ForwardQuestion = {
   token: string;
   host: string;
   port: number;
-  /** The connection's peer, sent along; the API reads only its shape. */
+  /** The connection's peer; the API holds the token to the first that asks. */
   client: string;
 };
 
@@ -136,8 +136,10 @@ export function forwardAnswerOf(
   };
 }
 
+// The peer is part of the key: a question from another address shares no
+// answer in flight and no recheck, so the API sees every address that asks.
 const keyOf = (question: ForwardQuestion): string =>
-  `${question.token} ${question.host} ${question.port}`;
+  `${question.token} ${question.host} ${question.port} ${question.client}`;
 
 export function createForwardAllow(options: {
   authorizerUrl: string;

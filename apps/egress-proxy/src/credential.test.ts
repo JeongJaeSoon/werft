@@ -4364,6 +4364,7 @@ describe("startCredentialProxy", () => {
 
   test("a success that echoes the credential is cut off before the value", async () => {
     let mode: "header" | "body" | "split" | "encoded" = "header";
+    let sendRest: () => void = () => undefined;
     const up = upstream((request) => {
       const echoed = request.headers.get("x-api-key") ?? "";
       if (mode === "header") {
@@ -4381,11 +4382,15 @@ describe("startCredentialProxy", () => {
       const at = text.indexOf(echoed) + 5;
       return new Response(
         new ReadableStream({
-          start(controller) {
+          async start(controller) {
             const bytes = new TextEncoder().encode(text);
             if (mode === "split") {
-              // The value straddles two chunks.
+              // The value straddles two chunks, the second sent once the
+              // worker has the first.
               controller.enqueue(bytes.subarray(0, at));
+              await new Promise<void>((resolve) => {
+                sendRest = resolve;
+              });
               controller.enqueue(bytes.subarray(at));
             } else {
               controller.enqueue(bytes);
@@ -4408,13 +4413,20 @@ describe("startCredentialProxy", () => {
     expect(header.headers.get("x-debug")).toBeNull();
     expect(await header.json()).toEqual({ id: "msg_1" });
 
-    for (const shape of ["body", "split"] as const) {
-      mode = shape;
-      const response = await messages(server.port);
-      expect(response.status).toBe(200);
-      const received = await response.text().catch(() => "<broken>");
-      expect(received).not.toContain(PROVIDER_KEY);
-    }
+    // In the answer's first bytes: none of it has gone out, so the worker is
+    // told the upstream failed.
+    mode = "body";
+    const whole = await messages(server.port);
+    expect(whole.status).toBe(502);
+    expect(await whole.text()).toBe("upstream connection failed\n");
+
+    // Past bytes that went out with the head: the connection is cut there,
+    // so the worker reads a broken answer, not a short one that looks whole.
+    mode = "split";
+    const cut = await messages(server.port);
+    expect(cut.status).toBe(200);
+    sendRest();
+    expect(await cut.text().catch(() => "<broken>")).toBe("<broken>");
 
     mode = "encoded";
     expect((await messages(server.port)).status).toBe(502);

@@ -50,6 +50,7 @@ test("worker environment names retain both proxy spellings", () => {
     httpsProxyLower: "https_proxy",
     noProxy: "NO_PROXY",
     noProxyLower: "no_proxy",
+    nodeUseEnvProxy: "NODE_USE_ENV_PROXY",
     objectBucket: "S3_BUCKET",
     objectPrefix: "WORKER_OBJECT_PREFIX",
     objectRegion: "AWS_REGION",

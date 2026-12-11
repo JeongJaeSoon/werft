@@ -173,6 +173,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_skill_default_install: "Change whether new agents start with a skill",
   allow_egress_destination: "Add an allowed address",
   remove_egress_destination: "Remove an allowed address",
+  revoke_egress_token:
+    "Source address changed: no allowed addresses for the rest of this attempt",
   delete_conversation_records: "Delete conversation records",
   set_slack_allowed_bots: "Change Slack allowed bots",
   resolve_unknown_budget: "Release budget reservation with unknown end",
@@ -184,6 +186,7 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   purge_memory_file: "Permanently delete agent memory file",
   release_memory_file: "Release agent memory file from quarantine",
   erase_memory_revision: "Erase an earlier agent memory file revision",
+  delete_inactive_session: "Delete an unused session",
   set_slack_secret: "Set Slack secret",
   delete_slack_app: "Delete Slack app",
   delete_slack_secret: "Delete Slack secret",
@@ -361,6 +364,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
     "新しいエージェントへのスキルの標準インストールの変更",
   allow_egress_destination: "許可したアドレスの追加",
   remove_egress_destination: "許可したアドレスの削除",
+  revoke_egress_token:
+    "送信元アドレスの変化: この attempt の間は許可したアドレスを使えない",
   delete_conversation_records: "会話記録の削除",
   set_slack_allowed_bots: "Slack 許可ボットの変更",
   resolve_unknown_budget: "終了が不明な予算予約の解除",
@@ -372,6 +377,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   purge_memory_file: "エージェントのメモリファイルの完全削除",
   release_memory_file: "エージェントのメモリファイルの隔離解除",
   erase_memory_revision: "エージェントのメモリファイルの古い版の内容の消去",
+  delete_inactive_session: "使われていないセッションの削除",
   set_slack_secret: "Slack シークレットの保存",
   delete_slack_app: "Slack アプリの削除",
   delete_slack_secret: "Slack シークレットの削除",
