@@ -3,9 +3,9 @@ import {
   slackEventsResponseSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
+import { SessionServiceError } from "@werft-ai/platform";
 import type { SlackEventsService } from "../../../wiring/chat-slack.ts";
 import {
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   ingestThenStopClockWithin,
@@ -56,16 +56,14 @@ export function registerSlackEventRoutes(
     switch (outcome.kind) {
       case "unauthorized":
         logger?.warn("Slack event refused", { agent_id: agentId, ...retry });
-        throw new ApiHttpError(401, "UNAUTHORIZED", REFUSED);
+        throw new SessionServiceError("UNAUTHORIZED", REFUSED);
       case "bad_request":
-        throw new ApiHttpError(400, "BAD_REQUEST", "Not a Slack event");
+        throw new SessionServiceError("BAD_REQUEST", "Not a Slack event");
       case "rate_limited":
-        throw new ApiHttpError(
-          429,
+        throw new SessionServiceError(
           "RATE_LIMITED",
           "Too many Slack events, try again later",
-          true,
-          outcome.retryAfter,
+          { afterSeconds: outcome.retryAfter },
         );
       case "unavailable": {
         logger?.warn("Slack event deferred to retry", {

@@ -4,7 +4,7 @@ import {
 } from "@werft-ai/contracts";
 import type { InstructionsHeadService } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export function registerSlackInstructionsHeadRoutes(
   router: ApiRouter,
@@ -12,8 +12,9 @@ export function registerSlackInstructionsHeadRoutes(
 ) {
   apiRoute(router, "getSlackInstructionsHead", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const read = await mapped(() =>
-      service.getSlackInstructionsHead(context.get("caller"), params.id),
+    const read = await service.getSlackInstructionsHead(
+      context.get("caller"),
+      params.id,
     );
     return jsonWithSchema(
       context,
