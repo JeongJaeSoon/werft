@@ -1,0 +1,145 @@
+import type {
+  RoutineLocalDate,
+  RoutineLocalTime,
+  RoutineSchedule,
+  RoutineTimeZone,
+} from "@werft-ai/contracts";
+import {
+  instantOf,
+  type LocalDateTime,
+  localDateTimeAt,
+  resolvedTimeZone,
+} from "./zoned-time.ts";
+
+// A routine's schedule: its words and when it next runs. Pure; times are
+// epoch ms.
+
+const HOUR_MS = 3_600_000;
+
+export function parseRoutineTimeZone(value: string): RoutineTimeZone | null {
+  return resolvedTimeZone(value) as RoutineTimeZone | null;
+}
+
+export function parseRoutineLocalDate(value: string): RoutineLocalDate | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match === null) return null;
+  const [year, month, day] = match.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  if (year < 1000 || month < 1 || month > 12) return null;
+  return day >= 1 && day <= daysInMonth(year, month)
+    ? (value as RoutineLocalDate)
+    : null;
+}
+
+export function parseRoutineLocalTime(value: string): RoutineLocalTime | null {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+    ? (value as RoutineLocalTime)
+    : null;
+}
+
+export type RoutineScheduleProblem = "no_days" | "bad_day" | "bad_hours";
+
+/** Why the schedule can never run as written, or null. */
+export function routineScheduleProblem(
+  schedule: RoutineSchedule,
+): RoutineScheduleProblem | null {
+  switch (schedule.kind) {
+    case "weekly":
+      if (schedule.days.length === 0) return "no_days";
+      return schedule.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        ? null
+        : "bad_day";
+    case "monthly":
+      return Number.isInteger(schedule.day) &&
+        schedule.day >= 1 &&
+        schedule.day <= 31
+        ? null
+        : "bad_day";
+    case "every_hours":
+      return Number.isSafeInteger(schedule.hours) && schedule.hours >= 1
+        ? null
+        : "bad_hours";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The schedule's first run strictly after `afterMs`, or null when none is
+ * left (a `once` already past).
+ */
+export function nextRunAt(
+  schedule: RoutineSchedule,
+  timeZone: RoutineTimeZone,
+  afterMs: number,
+): number | null {
+  const problem = routineScheduleProblem(schedule);
+  if (problem !== null) throw new Error(`routine schedule: ${problem}`);
+  const time = clockOf(schedule.time);
+  if (schedule.kind === "once" || schedule.kind === "every_hours") {
+    const first = instantOf(timeZone, { ...dateOf(schedule.date), ...time });
+    if (first > afterMs) return first;
+    if (schedule.kind === "once") return null;
+    const step = schedule.hours * HOUR_MS;
+    return first + (Math.floor((afterMs - first) / step) + 1) * step;
+  }
+  const start = localDateTimeAt(timeZone, afterMs);
+  // Every valid calendar schedule meets a matching day within 31 days.
+  for (let offset = 0; offset <= 31; offset++) {
+    const date = new Date(Date.UTC(start.year, start.month - 1, start.day));
+    date.setUTCDate(date.getUTCDate() + offset);
+    const day = {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+    };
+    if (!runsOn(schedule, day, date.getUTCDay())) continue;
+    const at = instantOf(timeZone, { ...day, ...time });
+    if (at > afterMs) return at;
+  }
+  throw new Error("routine schedule: no run within 31 days");
+}
+
+type CalendarDay = Pick<LocalDateTime, "year" | "month" | "day">;
+
+function runsOn(
+  schedule: Exclude<RoutineSchedule, { kind: "once" | "every_hours" }>,
+  day: CalendarDay,
+  weekday: number,
+): boolean {
+  switch (schedule.kind) {
+    case "daily":
+      return true;
+    case "weekdays":
+      return weekday >= 1 && weekday <= 5;
+    case "weekly":
+      return schedule.days.some((d) => d === weekday);
+    case "monthly":
+      return (
+        day.day === Math.min(schedule.day, daysInMonth(day.year, day.month))
+      );
+  }
+}
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function dateOf(date: RoutineLocalDate): CalendarDay {
+  const [year, month, day] = date.split("-").map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  return { year, month, day };
+}
+
+function clockOf(
+  time: RoutineLocalTime,
+): Pick<LocalDateTime, "hour" | "minute"> {
+  const [hour, minute] = time.split(":").map(Number) as [number, number];
+  return { hour, minute };
+}

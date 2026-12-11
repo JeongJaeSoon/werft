@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { DatabaseServerAddressesError } from "@werft-ai/db";
 import { OutboundRefusedError } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
@@ -565,12 +565,22 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
         const asked = step;
         return later((o) => {
           const keys = o?.ok === false ? [] : (o?.addrs ?? USUAL[host] ?? []);
+          // A name that answered under five minutes ago and fails now is
+          // held at what it answered.
+          const held = reads.some(
+            (r) =>
+              r.kind === "lookup" &&
+              r.name === host &&
+              !r.failed &&
+              r.keys.length > 0 &&
+              clock - r.clock < 300_000,
+          );
           // The cache may be absent; db and the reporting proxy have to answer.
           const failed =
             o !== null &&
             (o.ok
               ? keys.includes("junk") || (keys.length === 0 && host !== "cache")
-              : host !== "cache" || o.code !== "ENOTFOUND");
+              : (host !== "cache" || o.code !== "ENOTFOUND") && !held);
           read({
             kind: "lookup",
             name: host,
@@ -729,6 +739,8 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
    * A failed read of its own, a name question asked since it began that
    * failed, a proxy answer since it began that no live report or interface
    * of its own holds or that it did not ask, or more than 256 leave none.
+   * A name question that fails while the name answered under five minutes
+   * ago is no failed read: the name is held at what it answered.
    */
   function judged(
     config: Config,
@@ -960,18 +972,41 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
       ],
     ],
     // db not found, answering nothing or what is no address; the proxy not
-    // found; the cache not answering. The cache not found is absent.
+    // found and the cache not answering, five minutes after they last
+    // answered. The cache not found is absent.
     [
       "whole",
       [
         round([CALL, to(0, fails("ENOTFOUND"), 2)]),
         round([CALL, to(0, says(), 2)]),
         round([CALL, to(0, says("10.0.0.1", "junk"), 2)]),
-        round([CALL, to(0, fails("ENOTFOUND"), 0)]),
-        round([CALL, to(0, fails("EAI_AGAIN"), 1)]),
+        round([CALL, to(0, fails("ENOTFOUND"), 0)], 300_000),
+        round([CALL, to(0, fails("EAI_AGAIN"), 1)], 300_000),
         round([CALL, to(0, fails("ENOTFOUND"), 1)]),
       ],
-      [null, null, null, null, null, AS_USUAL],
+      [
+        null,
+        null,
+        null,
+        null,
+        null,
+        ["10.0.0.1", "10.0.0.2", "10.0.0.9", "cache", "db", "proxy"],
+      ],
+    ],
+    // A name that answered under five minutes ago and now fails as a
+    // restarting process's does is held at what it answered: db, then the
+    // proxy and the cache together, then db again; at five minutes since
+    // db last answered, no list.
+    [
+      "whole",
+      [
+        round([CALL, to(0), to(0), to(0, says("10.0.0.4"))]),
+        round([CALL, to(0, fails("EAI_AGAIN"), 2)], 299_999),
+        round([CALL, to(0, fails("ENOTFOUND")), to(0, fails("EAI_AGAIN"))]),
+        round([CALL, to(0, fails("EAI_AGAIN"), 2)], 1),
+        round([CALL, to(0, fails("EAI_AGAIN"), 2)], 300_000),
+      ],
+      [MOVED, MOVED, WITH_4, AS_USUAL, null],
     ],
     // The later call is answered first, with where db moved to; the earlier
     // one, answered late with where it was, holds both.
@@ -991,23 +1026,40 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
       ],
       [WITH_4, MOVED],
     ],
-    // A call waiting on db is closed when a later question of the proxy
-    // fails; asked again, all answer.
+    // A call waiting on the proxy is closed when a later question of it
+    // fails before it ever answered; asked again, all answer.
+    [
+      "whole",
+      [
+        round([
+          CALL,
+          to(0, usual, 1),
+          to(0, usual, 1),
+          CALL,
+          to(1, fails("EAI_AGAIN")),
+        ]),
+        round([CALL]),
+      ],
+      [null, null, AS_USUAL],
+    ],
+    // A call waiting on db is not closed when a later question of the
+    // proxy, which has just answered, fails: that failure is held.
     [
       "whole",
       [
         round([CALL, to(0), to(0), CALL, to(1, fails("EAI_AGAIN"))]),
         round([CALL]),
       ],
-      [null, null, AS_USUAL],
+      [AS_USUAL, AS_USUAL, AS_USUAL],
     ],
-    // db stops answering: no list, whatever it answered. Where it moved off
-    // is held until five minutes less a millisecond, and let go at five.
+    // db answers with no address: no list, whatever it answered. Where it
+    // moved off is held until five minutes less a millisecond, and let go
+    // at five.
     [
       "whole",
       [
         round([CALL, to(0), to(0), to(0, says("10.0.0.4"))]),
-        round([CALL, to(0, fails("EAI_AGAIN"), 2)], 1),
+        round([CALL, to(0, says(), 2)], 1),
         round([CALL], 299_998),
         round([CALL], 1),
       ],
@@ -1033,11 +1085,13 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
       ],
       [null, WITH_4, WITH_4],
     ],
-    // ... db stops answering the call beside: no list for either.
+    // ... db answers the call beside with no address: no list for either.
+    // Not answering it at all, db is held at what it answered the first.
+    ["whole", [round([...waiting, CALL, to(1, says(), 2)])], [null, null]],
     [
       "whole",
       [round([...waiting, CALL, to(1, fails("EAI_AGAIN"), 2)])],
-      [null, null],
+      [AS_USUAL, AS_USUAL],
     ],
     // ... the proxy answers the call beside with an address no report
     // holds: no list for either.
@@ -1179,14 +1233,14 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
     ["no components", [round([CALL])], [["10.0.0.1", "10.0.0.9", "db"]]],
     ["no reporting", [round([CALL])], [AS_USUAL]],
     ["no direct", [round([CALL])], [AS_USUAL]],
-    // A list tells nothing. db not found is known by what it answered
-    // within the five minutes, and not after.
+    // A list tells nothing. db answering no address is known by what it
+    // answered within the five minutes, and not after.
     [
       "whole",
       [
         round([CALL, to(0), to(0), to(0, says("10.0.0.4"))]),
-        round([CALL, to(0, fails("ENOTFOUND"), 2)], 240_000),
-        round([CALL, to(0, fails("ENOTFOUND"), 2)], 120_000),
+        round([CALL, to(0, says(), 2)], 240_000),
+        round([CALL, to(0, says(), 2)], 120_000),
       ],
       [
         null,
@@ -1788,6 +1842,269 @@ describe("how long an address is remembered, and which failures are absence", ()
     ]) {
       expect([code, await failing(code)]).toEqual([code, null]);
     }
+  });
+});
+
+describe("a name that fails while its process restarts", () => {
+  const MINUTE = 60_000;
+  const failure = (code: string) => Object.assign(new Error(code), { code });
+  type Answer = string[] | Error | "hang";
+  const answering = (answer: () => Answer) => async (host: string) => {
+    const now = answer();
+    if (now === "hang") return new Promise<never>(() => {});
+    if (now instanceof Error) throw now;
+    expect(host).toBe("slack");
+    return now.map((address) => ({ address, family: 4 }));
+  };
+  // Slack as compose has it: a component that reports, whose name has to
+  // answer.
+  const slack = (deps: {
+    answer: () => Answer;
+    now: () => number;
+    reported?: () => string[];
+    told?: string[];
+  }) =>
+    createInstallationHosts({
+      names: [],
+      components: ["slack"],
+      reporting: ["slack"],
+      reported: async () => [
+        { addresses: deps.reported?.() ?? ["172.20.0.8"], live: true },
+      ],
+      interfaces: () => [],
+      lookup: answering(deps.answer),
+      now: deps.now,
+      unanswered: (host, reason, held) =>
+        deps.told?.push(`${host} | ${reason} | ${held}`),
+    });
+
+  test("a name that answered and fails on EAI_AGAIN, ENOTFOUND or a lookup past its time is held at its last address, told once", async () => {
+    let clock = 0;
+    let answer: Answer = ["172.20.0.8"];
+    const told: string[] = [];
+    const hosts = slack({ answer: () => answer, now: () => clock, told });
+    expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+    for (const code of ["EAI_AGAIN", "ENOTFOUND"]) {
+      answer = failure(code);
+      clock += 1_000;
+      expect([code, await hosts()]).toEqual([code, ["slack", "172.20.0.8"]]);
+    }
+    answer = "hang";
+    clock += 1_000;
+    jest.useFakeTimers();
+    try {
+      const late = hosts();
+      jest.advanceTimersByTime(5_000);
+      expect(await late).toEqual(["slack", "172.20.0.8"]);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(told).toEqual([
+      "slack | EAI_AGAIN, held off at its last addresses | true",
+    ]);
+  });
+
+  test("a name that never answered, or not since the API started, leaves no list", async () => {
+    for (const code of ["EAI_AGAIN", "ENOTFOUND", "ETIMEOUT"]) {
+      const hosts = slack({ answer: () => failure(code), now: () => 0 });
+      expect([code, await hosts()]).toEqual([code, null]);
+    }
+    let answer: Answer = ["172.20.0.8"];
+    const before = slack({ answer: () => answer, now: () => 0 });
+    expect(await before()).toEqual(["slack", "172.20.0.8"]);
+    answer = failure("EAI_AGAIN");
+    // What the API before the restart was answered stays with it.
+    const after = slack({ answer: () => answer, now: () => 1 });
+    expect(await after()).toBeNull();
+  });
+
+  test("failing on past five minutes since the name last answered leaves no list, told again", async () => {
+    let clock = 0;
+    let answer: Answer = ["172.20.0.8"];
+    const told: string[] = [];
+    const hosts = slack({ answer: () => answer, now: () => clock, told });
+    expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+    answer = failure("EAI_AGAIN");
+    clock = 5 * MINUTE - 1;
+    expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+    clock = 5 * MINUTE;
+    expect(await hosts()).toBeNull();
+    expect(told).toEqual([
+      "slack | EAI_AGAIN, held off at its last addresses | true",
+      "slack | EAI_AGAIN | false",
+    ]);
+  });
+
+  test("a memory that lapses between the question and the list leaves no list", async () => {
+    let clock = 0;
+    let answer: Answer = ["172.20.0.8"];
+    // The reports are read after the names were asked: the clock passes
+    // five minutes in between.
+    const hosts = slack({
+      answer: () => answer,
+      now: () => clock,
+      reported: () => {
+        if (answer instanceof Error) clock = 5 * MINUTE;
+        return ["172.20.0.8"];
+      },
+    });
+    expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+    answer = failure("EAI_AGAIN");
+    clock = 5 * MINUTE - 1;
+    expect(await hosts()).toBeNull();
+  });
+
+  test("a memory that lapses while what is asked directly is awaited leaves no list", async () => {
+    let clock = 0;
+    let answer: Answer = ["10.0.0.8"];
+    let slow = false;
+    const hosts = createInstallationHosts({
+      names: ["slack"],
+      components: [],
+      reporting: [],
+      interfaces: () => [],
+      lookup: answering(() => answer),
+      direct: [
+        async () => {
+          if (slow) clock = 5 * MINUTE;
+          return ["10.9.9.9"];
+        },
+      ],
+      now: () => clock,
+    });
+    expect([...((await hosts()) ?? [])].sort()).toEqual([
+      "10.0.0.8",
+      "10.9.9.9",
+      "slack",
+    ]);
+    answer = failure("EAI_AGAIN");
+    clock = 5 * MINUTE - 1;
+    slow = true;
+    expect(await hosts()).toBeNull();
+  });
+
+  test("a failure with a code beyond the three leaves no list, whatever the name answered a moment ago", async () => {
+    for (const code of ["ESERVFAIL", "ECONNREFUSED", "EREFUSED"]) {
+      let answer: Answer = ["172.20.0.8"];
+      const hosts = slack({ answer: () => answer, now: () => 0 });
+      expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+      answer = failure(code);
+      expect([code, await hosts()]).toEqual([code, null]);
+    }
+  });
+
+  test("a new address while held, with no report of it, leaves no list; once reported, the old address and the new are both in it", async () => {
+    let answer: Answer = ["172.20.0.8"];
+    let reported = ["172.20.0.8"];
+    const hosts = slack({
+      answer: () => answer,
+      now: () => 0,
+      reported: () => reported,
+    });
+    expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+    answer = failure("EAI_AGAIN");
+    expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+    answer = ["172.20.0.9"];
+    expect(await hosts()).toBeNull();
+    reported = ["172.20.0.9"];
+    expect(await hosts()).toEqual(["slack", "172.20.0.9", "172.20.0.8"]);
+  });
+
+  test("a held failure beside a call that is answered closes no call; one with nothing to hold closes both", async () => {
+    for (const [remembered, expected] of [
+      [
+        true,
+        [
+          ["slack", "172.20.0.8"],
+          ["slack", "172.20.0.8"],
+        ],
+      ],
+      [false, [null, null]],
+    ] satisfies [boolean, (string[] | null)[]][]) {
+      let release: (address: string) => void = () => {};
+      let held: "first" | "slow" | "fail" = remembered ? "first" : "slow";
+      const hosts = createInstallationHosts({
+        names: ["slack"],
+        interfaces: () => [],
+        lookup: async () => {
+          if (held === "first") {
+            held = "slow";
+            return [{ address: "172.20.0.8", family: 4 }];
+          }
+          if (held === "fail") throw failure("EAI_AGAIN");
+          held = "fail";
+          const address = await new Promise<string>((resolve) => {
+            release = resolve;
+          });
+          return [{ address, family: 4 }];
+        },
+        now: () => 0,
+      });
+      if (remembered) expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+      // The first is asked first and answered last.
+      const answered = hosts();
+      const failed = hosts();
+      const second = await failed;
+      release("172.20.0.8");
+      expect([remembered, [await answered, second]]).toEqual([
+        remembered,
+        expected,
+      ]);
+    }
+  });
+
+  test("whatever order a name answers and fails in, a list holds every address it answered within five minutes, and there is none only when nothing that recent stands for it", async () => {
+    const outcome = fc.oneof(
+      fc.subarray(["172.20.0.8", "172.20.0.9", "172.20.0.10"], {
+        minLength: 1,
+      }),
+      fc.constantFrom("EAI_AGAIN", "ENOTFOUND", "ETIMEOUT"),
+    );
+    const steps = fc.array(
+      fc.record({
+        advance: fc.constantFrom(0, 1, MINUTE, 5 * MINUTE - 1, 5 * MINUTE),
+        outcome,
+      }),
+      { minLength: 1, maxLength: 12 },
+    );
+    await assertProperty(
+      fc.asyncProperty(steps, async (steps) => {
+        let clock = 0;
+        let now: string[] | string = [];
+        const hosts = createInstallationHosts({
+          names: ["slack"],
+          interfaces: () => [],
+          lookup: answering(() =>
+            typeof now === "string" ? failure(now) : now,
+          ),
+          now: () => clock,
+        });
+        const answered: { at: number; addresses: string[] }[] = [];
+        for (const [index, step] of steps.entries()) {
+          clock += step.advance;
+          now = step.outcome;
+          if (typeof now !== "string") {
+            answered.push({ at: clock, addresses: now });
+          }
+          const recent = answered
+            .filter(({ at }) => clock - at < 5 * MINUTE)
+            .flatMap(({ addresses }) => addresses);
+          const list = await hosts();
+          const failed = typeof now === "string";
+          expect([index, list === null]).toEqual([
+            index,
+            failed && recent.length === 0,
+          ]);
+          if (list !== null) {
+            expect([index, [...list].sort()]).toEqual([
+              index,
+              [...new Set(["slack", ...recent])].sort(),
+            ]);
+          }
+        }
+      }),
+      { runs: 300 },
+    );
   });
 });
 
