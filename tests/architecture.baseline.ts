@@ -117,9 +117,14 @@ export const baseline: Baseline = {
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
+    "packages/db/src/action/pull-request-drain.ts -> packages/db/src/surface/schema.ts",
     "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
+    "packages/db/src/limits/budget-unknown.ts -> packages/db/src/conversations/schema.ts",
+    "packages/db/src/limits/schema.ts -> packages/db/src/conversations/schema.ts",
+    "packages/db/src/sessions/schema.ts -> packages/db/src/conversations/schema.ts",
+    "packages/db/src/sessions/schema.ts -> packages/platform/src/conversations/source-sets.ts",
   ],
   contractsBehaviour: {},
   surfaceActionImports: [],
@@ -167,7 +172,6 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/surface-bindings.ts": 1734,
     "packages/db/src/extensions/bundles/extension-bundles.ts": 1589,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
-    "packages/db/src/schema.ts": 9792,
     "packages/db/src/sessions/postgres-unit-of-work.ts": 2656,
     "packages/db/src/sessions/worker-unit-of-work.ts": 4312,
     "packages/db/src/surface/slack-outbox.ts": 2918,
@@ -201,6 +205,7 @@ export const dbRootFiles: readonly string[] = [
   "packages/db/src/queries.ts",
   "packages/db/src/request-deadline.ts",
   "packages/db/src/schema-drift.ts",
+  "packages/db/src/schema-shared.ts",
   "packages/db/src/schema.ts",
   "packages/db/src/slack-wake.ts",
   "packages/db/src/soft-delete.ts",

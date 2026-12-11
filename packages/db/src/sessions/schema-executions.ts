@@ -1,0 +1,934 @@
+import {
+  EGRESS_PURPOSE_VALUES,
+  ENDED_ATTEMPT_STATES,
+  EXECUTION_SEATS_BASIS_VALUES,
+  type ExecutionSeatsBasis,
+  SESSION_SHARE_SCOPE_VALUES,
+} from "@werft-ai/contracts";
+import type {
+  QueueOwnerKey,
+  QueueSourceKey,
+} from "@werft-ai/contracts/queue-keys";
+import type { PricedBy } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import {
+  agents,
+  checkpoints,
+  type SettingsCredentialSource,
+  users,
+  workspaces,
+} from "../schema.ts";
+import { bytea } from "../schema-shared.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { receipts, sessions, turns } from "./schema.ts";
+
+// A repository the session's agent attached mid-session, one row per repository: a
+// second call reads the row instead of attaching again. `pending` until a
+// worker of the session reports the fetch; a failed one goes back to
+// `pending` when asked again, with a new receipt.
+export const sessionRepositoryAttachments = pgTable(
+  "session_repository_attachments",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    repositoryId: text("repository_id").notNull(),
+    // The attempt whose agent asked last.
+    attemptId: text("attempt_id").notNull(),
+    branch: text().notNull(),
+    status: text().notNull(),
+    gitCommit: text("git_commit"),
+    failure: text(),
+    receiptId: uuid("receipt_id")
+      .notNull()
+      .references(() => receipts.id),
+    requestedAt: timestamp("requested_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.repositoryId] }),
+    check(
+      "session_repository_attachments_status_check",
+      sql`${table.status} IN ('pending','attached','failed')`,
+    ),
+    check(
+      "session_repository_attachments_settled_check",
+      sql`(${table.status} = 'attached') = (${table.gitCommit} IS NOT NULL) AND (${table.status} = 'failed') = (${table.failure} IS NOT NULL) AND (${table.status} = 'pending') = (${table.settledAt} IS NULL)`,
+    ),
+    index("session_repository_attachments_pending_idx")
+      .on(table.sessionId)
+      .where(sql`${table.status} = 'pending'`),
+  ],
+);
+
+// The commit a session first fetched each attached repository at, written
+// once and never moved: every later fetch of that repository in the session,
+// a resume's included, takes this commit rather than the branch tip. Once a
+// worker cannot fetch it again (`restore_failed_at`), the repository is not
+// handed out until the agent attaches it anew, which drops this row.
+export const sessionRepositoryPins = pgTable(
+  "session_repository_pins",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    repositoryId: text("repository_id").notNull(),
+    gitCommit: text("git_commit").notNull(),
+    pinnedAt: timestamp("pinned_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    restoreFailedAt: timestamp("restore_failed_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.repositoryId] }),
+    check(
+      "session_repository_pins_commit_check",
+      sql`${table.gitCommit} ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'`,
+    ),
+  ],
+);
+
+// A control request the worker has to act on, kept apart from the input FIFO.
+// An interrupt names its turn and the attempt that turn is bound to — a running
+// turn never moves to another attempt — and stays unsettled until that turn
+// reaches a terminal, which settles the receipt in the same transaction.
+export const controlIntents = pgTable(
+  "control_intents",
+  {
+    id: uuid().primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    kind: text().notNull(),
+    targetTurnId: bigint("target_turn_id", { mode: "number" }).references(
+      () => turns.id,
+    ),
+    attemptId: text("attempt_id"),
+    receiptId: uuid("receipt_id")
+      .notNull()
+      .references(() => receipts.id),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (table) => [
+    // Only interrupt rows are ever written. A pause travels as the session's
+    // `pausing` admission state and a terminate as executions.desired_state;
+    // the two stay allowed only because narrowing the CHECK would cost a
+    // migration for no row that exists.
+    check(
+      "control_intents_kind_check",
+      sql`${table.kind} IN ('interrupt', 'pause', 'terminate')`,
+    ),
+    check(
+      "control_intents_interrupt_target_check",
+      sql`${table.kind} <> 'interrupt' OR (${table.targetTurnId} IS NOT NULL AND ${table.attemptId} IS NOT NULL)`,
+    ),
+    uniqueIndex("control_intents_receipt_uniq").on(table.receiptId),
+    // Whether a person asked a turn to stop, settled or not: the egress check.
+    index("control_intents_interrupt_turn_idx")
+      .on(table.targetTurnId)
+      .where(sql`${table.kind} = 'interrupt'`),
+    // What pendingControl hands the attempt, and what a turn's terminal settles.
+    index("control_intents_open_attempt_idx")
+      .on(table.attemptId, table.issuedAt)
+      .where(sql`${table.settledAt} IS NULL`),
+    index("control_intents_open_turn_idx")
+      .on(table.targetTurnId)
+      .where(sql`${table.settledAt} IS NULL`),
+  ],
+);
+
+// Every output object a committed revision's manifest names, the ones it
+// inherited included, so the bytes still kept are the distinct keys of the
+// revisions garbage collection has not released.
+export const checkpointOutputs = pgTable(
+  "checkpoint_outputs",
+  {
+    sessionId: uuid("session_id").notNull(),
+    revision: integer().notNull(),
+    objectKey: text("object_key").notNull(),
+    bytes: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.sessionId, table.revision, table.objectKey],
+    }),
+    foreignKey({
+      name: "checkpoint_outputs_checkpoint_fk",
+      columns: [table.sessionId, table.revision],
+      foreignColumns: [checkpoints.sessionId, checkpoints.revision],
+    }),
+    check("checkpoint_outputs_bytes_nonneg", sql`${table.bytes} >= 0`),
+  ],
+);
+
+/**
+ * checkpoint_outputs per object key, kept by the triggers on it and on
+ * checkpoints (migration session_data_rollups): `bytes` the largest size
+ * recorded, `live_refs` the revisions naming it whose objects are not purged
+ * yet (kept while above 0), `first_at` the first naming revision's commit,
+ * `released_at` the latest purge among them. Keys carry the session prefix.
+ */
+export const checkpointOutputObjects = pgTable(
+  "checkpoint_output_objects",
+  {
+    sessionId: uuid("session_id").notNull(),
+    objectKey: text("object_key").notNull(),
+    bytes: bigint({ mode: "number" }).notNull(),
+    liveRefs: integer("live_refs").notNull(),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull(),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.objectKey] }),
+    index("checkpoint_output_objects_first_at_idx").on(table.firstAt),
+    index("checkpoint_output_objects_released_at_idx")
+      .on(table.releasedAt)
+      .where(sql`${table.liveRefs} = 0`),
+  ],
+);
+
+// The bytes of the kept keys above, in one row ('installation'), kept by the
+// same triggers.
+export const checkpointOutputTotals = pgTable(
+  "checkpoint_output_totals",
+  {
+    scope: text().primaryKey(),
+    keptBytes: bigint("kept_bytes", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    check("checkpoint_output_totals_kept_nonneg", sql`${table.keptBytes} >= 0`),
+  ],
+);
+
+export const executions = pgTable(
+  "executions",
+  {
+    id: text().primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    backend: text().notNull(),
+    providerRef: text("provider_ref"),
+    launchOperationId: text("launch_operation_id"),
+    generation: integer().notNull(),
+    desiredState: text("desired_state").notNull(),
+    observedState: text("observed_state").notNull(),
+    observedAt: timestamp("observed_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("executions_launch_operation_id_uniq")
+      .on(table.launchOperationId)
+      .where(sql`${table.launchOperationId} IS NOT NULL`),
+    index("executions_session_generation_idx").on(
+      table.sessionId,
+      table.generation,
+    ),
+  ],
+);
+
+// One worker binding to a session: the fenced identity every post-claim
+// write carries (lease_epoch, execution_generation, auth_revision).
+export const attempts = pgTable(
+  "attempts",
+  {
+    id: text().primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    executionId: text("execution_id").notNull(),
+    leaseEpoch: integer("lease_epoch").notNull(),
+    executionGeneration: integer("execution_generation").notNull(),
+    authRevision: integer("auth_revision").notNull(),
+    state: text().notNull(),
+    leaseExpiresAt: timestamp("lease_expires_at", {
+      withTimezone: true,
+    }).notNull(),
+    lastHeartbeatAt: timestamp("last_heartbeat_at", { withTimezone: true }),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endReason: text("end_reason"),
+    // The session's model when this attempt claimed it. The attempt runs it
+    // to the end, so a model move takes effect at the next claim.
+    model: text(),
+    // When this attempt was handed its agent's memory folder to lay out, an
+    // empty one too. Null for an attempt handed none: its turns hand nothing
+    // in.
+    memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
+    // The lease-expiry sweep only ever looks at attempts still open, in
+    // expiry order; ended ones accumulate and stay out of the index.
+    index("attempts_open_lease_idx")
+      .on(table.leaseExpiresAt, table.id)
+      .where(sql`${table.state} NOT IN (${sqlLiterals(ENDED_ATTEMPT_STATES)})`),
+  ],
+);
+
+// One Messages call the egress proxy metered, priced when it was
+// recorded. Its cost is added to the session's in the same transaction, and
+// the proxy's own id for the exchange keys it, so a report sent again after
+// a lost answer is not counted twice. The attempt is the one the proxy's
+// grant named, which may have ended since: the call was still made.
+export const providerUsage = pgTable(
+  "provider_usage",
+  {
+    exchangeId: text("exchange_id").primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => attempts.id),
+    model: text().notNull(),
+    inputTokens: bigint("input_tokens", { mode: "number" }).notNull(),
+    outputTokens: bigint("output_tokens", { mode: "number" }).notNull(),
+    cacheCreationInputTokens: bigint("cache_creation_input_tokens", {
+      mode: "number",
+    }).notNull(),
+    cacheCreation1hInputTokens: bigint("cache_creation_1h_input_tokens", {
+      mode: "number",
+    }).notNull(),
+    cacheReadInputTokens: bigint("cache_read_input_tokens", {
+      mode: "number",
+    }).notNull(),
+    // What else the price rests on. Rows from before it say
+    // `unknown`, as a report from a proxy that predates it does; they were
+    // priced as standard with no tool fee.
+    speed: text().notNull().default("unknown"),
+    webSearchRequests: bigint("web_search_requests", { mode: "number" })
+      .notNull()
+      .default(0),
+    webFetchRequests: bigint("web_fetch_requests", { mode: "number" })
+      .notNull()
+      .default(0),
+    codeExecutionRequests: bigint("code_execution_requests", {
+      mode: "number",
+    })
+      .notNull()
+      .default(0),
+    // Rows from before say `unknown`, as a report from a proxy that
+    // predates it does; they were priced with no geo multiplier.
+    inferenceGeo: text("inference_geo").notNull().default("unknown"),
+    // The proxy estimated the call high because its answer did not say what
+    // it used: a stream cut short, a body it could not read, or a usage that
+    // named no token count.
+    estimated: boolean().notNull(),
+    // What was charged: the priced amount rounded up to the micro-dollar,
+    // clamped to what the column holds. Exactly what the session got. 0
+    // beside `unknown` is no amount, not a price of nothing.
+    costUsd: numeric("cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }).notNull(),
+    // Whose rates won: the platform's tables or the LiteLLM snapshot
+    // (`litellm`). `unknown`: neither prices the model, and the call has
+    // no amount. `fallback`: rows from before the snapshot, which charged
+    // such a model the highest rates the tables had. `unmetered`: the
+    // session's connection declared `billing: none`, so the call cost nothing.
+    pricedBy: text("priced_by").$type<PricedBy>().notNull(),
+    // The model the request asked for, from the call's exchange row; null
+    // when the report found none, and in rows from before. The call is
+    // charged the dearer of it and `model`, the one that answered, or
+    // nothing when either has no price.
+    requestModel: text("request_model"),
+    // The price data that settled the call (PRICE_VERSION); null before.
+    priceVersion: text("price_version"),
+    // Nothing prices the model asked for or the one that answered (the row
+    // says `unknown`): a metered session calls no model after it. False in
+    // every row from before.
+    priceUnknown: boolean("price_unknown").notNull().default(false),
+    // The answer's head, in ms from its request's going; null before it.
+    firstHeaderMs: integer("first_header_ms"),
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("provider_usage_session_idx").on(table.sessionId),
+    // What an open sums to judge that limit: these rows alone.
+    index("provider_usage_session_price_unknown_idx")
+      .on(table.sessionId)
+      .where(sql`${table.priceUnknown}`),
+    check(
+      "provider_usage_priced_by_check",
+      sql`${table.pricedBy} IN ('table', 'litellm', 'unknown', 'fallback', 'unmetered')`,
+    ),
+    check("provider_usage_cost_usd_nonneg", sql`${table.costUsd} >= 0`),
+  ],
+);
+
+// The one launch registry: a row is the reserved slot, and it carries the
+// hash of the one-time nonce the worker trades for its binding. The row is
+// written when the slot is taken; the nonce columns stay null until a
+// container is actually created for it, so a reservation nobody launched
+// hands out no credential at all.
+export const workerLaunches = pgTable(
+  "worker_launches",
+  {
+    executionId: text("execution_id").primaryKey(),
+    generation: integer().notNull(),
+    partition: text().notNull().default("default"),
+    // Set when the launch was started for one particular session, which is
+    // what a backend that mounts a session's workspace into the container
+    // does. The claim is then pinned to it instead of taking the partition's
+    // head, so an execution built for B can never run A.
+    sessionId: uuid("session_id").references(() => sessions.id),
+    backend: text().notNull(),
+    // Null until the credential is issued. A null never matches a lookup by
+    // hash, which is what makes an unlaunched reservation unclaimable.
+    nonceHash: bytea("nonce_hash").unique(),
+    nonceExpiresAt: timestamp("nonce_expires_at", { withTimezone: true }),
+    claimedAttemptId: text("claimed_attempt_id").references(() => attempts.id),
+    // Set before the scheduler tears the resource down to rebuild it from
+    // the same intent; cleared once the rebuilt one is observed up. A
+    // teardown that half happens, or a host that dies mid-way, leaves it
+    // set, and that is what keeps the next pass from reading the stopped
+    // resource as an ordinary exit.
+    replacementReason: text("replacement_reason"),
+    // Replacements ever requested for this launch; never reset, so the
+    // scheduler's limit holds across settle-and-request-again cycles.
+    replacementCount: integer("replacement_count").notNull().default(0),
+    // What the launch runs for as long as it lives: the image pinned when it
+    // was reserved and the limits it was reserved with. Null on a launch
+    // reserved before they were stored, which runs on current settings.
+    image: text(),
+    resources: jsonb(),
+    // The combination the scheduler was told `image` runs, which the claim
+    // is held to. All null on a launch reserved without one.
+    runtimeEngine: text("runtime_engine"),
+    runtimeSdkVersion: text("runtime_sdk_version"),
+    runtimeCliVersion: text("runtime_cli_version"),
+    runtimeProfileScheme: integer("runtime_profile_scheme"),
+    // Launch attempts that failed before any worker bound: a create or start
+    // the provider refused, or a resource that exited unclaimed. Never reset,
+    // so a launch that keeps failing reaches the scheduler's limit and gives
+    // its slot back instead of holding it forever.
+    launchFailureCount: integer("launch_failure_count").notNull().default(0),
+    // Attempts whose outcome was recorded, success or failure. A failure is
+    // fenced on it, so one reported by a pass that lost its lock mid-ensure
+    // cannot revoke what a later pass has since launched.
+    launchAttempts: integer("launch_attempts").notNull().default(0),
+    // No attempt before this, on the database clock; null when none failed
+    // or the launch was given up on.
+    launchRetryAt: timestamp("launch_retry_at", { withTimezone: true }),
+    lastLaunchError: text("last_launch_error"),
+    // When a pass first found the launch's resource waiting for room no node
+    // has (a Pod marked Unschedulable), on the database clock, and the
+    // provider's latest words for it; both null while it is not waiting.
+    capacityWaitSince: timestamp("capacity_wait_since", { withTimezone: true }),
+    capacityWaitMessage: text("capacity_wait_message"),
+    // When the scheduler first asked the worker this launch bound to drain,
+    // because its resource no longer meets the isolation contract.
+    // From then on the worker is handed no new turn; the replacement waits
+    // for the one it runs, up to a deadline counted from here.
+    drainRequestedAt: timestamp("drain_requested_at", { withTimezone: true }),
+    slotReservedAt: timestamp("slot_reserved_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    slotReleasedAt: timestamp("slot_released_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    // Whose share and which line the launch was reserved for; null on a
+    // launch reserved before it was kept.
+    queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
+    queueSource: text("queue_source").$type<QueueSourceKey>(),
+  },
+  (table) => [
+    // An owner's latest launch, and when the owner last gave a seat back.
+    index("worker_launches_owner_reserved_idx").on(
+      table.queueOwner,
+      table.slotReservedAt.desc(),
+    ),
+    index("worker_launches_owner_released_idx").on(
+      table.queueOwner,
+      table.slotReleasedAt.desc(),
+    ),
+    index("worker_launches_open_slot_idx")
+      .on(table.partition)
+      .where(sql`${table.slotReleasedAt} IS NULL`),
+    // Every reservation asks whether this session already holds a launch.
+    index("worker_launches_open_session_idx")
+      .on(table.sessionId)
+      .where(
+        sql`${table.slotReleasedAt} IS NULL AND ${table.sessionId} IS NOT NULL`,
+      ),
+    check(
+      "worker_launches_replacement_reason_check",
+      sql`${table.replacementReason} IS NULL OR ${table.replacementReason} IN ('credential_mismatch', 'nonce_expired', 'spec_mismatch', 'stale_isolation')`,
+    ),
+    check(
+      "worker_launches_replacement_count_check",
+      sql`${table.replacementCount} >= 0`,
+    ),
+    check(
+      "worker_launches_launch_spec_check",
+      sql`(${table.image} IS NULL) = (${table.resources} IS NULL)`,
+    ),
+    check(
+      "worker_launches_launch_failure_count_check",
+      sql`${table.launchFailureCount} >= 0`,
+    ),
+    check(
+      "worker_launches_launch_attempts_check",
+      sql`${table.launchAttempts} >= 0`,
+    ),
+  ],
+);
+
+// One row per minute a scheduling pass ran, on the database's clock: a
+// minute with no row is a minute no pass finished.
+export const executionQueueSamples = pgTable("execution_queue_samples", {
+  minute: timestamp({ withTimezone: true }).primaryKey(),
+  sessionsInLine: integer("sessions_in_line").notNull(),
+  executionSlotsUsed: integer("execution_slots_used").notNull(),
+  executionSlotLimit: integer("execution_slot_limit").notNull(),
+});
+
+// The slot count each scheduler pass writes and the API reads, and why. One
+// row (id always true); machine columns are null unless it came from them.
+export const executionSeats = pgTable(
+  "execution_seats",
+  {
+    id: boolean().primaryKey().default(true),
+    seats: integer().notNull(),
+    basis: text().$type<ExecutionSeatsBasis>().notNull(),
+    memoryBytes: bigint("memory_bytes", { mode: "number" }),
+    cpus: integer(),
+    seatMemoryBytes: bigint("seat_memory_bytes", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check("execution_seats_single_row_check", sql`${table.id}`),
+    check("execution_seats_seats_check", sql`${table.seats} >= 0`),
+    check(
+      "execution_seats_basis_check",
+      sql`${table.basis} IN (${sqlLiterals(EXECUTION_SEATS_BASIS_VALUES)})`,
+    ),
+  ],
+);
+
+// A pinned worker image whose worker claimed under another combination than
+// its launch assumed: the configured runtime is wrong for it. The scheduler
+// launches nothing on the image under that assumption again; correcting
+// the configured runtime is the way out, so the key holds the assumption.
+export const workerImageRefusals = pgTable(
+  "worker_image_refusals",
+  {
+    image: text().notNull(),
+    assumedEngine: text("assumed_engine").notNull(),
+    assumedSdkVersion: text("assumed_sdk_version").notNull(),
+    assumedCliVersion: text("assumed_cli_version").notNull(),
+    assumedProfileScheme: integer("assumed_profile_scheme").notNull(),
+    // What the worker said it runs, as it said it; for the operator only.
+    claimed: jsonb().notNull(),
+    executionId: text("execution_id").notNull(),
+    refusedAt: timestamp("refused_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "worker_image_refusals_pkey",
+      columns: [
+        table.image,
+        table.assumedEngine,
+        table.assumedSdkVersion,
+        table.assumedCliVersion,
+        table.assumedProfileScheme,
+      ],
+    }),
+  ],
+);
+
+// Tokens handed out by bootstrapClaim; only their hashes are stored. Each
+// attempt holds one live token per purpose: `gateway` authenticates the
+// worker's own calls, each egress purpose its egress proxy route (`mcp` only
+// for a session whose agent release names a server). `egress_report` opens
+// nothing: the engine's proxy variables carry it so the forward proxy can say
+// which attempt it turned away (`egress_denials`). All of them are issued,
+// extended and revoked together, and a token only ever works for its own purpose.
+export const workerCredentials = pgTable(
+  "worker_credentials",
+  {
+    tokenHash: bytea("token_hash").primaryKey(),
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => attempts.id),
+    purpose: text("purpose").notNull().default("gateway"),
+    // What an egress token was issued against: the session's spec digest, the
+    // repository binding or the session's object prefix at claim time. A catalog entry that moved since
+    // (a restart with an edited config) no longer matches, and the proxy is
+    // refused rather than sent somewhere the attempt never agreed to.
+    binding: text("binding"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    // Every heartbeat extends the attempt's live credential, and revoked
+    // rows are kept as history, so that lookup needs its own index.
+    index("worker_credentials_live_idx")
+      .on(table.attemptId)
+      .where(sql`${table.revokedAt} IS NULL`),
+    uniqueIndex("worker_credentials_live_purpose_idx")
+      .on(table.attemptId, table.purpose)
+      .where(sql`${table.revokedAt} IS NULL`),
+    check(
+      "worker_credentials_purpose_check",
+      sql`${table.purpose} IN (${sqlLiterals(["gateway", ...EGRESS_PURPOSE_VALUES, "egress_report"])})`,
+    ),
+    check(
+      "worker_credentials_binding_check",
+      sql`(${table.purpose} = 'gateway') = (${table.binding} IS NULL)`,
+    ),
+  ],
+);
+
+// A destination the forward proxy refused an attempt's engine, reported with
+// its `egress_report` token: host and port only (no path seen in a tunnel),
+// one row per turn (null outside one) and host:port, EGRESS_DENIALS_PER_ATTEMPT
+// at most, kept past the attempt for audit retention (expireEgressDenials).
+export const egressDenials = pgTable(
+  "egress_denials",
+  {
+    id: uuid().primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => attempts.id),
+    turnId: bigint("turn_id", { mode: "number" }).references(() => turns.id),
+    host: text().notNull(),
+    port: integer().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("egress_denials_turn_host_key")
+      .on(table.attemptId, table.turnId, table.host, table.port)
+      .nullsNotDistinct(),
+    check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    index("egress_denials_created_at_idx").on(table.createdAt),
+    index("egress_denials_session_idx").on(table.sessionId, table.createdAt),
+  ],
+);
+
+// An allowed address for the whole workspace (no agent) or one of its agents;
+// a removed row is deleted, and its receipts keep what it was.
+export const workspaceEgressDestinations = pgTable(
+  "workspace_egress_destinations",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id"),
+    host: text().notNull(),
+    port: integer().notNull(),
+    network: text().$type<"public" | "private">().notNull(),
+    createdByUserId: uuid("created_by_user_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("workspace_egress_destinations_scope_host_key")
+      .on(table.workspaceId, table.agentId, table.host, table.port)
+      .nullsNotDistinct(),
+    foreignKey({
+      name: "workspace_egress_destinations_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    check(
+      "workspace_egress_destinations_value_check",
+      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.network} IN ('public', 'private') AND ${table.host} <> '' AND ${table.host} = lower(${table.host}) AND ${table.host} !~ '[*/ ]'`,
+    ),
+  ],
+);
+
+// What a running component said its own interface addresses are: every one
+// of them, on whatever network, where a name the API resolves answers with
+// one. A row per process, replaced by that process alone and read for five
+// minutes after its last report; nothing a report says takes another row
+// away. Held off every upstream registered as on the internal network
+// (apps/control-host/src/api/installation-hosts.ts). `stopped_at` is set
+// by a process on its way out: its addresses stay held off, and the row no
+// longer stands for whatever answers at them. `inspected` is no process's
+// own: what the scheduler read of the containers that report nothing.
+export const installationComponentAddresses = pgTable(
+  "installation_component_addresses",
+  {
+    instanceId: uuid("instance_id").primaryKey(),
+    component: text().notNull(),
+    addresses: text().array().notNull(),
+    reportedAt: timestamp("reported_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "installation_component_addresses_component_check",
+      sql`${table.component} IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack', 'inspected')`,
+    ),
+  ],
+);
+
+// Nothing reads or writes it any more. It stays one release so an API from the
+// release before, still beating during a rolling upgrade, finds the table its
+// heartbeat writes; a later migration drops it.
+export const workers = pgTable("workers", {
+  podId: text("pod_id").primaryKey(),
+  lastSeen: timestamp("last_seen", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  leaseExpiresAt: timestamp("lease_expires_at", {
+    withTimezone: true,
+  }).notNull(),
+});
+
+// Who sees a session. No row reads as `workspace`, which is what every
+// session made before this table, and every web, API and channel session
+// since, starts as.
+export const sessionShares = pgTable(
+  "session_shares",
+  {
+    sessionId: uuid("session_id").primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    scope: text().notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    revision: integer().notNull().default(1),
+  },
+  (table) => [
+    // NOT NULL workspace_id makes this pin the row to its session's
+    // workspace; a legacy session has none and cannot be shared.
+    foreignKey({
+      name: "session_shares_session_fk",
+      columns: [table.sessionId, table.ownerId, table.workspaceId],
+      foreignColumns: [sessions.id, sessions.ownerId, sessions.workspaceId],
+    }),
+    unique("session_shares_workspace_session_key").on(
+      table.workspaceId,
+      table.sessionId,
+    ),
+    check(
+      "session_shares_scope_check",
+      sql`${table.scope} IN (${sqlLiterals(SESSION_SHARE_SCOPE_VALUES)})`,
+    ),
+  ],
+);
+
+export type SettingsOrigin = "import" | "console";
+
+/**
+ * LLM provider connections a ceiling runs against. A row never changes what it points
+ * at: another endpoint, kind, billing or credential source is a new id.
+ * Disabling is the only way to stop one.
+ */
+export const providerConnections = pgTable(
+  "provider_connections",
+  {
+    id: text().primaryKey(),
+    definition: jsonb().$type<Record<string, unknown>>().notNull(),
+    credentialSource: text("credential_source")
+      .$type<SettingsCredentialSource>()
+      .notNull(),
+    origin: text().$type<SettingsOrigin>().notNull(),
+    /**
+     * The `auth` an older release's console replaced when it moved the row
+     * from an env or Secrets Manager reference to a stored value. Nothing
+     * reads it now; kept for a rollback to that release.
+     */
+    replacesAuth: jsonb("replaces_auth").$type<Record<string, unknown>>(),
+    /**
+     * The `auth` an env or Secrets Manager reference gave this row before
+     * its credential moved to a stored value, on this table and the
+     * repository and MCP tables alike. Only for putting the row back after
+     * a rollback: nothing else reads it.
+     */
+    carriedAuth: jsonb("carried_auth").$type<Record<string, unknown>>(),
+    /**
+     * The models an agent may name on this connection, and their families
+     * for a retired model's successor. Beside `definition`, never in it: this
+     * list changes over a connection's life where the definition does not.
+     */
+    models: jsonb().$type<string[]>().notNull().default([]),
+    modelFamilies: jsonb("model_families").$type<Record<string, unknown>>(),
+    /**
+     * Unused: the operator's old judgement of the engine's auto mode
+     * classifier over this connection. Nothing reads or writes it any more;
+     * kept so no migration drops data.
+     */
+    autoMode: text("auto_mode")
+      .$type<"supported" | "unsupported" | "unknown">()
+      .notNull()
+      .default("unknown"),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    disabledBy: uuid("disabled_by").references(() => users.id),
+    /**
+     * An `openai_decisions` row's: since when the installation has had a
+     * decision model without a break. Achievement judging reads only
+     * evidence from then on (the earliest across the enabled rows). Set by
+     * a trigger (0291) as the row is created or enabled again: the earliest
+     * of the other enabled rows, or now when there are none, so a gap with
+     * no decision model starts the window over.
+     */
+    judgingSince: timestamp("judging_since", { withTimezone: true }),
+    /**
+     * What the endpoint resolved to when the row was registered, or
+     * `private` carried over from the operator's private allowlist. Null on
+     * a row from before and on an imported one: the egress proxy's own lists
+     * then decide, as they did. Set once, like the definition.
+     */
+    network: text().$type<"public" | "private">(),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "provider_connections_auto_mode_check",
+      sql`${table.autoMode} IN ('supported', 'unsupported', 'unknown')`,
+    ),
+    check(
+      "provider_connections_network_check",
+      sql`${table.network} IN ('public', 'private')`,
+    ),
+    // The credential is a stored value, never a reference to one held
+    // elsewhere; a console row also has it from its first commit (0288's
+    // constraint trigger).
+    check(
+      "provider_connections_credential_source_check",
+      sql`${table.credentialSource} = 'stored' AND COALESCE(${table.definition}->'auth' ? 'stored' AND NOT ${table.definition}->'auth' ?| array['value_env', 'secret_id'], false)`,
+    ),
+    check(
+      "provider_connections_origin_check",
+      sql`${table.origin} IN ('import', 'console')`,
+    ),
+  ],
+);
+
+/**
+ * One row per request refused at once because no one may answer it where it
+ * was asked. Its notice to the people went out with the row, so the same
+ * request registered again tells no one twice.
+ */
+export const noApproverNotices = pgTable(
+  "no_approver_notices",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    requestId: text("request_id").notNull(),
+    notedAt: timestamp("noted_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.requestId] })],
+);
+
+/**
+ * The sessions whose event stream says their retired catalog server was left
+ * out: one row, so a claim again records the line no second time.
+ */
+export const retiredCatalogMcpNotices = pgTable("retired_catalog_mcp_notices", {
+  sessionId: uuid("session_id")
+    .primaryKey()
+    .references(() => sessions.id),
+  server: text().notNull(),
+  notedAt: timestamp("noted_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One row whose `generation` rises with every write to the installation's
+ * settings (a trigger on each settings table). A replica that read an older
+ * generation than a claim sees may not know a row the session was made
+ * with, so it leaves the session for a newer read instead of failing it.
+ */
+export const settingsGeneration = pgTable(
+  "settings_generation",
+  {
+    id: integer().primaryKey().default(1),
+    generation: bigint({ mode: "number" }).notNull().default(0),
+    // When migrate's automatic seed decided, once: it seeded an empty
+    // installation, or found one that already held settings. It never runs
+    // again after, so the console owns what is there.
+    seedDecidedAt: timestamp("seed_decided_at", { withTimezone: true }),
+  },
+  (table) => [check("settings_generation_single_check", sql`${table.id} = 1`)],
+);
+
+// The commit attribution each claim of a session asked for (author, the
+// starter's co-author, the Agent-Session value), one row per distinct bundle.
+// A push passes a commit that matches any bundle of its session, so a GitHub
+// link or authoring App that changed mid-session does not fail the commits
+// made before. Only added to; no code before this table reads it.
+export const sessionCommitAttributions = pgTable(
+  "session_commit_attributions",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    // sha256 of the bundle's canonical JSON; the dedupe key.
+    digest: text().notNull(),
+    authorName: text("author_name").notNull(),
+    authorEmail: text("author_email").notNull(),
+    coAuthorName: text("co_author_name"),
+    coAuthorEmail: text("co_author_email"),
+    agentSession: text("agent_session"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "session_commit_attributions_pk",
+      columns: [table.sessionId, table.digest],
+    }),
+    check(
+      "session_commit_attributions_co_author_check",
+      sql`(${table.coAuthorName} IS NULL) = (${table.coAuthorEmail} IS NULL)`,
+    ),
+  ],
+);
