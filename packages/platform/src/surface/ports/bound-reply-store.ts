@@ -102,8 +102,8 @@ export type StoppedWork = {
  */
 export type HiddenWork = {
   sessionId: string;
-  /** The thread's link to it. */
-  sessionLinkId: string;
+  /** The thread's link to it; null when that link is closed. */
+  sessionLinkId: string | null;
   /** The notice its deletion followed: a session hidden again has another. */
   noticeId: string;
   task: boolean;

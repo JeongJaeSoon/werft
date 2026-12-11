@@ -194,6 +194,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         .select({
           id: sessionLinks.id,
           sessionId: sessionLinks.sessionId,
+          closedAt: sessionLinks.closedAt,
           revokedAt: sessionLinks.revokedAt,
         })
         .from(sessionLinks)
@@ -217,7 +218,9 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         hidden && {
           ...hidden,
           sessionId: link.sessionId,
-          sessionLinkId: link.id,
+          // A closed link takes no new outbox row: the line goes to the
+          // session's thread by the session alone.
+          sessionLinkId: link.closedAt === null ? link.id : null,
         }
       );
     },

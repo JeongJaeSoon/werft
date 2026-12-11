@@ -15563,7 +15563,8 @@ describe.each(ENGINES)(
     });
 
     test("the first turn after a restore reads the posts from the hidden days again from Slack, the mentions among them", async () => {
-      const { fixture, handle, sessionId } = await workThread();
+      // No wait for M1: the work takes its replies as before.
+      const { fixture, handle, sessionId } = await workThread({ waitMs: 0 });
       await hide(sessionId);
       await deliver(fixture, reply(1, "the staging one is flaky"));
       await drain(handle);
