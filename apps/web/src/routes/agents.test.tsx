@@ -3177,7 +3177,13 @@ describe("에이전트 상세", () => {
   ])("capabilities.env가 든 카드를 저장할 때 %s", async (_case, env, shown) => {
     const server = agentServer();
     const first = server.versions[0] as (typeof server.versions)[number];
-    Object.assign(first.card.capabilities, { env });
+    server.versions[0] = {
+      ...first,
+      card: {
+        ...first.card,
+        capabilities: { ...first.card.capabilities, env },
+      },
+    };
     await seedRelease(server);
     renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
