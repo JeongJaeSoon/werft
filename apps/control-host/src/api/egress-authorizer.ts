@@ -361,12 +361,9 @@ export function createEgressAuthorizer(
       const title =
         request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title";
       const session = body;
-      return answerWithin(
-        () => recordExchange(deps, exchanges, session, title),
-        {
-          purpose: "exchange",
-        },
-      );
+      return answerWithin(() => recordExchange(exchanges, session, title), {
+        purpose: "exchange",
+      });
     }
     let body: z.infer<typeof authorizeRequestSchema>;
     try {
