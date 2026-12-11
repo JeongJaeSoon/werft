@@ -415,6 +415,37 @@ describe("structured logging", () => {
     );
     expect(sink.records.map((record) => record.message)).toEqual(["emitted"]);
   });
+
+  // The API builds its logger without a level, so this default is what makes
+  // LOG_LEVEL reach it.
+  test("a logger made without a level follows LOG_LEVEL", () => {
+    const before = process.env.LOG_LEVEL;
+    const levelsEmitted = (value: string | undefined): string[] => {
+      if (value === undefined) {
+        delete process.env.LOG_LEVEL;
+      } else {
+        process.env.LOG_LEVEL = value;
+      }
+      const sink = new MemoryLogSink();
+      const logger = createLogger({ sinks: [sink] });
+      logger.debug("d");
+      logger.info("i");
+      logger.warn("w");
+      logger.error("e");
+      return sink.records.map((record) => record.level);
+    };
+    try {
+      expect(levelsEmitted(undefined)).toEqual(["info", "warn", "error"]);
+      expect(levelsEmitted("warn")).toEqual(["warn", "error"]);
+      expect(levelsEmitted("loud")).toEqual(["info", "warn", "error"]);
+    } finally {
+      if (before === undefined) {
+        delete process.env.LOG_LEVEL;
+      } else {
+        process.env.LOG_LEVEL = before;
+      }
+    }
+  });
 });
 
 describe("M0 async flow simulation", () => {
