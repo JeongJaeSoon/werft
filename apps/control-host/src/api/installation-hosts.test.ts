@@ -1954,6 +1954,45 @@ describe("a name that fails while its process restarts", () => {
     expect(await hosts()).toBeNull();
   });
 
+  test("a memory that lapses while what is asked directly is awaited leaves no list", async () => {
+    let clock = 0;
+    let answer: Answer = ["10.0.0.8"];
+    let slow = false;
+    const hosts = createInstallationHosts({
+      names: ["slack"],
+      components: [],
+      reporting: [],
+      interfaces: () => [],
+      lookup: answering(() => answer),
+      direct: [
+        async () => {
+          if (slow) clock = 5 * MINUTE;
+          return ["10.9.9.9"];
+        },
+      ],
+      now: () => clock,
+    });
+    expect([...((await hosts()) ?? [])].sort()).toEqual([
+      "10.0.0.8",
+      "10.9.9.9",
+      "slack",
+    ]);
+    answer = failure("EAI_AGAIN");
+    clock = 5 * MINUTE - 1;
+    slow = true;
+    expect(await hosts()).toBeNull();
+  });
+
+  test("a failure with a code beyond the three leaves no list, whatever the name answered a moment ago", async () => {
+    for (const code of ["ESERVFAIL", "ECONNREFUSED", "EREFUSED"]) {
+      let answer: Answer = ["172.20.0.8"];
+      const hosts = slack({ answer: () => answer, now: () => 0 });
+      expect(await hosts()).toEqual(["slack", "172.20.0.8"]);
+      answer = failure(code);
+      expect([code, await hosts()]).toEqual([code, null]);
+    }
+  });
+
   test("a new address while held, with no report of it, leaves no list; once reported, the old address and the new are both in it", async () => {
     let answer: Answer = ["172.20.0.8"];
     let reported = ["172.20.0.8"];
