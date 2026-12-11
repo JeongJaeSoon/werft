@@ -129,6 +129,16 @@ describe("reconciler run", () => {
         expect(limit).toBe(50);
         return { dormant: 3, closed: 2, held: 1 };
       },
+      applySessionCleanup: async () => ({
+        periodDays: 30,
+        notified: 4,
+        released: 3,
+        deleted: 2,
+        closed: 1,
+        held: 5,
+        waiting: 6,
+        failed: 7,
+      }),
       reconcileOwnership: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return { flagged: ["agent-a"], cleared: ["agent-b", "agent-c"] };
@@ -174,6 +184,7 @@ describe("reconciler run", () => {
     expect(result.slackMembersPurged).toBe(3);
     expect(result.handOffClosing).toEqual({ filled: 2, cleared: 1 });
     expect(result.taskTimeRules).toEqual({ dormant: 3, closed: 2, held: 1 });
+    expect(result.sessionCleanup).toMatchObject({ notified: 4, deleted: 2 });
     expect(sink.records).toEqual([
       expect.objectContaining({
         level: "info",
@@ -312,6 +323,22 @@ describe("reconciler run", () => {
           held_count: 1,
         },
       }),
+      // Counts alone: no session id, title or name.
+      expect.objectContaining({
+        level: "info",
+        message: "Inactive session cleanup applied",
+        fields: {
+          dry_run: false,
+          period_days: 30,
+          notified_count: 4,
+          released_count: 3,
+          deleted_count: 2,
+          closed_count: 1,
+          held_count: 5,
+          waiting_count: 6,
+          failed_count: 7,
+        },
+      }),
       expect.objectContaining({
         level: "info",
         message: "Agent ownership reconciled",
@@ -443,6 +470,9 @@ describe("reconciler run", () => {
       applyTaskTimeRules: async () => {
         throw new Error("a dry run sets aside or closes no task");
       },
+      applySessionCleanup: async () => {
+        throw new Error("a dry run tells, deletes or closes no session");
+      },
       reconcileOwnership: async ({ dryRun }) => {
         seen.push(dryRun);
         return { flagged: [], cleared: [] };
@@ -477,6 +507,10 @@ describe("reconciler run", () => {
     ]);
     expect(run.toolCalls).toBeNull();
     expect(run.taskTimeRules).toBeNull();
+    expect(run.sessionCleanup).toBeNull();
+    expect(sink.records.map((record) => record.message)).not.toContain(
+      "Inactive session cleanup applied",
+    );
     expect(run.envStartsPurged).toBe(2);
     expect(run.slackInboundPayloadsPurged).toBe(1);
     expect(sink.records).toContainEqual(
@@ -555,6 +589,7 @@ describe("reconciler run", () => {
         purgeAuthAttemptWindows: async () => 0,
         syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
         applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
+        applySessionCleanup: async () => null,
         reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
         projectToolCalls: async () => ({
           eventsRead: 10,
@@ -638,6 +673,8 @@ describe("reconciler run", () => {
       purgeAuthAttemptWindows: async () => 0,
       syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
       applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
+      // Not its hour, or off with nothing to see to: no line is logged.
+      applySessionCleanup: async () => null,
       reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
       projectToolCalls: async () => ({
         eventsRead: 0,
@@ -650,6 +687,10 @@ describe("reconciler run", () => {
     });
     expect(result.parkedDue).toEqual([]);
     expect(result.reminded).toEqual([]);
+    expect(result.sessionCleanup).toBeNull();
+    expect(sink.records.map((record) => record.message)).not.toContain(
+      "Inactive session cleanup applied",
+    );
     expect(later).toEqual([
       "expireParked",
       "remindParked",
@@ -701,6 +742,7 @@ describe("reconciler run", () => {
     const purgeAuthAttemptWindows = async () => 0;
     const syncHandOffClosing = async () => ({ filled: 0, cleared: 0 });
     const applyTaskTimeRules = async () => ({ dormant: 0, closed: 0, held: 0 });
+    const applySessionCleanup = async () => null;
     const reconcileOwnership = async () => ({ flagged: [], cleared: [] });
     const projectToolCalls = async () => ({
       eventsRead: 0,
@@ -743,6 +785,7 @@ describe("reconciler run", () => {
           purgeAuthAttemptWindows,
           syncHandOffClosing,
           applyTaskTimeRules,
+          applySessionCleanup,
           reconcileOwnership,
           projectToolCalls,
         }),
@@ -774,6 +817,7 @@ describe("reconciler run", () => {
         purgeAuthAttemptWindows,
         syncHandOffClosing,
         applyTaskTimeRules,
+        applySessionCleanup,
         reconcileOwnership,
         projectToolCalls,
       }),
@@ -803,6 +847,7 @@ describe("reconciler run", () => {
         purgeAuthAttemptWindows,
         syncHandOffClosing,
         applyTaskTimeRules,
+        applySessionCleanup,
         reconcileOwnership,
         projectToolCalls,
       }),
