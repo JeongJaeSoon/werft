@@ -24,10 +24,14 @@ import {
   formatClockTime,
   Text,
 } from "@werft-ai/ui";
-import { type JSX, type ReactNode, useMemo } from "react";
+import { type JSX, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { Markdown, turnSummaryText } from "../components/index.ts";
 import { inputText } from "../components/session/input-text.ts";
-import type { EventStreamState, SessionEventFrame } from "../sessions.ts";
+import type {
+  EventStreamRest,
+  EventStreamState,
+  SessionEventFrame,
+} from "../sessions.ts";
 import { SlackMessageLink } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 
@@ -402,6 +406,10 @@ export interface SessionChatProps {
   readonly failedAttempts?: number;
   /** Opens a closed stream again; without it the notice says to reload. */
   readonly onReconnect?: () => void;
+  /** Whether the server let the stream rest, from `useSessionEvents`. */
+  readonly rest?: EventStreamRest;
+  /** Opens a rested stream again; called once its tab is seen. */
+  readonly onWake?: () => void;
   /** Drawn under the notice of a lost turn: the way to go on from it. */
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
@@ -423,10 +431,24 @@ export function SessionChat({
   after,
   failedAttempts = 0,
   onReconnect,
+  rest = "awake",
+  onWake,
   lostTurnAction,
   noApproverAction,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
+  const root = useRef<HTMLDivElement>(null);
+  // Only a tab coming into view wakes it, never one already in view: the
+  // person's visible tabs would otherwise put each other to rest in turn.
+  useEffect(() => {
+    const page = root.current?.ownerDocument;
+    if (rest !== "resting" || !onWake || !page) return;
+    const seen = () => {
+      if (page.visibilityState === "visible") onWake();
+    };
+    page.addEventListener("visibilitychange", seen);
+    return () => page.removeEventListener("visibilitychange", seen);
+  }, [rest, onWake]);
   const items = useMemo(
     () =>
       chatItems(
@@ -459,7 +481,7 @@ export function SessionChat({
   );
   const agent = agentName || t("session.chat.agent");
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div ref={root} className="flex min-w-0 flex-col gap-6">
       <output className="sr-only">{status}</output>
       {state === "closed" ? (
         // Stays at the top of the scrolled chat: the reader is usually at

@@ -104,6 +104,11 @@ class FakeEventStream {
       `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(envelope)}\n\n`,
     );
   }
+  /** The server lets this stream rest for the person's busier ones. */
+  rest() {
+    this.live?.push(": rested\n\n");
+    this.drop();
+  }
   /** The connection ends; the screen reconnects with Last-Event-ID. */
   drop() {
     this.live?.end();
@@ -2220,6 +2225,72 @@ describe("session detail", () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByText("미리보기")).toBeNull();
+  });
+
+  test("a tab whose stream was put to rest says so quietly, and catches up once it is seen", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    const tab = (next: DocumentVisibilityState) => {
+      visibility = next;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    };
+    try {
+      renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_1", "assistant", {
+          type: "assistant",
+          text: "Before the rest",
+        }),
+      );
+      expect(await screen.findByText("Before the rest")).toBeTruthy();
+
+      tab("hidden");
+      act(() => stream.rest());
+      const mark = await screen.findByText("쉬는 중");
+      expect(mark.getAttribute("role")).toBe("status");
+      const note = document.getElementById(
+        mark.getAttribute("aria-describedby") ?? "",
+      );
+      expect(note?.textContent).toBe(
+        "오래 안 본 탭이라 실시간 연결을 쉬고 있어요. 이 탭을 보면 저절로 이어져요.",
+      );
+      // Nothing to press and nothing raised: the conversation stays as it was.
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("button", { name: "다시 연결" })).toBeNull();
+      expect(screen.queryByText("이벤트 연결이 끊겼습니다.")).toBeNull();
+      expect(screen.getByText("Before the rest")).toBeTruthy();
+      // Hidden still, whatever the page says meanwhile.
+      tab("hidden");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(stream.requests).toHaveLength(1);
+
+      tab("visible");
+      expect(await screen.findByText("이어 받는 중")).toBeTruthy();
+      expect(screen.queryByText("쉬는 중")).toBeNull();
+      await waitFor(() => expect(stream.requests).toHaveLength(2));
+      expect(stream.requests[1]?.headers.get("last-event-id")).toBe("ev_1");
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_2", "assistant", {
+          type: "assistant",
+          text: "While it rested",
+        }),
+      );
+      expect(await screen.findByText("While it rested")).toBeTruthy();
+      await waitFor(() =>
+        expect(screen.queryByText("이어 받는 중")).toBeNull(),
+      );
+      expect(screen.getAllByText("Before the rest")).toHaveLength(1);
+    } finally {
+      visibility = "visible";
+    }
   });
 
   test("shows status, cost, pending requests and streamed events", async () => {

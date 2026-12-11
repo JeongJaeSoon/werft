@@ -1028,7 +1028,7 @@ integration("API server on PostgreSQL", () => {
         EGRESS_AUTHORIZER_TOKEN: "t".repeat(32),
         HEARTBEAT_TTL_SEC: "10",
         LOG_LEVEL: "inf0",
-        SSE_MAX_STREAMS: "25O",
+        SSE_REPLAY_MAX_BYTES: "25O",
       });
       expect(refused.exitCode, refused.stderr).not.toBe(0);
       expect(refused.stderr).toContain(
@@ -1038,7 +1038,7 @@ integration("API server on PostgreSQL", () => {
         "AUTH_MODE=none",
         "HEARTBEAT_TTL_SEC",
         "LOG_LEVEL",
-        "SSE_MAX_STREAMS",
+        "SSE_REPLAY_MAX_BYTES",
       ]) {
         expect(refused.stderr).toContain(name);
       }

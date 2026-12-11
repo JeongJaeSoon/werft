@@ -14,8 +14,11 @@ export interface RawFrame {
 /**
  * Turns decoded text, split anywhere, into frames: the subset of the
  * WHATWG event-stream format the server writes (id, event, data, comments).
+ * A comment is no frame; `onComment` hears its text.
  */
-export function createFrameParser(): { push(text: string): RawFrame[] } {
+export function createFrameParser(onComment?: (text: string) => void): {
+  push(text: string): RawFrame[];
+} {
   let buffer = "";
   let id: string | undefined;
   let event = "";
@@ -43,7 +46,10 @@ export function createFrameParser(): { push(text: string): RawFrame[] } {
           data = [];
           continue;
         }
-        if (line.startsWith(":")) continue;
+        if (line.startsWith(":")) {
+          onComment?.(line.slice(1).trim());
+          continue;
+        }
         const colon = line.indexOf(":");
         const field = colon < 0 ? line : line.slice(0, colon);
         let value = colon < 0 ? "" : line.slice(colon + 1);

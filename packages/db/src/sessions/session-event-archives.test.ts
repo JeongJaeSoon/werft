@@ -377,6 +377,12 @@ describe("session event archiving", () => {
       );
     expect(flat(withTail)).toHaveLength(340);
     expect(flat(fromLastArchived)).toEqual(flat(withTail).slice(300));
+    // A stream resumed from an event inside the archive goes on through the
+    // archive's rest into the table's tail, nothing missed or repeated.
+    const insideArchive = archivedPages.flatMap((page) => page.items)[149]?.id;
+    expect(flat(await allPages(id, store, insideArchive))).toEqual(
+      flat(withTail).slice(150),
+    );
 
     await client.query(
       `UPDATE sessions SET last_turn_at = now() - interval '200 days' WHERE id = $1`,

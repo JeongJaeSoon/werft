@@ -326,6 +326,10 @@ export const sessionsKo = {
   "session.events.ended": "이벤트 연결이 끊겼습니다.",
   "session.events.reconnecting": "이벤트 연결이 끊겼습니다. 다시 연결하는 중…",
   "session.events.reconnect": "다시 연결",
+  "session.events.resting": "쉬는 중",
+  "session.events.restingHint":
+    "오래 안 본 탭이라 실시간 연결을 쉬고 있어요. 이 탭을 보면 저절로 이어져요.",
+  "session.events.resuming": "이어 받는 중",
   "session.events.prompt": "지시",
   "session.events.more": "더 보기",
   "session.events.less": "접기",
@@ -766,6 +770,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.events.ended": "The event connection ended.",
   "session.events.reconnecting": "The event connection dropped. Reconnecting…",
   "session.events.reconnect": "Reconnect",
+  "session.events.resting": "Resting",
+  "session.events.restingHint":
+    "This tab went unseen the longest, so its live connection is resting. Look at this tab and it picks up again by itself.",
+  "session.events.resuming": "Catching up",
   "session.events.prompt": "Instruction",
   "session.events.more": "Show more",
   "session.events.less": "Show less",
@@ -1205,6 +1213,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.events.reconnecting":
     "イベントの接続が切れました。再接続しています…",
   "session.events.reconnect": "再接続",
+  "session.events.resting": "休止中",
+  "session.events.restingHint":
+    "長く見ていないタブなので、リアルタイム接続を休止しています。このタブを見ると自動でつながります。",
+  "session.events.resuming": "続きを受信中",
   "session.events.prompt": "指示",
 
   "session.event.kind.status": "状態",

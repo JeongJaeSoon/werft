@@ -241,6 +241,8 @@ export function PreviewChat({
             state={events.state}
             failedAttempts={events.failedAttempts}
             onReconnect={events.reconnect}
+            rest={events.rest}
+            onWake={events.wake}
             turns={turns.data?.items}
             agentName={agentName}
             working={
