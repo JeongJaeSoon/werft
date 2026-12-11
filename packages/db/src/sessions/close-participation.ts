@@ -20,6 +20,11 @@ export type SessionCloseParticipation = {
    * with no threads.
    */
   threadActivityAt(session: "s", threads: ThreadScope): readonly SQL[];
+  /**
+   * Whether any thread the session had still keeps the input of a message
+   * never answered (boolean), which the cleanup leaves the session for.
+   */
+  keepsUnansweredInput(session: "s"): SQL;
   /** Whether the session was handed to no thread of its own (boolean). */
   notHandedOff(session: "s"): SQL;
   /** When it was handed to its first thread of its own (null for never). */
@@ -30,6 +35,9 @@ export type SessionCloseParticipation = {
 export const closeWithoutSurface: SessionCloseParticipation = {
   threadActivityAt() {
     return [];
+  },
+  keepsUnansweredInput() {
+    return sql`FALSE`;
   },
   notHandedOff() {
     return sql`TRUE`;
@@ -45,6 +53,7 @@ export function refuseCloseWithoutSurface(
 ): void {
   if (
     typeof close?.threadActivityAt !== "function" ||
+    typeof close.keepsUnansweredInput !== "function" ||
     typeof close.notHandedOff !== "function" ||
     typeof close.handedOffAt !== "function"
   ) {
