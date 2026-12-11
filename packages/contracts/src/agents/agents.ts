@@ -1189,13 +1189,9 @@ export const agentSummarySchema = z
      * the clock parked that no one has answered yet.
      */
     parked_wait_count: z.number().int().nonnegative(),
-    // The four below are absent from a server older than them. The cost
-    // sums the agent's sessions the caller can see created in the
-    // FLEET_COST_DAYS before today's 00:00 UTC; the task is the newest of
-    // them running or needing input; the count is of their open question and
-    // permission requests the caller may answer, as GET /v1/sessions/counts'
-    // `awaiting_me` judges them, over the oldest ANSWERABLE_PENDING_REQUESTS_MAX
-    // of the whole page's agents together.
+    // Absent from a server older than them. The cost sums the visible sessions
+    // created in the FLEET_COST_DAYS before today's 00:00 UTC; the task is the
+    // newest running or needing input; the count, requests the caller may answer.
     cost_usd: costUsdSchema.optional(),
     current_task: z
       .object({ session_id: sessionIdSchema, title: z.string().nullable() })
