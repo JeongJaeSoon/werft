@@ -19,7 +19,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 const writeHeaders = (context: Context<ApiEnvironment>) => ({
   ifMatch: context.req.header("If-Match"),
@@ -31,34 +31,28 @@ export function registerEnvVariableRoutes(
   service: EnvVariableService,
 ) {
   apiRoute(router, "listWorkspaceVariables", async (context) => {
-    const listed = await mapped(() =>
-      service.listWorkspace(context.get("caller")),
-    );
+    const listed = await service.listWorkspace(context.get("caller"));
     return jsonWithSchema(context, envVariableListSchema, listed);
   });
 
   apiRoute(router, "putWorkspaceVariable", async (context) => {
     const params = requireParams(context, workspaceVariableParamsSchema);
     const body = await parseJsonBody(context, putEnvVariableFieldsSchema);
-    const saved = await mapped(() =>
-      service.putWorkspace(
-        context.get("caller"),
-        params.name,
-        body,
-        writeHeaders(context),
-      ),
+    const saved = await service.putWorkspace(
+      context.get("caller"),
+      params.name,
+      body,
+      writeHeaders(context),
     );
     return jsonWithSchema(context, putEnvVariableResponseSchema, saved);
   });
 
   apiRoute(router, "deleteWorkspaceVariable", async (context) => {
     const params = requireParams(context, workspaceVariableParamsSchema);
-    const deleted = await mapped(() =>
-      service.deleteWorkspace(
-        context.get("caller"),
-        params.name,
-        context.req.header("If-Match"),
-      ),
+    const deleted = await service.deleteWorkspace(
+      context.get("caller"),
+      params.name,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(context, deleteEnvVariableResponseSchema, deleted);
   });
@@ -69,49 +63,41 @@ export function registerEnvVariableRoutes(
       context,
       putEnvVariableGrantsRequestSchema,
     );
-    const saved = await mapped(() =>
-      service.putGrants(
-        context.get("caller"),
-        params.name,
-        body,
-        context.req.header("If-Match"),
-      ),
+    const saved = await service.putGrants(
+      context.get("caller"),
+      params.name,
+      body,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(context, putEnvVariableGrantsResponseSchema, saved);
   });
 
   apiRoute(router, "listAgentVariables", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const listed = await mapped(() =>
-      service.listAgent(context.get("caller"), params.id),
-    );
+    const listed = await service.listAgent(context.get("caller"), params.id);
     return jsonWithSchema(context, agentEnvVariablesSchema, listed);
   });
 
   apiRoute(router, "putAgentVariable", async (context) => {
     const params = requireParams(context, agentVariableParamsSchema);
     const body = await parseJsonBody(context, putEnvVariableFieldsSchema);
-    const saved = await mapped(() =>
-      service.putAgent(
-        context.get("caller"),
-        params.id,
-        params.name,
-        body,
-        writeHeaders(context),
-      ),
+    const saved = await service.putAgent(
+      context.get("caller"),
+      params.id,
+      params.name,
+      body,
+      writeHeaders(context),
     );
     return jsonWithSchema(context, putEnvVariableResponseSchema, saved);
   });
 
   apiRoute(router, "deleteAgentVariable", async (context) => {
     const params = requireParams(context, agentVariableParamsSchema);
-    const deleted = await mapped(() =>
-      service.deleteAgent(
-        context.get("caller"),
-        params.id,
-        params.name,
-        context.req.header("If-Match"),
-      ),
+    const deleted = await service.deleteAgent(
+      context.get("caller"),
+      params.id,
+      params.name,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(context, deleteEnvVariableResponseSchema, deleted);
   });

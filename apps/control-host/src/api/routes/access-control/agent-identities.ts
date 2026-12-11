@@ -14,7 +14,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export function registerAgentIdentityRoutes(
   router: ApiRouter,
@@ -25,8 +25,10 @@ export function registerAgentIdentityRoutes(
   apiRoute(router, "linkAgentIdentity", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const body = await parseJsonBody(context, linkAgentIdentityRequestSchema);
-    const linked = await mapped(() =>
-      service.linkAgentIdentity(context.get("caller"), params.id, body),
+    const linked = await service.linkAgentIdentity(
+      context.get("caller"),
+      params.id,
+      body,
     );
     logger?.info("Agent identity linked", {
       agent_id: params.id,
@@ -44,20 +46,19 @@ export function registerAgentIdentityRoutes(
 
   apiRoute(router, "listAgentIdentities", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const page = await mapped(() =>
-      service.listAgentIdentities(context.get("caller"), params.id),
+    const page = await service.listAgentIdentities(
+      context.get("caller"),
+      params.id,
     );
     return jsonWithSchema(context, listAgentIdentitiesResponseSchema, page);
   });
 
   apiRoute(router, "revokeAgentIdentity", async (context) => {
     const params = requireParams(context, agentIdentityParamsSchema);
-    const revoked = await mapped(() =>
-      service.revokeAgentIdentity(
-        context.get("caller"),
-        params.id,
-        params.identity_id,
-      ),
+    const revoked = await service.revokeAgentIdentity(
+      context.get("caller"),
+      params.id,
+      params.identity_id,
     );
     if (revoked.receipt_id !== null) {
       logger?.info("Agent identity revoked", {
