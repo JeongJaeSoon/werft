@@ -47,6 +47,7 @@ import {
   turnSince,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -213,11 +214,9 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
 
 const LOCK_NOT_AVAILABLE = "55P03";
 
-class BindRefused extends Error {
-  constructor(readonly reason: "gone" | "thread_taken" | "other_parent") {
-    super(reason);
-  }
-}
+const bindRefused = new TxSignal<"gone" | "thread_taken" | "other_parent">(
+  "bind_refused",
+);
 
 /**
  * What a mention turn's route_to_task decision reads and writes. The thread,
@@ -390,7 +389,7 @@ export function createPostgresConversationRoutes(
                   WHERE ${ownBindOf(route)}) AS mine`),
           );
           // Ended by a run beside this one: nothing is bound for it.
-          if (state?.ended === true) throw new BindRefused("gone");
+          if (state?.ended === true) throw bindRefused.abort("gone");
           // Bound by a run beside this one, or before a crash.
           if (state?.mine === true) return "bound" as const;
           const session = await lockSessionWhere(
@@ -398,7 +397,7 @@ export function createPostgresConversationRoutes(
             sessionId,
             standaloneOf(route, person),
           );
-          if (session === undefined) throw new BindRefused("gone");
+          if (session === undefined) throw bindRefused.abort("gone");
           const adopted = await adoptSessionParent(tx, route.sessionId, {
             kind: "dm",
             workspaceId: route.workspaceId,
@@ -408,7 +407,7 @@ export function createPostgresConversationRoutes(
           const parent = await parentIs(tx, sessionId, route.conversationId);
           // Never another conversation's, whatever wrote it.
           if (adopted === "other" || !parent) {
-            throw new BindRefused("other_parent");
+            throw bindRefused.abort("other_parent");
           }
           const inserted = rowsOf<{ id: string }>(
             await tx.execute(sql`
@@ -427,14 +426,14 @@ export function createPostgresConversationRoutes(
               ON CONFLICT DO NOTHING
               RETURNING id`),
           );
-          if (inserted.length === 0) throw new BindRefused("thread_taken");
+          if (inserted.length === 0) throw bindRefused.abort("thread_taken");
           // A task of the DM from here on, under the closing rules a task
           // the DM opens gets; rules already there stay.
           await setTaskClosingIfNone(tx, sessionId, handOffClosing());
           return "bound" as const;
         });
       } catch (error) {
-        if (error instanceof BindRefused) return error.reason;
+        if (bindRefused.caught(error)) return error.value;
         throw error;
       }
     },

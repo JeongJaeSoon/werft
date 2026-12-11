@@ -49,6 +49,7 @@ import { lastAttemptOfKeys } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions, joinTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 
@@ -329,10 +330,10 @@ async function lockChannelWindow(
 }
 
 /** A summary write that found the channel deleted, to roll it back. */
-class ChannelGone extends Error {}
+const channelGone = new TxSignal("channel_gone");
 
 /** A late judge's write whose claim is no longer the row's, to roll it back. */
-class ClaimGone extends Error {}
+const claimGone = new TxSignal("claim_gone");
 
 /**
  * Whether no agent's binding of the channel is gone; read with the summary's
@@ -522,12 +523,12 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             agentId: batch.agentId,
             lines: [{ text: line.text, sources: line.sources }],
           });
-          if (written.outcome === "channel_gone") throw new ChannelGone();
+          if (written.outcome === "channel_gone") throw channelGone.abort();
           return written;
         });
       } catch (error) {
         // Rolled back, the summary row it made goes too.
-        if (error instanceof ChannelGone) {
+        if (channelGone.caught(error)) {
           return { outcome: "channel_gone" as const };
         }
         throw error;
@@ -972,7 +973,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           ? sql.empty()
           : sql`AND claimed_at::text = ${options.claim}`;
       const stillMine = (wrote: boolean) => {
-        if (!wrote && options.claim !== undefined) throw new ClaimGone();
+        if (!wrote && options.claim !== undefined) throw claimGone.abort();
         return wrote;
       };
       try {
@@ -1169,7 +1170,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           return stillMine(written.length > 0) ? "written" : "dropped";
         });
       } catch (error) {
-        if (!(error instanceof ClaimGone)) throw error;
+        if (!claimGone.caught(error)) throw error;
         const [still] = rowsOf(
           await db.execute(sql`
             SELECT 1 FROM conversation_judgments

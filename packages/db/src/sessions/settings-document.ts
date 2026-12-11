@@ -45,6 +45,7 @@ import { writeSecretInTx } from "../secrets/secret-values.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { TxSignal } from "../tx-abort.ts";
 import {
   raiseSettingsGeneration,
   rebindCarriedPushes,
@@ -348,7 +349,7 @@ export function createPostgresSettingsDocumentStore(
             }
             const { outcome, receipt_ids: ids, ...plan } = result;
             if (outcome === "refused") {
-              throw new SeedRefused({ ...plan, outcome, step: index });
+              throw seedRefused.abort({ ...plan, outcome, step: index });
             }
             plans.push(plan);
             receipt_ids.push(...ids);
@@ -359,21 +360,17 @@ export function createPostgresSettingsDocumentStore(
           return { outcome: "applied", steps: plans, receipt_ids };
         });
       } catch (error) {
-        if (error instanceof SeedRefused) return error.result;
+        if (seedRefused.caught(error)) return error.value;
         throw error;
       }
     },
   };
 }
 
-/** Thrown to roll the seed's earlier steps back with the refused one. */
-class SeedRefused extends Error {
-  constructor(
-    readonly result: Extract<SettingsSeedResult, { outcome: "refused" }>,
-  ) {
-    super("settings seed refused");
-  }
-}
+/** Rolls the seed's earlier steps back with the refused one. */
+const seedRefused = new TxSignal<
+  Extract<SettingsSeedResult, { outcome: "refused" }>
+>("seed_refused");
 
 /** Under `lockCatalogWrites`, which holds the generation row. */
 async function decideSeedIn(tx: Database): Promise<SettingsSeedDecision> {

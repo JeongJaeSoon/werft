@@ -53,6 +53,7 @@ import {
   webSessions,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
+import { TxSignal } from "../tx-abort.ts";
 import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
@@ -308,14 +309,14 @@ async function peekInvite(
   };
 }
 
-class ExpiredWhileWaiting extends Error {}
+const expiredWhileWaiting = new TxSignal("expired_while_waiting");
 
 async function acceptInvite(
   db: Database,
   input: AcceptInviteInput,
 ): Promise<AcceptInviteResult> {
   return acceptInviteOnce(db, input).catch((error: unknown) => {
-    if (error instanceof ExpiredWhileWaiting) return { outcome: "expired" };
+    if (expiredWhileWaiting.caught(error)) return { outcome: "expired" };
     throw error;
   });
 }
@@ -458,7 +459,7 @@ async function acceptInviteOnce(
       .set({ acceptedAt: DB_NOW })
       .where(and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)))
       .returning({ id: invites.id });
-    if (spent.length === 0) throw new ExpiredWhileWaiting();
+    if (spent.length === 0) throw expiredWhileWaiting.abort();
     const session = await createWebSession(tx, {
       ...input.session,
       userId,
