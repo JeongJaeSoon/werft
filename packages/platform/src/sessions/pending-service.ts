@@ -12,13 +12,13 @@ import {
   type Caller,
   deciderKeyOf,
   NOT_FOUND,
-  refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
   WORKSPACE_RECLAIMING,
 } from "../access-control/index.ts";
 import { payloadHash } from "../payload-hash.ts";
+import { mayAnswerRequest } from "./fleet.ts";
 import type {
   PendingRequestOutcome,
   PendingRequestStore,
@@ -32,29 +32,8 @@ export function createPendingRequestService(deps: {
   store: PendingRequestStore;
 }) {
   const { authorization, store } = deps;
-  // What a screen offers, so nothing is recorded.
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
-    authorization
-      .authorize(
-        {
-          subject: actor.subject,
-          action: "session.approve",
-          resource: {
-            kind: "session",
-            id: sessionId,
-            owner_scope: actor.ownerId,
-            ...(requestId === undefined
-              ? {}
-              : { pending_request_id: requestId }),
-          },
-          request_id: actor.requestId,
-        },
-        { record: false },
-      )
-      .then(
-        (answer) => answer.outcome === "allow",
-        (error: unknown) => refusedUnlessUndecided(error) ?? false,
-      );
+    mayAnswerRequest(authorization, actor, sessionId, requestId);
 
   return {
     async listPendingRequests(

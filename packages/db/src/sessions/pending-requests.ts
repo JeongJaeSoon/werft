@@ -44,7 +44,7 @@ import {
   requestPlace,
 } from "../access-control/index.ts";
 import { toolSummaryContext } from "../action/push-requests.ts";
-import { agentNameOfRelease } from "../agents/index.ts";
+import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import {
   findIdempotent,
   lockIdempotencyScope,
@@ -543,6 +543,38 @@ const openNow = (db: Database, sessionId: string, requestId: string) =>
     sql`${sessionId}::uuid`,
   )})`;
 
+// A request of a turn whose instruction Slack deleted shows its input to no
+// one, so it is not listed.
+const sourceKept = (
+  sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
+) =>
+  sql`${sources.directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`;
+
+/**
+ * The requests a client can still answer under `where`, as GET
+ * /v1/pending-requests lists them, by where each was raised, oldest first.
+ */
+export function answerableRefs(
+  db: Database,
+  sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
+  where: SQL | undefined,
+  limit: number,
+) {
+  return db
+    .select({
+      sessionId: pendingRequests.sessionId,
+      requestId: pendingRequests.requestId,
+      agentId: agentIdOfRelease(sessions.agentReleaseId),
+    })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
+    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .where(and(where, answerable(DB_NOW), sourceKept(sources)))
+    .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId))
+    .limit(limit);
+}
+
 // The requests a client can still answer under `where`, oldest first.
 function openRows(
   db: Database,
@@ -573,14 +605,7 @@ function openRows(
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
     .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
     .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-    .where(
-      and(
-        where,
-        // A request of a turn whose instruction Slack deleted shows its
-        // input to no one, so it is not listed.
-        sql`${sources.directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
-      ),
-    )
+    .where(and(where, sourceKept(sources)))
     .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
   return limit === undefined ? query : query.limit(limit);
 }
