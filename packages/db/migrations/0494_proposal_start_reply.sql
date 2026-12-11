@@ -4,10 +4,12 @@
 -- (`m1_engaged`) alone, as `btw` and `tell` stay on a reply of work going on,
 -- and what starting the proposal came to (`start_result`). A proposal
 -- withdrawn says why (`withdrawn_reason`): its source deleted, or work opened
--- in its thread; the ones withdrawn before were all for a deleted source. A
--- reason is a withdrawn proposal's alone, but one may have none: an older
--- image still running withdraws only for a deleted source, and names no
--- reason.
+-- in its thread. A reason is a withdrawn proposal's alone, but one may have
+-- none: those withdrawn before, and those an older image still running
+-- withdraws, were all for a deleted source and name no reason. A proposal
+-- started by a reply keeps that reply's place in its thread
+-- (`start_reply_ts`), not its text, which is read again from Slack when its
+-- starter's next press opens the task.
 -- New columns are nullable with no default, so no row is rewritten. Each
 -- CHECK is dropped and added again NOT VALID in one statement, so no write
 -- lands between, then validated in a statement of its own, so no scan holds a
@@ -22,7 +24,9 @@ ALTER TABLE "conversation_judgments" VALIDATE CONSTRAINT "conversation_judgments
 ALTER TABLE "conversation_judgments" DROP CONSTRAINT IF EXISTS "conversation_judgments_start_result_check", ADD CONSTRAINT "conversation_judgments_start_result_check" CHECK ("conversation_judgments"."start_result" IS NULL OR ("conversation_judgments"."start_result" IN ('started','expired','already_started','refused','unavailable') AND "conversation_judgments"."task_reply_kind" IS NOT DISTINCT FROM 'start')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "conversation_judgments" VALIDATE CONSTRAINT "conversation_judgments_start_result_check";--> statement-breakpoint
 ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "withdrawn_reason" text;--> statement-breakpoint
-UPDATE "task_proposals" SET "withdrawn_reason" = 'source_deleted' WHERE "state" = 'withdrawn' AND "withdrawn_reason" IS NULL;--> statement-breakpoint
 ALTER TABLE "task_proposals" DROP CONSTRAINT IF EXISTS "task_proposals_withdrawn_check", ADD CONSTRAINT "task_proposals_withdrawn_check" CHECK ("task_proposals"."withdrawn_reason" IS NULL OR ("task_proposals"."state" = 'withdrawn' AND "task_proposals"."withdrawn_reason" IN ('source_deleted','thread_work'))) NOT VALID;--> statement-breakpoint
 ALTER TABLE "task_proposals" VALIDATE CONSTRAINT "task_proposals_withdrawn_check";--> statement-breakpoint
+ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "start_reply_ts" text;--> statement-breakpoint
+ALTER TABLE "task_proposals" DROP CONSTRAINT IF EXISTS "task_proposals_start_reply_check", ADD CONSTRAINT "task_proposals_start_reply_check" CHECK ("task_proposals"."start_reply_ts" IS NULL OR ("task_proposals"."state" = 'started' AND "task_proposals"."start_reply_ts" ~ '^[0-9]{1,20}\.[0-9]{1,20}$')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "task_proposals" VALIDATE CONSTRAINT "task_proposals_start_reply_check";--> statement-breakpoint
 RESET lock_timeout;

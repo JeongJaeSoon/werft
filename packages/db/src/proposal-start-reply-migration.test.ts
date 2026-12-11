@@ -29,7 +29,7 @@ const reasons = async () =>
     ).rows.map((row) => [row.state, row.withdrawn_reason]),
   );
 
-test("a proposal withdrawn before says its source was deleted; the others say nothing, and the check holds", async () => {
+test("proposals from before keep no reason, withdrawn ones too, and the check holds over them", async () => {
   client = new PGlite();
   before = migrationsThrough(TAG, { exclusive: true });
   await migrate(drizzle(client), { migrationsFolder: before });
@@ -55,7 +55,7 @@ test("a proposal withdrawn before says its source was deleted; the others say no
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
 
   expect(await reasons()).toEqual({
-    withdrawn: "source_deleted",
+    withdrawn: null,
     open: null,
     expired: null,
   });

@@ -6,7 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
-import { STARTER_WORDS_LABEL } from "@werft-ai/platform";
+import { SessionServiceError, STARTER_WORDS_LABEL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -194,6 +194,79 @@ describe("a reply read as starting the proposal, through the M1 runner's starter
     expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
     expect(wired.ephemerals).toEqual([
       { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en.taskNoRight },
+    ]);
+  });
+
+  test("its starter's press after a refusal waiting may clear reads the reply again from Slack, as it is now, and the task opens with it", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    wired.refuseNextSession(
+      new SessionServiceError("BACKEND_UNAVAILABLE", "busy"),
+    );
+
+    expect(await wired.reply(slackUserId, "go ahead")).toBe("started");
+    expect(wired.created).toEqual([]);
+    const row = await proposalRow(db, stage.proposalId);
+    expect(row?.start_reply_ts).toBe(REPLY_TS);
+    expect(row?.started_session_id).toBeNull();
+
+    wired.thread.push({
+      ts: REPLY_TS,
+      user: slackUserId,
+      text: "go ahead, look at the cache &amp; the lockfile",
+    });
+    await wired.press(slackUserId);
+    await wired.results(1);
+    expect(wired.created).toHaveLength(1);
+    const message = `${PROPOSAL_DRAFT.goal}\n\n${STARTER_WORDS_LABEL}\ngo ahead, look at the cache & the lockfile`;
+    expect(wired.created[0]?.input).toMatchObject({
+      body: { message },
+      task: { requestText: message },
+    });
+    expect(JSON.stringify(wired.created[0]?.input)).toContain(REPLY_TS);
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.proposalStartUnfinished,
+      },
+    ]);
+  });
+
+  test("a reply Slack no longer gives as its starter's opens the draft alone, and its starter alone is told the words were left out", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const other = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    wired.refuseNextSession(
+      new SessionServiceError("BACKEND_UNAVAILABLE", "busy"),
+    );
+    expect(await wired.reply(slackUserId, "go ahead")).toBe("started");
+
+    // Deleted, and another person's post is all Slack gives at its ts.
+    wired.thread.push({
+      ts: REPLY_TS,
+      user: other.slackUserId,
+      text: "not the starter's words",
+    });
+    await wired.press(slackUserId);
+    await wired.results(1);
+    expect(wired.created).toHaveLength(1);
+    expect(wired.created[0]?.input).toMatchObject({
+      body: { message: PROPOSAL_DRAFT.goal },
+    });
+    expect(JSON.stringify(wired.created[0]?.input)).not.toContain(
+      "not the starter's words",
+    );
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.proposalStartUnfinished,
+      },
+      {
+        userId: slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.proposalStartWordsUnread,
+      },
     ]);
   });
 

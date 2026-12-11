@@ -1103,10 +1103,13 @@ export const taskProposals = pgTable(
     // Its turn's sources had more than a set lists: the refs below are the
     // first of them.
     sourcesOverflow: boolean("sources_overflow").notNull().default(false),
-    // A withdrawn one's alone. One an older image withdrew has none: it
-    // withdrew for a deleted source.
+    // A withdrawn one's alone. One withdrawn before the column, or by an
+    // older image, has none: it was withdrawn for a deleted source.
     withdrawnReason:
       text("withdrawn_reason").$type<TaskProposalWithdrawnReason>(),
+    // The reply it was started with, in its thread: its place alone, read
+    // again from Slack when its starter's next press opens the task.
+    startReplyTs: text("start_reply_ts"),
   },
   (table) => [
     foreignKey({
@@ -1151,6 +1154,10 @@ export const taskProposals = pgTable(
     check(
       "task_proposals_source_check",
       sql`${table.sourceTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+    check(
+      "task_proposals_start_reply_check",
+      sql`${table.startReplyTs} IS NULL OR (${table.state} = 'started' AND ${table.startReplyTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
     ),
     check(
       "task_proposals_shape_check",

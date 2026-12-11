@@ -8772,6 +8772,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "start_reply_ts": {
+          "name": "start_reply_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8875,6 +8881,10 @@
         "task_proposals_source_check": {
           "name": "task_proposals_source_check",
           "value": "\"task_proposals\".\"source_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        },
+        "task_proposals_start_reply_check": {
+          "name": "task_proposals_start_reply_check",
+          "value": "\"task_proposals\".\"start_reply_ts\" IS NULL OR (\"task_proposals\".\"state\" = 'started' AND \"task_proposals\".\"start_reply_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
         },
         "task_proposals_shape_check": {
           "name": "task_proposals_shape_check",

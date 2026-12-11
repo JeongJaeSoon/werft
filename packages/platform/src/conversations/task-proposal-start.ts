@@ -106,8 +106,10 @@ export type ProposalPressPlace = Pick<
  *
  * A reply M1 read as telling the agent to go ahead is a press of its
  * replier's, with `words`: its text follows the draft in the task's first
- * turn, its place among the task's sources. Its starter's next press for a
- * session that did not open carries no words: the draft alone opens it.
+ * turn, its place among the task's sources. Only that place is kept on the
+ * proposal: its starter's next press for a session that did not open reads
+ * the reply again from Slack, and one that cannot be read opens the draft
+ * alone, its starter told so.
  */
 export async function startTaskProposal(
   deps: {
@@ -130,6 +132,14 @@ export async function startTaskProposal(
     ): Promise<ProposalPresserJudgment>;
     /** A line to the presser alone. */
     tellPresser(press: TaskProposalPress, notice: SlackNotice): Promise<void>;
+    /**
+     * The presser's own reply at `ts` in the proposal's thread, read from
+     * Slack as it is now; null when it cannot be (deleted, no access).
+     */
+    readStarterReply(
+      press: TaskProposalPress,
+      ts: string,
+    ): Promise<string | null>;
     /** The web page where a person links their Slack account. */
     connectUrl: string;
     newRequestId?: () => string;
@@ -242,12 +252,24 @@ export async function startTaskProposal(
   ) {
     return not("unavailable", "not_startable");
   }
-  const sources = withWords(proposal, words);
+  // Its starter's press after a reply started it: the reply read again.
+  let carried = words;
+  let unread = false;
+  if (
+    carried === undefined &&
+    proposal.state === "started" &&
+    proposal.startReplyTs !== null
+  ) {
+    const text = await deps.readStarterReply(press, proposal.startReplyTs);
+    if (text === null) unread = true;
+    else carried = { text, ts: proposal.startReplyTs };
+  }
+  const sources = withWords(proposal, carried);
   if (sources === "overflow") return not("unavailable", "not_startable");
   const message =
-    words === undefined
+    carried === undefined
       ? proposal.draft.goal
-      : `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
+      : `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${carried.text}`;
   const surfaceRef = `${thread.channelId}:${thread.threadTs}`;
   if (proposal.state !== "started") {
     // Another message opened the thread's work since it was proposed.
@@ -255,7 +277,11 @@ export async function startTaskProposal(
     if (held !== null && held.openedByTs !== proposal.sourceTs) {
       return not("unavailable", "thread_taken");
     }
-    const started = await deps.store.startAtomic({ ...key, starter });
+    const started = await deps.store.startAtomic({
+      ...key,
+      starter,
+      ...(words === undefined ? {} : { replyTs: words.ts }),
+    });
     if (started.outcome !== "started") {
       return not(started.outcome, started.outcome);
     }
@@ -344,6 +370,9 @@ export async function startTaskProposal(
       );
     }
     sessionId = opened.sessionId;
+    if (unread) {
+      await deps.tellPresser(press, { message: "proposalStartWordsUnread" });
+    }
   }
   await deps.store.recordSession({ ...key, sessionId });
   deps.logger.info("Task proposal started", {

@@ -204,8 +204,17 @@ export function wiredProposalPresses(
   const byKey = new Map<string, string>();
   const ephemerals: { userId: string; text: string }[] = [];
   const asked: AuthorizationRequest[] = [];
+  /** The thread's posts as Slack gives them now. */
+  const thread: { ts: string; user?: string; text: string }[] = [];
+  /** What the next session to be created is refused with, once. */
+  let refuseNext: Error | null = null;
   const sessions = {
     async createSession(caller, input) {
+      if (refuseNext !== null) {
+        const error = refuseNext;
+        refuseNext = null;
+        throw error;
+      }
       let sessionId = byKey.get(input.idempotencyKey);
       if (sessionId === undefined) {
         const accepted = await createSessionUnitOfWorkWithoutSurface(
@@ -277,6 +286,17 @@ export function wiredProposalPresses(
         ephemerals.push({ userId: message.userId, text: message.text });
         return { ok: true };
       },
+      threadReplies: async (
+        _token: string,
+        ask: { oldest?: string; latest?: string },
+      ) => ({
+        messages: thread.filter(
+          (post) =>
+            (ask.oldest === undefined || post.ts >= ask.oldest) &&
+            (ask.latest === undefined || post.ts <= ask.latest),
+        ),
+        nextCursor: null,
+      }),
     } as unknown as SlackInteractionsStageDeps["botApi"],
     authorization: {
       authorize: async (request: AuthorizationRequest) => {
@@ -384,7 +404,18 @@ export function wiredProposalPresses(
       reply: { ts: REPLY_TS, body },
     });
 
-  return { press, reply, results, created, ephemerals, asked };
+  return {
+    press,
+    reply,
+    results,
+    created,
+    ephemerals,
+    asked,
+    thread,
+    refuseNextSession: (error: Error) => {
+      refuseNext = error;
+    },
+  };
 }
 
 /** The proposal's row as a start leaves it. */
@@ -394,6 +425,7 @@ export async function proposalRow(db: Database, proposalId: TaskProposalId) {
       state: taskProposals.state,
       started_by_user_id: taskProposals.startedByUserId,
       started_session_id: taskProposals.startedSessionId,
+      start_reply_ts: taskProposals.startReplyTs,
     })
     .from(taskProposals)
     .where(eq(taskProposals.id, proposalId));

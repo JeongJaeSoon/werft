@@ -30,6 +30,7 @@ import {
   type createSlackBotApi,
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
+  readOwnReply,
   slackBotToken,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
@@ -44,7 +45,7 @@ export type SlackProposalStartDeps = {
   secrets: () => SecretStore;
   botApi: Pick<
     ReturnType<typeof createSlackBotApi>,
-    "userInfo" | "postEphemeral"
+    "userInfo" | "postEphemeral" | "threadReplies"
   >;
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
@@ -130,6 +131,24 @@ export function slackTaskProposalStarter(
         authorization: deps.authorization,
         connectUrl,
         logger: deps.logger,
+        async readStarterReply(press, ts) {
+          try {
+            const bot = await token(pressed);
+            if (bot === null) return null;
+            return await readOwnReply(deps.botApi, bot, {
+              channelId: press.channelId,
+              threadTs: press.threadTs,
+              ts,
+              slackUserId: press.slackUserId,
+            });
+          } catch (error) {
+            deps.logger.warn("Proposal's starting reply not read again", {
+              proposal_id: press.proposalId,
+              error: error instanceof Error ? error.name : "error",
+            });
+            return null;
+          }
+        },
         async placeOf(proposal) {
           const live = await deps.bindings.findLiveSlackChannel(
             proposal.thread.installationId,

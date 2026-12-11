@@ -57,6 +57,9 @@ let reserved: SessionLinkReservation[];
 let opened: { caller: unknown; opening: ThreadOpening }[];
 let dropped: string[];
 let recorded: string[];
+/** The starting reply's text as Slack gives it now; null when it cannot. */
+let replyNow: string | null;
+let reread: { slackUserId: string; ts: string }[];
 
 const presser = () => crypto.randomUUID();
 let PRESSER: string;
@@ -113,7 +116,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
     {
       store: {
         startable: async () => ({ ...proposal }),
-        async startAtomic({ starter }) {
+        async startAtomic({ starter, replyTs }) {
           starts.push(starter);
           if (proposal.state === "started") {
             return { outcome: "already_started" };
@@ -122,6 +125,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           if (proposal.expired) return { outcome: "expired" };
           proposal.state = "started";
           proposal.startedByUserId = starter;
+          proposal.startReplyTs = replyTs ?? null;
           return { outcome: "started", ...proposal };
         },
         async expireOnPress() {
@@ -170,6 +174,10 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       async tellPresser(_press, notice) {
         told.push(notice);
       },
+      async readStarterReply(by, ts) {
+        reread.push({ slackUserId: by.slackUserId, ts });
+        return replyNow;
+      },
       connectUrl: CONNECT,
       logger: { info() {} },
     },
@@ -195,6 +203,7 @@ beforeEach(() => {
     expired: false,
     startedByUserId: null,
     startedSessionId: null,
+    startReplyTs: null,
     sourceTs: SOURCE,
     sources: {
       direct: [{ team_id: TEAM, channel_id: CHANNEL, ts: SOURCE }],
@@ -228,6 +237,8 @@ beforeEach(() => {
   opened = [];
   dropped = [];
   recorded = [];
+  replyNow = null;
+  reread = [];
 });
 
 describe("a press of a proposal's [Start]", () => {
@@ -439,6 +450,8 @@ describe("a press of a proposal's [Start]", () => {
     expect(opened).toHaveLength(2);
     expect(recorded).toHaveLength(1);
     expect(await run()).toBe("already_started");
+    // Started by a press, not a reply: nothing to read again.
+    expect(reread).toEqual([]);
   });
 
   test("an error that is no session refusal is thrown, the proposal started for its starter's next press", async () => {
@@ -509,6 +522,62 @@ describe("a reply read as starting the proposal", () => {
         },
       },
     });
+  });
+
+  test("its starter's next press after a refusal waiting may clear reads the reply again from Slack, and the task's first turn carries it as it is now", async () => {
+    openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+    expect(await run(press(), words)).toBe("started");
+    expect(proposal.startReplyTs).toBe(REPLY);
+    expect(reread).toEqual([]);
+    expect(told).toEqual([{ message: "proposalStartUnfinished" }]);
+
+    openError = null;
+    replyNow = "go ahead, check the cache and the lockfile too";
+    expect(await run(press())).toBe("started");
+    expect(reread).toEqual([{ slackUserId: "U0PRESSER", ts: REPLY }]);
+    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${replyNow}`;
+    expect(opened).toHaveLength(2);
+    expect(opened[1]?.opening).toMatchObject({
+      message,
+      origin: {
+        intake: {
+          sources: {
+            direct: [
+              { team_id: TEAM, channel_id: CHANNEL, ts: SOURCE },
+              { team_id: TEAM, channel_id: CHANNEL, ts: REPLY },
+            ],
+          },
+        },
+      },
+      task: { requestText: message },
+    });
+    expect(told).toEqual([{ message: "proposalStartUnfinished" }]);
+    expect(recorded).toHaveLength(1);
+  });
+
+  test("a reply that cannot be read again opens the draft alone, and its starter alone is told the words were left out", async () => {
+    openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+    expect(await run(press(), words)).toBe("started");
+
+    openError = null;
+    replyNow = null;
+    expect(await run(press())).toBe("started");
+    expect(reread).toEqual([{ slackUserId: "U0PRESSER", ts: REPLY }]);
+    expect(opened[1]?.opening).toMatchObject({
+      message: proposal.draft.goal,
+      origin: {
+        intake: {
+          sources: {
+            direct: [{ team_id: TEAM, channel_id: CHANNEL, ts: SOURCE }],
+          },
+        },
+      },
+    });
+    expect(told).toEqual([
+      { message: "proposalStartUnfinished" },
+      { message: "proposalStartWordsUnread" },
+    ]);
+    expect(recorded).toHaveLength(1);
   });
 
   test("one whose place would overflow the task's sources starts nothing", async () => {

@@ -858,6 +858,7 @@ describe("task proposals", () => {
         state: "open",
         startedByUserId: null,
         startedSessionId: null,
+        startReplyTs: null,
         sourceTs: SOURCE,
         sources,
         sourcesOverflow: false,
@@ -875,7 +876,40 @@ describe("task proposals", () => {
       await store().startAtomic({ proposalId: id, agentId, starter });
       expect(
         await store().startable({ proposalId: id, agentId }),
-      ).toMatchObject({ state: "started", startedByUserId: starter });
+      ).toMatchObject({
+        state: "started",
+        startedByUserId: starter,
+        startReplyTs: null,
+      });
+    });
+
+    test("a start by a reply keeps the reply's place alone, no text; the table refuses a place on a proposal not started", async () => {
+      const turnId = await turn();
+      await slackPlace(turnId, "public_channel");
+      const id = await opened({ turnId });
+      const REPLY = "1700000000.000300";
+      await expect(
+        client.query(
+          "UPDATE task_proposals SET start_reply_ts = $1 WHERE id = $2",
+          [REPLY, id],
+        ),
+      ).rejects.toThrow(/task_proposals_start_reply_check/);
+      const starter = await newUser();
+      await store().startAtomic({
+        proposalId: id,
+        agentId,
+        starter,
+        replyTs: REPLY,
+      });
+      expect(
+        await store().startable({ proposalId: id, agentId }),
+      ).toMatchObject({ state: "started", startReplyTs: REPLY });
+      await expect(
+        client.query(
+          "UPDATE task_proposals SET start_reply_ts = 'not a ts' WHERE id = $1",
+          [id],
+        ),
+      ).rejects.toThrow(/task_proposals_start_reply_check/);
     });
 
     test("startable takes the agent's active release when the turn has none, and a public channel shares nothing", async () => {
