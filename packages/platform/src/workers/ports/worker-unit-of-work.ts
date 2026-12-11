@@ -199,6 +199,9 @@ export type ClaimInput = {
   // sources give the engine one plugin name is not bound to one that did not:
   // that worker would hand the engine both under it.
   renamedExtensionPlugins?: true;
+  // The worker announced `egress_start_bind`: its `egress_report` token waits
+  // for the worker's own bind, and no `/forward` question binds it.
+  egressStartBind?: true;
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];

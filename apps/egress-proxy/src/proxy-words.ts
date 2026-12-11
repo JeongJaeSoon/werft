@@ -27,6 +27,19 @@ export function describe(destination: { host: string; port: number }): string {
     : `${destination.host}:${destination.port}`;
 }
 
+/** A plain-text answer that ends its connection; `head` lines end in CRLF. */
+export function plainReply(status: number, message: string, head = ""): string {
+  const body = `${message}\n`;
+  return (
+    `HTTP/1.1 ${status} ${reasonPhrase(status)}\r\n` +
+    "content-type: text/plain; charset=utf-8\r\n" +
+    head +
+    `content-length: ${new TextEncoder().encode(body).byteLength}\r\n` +
+    "connection: close\r\n\r\n" +
+    body
+  );
+}
+
 export function reasonPhrase(status: number): string {
   switch (status) {
     case 200:
@@ -35,8 +48,12 @@ export function reasonPhrase(status: number): string {
       return "Bad Request";
     case 403:
       return "Forbidden";
+    case 404:
+      return "Not Found";
     case 408:
       return "Request Timeout";
+    case 409:
+      return "Conflict";
     case 431:
       return "Request Header Fields Too Large";
     case 502:

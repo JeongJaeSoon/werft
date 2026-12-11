@@ -52,6 +52,7 @@ import {
   isStopRequest,
   joinedSession,
   type LifecycleStop,
+  lifecycleStopOf,
   messageOrigin,
   RETRYABLE_SESSION_CODES,
   type SessionService,
@@ -190,23 +191,6 @@ class SlackLeaseLost extends Error {
   constructor() {
     super("Slack event lease lost before its effects");
   }
-}
-
-/**
- * A binding not in use is one the bot is out of, as far as the handling
- * table goes: left, gone, or never finished.
- */
-function lifecycleStopOf(
-  place: {
-    agentActive: boolean;
-    channelState: string;
-  },
-  live: { status: string },
-): LifecycleStop | null {
-  if (!place.agentActive) return "agent_inactive";
-  if (place.channelState !== "active") return "channel_archived";
-  if (live.status === "pending_approval") return "pending_approval";
-  return live.status !== "ready" ? "bot_removed" : null;
 }
 
 /** At most this many posts are read for the replies a stop left unheard. */

@@ -59,6 +59,13 @@ function harness(connections = 2) {
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+const within = (answer: Promise<unknown>) =>
+  Promise.race([
+    answer,
+    new Promise((resolve) => setTimeout(resolve, 500, "still waiting")),
+  ]);
+const attempt = () =>
+  [crypto.randomUUID(), crypto.randomUUID(), tokenHash()] as const;
 
 describe("the heartbeat batcher", () => {
   test("a batch that fails goes into the line once more, and its second failure is its beats' answer", async () => {
@@ -156,6 +163,139 @@ describe("the heartbeat batcher", () => {
     expect(h.batches[2]?.inputs).toEqual([newer]);
     h.batches[2]?.answer([OK]);
     expect(await Promise.all([first, second])).toEqual([OK, OK]);
+  });
+
+  // Two beats of one key out at once let one skip the other's held row with
+  // nothing left to revive it: every test below hung while that was so.
+  test("a newer beat of an attempt whose skipped beat is out waits in line, and takes that beat on when it comes back skipped again", async () => {
+    const h = harness(2);
+    const [sessionId, attemptId, hash] = attempt();
+    const beat = input(sessionId, attemptId, hash);
+    const first = h.beat(beat);
+    await settled();
+    h.batches[0]?.answer([undefined]);
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([beat]);
+    const newer = input(sessionId, attemptId, hash);
+    const second = h.beat(newer);
+    await settled();
+    expect(h.batches).toHaveLength(2);
+    expect(h.waiting()).toBe(1);
+    h.batches[1]?.answer([undefined]);
+    await settled();
+    expect(h.batches[2]?.inputs).toEqual([newer]);
+    h.batches[2]?.answer([OK]);
+    expect(await within(Promise.all([first, second]))).toEqual([OK, OK]);
+    expect(h.waiting()).toBe(0);
+    expect(h.batches).toHaveLength(3);
+  });
+
+  test("beats of an attempt that come while one is out wait in line, and the newest answers every request even after two skips", async () => {
+    const h = harness(2);
+    const [sessionId, attemptId, hash] = attempt();
+    const [one, two] = [
+      input(sessionId, attemptId, hash),
+      input(sessionId, attemptId, hash),
+    ];
+    const first = h.beat(one);
+    await settled();
+    const second = h.beat(two);
+    await settled();
+    expect(h.batches.map((batch) => batch.inputs)).toEqual([[one]]);
+    h.batches[0]?.answer([undefined]);
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([two]);
+    h.batches[1]?.answer([undefined]);
+    await settled();
+    expect(h.batches[2]?.inputs).toEqual([two]);
+    h.batches[2]?.answer([undefined]);
+    await settled();
+    await settled();
+    expect(h.batches).toHaveLength(3);
+    expect(h.waiting()).toBe(1);
+    const newer = input(sessionId, attemptId, hash);
+    const third = h.beat(newer);
+    await settled();
+    expect(h.batches[3]?.inputs).toEqual([newer]);
+    h.batches[3]?.answer([OK]);
+    expect(await within(Promise.all([first, second, third]))).toEqual([
+      OK,
+      OK,
+      OK,
+    ]);
+    expect(h.waiting()).toBe(0);
+    expect(h.batches).toHaveLength(4);
+  });
+
+  test("two beats of one attempt never go out at once: the later waits in line and takes on the earlier when it comes back skipped", async () => {
+    const h = harness(2);
+    const [sessionId, attemptId, hash] = attempt();
+    const [one, two] = [
+      input(sessionId, attemptId, hash),
+      input(sessionId, attemptId, hash),
+    ];
+    const first = h.beat(one);
+    await settled();
+    const second = h.beat(two);
+    await settled();
+    expect(h.batches).toHaveLength(1);
+    expect(h.waiting()).toBe(1);
+    h.batches[0]?.answer([undefined]);
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([two]);
+    h.batches[1]?.answer([OK]);
+    expect(await within(Promise.all([first, second]))).toEqual([OK, OK]);
+    expect(h.batches).toHaveLength(2);
+  });
+
+  test("the last beat of an attempt waits in line while its earlier beat is out, and goes out once that one is answered", async () => {
+    const h = harness(2);
+    const [sessionId, attemptId, hash] = attempt();
+    const earlier = h.beat(input(sessionId, attemptId, hash));
+    await settled();
+    const beat = input(sessionId, attemptId, hash);
+    const last = h.beat(beat);
+    await settled();
+    expect(h.batches).toHaveLength(1);
+    expect(h.waiting()).toBe(1);
+    h.batches[0]?.answer([OK]);
+    expect(await within(earlier)).toEqual(OK);
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([beat]);
+    h.batches[1]?.answer([OK]);
+    expect(await within(last)).toEqual(OK);
+    expect(h.waiting()).toBe(0);
+  });
+
+  test("a beat skipped twice does not go out alone, nor an empty batch, while the only fresh beat waits for its attempt's batch", async () => {
+    const h = harness(3);
+    const [sessionId, attemptId, hash] = attempt();
+    const earlier = h.beat(input(sessionId, attemptId, hash));
+    await settled();
+    const stale = input();
+    const first = h.beat(stale);
+    await settled();
+    h.batches[1]?.answer([undefined]);
+    await settled();
+    expect(h.batches[2]?.inputs).toEqual([stale]);
+    h.batches[2]?.answer([undefined]);
+    await settled();
+    await settled();
+    const fresh = input(sessionId, attemptId, hash);
+    const second = h.beat(fresh);
+    await settled();
+    expect(h.batches).toHaveLength(3);
+    expect(h.waiting()).toBe(2);
+    h.batches[0]?.answer([OK]);
+    await settled();
+    expect(h.batches[3]?.inputs).toEqual([stale, fresh]);
+    h.batches[3]?.answer([OK, OK]);
+    expect(await within(Promise.all([earlier, first, second]))).toEqual([
+      OK,
+      OK,
+      OK,
+    ]);
+    expect(h.batches).toHaveLength(4);
   });
 
   test("a second beat of a session already taken waits for the next batch", async () => {

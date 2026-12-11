@@ -22,6 +22,7 @@
 | Slack 봇이 보낸 글 | 같은 곳 | 아니오 | `slack_bot`이다 |
 | 작업 넘기기(`route_to_task`) | 같은 곳. 대화 turn이 넘긴 입력(`conversationTurnId`)이다 | 아니오 | 사람이 쓴 글이지만 이 세션에 보낸 것이 아니다. 대화 turn이 넘겼다. 사람의 멘션이나 DM에서 넘긴 것이면 `from_person_message`는 참이다(아래 "모델 호출 등급") |
 | 새 작업 열기(`spawn_task`) | 같은 곳. `task`가 있는 첫 턴이다 | 아니오 | 작업 넘기기와 같다. 새 세션은 누적이 0이라 어차피 짧은 일로 선다. `from_person_message`도 작업 넘기기와 같다 |
+| 제안의 [시작](`startTaskProposal`) | 같은 곳. `task`가 있는 첫 턴이다 | 아니오 | 새 작업 열기와 같다. 누른 사람이 Slack 연결로 요청자가 되므로(`user`, `slack_link`) `from_person_message`는 참이다 |
 | 잃은 턴 이어하기(버튼, API) | 같은 곳(`continueTurn`) | 누른 사람이 사람이면 예 | 사람이 지금 눌렀고, 그 결과를 기다린다 |
 | 사람 답을 받아 park에서 돌아옴 | `parked-group.ts` `continueParkedTurn` | 예 | 사람이 답한 요청(`answered_by.actor_user_id`가 있음)이 하나라도 있으면 그 사람이 결과를 기다린다 |
 | 답 없이 시간이 다 되어 park에서 돌아옴 | 같은 곳 | 아니오 | 기다리는 사람이 없다 |
@@ -69,7 +70,7 @@
 | 대화 호출 m2(대화 turn) | `conversation_calls.conversation_turn_id`가 가리키는 줄 행의 `priority_class` | `called`(멘션, DM, 웹 입력), `engaged`(끼어 든 스레드의 답글) | `overheard`(엿들은 글로 스스로 연 turn) |
 | 대화 호출 m1(엿들은 글 판정), summary | `conversation_calls.call_class` | | 모두 |
 
-`from_person_message`는 사람의 멘션이나 DM에서 넘긴 작업 턴(`route_to_task`, `spawn_task`)에서만 참이다. 턴을 넣을 때 한 번 정한다.
+`from_person_message`는 사람의 멘션이나 DM에서 넘긴 작업 턴(`route_to_task`, `spawn_task`)과 사람이 누른 제안의 [시작]이 연 작업 턴에서만 참이다. 턴을 넣을 때 한 번 정한다.
 
 - 대화 turn 가운데 작업을 넘기거나 열 수 있는 것은 사람이 부른 turn뿐이다. 에이전트가 스스로 연 대화 turn은 requester가 없어 답만 할 수 있다.
 - 에이전트가 스스로 연 일(에이전트 key, push 뒤 follow-up, 양보 뒤 복귀)은 거짓이다.

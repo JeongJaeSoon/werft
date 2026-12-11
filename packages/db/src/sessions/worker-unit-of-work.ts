@@ -191,6 +191,7 @@ import {
   recordCutOff,
 } from "./cut-off-input.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
+import { egressReportCredentials } from "./egress-forward.ts";
 import {
   egressTurnStopped,
   type LastHandedTurn,
@@ -2093,7 +2094,10 @@ function withRestoreConfigs(
 
 async function issueCredentials(
   tx: Database,
-  input: Pick<ClaimInput, "credentialHash" | "credentialTtlMs" | "egress">,
+  input: Pick<
+    ClaimInput,
+    "credentialHash" | "credentialTtlMs" | "egress" | "egressStartBind"
+  >,
   attemptId: string,
   session: Pick<
     SessionRow,
@@ -2179,18 +2183,7 @@ async function issueCredentials(
             expiresAt,
           },
         ]),
-    ...(input.egress.reportHash === undefined
-      ? []
-      : [
-          {
-            tokenHash: input.egress.reportHash,
-            attemptId,
-            purpose: "egress_report",
-            // The session, until the first forward question binds an address.
-            binding: session.id,
-            expiresAt,
-          },
-        ]),
+    ...egressReportCredentials(input, attemptId, session.id, expiresAt),
   ]);
 }
 

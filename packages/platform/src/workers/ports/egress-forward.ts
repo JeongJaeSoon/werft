@@ -42,7 +42,20 @@ export type EgressForwardBindFinding =
   /** Bound to another address: the token is the attempt's no longer. */
   | { outcome: "moved"; first: EgressClientAddress }
   /** Unknown, revoked, expired, or a token of another purpose. */
-  | { outcome: "gone" };
+  | { outcome: "gone" }
+  /**
+   * Waiting for its worker's own bind (`start`), which a question never
+   * stands in for: nothing is bound and nothing opens.
+   */
+  | { outcome: "unbound" };
+
+/**
+ * Where a token was revoked: a question about host:port, or its worker's
+ * bind at the attempt's start, which asks about none.
+ */
+export type EgressRevokeEntrance =
+  | { via: "forward"; host: string; port: number }
+  | { via: "start_bind" };
 
 export type EgressForwardRevocation =
   | { revoked: true; attemptId: string; sessionId: string }
@@ -50,19 +63,31 @@ export type EgressForwardRevocation =
   | { revoked: false };
 
 export type EgressForwardBinding = {
-  /** Binds an unbound token to `client`, else compares the two. */
+  /**
+   * Binds a token issued unbound to `client`, else compares the two; a token
+   * waiting for its worker's own bind is left so (`unbound`).
+   */
   bind(input: {
     tokenHash: Uint8Array;
     client: EgressClientAddress;
   }): Promise<EgressForwardBindFinding>;
   /**
-   * Revokes the token still bound to `first`, puts host:port on the
-   * session's refused list and writes the receipt, in one transaction.
+   * The worker's own bind, before its engine holds the token: binds only a
+   * token waiting for it, else compares as `bind` does. A token issued to
+   * be bound by the first question is not bound here (`gone`).
+   */
+  start(input: {
+    tokenHash: Uint8Array;
+    client: EgressClientAddress;
+  }): Promise<Exclude<EgressForwardBindFinding, { outcome: "unbound" }>>;
+  /**
+   * Revokes the token still bound to `first` and writes the receipt, in one
+   * transaction; a question's host:port goes on the session's refused list
+   * too.
    */
   revoke(input: {
     tokenHash: Uint8Array;
     first: EgressClientAddress;
-    host: string;
-    port: number;
+    entrance: EgressRevokeEntrance;
   }): Promise<EgressForwardRevocation>;
 };

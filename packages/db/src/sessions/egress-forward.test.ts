@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type { WorkerCapabilities } from "@werft-ai/contracts";
 import {
   createEgressForwardService,
   type EgressClientAddress,
@@ -74,8 +75,13 @@ afterEach(async () => {
  * A claimed attempt whose session is its agent's workspace's, and what the
  * proxy's question finds with its `egress_report` token.
  */
-async function asking() {
-  const worker = await claimedSession(db, gateway, OWNER);
+async function asking(capabilities?: WorkerCapabilities) {
+  const worker = await claimedSession(
+    db,
+    gateway,
+    OWNER,
+    capabilities === undefined ? {} : { capabilities },
+  );
   const attemptId = worker.scope.attempt_id;
   const [agent] = await db
     .select({ id: agents.id, workspaceId: agents.workspaceId })
@@ -271,8 +277,8 @@ function peer(text: string): EgressClientAddress {
  * The API's answer to the proxy, with this database behind it, for a claimed
  * attempt whose workspace allows api.example.com:443.
  */
-async function forwarding() {
-  const asked = await asking();
+async function forwarding(capabilities?: WorkerCapabilities) {
+  const asked = await asking(capabilities);
   await row({ workspaceId: asked.workspaceId });
   const tokenHash = await asked.tokenOf("egress_report");
   const moves: EgressForwardMove[] = [];
@@ -298,6 +304,8 @@ async function forwarding() {
       ? "allow"
       : outcome.answer.reason;
   };
+  const start = (client: string) =>
+    service.start({ tokenHash, client: peer(client) });
   const credentials = () =>
     db
       .select({
@@ -329,6 +337,7 @@ async function forwarding() {
     tokenHash,
     moves,
     answer,
+    start,
     credentials,
     revocations,
     refusals,
@@ -390,6 +399,7 @@ describe("the forward token held to the address that first asked", () => {
         result: {
           attempt_id: attemptId,
           reason: "source_address_changed",
+          via: "forward",
           host: "other.example.com",
           port: 443,
         },
@@ -405,6 +415,7 @@ describe("the forward token held to the address that first asked", () => {
         sessionId: worker.sessionId,
         firstAddress: peer(WORKER),
         otherAddress: peer(THIEF),
+        via: "forward",
         host: "other.example.com",
         port: 443,
       },
@@ -487,5 +498,151 @@ describe("the forward token held to the address that first asked", () => {
         ?.revoked,
     ).toBe(true);
     expect(await answer(WORKER)).toBe("stale");
+  });
+});
+
+describe("the forward token its worker binds at the attempt's start", () => {
+  const BINDS = { egress_start_bind: true } as const;
+  const reportOf = async (
+    credentials: () => Promise<
+      Array<{ purpose: string; binding: string | null; revoked: boolean }>
+    >,
+  ) => (await credentials()).find((one) => one.purpose === "egress_report");
+
+  test("a worker without the key gets a token the first question binds", async () => {
+    const { answer, credentials, worker } = await forwarding();
+    expect((await reportOf(credentials))?.binding).toBe(worker.sessionId);
+    expect(await answer(THIEF)).toBe("allow");
+    expect((await reportOf(credentials))?.binding).toBe(THIEF);
+  });
+
+  test("issued waiting: a question opens nothing, binds nothing, revokes nothing", async () => {
+    const { answer, credentials, revocations, refusals, moves } =
+      await forwarding(BINDS);
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: "start_bind_pending",
+      revoked: false,
+    });
+    expect(await answer(THIEF)).toBe("stale");
+    expect(await answer(THIEF, "unlisted.example.com")).toBe("stale");
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: "start_bind_pending",
+      revoked: false,
+    });
+    expect(await revocations()).toEqual([]);
+    expect(await refusals()).toEqual([]);
+    expect(moves).toEqual([]);
+  });
+
+  test("after the worker's bind, the thief's first question revokes the token", async () => {
+    const { start, answer, credentials, revocations, moves } =
+      await forwarding(BINDS);
+    expect(await start(WORKER)).toEqual({ bound: true });
+    expect(await answer(THIEF)).toBe("stale");
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: WORKER,
+      revoked: true,
+    });
+    expect(await revocations()).toHaveLength(1);
+    expect(moves).toMatchObject([
+      { firstAddress: WORKER, otherAddress: peer(THIEF) },
+    ]);
+    expect(await answer(WORKER)).toBe("stale");
+  });
+
+  test("the worker's bind, sent again from its address, holds and revokes nothing", async () => {
+    const { start, answer, credentials, revocations, moves } =
+      await forwarding(BINDS);
+    expect(await start(WORKER)).toEqual({ bound: true });
+    expect(await start(`::ffff:${WORKER}`)).toEqual({ bound: true });
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: WORKER,
+      revoked: false,
+    });
+    expect(await revocations()).toEqual([]);
+    expect(moves).toEqual([]);
+    expect(await answer(WORKER)).toBe("allow");
+  });
+
+  test("the worker's bind after a thief's revokes the token: one receipt, one audit line, no refused row", async () => {
+    const {
+      attemptId,
+      start,
+      answer,
+      credentials,
+      revocations,
+      refusals,
+      moves,
+      worker,
+    } = await forwarding(BINDS);
+    expect(await start(THIEF)).toEqual({ bound: true });
+    expect(await start(WORKER)).toEqual({ bound: false, elsewhere: true });
+    expect(await reportOf(credentials)).toEqual({
+      purpose: "egress_report",
+      binding: THIEF,
+      revoked: true,
+    });
+    expect(
+      (await revocations()).map(({ targetRef, result }) => ({
+        targetRef,
+        result,
+      })),
+    ).toEqual([
+      {
+        targetRef: {
+          session_id: worker.sessionId,
+          turn_id: null,
+          request_id: null,
+        },
+        result: {
+          attempt_id: attemptId,
+          reason: "source_address_changed",
+          via: "start_bind",
+        },
+      },
+    ]);
+    // The bind asked about no destination, so the session's list gets none.
+    expect(await refusals()).toEqual([]);
+    expect(moves).toEqual([
+      {
+        attemptId,
+        sessionId: worker.sessionId,
+        firstAddress: peer(THIEF),
+        otherAddress: peer(WORKER),
+        via: "start_bind",
+      },
+    ]);
+    // Whoever bound it first asks again: stale, and nothing more is revoked.
+    expect(await answer(THIEF)).toBe("stale");
+    expect(await start(THIEF)).toEqual({ bound: false, elsewhere: false });
+    expect(await revocations()).toHaveLength(1);
+    expect(moves).toHaveLength(1);
+  });
+
+  test("a bind takes no token the first question binds", async () => {
+    const legacy = await forwarding();
+    expect(await legacy.start(WORKER)).toEqual({
+      bound: false,
+      elsewhere: false,
+    });
+    expect((await reportOf(legacy.credentials))?.binding).toBe(
+      legacy.worker.sessionId,
+    );
+  });
+
+  test("a bind takes no dead token", async () => {
+    const late = await forwarding(BINDS);
+    await db
+      .update(workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(workerCredentials.attemptId, late.attemptId));
+    expect(await late.start(WORKER)).toEqual({
+      bound: false,
+      elsewhere: false,
+    });
   });
 });

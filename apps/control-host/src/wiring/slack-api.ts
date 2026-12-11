@@ -4,6 +4,7 @@
 // whose output it takes. The stores a stage takes are already built when it
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
+import { createPostgresLinkedAccountStore, type Database } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   AgentIdentityStore,
@@ -11,6 +12,7 @@ import type {
   ConversationThreadReader,
   SecretStore,
   SessionPlaceObserver,
+  SessionService,
   SurfaceAppStore,
   SurfaceBindingStore,
   SurfaceInstallStore,
@@ -44,6 +46,7 @@ import {
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
+import { slackTaskProposalStarter } from "./slack-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
 /**
@@ -363,16 +366,18 @@ export function wireSlackServices(
 }
 
 export interface SlackInteractionsStageDeps {
+  db: Database;
   secrets: SlackBotStageDeps["secrets"];
   signingSecrets: SlackServicesStage["signingSecrets"];
   gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
-  links: Param<typeof createSlackInteractionService>["links"];
   bindings: SurfaceBindingStore;
   pending: Param<typeof createSlackInteractionService>["pending"];
-  sessions: Param<typeof createSlackInteractionService>["sessions"];
+  /** The role's session service: a press continues turns and opens tasks. */
+  sessions: Param<typeof createSlackInteractionService>["sessions"] &
+    Pick<SessionService, "createSession" | "appendMessage">;
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
@@ -381,16 +386,18 @@ export interface SlackInteractionsStageDeps {
 
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
+  const links = createPostgresLinkedAccountStore(deps.db);
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
     authorization: deps.authorization,
     agents: deps.agents,
-    links: deps.links,
+    links,
     bindings: deps.bindings,
     pending: deps.pending,
     sessions: deps.sessions,
     tasks: deps.tasks,
+    proposals: slackTaskProposalStarter({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),
