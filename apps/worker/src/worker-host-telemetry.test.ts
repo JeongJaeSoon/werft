@@ -440,6 +440,28 @@ describe("WorkerHost spans", () => {
     expect(named(finished, "werft.turn")).toHaveLength(2);
   });
 
+  test("an input's queued_at draws the queue wait under its turn; an input without it draws none", async () => {
+    const run = checkpointingRun();
+    answerEvery(run);
+    const { factory, finished } = recording();
+    const { gateway, worker } = build(run, ON, factory);
+    const queued = {
+      at: "2026-12-12T01:00:00.000Z",
+      deliveredAt: "2026-12-12T01:00:05.000Z",
+    };
+    gateway.enqueue("one", { queued });
+    gateway.enqueue("two");
+    await worker.runLoop();
+    await Bun.sleep(20);
+    const roots = named(finished, "werft.turn");
+    const waits = named(finished, "werft.queue_wait");
+    expect(roots).toHaveLength(2);
+    expect(waits).toHaveLength(1);
+    const first = roots.find((root) => root.attributes["werft.turn_id"] === 1);
+    expect(waits[0]?.parentSpanId).toBe(first?.spanId);
+    expect(waits[0]?.traceId).toBe(turnTraceId(SESSION, 1));
+  });
+
   test("the production factory posts the adapter's own events with their content", async () => {
     const run = new ScriptedRun();
     answerEvery(run, "from the adapter");

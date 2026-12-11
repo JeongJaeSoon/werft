@@ -2815,14 +2815,13 @@ export function createPostgresWorkerUnitOfWork(
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
         const leaseExpiresAt = fenced.attempt.leaseExpiresAt;
-        // A draining attempt is on its way out. Handing it a queued turn
-        // would both walk its state back to running and leave that turn
-        // unfinished once the execution goes, which costs the session a
-        // recovery decision it never needed.
-        // So is one the scheduler asked to drain, under the session lock
-        // `requestDrain` and `requestIdleStop` take before they judge it:
-        // told so on a poll that hands it nothing, an idle worker stops
-        // the way an idle timeout stops it, its room free for another.
+        // A draining attempt is on its way out. Handing it a queued turn would
+        // both walk its state back to running and leave that turn unfinished
+        // once the execution goes, which costs the session a recovery decision
+        // it never needed. So is one the scheduler asked to drain, under the
+        // session lock `requestDrain` and `requestIdleStop` take before they
+        // judge it: told so on a poll that hands it nothing, an idle worker
+        // stops the way an idle timeout stops it, its room free for another.
         const draining =
           fenced.attempt.state === "draining" ||
           (await drainRequested(tx, fenced.attempt));
@@ -2993,6 +2992,7 @@ export function createPostgresWorkerUnitOfWork(
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
+            ...(redelivery ? {} : { queuedAt: turn.createdAt }),
             // A turn an older API handed out was never judged: its place is
             // not known, so the folder stays closed to it.
             memoryAccess:

@@ -780,10 +780,9 @@ function fallbackOnWire(fallback: RestoreFallback) {
 export function createWorkerGateway(deps: {
   work: WorkerUnitOfWork;
   catalog: SessionCatalog;
-  // The engines this build installs: a worker of another (an older image)
-  // is bound to nothing, and so is a session of a runtime none of them
-  // runs; a token an older replica gave one is handed no input. Absent, any
-  // engine is.
+  // The engines this build installs: a worker of another (an older image) is
+  // bound to nothing, and so is a session of a runtime none of them runs; a
+  // token an older replica gave one is handed no input. Absent, any engine is.
   engines?: readonly InstalledEngine[];
   checkpoints: CheckpointVerifier;
   // Absent when no object store is configured; see CheckpointProtocol.
@@ -2794,9 +2793,8 @@ export function createWorkerGateway(deps: {
       });
       if (request.purpose === "provider") {
         // What a session has spent is metered here, a tool's direct calls
-        // with the engine's token included; a session past its
-        // limit gets no new provider exchange, and the proxy's regrant cuts
-        // an open one.
+        // with the engine's token included; a session past its limit gets no
+        // new provider exchange, and the proxy's regrant cuts an open one.
         if (budgetExceeded(result, await budgetNow())) {
           throw new WorkerGatewayError(
             403,
@@ -2813,9 +2811,8 @@ export function createWorkerGateway(deps: {
         // attempt finishes the turn it holds, and is handed no other.
         if (connection === undefined || result.model === null) {
           if (result.model !== null) {
-            // Told to the session. The cut happens either way; a failed
-            // note must not turn it into a 500 the proxy would read as an
-            // outage.
+            // Told to the session. The cut happens either way; a failed note
+            // must not turn it into a 500 the proxy would read as an outage.
             await work
               .recordModelCutAtomic({
                 sessionId: result.sessionId,
@@ -3156,6 +3153,9 @@ export function createWorkerGateway(deps: {
                       ...(result.input.traceContext === null
                         ? {}
                         : { trace_context: result.input.traceContext }),
+                      ...(result.input.queuedAt === undefined
+                        ? {}
+                        : { queued_at: result.input.queuedAt.toISOString() }),
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),

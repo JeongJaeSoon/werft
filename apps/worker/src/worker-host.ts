@@ -2131,16 +2131,7 @@ export class WorkerHost {
 
   private async runTurn(
     run: AgentRun,
-    input: {
-      input_id: string;
-      message: string;
-      turn_id: string;
-      co_author?: { name: string; email: string } | null | undefined;
-      trace_context?: string | undefined;
-      content_mode?: "full" | "metadata" | undefined;
-      memory_access?: MemoryAccess | undefined;
-      stall_after_sec?: number | undefined;
-    },
+    input: NonNullable<NextInputResponse["input"]>,
   ): Promise<void> {
     // Delivered while the engine was already gone, or to an attempt whose
     // lease is gone: either way nothing may run it here, so it is left open
@@ -2217,6 +2208,14 @@ export class WorkerHost {
           message: input.message,
           traceContext: input.trace_context,
           checkpointRevision: this.checkpointRevision,
+          ...(input.queued_at === undefined
+            ? {}
+            : {
+                queued: {
+                  at: Date.parse(input.queued_at),
+                  until: Date.parse(input.delivery_started_at),
+                },
+              }),
         },
         {
           mode: input.content_mode ?? telemetry.content_mode,
