@@ -1250,10 +1250,10 @@ const askInstallationHosts = createInstallationHosts({
     );
   },
   overflowed: () => hostsHealth.noted("too_many_hosts"),
-  unanswered: (host, reason) => {
-    hostsHealth.noted("component_unresolved");
+  unanswered: (host, reason, held) => {
+    if (!held) hostsHealth.noted("component_unresolved");
     logger.warn(
-      "An installation host did not answer; nothing private is registered or granted until it does",
+      `An installation host did not answer; ${held ? "it is held off at the addresses it answered with in the last five minutes, and nothing private is granted once those lapse" : "nothing private is registered or granted until it does"}`,
       { host, reason },
     );
   },
