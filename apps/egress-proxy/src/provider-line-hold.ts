@@ -418,7 +418,9 @@ export function caughtWaitMs(
 /**
  * One call's caught busy answers, its first question asked at `askedAt`:
  * `caught` judges an answer (caughtWaitMs; none once the exchange has
- * ended) and keeps its wait, `taken` reads the wait and forgets it.
+ * ended) and keeps its wait, and says how many the call has had caught in a
+ * row, this one included (0: handed on); `taken` reads the wait and forgets
+ * it.
  */
 export function caughtRounds(
   askedAt: number,
@@ -426,14 +428,15 @@ export function caughtRounds(
   holdMs: Readonly<Record<LineGrade, number>>,
 ) {
   let waitMs: number | null = null;
+  let inARow = 0;
   return {
-    caught(provider: Response, grade: LineGrade | undefined): boolean {
+    caught(provider: Response, grade: LineGrade | undefined): number {
       const leftMs =
         grade === undefined || ended()
           ? 0
           : holdMs[grade] - (performance.now() - askedAt);
       waitMs = caughtWaitMs(provider, grade, leftMs);
-      return waitMs !== null;
+      return waitMs === null ? 0 : ++inARow;
     },
     taken(): number | null {
       const taken = waitMs;

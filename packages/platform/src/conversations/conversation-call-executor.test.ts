@@ -229,6 +229,70 @@ describe("createConversationCallExecutor", () => {
         result: { outcome: "provider_error", status: 529, retryable: true },
       },
       {
+        answer: () => {
+          throw new OutboundRefusedError("answered", "Server answered 529", {
+            status: 529,
+            headers: new Headers({ "retry-after": "4" }),
+            text: "",
+          });
+        },
+        result: {
+          outcome: "provider_error",
+          status: 529,
+          retryable: true,
+          retryAfterMs: 4_000,
+        },
+      },
+      {
+        answer: () => {
+          throw new OutboundRefusedError("answered", "Server answered 503", {
+            status: 503,
+            headers: new Headers({ "retry-after": "6" }),
+            text: "",
+          });
+        },
+        result: {
+          outcome: "provider_error",
+          status: 503,
+          retryable: true,
+          busy: true,
+          retryAfterMs: 6_000,
+        },
+      },
+      {
+        answer: () => {
+          throw new OutboundRefusedError("answered", "Server answered 503", {
+            status: 503,
+            headers: new Headers(),
+            text: '{"type":"error","error":{"type":"overloaded_error"}}',
+          });
+        },
+        result: {
+          outcome: "provider_error",
+          status: 503,
+          retryable: true,
+          busy: true,
+        },
+      },
+      {
+        answer: () => {
+          throw new OutboundRefusedError("answered", "Server answered 503", {
+            status: 503,
+            headers: new Headers(),
+            text: '{"type":"error","error":{"type":"api_error"}}',
+          });
+        },
+        result: { outcome: "provider_error", status: 503, retryable: true },
+      },
+      {
+        answer: () => {
+          throw new OutboundRefusedError("answered", "Server answered 503", {
+            status: 503,
+          });
+        },
+        result: { outcome: "provider_error", status: 503, retryable: true },
+      },
+      {
         answer: () => answered(500, { error: { message: ANSWER } }),
         result: { outcome: "provider_error", status: 500, retryable: true },
       },

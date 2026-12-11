@@ -36,6 +36,7 @@ import {
   EGRESS_PRIVATE_DENY_PATH,
   EGRESS_USAGE_PATH,
   egressAuthorizerConfigFromEnv,
+  throttleSecondsOf,
 } from "./egress-authorizer.ts";
 import { registerWorkerRoutes } from "./routes/workers/worker.ts";
 
@@ -1051,7 +1052,7 @@ describe("the provider exchange ledger route", () => {
       expect(row?.waitSeconds).toBeGreaterThanOrEqual(55);
     });
 
-    test("keeps nothing for another status, or a 429 with no wait in whole seconds", async () => {
+    test("keeps nothing for an answer that is a failure: another 5xx, or a 503 that neither says when to come back nor names the overload or a rate limit", async () => {
       const { call } = await callOf();
       for (const headers of [
         {},
@@ -1059,17 +1060,53 @@ describe("the provider exchange ledger route", () => {
           "x-werft-provider-status": "500",
           "x-werft-provider-retry-after": "7",
         },
-        { "x-werft-provider-status": "429" },
-        limited("Wed, 21 Oct 2026 07:28:00 GMT"),
-        limited("1.5"),
-        limited("-1"),
-        limited("1234567"),
+        { "x-werft-provider-status": "503" },
+        {
+          "x-werft-provider-status": "503",
+          "x-werft-provider-error-type": "api_error",
+        },
+        {
+          "x-werft-provider-status": "502",
+          "x-werft-provider-error-type": "overloaded_error",
+        },
       ]) {
         const released = await send({ op: "release", ...call() }, { headers });
         expect(released.status).toBe(200);
       }
       expect(throttles).toEqual([]);
       expect(await throttleRows()).toEqual([]);
+    });
+
+    test("a 429 that names no wait in whole seconds, a 529 and a busy 503 are kept as long as askAgainAfter waits: the first in a row 10 s, the next doubled", async () => {
+      const { claim, call } = await callOf();
+      await send(
+        { op: "release", ...call() },
+        {
+          headers: {
+            "x-werft-provider-status": "529",
+            "x-werft-provider-asked-again": "2",
+          },
+        },
+      );
+      await Promise.all(keeping);
+      const connectionId = await connectionOf(claim.session_id);
+      expect(await throttleRows()).toEqual([
+        { connectionId, model: reserve.model, count: 1, waitSeconds: 20 },
+      ]);
+      for (const headers of [
+        { "x-werft-provider-status": "429" },
+        limited("Wed, 21 Oct 2026 07:28:00 GMT"),
+        {
+          "x-werft-provider-status": "503",
+          "x-werft-provider-error-type": "overloaded_error",
+        },
+      ]) {
+        await send({ op: "release", ...call() }, { headers });
+      }
+      await Promise.all(keeping);
+      expect(throttles.map((throttle) => throttle.retryAfterSeconds)).toEqual([
+        20, 10, 10, 10,
+      ]);
     });
 
     test("keeps nothing on an open, a renewal or a cut", async () => {
@@ -2445,5 +2482,82 @@ describe("egress authorizer: the installation's hosts told again at a connection
     const older = telling(undefined);
     expect((await older.hosts()).status).toBe(404);
     expect((await older.grant()).upstream).toEqual(PRIVATE);
+  });
+});
+
+describe("throttleSecondsOf", () => {
+  const seconds = (headers: Record<string, string>) =>
+    throttleSecondsOf(new Headers(headers));
+
+  test("a busy answer waits the seconds it asked for, from the second in a row no less than 10; one that asked none waits 10 s doubled with each in a row, up to 300", () => {
+    for (const [name, headers, wait] of [
+      ["429 7s", { status: "429", ra: "7" }, 7],
+      ["429 7s second", { status: "429", ra: "7", again: "2" }, 10],
+      ["429 30s second", { status: "429", ra: "30", again: "2" }, 30],
+      ["429 none", { status: "429" }, 10],
+      ["429 date", { status: "429", ra: "Wed, 21 Oct 2026 07:28:00 GMT" }, 10],
+      ["429 1.5", { status: "429", ra: "1.5" }, 10],
+      ["429 7 digits", { status: "429", ra: "1234567" }, 10],
+      ["529 none", { status: "529" }, 10],
+      ["529 first", { status: "529", again: "1" }, 10],
+      ["529 second", { status: "529", again: "2" }, 20],
+      ["529 third", { status: "529", again: "3" }, 40],
+      ["529 ninth", { status: "529", again: "9" }, 300],
+      ["529 4s", { status: "529", ra: "4" }, 4],
+      ["503 4s", { status: "503", ra: "4" }, 4],
+      ["503 overloaded", { status: "503", type: "overloaded_error" }, 10],
+      [
+        "503 rate limit second",
+        { status: "503", type: "rate_limit_error", again: "2" },
+        20,
+      ],
+    ] as const) {
+      expect([
+        name,
+        seconds({
+          "x-werft-provider-status": headers.status,
+          ...("ra" in headers
+            ? { "x-werft-provider-retry-after": headers.ra }
+            : {}),
+          ...("again" in headers
+            ? { "x-werft-provider-asked-again": headers.again }
+            : {}),
+          ...("type" in headers
+            ? { "x-werft-provider-error-type": headers.type }
+            : {}),
+        }),
+      ]).toEqual([name, wait]);
+    }
+  });
+
+  test("a failure waits nothing: no status, another status, or a 503 that says nothing of its load", () => {
+    for (const [name, headers] of [
+      ["none", {}],
+      ["200", { "x-werft-provider-status": "200" }],
+      [
+        "500 7s",
+        {
+          "x-werft-provider-status": "500",
+          "x-werft-provider-retry-after": "7",
+        },
+      ],
+      ["503", { "x-werft-provider-status": "503" }],
+      [
+        "503 api_error",
+        {
+          "x-werft-provider-status": "503",
+          "x-werft-provider-error-type": "api_error",
+        },
+      ],
+      [
+        "502 overloaded",
+        {
+          "x-werft-provider-status": "502",
+          "x-werft-provider-error-type": "overloaded_error",
+        },
+      ],
+    ] as const) {
+      expect([name, seconds(headers)]).toEqual([name, null]);
+    }
   });
 });

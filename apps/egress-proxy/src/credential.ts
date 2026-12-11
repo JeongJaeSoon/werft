@@ -1789,7 +1789,7 @@ export function startCredentialProxy(
     exchangeId: string,
     usage: MessagesUsage,
     provider?: Response,
-    askedAgain = false,
+    askedAgain = 0,
     firstHeaderMs?: number,
   ): Promise<void> {
     const charged = chargedOf(grant);
@@ -1875,14 +1875,14 @@ export function startCredentialProxy(
   }
 
   // Never rejects; only a cut waits for it. A lost release keeps the row counted.
-  async function toLedger(body: object, provider?: Response) {
+  async function toLedger(body: object, provider?: Response, kept = 0) {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
         headers: {
           authorization: `Bearer ${options.authorizer.token}`,
           "content-type": "application/json",
-          ...providerStatusHeaders(provider),
+          ...providerStatusHeaders(provider, kept),
         },
         body: JSON.stringify(body),
         redirect: "error",
@@ -2803,12 +2803,12 @@ export function startCredentialProxy(
     // newest of them got no answer, so its deny list may be behind.
     // `again` asks the authorizer for its hosts as they are now and takes
     // what it holds off; false when it could not tell them.
-    // `caught`: its answer is kept from the worker (caughtWaitMs).
+    // `caught`: its busy answers in a row kept back (caughtRounds), or 0.
     since?: {
       denied: () => readonly string[];
       unsure: () => boolean;
       again?: () => Promise<boolean>;
-      caught?: (provider: Response) => boolean;
+      caught?: (provider: Response) => number;
     },
     // Told of a download refused for its release's age.
     onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
@@ -3062,14 +3062,14 @@ export function startCredentialProxy(
       response = await tooLargeIfMinuteFree(response);
     }
     if (route.purpose === "provider") response = await withErrorType(response);
+    const caught = response.ok ? 0 : (since?.caught?.(response) ?? 0);
     // A provider bills no call it answered with an error.
-    if (!response.ok) ledger?.release(response);
-    const caught = !response.ok && since?.caught?.(response) === true;
+    if (!response.ok) ledger?.release(response, caught);
     // A busy answer says which it was: kept here and asked again, or handed on.
     logger.info("Credential route", {
       ...fields,
       status: response.status,
-      ...(providerBusy(response) ? { caught } : {}),
+      ...(providerBusy(response) ? { caught: caught > 0 } : {}),
     });
     // A conversation call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
@@ -3307,14 +3307,7 @@ export function startCredentialProxy(
             output_tokens: usage.output_tokens,
           });
         }
-        void reportUsage(
-          grant,
-          exchangeId,
-          usage,
-          undefined,
-          false,
-          firstHeaderMs,
-        );
+        void reportUsage(grant, exchangeId, usage, undefined, 0, firstHeaderMs);
       }),
       { status: response.status, headers },
     );
@@ -3883,8 +3876,8 @@ export function startCredentialProxy(
                   route.purpose,
                 );
               },
-              release(provider) {
-                if (entry) toLedger({ op: "release", ...entry }, provider);
+              release(answer, kept) {
+                if (entry) toLedger({ op: "release", ...entry }, answer, kept);
               },
               cut: async () => entry && toLedger({ op: "cut", ...entry }),
             }
@@ -4005,7 +3998,7 @@ type LedgerCall = {
   /** Null lets the call go upstream; a response answers it instead. */
   open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
   /** Says the provider never billed an opened call; `provider`: its error answer. */
-  release(provider?: Response): void;
+  release(provider?: Response, kept?: number): void;
   /** Says an opened call was sent and no answer came: the API settles it now. */
   cut(): Promise<unknown>;
 };

@@ -304,7 +304,7 @@ describe("a Messages call held for its turn in the provider's line", () => {
 });
 
 describe("the provider's 429 on a call out of the line", () => {
-  test("a 429 with a wait in seconds is kept from the worker: reported as asked again, and the same body sent again as a new exchange once the line lets the call go; the worker sees the one answer", async () => {
+  test("a 429 with a wait in seconds is kept from the worker: reported as asked again with how many in a row, and the same body sent again as a new exchange once the line lets the call go; the worker sees the one answer", async () => {
     const up = provider([
       () => refused429("1"),
       () => refused429("1"),
@@ -329,7 +329,7 @@ describe("the provider's 429 on a call out of the line", () => {
       })),
     ).toEqual([
       { status: "429", askedAgain: "1", gives: "50000" },
-      { status: "429", askedAgain: "1", gives: "50000" },
+      { status: "429", askedAgain: "2", gives: "50000" },
       { status: null, askedAgain: null, gives: null },
     ]);
     // Each report names the exchange its call went as.
