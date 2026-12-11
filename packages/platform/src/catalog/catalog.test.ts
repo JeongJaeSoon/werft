@@ -374,6 +374,15 @@ describe("billing", () => {
     expect(connectionNetworkOf({ network: null, endpoint: null })).toBe(
       "public",
     );
+    // A catalog connection carries its endpoint in its provider.
+    expect(
+      connectionNetworkOf({ provider: { endpoint: "http://litellm:4000" } }),
+    ).toBe("private");
+    expect(
+      connectionNetworkOf({
+        provider: { endpoint: "https://api.anthropic.com" },
+      }),
+    ).toBe("public");
   });
 
   test("an unknown value is refused", () => {
