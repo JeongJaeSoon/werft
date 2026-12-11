@@ -272,7 +272,12 @@ export function createOutboxSlackNoticeSink(
           agentId: notice.agentId,
         })) ??
         DEFAULT_USER_LOCALE;
-      const { message: _message, count: _count, ...link } = notice.notice;
+      const {
+        message: _message,
+        count: _count,
+        time: _time,
+        ...link
+      } = notice.notice;
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
@@ -310,7 +315,12 @@ export function slackThreadNoticeEntry(
   notice: SlackThreadNoticeRecord,
   locale: UserLocale,
 ): SurfaceOutboxEntry {
-  const { message: _message, count: _count, ...link } = notice.notice;
+  const {
+    message: _message,
+    count: _count,
+    time: _time,
+    ...link
+  } = notice.notice;
   return {
     workspaceId: notice.workspaceId,
     agentId: notice.agentId,
@@ -331,6 +341,7 @@ export function slackThreadNoticeEntry(
         : {
             held_from_ts: notice.held.fromTs,
             held_turns: notice.held.turns,
+            ...(notice.held.hidden ? { held_kind: "hidden" } : {}),
           }),
     },
     dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),

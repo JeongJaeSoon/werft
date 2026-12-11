@@ -152,6 +152,7 @@ async function mention(appended: { resumed?: true }) {
     },
     boundReplies: {
       stoppedWork: async () => parked,
+      hiddenWork: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],

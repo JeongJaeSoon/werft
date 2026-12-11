@@ -23,6 +23,11 @@ export {
   attemptStartedAt,
   holdAttemptFence,
 } from "./fence.ts";
+export {
+  type HiddenSession,
+  hiddenSession,
+  sessionHidden,
+} from "./hidden-session.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { secretOwnerWorkspace } from "./installation-settings.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
