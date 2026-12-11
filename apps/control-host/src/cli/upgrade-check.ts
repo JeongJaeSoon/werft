@@ -4,7 +4,7 @@ import {
   listUnreleasedLaunchImages,
   listUpgradeSessions,
 } from "@werft-ai/db";
-import { createLogger, type StructuredLogger } from "@werft-ai/observability";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   assessNothingReplaced,
   assessUpgrade,
@@ -21,6 +21,7 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { withJobDatabase } from "../job-database.ts";
+import { exitWithJob } from "./one-shot-job.ts";
 
 export type UpgradeCheckEnvironment = Readonly<
   Record<string, string | undefined>
@@ -478,10 +479,9 @@ export function databaseUnused(logger: StructuredLogger) {
 }
 
 export async function runCommand(): Promise<void> {
-  const logger = createLogger(
-    process.env.LOG_LEVEL === undefined ? {} : { level: process.env.LOG_LEVEL },
+  await exitWithJob((logger) =>
+    runUpgradeCheck({ environment: process.env, logger }),
   );
-  process.exit(await runUpgradeCheck({ environment: process.env, logger }));
 }
 
 if (import.meta.main) {

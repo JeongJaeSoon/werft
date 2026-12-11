@@ -70,7 +70,12 @@ import {
   type SessionExtensionsDeps,
 } from "../extensions/index.ts";
 import type { GitHubSettingsStore } from "../github/ports/github-settings.ts";
-import { pendingField, viewerFor } from "../sessions/index.ts";
+import {
+  pendingField,
+  type SessionFleetReader,
+  viewerFor,
+  withFleet,
+} from "../sessions/index.ts";
 import type { AgentWelcomable } from "../surface/ports/agent-welcomable.ts";
 import type {
   ActivationIntent,
@@ -284,6 +289,8 @@ export function createAgentService(deps: {
   /** Where a new release's instruction file is read; absent, none is. */
   releaseInstructions?: ReleaseInstructionsSource;
   extensions?: SessionExtensionsDeps;
+  /** Where a summary's fleet fields are read; absent, it has none. */
+  fleet?: SessionFleetReader;
 }) {
   const { authorization, store, catalog, credentials } = deps;
   const installedKinds = Object.keys(deps.runtimes);
@@ -994,9 +1001,15 @@ export function createAgentService(deps: {
       // read; that row goes without a summary. Sessions are counted only
       // where the caller could list them.
       const { viewer, pending } = await viewerFor(authorization, caller);
-      const summaries = await store.summaries(
-        caller.ownerId,
-        page.items.map((agent) => agent.id),
+      const summaries = await withFleet(
+        authorization,
+        deps.fleet,
+        caller,
+        await store.summaries(
+          caller.ownerId,
+          page.items.map((agent) => agent.id),
+          viewer,
+        ),
         viewer,
       );
       return {
