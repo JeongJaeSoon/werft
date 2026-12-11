@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import {
   SESSION_SCOPE_VALUES,
   type SessionScope,
@@ -9,6 +8,7 @@ import { createLogger } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { DatabaseApiKeyStore, issueApiKey } from "../api/keys.ts";
 import { withJobDatabase } from "../job-database.ts";
+import { readArgs, withUsage } from "./cli-args.ts";
 
 /**
  * `--scopes` is required: a key that silently got every scope, recovery
@@ -48,23 +48,6 @@ export type KeysCommand =
     ))
   | { command: "revoke"; keyId: string };
 
-function parseStrict(argv: string[]) {
-  try {
-    return parseArgs({
-      args: argv,
-      options: {
-        scopes: { type: "string" },
-        workspace: { type: "string" },
-        personal: { type: "string" },
-      },
-      allowPositionals: true,
-      strict: true,
-    });
-  } catch (error) {
-    throw new Error(`${messageOf(error)}\n${USAGE}`);
-  }
-}
-
 function scopesOption(value: string): SessionScope[] {
   try {
     return parseScopes(value);
@@ -79,7 +62,15 @@ function uuidOption(value: string, name: string): string {
 }
 
 export function parseKeysCommand(argv: string[]): KeysCommand {
-  const parsed = parseStrict(argv);
+  const parsed = readArgs(
+    argv,
+    {
+      scopes: { type: "string" },
+      workspace: { type: "string" },
+      personal: { type: "string" },
+    },
+    (error) => new Error(withUsage(USAGE, messageOf(error))),
+  );
   const [command, target, ...extra] = parsed.positionals;
   const { workspace, personal } = parsed.values;
   if (command === "create" && workspace !== undefined) {

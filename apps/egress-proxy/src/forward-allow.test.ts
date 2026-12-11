@@ -216,7 +216,7 @@ describe("asking the authorizer", () => {
     const answers = await Promise.all([
       allow.ask(asked),
       allow.ask(asked),
-      allow.ask({ ...asked, client: "172.30.4.8" }),
+      allow.ask(asked),
     ]);
     expect(answers.map((answer) => answer.kind)).toEqual([
       "allow",
@@ -225,6 +225,38 @@ describe("asking the authorizer", () => {
     ]);
     expect(authorizer.asked).toHaveLength(1);
     await allow.ask({ ...asked, port: 8443 });
+    expect(authorizer.asked).toHaveLength(2);
+  });
+
+  test("a question from another address shares no answer in flight", async () => {
+    const authorizer = fakeAuthorizer(() => ({ status: 200, body: ALLOW }));
+    servers.push(authorizer.server);
+    const { allow } = forwardAllowAt(authorizer.url);
+    const asked = question();
+    await Promise.all([
+      allow.ask(asked),
+      allow.ask({ ...asked, client: "172.30.9.9" }),
+    ]);
+    // The API sees both addresses, so the second can revoke the token.
+    expect(
+      authorizer.asked.map((one) => (one as ForwardQuestion).client).sort(),
+    ).toEqual(["172.30.4.7", "172.30.9.9"]);
+  });
+
+  test("a refusal for one address is not remembered for another", async () => {
+    let answer: Served = {
+      status: 200,
+      body: { decision: "deny", reason: "stale" },
+    };
+    const authorizer = fakeAuthorizer(() => answer);
+    servers.push(authorizer.server);
+    const { allow } = forwardAllowAt(authorizer.url);
+    const asked = question();
+    expect((await allow.ask(asked)).kind).toBe("deny");
+    answer = { status: 200, body: ALLOW };
+    expect((await allow.ask({ ...asked, client: "172.30.9.9" })).kind).toBe(
+      "allow",
+    );
     expect(authorizer.asked).toHaveLength(2);
   });
 
@@ -493,6 +525,30 @@ describe("asking again about an open connection", () => {
     const after = authorizer.asked.length;
     await Bun.sleep(60);
     expect(authorizer.asked.length).toBe(after);
+    allow.stop();
+  });
+
+  test("connections from two addresses are asked about each with its own", async () => {
+    const authorizer = fakeAuthorizer(() => ({ status: 200, body: ALLOW }));
+    servers.push(authorizer.server);
+    const { allow } = forwardAllowAt(authorizer.url, {
+      recheckIntervalMs: 20,
+    });
+    const asked = question();
+    const grant = forwardAnswerOf(ALLOW, denyOf);
+    if (grant?.kind !== "allow") throw new Error("no grant");
+    allow.watch(asked, grant.grant, "93.184.216.34", () => {});
+    allow.watch(
+      { ...asked, client: "172.30.9.9" },
+      grant.grant,
+      "93.184.216.34",
+      () => {},
+    );
+    const until = Date.now() + 2_000;
+    const clients = () =>
+      new Set(authorizer.asked.map((one) => (one as ForwardQuestion).client));
+    while (clients().size < 2 && Date.now() < until) await Bun.sleep(5);
+    expect([...clients()].sort()).toEqual(["172.30.4.7", "172.30.9.9"]);
     allow.stop();
   });
 

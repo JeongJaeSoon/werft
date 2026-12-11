@@ -1,5 +1,13 @@
 import type { EgressDestinationNetwork } from "@werft-ai/contracts";
 
+declare const clientAddress: unique symbol;
+
+/**
+ * The proxy's peer in one spelling, the token's binding compared as is.
+ * Only `egressClientAddressOf` makes one.
+ */
+export type EgressClientAddress = string & { readonly [clientAddress]: true };
+
 /**
  * What the egress proxy's question about one destination finds: whose
  * attempt its `egress_report` token is, and the row of that attempt's
@@ -25,4 +33,36 @@ export type EgressForwardRead = {
     host: string;
     port: number;
   }): Promise<EgressForwardFinding>;
+};
+
+/** What the token's source address finds: held to the first one that asked. */
+export type EgressForwardBindFinding =
+  /** The first question bound it here, or an earlier one did. */
+  | { outcome: "held" }
+  /** Bound to another address: the token is the attempt's no longer. */
+  | { outcome: "moved"; first: EgressClientAddress }
+  /** Unknown, revoked, expired, or a token of another purpose. */
+  | { outcome: "gone" };
+
+export type EgressForwardRevocation =
+  | { revoked: true; attemptId: string; sessionId: string }
+  /** Another question revoked it first, or it was revoked otherwise. */
+  | { revoked: false };
+
+export type EgressForwardBinding = {
+  /** Binds an unbound token to `client`, else compares the two. */
+  bind(input: {
+    tokenHash: Uint8Array;
+    client: EgressClientAddress;
+  }): Promise<EgressForwardBindFinding>;
+  /**
+   * Revokes the token still bound to `first`, puts host:port on the
+   * session's refused list and writes the receipt, in one transaction.
+   */
+  revoke(input: {
+    tokenHash: Uint8Array;
+    first: EgressClientAddress;
+    host: string;
+    port: number;
+  }): Promise<EgressForwardRevocation>;
 };

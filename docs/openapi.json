@@ -15659,6 +15659,7 @@
               "set_skill_default_install",
               "allow_egress_destination",
               "remove_egress_destination",
+              "revoke_egress_token",
               "delete_conversation_records",
               "set_slack_allowed_bots",
               "approve_slack_notice",

@@ -1,19 +1,25 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  createEgressForwardService,
+  type EgressClientAddress,
+  type EgressForwardMove,
+  egressClientAddressOf,
   forwardHostOf,
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentIdOfRelease } from "../agents/index.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
   attempts,
+  egressDenials,
+  receipts,
   sessions,
   workerCredentials,
   workspaceEgressDestinations,
@@ -24,7 +30,10 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { createPostgresEgressForwardRead } from "./egress-forward.ts";
+import {
+  createPostgresEgressForwardBinding,
+  createPostgresEgressForwardRead,
+} from "./egress-forward.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -246,5 +255,237 @@ describe("the proxy's question about a destination", () => {
       .set({ executionGeneration: (attempt?.generation ?? 0) + 1 })
       .where(eq(attempts.id, attemptId));
     expect(await find()).toEqual({ outcome: "stale" });
+  });
+});
+
+const WORKER = "10.0.3.2";
+const THIEF = "10.0.9.9";
+
+function peer(text: string): EgressClientAddress {
+  const parsed = egressClientAddressOf(text);
+  if (parsed === null) throw new Error(`${text} is no address`);
+  return parsed;
+}
+
+/**
+ * The API's answer to the proxy, with this database behind it, for a claimed
+ * attempt whose workspace allows api.example.com:443.
+ */
+async function forwarding() {
+  const asked = await asking();
+  await row({ workspaceId: asked.workspaceId });
+  const tokenHash = await asked.tokenOf("egress_report");
+  const moves: EgressForwardMove[] = [];
+  const service = createEgressForwardService({
+    read: createPostgresEgressForwardRead(db),
+    binding: createPostgresEgressForwardBinding(db),
+    revoked: (move) => moves.push(move),
+    credentialRoute: async () => false,
+    credentialHosts: async () => [],
+    installationHosts: async () => ["db.internal"],
+    recordDenial: async () => {},
+    recordFailed: () => {},
+  });
+  const answer = async (client: string, host = "api.example.com") => {
+    const outcome = await service.answer({
+      tokenHash,
+      host,
+      port: 443,
+      client: peer(client),
+    });
+    if (outcome.kind !== "answer") throw new Error("not judged");
+    return outcome.answer.decision === "allow"
+      ? "allow"
+      : outcome.answer.reason;
+  };
+  const credentials = () =>
+    db
+      .select({
+        purpose: workerCredentials.purpose,
+        binding: workerCredentials.binding,
+        revoked: sql<boolean>`${workerCredentials.revokedAt} IS NOT NULL`,
+      })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.attemptId, asked.attemptId))
+      .orderBy(workerCredentials.purpose);
+  const revocations = () =>
+    db
+      .select({
+        ownerId: receipts.ownerId,
+        targetRef: receipts.targetRef,
+        status: receipts.status,
+        result: receipts.result,
+        actor: receipts.actor,
+      })
+      .from(receipts)
+      .where(eq(receipts.operation, "revoke_egress_token"));
+  const refusals = () =>
+    db
+      .select({ host: egressDenials.host, port: egressDenials.port })
+      .from(egressDenials)
+      .where(eq(egressDenials.attemptId, asked.attemptId));
+  return {
+    ...asked,
+    tokenHash,
+    moves,
+    answer,
+    credentials,
+    revocations,
+    refusals,
+  };
+}
+
+describe("the forward token held to the address that first asked", () => {
+  test("the same address asks again and again and nothing is revoked", async () => {
+    const { answer, credentials, revocations, moves } = await forwarding();
+    for (let i = 0; i < 5; i += 1) expect(await answer(WORKER)).toBe("allow");
+    // The same peer as a proxy listening on `::` sees it.
+    expect(await answer(`::ffff:${WORKER}`)).toBe("allow");
+    const report = (await credentials()).find(
+      (one) => one.purpose === "egress_report",
+    );
+    expect(report).toEqual({
+      purpose: "egress_report",
+      binding: WORKER,
+      revoked: false,
+    });
+    expect(await revocations()).toEqual([]);
+    expect(moves).toEqual([]);
+  });
+
+  test("the worker first: the thief's question revokes the token for both", async () => {
+    const {
+      worker,
+      attemptId,
+      answer,
+      credentials,
+      revocations,
+      refusals,
+      moves,
+    } = await forwarding();
+    expect(await answer(WORKER)).toBe("allow");
+    expect(await answer(THIEF, "other.example.com")).toBe("stale");
+    expect(await answer(WORKER)).toBe("stale");
+    expect(await answer(THIEF)).toBe("stale");
+    const held = await credentials();
+    expect(held.filter((one) => one.revoked).map((one) => one.purpose)).toEqual(
+      ["egress_report"],
+    );
+    expect(held.find((one) => one.purpose === "egress_report")?.binding).toBe(
+      WORKER,
+    );
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await revocations()).toEqual([
+      {
+        ownerId: session?.ownerId ?? "",
+        targetRef: {
+          session_id: worker.sessionId,
+          turn_id: null,
+          request_id: null,
+        },
+        status: "succeeded",
+        result: {
+          attempt_id: attemptId,
+          reason: "source_address_changed",
+          host: "other.example.com",
+          port: 443,
+        },
+        actor: null,
+      },
+    ]);
+    expect(await refusals()).toEqual([
+      { host: "other.example.com", port: 443 },
+    ]);
+    expect(moves).toEqual([
+      {
+        attemptId,
+        sessionId: worker.sessionId,
+        firstAddress: peer(WORKER),
+        otherAddress: peer(THIEF),
+        host: "other.example.com",
+        port: 443,
+      },
+    ]);
+  });
+
+  test("the thief first: the worker's question revokes the token the thief holds", async () => {
+    const { attemptId, answer, credentials, revocations, moves } =
+      await forwarding();
+    expect(await answer(THIEF)).toBe("allow");
+    expect(await answer(WORKER)).toBe("stale");
+    expect(await answer(THIEF)).toBe("stale");
+    expect(
+      (await credentials()).find((one) => one.purpose === "egress_report"),
+    ).toEqual({ purpose: "egress_report", binding: THIEF, revoked: true });
+    expect(await revocations()).toHaveLength(1);
+    expect(moves.map((move) => [move.attemptId, move.firstAddress])).toEqual([
+      [attemptId, THIEF],
+    ]);
+  });
+
+  test("questions from two proxies at once bind one address and revoke once", async () => {
+    const { answer, credentials, revocations, moves } = await forwarding();
+    const answers = await Promise.all([
+      answer(WORKER),
+      answer(THIEF),
+      answer(WORKER),
+      answer(THIEF),
+    ]);
+    const report = (await credentials()).find(
+      (one) => one.purpose === "egress_report",
+    );
+    expect(report?.revoked).toBe(true);
+    expect([WORKER, THIEF]).toContain(report?.binding ?? "");
+    expect(answers.filter((one) => one === "allow").length).toBeLessThanOrEqual(
+      2,
+    );
+    expect(answers.filter((one) => one === "stale").length).toBeGreaterThan(0);
+    expect(await revocations()).toHaveLength(1);
+    expect(moves).toHaveLength(1);
+    expect(await answer(WORKER)).toBe("stale");
+  });
+
+  test("questions from two proxies at once from one address are both held", async () => {
+    const { answer, credentials, revocations } = await forwarding();
+    expect(
+      await Promise.all([answer(WORKER), answer(WORKER), answer(WORKER)]),
+    ).toEqual(["allow", "allow", "allow"]);
+    expect(
+      (await credentials()).find((one) => one.purpose === "egress_report"),
+    ).toEqual({ purpose: "egress_report", binding: WORKER, revoked: false });
+    expect(await revocations()).toEqual([]);
+  });
+
+  test("a heartbeat does not bring a revoked token back", async () => {
+    const { worker, answer, credentials } = await forwarding();
+    expect(await answer(WORKER)).toBe("allow");
+    expect(await answer(THIEF)).toBe("stale");
+    await db
+      .update(workerCredentials)
+      .set({ expiresAt: new Date(Date.now() + 1_000) })
+      .where(eq(workerCredentials.attemptId, worker.scope.attempt_id));
+    await gateway.heartbeat(worker.principal, {
+      ...worker.scope,
+      attempt_state: "running",
+    });
+    const expiries = await db
+      .select({
+        purpose: workerCredentials.purpose,
+        renewed: sql<boolean>`${workerCredentials.expiresAt} > now() + interval '2 seconds'`,
+      })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.attemptId, worker.scope.attempt_id));
+    // The beat renewed the live ones and left the revoked one as it was.
+    expect(expiries.find((one) => one.purpose === "gateway")?.renewed).toBe(
+      true,
+    );
+    expect(
+      (await credentials()).find((one) => one.purpose === "egress_report")
+        ?.revoked,
+    ).toBe(true);
+    expect(await answer(WORKER)).toBe("stale");
   });
 });
