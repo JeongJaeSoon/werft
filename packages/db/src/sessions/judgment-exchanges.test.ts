@@ -353,4 +353,33 @@ describe("a judgment call's open row", () => {
       { exchangeId: young.exchangeId, released: true },
     ]);
   });
+
+  test("a row another judgment's report settled is never charged, and is deleted a week past its lease", async () => {
+    const first = await judging();
+    const other = await judging();
+    const taken = await opened(first.judgmentId);
+    expect((await report(taken, other.judgmentId)).outcome).toBe("recorded");
+
+    expect(await settle()).toEqual({ settled: [], deleted: 0 });
+    expect(await openRows()).toEqual([{ exchangeId: taken, released: false }]);
+
+    // An unreported row of its own judgment as old is settled, not deleted.
+    const own = await opened(first.judgmentId);
+    await db
+      .update(achievementJudgmentExchanges)
+      .set({ leaseExpiresAt: sql`clock_timestamp() - interval '8 days'` });
+
+    const dry = await settle(true);
+    expect(dry.settled.map((line) => line.exchangeId)).toEqual([own]);
+    expect(dry.deleted).toBe(1);
+    const done = await settle();
+    expect(done.settled.map((line) => line.exchangeId)).toEqual([own]);
+    expect(done.deleted).toBe(1);
+    expect(await openRows()).toEqual([]);
+    expect(await totals(first.judgmentId)).toEqual({
+      calls: 1,
+      ...ESTIMATE,
+      estimatedCalls: 1,
+    });
+  });
 });

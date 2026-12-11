@@ -125,6 +125,7 @@ export * from "./conversations/thread-post-texts.ts";
 export * from "./conversations/task-proposal-rules.ts";
 export * from "./conversations/task-proposal-expiry.ts";
 export * from "./conversations/ports/task-proposal-store.ts";
+export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
 export * from "./checkpoints/ports/checkpoint-verifier.ts";
@@ -272,6 +273,12 @@ export {
   exchangeBudgetRefusal,
   meteredCallRefusal,
 } from "./workers/egress-refusals.ts";
+export {
+  type ProviderExchangeCall,
+  type ProviderExchangeDeps,
+  type ProviderExchanges,
+  providerExchangesOf,
+} from "./workers/provider-exchanges.ts";
 export * from "./extensions/builtin/index.ts";
 export { MASKED, maskSecrets } from "./text-checks.ts";
 export * from "./memory/index.ts";

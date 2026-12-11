@@ -316,6 +316,50 @@ describe("the read tools' store on PostgreSQL", () => {
       expect(await effects()).toEqual(before);
     });
 
+    test("a proposal is the turn's record with its words and the draft of the task it proposes, and has no effect of its own", async () => {
+      const before = await effects();
+      const turn = await leased(open, { sources: [read] });
+      const decision: ConversationDecision = {
+        tool: "propose_task",
+        body: "The deploy keeps failing. I can look into it.",
+        goal: "find why the deploy fails",
+        done_when: "the cause is written up in the thread",
+        evidence: ["41.0"],
+        reason: "three reports of the same failure",
+      };
+      expect(await decide(turn, decision)).toEqual({
+        outcome: "recorded",
+        state: "decided",
+      });
+      expect(await rowOf(turn.turnId)).toMatchObject({
+        state: "decided",
+        decision: "propose_task",
+        reason: decision.reason,
+        answer: decision.body,
+      });
+      expect(
+        rowsOf(
+          await db.execute(sql`
+            SELECT task_draft, task_effect FROM conversation_turns
+            WHERE id = ${turn.turnId}::uuid`),
+        ),
+      ).toEqual([
+        {
+          task_draft: {
+            goal: decision.goal,
+            doneWhen: decision.done_when,
+            repository: null,
+          },
+          task_effect: null,
+        },
+      ]);
+      // No proposal and no post yet: those are its effect, the Slack role's.
+      expect(await effects()).toEqual(before);
+      expect(
+        rowsOf(await db.execute(sql`SELECT 1 FROM task_proposals`)),
+      ).toEqual([]);
+    });
+
     test("the turn's first decision is its record: no other decision, tool call or end changes it, and its end closes the permit", async () => {
       const none = await leased();
       expect((await end(none.turnId)).state).toBe("no_decision");

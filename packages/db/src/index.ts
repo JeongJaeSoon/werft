@@ -6,6 +6,11 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
+import {
+  budgetChoiceOfCall,
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
+} from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
@@ -270,6 +275,22 @@ export const createProviderExchangeLedger = (
     settleEstimated: settleEstimatedIn,
   });
 
+/** What an exchange's open holds its call on and keeps its refusal in. */
+export const providerExchangeStores = (
+  db: Database,
+  options: Parameters<typeof createProviderExchangeLedger>[1],
+) => ({
+  ledger: createProviderExchangeLedger(db, options),
+  budgetOf: (call: Parameters<typeof budgetChoiceOfCall>[1]) =>
+    budgetChoiceOfCall(db, call),
+  recordAccountRefusal: (
+    refusal: Parameters<typeof recordBudgetAccountRefusal>[1],
+  ) => recordBudgetAccountRefusal(db, refusal),
+  recordSessionRefusal: (
+    refusal: Parameters<typeof recordSessionLimitRefusal>[1],
+  ) => recordSessionLimitRefusal(db, refusal),
+});
+
 /**
  * The session reads: a deleted source withholds what it gave, a task's
  * detail counts its threads' activity, and a session's detail names the
@@ -418,6 +439,7 @@ export {
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-scope.ts";
+export * from "./surface/conversation-proposals.ts";
 export * from "./surface/conversation-reactions.ts";
 export * from "./surface/conversation-records.ts";
 export * from "./surface/conversation-replies.ts";

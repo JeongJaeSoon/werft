@@ -9,6 +9,7 @@ import type {
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
+  TaskProposalId,
   UserLocale,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
@@ -61,6 +62,12 @@ import type {
  * `threadTs` ""), with a link to the session. Sent only while the turn's
  * group is open, its session paused waiting on it, and that person may still
  * answer it.
+ * `task_proposal`: a task the agent proposes on its own, the effect of its
+ * turn's "propose_task" decision, with no session: its turn
+ * (`conversationTurnId`) names it, keyed once per turn. It goes in the turn's
+ * topic thread (`threadTs` is never ""), as the agent's words with the
+ * proposal's [Start] under them (`body.proposal_id`), and ends with the AI
+ * line.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -78,6 +85,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "conversation_reply",
   "emergency_stop_notice",
   "approval_dm",
+  "task_proposal",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -108,6 +116,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   conversation_reply: { send: "direct", aiLabelled: true, look: "answer" },
   emergency_stop_notice: { send: "direct", aiLabelled: true, look: "notice" },
   approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
+  task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -239,6 +248,8 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
+  /** On a `task_proposal`: the proposal its [Start] names. */
+  proposal_id?: TaskProposalId;
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.
@@ -304,7 +315,10 @@ export type SurfaceOutboxEntry = {
    * is one message across the installation: name it after what it reports.
    */
   progressKey?: string | null;
-  /** The conversation turn a `conversation_reply` row answers; set on it alone. */
+  /**
+   * The conversation turn a `conversation_reply` row answers, or a
+   * `task_proposal` row's proposal was made in; set on those alone.
+   */
   conversationTurnId?: ConversationTurnId | null;
 };
 

@@ -91,7 +91,9 @@ function harness() {
       },
       body: JSON.stringify(body),
     });
-  const enqueue = async () => {
+  const enqueue = async (
+    decisionTools?: ConversationRuntimeTurn["decision_tools"],
+  ) => {
     const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
     await turns.queue.enqueue(
       {
@@ -111,6 +113,9 @@ function harness() {
         call: { max_tokens: 1_024 },
         input: { id: crypto.randomUUID(), text: "hello" },
         fresh_input: { id: crypto.randomUUID(), text: "hello" },
+        ...(decisionTools === undefined
+          ? {}
+          : { decision_tools: decisionTools }),
       },
       {
         inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
@@ -215,6 +220,46 @@ describe("the conversation runtime's routes", () => {
       });
     }
     expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
+  });
+
+  test("an agent's own turn hands propose_task only to a runtime that said it knows it; one that said nothing gets reply and no_reply", async () => {
+    const h = harness();
+    const tools = ["reply", "no_reply", "propose_task"] as const;
+    const take = async (body: Record<string, unknown>) => {
+      await h.enqueue([...tools]);
+      const response = await h.post(
+        "/conversation-runtime/next-turn",
+        CURRENT,
+        {
+          runtime_id: runtimeId,
+          ...body,
+        },
+      );
+      expect(response.status).toBe(200);
+      return conversationNextTurnResponseSchema.parse(await response.json())
+        .turn?.decision_tools;
+    };
+    expect(await take({})).toEqual(["reply", "no_reply"]);
+    expect(
+      await take({ known_decision_tools: ["reply", "later_tool"] }),
+    ).toEqual(["reply", "no_reply"]);
+    expect(
+      await take({
+        known_decision_tools: ["reply", "no_reply", "propose_task"],
+      }),
+    ).toEqual([...tools]);
+  });
+
+  test("a turn queued with no decision tools is handed out with none, whatever the runtime knows", async () => {
+    const h = harness();
+    await h.enqueue();
+    const response = await h.post("/conversation-runtime/next-turn", CURRENT, {
+      runtime_id: runtimeId,
+      known_decision_tools: ["propose_task"],
+    });
+    const body = (await response.json()) as { turn: Record<string, unknown> };
+    expect(response.status).toBe(200);
+    expect(Object.hasOwn(body.turn, "decision_tools")).toBe(false);
   });
 
   test("the bearer being rotated out is taken beside the current one", async () => {

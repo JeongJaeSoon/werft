@@ -221,6 +221,7 @@ function harness(
       replies: schema.createPostgresConversationReplies(
         db,
         schema.createPostgresSlackOutboxStore(db),
+        schema.createPostgresConversationProposals(db),
       ),
       reactions: { react: noSlack("react") },
       tasks: { spawn: noSlack("spawn"), route: noSlack("route") },
