@@ -95,6 +95,25 @@ export const CONVERSATION_ROUTE_EFFECT_VALUES = [
 export type ConversationRouteEffect =
   (typeof CONVERSATION_ROUTE_EFFECT_VALUES)[number];
 
+/**
+ * What a propose_task decision's effect did, once it ran: `proposed` the task
+ * in its thread, with its [Start]; nothing said because the thread has an open
+ * proposal (`open_proposal`) or open work (`open_work`), or only an expired
+ * proposal and no message since (`expired_without_new_signal`); the agent's
+ * rollout no longer `on`, so the decision is all that is kept
+ * (`rollout_not_on`); or no Slack thread to say it in (`no_thread`).
+ */
+export const CONVERSATION_PROPOSAL_EFFECT_VALUES = [
+  "proposed",
+  "open_proposal",
+  "open_work",
+  "expired_without_new_signal",
+  "rollout_not_on",
+  "no_thread",
+] as const;
+export type ConversationProposalEffect =
+  (typeof CONVERSATION_PROPOSAL_EFFECT_VALUES)[number];
+
 /** The limits a new task works within, as the server writes them. */
 export const TASK_LIMITS_DEFAULT = { turns: 40, hours: 2 } as const;
 

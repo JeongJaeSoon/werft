@@ -2787,6 +2787,13 @@
       "when": 1796969953073,
       "tag": "0492_session_cleanups",
       "breakpoints": true
+    },
+    {
+      "idx": 493,
+      "version": "7",
+      "when": 1796972538420,
+      "tag": "0493_propose_task_decision",
+      "breakpoints": true
     }
   ]
 }

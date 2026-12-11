@@ -1,7 +1,7 @@
 // The entrance other platform domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
 
-export type { BudgetRoot } from "./budget-accounts.ts";
+export type { BudgetChoice, BudgetRoot } from "./budget-accounts.ts";
 export {
   budgetExceeded,
   DEFAULT_EXECUTION_SEATS,
@@ -43,5 +43,9 @@ export type {
   MeteredCallSettle,
   MeteredCalls,
 } from "./ports/metered-call-gate.ts";
-export type { ProviderExchangeOpenResult } from "./ports/provider-exchange-ledger.ts";
+export type {
+  ProviderExchangeInput,
+  ProviderExchangeLedger,
+  ProviderExchangeOpenResult,
+} from "./ports/provider-exchange-ledger.ts";
 export type { ProviderCallGrade } from "./provider-call-grade.ts";

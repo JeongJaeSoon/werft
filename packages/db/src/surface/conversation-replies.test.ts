@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
+import { createPostgresConversationProposals } from "./conversation-proposals.ts";
 import {
   conversationReplyDedupeKey,
   createPostgresConversationReplies,
@@ -116,7 +117,12 @@ async function turnOf(input: {
 }
 
 const outbox = () => createPostgresSlackOutboxStore(db);
-const replies = () => createPostgresConversationReplies(db, outbox());
+const replies = () =>
+  createPostgresConversationReplies(
+    db,
+    outbox(),
+    createPostgresConversationProposals(db),
+  );
 
 const rowsOfTurn = async (turnId: string) =>
   (
@@ -188,6 +194,85 @@ describe("a conversation turn's reply decision", () => {
       expect(await replies().post(turnId)).toBe("none");
       expect(await rowsOfTurn(turnId)).toEqual([]);
     }
+  });
+
+  test("an agent's own turn that proposed a task posts its proposal instead: one task_proposal row with the proposal's id, once, and no conversation_reply", async () => {
+    const threadTs = nextTs();
+    const sourceTs = nextTs();
+    const topic = crypto.randomUUID();
+    const turnId = crypto.randomUUID() as ConversationTurnId;
+    // The agent's own turn only runs, and proposes, while its rollout is on.
+    const setRollout = (value: string) =>
+      client.query(
+        "UPDATE agents SET conversation_rollout = $2 WHERE id = $1",
+        [AGENT, value],
+      );
+    const before =
+      (
+        await client.query<{ conversation_rollout: string }>(
+          "SELECT conversation_rollout FROM agents WHERE id = $1",
+          [AGENT],
+        )
+      ).rows[0]?.conversation_rollout ?? "off";
+    await setRollout("on");
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, $7)",
+      [topic, WORKSPACE, AGENT, CONVERSATION, TEAM, ROOM, threadTs],
+    );
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, decision, decision_reason, answer_text, task_draft, sources, slack_installation_id, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'agent', $6, 'propose_task', 'three reports', 'I can look into the build.', $7::jsonb, $8::jsonb, $9, now())`,
+      [
+        turnId,
+        WORKSPACE,
+        AGENT,
+        CONVERSATION,
+        topic,
+        AGENT,
+        JSON.stringify({ goal: "fix it", doneWhen: "green", repository: null }),
+        JSON.stringify({
+          direct: [{ team_id: TEAM, channel_id: ROOM, ts: sourceTs }],
+          inherited: [],
+        }),
+        INSTALL,
+      ],
+    );
+    await client.query(
+      `INSERT INTO conversation_judgments (id, workspace_id, agent_id, conversation_id, grade, slack_team_id, slack_channel_id, refs, prompt_version, outcome, decision, reason, target_ts, turn_id, judged_at)
+       VALUES ($1, $2, $3, $4, 'buffer_m1', $5, $6, ARRAY[$7], 1, 'judged', 'speak', 'needs_agent', $7, $8, now())`,
+      [
+        crypto.randomUUID(),
+        WORKSPACE,
+        AGENT,
+        CONVERSATION,
+        TEAM,
+        ROOM,
+        sourceTs,
+        turnId,
+      ],
+    );
+
+    try {
+      expect(await replies().post(turnId)).toBe("enqueued");
+    } finally {
+      await setRollout(before);
+    }
+    // Run again: its effect is written, so nothing more is said.
+    expect(await replies().post(turnId)).toBe("none");
+    const [proposal] = (
+      await client.query<{ id: string }>(
+        "SELECT id FROM task_proposals WHERE turn_id = $1",
+        [turnId],
+      )
+    ).rows;
+    expect(await rowsOfTurn(turnId)).toMatchObject([
+      {
+        kind: "task_proposal",
+        channel_id: ROOM,
+        thread_ts: threadTs,
+        body: { text: "I can look into the build.", proposal_id: proposal?.id },
+      },
+    ]);
   });
 
   test("a topic with no Slack thread gets no row: never the top of a channel", async () => {

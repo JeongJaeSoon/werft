@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  SLACK_INTERACTION_ACTIONS,
+  SLACK_NOTICE_MESSAGES,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
+import {
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceAiLabel,
   type SurfaceCardClaim,
@@ -30,6 +35,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   welcome: true,
   progress: true,
   conversation_reply: true,
+  task_proposal: true,
   // Werft's own lines, shown grey with no AI line.
   notice: false,
   failure_notice: false,
@@ -332,6 +338,47 @@ describe("the AI line on outbox rows", () => {
         ],
       },
     );
+  });
+
+  test("a task proposal goes out as its words in plain text over its proposal's [Start], the AI line last, and never as text alone", () => {
+    const proposalId = crypto.randomUUID() as TaskProposalId;
+    const words =
+      "The nightly build keeps failing, <@U0A>. I can look into it.";
+    const claim = row("task_proposal", {
+      sessionId: null,
+      sessionLinkId: null,
+      body: { text: words, locale: "en", proposal_id: proposalId },
+    });
+    const label = { requestedBy: null };
+    expect(slackOutboxPresentation(claim, undefined, label)).toEqual({
+      kind: "blocks",
+      blocks: [
+        // Plain text: what looks like a mention notifies no one.
+        {
+          type: "section",
+          text: { type: "plain_text", text: words, emoji: false },
+        },
+        {
+          type: "actions",
+          elements: [
+            expect.objectContaining({
+              action_id: SLACK_INTERACTION_ACTIONS.proposalStart,
+              value: JSON.stringify({ p: proposalId }),
+              text: expect.objectContaining({
+                text: SLACK_NOTICE_MESSAGES.en.proposalStart,
+              }),
+            }),
+          ],
+        },
+        slackAiLabelBlock("en"),
+      ],
+      // Refused by Slack, the row fails: its words without the button
+      // would be a proposal nobody can start.
+      fallback: false,
+    });
+    // While the rollout is not on there is no line, and the button stays.
+    const bare = slackOutboxPresentation(claim, undefined, undefined);
+    expect(bare.kind === "blocks" ? bare.blocks.length : 0).toBe(2);
   });
 
   test("a row with no requester has the AI line alone, never a mention", async () => {

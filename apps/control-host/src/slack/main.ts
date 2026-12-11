@@ -16,6 +16,7 @@ import {
   createPostgresCatalogRepositoryStore,
   createPostgresChannelMemberStore,
   createPostgresConversationCalls,
+  createPostgresConversationProposals,
   createPostgresConversationReactions,
   createPostgresConversationReplies,
   createPostgresConversationRoutes,
@@ -594,6 +595,7 @@ export function slackMentionTurnEndings(deps: {
     replies: createPostgresConversationReplies(
       db,
       createPostgresSlackOutboxStore(db),
+      createPostgresConversationProposals(db),
     ),
     tasks: deps.tasks,
     calls,
