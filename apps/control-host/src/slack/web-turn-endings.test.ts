@@ -9,6 +9,7 @@ import {
   conversationIdSchema,
   conversationRuntimeIdSchema,
   parseUserId,
+  TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
@@ -31,7 +32,7 @@ import {
   createWebInputConversationTurns,
   OPERATOR_TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
-import { slackMentionTurnEndings } from "./main.ts";
+import { slackMentionTurnEndings, taskProposalOpenForMs } from "./main.ts";
 
 const MODEL = "claude-haiku-5";
 const release = {
@@ -221,7 +222,9 @@ function harness(
       replies: schema.createPostgresConversationReplies(
         db,
         schema.createPostgresSlackOutboxStore(db),
-        schema.createPostgresConversationProposals(db),
+        schema.createPostgresConversationProposals(db, {
+          openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+        }),
       ),
       reactions: { react: noSlack("react") },
       tasks: { spawn: noSlack("spawn"), route: noSlack("route") },
@@ -706,4 +709,19 @@ test("the slack role's own pass, as main.ts wires it, queues a web DM try its wr
   expect(await at(29_999)).toEqual([{ requeued: false, queue: null }]);
   expect(await at(30_001)).toEqual([{ requeued: true, queue: "queued" }]);
   expect(await takeByOf(asked.agentId, start)).toBe(30_001 + 1_800_000);
+});
+
+test("the slack role opens a proposal for the installation's task_proposal_open_sec in ms, 24 hours until one is saved", async () => {
+  const openForMs = taskProposalOpenForMs(db, { warn: () => {} });
+  expect(await openForMs()).toBe(TASK_PROPOSAL_OPEN_FOR_MS);
+  await db
+    .insert(schema.installationConfig)
+    .values({ key: "task_proposal_open_sec", value: 5_400 });
+  try {
+    expect(await openForMs()).toBe(5_400_000);
+  } finally {
+    await client.query(
+      "DELETE FROM installation_config WHERE key = 'task_proposal_open_sec'",
+    );
+  }
 });
