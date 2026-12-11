@@ -8,15 +8,15 @@ import packageJson from "../package.json" with { type: "json" };
 const BUDGET_BYTES: Record<string, number> = {
   ".": 4 * 1024,
   // Set from Bun 1.4.5's bundles, which gzip about 65 KB (38%) under Bun
-  // 1.3.14's: ./schemas 107,511 and ./forms 104,557 on 1.4.5, against
-  // 173,308 and 170,191 on 1.3.14 (measured one merge earlier, on the same
-  // tree as the 1.4.5 figures then). The exported names and what every
+  // 1.3.14's: on one tree, ./schemas was 107,504 and ./forms 104,551 on 1.4.5
+  // against 173,308 and 170,191 on 1.3.14. The exported names and what every
   // response schema, validator and form step answers are the same in both.
+  // On main at 5c6c109c, 1.4.5 gives ./schemas 107,695 and ./forms 104,752.
   // Each budget sits a few bytes over its measure, rounded up to a multiple
   // of 128; a change that puts an entry over takes 128 bytes more, and says
   // by how much it went over.
-  "./schemas": 105 * 1024 + 128,
-  "./forms": 102 * 1024 + 256,
+  "./schemas": 105 * 1024 + 256,
+  "./forms": 102 * 1024 + 384,
 };
 
 test("every entry has a budget", () => {
