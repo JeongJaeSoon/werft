@@ -29,6 +29,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
+import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./testing/spec-pins.ts";
 
 // The fleet's reads (94S-2349) count only what GET /v1/sessions shows the
@@ -436,5 +437,60 @@ describe("the fleet reads the sessions the list shows", () => {
     const open = listed.find((item) => item.id === ids.open);
     expect(open?.parent_conversation_id).toBeNull();
     expect(open?.cost_usd).toBe("1.000000");
+  });
+
+  // Kept last: its session adds cost the other tests' sums do not expect.
+  test("the cleanup of unused sessions hides a session but not what it cost", async () => {
+    const [release] = await db
+      .select({ id: agentReleases.id })
+      .from(agentReleases)
+      .where(eq(agentReleases.agentId, agentA))
+      .limit(1);
+    if (!release) throw new Error("release missing");
+    const sessionId = randomUUID();
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId: ws,
+      workspaceId: ws,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      createdByUserId: requester,
+      agentReleaseId: release.id,
+      ...sessionPinColumns(),
+      status: "running",
+      title: "hidden later",
+      costUsd: 64,
+    });
+    const creator = viewerOf(requester);
+    const reads = async () => ({
+      cost: await fleet().costOf(ws, {}, creator),
+      agentA: (await fleet().agentFleet(ws, [agentA], creator)).get(agentA),
+      listed: (
+        await createPostgresSessionReader(db).listSessions(
+          ws,
+          { limit: 100 },
+          creator,
+        )
+      ).items.map((item) => item.id),
+    });
+
+    const before = await reads();
+    expect(before.cost).toBe("107.000000");
+    expect(before.agentA).toEqual({
+      costUsd: "75.000000",
+      currentTask: { session_id: sessionId, title: "hidden later" },
+    });
+    expect(before.listed).toContain(sessionId);
+
+    await seedSessionCleanup(db, {
+      sessionId,
+      workspaceId: ws,
+      state: "deleted",
+    });
+    const after = await reads();
+    expect(after.listed).not.toContain(sessionId);
+    expect(after.cost).toBe(before.cost);
+    expect(after.agentA?.costUsd).toBe(before.agentA?.costUsd);
+    expect(after.agentA?.currentTask?.session_id).toBe(ids.mine);
   });
 });
