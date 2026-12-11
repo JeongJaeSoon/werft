@@ -4,6 +4,7 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission } from "./admission.ts";
 import { tracked } from "./answer-body.ts";
 import { createExchangeLine } from "./exchange-line.ts";
+import { waitTurn } from "./exchange-wait.ts";
 import {
   ENGINE_QUERY,
   outsideLimits,
@@ -15,6 +16,7 @@ import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
+import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
 import {
   createOwnAddressesHandler,
   OWN_ADDRESSES_PATH,
@@ -1372,6 +1374,12 @@ export type CredentialProxyOptions = {
   logger?: ProxyLogger;
   maxExchanges?: number;
   maxExchangesPerClient?: number;
+  /**
+   * Exchanges that may wait past their client's count, from all clients:
+   * past it the next is answered 503 at once. Each holds a file descriptor,
+   * so it is the forward proxy's share of them when unset (open-files.ts).
+   */
+  maxConnections?: number;
   /** Rooms in bytes, as main solves them from the container's memory. */
   bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
@@ -1485,15 +1493,14 @@ export function startCredentialProxy(
     holdMs: { ...LINE_HOLD_MS, ...options.lineHoldMs },
   });
   // One client's count, ahead of the line; the line holds the count in all.
-  // No wait is set: an exchange past it stands until one of its client's
-  // own ends or it hangs up, as the forward proxy's connections do. However
-  // many of one client's wait, none is turned away: the line lets any
-  // number wait too.
+  // An exchange past it waits until one of its client's own ends, its wait
+  // in the line ends, or it hangs up. No one client's waiting is turned
+  // away; only the wait room in all is, as the forward proxy's is.
   const clientSlots = createAdmission({
     total: Number.POSITIVE_INFINITY,
     perClient:
       options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
-    waitRoom: Number.POSITIVE_INFINITY,
+    waitRoom: options.maxConnections ?? connectionsFor(openFileLimitAtStart()),
   });
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
@@ -3462,33 +3469,24 @@ export function startCredentialProxy(
       }
       const reading = new AbortController();
       const place = turnLine.place(token);
-      // No authorizer ask, nothing upstream and no body read before a slot
-      // and the body's room. The lines end the wait themselves, so the idle
-      // clock is off for it.
-      server.timeout(request, 0);
-      const ownSlot = await clientSlots.admit(client, request.signal);
-      const admitted =
-        ownSlot === null ? null : await turnLine.enter(place, request.signal);
-      // The room is taken with the slot in hand: a body waiting for a slot
-      // is not read, so its bytes would be held for nothing.
-      const bodyHeld =
-        admitted === null
-          ? null
-          : await reserveBody(reservation.bytes, route.purpose, {
-              place,
-              endsAt: turnLine.waitEndsAt(place),
-              gone: request.signal,
-            });
-      if (admitted === null || bodyHeld === null) {
-        admitted?.();
-        ownSlot?.();
-        // The slot came; its room did not.
-        const room = admitted !== null;
-        if (!request.signal.aborted) {
-          if (room) turnLine.keep(place);
+      // Nothing asked, sent or read before the wait ends, at the place's end
+      // at the latest: the idle clock is off until a second past it.
+      const waitS = (turnLine.waitEndsAt(place) - performance.now()) / 1_000;
+      server.timeout(request, Math.ceil(waitS) + 1);
+      const turn = await waitTurn(
+        { clientSlots, turnLine, reserveBody },
+        { client, place, bytes: reservation.bytes, purpose: route.purpose },
+        request.signal,
+      );
+      if (turn === "wait_room") {
+        logger.warn("Credential exchange past the wait room", { client });
+        return retryLater(route.purpose, "proxy is at its connection limit");
+      }
+      if (typeof turn === "string") {
+        if (turn !== "gone") {
           logger.warn("Credential route wait ended", {
-            ended: room ? "body_room" : "line",
-            ...(room ? { room: bodyRoomOf(route.purpose) } : {}),
+            ended: turn,
+            room: turn === "body_room" ? bodyRoomOf(route.purpose) : undefined,
             grade: place.grade,
             client,
             waited_ms: Math.round(performance.now() - place.arrivedAt),
@@ -3498,7 +3496,7 @@ export function startCredentialProxy(
           route.purpose,
           "no slot came free while the exchange waited its turn; retry in a few seconds",
         );
-        return room ? unread(answer) : answer;
+        return turn === "body_room" ? unread(answer) : answer;
       }
       server.timeout(request, UNAUTHORIZED_IDLE_SECONDS);
       const revocation = new AbortController();
@@ -3530,9 +3528,7 @@ export function startCredentialProxy(
         clearTimeout(regrant);
         ends.removeEventListener("abort", hungUp);
         reading.abort(new Error("exchange ended"));
-        bodyHeld.release();
-        admitted();
-        ownSlot?.();
+        turn.release();
       };
       ends.addEventListener("abort", hungUp);
       // Not once the upstream has answered: nothing waits on the rest of the

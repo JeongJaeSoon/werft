@@ -908,3 +908,69 @@ describe("the time to an answer's head", () => {
     }
   });
 });
+
+describe("exchanges waiting past their client's count", () => {
+  /** One call on a connection of its own, as a worker opening many sends it. */
+  async function rawCall(port: number, key: string) {
+    const startedAt = performance.now();
+    let got = "";
+    const socket = await Bun.connect({
+      hostname: "127.0.0.1",
+      port,
+      socket: {
+        data(_, bytes) {
+          got += new TextDecoder().decode(bytes);
+        },
+      },
+    });
+    socket.write(
+      `POST /provider/v1/messages HTTP/1.1\r\nhost: proxy\r\nx-api-key: ${key}\r\ncontent-length: ${BODY.length}\r\n\r\n${BODY}`,
+    );
+    await until(() => /\r\n\r\n[\s\S]*\n$/.test(got), 10_000);
+    socket.end();
+    return { got, ms: performance.now() - startedAt };
+  }
+
+  test("one client's calls past the wait room are answered 503 at once; those waiting, 503 with retry-after 1 at their hold's end", async () => {
+    const up = provider();
+    up.hold();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const lineHoldMs = { conversation: 300, first: 300, second: 300 };
+    const server = proxy(auth.url, up.port, {
+      maxExchangesPerClient: 1,
+      maxConnections: 3,
+      lineHoldMs,
+    });
+    const key = tokenOf();
+    const held = messages(server.port, key);
+    await until(() => up.bodies.length === 1);
+
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, () => rawCall(server.port, key)),
+    );
+
+    const refused = answers.filter(({ got }) =>
+      got.endsWith("\r\n\r\nproxy is at its connection limit\n"),
+    );
+    const ended = answers.filter(({ got }) =>
+      got.endsWith(
+        "\r\n\r\nno slot came free while the exchange waited its turn; retry in a few seconds\n",
+      ),
+    );
+    expect(refused).toHaveLength(3);
+    expect(ended).toHaveLength(3);
+    for (const { got, ms } of refused) {
+      expect(got).toStartWith("HTTP/1.1 503 Service Unavailable\r\n");
+      expect(got).toMatch(/\r\nretry-after: 1\r\n/i);
+      expect(ms).toBeLessThan(150);
+    }
+    for (const { got, ms } of ended) {
+      expect(got).toStartWith("HTTP/1.1 503 Service Unavailable\r\n");
+      expect(got).toMatch(/\r\nretry-after: 1\r\n/i);
+      between(ms, 300, 2_000);
+    }
+    expect(auth.asked).toHaveLength(1);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  });
+});

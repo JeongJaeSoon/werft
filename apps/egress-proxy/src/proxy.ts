@@ -125,8 +125,8 @@ export type EgressProxyOptions = {
    */
   maxConnections?: number;
   /**
-   * From one client, in each line. With as many again waiting, this is
-   * what keeps one worker from holding the proxy's file descriptors.
+   * From one client, in each line: one worker cannot take every slot. Those
+   * past it wait, counted in the line's wait room.
    */
   maxConnectionsPerClient?: number;
   /**

@@ -4626,7 +4626,7 @@ describe("startCredentialProxy", () => {
       expect((await fits).status).toBe(200);
     });
 
-    test("a client's exchange past thirty-two is not refused, however long it waits past the hold set for the line: it is served once one of its own ends", async () => {
+    test("a client's exchange past thirty-two waits for one of its own as long as the line holds it, and is then answered 503 with retry-after 1", async () => {
       const { up, letGo } = gatedUpstream();
       const auth = granted(up.port);
       const server = proxy(auth.url, up.port, {
@@ -4636,18 +4636,19 @@ describe("startCredentialProxy", () => {
         call(server.port, `held-${n}`),
       );
       while (up.seen.length < 32) await Bun.sleep(5);
-      const next = call(server.port, "thirty-third");
-      const waited = Symbol("waited");
-      expect(
-        await Promise.race([next, Bun.sleep(600).then(() => waited)]),
-      ).toBe(waited);
-      expect(up.seen).toHaveLength(32);
-      await letGo("held-0", held[0] as Promise<Response>);
-      while (up.seen.length < 33) await Bun.sleep(5);
-      expect(await letGo("thirty-third", next)).toBe(200);
-      await Promise.all(
-        held.slice(1).map((one, n) => letGo(`held-${n + 1}`, one)),
+      const started = performance.now();
+      const next = await call(server.port, "thirty-third");
+      const waitedMs = performance.now() - started;
+
+      expect(next.status).toBe(503);
+      expect(next.headers.get("retry-after")).toBe("1");
+      expect(await next.text()).toBe(
+        "no slot came free while the exchange waited its turn; retry in a few seconds\n",
       );
+      expect(waitedMs).toBeGreaterThanOrEqual(170);
+      expect(waitedMs).toBeLessThan(2_000);
+      expect(up.seen).toHaveLength(32);
+      await Promise.all(held.map((one, n) => letGo(`held-${n}`, one)));
     }, 20_000);
 
     test("however many of one client's exchanges wait past its count, none is refused: they are served in arrival order", async () => {
