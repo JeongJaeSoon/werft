@@ -3832,14 +3832,15 @@ export function startCredentialProxy(
         // idle clock, which a silent non-streaming call would trip.
         server.timeout(request, 0);
         watchGrant(authorized.grant);
-        // A session's billed provider call (the engine's or its title) is
-        // opened in the ledger; count_tokens and a judgment are not.
-        const { sessionId, attemptId } = authorized.grant;
+        // A session's billed provider call (the engine's or its title) and a
+        // judgment's call are opened in the ledger; count_tokens is not.
+        const { sessionId, attemptId, judgmentId } = authorized.grant;
         const ledgered =
-          route.purpose === "provider" &&
-          route.path === "/v1/messages" &&
-          sessionId !== null &&
-          attemptId !== null;
+          judgmentId !== null ||
+          (route.purpose === "provider" &&
+            route.path === "/v1/messages" &&
+            sessionId !== null &&
+            attemptId !== null);
         // The open's body, once sent: a release repeats it.
         let entry: Record<string, unknown> | null = null;
         const ledger: LedgerCall | undefined = ledgered
@@ -3847,8 +3848,7 @@ export function startCredentialProxy(
               async open(sent, signal) {
                 const asked = {
                   exchange_id: exchangeId,
-                  session_id: sessionId,
-                  attempt_id: attemptId,
+                  ...chargedOf(authorized.grant),
                   reserve: requestEstimate(sent),
                 };
                 entry = asked;

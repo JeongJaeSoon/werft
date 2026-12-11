@@ -8,6 +8,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createProviderLine } from "../conversations/provider-line-ask.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -152,6 +153,19 @@ async function usageRows() {
 }
 
 describe("a judgment call's open row", () => {
+  test("the ledger the provider line hands the egress authorizer opens a row", async () => {
+    const { judgmentId } = await judging();
+    const exchangeId = crypto.randomUUID();
+    expect(
+      await createProviderLine(db).judgmentExchanges.open({
+        exchangeId,
+        judgmentId,
+        reserve: RESERVE,
+      }),
+    ).toBe("created");
+    expect(await openRows()).toEqual([{ exchangeId, released: false }]);
+  });
+
   test("a report records the call once and takes its open row off, so the pass charges nothing more", async () => {
     const { judgmentId } = await judging();
     const exchangeId = await opened(judgmentId, { expired: false });
