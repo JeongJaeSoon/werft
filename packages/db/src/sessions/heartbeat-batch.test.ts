@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { HeartbeatInput, HeartbeatResult } from "@werft-ai/platform";
+import type {
+  HeartbeatInput,
+  HeartbeatResult,
+  WorkerTokenHash,
+} from "@werft-ai/platform";
 import { type BatchAnswer, createBeatBatcher } from "./heartbeat-batch.ts";
 
-// How beats are gathered and handed on, with the statements stood in for:
-// what they write is heartbeat.test.ts's, their lock waits the integration
+// How beats wait in line and are handed on, with the statement stood in for:
+// what it writes is heartbeat.test.ts's, what it skips the integration
 // test's.
 
 const OK: HeartbeatResult = {
@@ -14,15 +18,23 @@ const OK: HeartbeatResult = {
   controlPending: false,
 };
 
-function input(sessionId = crypto.randomUUID()): HeartbeatInput {
+const tokenHash = () =>
+  crypto.getRandomValues(new Uint8Array(32)) as WorkerTokenHash;
+
+function input(
+  sessionId = crypto.randomUUID(),
+  attemptId = crypto.randomUUID(),
+  hash = tokenHash(),
+): HeartbeatInput {
   return {
     fence: {
       sessionId,
-      attemptId: crypto.randomUUID(),
+      attemptId,
       leaseEpoch: 1,
       executionGeneration: 1,
       authRevision: 0,
     },
+    tokenHash: hash,
     now: new Date(),
     leaseTtlMs: 30_000,
     credentialTtlMs: 60_000,
@@ -30,32 +42,26 @@ function input(sessionId = crypto.randomUUID()): HeartbeatInput {
   };
 }
 
-function harness(connections = 2, gatherWaitMs = 60_000) {
+function harness(connections = 2) {
   const batches: {
     inputs: HeartbeatInput[];
     answer: (answers: BatchAnswer[]) => void;
     fail: (error: Error) => void;
   }[] = [];
-  const singles: HeartbeatInput[] = [];
   const failures: number[] = [];
-  const beat = createBeatBatcher({
+  const batcher = createBeatBatcher({
     connections,
-    gatherWaitMs,
     batch: (inputs) =>
       new Promise((answer, fail) => batches.push({ inputs, answer, fail })),
-    single: async (one) => {
-      singles.push(one);
-      return OK;
-    },
     onBatchError: (_error, beats) => failures.push(beats),
   });
-  return { beat, batches, singles, failures };
+  return { ...batcher, batches, failures };
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the heartbeat batcher", () => {
-  test("a batch that fails sends each of its beats once on its own, and never into another batch", async () => {
+  test("a batch that fails goes into the line once more, and its second failure is its beats' answer", async () => {
     const h = harness(1);
     const busy = h.beat(input());
     await settled();
@@ -65,30 +71,47 @@ describe("the heartbeat batcher", () => {
     await busy;
     await settled();
     expect(h.batches[1]?.inputs).toEqual(beats);
-    h.batches[1]?.fail(
-      new Error("canceling statement due to statement timeout"),
-    );
-    expect(await Promise.all(answers)).toEqual([OK, OK]);
-    expect(h.singles).toEqual(beats);
-    expect(h.batches).toHaveLength(2);
-    expect(h.failures).toEqual([2]);
+    h.batches[1]?.fail(new Error("canceling statement due to lock timeout"));
+    await settled();
+    expect(h.batches[2]?.inputs).toEqual(beats);
+    const timeout = new Error("canceling statement due to statement timeout");
+    h.batches[2]?.fail(timeout);
+    expect(await Promise.allSettled(answers)).toEqual([
+      { status: "rejected", reason: timeout },
+      { status: "rejected", reason: timeout },
+    ]);
+    expect(h.batches).toHaveLength(3);
+    expect(h.failures).toEqual([2, 2]);
   });
 
-  test("a beat the batch left goes on its own; an error for one beat refuses that beat alone", async () => {
+  test("a failed batch's beats are answered by the batch they go again in", async () => {
     const h = harness(1);
-    const [left, refused, renewed] = [input(), input(), input()];
-    const first = h.beat(left);
+    const beat = input();
+    const answer = h.beat(beat);
     await settled();
-    const second = h.beat(refused);
-    const third = h.beat(renewed);
+    h.batches[0]?.fail(new Error("connection terminated"));
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([beat]);
+    h.batches[1]?.answer([OK]);
+    expect(await answer).toEqual(OK);
+  });
+
+  test("a beat a batch skipped goes with the next batch a fresh beat starts, and starts none itself; an error for one beat refuses that beat alone", async () => {
+    const h = harness(1);
+    const [skipped, refused] = [input(), input()];
+    const first = h.beat(skipped);
+    await settled();
     h.batches[0]?.answer([undefined]);
     await settled();
-    expect(h.batches[1]?.inputs).toEqual([refused, renewed]);
-    h.batches[1]?.answer([new Error("affected 0 rows"), OK]);
+    await settled();
+    expect(h.batches).toHaveLength(1);
+    expect(h.waiting()).toBe(1);
+    const second = h.beat(refused);
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([skipped, refused]);
+    h.batches[1]?.answer([OK, new Error("affected 0 rows")]);
     expect(await first).toEqual(OK);
-    expect(h.singles).toEqual([left]);
     await expect(second).rejects.toThrow("affected 0 rows");
-    expect(await third).toEqual(OK);
   });
 
   test("a second beat of a session already taken waits for the next batch", async () => {
@@ -134,17 +157,101 @@ describe("the heartbeat batcher", () => {
     expect(h.batches).toHaveLength(3);
   });
 
-  test("a beat no connection took within the gather wait goes on its own", async () => {
-    const h = harness(1, 20);
+  test("ten beats of one attempt while its row is held stand in line as one, and every request gets the newest beat's answer", async () => {
+    const h = harness(1);
+    const [sessionId, attemptId, hash] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      tokenHash(),
+    ];
+    const held = h.beat(input(sessionId, attemptId, hash));
+    await settled();
+    const beats = Array.from({ length: 10 }, () =>
+      input(sessionId, attemptId, hash),
+    );
+    const answers = beats.map((one) => h.beat(one));
+    expect(h.waiting()).toBe(1);
+    h.batches[0]?.answer([undefined]);
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual(beats.slice(9));
+    const newest: HeartbeatResult = { ...OK, leaseRemainingMs: 2 };
+    h.batches[1]?.answer([newest]);
+    for (const answer of await Promise.all([held, ...answers])) {
+      expect(answer).toEqual(newest);
+    }
+    expect(answers).toHaveLength(10);
+    expect(h.batches).toHaveLength(2);
+  });
+
+  test("beats of one attempt under two tokens never stand in for each other", async () => {
+    const h = harness(1);
     const busy = h.beat(input());
     await settled();
-    const late = input();
-    const answer = h.beat(late);
-    expect(await answer).toEqual(OK);
-    expect(h.singles).toEqual([late]);
+    const [sessionId, attemptId] = [crypto.randomUUID(), crypto.randomUUID()];
+    const mine = input(sessionId, attemptId);
+    const theirs = input(sessionId, attemptId);
+    const answers = [h.beat(mine), h.beat(theirs)];
+    expect(h.waiting()).toBe(2);
     h.batches[0]?.answer([OK]);
     await busy;
     await settled();
-    expect(h.batches).toHaveLength(1);
+    expect(h.batches[1]?.inputs).toEqual([mine]);
+    h.batches[1]?.answer([OK]);
+    await settled();
+    expect(h.batches[2]?.inputs).toEqual([theirs]);
+    const refused: HeartbeatResult = {
+      outcome: "token_refused",
+      refusal: "other_binding",
+    };
+    h.batches[2]?.answer([refused]);
+    expect(await Promise.all(answers)).toEqual([OK, refused]);
+  });
+
+  test("a request whose caller is gone leaves the line, and one already gone never joins it", async () => {
+    const h = harness(1);
+    const busy = h.beat(input());
+    await settled();
+    const caller = new AbortController();
+    const left = h.beat(input(), caller.signal);
+    const stays = input();
+    const answer = h.beat(stays);
+    expect(h.waiting()).toBe(2);
+    caller.abort(new Error("client closed"));
+    await expect(left).rejects.toThrow("client closed");
+    expect(h.waiting()).toBe(1);
+    await expect(h.beat(input(), caller.signal)).rejects.toThrow(
+      "client closed",
+    );
+    expect(h.waiting()).toBe(1);
+    h.batches[0]?.answer([OK]);
+    await busy;
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([stays]);
+    h.batches[1]?.answer([OK]);
+    expect(await answer).toEqual(OK);
+  });
+
+  test("a gone request one of a beat's requests leaves keeps the beat in line for the others", async () => {
+    const h = harness(1);
+    const busy = h.beat(input());
+    await settled();
+    const [sessionId, attemptId, hash] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      tokenHash(),
+    ];
+    const caller = new AbortController();
+    const left = h.beat(input(sessionId, attemptId, hash), caller.signal);
+    const newer = input(sessionId, attemptId, hash);
+    const answer = h.beat(newer);
+    caller.abort(new Error("client closed"));
+    await expect(left).rejects.toThrow("client closed");
+    expect(h.waiting()).toBe(1);
+    h.batches[0]?.answer([OK]);
+    await busy;
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([newer]);
+    h.batches[1]?.answer([OK]);
+    expect(await answer).toEqual(OK);
   });
 });

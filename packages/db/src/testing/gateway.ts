@@ -38,6 +38,8 @@ export function testWorkerGateway(
 
 export type TestWorker = {
   principal: WorkerPrincipal;
+  // The bearer token, for the calls that judge it themselves (heartbeat).
+  token: string;
   scope: WorkerScope;
   executionId: string;
 };
@@ -55,6 +57,7 @@ export function workerOf(
       executionGeneration: claimed.execution_generation,
       authRevision: claimed.auth_revision,
     },
+    token: claimed.session_credential,
     scope: {
       session_id: claimed.session_id,
       turn_id: null,

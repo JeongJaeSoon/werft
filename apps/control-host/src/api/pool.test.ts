@@ -6,9 +6,7 @@ import {
 import {
   DEFAULT_POOL_MAX,
   HEARTBEAT_BATCH_STATEMENT_MS,
-  HEARTBEAT_GATHER_WAIT_MS,
   HEARTBEAT_LOCK_TIMEOUT_MS,
-  HEARTBEAT_SINGLE_STATEMENT_MS,
 } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
@@ -81,19 +79,16 @@ describe("pool configuration", () => {
       DEFAULT_LEASE_TTL_MS -
       WORKER_LEASE_SAFETY_MARGIN_MS -
       WORKER_HEARTBEAT_INTERVAL_MS;
-    // Waiting for a heartbeat connection to take it, getting that connection,
-    // the batch statement, then on its own: getting an API connection and
-    // its own statement, which waits on a row no longer than the lock_timeout.
-    const worst =
-      HEARTBEAT_GATHER_WAIT_MS +
-      API_POOL_TIMEOUTS.connectMs +
-      HEARTBEAT_BATCH_STATEMENT_MS +
-      API_POOL_TIMEOUTS.connectMs +
-      HEARTBEAT_SINGLE_STATEMENT_MS;
+    // The batch already running on the heartbeat connection, then its own:
+    // each getting the connection and the statement, which waits on a row
+    // no longer than the lock_timeout. A row held longer is skipped, and the
+    // beat waits for it in line; a failed batch's second try is beyond this.
+    const batch = API_POOL_TIMEOUTS.connectMs + HEARTBEAT_BATCH_STATEMENT_MS;
+    const worst = batch + batch;
     expect(HEARTBEAT_LOCK_TIMEOUT_MS).toBeLessThanOrEqual(
-      HEARTBEAT_SINGLE_STATEMENT_MS,
+      HEARTBEAT_BATCH_STATEMENT_MS,
     );
-    expect(worst).toBe(16_000);
+    expect(worst).toBe(14_000);
     expect(allowed).toBe(18_000);
     expect(worst).toBeLessThanOrEqual(allowed);
   });

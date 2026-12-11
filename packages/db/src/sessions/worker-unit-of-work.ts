@@ -50,8 +50,6 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
-  type HeartbeatInput,
-  type HeartbeatResult,
   type InstalledEngine,
   type NextInputInput,
   type NextInputPendingInput,
@@ -2302,7 +2300,6 @@ export function createPostgresWorkerUnitOfWork(
     heartbeatDb?: Database;
   } = {},
 ): WorkerUnitOfWork {
-  const beatDb = options.heartbeatDb ?? db;
   const writeBeat = heartbeatLane(db, options);
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
@@ -2678,9 +2675,8 @@ export function createPostgresWorkerUnitOfWork(
 
     async resolveCredential(
       tokenHash: Uint8Array,
-      lane?: "heartbeat",
     ): Promise<ResolvedCredential> {
-      const [session] = await (lane === "heartbeat" ? beatDb : db)
+      const [session] = await db
         .select({
           attemptId: attempts.id,
           sessionId: attempts.sessionId,
@@ -3078,9 +3074,7 @@ export function createPostgresWorkerUnitOfWork(
       );
     },
 
-    heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult> {
-      return writeBeat(input);
-    },
+    heartbeatAtomic: writeBeat,
 
     commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult> {
       const { fence } = input;
