@@ -23,9 +23,11 @@ type Waiting = {
   waiters: Waiter[];
   // Its batch failed once; a second failure is its answer.
   retried: boolean;
-  // A batch skipped its rows. It goes with the next batch a fresh beat
-  // starts, so a row held for long is not asked for again and again.
-  skipped: boolean;
+  // Batches in a row that skipped its rows since it was sent. Skipped once,
+  // it starts one more batch as that batch ends; skipped again, it goes only
+  // with a batch a fresh beat starts, so a row held for long is not asked
+  // for again and again.
+  skips: number;
 };
 
 export type BeatBatcher = {
@@ -40,8 +42,9 @@ export type BeatBatcher = {
  * count. A beat waits in line however long that takes. A newer beat of the
  * same attempt and token takes the place of one still in line, and its
  * answer is both requests'; a request whose caller is gone leaves the line.
- * A beat a batch skipped goes with the next one, and every beat of a failed
- * batch goes into one more before its failure is the answer.
+ * A beat a batch skipped goes once more in a batch of its own, then with the
+ * next one a fresh beat starts, and every beat of a failed batch goes into
+ * one more before its failure is the answer.
  */
 export function createBeatBatcher(options: {
   connections: number;
@@ -72,7 +75,7 @@ export function createBeatBatcher(options: {
         continue;
       }
       beat.retried ||= failed;
-      beat.skipped = !failed;
+      beat.skips = failed ? 0 : beat.skips + 1;
       back.push(beat);
     }
     queue.unshift(...back);
@@ -99,7 +102,7 @@ export function createBeatBatcher(options: {
   function pump(): void {
     while (
       running < options.connections &&
-      queue.some((beat) => !beat.skipped)
+      queue.some((beat) => beat.skips < 2)
     ) {
       const beats = take();
       running += 1;
@@ -150,10 +153,10 @@ export function createBeatBatcher(options: {
       const key = `${input.fence.attemptId}:${Buffer.from(input.tokenHash).toString("hex")}`;
       let queued = queue.find((waiting) => waiting.key === key);
       if (queued === undefined) {
-        queued = { key, input, waiters: [], retried: false, skipped: false };
+        queued = { key, input, waiters: [], retried: false, skips: 0 };
         queue.push(queued);
       } else {
-        Object.assign(queued, { input, retried: false, skipped: false });
+        Object.assign(queued, { input, retried: false, skips: 0 });
       }
       const waiter: Waiter = {
         resolve,

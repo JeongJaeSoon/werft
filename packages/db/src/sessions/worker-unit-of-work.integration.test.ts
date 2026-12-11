@@ -3090,41 +3090,52 @@ integration("worker gateway on PostgreSQL", () => {
     }
   });
 
-  test("a heartbeat batch does not wait on a row another transaction holds: the other beat answers at once, the held one in a later batch once the row is free", async () => {
-    const held = await claim(
-      await launch(
-        (await queuedSession(partitionFor("batch-held"))).session_id,
-      ),
-    );
-    const free = await claim(
-      await launch(
-        (await queuedSession(partitionFor("batch-free"))).session_id,
-      ),
-    );
-    const blocker = await pool.connect();
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
-        held.session_id,
-      ]);
-      // Both in one statement: waiting on the held row, it would have
-      // answered neither before the lock_timeout.
-      const started = Date.now();
-      const [heldAnswer, freeAnswer] = await heartbeatBatch(beatDb, [
-        beatInput(held),
-        beatInput(free),
-      ]);
-      expect(Date.now() - started).toBeLessThan(HEARTBEAT_LOCK_TIMEOUT_MS / 2);
-      expect(heldAnswer).toBeUndefined();
-      expect(freeAnswer).toMatchObject({ outcome: "ok" });
-      await blocker.query("COMMIT");
-      const [later] = await heartbeatBatch(beatDb, [beatInput(held)]);
-      expect(later).toMatchObject({ outcome: "ok" });
-    } catch (error) {
-      await blocker.query("ROLLBACK");
-      throw error;
-    } finally {
-      blocker.release();
+  test("a heartbeat batch does not wait on a session, attempt or token row another transaction holds: the other beat answers at once, the held one in a later batch once the row is free", async () => {
+    for (const [hold, of] of [
+      ["SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", "session_id"],
+      ["SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE", "attempt_id"],
+      [
+        "SELECT 1 FROM worker_credentials WHERE attempt_id = $1 FOR UPDATE",
+        "attempt_id",
+      ],
+    ] as const) {
+      const held = await claim(
+        await launch(
+          (await queuedSession(partitionFor("batch-held"))).session_id,
+        ),
+      );
+      const free = await claim(
+        await launch(
+          (await queuedSession(partitionFor("batch-free"))).session_id,
+        ),
+      );
+      const blocker = await pool.connect();
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query(hold, [held[of]]);
+        // Both in one statement: waiting on the held row, it would have
+        // answered neither before the lock_timeout.
+        const started = Date.now();
+        const [heldAnswer, freeAnswer] = await heartbeatBatch(beatDb, [
+          beatInput(held),
+          beatInput(free),
+        ]);
+        const waited = Date.now() - started >= HEARTBEAT_LOCK_TIMEOUT_MS / 2;
+        expect({ hold, waited, heldAnswer }).toEqual({
+          hold,
+          waited: false,
+          heldAnswer: undefined,
+        });
+        expect(freeAnswer).toMatchObject({ outcome: "ok" });
+        await blocker.query("COMMIT");
+        const [later] = await heartbeatBatch(beatDb, [beatInput(held)]);
+        expect(later).toMatchObject({ outcome: "ok" });
+      } catch (error) {
+        await blocker.query("ROLLBACK");
+        throw error;
+      } finally {
+        blocker.release();
+      }
     }
   });
 

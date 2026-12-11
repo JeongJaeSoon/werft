@@ -322,10 +322,13 @@ export const HEARTBEAT_LOCK_TIMEOUT_MS = 2_000;
 // heartbeat batch statement at a time.
 export const HEARTBEAT_CONNECTIONS = 2;
 
-// A beat waits for the batch running on a heartbeat connection, then goes in
-// the next: each a connection wait and at most this long a statement, inside
-// the time a worker allows a beat before it gives its lease up
-// (apps/control-host/src/api/pool.test.ts sums them).
+// A beat whose rows are free waits for the batch running on a heartbeat
+// connection, then goes in the next: each a connection wait and at most this
+// long a statement, inside the time a worker allows a beat before it gives
+// its lease up (apps/control-host/src/api/pool.test.ts sums them). A beat
+// whose rows another transaction holds is outside that sum: skipped, it goes
+// once more at once, then waits in line for a batch a fresh beat starts,
+// bounded only by the worker's own request timeout.
 export const HEARTBEAT_BATCH_STATEMENT_MS = 2_000;
 
 export function createEnforcedPool(

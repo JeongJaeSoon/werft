@@ -96,22 +96,66 @@ describe("the heartbeat batcher", () => {
     expect(await answer).toEqual(OK);
   });
 
-  test("a beat a batch skipped goes with the next batch a fresh beat starts, and starts none itself; an error for one beat refuses that beat alone", async () => {
+  test("a beat a batch skipped, with no other beat coming, goes once more on its own and lands once its row is free", async () => {
+    const h = harness(1);
+    const beat = input();
+    const answer = h.beat(beat);
+    await settled();
+    h.batches[0]?.answer([undefined]);
+    await settled();
+    expect(h.batches[1]?.inputs).toEqual([beat]);
+    h.batches[1]?.answer([OK]);
+    expect(
+      await Promise.race([
+        answer,
+        new Promise((resolve) => setTimeout(resolve, 500, "still waiting")),
+      ]),
+    ).toEqual(OK);
+    expect(h.batches).toHaveLength(2);
+  });
+
+  test("a beat skipped twice goes with the next batch a fresh beat starts, and starts none itself; an error for one beat refuses that beat alone", async () => {
     const h = harness(1);
     const [skipped, refused] = [input(), input()];
     const first = h.beat(skipped);
     await settled();
     h.batches[0]?.answer([undefined]);
     await settled();
+    expect(h.batches[1]?.inputs).toEqual([skipped]);
+    h.batches[1]?.answer([undefined]);
     await settled();
-    expect(h.batches).toHaveLength(1);
+    await settled();
+    expect(h.batches).toHaveLength(2);
     expect(h.waiting()).toBe(1);
     const second = h.beat(refused);
     await settled();
-    expect(h.batches[1]?.inputs).toEqual([skipped, refused]);
-    h.batches[1]?.answer([OK, new Error("affected 0 rows")]);
+    expect(h.batches[2]?.inputs).toEqual([skipped, refused]);
+    h.batches[2]?.answer([OK, new Error("affected 0 rows")]);
     expect(await first).toEqual(OK);
     await expect(second).rejects.toThrow("affected 0 rows");
+  });
+
+  test("a newer beat of an attempt skipped twice starts a batch again, and answers both requests", async () => {
+    const h = harness(1);
+    const [sessionId, attemptId, hash] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      tokenHash(),
+    ];
+    const first = h.beat(input(sessionId, attemptId, hash));
+    await settled();
+    h.batches[0]?.answer([undefined]);
+    await settled();
+    h.batches[1]?.answer([undefined]);
+    await settled();
+    await settled();
+    expect(h.batches).toHaveLength(2);
+    const newer = input(sessionId, attemptId, hash);
+    const second = h.beat(newer);
+    await settled();
+    expect(h.batches[2]?.inputs).toEqual([newer]);
+    h.batches[2]?.answer([OK]);
+    expect(await Promise.all([first, second])).toEqual([OK, OK]);
   });
 
   test("a second beat of a session already taken waits for the next batch", async () => {
@@ -166,16 +210,26 @@ describe("the heartbeat batcher", () => {
     ];
     const held = h.beat(input(sessionId, attemptId, hash));
     await settled();
-    const beats = Array.from({ length: 10 }, () =>
-      input(sessionId, attemptId, hash),
+    // Each beat its own: the line must carry the tenth, not the first.
+    const beats = Array.from(
+      { length: 10 },
+      (_, n): HeartbeatInput => ({
+        ...input(sessionId, attemptId, hash),
+        now: new Date(1_000 + n),
+        attemptState: n === 9 ? "draining" : "running",
+      }),
     );
     const answers = beats.map((one) => h.beat(one));
     expect(h.waiting()).toBe(1);
     h.batches[0]?.answer([undefined]);
     await settled();
     expect(h.batches[1]?.inputs).toEqual(beats.slice(9));
-    const newest: HeartbeatResult = { ...OK, leaseRemainingMs: 2 };
-    h.batches[1]?.answer([newest]);
+    // The answer is read off the beat the batch wrote.
+    const written = h.batches[1]?.inputs[0];
+    h.batches[1]?.answer([
+      { ...OK, leaseRemainingMs: written?.now.getTime() ?? 0 },
+    ]);
+    const newest: HeartbeatResult = { ...OK, leaseRemainingMs: 1_009 };
     for (const answer of await Promise.all([held, ...answers])) {
       expect(answer).toEqual(newest);
     }

@@ -81,8 +81,9 @@ describe("pool configuration", () => {
       WORKER_HEARTBEAT_INTERVAL_MS;
     // The batch already running on the heartbeat connection, then its own:
     // each getting the connection and the statement, which waits on a row
-    // no longer than the lock_timeout. A row held longer is skipped, and the
-    // beat waits for it in line; a failed batch's second try is beyond this.
+    // no longer than the lock_timeout. A held row is skipped: the beat goes
+    // once more on its own, then waits in line for a fresh beat's batch.
+    // That wait and a failed batch's second try are beyond this.
     const batch = API_POOL_TIMEOUTS.connectMs + HEARTBEAT_BATCH_STATEMENT_MS;
     const worst = batch + batch;
     expect(HEARTBEAT_LOCK_TIMEOUT_MS).toBeLessThanOrEqual(
