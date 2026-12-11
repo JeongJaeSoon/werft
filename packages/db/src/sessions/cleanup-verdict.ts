@@ -1,11 +1,7 @@
+import type { SESSION_CLEANUP_STATES } from "./schema-cleanups.ts";
+
 /** Where a session stands in the cleanup of sessions long unused; "none" has no row. */
-export type CleanupState =
-  | "none"
-  | "notified"
-  | "deleted"
-  | "purging"
-  | "purged"
-  | "restored";
+export type CleanupState = "none" | (typeof SESSION_CLEANUP_STATES)[number];
 
 /**
  * What keeps a session that is due: a person's answer it waits on, work
