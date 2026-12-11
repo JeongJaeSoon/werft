@@ -183,7 +183,7 @@ export type ClaimInput = {
   // is not bound to one that did not, as with `userEnv`.
   workspaceMcp?: true;
   // The worker announced `workspace_mcp_wide`. A session whose claim would
-  // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
+  // hold more than LEGACY_WORKER_MCP_SERVERS workspace servers is not
   // bound to one that did not: that worker's claim schema refuses them.
   workspaceMcpWide?: true;
   // The worker announced `workspace_mcp_ordered`. A session whose claim would
