@@ -75,6 +75,8 @@ export type WorkerBinding = {
   // The lease left on the database clock at an instant read after the claim
   // arrived; what the worker tracks, on its own monotonic clock.
   leaseRemainingMs: number;
+  // When the scheduler reserved the launch the attempt claimed.
+  launchedAt?: Date;
   // The session's spec, verified against its digests: what the claim runs.
   spec: SpecSource;
   specDigest: string;

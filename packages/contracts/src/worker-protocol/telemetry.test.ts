@@ -106,6 +106,16 @@ describe("telemetry on the wire", () => {
     });
   });
 
+  test("a bootstrap claim's launched_at is an optional timestamp", () => {
+    const launchedAt = bootstrapClaimResponseSchema.shape.launched_at;
+    expect(launchedAt.parse(undefined)).toBeUndefined();
+    const at = "2026-12-12T01:00:00.000Z";
+    expect(launchedAt.parse(at)).toBe(at);
+    for (const bad of ["", "soon", 0]) {
+      expect(() => launchedAt.parse(bad)).toThrow();
+    }
+  });
+
   test("nextInput carries a content_mode and still parses without one", () => {
     const base = {
       turn_id: "1",

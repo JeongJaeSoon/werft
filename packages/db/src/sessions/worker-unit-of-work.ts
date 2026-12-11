@@ -1426,13 +1426,12 @@ function versionUnknownHere(
 /**
  * A launch reserved for one session whose pair the catalog has since dropped
  * would wait out the worker's claim timeout, exit unclaimed, and be rebuilt
- * until the scheduler's failure limit gave it up — holding a slot
- * the whole time for an answer that is already known here. When the pinned
- * session is otherwise claimable and only the pair stands in the way, the
- * launch is given up on now, in the claim's transaction and under its launch
- * row lock. Anything else — the session bound, paused, spent, awaiting its
- * restore backoff, or the launch already asked to go — is left to the
- * ordinary "nothing to claim".
+ * until the scheduler's failure limit gave it up — holding a slot the whole
+ * time for an answer that is already known here. When the pinned session is
+ * otherwise claimable and only the pair stands in the way, the launch is given
+ * up on now, in the claim's transaction and under its launch row lock. Anything
+ * else — the session bound, paused, spent, awaiting its restore backoff, or the
+ * launch already asked to go — is left to the ordinary "nothing to claim".
  *
  * With several API replicas, the one that answers could fail a session
  * another would run. So only a host that has read the database's settings
@@ -1673,7 +1672,8 @@ function withLaunchRuntime(
   launch: typeof workerLaunches.$inferSelect,
 ): WorkerBinding {
   const launchRuntime = launchRuntimeOf(launch);
-  return launchRuntime === undefined ? binding : { ...binding, launchRuntime };
+  const launched = { ...binding, launchedAt: launch.createdAt };
+  return launchRuntime ? { ...launched, launchRuntime } : launched;
 }
 
 /**

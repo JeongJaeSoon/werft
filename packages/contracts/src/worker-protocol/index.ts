@@ -651,6 +651,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
+  // When the launch this attempt claimed was reserved. Older workers drop it.
+  launched_at: timestampSchema.optional(),
   // The session's agent has a memory folder for this attempt to lay out
   // (`/memory-files`). Only for a worker that announced `agent_memory`, and
   // absent while the agent's memory is off or from an older API: the engine's
@@ -1372,25 +1374,24 @@ export const memoryHarvestRequestSchema = workerScopeSchema
   })
   .strict();
 // Refused whole, or each file's outcome: taken as the folder's current
-// revision, held for a person, deleted, already so, or refused. A file
-// another session changed since this one's copy was laid out is merged line
-// by line: `body` is the merged file when it differs from what was handed
-// in, and `unmerged` the lines this session wrote in the place of lines the
-// other changed too (both are in the file). A file refused only as merged,
-// where what was handed in passed alone, or as changed too much by both to
-// be merged, says `merged`. The worker leaves its folder as the answer says
-// and tells its next turn of the unmerged lines and of the files refused as
-// merged. A file changed too much by both sessions to be lined up is
-// refused so too, and says more: `held`, the revision this session's file
-// was kept apart as, and `current`, the file as the folder has it, which
-// the worker lays out so that the session's next change starts from it. A
-// deletion of a file another session wrote since this one's copy was laid
-// out is not carried out: it is answered `accepted` with that session's
-// revision and the file's body, which the worker lays out and tells its
-// next turn of. The new fields are optional and no outcome or reason is
-// new: a worker from before them reads the answer. A request sent again
-// after its answer was lost is answered as it was, whatever its files'
-// outcomes were and whoever wrote them since.
+// revision, held for a person, deleted, already so, or refused. A file another
+// session changed since this one's copy was laid out is merged line by line:
+// `body` is the merged file when it differs from what was handed in, and
+// `unmerged` the lines this session wrote in the place of lines the other
+// changed too (both are in the file). A file refused only as merged, where what
+// was handed in passed alone, or as changed too much by both to be merged, says
+// `merged`. The worker leaves its folder as the answer says and tells its next
+// turn of the unmerged lines and of the files refused as merged. A file changed
+// too much by both sessions to be lined up is refused so too, and says more:
+// `held`, the revision this session's file was kept apart as, and `current`,
+// the file as the folder has it, which the worker lays out so that the
+// session's next change starts from it. A deletion of a file another session
+// wrote since this one's copy was laid out is not carried out: it is answered
+// `accepted` with that session's revision and the file's body, which the worker
+// lays out and tells its next turn of. The new fields are optional and no
+// outcome or reason is new: a worker from before them reads the answer. A
+// request sent again after its answer was lost is answered as it was, whatever
+// its files' outcomes were and whoever wrote them since.
 export const memoryHarvestResponseSchema = z.union([
   z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
   z.object({
@@ -1707,15 +1708,14 @@ export const releaseRequestSchema = workerScopeSchema
   .strict();
 export const releaseResponseSchema = z.object({ released: z.boolean() });
 
-// Sent once the attempt restored what its claim named and the engine has
-// loaded that session, before the first input poll. A session resumed from
-// `paused` waits on it: this report is what makes it active again and
-// settles the resume receipt, so no queued input is handed out before the
-// restore is proven. For any other session it changes nothing.
-// `unrestored_paths`: what the restored checkpoint left out because
-// .gitignore kept it from being stored, for the session's thread. A gateway
-// older than the field refuses it with BAD_REQUEST, and the worker then
-// reports ready without it.
+// Sent once the attempt restored what its claim named and the engine has loaded
+// that session, before the first input poll. A session resumed from `paused`
+// waits on it: this report is what makes it active again and settles the resume
+// receipt, so no queued input is handed out before the restore is proven. For
+// any other session it changes nothing. `unrestored_paths`: what the restored
+// checkpoint left out because .gitignore kept it from being stored, for the
+// session's thread. A gateway older than the field refuses it with BAD_REQUEST,
+// and the worker then reports ready without it.
 export const unrestoredPathsSchema = z
   .object({
     paths: z

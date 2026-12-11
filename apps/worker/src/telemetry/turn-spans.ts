@@ -129,14 +129,31 @@ export interface SpanEmitterOptions {
   readonly neutralize?: (event: SessionEventPayload) => SessionEventPayload;
 }
 
+/**
+ * From when the scheduler reserved the launch to when this worker's claim was
+ * answered: epoch milliseconds, the start on the database clock and the end on
+ * this host's, so a skew between them can put the end first.
+ */
+export interface Launch {
+  readonly start: number;
+  readonly end: number;
+  readonly executionId: string;
+}
+
 export class SpanEmitter {
   private previousTurn: SpanContext | undefined;
   private engineStart: { start: number; end: number } | undefined;
+  private launch: Launch | undefined;
 
   constructor(private readonly options: SpanEmitterOptions) {}
 
   noteEngineStart(start: number, end: number): void {
     this.engineStart = { start, end };
+  }
+
+  /** Drawn under the next turn only: the launch happened once. */
+  noteLaunch(launch: Launch): void {
+    this.launch = launch;
   }
 
   beginTurn(start: TurnStart, policy: ContentPolicy): TurnSpans {
@@ -183,6 +200,8 @@ export class SpanEmitter {
       this.engineStart,
     );
     this.engineStart = undefined;
+    if (this.launch !== undefined) turn.workerLaunch(this.launch);
+    this.launch = undefined;
     if (start.queued !== undefined) turn.queueWait(start.queued, turnNumber);
     turn.input(start.message);
     return turn;
@@ -237,6 +256,13 @@ class ActiveTurn implements TurnSpans {
         engineStart.end,
       );
     }
+  }
+
+  workerLaunch(launch: Launch): void {
+    if (!(launch.end >= launch.start)) return;
+    const span = this.child(SPAN_NAMES.workerLaunch, this.root, launch.start);
+    span.setAttribute("werft.execution_id", launch.executionId);
+    span.end(launch.end);
   }
 
   queueWait(queued: { at: number; until: number }, turnNumber: number): void {

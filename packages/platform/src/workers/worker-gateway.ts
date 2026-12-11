@@ -2387,6 +2387,7 @@ export function createWorkerGateway(deps: {
             session_credential: sessionToken,
             lease_expires_at: binding.leaseExpiresAt.toISOString(),
             lease_remaining_ms: binding.leaseRemainingMs,
+            launched_at: binding.launchedAt?.toISOString(),
             ...resolved,
             ...withRestoreSettingsNamedFor(
               withRestoreExtensions(
@@ -2924,9 +2925,8 @@ export function createWorkerGateway(deps: {
           "The workspace has spent its judgment budget for the day",
         );
       }
-      // Read before the upstream is waited for, so both are of one
-      // snapshot: a connection disabled in between is not handed out
-      // without its mark.
+      // Read before the upstream is waited for, so both are of one snapshot: a
+      // connection disabled in between is not handed out without its mark.
       const network =
         result.connectionId === null
           ? undefined

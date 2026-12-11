@@ -51,9 +51,9 @@ const principal = {
   authRevision: 0,
 } as const;
 
-function build(telemetry: ClaimTelemetrySource | undefined) {
+function build(telemetry: ClaimTelemetrySource | undefined, bound = binding) {
   const work = {
-    claimAtomic: async () => ({ outcome: "claimed", binding }),
+    claimAtomic: async () => ({ outcome: "claimed", binding: bound }),
     nextInputAtomic: async (input: { now: Date }) => ({
       outcome: "ok",
       leaseExpiresAt: new Date(input.now.getTime() + 30_000),
@@ -82,8 +82,8 @@ function build(telemetry: ClaimTelemetrySource | undefined) {
   });
 }
 
-function claim(telemetry: ClaimTelemetrySource | undefined) {
-  return build(telemetry).bootstrapClaim(
+function claim(telemetry: ClaimTelemetrySource | undefined, bound = binding) {
+  return build(telemetry, bound).bootstrapClaim(
     { kind: "bootstrap" },
     {
       execution_id: "e",
@@ -130,6 +130,21 @@ describe("claim telemetry", () => {
 
   test("without a source the claim has no telemetry key, as before", async () => {
     expect("telemetry" in (await claim(undefined))).toBe(false);
+  });
+});
+
+describe("claim launched_at", () => {
+  test("carries when the launch was reserved", async () => {
+    const launchedAt = new Date("2026-09-22T00:00:01Z");
+    const response = await claim(source("full"), { ...binding, launchedAt });
+    expect(response.launched_at).toBe(launchedAt.toISOString());
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
+  });
+
+  test("a binding without one sends no key on the wire, as before", async () => {
+    const wire = JSON.parse(JSON.stringify(await claim(source("full"))));
+    expect("launched_at" in wire).toBe(false);
+    expect(bootstrapClaimResponseSchema.safeParse(wire).success).toBe(true);
   });
 });
 
