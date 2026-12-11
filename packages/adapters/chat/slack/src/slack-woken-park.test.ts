@@ -95,11 +95,6 @@ async function mention(appended: { resumed?: true }) {
         linkedAccount: { id: "la-1" },
       }),
     },
-    botTurns: {
-      reset: async () => {},
-      claim: async () => ({ outcome: "counted" as const }),
-      release: async () => {},
-    },
     sessionLinks: {
       find: async () => link,
       closedSessions: async () => [],

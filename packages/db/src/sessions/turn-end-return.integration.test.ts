@@ -760,7 +760,10 @@ function turnEndReturn(open: () => Promise<Opened>) {
      * work gives that session its slot; short work keeps it, as its owner
      * then runs fewer.
      */
-    const handsBack = async (ranS: number, nextFromPerson = false) => {
+    const handsBack = async (
+      ranS: number,
+      next: { sentByPerson?: boolean; requesterKind?: string } = {},
+    ) => {
       const s = await staged();
       expect(SEAT_RULES.longTurnSec).toBe(300);
       const a1 = await s.attached("agent:a", {
@@ -776,10 +779,10 @@ function turnEndReturn(open: () => Promise<Opened>) {
         .where(
           and(eq(turns.sessionId, a1.sessionId), eq(turns.status, "completed")),
         );
-      if (nextFromPerson) {
+      if (Object.keys(next).length > 0) {
         await s.db
           .update(turns)
-          .set({ sentByPerson: true })
+          .set(next)
           .where(and(eq(turns.sessionId, a1.sessionId), eq(turns.sequence, 2)));
       }
       await s.attached("agent:same", { ended: false });
@@ -805,7 +808,15 @@ function turnEndReturn(open: () => Promise<Opened>) {
     }, 60_000);
 
     test("a turn that ran six minutes with a person's turn next: short work, it keeps its slot", async () => {
-      expect(await handsBack(360, true)).toBe(false);
+      expect(await handsBack(360, { sentByPerson: true })).toBe(false);
+    }, 60_000);
+
+    test("a turn that ran four minutes with a bot's turn next: long work, it hands its slot to the short session in line", async () => {
+      expect(await handsBack(240, { requesterKind: "slack_bot" })).toBe(true);
+    }, 60_000);
+
+    test("a turn that ran four minutes with a key's turn next: short work, it keeps its slot", async () => {
+      expect(await handsBack(240, { requesterKind: "api_key" })).toBe(false);
     }, 60_000);
 
     test("the slot it hands back goes to the short session it was handed back for: in line the session is long work too, behind that short session, and older long work waits on", async () => {

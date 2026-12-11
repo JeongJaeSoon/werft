@@ -2945,8 +2945,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
 });
 
 const REVIEW_BOT = "U0REVIEW";
-// The count holds agent ids as text; another agent needs no row here.
-const OTHER_AGENT = "019a0000-0000-7000-8000-0000000000e9";
 
 /** A post of another app's bot: Slack names its bot user and its bot id. */
 const botMention = (ts: string, extra: Record<string, unknown> = {}) =>
@@ -3806,7 +3804,7 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
     expect(notices).toEqual([]);
   });
 
-  test("five bot turns in a row stop the sixth with one line in the thread; only a person starts the count over", async () => {
+  test("bot turns in a row past six all become turns, with no stop line", async () => {
     const fixture = await agentInSlack();
     await allowBots(fixture, [REVIEW_BOT]);
     const { handle, threadNotices } = handler();
@@ -3836,42 +3834,15 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
       null,
       null,
       null,
+      null,
     ]);
-    expect(threadNotices).toHaveLength(1);
-    expect(threadNotices[0]).toMatchObject({
-      channelId: CHANNEL,
-      threadTs: "100.000100",
-      sessionId: session?.id,
-      notice: { message: "botTurnLimit" },
-    });
+    expect(threadNotices).toEqual([]);
 
-    // A day later the bots are still stopped: time does not start over.
+    // A day later, still with no person writing: the next is a turn too.
     await deliver(fixture, inThread("186500.000100"));
     expect(await drain(handle)).toMatchObject({ processed: 1 });
-    expect(await turnsOf(session?.id)).toHaveLength(6);
-    expect(threadNotices).toHaveLength(1);
-
-    // A person writes: the bot is answered again, and stops again after 5.
-    await deliver(
-      fixture,
-      message("186500.000200", { thread_ts: "100.000100" }),
-    );
-    for (let n = 3; n <= 8; n += 1) {
-      await deliver(fixture, inThread(`186500.00030${n}`));
-    }
-    expect(await drain(handle)).toMatchObject({ processed: 7 });
-    expect(await turnsOf(session?.id)).toHaveLength(12);
-    expect(threadNotices).toHaveLength(2);
-
-    // That person's message delivered again, late: it starts nothing over.
-    await deliver(
-      fixture,
-      message("186500.000200", { thread_ts: "100.000100" }),
-    );
-    await deliver(fixture, inThread("186500.000400"));
-    expect(await drain(handle)).toMatchObject({ processed: 2 });
-    expect(await turnsOf(session?.id)).toHaveLength(12);
-    expect(threadNotices).toHaveLength(2);
+    expect(await turnsOf(session?.id)).toHaveLength(8);
+    expect(threadNotices).toEqual([]);
   });
 
   test("two agents in one channel each take the bot's mention as their own input", async () => {
@@ -3899,35 +3870,7 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
     );
   });
 
-  test("two agents in one thread share the count", async () => {
-    const fixture = await agentInSlack();
-    await allowBots(fixture, [REVIEW_BOT]);
-    const { handle, threadNotices } = handler();
-    const thread = { workspaceId: fixture.workspaceId, teamId: TEAM };
-    // Another agent's turns in this thread, counted before this one's.
-    await db.insert(schema.slackThreadBotTurns).values({
-      ...thread,
-      channelId: CHANNEL,
-      threadTs: "100.000100",
-      countedTurns: [101, 102, 103, 104].map(
-        (n) => `100.000${n} ${OTHER_AGENT}`,
-      ),
-    });
-    await deliver(
-      fixture,
-      botMention("100.000105", { thread_ts: "100.000100" }),
-    );
-    await deliver(
-      fixture,
-      botMention("100.000106", { thread_ts: "100.000100" }),
-    );
-    expect(await drain(handle)).toMatchObject({ processed: 2 });
-    const [session] = await sessionsOf(fixture);
-    expect(await turnsOf(session?.id)).toHaveLength(1);
-    expect(threadNotices).toHaveLength(1);
-  });
-
-  test("a person's file or /me line in the thread starts the count over, and takes no turn", async () => {
+  test("a person's file or /me line in the thread takes no turn", async () => {
     const fixture = await agentInSlack();
     await allowBots(fixture, [REVIEW_BOT]);
     const { handle, threadNotices } = handler();
@@ -3936,15 +3879,6 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
       ["200.000100", "me_message"],
     ] as const) {
       const [secs] = root.split(".");
-      await db.insert(schema.slackThreadBotTurns).values({
-        workspaceId: fixture.workspaceId,
-        teamId: TEAM,
-        channelId: CHANNEL,
-        threadTs: root,
-        countedTurns: [101, 102, 103, 104, 105].map(
-          (n) => `${secs}.000${n} ${OTHER_AGENT}`,
-        ),
-      });
       await deliver(
         fixture,
         message(`${secs}.000106`, { subtype, thread_ts: root, text: "here" }),
@@ -3961,101 +3895,6 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
         { sequence: 1, message: "review this", actorId: null },
       ]);
     }
-  });
-
-  test("a stop whose line was lost posts it on the next stopped mention, once", async () => {
-    const fixture = await agentInSlack();
-    await allowBots(fixture, [REVIEW_BOT]);
-    await db.insert(schema.slackThreadBotTurns).values({
-      workspaceId: fixture.workspaceId,
-      teamId: TEAM,
-      channelId: CHANNEL,
-      threadTs: "100.000100",
-      countedTurns: [101, 102, 103, 104, 105].map(
-        (n) => `100.000${n} ${OTHER_AGENT}`,
-      ),
-    });
-    const { handle, sink, threadNotices } = handler();
-    const record = sink.recordInThread;
-    let lost = 0;
-    sink.recordInThread = async (notice) => {
-      // Every try of the first stopped mention fails.
-      if (notice.onceKey.endsWith(`100.000106 ${fixture.agentId}`)) {
-        lost += 1;
-        throw new Error("outbox down");
-      }
-      return record(notice);
-    };
-    await deliver(
-      fixture,
-      botMention("100.000106", { thread_ts: "100.000100" }),
-    );
-    // Its retries run out first: the next mentions wait in its thread.
-    for (let attempt = 0; attempt < SLACK_INBOUND_MAX_ATTEMPTS; attempt += 1) {
-      await db
-        .update(schema.slackInboundEvents)
-        .set({ nextAttemptAt: null })
-        .where(eq(schema.slackInboundEvents.status, "received"));
-      await drain(handle);
-    }
-    expect(await inboxStatuses()).toEqual(["failed"]);
-    expect(lost).toBe(SLACK_INBOUND_MAX_ATTEMPTS);
-    expect(threadNotices).toEqual([]);
-    sink.recordInThread = record;
-    await deliver(
-      fixture,
-      botMention("100.000107", { thread_ts: "100.000100" }),
-    );
-    await deliver(
-      fixture,
-      botMention("100.000108", { thread_ts: "100.000100" }),
-    );
-    await drain(handle);
-    expect(threadNotices).toHaveLength(1);
-    expect(await sessionsOf(fixture)).toEqual([]);
-  });
-
-  test("a turn the session took stays counted when a later step fails", async () => {
-    const fixture = await agentInSlack();
-    await allowBots(fixture, [REVIEW_BOT]);
-    const thread = {
-      workspaceId: fixture.workspaceId,
-      teamId: TEAM,
-      channelId: CHANNEL,
-      threadTs: "100.000100",
-    };
-    await db.insert(schema.slackThreadBotTurns).values({
-      ...thread,
-      countedTurns: [101, 102, 103, 104].map(
-        (n) => `100.000${n} ${OTHER_AGENT}`,
-      ),
-    });
-    await deliver(
-      fixture,
-      botMention("100.000105", { thread_ts: "100.000100" }),
-    );
-    // The session is made; tying it to the thread then fails.
-    await db.execute(
-      sql.raw(`CREATE FUNCTION fail_attach() RETURNS trigger LANGUAGE plpgsql
-        AS $$ BEGIN RAISE EXCEPTION 'attach lost'; END $$`),
-    );
-    await db.execute(
-      sql.raw(`CREATE TRIGGER fail_attach BEFORE UPDATE OF session_id
-        ON session_links FOR EACH ROW EXECUTE FUNCTION fail_attach()`),
-    );
-    try {
-      await drain(handler().handle);
-    } finally {
-      await db.execute(sql.raw("DROP TRIGGER fail_attach ON session_links"));
-      await db.execute(sql.raw("DROP FUNCTION fail_attach()"));
-    }
-    expect(await sessionsOf(fixture)).toHaveLength(1);
-    const [row] = await db
-      .select({ counted: schema.slackThreadBotTurns.countedTurns })
-      .from(schema.slackThreadBotTurns)
-      .where(eq(schema.slackThreadBotTurns.threadTs, thread.threadTs));
-    expect(row?.counted).toContain(`100.000105 ${fixture.agentId}`);
-    expect(row?.counted).toHaveLength(5);
   });
 });
 

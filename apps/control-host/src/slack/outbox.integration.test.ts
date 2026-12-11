@@ -38,7 +38,6 @@ import {
   clientMessageIdSchema,
   DEFAULT_SURFACE_CEILING,
   SESSION_SCOPE_VALUES,
-  SLACK_BOT_TURN_LIMIT,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
@@ -9181,7 +9180,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     expect(await closeIdle()).toBe(0);
   });
 
-  test("an allowed bot's mention that runs a turn counts as the agent's work, and once its thread's bot turns run out it counts no more", async () => {
+  test("an allowed bot's mention that runs a turn counts as the agent's work, the eighth in a row as the first", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
     await db.execute(sql`
       UPDATE agents SET slack_allowed_bot_user_ids = ARRAY['UOTHERBOT']
@@ -9216,15 +9215,13 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     await botTurn(1);
     expect(await turnCount()).toBe(2);
     expect(await closeIdle()).toBe(0);
-    for (let n = 2; n <= SLACK_BOT_TURN_LIMIT; n += 1) await botTurn(n);
-    expect(await turnCount()).toBe(1 + SLACK_BOT_TURN_LIMIT);
+    for (let n = 2; n <= 7; n += 1) await botTurn(n);
+    expect(await turnCount()).toBe(8);
     await daysPass(sessionId, 15);
-    // Past the limit: no turn, and the mention itself is a bot's.
-    await mention(fixture, "1792900199.000001", "UOTHERBOT", {
-      bot_id: "BOTHER",
-    });
-    expect(await turnCount()).toBe(1 + SLACK_BOT_TURN_LIMIT);
-    expect(await closeIdle()).toBe(1);
+    // With no person writing since: still a turn, and still the work's.
+    await botTurn(8);
+    expect(await turnCount()).toBe(9);
+    expect(await closeIdle()).toBe(0);
     slack.users.delete("UOTHERBOT");
   });
 

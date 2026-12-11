@@ -48,7 +48,6 @@ export interface SlackInboundDeps {
   refill?: (ref: SlackChannelRef) => void;
   cards: Pick<SurfaceCardSettleStore, "markChoiceCardsDueIn"> | undefined;
   settings: Param<typeof createSlackSessionHandler>["settings"];
-  botTurns: Param<typeof createSlackSessionHandler>["botTurns"];
   sessionLinks: SessionLinkStore;
   conversations: ConversationStore;
   sessions: Pick<
@@ -99,7 +98,6 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     links: deps.links,
     bindings: deps.bindings,
     settings: deps.settings,
-    botTurns: deps.botTurns,
     sessionLinks: deps.sessionLinks,
     threadSessions: createThreadSessionRouter({
       links: deps.sessionLinks,

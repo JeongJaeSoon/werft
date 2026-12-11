@@ -9,10 +9,10 @@ import type {
 } from "@werft-ai/platform";
 
 /**
- * A person's posts that take no turn but still start the bots' count in
- * their thread over: a file, a `/me` line.
+ * A person's posts that take no turn but are kept as their activity in the
+ * thread: a file, a `/me` line.
  */
-export const SLACK_PERSON_RESET_SUBTYPES: ReadonlySet<string> = new Set([
+export const SLACK_PERSON_ACTIVITY_SUBTYPES: ReadonlySet<string> = new Set([
   "file_share",
   "me_message",
 ]);

@@ -346,7 +346,7 @@ export const slackKo = {
   "slack.mentionOnly": "멘션했을 때만 반응",
   "slack.bots": "답할 봇",
   "slack.botsHint":
-    "고른 봇이 이 에이전트를 직접 @멘션하면 답합니다. 한 스레드에서 사람 없이 봇끼리 5번 주고받으면 멈추고, 사람이 글을 쓰면 다시 셉니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
+    "고른 봇이 이 에이전트를 직접 @멘션하면 답합니다. 봇이 시작한 턴은 사람이 보낸 턴보다 뒤에 실행 자리를 받습니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
   "slack.botsNone": "없음",
   "slack.botsCount": "{count}개",
   "slack.botsEdit": "변경",

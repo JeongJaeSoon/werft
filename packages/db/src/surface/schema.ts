@@ -163,8 +163,9 @@ export const slackInstallations = pgTable(
   ],
 );
 
-// Bot-started turns in one Slack thread since a person last wrote there,
-// whichever of the workspace's agents ran them. Time never resets it.
+// Read and written by this release nowhere: an earlier release in the
+// support window still counts a thread's bot-started turns here. Dropped
+// once no supported release does.
 export const slackThreadBotTurns = pgTable(
   "slack_thread_bot_turns",
   {

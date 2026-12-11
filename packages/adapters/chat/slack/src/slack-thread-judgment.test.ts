@@ -73,7 +73,6 @@ async function receive(options: {
         werftBotUserIds: [],
       }),
     },
-    botTurns: { reset: async () => {} },
     sessionLinks: {
       find: async () =>
         options.linked

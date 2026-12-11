@@ -343,7 +343,7 @@ export const slackEn = {
   "slack.mentionOnly": "Respond only when mentioned",
   "slack.bots": "Bots to answer",
   "slack.botsHint":
-    "Answers when a chosen bot @mentions this agent directly. In a thread, it stops after bots trade 5 turns with no person, and counts again once a person writes. Conversations a bot opens use no personal connections.",
+    "Answers when a chosen bot @mentions this agent directly. Turns a bot starts wait for an execution slot behind turns people send. Conversations a bot opens use no personal connections.",
   "slack.botsNone": "None",
   "slack.botsCount": "{count}",
   "slack.botsEdit": "Change",

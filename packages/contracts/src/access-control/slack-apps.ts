@@ -300,12 +300,6 @@ export const slackAppSettingsSchema = z
   .strict();
 
 /**
- * Bot-started turns one Slack thread runs in a row with no person writing
- * there; the next bot mention stops it (the `botTurnLimit` notice names it).
- */
-export const SLACK_BOT_TURN_LIMIT = 5;
-
-/**
  * `gone`: Slack deleted or deactivated the bot, or no longer lists it.
  * `unverified`: allowed and still answered, but outside the part of a large
  * workspace's list that was read, so not checked now.

@@ -195,14 +195,12 @@ export function createThreadSessionRouter(deps: {
 
     /**
      * Opens the link's session, keyed by the link's id so a retry gets the
-     * same one, and answers its id. `onCreated` runs once the session took
-     * the message, before the link learns it.
+     * same one, and answers its id.
      */
     async open(
       caller: Caller,
       link: SessionLinkRecord,
       opening: ThreadOpening,
-      onCreated?: () => void,
     ): Promise<string> {
       const created = await deps.sessions.createSession(caller, {
         idempotencyKey: link.id,
@@ -227,7 +225,6 @@ export function createThreadSessionRouter(deps: {
         origin: opening.origin,
         ...(opening.task === undefined ? {} : { task: opening.task }),
       });
-      onCreated?.();
       const attached = await deps.links.attachSession(
         link.id,
         created.session_id,
