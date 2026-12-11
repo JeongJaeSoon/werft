@@ -333,7 +333,7 @@ test("terminate closes a recovery_required session still bound to its execution,
   // The worker still up is fenced out before its exit is even seen.
   expect(
     await failure(
-      gateway.heartbeat(session.principal, {
+      gateway.heartbeat(session.token, {
         ...session.scope,
         attempt_state: "running",
       }),

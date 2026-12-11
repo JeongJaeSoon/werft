@@ -11,12 +11,21 @@ import {
   SLACK_JUDGMENT_WINDOW_DAYS,
   type SlackJudgmentChannel,
   slackMessageUrl,
+  TASK_PROPOSAL_OUTCOME_VALUES,
+  type TaskClosedReason,
+  type TaskProposalState,
+  type TaskProposalView,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
   requirePermitted,
 } from "../access-control/index.ts";
+import {
+  type StoredTaskProposal,
+  taskProposalResult,
+  taskProposalView,
+} from "../conversations/index.ts";
 
 /** One channel's judged records of the window, a row per reason and decision. */
 export type JudgmentTallyRow = {
@@ -41,7 +50,16 @@ export type JudgmentReviewItem = {
   reason: JudgmentReason;
   /** Null when no unasked turn was made of it. */
   answer: JudgmentAnswer | null;
+  /** Null unless its turn decided `propose_task`. */
+  proposal: StoredTaskProposal | null;
   judgedAt: Date;
+};
+
+/** One count of the window's proposals, by state and its task's close. */
+export type TaskProposalTallyRow = {
+  state: TaskProposalState;
+  taskClosedReason: TaskClosedReason | null;
+  count: number;
 };
 
 /** M1's judgment records as an agent's admins read them; codes only. */
@@ -65,6 +83,34 @@ export interface JudgmentReviewStore {
     answer?: JudgmentAnswer;
     limit: number;
   }): Promise<JudgmentReviewItem[]>;
+  /** The proposals made of the window's judged records. */
+  proposalTallies(input: {
+    workspaceId: string;
+    agentId: string;
+    since: Date;
+  }): Promise<TaskProposalTallyRow[]>;
+}
+
+type TaskProposalResult = NonNullable<TaskProposalView["result"]>;
+
+function proposalSummary(rows: readonly TaskProposalTallyRow[]) {
+  let count = 0;
+  const byResult = new Map<TaskProposalResult, number>();
+  for (const row of rows) {
+    count += row.count;
+    const result = taskProposalResult(row);
+    if (result !== null) {
+      byResult.set(result, (byResult.get(result) ?? 0) + row.count);
+    }
+  }
+  const order = (result: TaskProposalResult) =>
+    TASK_PROPOSAL_OUTCOME_VALUES.indexOf(result);
+  return {
+    count,
+    results: [...byResult]
+      .map(([result, n]) => ({ result, count: n }))
+      .sort((a, b) => b.count - a.count || order(a.result) - order(b.result)),
+  };
 }
 
 const DAY_MS = 86_400_000;
@@ -95,7 +141,10 @@ export function createJudgmentReviewService(deps: {
       const since = new Date(
         (await store.now()).getTime() - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS,
       );
-      const rows = await store.tallies({ workspaceId, agentId, since });
+      const [rows, proposalRows] = await Promise.all([
+        store.tallies({ workspaceId, agentId, since }),
+        store.proposalTallies({ workspaceId, agentId, since }),
+      ]);
       const byChannel = new Map<string, SlackJudgmentChannel>();
       for (const row of rows) {
         const key = channelKey(row.teamId, row.channelId);
@@ -162,8 +211,10 @@ export function createJudgmentReviewService(deps: {
           decision: item.decision,
           reason: item.reason,
           answer: item.answer,
+          proposal: item.proposal && taskProposalView(item.proposal),
           judged_at: item.judgedAt.toISOString(),
         })),
+        proposals: proposalSummary(proposalRows),
       };
     },
   };

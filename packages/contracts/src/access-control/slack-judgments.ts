@@ -2,6 +2,10 @@ import { z } from "zod";
 import { instructionsCommitSchema } from "../agents/agents.ts";
 import { m1JudgmentsPerHourSchema } from "../agents/surfaces.ts";
 import {
+  taskProposalResultSchema,
+  taskProposalViewSchema,
+} from "../conversations/task-proposals.ts";
+import {
   conversationJudgmentIdSchema,
   JUDGMENT_ANSWER_VALUES,
   JUDGMENT_GRADE_VALUES,
@@ -65,6 +69,12 @@ export const slackJudgmentItemSchema = z
     reason: z.enum(JUDGMENT_REASON_VALUES),
     /** What became of a judgment that spoke; null when nothing did. */
     answer: z.enum(JUDGMENT_ANSWER_VALUES).nullable(),
+    /**
+     * Its turn's proposal when the turn decided to propose a task; its
+     * `answer` stays `no_reply`. Null for any other judgment; absent from an
+     * older server.
+     */
+    proposal: taskProposalViewSchema.nullable().optional(),
     judged_at: timestampSchema,
   })
   .strict();
@@ -92,6 +102,25 @@ export const getSlackJudgmentsResponseSchema = z
     since: timestampSchema,
     channels: z.array(slackJudgmentChannelSchema),
     recent: z.array(slackJudgmentItemSchema).max(SLACK_JUDGMENT_RECENT_LIMIT),
+    /**
+     * The proposals the window's judgments made, and how many came to each
+     * result, most first; one with no result yet is in `count` alone. Absent
+     * from an older server.
+     */
+    proposals: z
+      .object({
+        count: z.number().int().nonnegative(),
+        results: z.array(
+          z
+            .object({
+              result: taskProposalResultSchema,
+              count: z.number().int().positive(),
+            })
+            .strict(),
+        ),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

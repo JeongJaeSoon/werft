@@ -14,10 +14,24 @@ import {
   sessionWorkClosed,
   type TaskProposalStore,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
+
+/**
+ * The proposal of the turn `turnId` names, as a subquery of one row or none:
+ * the decision's `effect`, its proposal's `state` (null when none was
+ * posted) and the started task's `task_closed_reason`. No row unless the
+ * turn decided `propose_task`.
+ */
+export const turnProposal = (turnId: SQL) => sql`(
+  SELECT t.task_effect AS effect, p.state,
+    ${closedTaskReasonOf(sql`p.started_session_id`)} AS task_closed_reason
+  FROM conversation_turns t
+  LEFT JOIN task_proposals p ON p.turn_id = t.id
+  WHERE t.id = ${turnId} AND t.decision = 'propose_task')`;
 
 type ProposalRow = {
   id: TaskProposalId;

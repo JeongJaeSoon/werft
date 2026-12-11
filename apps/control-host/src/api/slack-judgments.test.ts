@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
+import {
+  getSlackJudgmentsResponseSchema,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
@@ -22,6 +26,8 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createApiApp } from "./app.ts";
+import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 
 const TEAM = "T0SHADOW";
 
@@ -229,6 +235,7 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
         "id",
         "judged_at",
         "outcome",
+        "proposal",
         "reason",
         "slack_team_id",
         "ts",
@@ -273,5 +280,154 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
       agentId,
     );
     expect(JSON.stringify(read)).not.toMatch(/"(text|body|message|content)"/);
+  });
+
+  // Last: its rows would change the counts the tests above read.
+  test("the route answers each proposing judgment's proposal and result, and the window's counts, to its readers alone", async () => {
+    // The proposals' own rows only; their foreign keys are not under test.
+    await pool.exec("SET session_replication_role = replica");
+    const proposals = [
+      ["1764000000.000600", "open_work", null, null],
+      ["1764000000.000700", "proposed", "open", null],
+      ["1764000000.000800", "proposed", "started", "completed"],
+      ["1764000000.000900", "proposed", "expired", null],
+    ] as const;
+    for (const [ts, effect, state, closed] of proposals) {
+      const turnId = crypto.randomUUID();
+      const conversationId = await conversation("C0PUBLIC");
+      const topicId = crypto.randomUUID();
+      await pool.query(
+        `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+          conversation_id, topic_id, origin, state, requester_kind,
+          requester_id, decision, task_draft, answer_text, task_effect,
+          ended_at)
+         VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'agent', $7,
+          'propose_task', '{"goal":"g","done_when":"d"}'::jsonb, 'words', $6,
+          now())`,
+        [
+          turnId,
+          workspaceId,
+          agentId,
+          conversationId,
+          topicId,
+          effect,
+          agentId,
+        ],
+      );
+      await pool.query(
+        `INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+          conversation_id, grade, slack_team_id, slack_channel_id, refs,
+          prompt_version, outcome, decision, reason, judged_at, target_ts,
+          answer, turn_id)
+         VALUES ($1, $2, $3, $4, 'buffer_m1', $5, 'C0PUBLIC', $6, 1, 'judged',
+          'speak', 'needs_agent', now() - interval '30 minutes', $7,
+          'no_reply', $8)`,
+        [
+          crypto.randomUUID(),
+          workspaceId,
+          agentId,
+          conversationId,
+          TEAM,
+          [ts],
+          ts,
+          turnId,
+        ],
+      );
+      if (state === null) continue;
+      const sessionId = closed === null ? null : crypto.randomUUID();
+      if (sessionId !== null) {
+        await pool.query(
+          `INSERT INTO sessions (id, workspace_id, owner_id, repository_mode,
+            admission_state, task_closed_reason)
+           VALUES ($1, $2, 'owner', 'none', 'closed', $3)`,
+          [sessionId, workspaceId, closed],
+        );
+      }
+      const started = state === "started";
+      await pool.query(
+        `INSERT INTO task_proposals (id, workspace_id, agent_id,
+          conversation_id, topic_id, turn_id, source_ts, draft, state,
+          opened_at, expires_at, started_by_user_id, started_at,
+          started_session_id, ended_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7,
+          '{"goal":"g","done_when":"d"}'::jsonb, $8, now() - interval '1 hour',
+          now() + interval '1 day', $9, $10, $11, $12)`,
+        [
+          crypto.randomUUID(),
+          workspaceId,
+          agentId,
+          conversationId,
+          topicId,
+          turnId,
+          ts,
+          state,
+          started ? ids.agentAdmin : null,
+          started ? new Date() : null,
+          sessionId,
+          state === "expired" ? new Date() : null,
+        ],
+      );
+    }
+    await pool.exec("SET session_replication_role = origin");
+
+    const server = (who: keyof typeof ids, role: WorkspaceRole) =>
+      createApiApp({
+        authMode: "none",
+        registerRoutes: (router) =>
+          registerSlackJudgmentRoutes(router, {
+            getSlackJudgments: (_caller, id, query) =>
+              review.getSlackJudgments(user(who, role), id, query),
+          }),
+      });
+    const path = `/v1/agents/${agentId}/slack/judgments`;
+    const headers = { "X-Owner-Id": workspaceId };
+    const response = await server("agentAdmin", "member").request(path, {
+      headers,
+    });
+    expect(response.status).toBe(200);
+    const body = getSlackJudgmentsResponseSchema.parse(await response.json());
+    expect(
+      body.recent
+        .filter((item) => item.proposal !== null)
+        .map((item) => [item.ts, item.answer, item.proposal]),
+    ).toEqual([
+      [
+        "1764000000.000900",
+        "no_reply",
+        { effect: "proposed", state: "expired", result: "expired" },
+      ],
+      [
+        "1764000000.000800",
+        "no_reply",
+        { effect: "proposed", state: "started", result: "completed" },
+      ],
+      [
+        "1764000000.000700",
+        "no_reply",
+        { effect: "proposed", state: "open", result: null },
+      ],
+      [
+        "1764000000.000600",
+        "no_reply",
+        { effect: "open_work", state: null, result: null },
+      ],
+    ]);
+    expect(
+      body.recent.filter((item) => item.proposal === null).map((i) => i.ts),
+    ).toHaveLength(5);
+    expect(body.proposals).toEqual({
+      count: 3,
+      results: [
+        { result: "expired", count: 1 },
+        { result: "completed", count: 1 },
+      ],
+    });
+
+    // A member is refused as the list refuses one, and reads no proposal.
+    const refused = await server("member", "member").request(path, {
+      headers,
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).not.toContain("proposal");
   });
 });

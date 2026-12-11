@@ -478,7 +478,7 @@ describe("the forward token held to the address that first asked", () => {
       .update(workerCredentials)
       .set({ expiresAt: new Date(Date.now() + 1_000) })
       .where(eq(workerCredentials.attemptId, worker.scope.attempt_id));
-    await gateway.heartbeat(worker.principal, {
+    await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
     });
