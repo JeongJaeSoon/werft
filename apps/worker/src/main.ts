@@ -3,7 +3,7 @@ import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 
 import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
-import { createConsoleLogger } from "./console-logger.ts";
+import { createConsoleLogger, imageVersion } from "./console-logger.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
 import type { WorkerHost, WorkerRunSummary } from "./worker-host.ts";
 import type { WorkspaceLimitEvidence } from "./workspace-limit-mode.ts";
@@ -34,7 +34,10 @@ export async function main(
 ): Promise<WorkerRunSummary> {
   const config = workerConfigFromEnv(environment);
   await verifyWorkspace(config.runtime.cwd);
-  const logger = createConsoleLogger({ level: environment.LOG_LEVEL });
+  const logger = createConsoleLogger({
+    level: environment.LOG_LEVEL,
+    version: imageVersion(environment),
+  });
   const measured = measuredOnlyLimits(config.workspace.evidence);
   const observer = new WorkspaceObserver(
     {

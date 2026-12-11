@@ -46,16 +46,24 @@ export function createProxyLogger(
   write: (line: string) => void = (line) => {
     console.log(line);
   },
+  identity: { service?: string; version?: string } = {},
 ): ProxyLogger {
   const emit =
     (at: ProxyLogLevel) => (message: string, fields?: ProxyLogFields) => {
       if (rank[at] < rank[level]) return;
+      const kept: Record<string, unknown> | undefined =
+        fields === undefined ? undefined : { ...sanitizeFields(fields) };
+      const event = typeof kept?.event === "string" ? kept.event : undefined;
+      if (event !== undefined) delete kept?.event;
       write(
         JSON.stringify({
-          level: at,
-          message: sanitizeText(message),
           timestamp: new Date().toISOString(),
-          ...(fields === undefined ? {} : { fields: sanitizeFields(fields) }),
+          level: at,
+          service: identity.service,
+          version: identity.version,
+          event,
+          message: sanitizeText(message),
+          fields: kept,
         }),
       );
     };

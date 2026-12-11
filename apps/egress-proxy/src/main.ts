@@ -34,7 +34,9 @@ export async function main(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const config = egressProxyConfigFromEnv(environment);
-  const logger = createProxyLogger(config.logLevel);
+  const logger = createProxyLogger(config.logLevel, undefined, {
+    version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
+  });
   const policy = { allow: config.allow, allowPrivate: config.allowPrivate };
   if (config.gateway === null) {
     logger.warn(

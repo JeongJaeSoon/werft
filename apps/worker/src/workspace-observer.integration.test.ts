@@ -8,6 +8,7 @@ test("a live observer emits structured measurements and axis metrics", async () 
   const root = await mkdtemp(
     join(import.meta.dir, ".workspace-observer-test-"),
   );
+  // Each line's `fields`, with its `event` beside them.
   const lines: Array<Record<string, unknown>> = [];
   let measured: (() => void) | undefined;
   const ready = new Promise<void>((resolve) => {
@@ -17,7 +18,11 @@ test("a live observer emits structured measurements and axis metrics", async () 
     { root },
     createConsoleLogger({
       write: (line) => {
-        const record = JSON.parse(line) as Record<string, unknown>;
+        const { event, fields } = JSON.parse(line) as {
+          event: string;
+          fields?: Record<string, unknown>;
+        };
+        const record: Record<string, unknown> = { ...fields, event };
         lines.push(record);
         if (record.metric === "workspace_measure_duration_seconds")
           measured?.();

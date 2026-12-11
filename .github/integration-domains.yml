@@ -327,6 +327,7 @@ domains:
       - tests/agent-sdk-compat/
       - tests/architecture.
       - tests/limits-gateway-neutral.
+      - tests/log-shape.
       - tests/baseline-ratchet.
       - tests/comment-tags.
       - tests/commit-notice-roles.

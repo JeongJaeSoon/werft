@@ -6,7 +6,11 @@ import {
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
-import { createConsoleLogger, type WorkerLogger } from "../console-logger.ts";
+import {
+  createConsoleLogger,
+  imageVersion,
+  type WorkerLogger,
+} from "../console-logger.ts";
 import { messageOf } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
 import {
@@ -49,7 +53,10 @@ export async function main(
   environment: NodeJS.ProcessEnv & ConversationRuntimeEnvironment = process.env,
 ): Promise<void> {
   const config = conversationRuntimeConfigFromEnv(environment);
-  const logger = createConsoleLogger({ level: environment.LOG_LEVEL });
+  const logger = createConsoleLogger({
+    level: environment.LOG_LEVEL,
+    version: imageVersion(environment),
+  });
   const room = memoryRoom(await cgroupMemoryBytes());
   logger[room.reason === undefined ? "info" : "warn"](
     "conversation_runtime.turns_at_once",
@@ -155,7 +162,10 @@ if (import.meta.main) {
   process.exit(
     await exitCodeOf(
       () => main(),
-      createConsoleLogger({ level: process.env.LOG_LEVEL }),
+      createConsoleLogger({
+        level: process.env.LOG_LEVEL,
+        version: imageVersion(process.env),
+      }),
     ),
   );
 }
