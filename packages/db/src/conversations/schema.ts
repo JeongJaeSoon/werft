@@ -6,6 +6,7 @@ import {
   CONVERSATION_CHANNEL_STATE_VALUES,
   CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
   CONVERSATION_KIND_VALUES,
+  CONVERSATION_PROPOSAL_EFFECT_VALUES,
   CONVERSATION_ROUTE_EFFECT_VALUES,
   CONVERSATION_TASK_EFFECT_VALUES,
   CONVERSATION_TURN_CALL_REFUSAL_VALUES,
@@ -25,6 +26,7 @@ import {
   type ConversationInputId,
   type ConversationInputSlackMirror,
   type ConversationKind,
+  type ConversationProposalEffect,
   type ConversationRouteEffect,
   type ConversationTaskEffect,
   type ConversationTopicId,
@@ -314,16 +316,20 @@ export const conversationTurns = pgTable(
     // Slack places and input ids (`StoredSourceSet`), never text.
     sources: jsonb().$type<StoredSourceSet>(),
     // A spawn_task decision's goal, end and repository: the model's reading
-    // of the request, never the request; set with that decision alone.
+    // of the request, never the request; or a propose_task decision's, of
+    // the task it proposes. Set with those decisions alone.
     taskDraft: jsonb("task_draft").$type<ConversationTaskDraft>(),
     // A mention turn's Slack decision subject as its message was judged,
     // which its new task is judged on again.
     slackSubject:
       jsonb("slack_subject").$type<ConversationTurnSurfaceSubject>(),
-    // What became of a spawn_task decision's task, or of a route_to_task
-    // decision's hand-off, once its effect ran.
+    // What became of a spawn_task decision's task, of a route_to_task
+    // decision's hand-off, or of a propose_task decision's proposal, once
+    // its effect ran.
     taskEffect: text("task_effect").$type<
-      ConversationTaskEffect | ConversationRouteEffect
+      | ConversationTaskEffect
+      | ConversationRouteEffect
+      | ConversationProposalEffect
     >(),
     // The open task a route_to_task decision named, as its tool checked it;
     // set with that decision alone, and checked again by its effect.
@@ -447,7 +453,7 @@ export const conversationTurns = pgTable(
     ),
     check(
       "conversation_turns_task_check",
-      sql`(${table.taskDraft} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'spawn_task') AND (${table.routedSessionId} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'route_to_task') AND (${table.taskEffect} IS NULL OR (${table.decision} IS NOT DISTINCT FROM 'spawn_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_TASK_EFFECT_VALUES))})) OR (${table.decision} IS NOT DISTINCT FROM 'route_to_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_ROUTE_EFFECT_VALUES))}) AND (${table.taskEffect} <> 'routed' OR ${table.routedSessionId} IS NOT NULL)))`,
+      sql`(${table.taskDraft} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'spawn_task' OR ${table.decision} IS NOT DISTINCT FROM 'propose_task') AND (${table.routedSessionId} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'route_to_task') AND (${table.taskEffect} IS NULL OR (${table.decision} IS NOT DISTINCT FROM 'spawn_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_TASK_EFFECT_VALUES))})) OR (${table.decision} IS NOT DISTINCT FROM 'route_to_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_ROUTE_EFFECT_VALUES))}) AND (${table.taskEffect} <> 'routed' OR ${table.routedSessionId} IS NOT NULL)) OR (${table.decision} IS NOT DISTINCT FROM 'propose_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_PROPOSAL_EFFECT_VALUES))})))`,
     ),
     check(
       "conversation_turns_text_check",
