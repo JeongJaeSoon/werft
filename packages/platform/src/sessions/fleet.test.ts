@@ -107,6 +107,15 @@ describe("the fleet's awaiting-me count", () => {
     expect(more).toBe(true);
   });
 
+  test("exactly 100 open requests are all judged and none is said to be missing", async () => {
+    const { policy, asked } = answering();
+    const refs = Array.from({ length: 100 }, (_, index) => ref(`r${index}`));
+    const { answerable, more } = await answerableOf(policy, caller, refs);
+    expect(answerable).toHaveLength(100);
+    expect(asked).toHaveLength(100);
+    expect(more).toBe(false);
+  });
+
   test("a policy that cannot decide fails the read rather than counting zero", async () => {
     const policy: AuthorizationPolicy = {
       authorize: async () => {
