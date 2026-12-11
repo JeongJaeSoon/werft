@@ -7,8 +7,20 @@
  *
  * The base is what baseOf picks: on a pull request, the main GitHub merged
  * the head onto, and otherwise BASE_SHA or the merge base with origin/main.
+ *
+ * A lineCap entry may sit above its file's size: a PR that shrinks a file
+ * leaves the entry alone, so PRs that touch the same long file do not all
+ * edit the baseline. Here a capped file is held to the smaller of its cap and
+ * its line count on the base, so it never grows back into that room unless
+ * the label allows it.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -44,6 +56,28 @@ export function grown(base: Sizes, now: Sizes): string[] {
     .sort()
     .filter((name) => (now[name] ?? 0) > (base[name] ?? 0))
     .map((name) => `${name}: ${base[name] ?? 0} -> ${now[name]}`);
+}
+
+/** Lines of a text, the way `wc -l` counts them. */
+export function lineCount(text: string): number {
+  return text.split("\n").length - 1;
+}
+
+/**
+ * The capped files with more lines `now` than the smaller of their cap and
+ * their lines on `base`; a file `base` lacks is held to its cap alone.
+ */
+export function linesGrown(caps: Sizes, base: Sizes, now: Sizes): string[] {
+  return Object.keys(caps)
+    .sort()
+    .flatMap((file) => {
+      const cap = caps[file] ?? 0;
+      const held = file in base ? Math.min(cap, base[file] ?? 0) : cap;
+      const count = now[file];
+      return count !== undefined && count > held
+        ? [`baseline.lineCap.${file}: ${held} -> ${count}`]
+        : [];
+    });
 }
 
 /** The run's lines and exit code for what grew and the PR's labels. */
@@ -155,6 +189,19 @@ async function main() {
   }
   for (const name of Object.keys(now).sort())
     console.log(`${name}: ${was[name] ?? 0} -> ${now[name]}`);
+  const { baseline } = (await import(
+    join(repo, "tests", "architecture.baseline.ts")
+  )) as { baseline: { lineCap: Sizes } };
+  const linesWere: Sizes = {};
+  const linesNow: Sizes = {};
+  for (const file of Object.keys(baseline.lineCap)) {
+    const text = baseText(repo, base, file);
+    if (text) linesWere[file] = lineCount(text);
+    // A file that is gone is the architecture test's to report.
+    const path = join(repo, file);
+    if (existsSync(path))
+      linesNow[file] = lineCount(readFileSync(path, "utf8"));
+  }
   const pr = Bun.env.PR_NUMBER;
   const read =
     pr && Bun.env.GH_REPO
@@ -173,7 +220,10 @@ async function main() {
   if (read && read.code !== 0)
     console.log(`::warning::could not read the labels of #${pr}: ${read.err}`);
   const labels = read?.code === 0 ? read.out.split("\n") : [];
-  const { code, lines } = verdict(grown(was, now), labels);
+  const { code, lines } = verdict(
+    [...grown(was, now), ...linesGrown(baseline.lineCap, linesWere, linesNow)],
+    labels,
+  );
   for (const line of lines) console.log(line);
   process.exit(code);
 }
