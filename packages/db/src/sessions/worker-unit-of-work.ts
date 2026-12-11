@@ -4189,11 +4189,11 @@ export async function recordProviderUsageIn(
   if (!pair) return { outcome: "unknown_attempt" };
   // What the call's open reserved for, while its row is still there:
   // the settlement below deletes it.
-  const reserved = await reservedCallOf(tx, input);
-  const priced = input.priceFor({
-    unmetered: pair.unmetered,
-    requestModel: reserved?.requestModel ?? null,
-  });
+  const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(
+    tx,
+    input,
+  );
+  const priced = input.priceFor({ unmetered: pair.unmetered, ...reserved });
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4222,7 +4222,7 @@ export async function recordProviderUsageIn(
       ...call,
       costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
       pricedBy: priced.pricedBy,
-      requestModel: reserved?.requestModel ?? null,
+      requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
       firstHeaderMs: input.firstHeaderMs ?? null,
@@ -4284,7 +4284,6 @@ export async function recordProviderUsageIn(
       tokens: reservationTokens(input.usage),
     },
   });
-  const reservedWith = reserved?.priceVersion ?? null;
   return {
     outcome: "recorded",
     costUsd: inserted.costUsd,

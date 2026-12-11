@@ -94,6 +94,7 @@ import {
   type ConnectionNetwork,
   claimCatalogOf,
   connectionModels,
+  connectionNetworkOf,
   connectionOf,
   type EgressUpstream,
   type InstalledEngine,
@@ -141,6 +142,8 @@ import type { GitHubMcpStore } from "../github/ports/github-mcp.ts";
 import type { GitHubPackagesStore } from "../github/ports/github-packages.ts";
 import {
   budgetExceeded,
+  chargedOn,
+  chargeSettledUsage,
   type MeteredCallRefused,
   type MeteredCalls,
   meteredCallReserve,
@@ -148,7 +151,6 @@ import {
   type PricedBy,
   type ProviderUsage,
   priceJudgmentUsage,
-  priceSettledUsage,
   readSetting,
   type SessionBudget,
   type Setting,
@@ -1927,11 +1929,12 @@ export function createWorkerGateway(deps: {
           return null;
         }
         const unmetered = connection.provider.billing === "none";
+        const network = connectionNetworkOf(connection);
         const reserve = meteredCallReserve(permit);
         return {
           reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
           unmetered,
-          pricedBy: unmetered ? "unmetered" : reserve.pricedBy,
+          pricedBy: chargedOn(reserve, { unmetered, network }).pricedBy,
         };
       },
     });
@@ -2998,10 +3001,7 @@ export function createWorkerGateway(deps: {
       // may differ mid-rollout).
       const result = await work.recordProviderUsageAtomic({
         ...report,
-        priceFor: (session) =>
-          session.unmetered
-            ? { costUsd: 0, pricedBy: "unmetered" }
-            : priceSettledUsage(report.usage, session.requestModel),
+        priceFor: (session) => chargeSettledUsage(report.usage, session),
         priceVersion: PRICE_VERSION,
       });
       if (result.outcome === "unknown_attempt") {
@@ -3059,15 +3059,12 @@ export function createWorkerGateway(deps: {
       // answered, as a session's call settles. A replayed report prices
       // nothing: what its first settlement charged stands, and so does what
       // it stored as settling it (from the two models on a call an older
-      // image settled, which stored nothing).
+      // image settled, which stored nothing, as on a public network).
       const result = await deps.meteredCalls.settle({
         callId: report.callId,
         exchangeId: report.exchangeId,
         usage: report.usage,
-        priceFor: (call) =>
-          call.unmetered
-            ? { costUsd: 0, pricedBy: "unmetered" }
-            : priceSettledUsage(report.usage, call.model),
+        priceFor: (call) => chargeSettledUsage(report.usage, call),
       });
       switch (result.outcome) {
         case "unknown_call":
@@ -3083,9 +3080,11 @@ export function createWorkerGateway(deps: {
             costUsd: result.costUsd,
             pricedBy:
               result.pricedBy ??
-              (result.unmetered
-                ? "unmetered"
-                : priceSettledUsage(report.usage, result.model).pricedBy),
+              chargeSettledUsage(report.usage, {
+                unmetered: result.unmetered,
+                network: "public",
+                requestModel: result.model,
+              }).pricedBy,
           };
       }
     },

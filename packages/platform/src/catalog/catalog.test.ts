@@ -13,6 +13,7 @@ import {
   CONNECTION_ENDPOINT_DEFAULTS,
   catalogConnectionsSchema,
   catalogProviderSchema,
+  connectionNetworkOf,
   describeConfigError,
   type JudgeProvider,
   sessionCatalogConfigSchema,
@@ -336,6 +337,43 @@ describe("billing", () => {
       true,
     );
     expect(BILLING_NONE_ENDPOINT_MESSAGE).toContain("billing none");
+  });
+
+  test("a connection's calls are charged on the network it was registered on, or for a row without one on its host's", () => {
+    expect(
+      connectionNetworkOf({
+        network: "private",
+        endpoint: "https://litellm.example.com",
+      }),
+    ).toBe("private");
+    expect(
+      connectionNetworkOf({
+        network: "public",
+        endpoint: "http://litellm:4000",
+      }),
+    ).toBe("public");
+    expect(
+      connectionNetworkOf({
+        network: null,
+        endpoint: "http://ollama.internal:11434",
+      }),
+    ).toBe("private");
+    expect(
+      connectionNetworkOf({
+        network: null,
+        endpoint: "https://api.anthropic.com",
+      }),
+    ).toBe("public");
+    expect(
+      connectionNetworkOf({
+        network: null,
+        endpoint: "http://169.254.169.254",
+      }),
+    ).toBe("public");
+    // No row holds the connection any more.
+    expect(connectionNetworkOf({ network: null, endpoint: null })).toBe(
+      "public",
+    );
   });
 
   test("an unknown value is refused", () => {
