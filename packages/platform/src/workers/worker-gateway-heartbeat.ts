@@ -1,0 +1,164 @@
+import type {
+  ApiErrorCode,
+  AttemptState,
+  HeartbeatRequest,
+  HeartbeatResponse,
+  WorkerScope,
+} from "@werft-ai/contracts";
+import type {
+  FenceRejection,
+  TokenRefusal,
+  WorkerFence,
+  WorkerTokenHash,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
+
+export type WorkerGatewayStatus = 400 | 401 | 403 | 404 | 409 | 503;
+
+// A heartbeat says the attempt is alive. "allocated" would walk the attempt
+// back to the state a claim leaves behind, which reopens the one-shot
+// bootstrap replay; the terminal states belong to release and to the
+// backend's own observation, not to a self-report.
+export const HEARTBEAT_STATES = new Set<AttemptState>([
+  "starting",
+  "running",
+  "draining",
+]);
+
+export class WorkerGatewayError extends Error {
+  constructor(
+    readonly status: WorkerGatewayStatus,
+    readonly code: ApiErrorCode,
+    message: string,
+    readonly retryable = false,
+    readonly receiptId?: string,
+    readonly reasonCode?: string,
+    // Sent as Retry-After.
+    readonly retryAfterSeconds?: number,
+    // More of the refusal for the proxy, beside the reason code.
+    readonly details?: Readonly<Record<string, string | null>>,
+  ) {
+    super(message);
+  }
+}
+
+export function fenceOf(scope: WorkerScope): WorkerFence {
+  return {
+    sessionId: scope.session_id,
+    attemptId: scope.attempt_id,
+    leaseEpoch: scope.lease_epoch,
+    executionGeneration: scope.execution_generation,
+    authRevision: scope.auth_revision,
+  };
+}
+
+export function rejected(rejection: FenceRejection): never {
+  if (rejection.outcome === "lease_expired") {
+    throw new WorkerGatewayError(
+      409,
+      "LEASE_EXPIRED",
+      "Lease expired; the attempt must stop writing",
+    );
+  }
+  throw new WorkerGatewayError(
+    409,
+    "STALE_EPOCH",
+    "Another epoch owns this session",
+  );
+}
+
+const TOKEN_REFUSALS: Record<
+  TokenRefusal,
+  readonly [WorkerGatewayStatus, ApiErrorCode, string]
+> = {
+  unauthorized: [
+    401,
+    "UNAUTHORIZED",
+    "Worker token is missing, expired or revoked",
+  ],
+  bootstrap: [
+    403,
+    "FORBIDDEN",
+    "Bootstrap credentials may only call bootstrapClaim",
+  ],
+  other_binding: [
+    403,
+    "FORBIDDEN",
+    "Token does not match the requested binding",
+  ],
+  behind: [
+    409,
+    "STALE_EPOCH",
+    "The request carries an epoch older than the token's binding",
+  ],
+  ahead: [
+    403,
+    "FORBIDDEN",
+    "The request claims an epoch the token was not issued for",
+  ],
+};
+
+/** The refusal of a call whose token may not act for the binding it names. */
+export function tokenRefused(refusal: TokenRefusal): never {
+  const [status, code, message] = TOKEN_REFUSALS[refusal];
+  throw new WorkerGatewayError(status, code, message);
+}
+
+/**
+ * A heartbeat. Its token is judged in the statement that writes it, so the
+ * beat takes no connection before then. One that will not be written (no
+ * token, or a state a beat may not report) is refused as any other call is:
+ * by the token, then the binding, then the request.
+ */
+export function heartbeatCall(deps: {
+  work: Pick<WorkerUnitOfWork, "heartbeatAtomic">;
+  hashToken: (token: string) => WorkerTokenHash;
+  admit: (token: string | null, request: HeartbeatRequest) => Promise<void>;
+  now: () => Date;
+  leaseTtlMs: number;
+  credentialTtlMs: number;
+}) {
+  return async (
+    token: string | null,
+    request: HeartbeatRequest,
+    gone?: AbortSignal,
+  ): Promise<HeartbeatResponse> => {
+    if (token === null || !HEARTBEAT_STATES.has(request.attempt_state)) {
+      await deps.admit(token, request);
+      throw new WorkerGatewayError(
+        400,
+        "BAD_REQUEST",
+        `attempt_state ${request.attempt_state} cannot be reported by a heartbeat`,
+      );
+    }
+    const result = await deps.work.heartbeatAtomic(
+      {
+        credentialTtlMs: deps.credentialTtlMs,
+        tokenHash: deps.hashToken(token),
+        fence: fenceOf(request),
+        now: deps.now(),
+        leaseTtlMs: deps.leaseTtlMs,
+        attemptState: request.attempt_state,
+        ...(request.transcript === undefined
+          ? {}
+          : {
+              transcript: {
+                persistedAt:
+                  request.transcript.persisted_at === null
+                    ? null
+                    : new Date(request.transcript.persisted_at),
+                mirrorError: request.transcript.mirror_error,
+              },
+            }),
+      },
+      gone,
+    );
+    if (result.outcome === "token_refused") tokenRefused(result.refusal);
+    if (result.outcome !== "ok") rejected(result);
+    return {
+      lease_expires_at: result.leaseExpiresAt.toISOString(),
+      lease_remaining_ms: result.leaseRemainingMs,
+      control_pending: result.controlPending,
+    };
+  };
+}

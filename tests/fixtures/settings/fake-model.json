@@ -9,6 +9,15 @@
         "stored": true
       },
       "models": ["claude-sonnet-5"]
+    },
+    "fake-decisions": {
+      "kind": "openai_decisions",
+      "endpoint": "http://fake-messages:4010",
+      "auth": {
+        "kind": "api_key",
+        "stored": true
+      },
+      "models": ["gpt-6-luna"]
     }
   },
   "repositories": {

@@ -378,7 +378,7 @@ integration("close on PostgreSQL", () => {
     expect(closing.leaseEpoch).toBe(before.leaseEpoch);
 
     // The worker drains it as a pause: the same control kind and id.
-    const beat = await gateway.heartbeat(worker.principal, {
+    const beat = await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
     });

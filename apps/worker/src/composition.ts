@@ -22,6 +22,7 @@ import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
+import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
 import { EngineProcesses } from "./engine-processes.ts";
 import {
   extensionBundlePath,
@@ -97,6 +98,8 @@ export function createWorkerHost(
       baseUrl: config.gatewayUrl,
       credential: config.bootstrapNonce,
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
+      egressBind: createEgressBind({ proxy: egressProxyOf(process.env) }),
+      warn: (message, fields) => logger.warn(message, fields),
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
