@@ -29,7 +29,7 @@ outcome: "サポート範囲と worker pin を保持して chart を更新しま
 <a id="1-대상-chart로-egress-proxy-제어-영역-순서로-교체" />
 ### 1. 対象 chart で egress proxy、制御領域の順に更新
 
-`VERSION` は正確な対象 chart バージョンです。`--reuse-values` を使わず、環境ごとの values だけを渡します。イメージは egress proxy、control-host、worker の順に変えます（[Compose 文書の同じ順序](/run-server/self-hosting/upgrade-compose#2-egress-proxy--control-host--worker-순서)）。この手順では `helm upgrade` を二回実行し（egress proxy、次に制御領域）、worker は手順 2 で変えます。`v0.5.0` より前の環境は、先に [`v0.5.0` のアップグレード文書](https://github.com/JeongJaeSoon/werft/tree/v0.5.0)のとおり `v0.5.0` まで更新します。
+`VERSION` は正確な対象 chart バージョンです。`--reuse-values` を使わず、環境ごとの values だけを渡します。イメージは egress proxy、control-host、worker の順に変えます（[Compose 文書の `v0.6.11` 以前の順序](/run-server/self-hosting/upgrade-compose#2-control-host--egress-proxy--worker-순서)）。この手順では `helm upgrade` を二回実行し（egress proxy、次に制御領域）、worker は手順 2 で変えます。`v0.6.12` へ上げるとき、Compose 文書は control-host を先に変えますが、この手順はまだ egress proxy を先に変えます。二回の `helm upgrade` の間は新しい proxy が以前の api に当たるため判定呼び出しが `503` で止まり、制御領域を変えた後に 1 分、5 分、30 分間隔の再試行で続きます。二回の `helm upgrade` の間を長く空けません。chart の手順はこの順序で検証用の環境では測っていません。`v0.5.0` より前の環境は、先に [`v0.5.0` のアップグレード文書](https://github.com/JeongJaeSoon/werft/tree/v0.5.0)のとおり `v0.5.0` まで更新します。
 
 プロファイル削除リリースへ更新するときは、この手順を行いません。そのリリースの control-host の応答を以前の worker が読めないため、手順 1 と手順 2 の間は新しいセッションが一つも起動しません。手順 2 で control-host と worker を一つの upgrade で一緒に更新します（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。
 
