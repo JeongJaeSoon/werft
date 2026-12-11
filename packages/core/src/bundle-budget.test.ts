@@ -192,12 +192,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // propose_task decision of an agent's own turn (its schema, what became of
   // it, and the decision tools a runtime says it knows) put ./schemas at
   // 173,302 (118 over its budget), so it takes 128 bytes more; ./forms, at
-  // 170,187, fits. A proposal on the console's judgment and turn reads (its
-  // effect, state and result, and the window's count by result) put
-  // ./schemas at 173,492 (180 over) and ./forms at 170,408 (168 over), so
-  // each takes 256 bytes more.
-  "./schemas": 169 * 1024 + 512,
-  "./forms": 166 * 1024 + 512,
+  // 170,187, fits. The receipt operation of an unused session's delete, on
+  // top of main's egress token revoke, put ./schemas at 173,316 (4 over its
+  // budget), so it takes 128 bytes more; ./forms, at 170,198, fits.
+  "./schemas": 169 * 1024 + 384,
+  "./forms": 166 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {

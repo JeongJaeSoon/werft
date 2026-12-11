@@ -2854,8 +2854,13 @@ describe("Slack management", () => {
     expect(new Set(intervals())).toEqual(new Set([UNVERIFIED_POLL_MS]));
     // Slack's check lands in the next read: the notice goes, no reload.
     read = { state: "verified", checked_at: AT, url: SENT };
-    await act(() => appQuery().fetch());
-    expect(screen.queryByText(LOCK)).toBeNull();
+    await act(async () => {
+      await appQuery().fetch();
+      // The query tells its observers on a zero timer of its own, set before
+      // fetch() resolves: one more lets it run inside act.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByText(LOCK) === null).toBe(true);
     expect(new Set(intervals())).toEqual(new Set([false]));
   });
 

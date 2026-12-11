@@ -98,7 +98,7 @@ function shippedStage(source: string): string {
 describe("app Dockerfiles", () => {
   test.each(apps)("%s pins its base image by digest", (app) => {
     const { pin, source } = basePins[app];
-    expect(pin).toMatch(/^oven\/bun:1\.3\.14@sha256:[0-9a-f]{64}$/);
+    expect(pin).toMatch(/^oven\/bun:1\.4\.5@sha256:[0-9a-f]{64}$/);
     // Every FROM goes through the ARG; a literal tag would silently float.
     const froms = source.match(/^FROM .*$/gm) ?? [];
     expect(froms.length).toBeGreaterThan(0);
@@ -3214,6 +3214,7 @@ describe("the conversation runtime in compose", () => {
         "HTTPS_PROXY",
         "HTTP_PROXY",
         "LOG_LEVEL",
+        "NODE_USE_ENV_PROXY",
         "NO_PROXY",
         "WORKER_EGRESS_CREDENTIAL_URL",
         "WORKER_GATEWAY_URL",

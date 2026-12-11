@@ -73,9 +73,20 @@ export async function createTempDatabase(
   let dropped = false;
   const drop = async () => {
     if (dropped) return;
-    await withAdminPool(admin.toString(), (pool) =>
-      pool.query(`DROP DATABASE IF EXISTS ${quoted} WITH (FORCE)`),
-    );
+    await withAdminPool(admin.toString(), async (pool) => {
+      // A pool's end() resolves before its backends have read the goodbye;
+      // forced off first, each answers an idle client a FATAL that the ended
+      // pool raises as an unhandled error (Bun 1.4 reads past end()).
+      for (let waited = 0; waited < 2_000; waited += 20) {
+        const { rows } = await pool.query<{ connected: number }>(
+          "SELECT count(*)::int AS connected FROM pg_stat_activity WHERE datname = $1",
+          [name],
+        );
+        if (rows[0]?.connected === 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await pool.query(`DROP DATABASE IF EXISTS ${quoted} WITH (FORCE)`);
+    });
     dropped = true;
   };
   if (options.migrate ?? template === undefined) {

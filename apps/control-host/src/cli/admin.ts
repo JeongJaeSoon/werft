@@ -17,7 +17,6 @@
 import { appendFileSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { parseArgs } from "node:util";
 import { emailSchema, normalizeEmail } from "@werft-ai/contracts";
 import {
   closeSessionAsOperator,
@@ -34,6 +33,7 @@ import { type IdentityStore, messageOf } from "@werft-ai/platform";
 import { issueSetupToken, setupLinkPath } from "../api/auth.ts";
 import { consoleOriginFrom } from "../api/slack-config.ts";
 import { withJobDatabase } from "../job-database.ts";
+import { readArgs, withUsage } from "./cli-args.ts";
 
 export const ADMIN_USAGE = `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>`;
@@ -43,13 +43,15 @@ export const CONTAINER_LOG_PATH = "/proc/1/fd/1";
 
 export type BootstrapOwnerArgs = { email: string; out: string };
 
+const refusal = (error: unknown) =>
+  new Error(withUsage(ADMIN_USAGE, messageOf(error)));
+
 export function parseBootstrapOwnerArgs(argv: string[]): BootstrapOwnerArgs {
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch (error) {
-    throw new Error(`${messageOf(error)}\n${ADMIN_USAGE}`);
-  }
+  const parsed = readArgs(
+    argv,
+    { email: { type: "string" }, out: { type: "string" } },
+    refusal,
+  );
   const [command, ...extra] = parsed.positionals;
   if (command !== "bootstrap-owner" || extra.length > 0) {
     throw new Error(ADMIN_USAGE);
@@ -60,15 +62,6 @@ export function parseBootstrapOwnerArgs(argv: string[]): BootstrapOwnerArgs {
   }
   if (!out) throw new Error(`--out is required\n${ADMIN_USAGE}`);
   return { email: normalizeEmail(email), out };
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: { email: { type: "string" }, out: { type: "string" } },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 /** What --out holds, in the field names POST /v1/invites answers with. */
@@ -197,12 +190,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type CloseSessionArgs = { sessionId: string; reason: string };
 
 export function parseCloseSessionArgs(argv: string[]): CloseSessionArgs {
-  let parsed: ReturnType<typeof parseClose>;
-  try {
-    parsed = parseClose(argv);
-  } catch (error) {
-    throw new Error(`${messageOf(error)}\n${ADMIN_USAGE}`);
-  }
+  const parsed = readArgs(argv, { reason: { type: "string" } }, refusal);
   const [command, sessionId, ...extra] = parsed.positionals;
   if (command !== "close-session" || !sessionId || extra.length > 0) {
     throw new Error(ADMIN_USAGE);
@@ -215,15 +203,6 @@ export function parseCloseSessionArgs(argv: string[]): CloseSessionArgs {
   const reason = parsed.values.reason?.trim();
   if (!reason) throw new Error(`--reason is required\n${ADMIN_USAGE}`);
   return { sessionId: sessionId.toLowerCase(), reason };
-}
-
-function parseClose(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: { reason: { type: "string" } },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 /** One line for the operator, and whether the session is closed or closing. */
