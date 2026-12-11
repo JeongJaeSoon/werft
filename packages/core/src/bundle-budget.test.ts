@@ -20,9 +20,14 @@ const BUDGET_BYTES: Record<string, number> = {
   // 107,791 (15 over) and ./forms at 104,844 (12 over) on tree 4049ac2a, so
   // each takes 128 bytes more. A turn's tool call lines put ./schemas at
   // 107,913 (9 over) and ./forms at 104,943 (within) on tree 69273eed, so
-  // ./schemas alone takes 128 bytes more.
-  "./schemas": 105 * 1024 + 512,
-  "./forms": 102 * 1024 + 512,
+  // ./schemas alone takes 128 bytes more. The fleet's fields (a session's
+  // conversation and cost, a count's cost and awaiting requests, an agent's
+  // cost, current task and awaiting count, and whether that count may be
+  // short) put ./schemas at 108,211 (179 over main's budget) and ./forms at
+  // 105,218 (258 over) on tree 65a20886, so ./schemas takes 256 bytes more
+  // and ./forms 384.
+  "./schemas": 105 * 1024 + 768,
+  "./forms": 102 * 1024 + 896,
 };
 
 test("every entry has a budget", () => {
