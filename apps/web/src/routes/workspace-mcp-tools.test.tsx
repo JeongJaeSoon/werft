@@ -477,39 +477,37 @@ describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
     key: Parameters<typeof translate>[1],
   ) => translate(locale, key, vars);
 
-  test("several tools read away", () => {
-    expect(say("ko", "workspaceMcp.toolRules.droppedMany")).toBe(
-      "도구 3개(A, B, C)가 서버에서 사라져 초안에서 뺐습니다",
-    );
-    expect(say("en", "workspaceMcp.toolRules.droppedMany")).toBe(
-      "Removed from your draft, as the server no longer lists these 3 tools: A, B, C",
-    );
-    expect(say("ja", "workspaceMcp.toolRules.droppedMany")).toBe(
-      "サーバーから消えたツール 3 個(A, B, C)を下書きから外しました",
-    );
+  const SENTENCES = [
+    {
+      name: "several tools read away",
+      key: "workspaceMcp.toolRules.droppedMany",
+      ko: "도구 3개(A, B, C)가 서버에서 사라져 초안에서 뺐습니다",
+      en: "Removed from your draft, as the server no longer lists these 3 tools: A, B, C",
+      ja: "サーバーから消えたツール 3 個(A, B, C)を下書きから外しました",
+    },
+    {
+      name: "one tool read away",
+      key: "workspaceMcp.toolRules.dropped",
+      ko: "서버에서 사라진 도구를 초안에서 뺐습니다: A",
+      en: "Removed from your draft, as the server no longer lists it: A",
+      ja: "サーバーから消えたツールを下書きから外しました: A",
+    },
+    {
+      name: "annotations that are not an object",
+      key: "workspaceMcp.toolRules.unlistableAnnotations",
+      ko: "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 t의 annotations가 객체가 아닙니다: null",
+      en: "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The annotations of tool t are not an object: null",
+      ja: "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール t の annotations がオブジェクトではありません: null",
+    },
+  ] as const;
+
+  test("the tool sentences are three rows", () => {
+    expect(SENTENCES).toHaveLength(3);
   });
 
-  test("one tool read away", () => {
-    expect(say("ko", "workspaceMcp.toolRules.dropped")).toBe(
-      "서버에서 사라진 도구를 초안에서 뺐습니다: A",
-    );
-    expect(say("en", "workspaceMcp.toolRules.dropped")).toBe(
-      "Removed from your draft, as the server no longer lists it: A",
-    );
-    expect(say("ja", "workspaceMcp.toolRules.dropped")).toBe(
-      "サーバーから消えたツールを下書きから外しました: A",
-    );
-  });
-
-  test("annotations that are not an object", () => {
-    expect(say("ko", "workspaceMcp.toolRules.unlistableAnnotations")).toBe(
-      "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 t의 annotations가 객체가 아닙니다: null",
-    );
-    expect(say("en", "workspaceMcp.toolRules.unlistableAnnotations")).toBe(
-      "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The annotations of tool t are not an object: null",
-    );
-    expect(say("ja", "workspaceMcp.toolRules.unlistableAnnotations")).toBe(
-      "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール t の annotations がオブジェクトではありません: null",
-    );
+  test.each(SENTENCES)("$name", ({ key, ko, en, ja }) => {
+    expect(say("ko", key)).toBe(ko);
+    expect(say("en", key)).toBe(en);
+    expect(say("ja", key)).toBe(ja);
   });
 });
