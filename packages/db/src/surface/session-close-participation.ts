@@ -7,24 +7,26 @@ import type { SessionCloseParticipation } from "../sessions/index.ts";
  * taken into its topic, or the inbox takes in a post of it that is not a
  * bot's: whatever M1 judges it, and whether or not the inbox handed it on
  * yet (a reply the buffer let go of waits there for its retry). Dropped
- * events and edits or deletes keep no thread. Through its open links only:
- * one closes after its session does. Handed off means its first primary
- * link, the DM hand-off. The session is the close's `s`, as the part's
- * type names it.
+ * events and edits or deletes keep no thread. A task's time rules read
+ * through its open links only (one closes after its session does); the
+ * cleanup reads through its closed ones too. Handed off means its first
+ * primary link, the DM hand-off. The session is the close's `s`, as the
+ * part's type names it.
  */
 export const slackSessionCloseParticipation: SessionCloseParticipation = {
-  threadActivityAt(_s) {
+  threadActivityAt(_s, threads) {
     const inputs = threadTopicInputs({
       agentId: sql.raw("l.agent_id"),
       teamId: sql.raw("si.team_id"),
       channelId: sql.raw("l.channel_id"),
       threadTs: sql.raw("l.thread_id"),
     });
+    const open = threads === "open" ? sql` AND l.closed_at IS NULL` : sql``;
     return [
       sql`(SELECT max(${inputs.receivedAt}) FROM session_links l
           JOIN slack_installations si ON si.id = l.installation_id
           ${inputs.join}
-          WHERE l.session_id = s.id AND l.closed_at IS NULL)`,
+          WHERE l.session_id = s.id${open})`,
       sql`(SELECT max(e.received_at) FROM session_links l
           JOIN slack_installations si ON si.id = l.installation_id
           JOIN slack_apps sa ON sa.app_id = si.app_id
@@ -32,7 +34,7 @@ export const slackSessionCloseParticipation: SessionCloseParticipation = {
             AND e.from_bot IS NOT TRUE
             AND e.conversation_key =
               sa.id::text || ':' || l.channel_id || ':' || l.thread_id
-          WHERE l.session_id = s.id AND l.closed_at IS NULL)`,
+          WHERE l.session_id = s.id${open})`,
     ];
   },
   notHandedOff(_s) {

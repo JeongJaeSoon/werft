@@ -1,6 +1,13 @@
 import { type SQL, sql } from "drizzle-orm";
 
 /**
+ * Which of a session's threads its activity is read through: its open ones,
+ * for a task's time rules, or any it had, for the cleanup of sessions long
+ * unused, where a person's post to a closed session's thread keeps it.
+ */
+export type ThreadScope = "open" | "any";
+
+/**
  * The part a surface has in closing tasks: the activity of a task's threads,
  * and when the task was handed to its first one. Each is SQL over the
  * sessions row the close names `s`, so it reads in the close's own
@@ -8,11 +15,11 @@ import { type SQL, sql } from "drizzle-orm";
  */
 export type SessionCloseParticipation = {
   /**
-   * When something came into the session's open threads that keeps its task
-   * alive, one value per kind (null when none came); none for a surface with
-   * no threads.
+   * When something came into the session's threads of `threads` that keeps
+   * it alive, one value per kind (null when none came); none for a surface
+   * with no threads.
    */
-  threadActivityAt(session: "s"): readonly SQL[];
+  threadActivityAt(session: "s", threads: ThreadScope): readonly SQL[];
   /** Whether the session was handed to no thread of its own (boolean). */
   notHandedOff(session: "s"): SQL;
   /** When it was handed to its first thread of its own (null for never). */
