@@ -234,7 +234,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/access-control/login-sessions.ts": 2,
     "apps/control-host/src/api/routes/access-control/view-marks.ts": 1,
     "apps/control-host/src/api/routes/access-control/workspaces.ts": 9,
-    "apps/control-host/src/api/routes/agents/agents.ts": 1,
     "apps/control-host/src/api/routes/errors.ts": 4,
     "apps/control-host/src/api/routes/extensions/skills/skills.ts": 1,
     "apps/control-host/src/api/routes/github/github-webhook.ts": 2,
