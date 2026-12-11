@@ -103,39 +103,6 @@ export function connectionNetworkCheck(
 }
 
 /**
- * A registered public upstream judged at use, as at registration: `public`
- * only while its name answers public addresses none of the installation's
- * own; while those cannot be told a public answer waits
- * (`installation_hosts_pending`) and an internal-network one is refused, and
- * a name that no longer resolves is `unreachable`. For the grants a session's calls go out under.
- */
-export function publicUpstreamJudge(
-  network: (endpoint: string) => Promise<EndpointNetwork>,
-): (
-  url: string,
-) => Promise<
-  | "public"
-  | "address_not_allowed"
-  | "installation_hosts_pending"
-  | "unreachable"
-> {
-  return async (url) => {
-    const judged = await network(url);
-    if ("network" in judged) {
-      return judged.network === "public" ? "public" : "address_not_allowed";
-    }
-    if (judged.problem === "address_not_allowed") return judged.problem;
-    if (judged.problem === "unreachable") return judged.problem;
-    // An internal-network answer fails the public rules whatever the
-    // installation's own addresses turn out to be.
-    if (judged.problem === "installation_hosts_unavailable") {
-      return "address_not_allowed";
-    }
-    return "installation_hosts_pending";
-  };
-}
-
-/**
  * Requests control-host itself sends a connection registered as private
  * (its model list): plain http allowed, every address private and none the
  * installation's own, as the egress proxy holds the connection's calls.
