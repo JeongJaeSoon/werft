@@ -171,10 +171,11 @@ describe("the egress proxy's outbound (titles and judgments)", () => {
         method: "POST",
       }),
     );
-    expect([answered.reason, answered.detail]).toEqual([
-      "answered",
-      { status: 503 },
-    ]);
+    expect([
+      answered.reason,
+      answered.detail.status,
+      answered.detail.text,
+    ]).toEqual(["answered", 503, ""]);
   });
 
   test("hands a redirect back unfollowed", async () => {
@@ -200,10 +201,14 @@ describe("the egress proxy's outbound (titles and judgments)", () => {
     expect(net.deadlines).toEqual([25_000, 10_000]);
   });
 
-  test("tells a 5xx's status and a deadline that ran out", async () => {
+  test("tells a 5xx's status, its headers and body, and a deadline that ran out", async () => {
     const failing = network(
       { "egress-proxy": ["172.18.0.5"] },
-      () => new Response("down", { status: 503 }),
+      () =>
+        new Response('{"error":{"type":"overloaded_error"}}', {
+          status: 503,
+          headers: { "retry-after": "6" },
+        }),
     );
     const answered = await refusal(
       oneHostOutbound(
@@ -215,10 +220,12 @@ describe("the egress proxy's outbound (titles and judgments)", () => {
         method: "GET",
       }),
     );
-    expect([answered.reason, answered.detail]).toEqual([
-      "answered",
-      { status: 503 },
-    ]);
+    expect([
+      answered.reason,
+      answered.detail.status,
+      answered.detail.headers?.get("retry-after"),
+      answered.detail.text,
+    ]).toEqual(["answered", 503, "6", '{"error":{"type":"overloaded_error"}}']);
     const late = network({ "egress-proxy": ["172.18.0.5"] }, undefined, {
       expired: true,
     });

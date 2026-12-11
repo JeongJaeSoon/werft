@@ -10,7 +10,13 @@ export class OidcUnavailableError extends Error {
     | "address_not_allowed"
     /** The installation's own hosts cannot be told, and a public one waits. */
     | "installation_hosts_pending";
-  readonly detail: { status?: number; timedOut?: boolean };
+  readonly detail: {
+    status?: number;
+    timedOut?: boolean;
+    /** An `answered` 5xx's headers and its body as read, up to the cap. */
+    headers?: Headers;
+    text?: string;
+  };
 
   constructor(
     kind: OidcUnavailableError["kind"],

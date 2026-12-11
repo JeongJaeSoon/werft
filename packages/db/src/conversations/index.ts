@@ -40,6 +40,7 @@ export {
   placeRefusedTry,
   releaseKeptTurnRequest,
   tellCellFreed,
+  threadTopicKeepsUnansweredInput,
   turnGoneUntaken,
   turnOutOnTopic,
   turnOutOnTopicSince,

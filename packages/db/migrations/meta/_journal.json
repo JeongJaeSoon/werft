@@ -2770,15 +2770,22 @@
     {
       "idx": 490,
       "version": "7",
-      "when": 1796967094083,
-      "tag": "0490_task_proposals",
+      "when": 1796967161778,
+      "tag": "0490_judgment_exchanges",
       "breakpoints": true
     },
     {
       "idx": 491,
       "version": "7",
-      "when": 1796968188694,
-      "tag": "0491_propose_task_decision",
+      "when": 1796968958721,
+      "tag": "0491_task_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 492,
+      "version": "7",
+      "when": 1796969953073,
+      "tag": "0492_session_cleanups",
       "breakpoints": true
     }
   ]

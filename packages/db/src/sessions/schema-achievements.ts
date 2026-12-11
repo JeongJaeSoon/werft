@@ -10,6 +10,7 @@ import {
   PENDING_ACHIEVEMENT_JUDGMENT_STATUSES,
   UNFINISHED_ACHIEVEMENT_JUDGMENT_STATUSES,
 } from "@werft-ai/contracts";
+import type { ProviderUsage } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -201,6 +202,8 @@ export const achievementJudgments = pgTable(
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" })
       .notNull()
       .default(0),
+    /** Of `calls`, those no report settled: charged at an estimate. */
+    estimatedCalls: integer("estimated_calls").notNull().default(0),
     /** The workspace threshold the luna pairs were asked against. */
     threshold: doublePrecision(),
     errorCode: text("error_code"),
@@ -302,6 +305,35 @@ export const achievementJudgmentUsage = pgTable(
       "achievement_judgment_usage_amounts_check",
       sql`${table.inputTokens} >= 0 AND ${table.costUsd} >= 0`,
     ),
+  ],
+);
+
+// A judgment's call the egress proxy opened before calling upstream and that
+// no usage report has settled yet, as provider_exchanges is for a session's:
+// a report deletes the row in its own transaction, and one whose lease ran
+// out unreported is settled at an estimate. No limit reads it. No foreign
+// key, so an open takes no lock on the judgment row the judge holds; the
+// open reads it instead, and nothing deletes judgments.
+export const achievementJudgmentExchanges = pgTable(
+  "achievement_judgment_exchanges",
+  {
+    exchangeId: text("exchange_id").primaryKey(),
+    judgmentId: uuid("judgment_id").notNull(),
+    // What the request alone says the call may use; the estimate is a
+    // quarter of its input.
+    reserve: jsonb().$type<ProviderUsage>().notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    leaseExpiresAt: timestamp("lease_expires_at", {
+      withTimezone: true,
+    }).notNull(),
+    // Set when the proxy said the provider never billed the call: the row
+    // stays so a late open cannot hold it again, then is deleted.
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("achievement_judgment_exchanges_lease_idx").on(table.leaseExpiresAt),
   ],
 );
 

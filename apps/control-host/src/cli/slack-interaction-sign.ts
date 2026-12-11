@@ -5,16 +5,14 @@ import {
   apiErrorResponseSchema,
   slackBlockActionsPayloadSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import { SecretDecryptError, type SecretKey } from "@werft-ai/platform";
-import { drizzle } from "drizzle-orm/node-postgres";
 import {
   loadSecretKey,
   MASTER_KEY_MISMATCH,
   MasterKeyError,
 } from "../api/catalog-config.ts";
+import { openJobDatabase } from "../job-database.ts";
 import {
   postgresSlackInteractionTargets,
   type SlackInteractionTarget,
@@ -341,19 +339,12 @@ if (import.meta.main) {
     out: (line) => console.log(line),
     err: (line) => console.error(line),
     async openTargets(databaseUrl, key) {
-      const pool = createEnforcedPool(
+      const { db, close } = openJobDatabase(
+        "slack-interaction-sign",
         databaseUrl,
         createLogger(),
-        "slack-interaction-sign",
-        JOB_POOL_TIMEOUTS,
       );
-      return {
-        targets: postgresSlackInteractionTargets(
-          drizzle(pool, { schema }),
-          key,
-        ),
-        close: () => pool.end(),
-      };
+      return { targets: postgresSlackInteractionTargets(db, key), close };
     },
     fetch: (url, init) => fetch(url, init),
   });

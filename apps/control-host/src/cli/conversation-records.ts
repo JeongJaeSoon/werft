@@ -5,11 +5,9 @@ import {
   emailSchema,
   normalizeEmail,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import { type Database, deleteConversationRecords } from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { openJobDatabase } from "../job-database.ts";
 
 // An admin's delete of one channel conversation's records. There is no route:
 // whoever can run a command in the API container runs it, naming the workspace
@@ -169,13 +167,12 @@ export async function runCommand(): Promise<void> {
     out: (line) => console.log(line),
     err: (line) => console.error(line),
     async openDatabase(databaseUrl) {
-      const pool = createEnforcedPool(
+      const { db, close } = openJobDatabase(
+        "conversation-records",
         databaseUrl,
         createLogger(),
-        "conversation-records",
-        JOB_POOL_TIMEOUTS,
       );
-      return { db: drizzle(pool, { schema }), close: () => pool.end() };
+      return { db, close };
     },
   });
 }

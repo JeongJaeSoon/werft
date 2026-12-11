@@ -1,6 +1,6 @@
 {
-  "id": "6fc083b6-abeb-4962-9f7b-13c849d007a5",
-  "prevId": "579fd478-06be-4e5f-b07a-0adc4c489a5b",
+  "id": "5a50ef61-bed5-498b-8ab2-c9c07187e80f",
+  "prevId": "2469b02d-41fb-4b90-b527-612d64b24715",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7905,7 +7905,7 @@
         },
         "conversation_turns_decision_check": {
           "name": "conversation_turns_decision_check",
-          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task')"
+          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply')"
         },
         "conversation_turns_limit_check": {
           "name": "conversation_turns_limit_check",
@@ -7921,7 +7921,7 @@
         },
         "conversation_turns_task_check": {
           "name": "conversation_turns_task_check",
-          "value": "(\"conversation_turns\".\"task_draft\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task') AND (\"conversation_turns\".\"routed_session_id\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task') AND (\"conversation_turns\".\"task_effect\" IS NULL OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' AND \"conversation_turns\".\"task_effect\" IN ('opened','refused','failed','voided')) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task' AND \"conversation_turns\".\"task_effect\" IN ('routed','refused','failed','voided') AND (\"conversation_turns\".\"task_effect\" <> 'routed' OR \"conversation_turns\".\"routed_session_id\" IS NOT NULL)) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task' AND \"conversation_turns\".\"task_effect\" IN ('proposed','open_proposal','open_work','expired_without_new_signal','rollout_not_on','no_thread')))"
+          "value": "(\"conversation_turns\".\"task_draft\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task') AND (\"conversation_turns\".\"routed_session_id\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task') AND (\"conversation_turns\".\"task_effect\" IS NULL OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' AND \"conversation_turns\".\"task_effect\" IN ('opened','refused','failed','voided')) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task' AND \"conversation_turns\".\"task_effect\" IN ('routed','refused','failed','voided') AND (\"conversation_turns\".\"task_effect\" <> 'routed' OR \"conversation_turns\".\"routed_session_id\" IS NOT NULL)))"
         },
         "conversation_turns_text_check": {
           "name": "conversation_turns_text_check",
@@ -18790,6 +18790,72 @@
       },
       "isRLSEnabled": false
     },
+    "public.achievement_judgment_exchanges": {
+      "name": "achievement_judgment_exchanges",
+      "schema": "",
+      "columns": {
+        "exchange_id": {
+          "name": "exchange_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "judgment_id": {
+          "name": "judgment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reserve": {
+          "name": "reserve",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "lease_expires_at": {
+          "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "achievement_judgment_exchanges_lease_idx": {
+          "name": "achievement_judgment_exchanges_lease_idx",
+          "columns": [
+            {
+              "expression": "lease_expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.achievement_judgment_usage": {
       "name": "achievement_judgment_usage",
       "schema": "",
@@ -18966,6 +19032,13 @@
         "cost_usd": {
           "name": "cost_usd",
           "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "estimated_calls": {
+          "name": "estimated_calls",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -19777,6 +19850,231 @@
         "session_achievements_reviewed_check": {
           "name": "session_achievements_reviewed_check",
           "value": "(\"session_achievements\".\"reviewed_by\" IS NULL) = (\"session_achievements\".\"reviewed_at\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.session_cleanup_sweep": {
+      "name": "session_cleanup_sweep",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "last_run_at": {
+          "name": "last_run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "after_created_at": {
+          "name": "after_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "after_id": {
+          "name": "after_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "session_cleanup_sweep_single_row_check": {
+          "name": "session_cleanup_sweep_single_row_check",
+          "value": "\"session_cleanup_sweep\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.session_cleanups": {
+      "name": "session_cleanups",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notice_id": {
+          "name": "notice_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_days": {
+          "name": "period_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notified_at": {
+          "name": "notified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_notice": {
+          "name": "slack_notice",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notice_settled_at": {
+          "name": "notice_settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delete_after": {
+          "name": "delete_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purge_after": {
+          "name": "purge_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purge_claimed_at": {
+          "name": "purge_claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purged_at": {
+          "name": "purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restored_at": {
+          "name": "restored_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restored_by_user_id": {
+          "name": "restored_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "session_cleanups_delete_after_idx": {
+          "name": "session_cleanups_delete_after_idx",
+          "columns": [
+            {
+              "expression": "delete_after",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"session_cleanups\".\"state\" = 'notified'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_cleanups_purge_after_idx": {
+          "name": "session_cleanups_purge_after_idx",
+          "columns": [
+            {
+              "expression": "purge_after",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"session_cleanups\".\"state\" IN ('deleted', 'purging')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_cleanups_workspace_state_idx": {
+          "name": "session_cleanups_workspace_state_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_cleanups_session_id_sessions_id_fk": {
+          "name": "session_cleanups_session_id_sessions_id_fk",
+          "tableFrom": "session_cleanups",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "session_cleanups_value_check": {
+          "name": "session_cleanups_value_check",
+          "value": "\"session_cleanups\".\"state\" IN ('notified','deleted','purging','purged','restored')\n        AND \"session_cleanups\".\"slack_notice\" IN ('pending','sent','no_thread','failed')\n        AND \"session_cleanups\".\"period_days\" BETWEEN 30 AND 3650"
+        },
+        "session_cleanups_state_check": {
+          "name": "session_cleanups_state_check",
+          "value": "(\"session_cleanups\".\"state\" NOT IN ('deleted', 'purging', 'purged')\n          OR (\"session_cleanups\".\"deleted_at\" IS NOT NULL AND \"session_cleanups\".\"purge_after\" IS NOT NULL))\n        AND (\"session_cleanups\".\"state\" <> 'purging' OR \"session_cleanups\".\"purge_claimed_at\" IS NOT NULL)\n        AND (\"session_cleanups\".\"state\" <> 'purged' OR \"session_cleanups\".\"purged_at\" IS NOT NULL)\n        AND (\"session_cleanups\".\"state\" <> 'restored' OR \"session_cleanups\".\"restored_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -24592,11 +24890,11 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
-          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> ''))"
+          "value": "(\"slack_outbox\".\"kind\" = 'conversation_reply') = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" <> 'conversation_reply' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> ''))"
         },
         "slack_outbox_progress_check": {
           "name": "slack_outbox_progress_check",

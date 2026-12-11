@@ -1,0 +1,111 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { sqlList } from "../schema-shared.ts";
+import { sessions } from "./schema.ts";
+
+export const SESSION_CLEANUP_STATES = [
+  "notified",
+  "deleted",
+  "purging",
+  "purged",
+  "restored",
+] as const;
+
+export const SESSION_CLEANUP_NOTICE_RESULTS = [
+  "pending",
+  "sent",
+  "no_thread",
+  "failed",
+] as const;
+
+/**
+ * Where a session stands in the cleanup of sessions long unused; no row is a
+ * session in use. Deleted hides the session and keeps it whole, as it was
+ * (open or closed), until purge_after; purged keeps the sessions row's
+ * skeleton and this row. The session is never deleted, so the key holds.
+ * workspace_id is the session's, copied for the console's list; restored_by
+ * has no foreign key, so the row outlives the account.
+ */
+export const sessionCleanups = pgTable(
+  "session_cleanups",
+  {
+    sessionId: uuid("session_id")
+      .primaryKey()
+      .references(() => sessions.id),
+    workspaceId: uuid("workspace_id"),
+    state: text().$type<(typeof SESSION_CLEANUP_STATES)[number]>().notNull(),
+    // New for each notice: the outbox line's dedupe key.
+    noticeId: uuid("notice_id").notNull(),
+    // The installation's period when the session was told.
+    periodDays: integer("period_days").notNull(),
+    // When the session was last used, as read when it was told.
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull(),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }).notNull(),
+    slackNotice: text("slack_notice")
+      .$type<(typeof SESSION_CLEANUP_NOTICE_RESULTS)[number]>()
+      .notNull(),
+    noticeSettledAt: timestamp("notice_settled_at", { withTimezone: true }),
+    deleteAfter: timestamp("delete_after", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    purgeAfter: timestamp("purge_after", { withTimezone: true }),
+    purgeClaimedAt: timestamp("purge_claimed_at", { withTimezone: true }),
+    purgedAt: timestamp("purged_at", { withTimezone: true }),
+    restoredAt: timestamp("restored_at", { withTimezone: true }),
+    restoredByUserId: uuid("restored_by_user_id"),
+  },
+  (table) => [
+    // The notices whose days may have run out.
+    index("session_cleanups_delete_after_idx")
+      .on(table.deleteAfter)
+      .where(sql`${table.state} = 'notified'`),
+    // The deleted sessions a purge may take or take over.
+    index("session_cleanups_purge_after_idx")
+      .on(table.purgeAfter)
+      .where(sql`${table.state} IN ('deleted', 'purging')`),
+    index("session_cleanups_workspace_state_idx").on(
+      table.workspaceId,
+      table.state,
+    ),
+    check(
+      "session_cleanups_value_check",
+      sql`${table.state} IN (${sql.raw(sqlList(SESSION_CLEANUP_STATES))})
+        AND ${table.slackNotice} IN (${sql.raw(sqlList(SESSION_CLEANUP_NOTICE_RESULTS))})
+        AND ${table.periodDays} BETWEEN 30 AND 3650`,
+    ),
+    check(
+      "session_cleanups_state_check",
+      sql`(${table.state} NOT IN ('deleted', 'purging', 'purged')
+          OR (${table.deletedAt} IS NOT NULL AND ${table.purgeAfter} IS NOT NULL))
+        AND (${table.state} <> 'purging' OR ${table.purgeClaimedAt} IS NOT NULL)
+        AND (${table.state} <> 'purged' OR ${table.purgedAt} IS NOT NULL)
+        AND (${table.state} <> 'restored' OR ${table.restoredAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * The cleanup's one row: when a run last took it, so one replica runs at a
+ * time, and the (created_at, id) of the last session it read, where the
+ * next run goes on.
+ */
+export const sessionCleanupSweep = pgTable(
+  "session_cleanup_sweep",
+  {
+    id: boolean().primaryKey().default(true),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }).notNull(),
+    afterCreatedAt: timestamp("after_created_at", { withTimezone: true }),
+    afterId: uuid("after_id"),
+  },
+  (table) => [
+    check("session_cleanup_sweep_single_row_check", sql`${table.id}`),
+  ],
+);

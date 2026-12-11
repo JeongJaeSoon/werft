@@ -4,16 +4,15 @@
 import * as schema from "@werft-ai/db";
 import { readPlatformMetrics } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
-import {
-  createLogger,
-  logLevelFromEnv,
-  type StructuredLogger,
-} from "@werft-ai/observability";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   InstallationConfigUnavailableError,
   messageOf,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { requiredDatabaseUrl } from "../database-url.ts";
+import { roleLogger } from "../role-logger.ts";
+import { onStopSignals } from "../role-start.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { renderMetrics, TURN_DURATION_BUCKETS } from "./families.ts";
 
@@ -69,12 +68,9 @@ export function metricsHandler(
 }
 
 export function serveMetrics(environment: NodeJS.ProcessEnv = process.env) {
-  const databaseUrl = environment.DATABASE_URL;
-  if (!databaseUrl) throw new Error("DATABASE_URL is required");
+  const databaseUrl = requiredDatabaseUrl(environment);
   const port = metricsPortFromEnv(environment) ?? DEFAULT_METRICS_PORT;
-  const logger = createLogger({
-    level: logLevelFromEnv(environment.LOG_LEVEL),
-  });
+  const logger = roleLogger(environment);
   const pool = createEnforcedPool(
     databaseUrl,
     logger,
@@ -113,12 +109,13 @@ export function serveMetrics(environment: NodeJS.ProcessEnv = process.env) {
   );
   const server = Bun.serve({ port, fetch: handler });
   logger.info("metrics listening", { port: server.port });
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.once(signal, () => {
+  onStopSignals(
+    () => {
       void server
         .stop()
         .then(() => pool.end())
         .finally(() => process.exit(0));
-    });
-  }
+    },
+    { once: true },
+  );
 }

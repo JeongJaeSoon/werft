@@ -109,6 +109,7 @@ domains:
       - apps/control-host/src/metrics/
       - apps/control-host/src/pass-loop/
       - apps/control-host/src/reconciler/
+      - apps/control-host/src/role-start
       - apps/control-host/src/wiring/
       - packages/adapters/forge/
       - tests/catalog-mismatch.
@@ -313,6 +314,7 @@ domains:
       - packages/runtime-core/
       - packages/system/
       - packages/ui/
+      - packages/testkit/src/busy-answers.
       - packages/testkit/src/fake-anthropic.
       - packages/testkit/src/fake-bucket.
       - packages/testkit/src/fake-github.
