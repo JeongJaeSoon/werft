@@ -51,6 +51,7 @@ const HEAD = `agent/${SESSION}`;
 const UNTRACED_SESSIONS: SessionAccess = {
   visibleTo: async () => true,
   originOf: async () => null,
+  cleanedUp: async () => null,
 };
 const ZWSP = "​";
 const CATALOG = {

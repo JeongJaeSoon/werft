@@ -248,6 +248,7 @@ function deps(): SlackInteractionDeps {
     sessions: {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
+      cleanedUp: async () => null,
       // Every request was asked by the person pressing, in a public channel.
       requestPlace: async () => ({
         workspaceId: WORKSPACE,

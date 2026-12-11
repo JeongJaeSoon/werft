@@ -31,6 +31,10 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import {
+  clearSessionCleanup,
+  seedSessionCleanup,
+} from "../testing/session-cleanups.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 
 describe("the home timeline's events", () => {
@@ -367,6 +371,34 @@ describe("the home timeline's events", () => {
     const ids = (await events(admin)).map(([, id]) => id);
     expect(ids).not.toContain(session.preview);
     expect(ids).not.toContain(turnId.preview);
+  });
+
+  test("a session the cleanup of unused sessions hid is left out until it is restored", async () => {
+    const shown = await events(member);
+    const ofPublic = [session.public, requestId.public];
+    expect(shown.map(([, id]) => id)).toEqual(expect.arrayContaining(ofPublic));
+    try {
+      for (const state of ["deleted", "purging", "purged"] as const) {
+        await seedSessionCleanup(db, {
+          sessionId: session.public,
+          workspaceId: ws,
+          state,
+        });
+        expect(await events(member), state).toEqual(
+          shown.filter(([, id]) => !ofPublic.includes(id as string)),
+        );
+      }
+      for (const state of ["notified", "restored"] as const) {
+        await seedSessionCleanup(db, {
+          sessionId: session.public,
+          workspaceId: ws,
+          state,
+        });
+        expect(await events(member), state).toEqual(shown);
+      }
+    } finally {
+      await clearSessionCleanup(db, session.public);
+    }
   });
 
   test("a channel reply shows to every agent's reader or to the agent's live admin alone", async () => {

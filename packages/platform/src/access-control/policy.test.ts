@@ -961,6 +961,7 @@ describe("decision log", () => {
     const sessions = {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
+      cleanedUp: async () => null,
     };
     return {
       entries,
@@ -1402,6 +1403,7 @@ describe("authorize, for any caller, action and store failure", () => {
     "usageOf",
     "visibleTo",
     "originOf",
+    "cleanedUp",
     "requestPlace",
     "record",
   ] as const;
@@ -1452,6 +1454,7 @@ describe("authorize, for any caller, action and store failure", () => {
             creatorUserId: SOMEONE_ELSE,
             creatorApiKeyId: null,
           }),
+        cleanedUp: () => read("cleanedUp", null),
         requestPlace: () => read("requestPlace", at),
       },
       decisions: { record: () => read("record", undefined) },

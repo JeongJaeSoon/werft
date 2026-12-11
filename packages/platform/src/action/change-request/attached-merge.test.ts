@@ -287,7 +287,11 @@ function harness(
   const receipts: PullRequestReceipt[] = [];
   const service = createPullRequestService({
     authorization: createAuthorizationPolicy({
-      sessions: { visibleTo: async () => true, originOf: async () => null },
+      sessions: {
+        visibleTo: async () => true,
+        originOf: async () => null,
+        cleanedUp: async () => null,
+      },
     }),
     catalog: CATALOG,
     gate,

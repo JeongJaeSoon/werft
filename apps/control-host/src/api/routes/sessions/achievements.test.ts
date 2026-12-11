@@ -947,6 +947,7 @@ describe("a session's achievements", () => {
                   creatorUserId: OTHER_USER,
                   creatorApiKeyId: null,
                 }),
+                cleanedUp: async () => null,
               },
             }),
             store: {
@@ -1180,6 +1181,7 @@ describe("POST /v1/achievements/{id}/review", () => {
                 creatorUserId: OTHER_USER,
                 creatorApiKeyId: null,
               }),
+              cleanedUp: async () => null,
             },
             agents: {
               async agentOf(_workspace, resource) {

@@ -191,6 +191,7 @@ function app(
           creatorUserId: options.startedBy ? null : ISSUER,
           creatorApiKeyId: options.startedBy ?? null,
         }),
+        cleanedUp: async () => null,
       },
     }),
     store,
