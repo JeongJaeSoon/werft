@@ -96,7 +96,6 @@ import {
   createPostgresWorkspaceKeyStore,
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
-  createProviderLine,
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
@@ -108,7 +107,6 @@ import {
   moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
-  providerExchangeStores,
   readSettingsGeneration,
   recordInstallationHostsHeld,
   recordPackageHold,
@@ -130,7 +128,6 @@ import {
 } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
-  admitsReservations,
   CATALOG_REFRESH_MS,
   conversationCallGates,
   createAchievementJudge,
@@ -202,7 +199,6 @@ import {
   createWorkspaceMcpService,
   derivedSecretKey,
   messageOf,
-  providerExchangesOf,
   publicUpstreamJudge,
   registryCatalog,
   resolveAgentRelease,
@@ -224,6 +220,7 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import {
   wireAppBotUsers,
@@ -2188,16 +2185,11 @@ const authorizerListener =
                   logger,
                   // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
-                  exchanges: providerExchangesOf({
-                    ...providerExchangeStores(db, {
-                      admits: async () =>
-                        admitsReservations(
-                          await installationConfig.sessionBudget(),
-                        ),
-                    }),
+                  ...wireEgressLedgers({
+                    db,
                     logger,
+                    sessionBudget: installationConfig.sessionBudget,
                   }),
-                  ...createProviderLine(db),
                   ...(githubMcpGrantKey === null
                     ? {}
                     : {

@@ -696,7 +696,7 @@ describe("request body bytes in flight", () => {
     for (const one of held) expect((await one).status).toBe(401);
   });
 
-  test("a call sent after a 503 for its room's bytes, down the same kept connection, is answered as its own, however the refused body came", async () => {
+  test("a 503 for its room's bytes ends its connection, however the refused body came, and a call on a new connection is answered as its own", async () => {
     const up = provider();
     const { auth, answer } = heldTools(up.port);
     const server = proxy(auth.url, up.port, { bodyRooms: { other: 100 } });
@@ -706,15 +706,16 @@ describe("request body bytes in flight", () => {
     const body = rpc(80);
     const chunk = `50\r\n${body}\r\n`;
     const head = `POST /mcp/docs HTTP/1.1\r\nhost: proxy\r\nauthorization: Bearer ${tokenOf()}\r\n`;
-    const next = `POST /provider/v1/messages HTTP/1.1\r\nhost: proxy\r\nx-api-key: ${tokenOf()}\r\ncontent-length: ${BODY.length}\r\n\r\n${BODY}`;
-    // Sent before the 503, and after it ahead of the next call.
+    // The refused body whole, by its length and chunked, and one still owed
+    // its last chunk when the 503 comes.
     const ways = [
-      [`${head}content-length: 80\r\n\r\n${body}`, ""],
-      [`${head}transfer-encoding: chunked\r\n\r\n${chunk}0\r\n\r\n`, ""],
-      [`${head}transfer-encoding: chunked\r\n\r\n${chunk}`, "0\r\n\r\n"],
+      `${head}content-length: 80\r\n\r\n${body}`,
+      `${head}transfer-encoding: chunked\r\n\r\n${chunk}0\r\n\r\n`,
+      `${head}transfer-encoding: chunked\r\n\r\n${chunk}`,
     ];
-    for (const [before, after] of ways) {
+    for (const refused of ways) {
       let got = "";
+      let ended = false;
       const socket = await Bun.connect({
         hostname: "127.0.0.1",
         port: server.port,
@@ -722,17 +723,23 @@ describe("request body bytes in flight", () => {
           data(_, bytes) {
             got += new TextDecoder().decode(bytes);
           },
+          end() {
+            ended = true;
+          },
+          close() {
+            ended = true;
+          },
         },
       });
-      socket.write(before ?? "");
+      socket.write(refused);
       await until(() => got.includes("\r\n\r\n"));
       expect(got).toStartWith("HTTP/1.1 503 Service Unavailable\r\n");
       expect(got).toContain("\r\nConnection: close\r\n");
-      got = "";
-      socket.write(`${after}${next}`);
-      await until(() => got.includes("\r\n\r\n"));
-      expect(got).toStartWith("HTTP/1.1 200 OK\r\n");
+      // Bun ends a connection whose answer says close: what is still owed
+      // of the refused body can never be read as the next request.
+      await until(() => ended);
       socket.end();
+      expect((await messages(server.port, tokenOf())).status).toBe(200);
     }
     answer();
     expect((await held).status).toBe(401);
