@@ -63,6 +63,7 @@ import {
   createPostgresSecretStore,
   createPostgresSessionAttributionStore,
   createPostgresSessionControl,
+  createPostgresSessionFleet,
   createPostgresSessionOutcomes,
   createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
@@ -793,8 +794,7 @@ const agents = createAgentService({
   catalog,
   credentials: credentialBindings,
   githubSettings: githubSettingsStore,
-  repositoryCeiling: (workspaceId) =>
-    workspaceRepositoryCeiling(db, workspaceId),
+  repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
   keys: createPostgresWorkspaceKeyStore(db),
   runtimes: installedRuntimeVersions,
@@ -805,6 +805,7 @@ const agents = createAgentService({
     logger,
   }),
   extensions: extensionDeps,
+  fleet: createPostgresSessionFleet(db),
 });
 const sessionReader = createPostgresSessionReader(db, {
   logger,
@@ -829,6 +830,7 @@ const sessions = createSessionService({
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
   place: sessionPlace,
+  fleet: createPostgresSessionFleet(db),
 });
 const sessionOutputs = createSessionOutputService({
   sessions,
@@ -1004,8 +1006,7 @@ const {
   installStates: slackInstallStore,
   consoleOrigin,
   eventsPublicUrl: slackEventsBase,
-  appKind: (workspaceId, slackAppId) =>
-    slackAppKind(db, workspaceId, slackAppId),
+  appKind: (ws, appId) => slackAppKind(db, ws, appId),
   activeReleaseWarning: slackActiveReleaseWarning,
   logger,
 });
@@ -1519,8 +1520,7 @@ const githubRepositories = createGitHubRepositoryService({
   pins: githubPins,
   directory: githubAppDirectory,
   agents: agentStore,
-  repositoryCeiling: (workspaceId) =>
-    workspaceRepositoryCeiling(db, workspaceId),
+  repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   changed: () => catalogRegistry.refresh(),
 });
 const githubInstallations = createPostgresGitHubInstallationStore(db);

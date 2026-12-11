@@ -2753,8 +2753,10 @@ const lineLimit = 1500;
 
 /**
  * What is wrong with the line counts of the product files: a file past its
- * cap (the limit for a file not listed), a cap above the file's size, and a
- * cap for a file that is gone.
+ * cap (the limit for a file not listed), an entry for a file at 1,500 lines
+ * or fewer, and a cap for a file that is gone. A file under its cap passes:
+ * baseline-ratchet.ts holds it to the line count of the main it merges onto,
+ * so a pull request that shrinks a file need not touch the baseline.
  */
 export function lineCapFailures(
   lines: Readonly<Record<string, number>>,
@@ -2772,10 +2774,6 @@ export function lineCapFailures(
       failures.push(`${file} has ${count} lines; its cap is ${cap}`);
     } else if (count <= lineLimit) {
       failures.push(`${file} has ${count} lines; delete its lineCap entry`);
-    } else if (count < cap) {
-      failures.push(
-        `${file} shrank to ${count} lines; lower its lineCap to ${count}`,
-      );
     }
   }
   for (const file of Object.keys(caps))
@@ -2804,7 +2802,7 @@ describe("architecture", () => {
     ).toEqual([]);
   }, 60_000);
 
-  test("the line cap catches growth, a new long file, and a stale entry", () => {
+  test("the line cap catches growth, a new long file, and a stale entry, and lets a file shrink", () => {
     const caps = { "a.ts": 2000, "gone.ts": 1600 };
     expect(lineCapFailures({ "a.ts": 2000 }, caps)).toEqual([
       "gone.ts is gone; delete its lineCap entry",
@@ -2814,10 +2812,7 @@ describe("architecture", () => {
     ]);
     expect(
       lineCapFailures({ "a.ts": 1999, "gone.ts": 1600, "b.ts": 1501 }, caps),
-    ).toEqual([
-      "a.ts shrank to 1999 lines; lower its lineCap to 1999",
-      "b.ts has 1501 lines; a new file may have 1500",
-    ]);
+    ).toEqual(["b.ts has 1501 lines; a new file may have 1500"]);
     expect(lineCapFailures({ "a.ts": 1500, "gone.ts": 1600 }, caps)).toEqual([
       "a.ts has 1500 lines; delete its lineCap entry",
     ]);
