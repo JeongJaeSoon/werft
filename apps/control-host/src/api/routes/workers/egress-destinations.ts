@@ -12,14 +12,14 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export function registerEgressDestinationRoutes(
   router: ApiRouter,
   service: EgressDestinationService,
 ) {
   apiRoute(router, "listEgressDestinations", async (context) => {
-    const listed = await mapped(() => service.list(context.get("caller")));
+    const listed = await service.list(context.get("caller"));
     return jsonWithSchema(context, egressDestinationListSchema, listed);
   });
 
@@ -28,8 +28,9 @@ export function registerEgressDestinationRoutes(
       context,
       createEgressDestinationRequestSchema,
     );
-    const { destination, created } = await mapped(() =>
-      service.add(context.get("caller"), body),
+    const { destination, created } = await service.add(
+      context.get("caller"),
+      body,
     );
     return jsonWithSchema(
       context,
@@ -41,9 +42,7 @@ export function registerEgressDestinationRoutes(
 
   apiRoute(router, "deleteEgressDestination", async (context) => {
     const params = requireParams(context, egressDestinationParamsSchema);
-    const deleted = await mapped(() =>
-      service.remove(context.get("caller"), params.id),
-    );
+    const deleted = await service.remove(context.get("caller"), params.id);
     return jsonWithSchema(
       context,
       deleteEgressDestinationResponseSchema,
