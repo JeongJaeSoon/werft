@@ -108,6 +108,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     docs: [
       "agents/instructions-and-roles",
       "run-server/self-hosting/reference/configuration",
+      "agents/skills",
     ],
     not: "claude mcp add, or editing an MCP config file",
   },

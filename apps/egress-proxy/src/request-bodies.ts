@@ -1,7 +1,7 @@
 /** Credential route request bodies: whose room they are held in, and how they are read. */
 import { readFileSync } from "node:fs";
-import type { EgressPurpose } from "./credential.ts";
 import type { ProxyLogger } from "./logger.ts";
+import type { EgressPurpose } from "./purposes.ts";
 
 /**
  * Request body bytes all routes that are neither the object store nor a

@@ -64,7 +64,7 @@ spec:
         - name: upgrade-check
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          args: ["bun", "run", "apps/control-host/src/api/upgrade-check.ts"]
+          args: ["bun", "run", "apps/control-host/src/cli/upgrade-check.ts"]
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
             {{- range $images }}

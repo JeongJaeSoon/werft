@@ -94,10 +94,12 @@ export type ConversationCallResult<T> =
       status: number;
       retryable: boolean;
       /**
-       * A 429's `retry-after` in seconds, else its reset, when it gave one;
-       * read up to RETRY_AFTER_READ_RANGE_MS.
+       * A 429's, a 529's or a busy 503's `retry-after` in seconds, else its
+       * reset, when it gave one; read up to RETRY_AFTER_READ_RANGE_MS.
        */
       retryAfterMs?: number;
+      /** A 503 that turned the call away for load (busy503). */
+      busy?: true;
     }
   // Not JSON, not a Messages answer, or text `parse` did not take.
   | { outcome: "malformed"; callId: ConversationCallId; retryable: false };
@@ -192,13 +194,18 @@ export function createConversationCallExecutor(deps: {
         });
       } catch (error) {
         if (error instanceof OutboundRefusedError) {
-          const { status, timedOut } = error.detail;
+          const { status, timedOut, headers, text } = error.detail;
           if (error.reason === "answered" && status !== undefined) {
+            const busy = status === 503 && busy503(headers, text);
+            const retryAfter =
+              (status === 529 || busy) && headers ? waitAskedMs(headers) : null;
             return failed({
               outcome: "provider_error",
               callId,
               status,
               retryable: true,
+              ...(busy ? { busy } : {}),
+              ...(retryAfter === null ? {} : { retryAfterMs: retryAfter }),
             });
           }
           if (timedOut === true) {
@@ -208,13 +215,8 @@ export function createConversationCallExecutor(deps: {
         return failed({ outcome: "unreachable", callId, retryable: true });
       }
       if (response.status < 200 || response.status > 299) {
-        const read =
-          response.status === 429
-            ? (retryAfterMs(response.headers.get("retry-after")) ??
-              resetAfterMs(response.headers))
-            : null;
         const retryAfter =
-          read === null ? null : Math.min(read, RETRY_AFTER_READ_RANGE_MS);
+          response.status === 429 ? waitAskedMs(response.headers) : null;
         return failed({
           outcome: "provider_error",
           callId,
@@ -244,10 +246,53 @@ export type ConversationCallExecutor = ReturnType<
 >;
 
 /**
+ * Whether the provider turned the call away for its limits, which is waited
+ * out and never counted as a try: a 429, a 529 (overloaded), or a busy 503
+ * (busy503). Any other 503 stays a failure.
+ */
+export function providerLimited<T>(
+  result: ConversationCallResult<T>,
+): result is Extract<ConversationCallResult<T>, { outcome: "provider_error" }> {
+  return (
+    result.outcome === "provider_error" &&
+    (result.status === 429 || result.status === 529 || result.busy === true)
+  );
+}
+
+/** The error types a provider's 503 names when it turns calls away for load. */
+const BUSY_ERROR_TYPES: ReadonlySet<unknown> = new Set([
+  "overloaded_error",
+  "rate_limit_error",
+]);
+
+/**
+ * Whether a provider's 503 turned the call away for its load: it said when
+ * to come back, or its body named the overload or a rate limit.
+ */
+function busy503(headers: Headers | undefined, text: string | undefined) {
+  if (headers?.has("retry-after")) return true;
+  try {
+    const { error } = JSON.parse(text ?? "") as {
+      error?: { type?: unknown } | null;
+    };
+    return BUSY_ERROR_TYPES.has(error?.type);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * How far ahead a 429's `retry-after` or reset is read: a wait past it is
  * read as this, so a far one still comes to a date.
  */
 const RETRY_AFTER_READ_RANGE_MS = 300_000;
+
+/** The wait an answer's `retry-after` or reset asked for, in range; null with none. */
+function waitAskedMs(headers: Headers): number | null {
+  const read =
+    retryAfterMs(headers.get("retry-after")) ?? resetAfterMs(headers);
+  return read === null ? null : Math.min(read, RETRY_AFTER_READ_RANGE_MS);
+}
 
 function retryAfterMs(header: string | null): number | null {
   if (header === null || !/^\d+$/.test(header.trim())) return null;

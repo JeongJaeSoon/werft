@@ -32,7 +32,7 @@ import {
   dropTopicIfEmpty,
   dropUnjudgedInputs,
   JUDGMENT_BUFFER_TTL_MS,
-  judgmentSlotFree,
+  judgmentCellFree,
   lockedReadChanges,
   lockJudgingBatch,
   lockTurnTopic,
@@ -40,7 +40,7 @@ import {
   type ReadMessage,
   sessionWorkClosed,
   tallyStaleTurn,
-  tellSlotFreed,
+  tellCellFreed,
   threadWorkAdmission,
   turnOutOnTopic,
   turnOutOnTopicSince,
@@ -103,7 +103,7 @@ async function gateOpenIn(
 /**
  * The threads whose replies are being judged at `at`, claimed after `since`
  * and not waiting out a 429, as a count in SQL. A thread's replies are judged
- * one after another, so a thread takes one of the installation's slots.
+ * one after another, so a thread takes one of the installation's cells.
  */
 export const judgedReplyThreads = (since: SQL, at: SQL) => sql`(
   SELECT count(DISTINCT j.agent_id::text || ':'
@@ -388,7 +388,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             SET waiting_until = ${stamp(until)}
             WHERE ${claimedThreadOf(on.reply)}`);
         }
-        await tellSlotFreed(tx);
+        await tellCellFreed(tx);
       });
     },
 
@@ -408,7 +408,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           WHERE ${claimedThreadOf(on.reply)}`);
       };
       // The thread's other claimed replies of one that ends without its
-      // retry wait unclaimed again: their claim asks for the slot and the
+      // retry wait unclaimed again: their claim asks for the cell and the
       // thread anew, and reads what was said meanwhile.
       const unclaimRest = async (tx: Database) => {
         if ("batch" in on) return;
@@ -420,8 +420,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       // It asks not counted itself, as a claim does: given back before the
       // ask, in a statement of its own. A row written twice in one
       // transaction has its key checks made again, and those would wait
-      // under the slots' lock.
-      if (line.slots !== undefined) await giveBack(db, stamp(line.until));
+      // under the cells' lock.
+      if (line.cells !== undefined) await giveBack(db, stamp(line.until));
       return db.transaction(async (tx) => {
         if ("reply" in on) {
           const [thread] = rowsOf<{ topic_id: string | null }>(
@@ -454,13 +454,13 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                 tx,
                 sql`j.claimed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)}`,
               );
-              await tellSlotFreed(tx);
+              await tellCellFreed(tx);
               return false;
             }
           }
         }
-        if (line.slots !== undefined) {
-          // Its rows are locked before the slots' lock, which is taken last:
+        if (line.cells !== undefined) {
+          // Its rows are locked before the cells' lock, which is taken last:
           // the write that takes them back waits on nothing under it.
           if ("batch" in on) await lockJudgingBatch(tx, on.batch);
           else {
@@ -468,9 +468,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               SELECT 1 FROM conversation_judgments j
               WHERE ${claimedThreadOf(on.reply)} FOR UPDATE OF j`);
           }
-          if (!(await judgmentSlotFree(tx, at, line.slots))) {
-            // A lease that counted it back in its slot meanwhile looks again.
-            await tellSlotFreed(tx);
+          if (!(await judgmentCellFree(tx, at, line.cells))) {
+            // A lease that counted it back in its cell meanwhile looks again.
+            await tellCellFreed(tx);
             return "waiting";
           }
         }
@@ -779,13 +779,13 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               rest.push(row);
             }
           }
-          if (options.slots !== undefined) {
+          if (options.cells !== undefined) {
             // A thread's replies are of one channel: its window's lock goes
-            // before the slots', which is taken last.
+            // before the cells', which is taken last.
             if ([head, ...rest].some((row) => row.grade === "m1_engaged")) {
               await lockChannelWindow(tx, head);
             }
-            if (!(await judgmentSlotFree(tx, at, options.slots))) return null;
+            if (!(await judgmentCellFree(tx, at, options.cells))) return null;
           }
           const thread = [head, ...rest];
           // A person's reply is judged whatever the channel's window holds;
@@ -977,8 +977,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       };
       try {
         return await db.transaction(async (tx) => {
-          // However it ends, the reply's judgment gives its slot back.
-          await tellSlotFreed(tx);
+          // However it ends, the reply's judgment gives its cell back.
+          await tellCellFreed(tx);
           const [ts] = row.refs;
           const { read } = options;
           // A held reply's text is in the buffer; a bound one's is kept

@@ -1,7 +1,4 @@
 import {
-  INSTALLATION_CONFIG,
-  type InstallationLimitsResponse,
-  type MemberLimitsResponse,
   type SessionUsageResponse,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
   USAGE_TOOLS_LIMIT,
@@ -23,11 +20,6 @@ import {
   type UsageToolsResponse,
 } from "@werft-ai/contracts";
 import {
-  EXECUTION_QUEUE_HISTORY_MINUTE_SEC,
-  EXECUTION_QUEUE_WINDOW_SEC,
-  type ExecutionQueueFlow,
-} from "@werft-ai/contracts/execution-queue";
-import {
   type AuthorizationPolicy,
   type Caller,
   requirePermitted,
@@ -35,11 +27,14 @@ import {
 } from "../access-control/index.ts";
 import {
   budgetExceeded,
+  createLimitsService,
+  decimalUsd,
   type InstallationLimits,
+  queuedInputEcho,
   readSetting,
+  requireInstallationReader,
   type SessionLimits,
   type Setting,
-  STORAGE_ACCOUNTED_CONTENT,
   sessionBudgetOf,
 } from "../limits/index.ts";
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
@@ -54,21 +49,9 @@ import type {
   UsageReader,
   UsageSummaryFilter,
   UsageSummaryRecord,
+  UsageToolRecord,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
-
-/**
- * A limit as a decimal string without rounding it: the parser accepts more
- * precision than `sessions.cost_usd` keeps, and a limit shown rounded would
- * disagree with the comparison the gates make.
- */
-export function decimalUsd(value: number): string {
-  const text = String(value);
-  const exponent = /^(\d)(?:\.(\d+))?e-(\d+)$/.exec(text);
-  if (!exponent) return text;
-  const [, lead, fraction = "", power] = exponent;
-  return `0.${"0".repeat(Number(power) - 1)}${lead}${fraction}`;
-}
 
 // The rollup stops each column at the largest safe integer, as
 // provider_tokens stops; their sums stop there too rather than break the
@@ -131,44 +114,13 @@ function breakdownRowCost(figures: UsageBreakdownFiguresRecord): string | null {
     : figures.costUsd;
 }
 
-type UsageToolRow = UsageToolsResponse["tools"][number];
-
-function top(
-  tools: readonly UsageToolRow[],
-  rank: (tool: UsageToolRow) => number,
-): UsageToolRow | undefined {
-  let best: UsageToolRow | undefined;
-  for (const tool of tools) {
-    const score = rank(tool);
-    if (score <= 0) continue;
-    if (
-      best === undefined ||
-      score > rank(best) ||
-      (score === rank(best) && tool.name < best.name)
-    ) {
-      best = tool;
-    }
-  }
-  return best;
-}
-
-/**
- * The tool taking the most time in all, the one failing at the highest rate
- * and the one slowest per call (median), ties to the first name. A kind no
- * tool qualifies for (no time, no failure) is left out.
- */
-export function toolFindings(
-  tools: readonly UsageToolRow[],
-): UsageToolsResponse["findings"] {
-  const picks = [
-    ["most_time", top(tools, (t) => t.total_ms)],
-    ["fails_often", top(tools, (t) => t.failed / t.calls)],
-    ["slowest", top(tools, (t) => t.median_ms)],
-  ] as const;
-  return picks.flatMap(([kind, tool]) =>
-    tool ? [{ kind, name: tool.name }] : [],
-  );
-}
+const toolFigures = (row: Omit<UsageToolRecord, "name" | "description">) => ({
+  calls: row.calls,
+  failed: row.failed,
+  total_ms: row.totalMs,
+  median_ms: row.medianMs,
+  max_ms: row.maxMs,
+});
 
 export function createUsageService(deps: {
   authorization: AuthorizationPolicy;
@@ -179,22 +131,10 @@ export function createUsageService(deps: {
 }) {
   const { authorization, reader } = deps;
   const limitsNow = () => readSetting(deps.limits);
-  // The saved setting, echoed in the fields old clients still read; it
-  // enforces nothing.
-  const queuedInputEcho = (limits: SessionLimits) =>
-    limits.queuedInputLimitPerSession ??
-    INSTALLATION_CONFIG.queued_input_limit_per_session.default;
   const unknownPriceFigures = (record: UnknownPriceUsageRecord) => ({
     call_count: record.callCount,
     token_count: saturated(record.tokens),
   });
-
-  function requireInstallationReader(actor: Caller) {
-    return requirePermitted(authorization, actor, "usage.installation_read", {
-      kind: "workspace",
-      id: actor.ownerId,
-    });
-  }
 
   // A personal key adds up its creator's sessions, the ones made in the
   // console included; a key nobody created adds up its own.
@@ -203,7 +143,7 @@ export function createUsageService(deps: {
     scope: "installation" | "me",
   ): Promise<UsageSummaryFilter> {
     if (scope === "installation") {
-      await requireInstallationReader(actor);
+      await requireInstallationReader(authorization, actor);
       return { kind: "installation" };
     }
     await requirePermitted(authorization, actor, "session.read", {
@@ -244,93 +184,7 @@ export function createUsageService(deps: {
   }
 
   return {
-    // Settings only, with nobody's usage, so every signed-in member's; a key
-    // is not a member.
-    async getMemberLimits(actor: Caller): Promise<MemberLimitsResponse> {
-      if (actor.actor?.principal.kind !== "user") {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "Only a signed-in member reads its session limits",
-        );
-      }
-      await requirePermitted(authorization, actor, "session.read", {
-        kind: "session",
-        id: null,
-      });
-      const limits = await limitsNow();
-      return {
-        scope: "me",
-        refreshed_at: new Date().toISOString(),
-        limits: {
-          queued_input_limit_per_session: queuedInputEcho(limits),
-          max_turn_seconds: limits.maxTurnSeconds,
-          session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
-          session_token_limit: limits.sessionTokenLimit,
-        },
-      };
-    },
-
-    // Every owner's turns, so the installation readers' alone, as the limits.
-    async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
-      await requireInstallationReader(actor);
-      const flow = await reader.executionQueueFlow(EXECUTION_QUEUE_WINDOW_SEC);
-      return {
-        window_sec: EXECUTION_QUEUE_WINDOW_SEC,
-        refreshed_at: flow.readAt.toISOString(),
-        ended_turns: flow.endedTurns === 0 ? null : flow.endedTurns,
-        claim_wait_p95_ms: flow.claimWaitP95Ms,
-        history: {
-          from: flow.history.from.toISOString(),
-          minute_sec: EXECUTION_QUEUE_HISTORY_MINUTE_SEC,
-          sessions_in_line: flow.history.sessionsInLine,
-          execution_slots_used: flow.history.executionSlotsUsed,
-          execution_slot_limit: flow.history.executionSlotLimit,
-        },
-      };
-    },
-
-    // Summed over every owner, so the installation owner's alone.
-    async getInstallationLimits(
-      actor: Caller,
-    ): Promise<InstallationLimitsResponse> {
-      await requireInstallationReader(actor);
-      const limits = await limitsNow();
-      const usage = await reader.installationUsage(sessionBudgetOf(limits));
-      return {
-        scope: "installation",
-        refreshed_at: usage.readAt.toISOString(),
-        limits: {
-          execution_slot_limit: limits.executionSeats.seats,
-          execution_seats_basis: limits.executionSeats.basis,
-          queued_input_limit_per_session: queuedInputEcho(limits),
-          storage_limit_bytes: limits.storageLimitBytes,
-          max_turn_seconds: limits.maxTurnSeconds,
-          session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
-          session_token_limit: limits.sessionTokenLimit,
-          provider_max_retries: limits.providerMaxRetries,
-        },
-        usage: {
-          execution_slots_used: usage.executionSlotsUsed,
-          sessions_in_line: usage.sessionsInLine,
-          sessions_waiting_after_slot_return: usage.sessionsAfterSlotReturn,
-          queued_input_count: usage.queuedInputCount,
-          storage: {
-            used_bytes: usage.storageUsedBytes,
-            accounted_content: [...STORAGE_ACCOUNTED_CONTENT],
-            updated_at: usage.storageUpdatedAt?.toISOString() ?? null,
-          },
-          outputs: {
-            used_bytes: usage.outputsUsedBytes,
-            updated_at: usage.outputsUpdatedAt?.toISOString() ?? null,
-            complete: usage.outputsComplete,
-          },
-          archived_events: {
-            used_bytes: usage.archivedEventsBytes,
-            updated_at: usage.archivedEventsUpdatedAt?.toISOString() ?? null,
-          },
-        },
-      };
-    },
+    ...createLimitsService(deps),
 
     async getUsageSummary(
       actor: Caller,
@@ -689,27 +543,29 @@ export function createUsageService(deps: {
       query: UsageToolsQuery,
     ): Promise<UsageToolsResponse> {
       const filter = await filterFor(actor, query.scope);
-      const rows = await reader.usageTools(
-        filter,
-        {
-          period: {
-            since: query.since,
-            ...(query.until === undefined ? {} : { until: query.until }),
-          },
-          ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
+      const tools = {
+        period: {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
         },
-        USAGE_TOOLS_LIMIT,
-      );
-      const tools = rows.map((row) => ({
-        name: row.name,
-        calls: row.calls,
-        failed: row.failed,
-        total_ms: row.totalMs,
-        median_ms: row.medianMs,
-        max_ms: row.maxMs,
-        description: row.description ?? null,
-      }));
-      return { tools, findings: toolFindings(tools) };
+        ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
+      };
+      const [rows, findings] = await Promise.all([
+        reader.usageTools(filter, tools, USAGE_TOOLS_LIMIT),
+        reader.usageToolFindings(filter, tools),
+      ]);
+      return {
+        tools: rows.map((row) => ({
+          name: row.name,
+          ...toolFigures(row),
+          description: row.description ?? null,
+        })),
+        findings: findings.map((finding) => ({
+          kind: finding.kind,
+          name: finding.name,
+          figures: toolFigures(finding),
+        })),
+      };
     },
 
     async getUsageToolCalls(

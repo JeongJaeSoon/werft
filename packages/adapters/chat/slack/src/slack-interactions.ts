@@ -19,8 +19,10 @@ import {
   slackBlockActionsPayloadSchema,
   slackInteractionPayloadSchema,
   slackInteractionValueSchema,
+  slackProposalValueSchema,
   slackQuestionViewMetadataSchema,
   slackViewSubmissionPayloadSchema,
+  type TaskProposalStartResult,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -110,6 +112,8 @@ export type SlackInteractionDeps = {
   sessions: Pick<SessionService, "continueTurn" | "startFreshTurn">;
   /** Closes a task from its progress message's buttons. */
   tasks?: Pick<TaskClose, "close">;
+  /** Starts a proposed task for whoever pressed its [Start]. */
+  proposals?: TaskProposalStarter;
   slack: Pick<SlackBotApi, "userInfo"> &
     Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
     Pick<SlackBotSender, "postEphemeral">;
@@ -127,6 +131,34 @@ export type SlackInteractionDeps = {
   defer?: (work: () => Promise<void>) => void;
   /** How long a submitted form waits on its checks before asking again. */
   submitDeadlineMs?: number;
+};
+
+/**
+ * Judges the presser as the task's requester and starts it, or says why not.
+ * The press is only read here; the judgment and the start are behind it.
+ */
+export type TaskProposalStarter = {
+  start(input: {
+    agentId: string;
+    workspaceId: string;
+    teamId: string;
+    slackUserId: string;
+    channelId: string;
+    threadTs: string;
+    messageTs: string;
+    proposalId: string;
+  }): Promise<TaskProposalStartResult>;
+};
+
+// What the presser alone is told when [Start] started nothing.
+const PROPOSAL_NOTICES: Record<
+  TaskProposalStartResult,
+  SlackNoticeMessage | null
+> = {
+  started: null,
+  expired: "proposalExpired",
+  already_started: "proposalAlreadyStarted",
+  unavailable: "proposalUnavailable",
 };
 
 const OK: SlackInteractionResponse = { ok: true };
@@ -619,6 +651,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     payload: SlackBlockActionsPayload,
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
+      return pressProposalStart(agentId, app, payload, action.value);
+    }
     const value = buttonValue(action?.value);
     if (action === undefined || value === null) return ok("ignored");
     const input = {
@@ -752,6 +787,60 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       await show(SLACK_NOTICE_MESSAGES[pressed.locale].failed);
       return ok("failed");
     }
+  }
+
+  /**
+   * [Start] on a proposal: answered at once, then the presser's language is
+   * read and the proposal's starter called once; a press it did not start
+   * tells the presser why.
+   */
+  async function pressProposalStart(
+    agentId: string,
+    app: { workspaceId: string; slackAppId: string; appId: string },
+    payload: SlackBlockActionsPayload,
+    raw: string | undefined,
+  ): Promise<SlackInteractionOutcome> {
+    let proposalId: string;
+    try {
+      proposalId = slackProposalValueSchema.parse(JSON.parse(raw ?? "")).p;
+    } catch {
+      return ok("ignored");
+    }
+    const input = {
+      teamId: payload.team.id,
+      userId: payload.user.id,
+      channelId: payload.channel.id,
+      threadTs: payload.message.thread_ts ?? payload.message.ts,
+    };
+    const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
+    if (botToken === null) return ok("refused:no_bot_token");
+    defer(async () => {
+      const locale = await localeOf(agentId, app, input);
+      const pressed = { agentId, ...app, ...input, botToken, locale };
+      let result: TaskProposalStartResult;
+      try {
+        result =
+          deps.proposals === undefined
+            ? "unavailable"
+            : await deps.proposals.start({
+                agentId,
+                workspaceId: app.workspaceId,
+                teamId: input.teamId,
+                slackUserId: input.userId,
+                channelId: input.channelId,
+                threadTs: input.threadTs,
+                messageTs: payload.message.ts,
+                proposalId,
+              });
+      } catch (error) {
+        failedQuietly(pressed, error);
+        result = "unavailable";
+      }
+      const told = PROPOSAL_NOTICES[result];
+      if (told !== null) await notice(pressed, told);
+      handled(agentId, ok(`proposal:${result}`));
+    });
+    return ok("accepted");
   }
 
   async function actOn(

@@ -16,7 +16,7 @@ import type { Database } from "../queries.ts";
 import {
   pendingRequests,
   queueMessages,
-  sessions,
+  type sessions,
   turnContinuations,
   turns,
 } from "../schema.ts";

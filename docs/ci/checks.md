@@ -47,7 +47,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | --- | --- | --- | --- |
 | `changes` | 바뀐 경로로 이 run의 계획을 낸다. PR은 checkout한 merge의 두 번째 부모가 PR head이면 첫 부모(그때의 main)와 diff하고, 아니면 전체 검증을 한다. 읽을 수 없는 base는 PR을 실패시킨다 | 항상 | 1분 / 3분 |
 | `check (static)` | `bun run typecheck`, `bun run lint`, 제3자 고지 파일이 lockfile과 맞는다, 가져온 UI의 이름이 제 폴더 밖에 없다 | 모든 PR. 재사용하지 않은 main push | 6분 / 9분 |
-| `baseline-ratchet` | `tests/architecture.baseline.ts`와 `tests/table-owners.baseline.ts`의 목록이 PR이 병합될 main보다 커지지 않았다. 커졌으면 PR에 `baseline-grows` label이 있어야 지나간다. label은 돌 때 읽으므로, label을 붙인 뒤 `gh run rerun <run id> --failed`로 이 job과 `check`만 다시 돌린다 | 모든 PR. PR이 아닌 run에서는 돌지 않고, `check`는 PR에서 이 job의 성공만, 그 밖에서는 생략만 받는다 | 1분 / 3분 |
+| `baseline-ratchet` | `tests/architecture.baseline.ts`의 목록이 PR이 병합될 main보다 커지지 않았다. 커졌으면 PR에 `baseline-grows` label이 있어야 지나간다. label은 돌 때 읽으므로, label을 붙인 뒤 `gh run rerun <run id> --failed`로 이 job과 `check`만 다시 돌린다 | 모든 PR. PR이 아닌 run에서는 돌지 않고, `check`는 PR에서 이 job의 성공만, 그 밖에서는 생략만 받는다 | 1분 / 3분 |
 | `docs-checks` | `tests/`의 저장소 정책·문서 시험 | 문서만 바꾼 PR과 push | 6분 / 12분 |
 | `check (<묶음>)` | `surface` domain이 맡지 않는 시험을 여섯 묶음으로(`unit: packages`, `unit: db`, `unit: db sessions, conversations, scheduler`, `unit: worker, web`, `unit: control Slack`, `unit: other apps, tests`). 묶음은 바뀐 경로가 닿는 domain의 시험 파일이 든 것만 돈다. 이 선택은 integration domain을 고르는 `integration-jobs.ts select`를 그대로 쓴다. web 경로만 바뀌면 `db`·`sessions` domain에 닿지 않아 두 db 묶음은 돌지 않는다. 바뀐 경로를 읽지 못하면 모든 묶음이 돈다. main push는 묶음을 고르지 않고 다 돈다. 패키지 시험이 import 없이 `apps/`나 저장소 루트를 훑으면 이 선택이 못 보므로 그런 시험은 `tests/`에 둔다 | web console만 바꾼 PR과 push, `only: check`로 손으로 돌린 run(묶음을 고르지 않고 다 돈다) | 11분 / 20분 |
 | `integration (<domain>)` | [integration의 구성원](#integration의-구성원)과 같은 job이다. `check`도 읽는다 | 아래 | 아래 |
@@ -120,7 +120,7 @@ PR의 merge를 막지 않는다. 경로가 닿는 PR에서 돌고, 일부는 밤
 
 | gate | PR에서 보지 않는 경로 | 뒤를 받치는 것 |
 | --- | --- | --- |
-| D2 gate | API server·app·readiness, `packages/contracts`, `packages/db/src/schema.ts`, `pool.ts`, `control-shared.ts`. checkpoint·transcript·storage·runtime(`packages/platform/src/checkpoints`, `packages/db/src/checkpoints`, `packages/storage`, `packages/adapters/runtimes`)과 egress proxy | 매일 main head의 run |
+| D2 gate | API server·app·readiness, `packages/contracts`, `packages/db/src/schema.ts`와 그것이 모으는 주인 폴더의 schema 파일, `pool.ts`, `control-shared.ts`. checkpoint·transcript·storage·runtime(`packages/platform/src/checkpoints`, `packages/db/src/checkpoints`, `packages/storage`, `packages/adapters/runtimes`)과 egress proxy | 매일 main head의 run |
 | K8s replicas | API의 세션·이벤트 경로, 세션 store | 다음에 경로가 닿는 PR이나 수동 run. 야간 없음 |
 | K8s upgrade | migration, upgrade hook이 부르는 코드 중 `upgrade-check.ts` 밖의 것, 세션 정지와 복원 | 다음에 경로가 닿는 PR이나 수동 run. 야간 없음 |
 | Keycloak login | 로그인 경로 밖의 API 공통 코드(app, 미들웨어, 설정) | 야간 run |

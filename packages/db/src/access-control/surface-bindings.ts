@@ -473,7 +473,7 @@ async function emergencyStop(
     await enqueueEmergencyStopNotice(tx, {
       ...place,
       receiptId,
-      text: input.text,
+      stoppedBy: right.userId,
     });
     return { outcome: "stopped", binding, receiptId, stopped };
   });

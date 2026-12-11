@@ -171,6 +171,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_workspace_mcp_default_install:
     "Change whether new agents start with a workspace MCP server",
   set_skill_default_install: "Change whether new agents start with a skill",
+  allow_egress_destination: "Add an allowed address",
+  remove_egress_destination: "Remove an allowed address",
   delete_conversation_records: "Delete conversation records",
   set_slack_allowed_bots: "Change Slack allowed bots",
   resolve_unknown_budget: "Release budget reservation with unknown end",
@@ -357,6 +359,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
     "新しいエージェントへのワークスペース MCP サーバーの標準インストールの変更",
   set_skill_default_install:
     "新しいエージェントへのスキルの標準インストールの変更",
+  allow_egress_destination: "許可したアドレスの追加",
+  remove_egress_destination: "許可したアドレスの削除",
   delete_conversation_records: "会話記録の削除",
   set_slack_allowed_bots: "Slack 許可ボットの変更",
   resolve_unknown_budget: "終了が不明な予算予約の解除",

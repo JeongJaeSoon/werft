@@ -15,6 +15,7 @@ import {
   createPostgresLoginMethodStore,
   createPostgresLoginProviderStore,
   createPostgresLoginSettingsStore,
+  DatabaseIdentityStore,
   invites,
   loginMethods,
   loginProviders,
@@ -37,11 +38,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
-import {
-  DatabaseIdentityStore,
-  hashPassword,
-  hashWebSessionToken,
-} from "./auth.ts";
+import { hashPassword, hashWebSessionToken } from "./auth.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import {

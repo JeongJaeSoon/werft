@@ -358,8 +358,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      # The unit tests outside ./tests that read the docs pages as their input.
       - name: Repository policy and documentation tests
-        run: bun test --timeout=15000 ./tests
+        run: >-
+          bun test --timeout=15000 ./tests
+          ./apps/control-host/src/api/werft-docs.test.ts
+          ./apps/control-host/src/api/werft-test-questions.test.ts
+          ./packages/platform/src/extensions/builtin/parts/docs.test.ts
 
   # Integration domains already run every unit test with their services on.
   # Manual checks keep all shards. The web plan runs only the complement

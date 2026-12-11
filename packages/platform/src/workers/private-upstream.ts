@@ -1,4 +1,5 @@
 import type { ConnectionNetwork, EgressUpstream } from "../catalog/index.ts";
+import type { EndpointNetwork } from "../sessions/index.ts";
 
 /** What marking a registered private model endpoint takes from the host. */
 export type PrivateUpstreamGate = {
@@ -34,6 +35,32 @@ export type PublicUpstreamRefusal =
   | "address_not_allowed"
   | "installation_hosts_pending"
   | "unreachable";
+
+/**
+ * A registered public upstream judged at use, as at registration: `public`
+ * only while its name answers public addresses none of the installation's
+ * own; while those cannot be told a public answer waits
+ * (`installation_hosts_pending`) and an internal-network one is refused, and
+ * a name that no longer resolves is `unreachable`. For the grants a session's calls go out under.
+ */
+export function publicUpstreamJudge(
+  network: (endpoint: string) => Promise<EndpointNetwork>,
+): PublicUpstreamGate["judge"] {
+  return async (url) => {
+    const judged = await network(url);
+    if ("network" in judged) {
+      return judged.network === "public" ? "public" : "address_not_allowed";
+    }
+    if (judged.problem === "address_not_allowed") return judged.problem;
+    if (judged.problem === "unreachable") return judged.problem;
+    // An internal-network answer fails the public rules whatever the
+    // installation's own addresses turn out to be.
+    if (judged.problem === "installation_hosts_unavailable") {
+      return "address_not_allowed";
+    }
+    return "installation_hosts_pending";
+  };
+}
 
 /** Said for a public upstream not decided this once; asked again. */
 export const PUBLIC_UPSTREAM_UNDECIDED: Record<

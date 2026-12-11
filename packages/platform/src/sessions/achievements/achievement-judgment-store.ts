@@ -11,6 +11,7 @@ import type {
   SessionAchievement,
 } from "@werft-ai/contracts";
 import type { TeamActor } from "../../access-control/ports/team-store.ts";
+import type { ProviderUsage } from "../../limits/index.ts";
 
 /** Triggers within this of the last one merge into one judgment. */
 export const ACHIEVEMENT_JUDGMENT_QUIET_MS = 120_000;
@@ -280,7 +281,7 @@ export interface JudgmentEgressStore {
   /**
    * Adds one call's use to the judgment's ledger once per exchange; the
    * same report again is `replayed`, other use under its exchange a
-   * `conflict`.
+   * `conflict`. Settles the exchange's open row, if any.
    */
   recordUsage(input: {
     exchangeId: string;
@@ -293,3 +294,58 @@ export interface JudgmentEgressStore {
     | { outcome: "unknown_judgment" }
   >;
 }
+
+/**
+ * The judgment calls the egress proxy opened before calling upstream and
+ * that no usage report has settled yet, as ProviderExchangeLedger is for a
+ * session's. No budget is judged here: the daily judgment budget is judged
+ * when the token is authorized, and an open row never adds to it.
+ */
+export interface JudgmentExchangeLedger {
+  open(input: JudgmentExchangeInput): Promise<JudgmentExchangeOpenResult>;
+  /** A call the provider did not bill: nothing is charged for it. */
+  release(input: JudgmentExchangeInput): Promise<JudgmentExchangeReleaseResult>;
+  /**
+   * A call cut off after its request was sent and before any answer came:
+   * settled at once at the estimate endedAttemptSettlement makes of the
+   * reserve the open stored, never of the one sent here.
+   */
+  cut(input: JudgmentExchangeInput): Promise<JudgmentExchangeCutResult>;
+}
+
+export type JudgmentExchangeInput = {
+  exchangeId: string;
+  judgmentId: string;
+  reserve: ProviderUsage;
+};
+
+export type JudgmentExchangeOpenResult =
+  // `created`: a new row. `open`: the same open again, its lease extended.
+  | "created"
+  | "open"
+  // A usage report for this exchange, of the same judgment, is already in.
+  | "settled"
+  // Released before this open arrived: nothing counts it.
+  | "released"
+  | "unknown_judgment"
+  // The id is another judgment's, or came with another reserve.
+  | "conflict";
+
+export type JudgmentExchangeReleaseResult =
+  | "released"
+  // Already reported: the report, not the release, decides what it cost.
+  | "settled"
+  | "unknown_judgment"
+  | "conflict";
+
+export type JudgmentExchangeCutResult =
+  // Settled now at the estimate.
+  | { outcome: "estimated"; costUsd: number }
+  // Already reported or settled: what came first decides what it cost.
+  | { outcome: "settled" }
+  // Released first: the provider never billed it.
+  | { outcome: "released" }
+  // No open row of this exchange: nothing was held, nothing is charged.
+  | { outcome: "gone" }
+  | { outcome: "unknown_judgment" }
+  | { outcome: "conflict" };

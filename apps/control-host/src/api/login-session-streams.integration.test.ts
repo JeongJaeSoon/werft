@@ -11,6 +11,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   type Database,
+  DatabaseIdentityStore,
   issueOperatorPasswordReset,
   memberships,
   users,
@@ -35,7 +36,6 @@ import { Pool } from "pg";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
 import {
-  DatabaseIdentityStore,
   generateWebSessionToken,
   hashPassword,
   hashWebSessionToken,

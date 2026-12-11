@@ -26,7 +26,7 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
-  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationCallId,
@@ -46,7 +46,6 @@ import {
   DEFAULT_SURFACE_CEILING,
   GITHUB_CEILING_NONE,
   SESSION_SCOPE_VALUES,
-  SLACK_EMERGENCY_STOP_TEXT,
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
@@ -4150,7 +4149,7 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        slots: CONVERSATION_SLOTS_DEFAULT,
+        cells: CONVERSATION_CELLS_DEFAULT,
       });
       if (turn === null) throw new Error("no turn was queued");
       return turn;
@@ -6880,9 +6879,18 @@ describe.each(ENGINES)(
         [0, 1],
         [0, 0],
       ]);
-      // Its input let go as it ended: nothing is kept for a next try.
-      expect(await queuedOf(fixture)).toEqual([
-        { state: "ended", keptUntil: null },
+      // Its input kept unanswered 7 days from when it was given up, for no
+      // next try.
+      expect(
+        (await queuedOf(fixture)).map((row) => [
+          row.state,
+          row.keptUntil?.toISOString(),
+        ]),
+      ).toEqual([
+        [
+          "ended",
+          new Date(past.getTime() + 7 * 24 * 60 * MINUTE_MS).toISOString(),
+        ],
       ]);
       expect((await mentionTurnsOf(fixture)).map((turn) => turn.state)).toEqual(
         ["no_decision"],
@@ -6931,7 +6939,7 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: back,
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        slots: CONVERSATION_SLOTS_DEFAULT,
+        cells: CONVERSATION_CELLS_DEFAULT,
       });
       if (turn === null) throw new Error("the waiting mention was not taken");
       expect(await decide(turn, "Here it is.")).toMatchObject({
@@ -6975,8 +6983,16 @@ describe.each(ENGINES)(
 
       expect(passes.reduce((sum, pass) => sum + pass.gaveUp, 0)).toBe(1);
       expect(passes.reduce((sum, pass) => sum + pass.retried, 0)).toBe(0);
-      expect(await queuedOf(fixture)).toEqual([
-        { state: "ended", keptUntil: null },
+      expect(
+        (await queuedOf(fixture)).map((row) => [
+          row.state,
+          row.keptUntil?.toISOString(),
+        ]),
+      ).toEqual([
+        [
+          "ended",
+          new Date(past.getTime() + 7 * 24 * 60 * MINUTE_MS).toISOString(),
+        ],
       ]);
       slack.messages.length = 0;
       await sendOutbox();
@@ -7176,7 +7192,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          slots: CONVERSATION_SLOTS_DEFAULT,
+          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
@@ -7247,7 +7263,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          slots: CONVERSATION_SLOTS_DEFAULT,
+          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       slack.messages.length = 0;
@@ -7279,11 +7295,13 @@ describe.each(ENGINES)(
         line(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
-      // Its kept input is let go with it.
-      expect(await taskOfTurn(turn.turn_id)).toMatchObject({
-        nonce: null,
-        keptUntil: null,
-      });
+      // Unanswered: its kept input stays 7 days from that pass, for no try
+      // after it.
+      const kept = await taskOfTurn(turn.turn_id);
+      expect(kept?.nonce).not.toBeNull();
+      const left = (kept?.keptUntil?.getTime() ?? 0) - Date.now();
+      expect(left).toBeGreaterThan(7 * 24 * 60 * 60_000 - 5 * 60_000);
+      expect(left).toBeLessThanOrEqual(7 * 24 * 60 * 60_000);
     });
 
     // Holds the topic's one place with a call of another turn of it.
@@ -7400,7 +7418,7 @@ describe.each(ENGINES)(
             runtimeId: RUNTIME,
             now: at,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            slots: CONVERSATION_SLOTS_DEFAULT,
+            cells: CONVERSATION_CELLS_DEFAULT,
           }),
         ).toBeNull();
         expect(await endings(at)).toMatchObject({
@@ -8161,7 +8179,7 @@ describe.each(ENGINES)(
             runtimeId: RUNTIME,
             now: at,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            slots: CONVERSATION_SLOTS_DEFAULT,
+            cells: CONVERSATION_CELLS_DEFAULT,
           }),
         ).toBeNull();
         expect(await endings(at)).toMatchObject({ retried: 0, gaveUp: 0 });
@@ -8545,7 +8563,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -8648,7 +8665,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -8710,7 +8726,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -8725,7 +8740,7 @@ describe.each(ENGINES)(
       expect(postsIn("100.000100")).toEqual([]);
     });
 
-    test("an account's line written before its input could not go is counted", async () => {
+    test("an account's line written before its input could not go or be kept unanswered is counted", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -8738,7 +8753,9 @@ describe.each(ENGINES)(
       await db.execute(sql`
         CREATE FUNCTION refuse_let_go() RETURNS trigger AS $$
         BEGIN
-          IF OLD.turn_ciphertext IS NOT NULL AND NEW.turn_ciphertext IS NULL THEN
+          IF (OLD.turn_ciphertext IS NOT NULL AND NEW.turn_ciphertext IS NULL)
+            OR (OLD.input_unanswered_at IS NULL
+              AND NEW.input_unanswered_at IS NOT NULL) THEN
             RAISE EXCEPTION 'let go refused';
           END IF;
           RETURN NEW;
@@ -8920,7 +8937,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -8999,7 +9015,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );
@@ -9051,7 +9066,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                text: SLACK_EMERGENCY_STOP_TEXT,
                 managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
@@ -9173,7 +9187,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                text: SLACK_EMERGENCY_STOP_TEXT,
                 managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
@@ -9280,7 +9293,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          slots: CONVERSATION_SLOTS_DEFAULT,
+          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       // Untaken, it is tried again by time: its input is found gone then.
@@ -10655,7 +10668,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          slots: CONVERSATION_SLOTS_DEFAULT,
+          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       // The next mention takes the current path: its own session.
@@ -11790,7 +11803,7 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        slots: CONVERSATION_SLOTS_DEFAULT,
+        cells: CONVERSATION_CELLS_DEFAULT,
       });
     /** The unasked turn the judgment made, queued as the api queues it. */
     const queueUnaskedTurn = async () => {
@@ -15223,7 +15236,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          text: SLACK_EMERGENCY_STOP_TEXT,
           managerRoles: MANAGERS,
         },
       );

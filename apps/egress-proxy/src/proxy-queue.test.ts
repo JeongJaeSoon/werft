@@ -79,6 +79,21 @@ async function flood(
     return answer();
   };
   const upstreamPort = Number(await answer());
+  // On a runner the upstream's port is dialled by more than the proxy: a
+  // retry an earlier test file left running, to a port its own server gave
+  // back and the peers were then given. It sends its request, waits, and
+  // leaves while the scene runs. The peers are to take it for no tunnel's
+  // end, and its leaving for no doing of the proxy's.
+  const stranger = await Bun.connect({
+    hostname: "127.0.0.1",
+    port: upstreamPort,
+    socket: {
+      data() {},
+      open(socket) {
+        socket.write("POST /usage HTTP/1.1\r\nhost: 127.0.0.1\r\n\r\n");
+      },
+    },
+  });
   const proxy = await startEgressProxy({
     selfAddresses: () => [],
     logger: createProxyLogger("error", () => undefined),
@@ -129,6 +144,7 @@ async function flood(
     const bothWays = await level(2 * tunnels);
     expect(await tell(`read ${first}`)).toBe("ok");
     const firstStillHeld = await level(tunnels);
+    stranger.end();
     expect(await tell(`read ${second}`)).toBe("ok");
     const received: unknown = JSON.parse(await tell("report"));
     expect(await peers.exited).toBe(0);

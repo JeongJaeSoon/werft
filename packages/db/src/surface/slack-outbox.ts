@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
-  RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   type SessionEventPayload,
   SLACK_DM_THREAD_REQUIRED_CODE,
@@ -57,7 +56,13 @@ import {
   sql,
 } from "drizzle-orm";
 import { approvalWaitRecipientHolds } from "../access-control/index.ts";
-import { createPostgresPushRequests } from "../action/push-requests.ts";
+import {
+  createPostgresPushRequests,
+  pushDeciderKind,
+  pushIntentActorOf,
+  pushRequesterOf,
+  pushRequestWaiting,
+} from "../action/index.ts";
 import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
@@ -75,7 +80,6 @@ import type { Database } from "../queries.ts";
 import {
   agents,
   linkedAccounts,
-  pushRequests,
   sessionLinks,
   slackApps,
   slackInstallations,
@@ -130,6 +134,7 @@ import {
   sessionNeedsInput,
   sessionOpen,
   sessionPaused,
+  sessionRuntimeKind,
   sessionsJoined,
   startFreshOffered,
   surfacePromptOf,
@@ -154,6 +159,7 @@ import {
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
+import { noticeLocale } from "./notice-locale.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -262,25 +268,6 @@ const starterLocale = sql<UserLocale | null>`(
     ${sessionLinks.createdBy}
   )
 )`;
-
-/**
- * The language a Slack thread's notice is written in: the agent card's, as
- * the release given fixed it, else, its card following the user, the Werft
- * language of the person given (whoever started the session or the turn).
- * Null for neither; the reader falls back to English.
- */
-export function noticeLocale(
-  release: SQL,
-  person: SQL,
-): SQL<UserLocale | null> {
-  return sql<UserLocale | null>`coalesce(
-  (SELECT nr.runtime_config_snapshot ->> 'language'
-   FROM agent_releases nr
-   WHERE nr.id = ${release}
-     AND nr.runtime_config_snapshot ->> 'language' IN (${sqlLiterals(RESPONSE_LANGUAGE_VALUES)})),
-  ${person}
-)`;
-}
 
 // The language the agent answers in, as its worker is told: its release's fixed
 // response language, else, following the user, the thread's. What the work
@@ -406,22 +393,15 @@ const aiLabelOf = (alias: "o" | "st") => {
         OR ${row}.dedupe_key LIKE 'prompt:%'
         OR ${row}.dedupe_key LIKE 'after_turn:%' THEN (
         ${actorOfTurn(alias)})
-      WHEN ${row}.dedupe_key LIKE 'push:%' OR ${row}.dedupe_key LIKE 'action:%' THEN (
-        SELECT CASE WHEN pi.id IS NULL
-            THEN (p.requested_by ->> 'actor_user_id')::uuid
-            ELSE it.actor_id END
-        FROM push_requests p
-        LEFT JOIN push_intents pi ON pi.push_request_id = p.id
-        ${joinTurn("LEFT JOIN", "it", "pi.turn_id")}
-        WHERE p.session_id = ${row}.session_id
-          AND p.id::text = split_part(${row}.dedupe_key, ':',
-            CASE WHEN ${row}.dedupe_key LIKE 'push:%' THEN 3 ELSE 2 END)
-        ORDER BY pi.turn_id LIMIT 1)
-      WHEN ${row}.dedupe_key LIKE 'intent:%' THEN (
-        SELECT it.actor_id FROM push_intents pi
-        ${joinTurn("JOIN", "it", "pi.turn_id")}
-        WHERE pi.session_id = ${row}.session_id
-          AND pi.id::text = split_part(${row}.dedupe_key, ':', 2))
+      WHEN ${row}.dedupe_key LIKE 'push:%' OR ${row}.dedupe_key LIKE 'action:%' THEN ${pushRequesterOf(
+        sql`${row}.session_id`,
+        sql`split_part(${row}.dedupe_key, ':',
+            CASE WHEN ${row}.dedupe_key LIKE 'push:%' THEN 3 ELSE 2 END)`,
+      )}
+      WHEN ${row}.dedupe_key LIKE 'intent:%' THEN ${pushIntentActorOf(
+        sql`${row}.session_id`,
+        sql`split_part(${row}.dedupe_key, ':', 2)`,
+      )}
     END))
   FROM agents a
   WHERE a.id = ${row}.agent_id AND a.conversation_rollout = 'on'
@@ -557,10 +537,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   CASE WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'prompt:%' THEN EXISTS (
     ${answerableRequest(db, promptRequestId(row, "prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'push:%' THEN EXISTS (
-    SELECT 1 FROM push_requests p
-    WHERE p.id::text = ${promptRequestId(row, "push:")}
-      AND p.session_id = ${row}.session_id
-      AND p.state = 'requested'
+    ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
@@ -596,24 +573,14 @@ async function promptCardOf(
     );
     if (push === null) return null;
     display = { kind: "push", ...push };
-    const [facts] = await db
-      .select({
-        principal: sql<
-          string | null
-        >`${pushRequests.decidedBy} -> 'principal' ->> 'kind'`,
-      })
-      .from(pushRequests)
-      .where(eq(pushRequests.id, requestId.toLowerCase()))
-      .limit(1);
-    if (facts !== undefined) {
-      // A Slack press decides as the installation; anyone else is the web's.
-      decidedVia =
-        facts.principal === null
-          ? null
-          : facts.principal === "installation"
-            ? "slack"
-            : "web";
-    }
+    const principal = await pushDeciderKind(db, requestId);
+    // A Slack press decides as the installation; anyone else is the web's.
+    decidedVia =
+      principal === null
+        ? null
+        : principal === "installation"
+          ? "slack"
+          : "web";
   } else if (prefix === "prompt") {
     display = await createPostgresPendingRequests(
       db,
@@ -1612,7 +1579,7 @@ export function createPostgresSlackOutboxStore(
           tt.attempt_id, la.external_user_id AS requester_slack_user_id,
           r.id AS result_id, r.source_sequence AS result_sequence,
           r.previous_id,
-          s.runtime_spec -> 'runtime' ->> 'kind' AS runtime_kind
+          ${sessionRuntimeKind(sessionAlias("s"))} AS runtime_kind
         FROM session_links l
         ${joinSession("s", "l.session_id")}
         JOIN slack_installations i ON i.id = l.installation_id

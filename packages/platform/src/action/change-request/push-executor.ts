@@ -19,9 +19,10 @@ import {
   type GitHubGate,
   GitHubGateError,
   GitHubUnavailableError,
+  type GrantWith,
 } from "../../github/ports/github-gate.ts";
 import { startPolling } from "../../polling.ts";
-import type { GrantWith, RepositoryReadable } from "../ports/capabilities.ts";
+import type { RepositoryReadable } from "../ports/capabilities.ts";
 import type { CommitAttributionLedger } from "../ports/commit-attributions.ts";
 import type { Pushable } from "../ports/git-push.ts";
 import type {

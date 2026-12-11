@@ -159,6 +159,33 @@ describe("워크스페이스 MCP 서버", () => {
     expect(tracker.textContent).toContain("wxyz");
   });
 
+  test("a server no session carries says why, and a server that rides says nothing", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        oauthServer({ session_left_out: "server_too_large" }),
+        bearerServer(),
+      ]),
+    );
+    const wiki = await rowOf("wiki");
+    expect(wiki.textContent).toContain(
+      "도구 목록이 2 MiB를 넘어 이 서버는 어느 세션에도 실리지 않습니다.",
+    );
+    expect(
+      (await rowOf("tracker")).textContent?.includes("세션에도 실리지"),
+    ).toBe(false);
+  });
+
+  test("a server whose tool list was not read to the end says so", async () => {
+    renderAt(
+      PAGE,
+      routes([oauthServer({ session_left_out: "tools_unfinished" })]),
+    );
+    expect((await rowOf("wiki")).textContent).toContain(
+      "도구 목록을 끝까지 읽지 못해 이 서버는 어느 세션에도 실리지 않습니다.",
+    );
+  });
+
   test("the result line is a live region before the first result arrives", async () => {
     renderAt(PAGE, routes([oauthServer()]));
     await rowOf("wiki");

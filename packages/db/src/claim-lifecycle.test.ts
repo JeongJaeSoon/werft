@@ -22,6 +22,7 @@ import * as schema from "./schema.ts";
 import {
   agentReleases,
   agentVersions,
+  receipts,
   sessions,
   turns,
   unassignedSessions,
@@ -29,9 +30,11 @@ import {
   workspaces,
 } from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
+import { takeOverSession } from "./sessions/takeover-marks.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { insertUnreservedLaunch } from "./testing/launches.ts";
+import { idOf, person } from "./testing/people.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -65,13 +68,15 @@ class NonceHoldingBackend implements ExecutionBackend {
   readonly kind = "local_docker" as const;
   readonly containers = new Map<
     string,
-    { intent: LaunchIntent; nonce: string; state: "running" }
+    { intent: LaunchIntent; nonce: string; state: "running" | "terminated" }
   >();
   readonly ensured: LaunchIntent[] = [];
   /** Throws after the credential is minted, like a create that failed. */
   failNextCreate = false;
   /** Containers an isolation contract bump left behind. */
   readonly stale = new Set<string>();
+  /** Runs when a terminate has removed its container, before it returns. */
+  onTerminated: (() => Promise<void>) | undefined;
 
   capabilities() {
     return { suspend: false };
@@ -125,15 +130,24 @@ class NonceHoldingBackend implements ExecutionBackend {
   }
 
   async terminate(ref: ExecutionRef) {
-    return this.containers.delete(keyOf(ref))
-      ? { outcome: "terminated" as const, providerRef: keyOf(ref) }
-      : { outcome: "absent" as const };
+    if (!this.containers.delete(keyOf(ref))) {
+      return { outcome: "absent" as const };
+    }
+    await this.onTerminated?.();
+    return { outcome: "terminated" as const, providerRef: keyOf(ref) };
   }
 
   nonceOf(ref: ExecutionRef): string {
     const container = this.containers.get(keyOf(ref));
     if (!container) throw new Error(`no container for ${keyOf(ref)}`);
     return container.nonce;
+  }
+
+  /** Its worker found nothing to claim and exited. */
+  exit(ref: ExecutionRef): void {
+    const container = this.containers.get(keyOf(ref));
+    if (!container) throw new Error(`no container for ${keyOf(ref)}`);
+    container.state = "terminated";
   }
 }
 
@@ -147,7 +161,10 @@ const silent: SchedulerLogger = {
   warn: () => undefined,
 };
 
-function pass(backend: ExecutionBackend) {
+function pass(
+  backend: ExecutionBackend,
+  options: { launchFailureLimit?: number } = {},
+) {
   return runScheduler({
     backend,
     image: "worker:test",
@@ -155,6 +172,7 @@ function pass(backend: ExecutionBackend) {
     resources: RESOURCES,
     slotLimit: 10,
     store,
+    ...options,
   });
 }
 
@@ -654,5 +672,193 @@ describe("claim lifecycle", () => {
       expect(await row()).toEqual(bound);
       expect((await claim(ref, nonce, announcement)).outcome).toBe("replayed");
     }
+  });
+});
+
+describe("an unclaimed exit", () => {
+  // One failure is the limit here: an exit counted as one fails the input at
+  // once, so a single pass tells counted from given back.
+  const ONE_FAILURE = { launchFailureLimit: 1 };
+
+  /** A session waiting with its input accepted, launched and not claimed. */
+  async function launched(backend: NonceHoldingBackend) {
+    const sessionId = await queuedSession();
+    const receiptId = crypto.randomUUID();
+    await db.insert(receipts).values({
+      id: receiptId,
+      ownerId: "owner-a",
+      operation: "create_session",
+      targetRef: { session_id: sessionId, turn_id: "1" },
+      result: { turn_id: "1", receipt_status: "accepted" },
+    });
+    const [ref] = (await pass(backend, ONE_FAILURE)).launched;
+    if (!ref) throw new Error("nothing launched");
+    return { sessionId, receiptId, ref };
+  }
+
+  async function inputOf(sessionId: string, receiptId: string) {
+    const [session] = await db
+      .select({ status: sessions.status })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    const queued = await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    const [receipt] = await db
+      .select({ status: receipts.status, error: receipts.error })
+      .from(receipts)
+      .where(eq(receipts.id, receiptId));
+    return {
+      session: session?.status,
+      turns: queued.map((turn) => turn.status),
+      receipt,
+    };
+  }
+
+  const markTakeover = (sessionId: string, at: Date | null) =>
+    db
+      .update(sessions)
+      .set({ takeoverRequiredAt: at })
+      .where(eq(sessions.id, sessionId));
+
+  test("after its session was marked for a takeover gives its slot back uncounted with no backoff, keeps the input queued with no LAUNCH_FAILED, and once the takeover is released a new launch is claimed", async () => {
+    const backend = new NonceHoldingBackend();
+    const { sessionId, receiptId, ref } = await launched(backend);
+    await markTakeover(sessionId, new Date());
+    expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("no_session");
+    backend.exit(ref);
+
+    const exited = await pass(backend, ONE_FAILURE);
+    expect(exited.launchesAwaitingTakeover).toEqual([ref]);
+    expect(exited.launchesQuarantined).toEqual([]);
+    expect(exited.launchesBackingOff).toEqual([]);
+    expect(exited.failedLaunches).toEqual([]);
+    expect(exited.reensured).toEqual([]);
+    expect(exited.launched).toEqual([]);
+    const [given] = await launchesOf(sessionId);
+    expect({
+      failures: given?.launchFailureCount,
+      retryAt: given?.launchRetryAt,
+      error: given?.lastLaunchError,
+      released: given?.slotReleasedAt != null,
+    }).toEqual({ failures: 0, retryAt: null, error: null, released: true });
+    expect(
+      (await store.inspectDemand({ limit: 10 })).activeExecutionCount,
+    ).toBe(0);
+    const waiting: Awaited<ReturnType<typeof inputOf>> = {
+      session: "queued",
+      turns: ["queued"],
+      receipt: { status: "accepted", error: null },
+    };
+    expect(await inputOf(sessionId, receiptId)).toEqual(waiting);
+
+    // Out of line while the mark stays: nothing is reserved for it.
+    const held = await pass(backend, ONE_FAILURE);
+    expect(held.launched).toEqual([]);
+    expect(await launchesOf(sessionId)).toHaveLength(1);
+    expect(await inputOf(sessionId, receiptId)).toEqual(waiting);
+
+    await markTakeover(sessionId, null);
+    const [next] = (await pass(backend, ONE_FAILURE)).launched;
+    if (!next) throw new Error("nothing launched after the takeover");
+    expect(next.generation).toBe(ref.generation + 1);
+    expect((await claim(next, backend.nonceOf(next))).outcome).toBe("claimed");
+  });
+
+  test("whose takeover mark is cleared between the give-back teardown and the rebuild is built again as the same launch and claimed, with no failure counted and no LAUNCH_FAILED", async () => {
+    const backend = new NonceHoldingBackend();
+    const { sessionId, receiptId, ref } = await launched(backend);
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+    const manager = await person(db, workspaceId, "admin");
+    await db
+      .update(sessions)
+      .set({ workspaceId, takeoverRequiredAt: new Date() })
+      .where(eq(sessions.id, sessionId));
+    expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("no_session");
+    backend.exit(ref);
+    let takeover: string | undefined;
+    backend.onTerminated = async () => {
+      backend.onTerminated = undefined;
+      takeover = await takeOverSession(db, {
+        sessionId,
+        ownerId: "owner-a",
+        workspaceId,
+        newRequesterId: idOf(manager),
+      });
+    };
+
+    const exited = await pass(backend, ONE_FAILURE);
+    expect(takeover).toBe("taken_over");
+    expect(exited.reensured).toEqual([ref]);
+    expect(exited.launchesAwaitingTakeover).toEqual([]);
+    expect(exited.launchesQuarantined).toEqual([]);
+    expect(exited.launchesBackingOff).toEqual([]);
+    expect(exited.failedLaunches).toEqual([]);
+    const [rebuilt, ...others] = await launchesOf(sessionId);
+    expect(others).toEqual([]);
+    expect({
+      generation: rebuilt?.generation,
+      failures: rebuilt?.launchFailureCount,
+      retryAt: rebuilt?.launchRetryAt,
+      error: rebuilt?.lastLaunchError,
+      released: rebuilt?.slotReleasedAt != null,
+    }).toEqual({
+      generation: ref.generation,
+      failures: 0,
+      retryAt: null,
+      error: null,
+      released: false,
+    });
+
+    expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("claimed");
+    const claimed = await inputOf(sessionId, receiptId);
+    expect(claimed.receipt).toEqual({ status: "accepted", error: null });
+    expect(claimed.session).not.toBe("failed");
+  });
+
+  test("of a session with no takeover mark is still counted as a failed launch", async () => {
+    const backend = new NonceHoldingBackend();
+    const { sessionId, receiptId, ref } = await launched(backend);
+    backend.exit(ref);
+
+    const exited = await pass(backend, ONE_FAILURE);
+    expect(exited.launchesAwaitingTakeover).toEqual([]);
+    expect(exited.launchesQuarantined).toEqual([ref]);
+    const [counted] = await launchesOf(sessionId);
+    expect(counted?.launchFailureCount).toBe(1);
+    const failed = await inputOf(sessionId, receiptId);
+    expect(failed.session).toBe("failed");
+    expect(failed.turns).toEqual(["failed"]);
+    expect(failed.receipt?.status).toBe("failed");
+    expect(failed.receipt?.error).toMatchObject({ code: "LAUNCH_FAILED" });
+  });
+
+  test("of a session that is marked for a takeover and also has its execution revoked is counted as a failed launch, not given back", async () => {
+    const backend = new NonceHoldingBackend();
+    const { sessionId, receiptId, ref } = await launched(backend);
+    await db
+      .update(sessions)
+      .set({
+        takeoverRequiredAt: new Date(),
+        executionRevokedAt: new Date(),
+        executionRevokedReason: "agent_archived",
+      })
+      .where(eq(sessions.id, sessionId));
+    backend.exit(ref);
+
+    const exited = await pass(backend, ONE_FAILURE);
+    expect(exited.launchesAwaitingTakeover).toEqual([]);
+    expect(exited.launchesQuarantined).toEqual([ref]);
+    const [counted] = await launchesOf(sessionId);
+    expect(counted?.launchFailureCount).toBe(1);
+    const failed = await inputOf(sessionId, receiptId);
+    expect(failed.session).toBe("failed");
+    expect(failed.turns).toEqual(["failed"]);
+    expect(failed.receipt?.status).toBe("failed");
+    expect(failed.receipt?.error).toMatchObject({ code: "LAUNCH_FAILED" });
   });
 });

@@ -18,6 +18,7 @@ import * as schema from "@werft-ai/db";
 import {
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
+  DatabaseIdentityStore,
   loginMethods,
   memberships,
   receipts,
@@ -42,7 +43,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";

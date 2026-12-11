@@ -39,17 +39,18 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
-  BootstrapDoneError,
   callerFor,
+  passwordClosedTo as closedToPassword,
+  currentPasswordAccepted,
   type IdentityStore,
   type IdentityWorkspace,
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
+  PasswordSignIn,
+  passwordLoginAccepted,
   passwordResetIssueDenial,
   type ResolvedWebSession,
-  SetupLinkEmailMismatchError,
-  SetupLinkInvalidError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -204,24 +205,23 @@ export function permissionsOf(role: WorkspaceRole): AuthorizationAction[] {
     .map(([action]) => action);
 }
 
-/**
- * Whether a password is of no use to this user now (null: no such account):
- * passwords are closed and they are not the emergency admin. Read without a
- * lock, before the password decides anything, so that while passwords are
- * closed a right one and a wrong one take the same road. The transaction
- * that makes the session reads the settings again under its lock.
- */
-export async function passwordClosedTo(
-  settings: Pick<LoginSettingsStore, "read"> | undefined,
+function passwordSignIn(
+  deps: Pick<AuthRouteDeps, "identity" | "loginSettings">,
+): PasswordSignIn {
+  return new PasswordSignIn({
+    identity: deps.identity,
+    loginSettings: deps.loginSettings,
+    hashes: { hash: hashPassword, verify: verifyPassword },
+    storage: storageMapped,
+  });
+}
+
+/** The platform's rule, with an outage answered as these routes answer one. */
+export function passwordClosedTo(
+  loginSettings: Pick<LoginSettingsStore, "read"> | undefined,
   userId: string | null,
 ): Promise<boolean> {
-  if (!settings) return false;
-  const { passwordLogin, emergencyAdmin } = await storageMapped(() =>
-    settings.read(),
-  );
-  return (
-    passwordLogin === "emergency_only" && emergencyAdmin?.userId !== userId
-  );
+  return closedToPassword(loginSettings, userId, storageMapped);
 }
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
@@ -250,30 +250,18 @@ async function reauthenticate(
   password: string,
   client: ClientNetwork | null,
 ): Promise<string> {
-  const {
-    value: { found, verified },
-    reservation,
-  } = await deps.passwords.guess(who.email, client, async () => {
-    const found = await storageMapped(() =>
-      deps.identity.findUserForLogin(who.email),
-    );
-    const verified = await verifyPassword(
-      password,
-      found?.passwordHash ?? null,
-    );
-    return { found, verified };
-  });
-  if (
-    !found ||
-    found.id !== who.userId ||
-    found.passwordHash === null ||
-    !verified
-  ) {
+  const { value, reservation } = await deps.passwords.guess(
+    who.email,
+    client,
+    () => passwordSignIn(deps).checkCurrent(who.email, password),
+  );
+  const passwordHash = currentPasswordAccepted(value, who.userId);
+  if (passwordHash === null) {
     deps.logger?.warn("Password check failed", { user_id: who.userId });
     throw new ApiHttpError(403, "FORBIDDEN", "Current password is incorrect");
   }
   await reservation.succeeded();
-  return found.passwordHash;
+  return passwordHash;
 }
 
 /** Mounted outside the auth middleware (public allowlist). */
@@ -282,6 +270,7 @@ export function registerPublicAuthRoutes(
   deps: AuthRouteDeps,
 ) {
   const { passwords } = deps;
+  const signInByPassword = passwordSignIn(deps);
   const providerWork = deps.providerWork ?? new WorkGate();
 
   apiRoute(router, "listLoginMethods", ingestThenStopClock, async (context) => {
@@ -306,8 +295,8 @@ export function registerPublicAuthRoutes(
   apiRoute(router, "checkSetupLink", ingestThenStopClock, async (context) => {
     await passwords.admitTokenRequest(passwords.clientOf(context));
     const body = await parseJsonBody(context, setupLinkCheckRequestSchema);
-    const live = await storageMapped(() =>
-      deps.identity.setupLinkIsLive(hashWebSessionToken(body.setup_token)),
+    const live = await signInByPassword.setupLinkIsLive(
+      hashWebSessionToken(body.setup_token),
     );
     if (!live) throw invalidSetupLink();
     return context.body(null, 204);
@@ -322,7 +311,7 @@ export function registerPublicAuthRoutes(
     const tokenHash = token === null ? null : hashWebSessionToken(token);
     if (
       tokenHash === null ||
-      !(await storageMapped(() => deps.identity.setupLinkIsLive(tokenHash)))
+      !(await signInByPassword.setupLinkIsLive(tokenHash))
     ) {
       deps.logger?.warn("Bootstrap refused: setup link not live");
       throw invalidSetupLink();
@@ -333,71 +322,63 @@ export function registerPublicAuthRoutes(
       throw new ApiHttpError(400, "BAD_REQUEST", "Request body is invalid");
     }
     const body = parsed.data;
-    try {
-      const passwordHash = await hashPassword(body.password);
-      const { user, workspace, recovered } = await storageMapped(() =>
-        deps.identity.bootstrap({
-          userId: randomUUID(),
-          email: normalizeEmail(body.email),
-          passwordHash,
-          displayName: body.display_name,
-          workspaceId: randomUUID(),
-          workspaceSlug: body.workspace_slug,
-          workspaceName: body.workspace_name,
-          setupTokenHash: tokenHash,
-          receiptId: randomUUID(),
-          requestId: context.get("requestId"),
-          loginMethodId: randomUUID(),
-        }),
-      );
-      deps.logger?.info(
-        recovered ? "Bootstrap recovered an admin" : "Bootstrap completed",
-        { user_id: user.id, workspace_id: workspace.id },
-      );
-      return jsonWithSchema(
-        context,
-        bootstrapResponseSchema,
-        {
-          user_id: user.id,
-          workspace: workspaceView(workspace),
-          role: "admin",
-        },
-        201,
-      );
-    } catch (error) {
-      // The loser of two requests with one link: the winner made the admin.
-      if (error instanceof BootstrapDoneError) {
-        throw new ApiHttpError(409, "BOOTSTRAP_DONE", "Bootstrap already done");
-      }
-      // Expired, or replaced by a newer link, since the check above.
-      if (error instanceof SetupLinkInvalidError) throw invalidSetupLink();
-      // The link stays live: the operator issued it for one address.
-      if (error instanceof SetupLinkEmailMismatchError) {
-        throw new ApiHttpError(
-          403,
-          "FORBIDDEN",
-          "This setup link was issued for another email address",
-        );
-      }
-      throw error;
+    const done = await signInByPassword.bootstrap(
+      {
+        userId: randomUUID(),
+        email: normalizeEmail(body.email),
+        displayName: body.display_name,
+        workspaceId: randomUUID(),
+        workspaceSlug: body.workspace_slug,
+        workspaceName: body.workspace_name,
+        setupTokenHash: tokenHash,
+        receiptId: randomUUID(),
+        requestId: context.get("requestId"),
+        loginMethodId: randomUUID(),
+      },
+      body.password,
+    );
+    if (done.outcome === "already_done") {
+      throw new ApiHttpError(409, "BOOTSTRAP_DONE", "Bootstrap already done");
     }
+    if (done.outcome === "link_invalid") throw invalidSetupLink();
+    if (done.outcome === "email_mismatch") {
+      throw new ApiHttpError(
+        403,
+        "FORBIDDEN",
+        "This setup link was issued for another email address",
+      );
+    }
+    const { user, workspace, recovered } = done;
+    deps.logger?.info(
+      recovered ? "Bootstrap recovered an admin" : "Bootstrap completed",
+      { user_id: user.id, workspace_id: workspace.id },
+    );
+    return jsonWithSchema(
+      context,
+      bootstrapResponseSchema,
+      {
+        user_id: user.id,
+        workspace: workspaceView(workspace),
+        role: "admin",
+      },
+      201,
+    );
   });
 
   apiRoute(router, "resetPassword", ingestThenStopClock, async (context) => {
     await passwords.admitTokenRequest(passwords.clientOf(context));
     const body = await parseJsonBody(context, passwordResetRequestSchema);
     const receiptId = randomUUID();
-    const reset = await passwords.hashing(async () => {
-      const passwordHash = await hashPassword(body.password);
-      return storageMapped(() =>
-        deps.identity.consumePasswordReset({
+    const reset = await passwords.hashing(() =>
+      signInByPassword.resetPassword(
+        {
           tokenHash: hashWebSessionToken(body.token),
-          passwordHash,
           receiptId,
           requestId: context.get("requestId"),
-        }),
-      );
-    });
+        },
+        body.password,
+      ),
+    );
     if (!reset) {
       deps.logger?.warn("Password reset refused: link invalid or expired");
       throw new ApiHttpError(
@@ -434,40 +415,18 @@ export function registerPublicAuthRoutes(
     }
     const body = await parseJsonBody(context, loginRequestSchema);
     const email = normalizeEmail(body.email);
-    const {
-      value: { found, verified, live },
-      reservation,
-    } = await passwords.guess(email, passwords.clientOf(context), async () => {
-      const found = await storageMapped(() =>
-        deps.identity.findUserForLogin(email),
-      );
-      const closed = await passwordClosedTo(
-        deps.loginSettings,
-        found?.id ?? null,
-      );
-      // The hash is checked either way and, while passwords are closed to
-      // this person, its answer dropped: right or wrong, the request does
-      // the same work and ends the same way.
-      const verified =
-        (await verifyPassword(body.password, found?.passwordHash ?? null)) &&
-        !closed;
-      const live =
-        verified && found
-          ? await storageMapped(() =>
-              deps.identity.findLiveMembership(found.id),
-            )
-          : null;
-      return { found, verified, live };
-    });
-    if (!found || !verified || !live || found.passwordHash === null) {
-      // A user with no live workspace fails like a wrong password; the guess
-      // stays counted, so probing is bounded.
-      deps.logger?.warn("Login failed", { has_user: found !== null });
+    const { value, reservation } = await passwords.guess(
+      email,
+      passwords.clientOf(context),
+      () => signInByPassword.check(email, body.password),
+    );
+    const accepted = passwordLoginAccepted(value);
+    if (!accepted) {
+      // The guess stays counted, so probing is bounded.
+      deps.logger?.warn("Login failed", { has_user: value.found !== null });
       throw new ApiHttpError(401, "UNAUTHORIZED", INVALID_CREDENTIALS);
     }
-    const user = found;
-    const membership = live;
-    const verifiedPasswordHash = found.passwordHash;
+    const { user, membership, verifiedPasswordHash } = accepted;
     const token = generateWebSessionToken();
     const created = await storageMapped(() =>
       deps.identity.createWebSession({

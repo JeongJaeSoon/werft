@@ -1,0 +1,252 @@
+import { isIP } from "node:net";
+import {
+  type CreateEgressDestinationRequest,
+  type DeleteEgressDestinationResponse,
+  EGRESS_DESTINATION_DEFAULT_PORT,
+  type EgressDestination,
+  type EgressDestinationList,
+  parseEgressDestinationId,
+} from "@werft-ai/contracts";
+import {
+  ACTOR_INACTIVE,
+  type AuthorizationPolicy,
+  type Caller,
+  NOT_FOUND,
+  requirePermitted,
+  SessionServiceError,
+} from "../access-control/index.ts";
+import {
+  installationHostsRetry,
+  installationHostsUnknown,
+} from "../extensions/index.ts";
+import type {
+  EgressDestinationChange,
+  EgressDestinationNetworkCheck,
+  EgressDestinationRecord,
+  EgressDestinationStore,
+} from "./ports/egress-destinations.ts";
+
+// Allowed addresses: what a workspace's agents may reach without a
+// credential. Owners and admins list, add and remove them from a signed-in
+// console session. Nothing here opens a connection: the egress proxy asks.
+
+export type EgressDestinationServiceDeps = {
+  authorization: AuthorizationPolicy;
+  store: EgressDestinationStore;
+  /** The one judgment a model connection's endpoint has too. */
+  network: EgressDestinationNetworkCheck;
+  /**
+   * Whether host:port is one a credential is carried to (a model endpoint,
+   * an MCP server, a package registry, a host on the operator's credential
+   * lists): such an address is reached only through the credential route,
+   * with its checks, never directly.
+   */
+  credentialRoute: (
+    workspaceId: string,
+    host: string,
+    port: number,
+  ) => Promise<boolean>;
+  newId?: () => string;
+};
+
+const refused = (reasonCode: string, message: string) =>
+  new SessionServiceError("BAD_REQUEST", message, undefined, {
+    reason_code: reasonCode,
+  });
+
+/**
+ * The host as it is kept and compared: a name in lower case ASCII (an
+ * international one as punycode) without a trailing dot, or an address as
+ * written, IPv6 without brackets. Null for anything else: a wildcard, a
+ * port, a path or scheme, a zone id, a name the URL parser would read as an
+ * address.
+ */
+export function egressHostOf(text: string): string | null {
+  const bare =
+    text.startsWith("[") && text.endsWith("]") ? text.slice(1, -1) : text;
+  if (/[*%/\\@?#\s]/.test(bare)) return null;
+  const literal = isIP(bare);
+  if (literal === 4) return bare;
+  if (literal === 6) {
+    return new URL(`http://[${bare}]/`).hostname.slice(1, -1);
+  }
+  if (bare.includes(":") || bare !== text) return null;
+  let host: string;
+  try {
+    host = new URL(`http://${bare}/`).hostname.replace(/\.$/, "");
+  } catch {
+    return null;
+  }
+  // "1.2.3" or "0x7f.1" come back as an address: not a name.
+  if (isIP(host) !== 0) return null;
+  if (host.length === 0 || host.length > 253) return null;
+  const labels = host.split(".");
+  const label = /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/;
+  return labels.every((one) => label.test(one)) ? host : null;
+}
+
+const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
+  id: record.id,
+  agent_id: record.agentId,
+  host: record.host,
+  port: record.port,
+  network: record.network,
+  created_by:
+    record.createdBy === null
+      ? null
+      : {
+          user_id: record.createdBy.userId,
+          display_name: record.createdBy.displayName,
+        },
+  created_at: record.createdAt.toISOString(),
+});
+
+export function createEgressDestinationService(
+  deps: EgressDestinationServiceDeps,
+) {
+  const { authorization, store } = deps;
+  const newId = deps.newId ?? (() => crypto.randomUUID());
+
+  async function manager(caller: Caller): Promise<EgressDestinationChange> {
+    await requirePermitted(authorization, caller, "workspace.manage", {
+      kind: "workspace",
+      id: caller.ownerId,
+    });
+    const userId = caller.actor?.userId;
+    if (
+      caller.subject.surface.kind !== "web" ||
+      caller.subject.principal?.kind !== "user" ||
+      !userId
+    ) {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Allowed addresses are changed from a signed-in console session, not with an API key",
+        undefined,
+        { reason_code: "web_session_required" },
+      );
+    }
+    return {
+      principal: caller,
+      actorUserId: userId,
+      workspaceId: caller.ownerId,
+    };
+  }
+
+  /** What host:port resolves to; private only once acknowledged. */
+  async function judged(
+    host: string,
+    port: number,
+    acknowledged: boolean,
+  ): Promise<"public" | "private"> {
+    const at = isIP(host) === 6 ? `[${host}]` : host;
+    const verdict = await deps.network(`https://${at}:${port}/`);
+    if ("problem" in verdict) {
+      if (verdict.problem === "unreachable") {
+        throw new SessionServiceError(
+          "BACKEND_UNAVAILABLE",
+          "The address's name did not resolve; nothing was saved",
+          undefined,
+          { reason_code: "unreachable" },
+        );
+      }
+      if (verdict.problem === "address_not_allowed") {
+        throw refused(
+          "address_not_allowed",
+          "No allowed address may resolve to a metadata, loopback, link-local or unspecified address, or to one of this installation's own; nothing was saved",
+        );
+      }
+      const unknown = installationHostsUnknown(
+        verdict.cause,
+        verdict.problem === "installation_hosts_pending",
+      );
+      const retry = installationHostsRetry(verdict.cause);
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was saved${retry === undefined ? "" : ", try again"}`,
+        retry,
+        { reason_code: verdict.problem },
+      );
+    }
+    if (verdict.network === "private" && !acknowledged) {
+      throw refused(
+        "private_address_unacknowledged",
+        "The address is on the internal network. Agents' code reaches it with no credential and no request check; send acknowledge_private: true once you have checked they should",
+      );
+    }
+    return verdict.network;
+  }
+
+  return {
+    async list(caller: Caller): Promise<EgressDestinationList> {
+      const change = await manager(caller);
+      const records = await store.list(change.workspaceId);
+      return { items: records.map(viewOf) };
+    },
+
+    async add(
+      caller: Caller,
+      body: CreateEgressDestinationRequest,
+    ): Promise<{ destination: EgressDestination; created: boolean }> {
+      const change = await manager(caller);
+      const host = egressHostOf(body.host);
+      if (host === null) {
+        throw refused(
+          "host_invalid",
+          "An allowed address is one exact name or IP address, with no wildcard, scheme, path or port (the port is its own field)",
+        );
+      }
+      const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
+      if (await deps.credentialRoute(change.workspaceId, host, port)) {
+        throw refused(
+          "credential_route_host",
+          "A credential is carried to this address (a model endpoint, an MCP server, a package registry or a host on the operator's credential list), so agents reach it only through that route; it cannot be an allowed address",
+        );
+      }
+      const network = await judged(
+        host,
+        port,
+        body.acknowledge_private === true,
+      );
+      const id = parseEgressDestinationId(newId());
+      if (id === null) throw new Error("a destination id is not a UUID");
+      const added = await store.add({
+        ...change,
+        id,
+        agentId: body.agent_id?.toLowerCase() ?? null,
+        host,
+        port,
+        network,
+      });
+      if (added.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (added.outcome === "agent_not_found") {
+        throw new SessionServiceError(
+          "NOT_FOUND",
+          "This workspace has no agent with that id",
+          undefined,
+          { reason_code: "agent_not_found" },
+        );
+      }
+      return {
+        destination: viewOf(added.record),
+        created: added.outcome === "added",
+      };
+    },
+
+    async remove(
+      caller: Caller,
+      rawId: string,
+    ): Promise<DeleteEgressDestinationResponse> {
+      const change = await manager(caller);
+      const id = parseEgressDestinationId(rawId);
+      if (id === null) throw NOT_FOUND();
+      const removed = await store.remove({ ...change, id });
+      if (removed.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (removed.outcome === "not_found") throw NOT_FOUND();
+      return { id, deleted: true };
+    },
+  };
+}
+
+export type EgressDestinationService = ReturnType<
+  typeof createEgressDestinationService
+>;

@@ -14,6 +14,7 @@ import type {
   WebInputReceipt,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { dmTopicLinkedSince } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -48,24 +49,13 @@ export function threadTopicInputs(thread: {
   };
 }
 
-/**
- * A DM topic both made and placed before the person's live link in its team
- * was placed for the Slack account they linked before: not their DM now.
- * One made before the link and placed after it (by a mirror, which keeps
- * created_at) is theirs; its thread's ts is when Slack placed it. On Slack's
- * clock, so the link's time is cut to the second, as a fake ts is.
- * `topic` is an alias of a placed conversation_topics row, read beside `i`
- * and `c`.
- */
-const linkedSince = (topic: SQL) => sql`EXISTS (
-  SELECT 1 FROM linked_accounts ll
-  WHERE ll.workspace_id = i.workspace_id
-    AND ll.user_id = c.person_user_id AND ll.provider = 'slack'
-    AND ll.status = 'active'
-    AND ll.external_tenant = ${topic}.slack_team_id
-    AND floor(extract(epoch FROM ll.created_at)) <= GREATEST(
-      extract(epoch FROM ${topic}.created_at),
-      ${topic}.slack_thread_ts::numeric))`;
+// `topic` read beside the input `i` and its conversation `c`.
+const linkedSince = (topic: SQL) =>
+  dmTopicLinkedSince({
+    topic,
+    workspaceId: sql`i.workspace_id`,
+    personUserId: sql`c.person_user_id`,
+  });
 
 /**
  * Web inputs owed a Slack mirror with no `input_mirror` row yet, oldest
@@ -260,6 +250,26 @@ export function expireUnmirroredInputs(
   });
 }
 
+/**
+ * Whether the web turn `turn` (an alias) holds an answer its topic's mirror
+ * has yet to give a Slack thread: the topic has none, and a web input of it
+ * is still owed its post, no send of it settled. False once the topic has
+ * its thread, or each such mirror is in Slack, unconfirmed, failed or left
+ * on the web: the answer then goes where the reply store puts it, or nowhere.
+ */
+export const replyAwaitsMirror = (turn: SQL) => sql`(
+  ${turn}.slack_installation_id IS NULL
+  AND ${turn}.state = 'decided' AND ${turn}.decision = 'reply'
+  AND EXISTS (
+    SELECT 1 FROM conversation_topics mt
+    JOIN conversation_inputs mi ON mi.topic_id = mt.id
+    WHERE mt.id = ${turn}.topic_id AND mt.slack_thread_ts IS NULL
+      AND mi.requester_kind = 'user'
+      AND mi.slack_mirror = 'pending' AND mi.slack_ts IS NULL
+      AND (NOT EXISTS (SELECT 1 FROM slack_outbox mo WHERE mo.input_id = mi.id)
+        OR EXISTS (SELECT 1 FROM slack_outbox mo WHERE mo.input_id = mi.id
+          AND mo.status IN ('pending', 'sending')))))`;
+
 type InputRow = {
   id: string;
   topic_id: string;
@@ -327,19 +337,31 @@ export function createPostgresConversationInputStore(
       // so the text itself is not read again; one taken before 0345 without
       // a hash is hashed here.
       const bodyHash = webInputBodyHash(request.body);
-      const [earlier] = rowsOf<InputRow & { same_body: boolean }>(
+      // An input that opened its topic was inserted in the topic's own
+      // transaction, whose now() both rows' defaults took.
+      const [earlier] = rowsOf<
+        InputRow & { same_body: boolean; opened_topic: boolean }
+      >(
         await tx.execute(sql`
-          SELECT id, topic_id, seq, requester_id, slack_mirror,
-            COALESCE(body_sha256, sha256(convert_to(body, 'UTF8'))) = ${bodyHash} AS same_body
-          FROM conversation_inputs
-          WHERE agent_id = ${agentId}::uuid AND requester_kind = 'user'
-            AND requester_id = ${userId}
-            AND client_message_id = ${request.clientMessageId}`),
+          SELECT i.id, i.topic_id, i.seq, i.requester_id, i.slack_mirror,
+            COALESCE(i.body_sha256, sha256(convert_to(i.body, 'UTF8'))) = ${bodyHash} AS same_body,
+            t.created_at = i.received_at AS opened_topic
+          FROM conversation_inputs i
+          JOIN conversation_topics t ON t.id = i.topic_id
+          WHERE i.agent_id = ${agentId}::uuid AND i.requester_kind = 'user'
+            AND i.requester_id = ${userId}
+            AND i.client_message_id = ${request.clientMessageId}`),
       );
       if (earlier !== undefined) {
-        return earlier.same_body
+        if (!earlier.same_body) return { outcome: "body_mismatch" };
+        const sameTopic =
+          request.topicId === null
+            ? earlier.opened_topic
+            : !earlier.opened_topic &&
+              earlier.topic_id === request.topicId.toLowerCase();
+        return sameTopic
           ? { outcome: "replayed", receipt: receiptOf(earlier) }
-          : { outcome: "body_mismatch" };
+          : { outcome: "topic_mismatch" };
       }
       const [conversation] = rowsOf<{ kind: string; team_id: string | null }>(
         await tx.execute(sql`
@@ -526,5 +548,15 @@ export function createPostgresConversationInputStore(
     });
   }
 
-  return { isMember, takeWebInput, resendMirror };
+  async function keepNotStarted(
+    request: Parameters<ConversationInputStore["keepNotStarted"]>[0],
+  ): Promise<void> {
+    await db.execute(sql`
+      UPDATE conversation_inputs SET not_started_reason = ${request.reason}
+      WHERE id = ${request.inputId}::uuid
+        AND workspace_id = ${request.workspaceId}::uuid
+        AND client_message_id IS NOT NULL`);
+  }
+
+  return { isMember, takeWebInput, resendMirror, keepNotStarted };
 }

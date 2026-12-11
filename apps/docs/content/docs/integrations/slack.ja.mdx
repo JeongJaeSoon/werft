@@ -61,7 +61,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$API/v1/linked-accounts/slack
 アカウント連携用アプリがなければ、最初の連携開始がその場でアプリを作る。Slack の作成応答を失うと（タイムアウト、接続切れ、保存失敗）アプリは作成中のまま残り、その後の連携開始はすべて `409 SLACK_APP_CREATING` になる。60 秒を過ぎると `details.uncertain: true` が付く。そのとき api.slack.com/apps でその時刻に作られたアプリを確認して削除し、API コンテナーで次を実行して([運用者コマンドの実行](#運用者コマンドの実行))、失われた作成をあきらめて新しく作る。出力は JSON 一行である。終了コード `6` は、アプリがまだ作成中（60 秒前）か削除中であることを示す。
 
 ```bash
-bun run apps/control-host/src/api/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
+bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
 ```
 
 ## 通知の言語
@@ -116,6 +116,8 @@ push は人が承認しないので、push のカードは投稿されない。�
 - 予算アカウントが呼び出しを拒否したら、予算の案内を一行だけ残す。
 - その試行がすでに Slack に何かを送ったか、送るために残していたら（回答、👀、案内）、同じことを二度しないようにすぐ失敗の文を残す。その試行のモデル呼び出しが終わったという報告が、試行の終了から 30 秒以内に来ないときも同じ。
 - 次の試行の前に管理者が緊急停止したか（次の試行を待つあいだに停止して再開しても同じ）、会話 rollout が `on` でなくなったか、メンションのメッセージが削除されたら、何も残さない。
+
+最後まで答えられずに諦めたメッセージの入力は、暗号化したコピーとして 7 日間残る。何をどれだけ保存するかは[保存するものと削除するタイミング](/integrations/slack-data#保存するものと削除するタイミング)にある。
 
 ターンをすぐ始める場所がないことは失敗ではない。エージェントの runtime がほかのターンで埋まっているか、インストールの会話の枠がすべて埋まっているか、同じスレッドで別の呼び出しが動いていれば、ターンは列で順番を待ってから動く。待った時間のために終わることはなく、失敗の文も出ない。その間スレッドは処理中と表示される。メンション・DM のターンがメッセージを受け取ってから 10 秒を超えて待つと、そのスレッドに `先の依頼を処理しています。まもなくお答えします` を一度だけ書く。もう一度試しても、同じスレッドで 2 つ目のメンションが一緒に待っていても書き直さず、参加しているスレッドの返信とチャンネルで聞いた投稿には書かない。順番は、人が呼んだメッセージ（メンション・DM と [By The Way](#by-the-way)）、エージェントが参加しているスレッドの返信、チャンネルで聞いた投稿の順で、同じ等級の中では今動かしているターンが少ない人のターンが先になる。ターンを受け取る runtime がいなければ、人が呼んだメッセージ（メンション・DM）とエージェントが参加しているスレッドの返信は 30 分まで待ち、その間に runtime が戻ればそのまま答える。30 分は runtime が最後にターンを尋ねてから 15〜30 分で、ずっといなかったときはメッセージを受け取ってから 30 分になる。その間 runtime が現れなかったメンション・DM はもう一度試さず、`答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください` を一度だけ残す。返信には何も残さない。Web で送った DM も人が呼んだメッセージなので同じく 30 分まで待ち、その間に runtime が現れなければもう一度試さずに終わる。Slack には何も残さない。メンションなしでチャンネルに投稿されたメッセージに加わると決めたターンだけは、投稿から 3 分以内に始められなければ答えずに捨てる。Slack には何も残さず、その判断の `answer` は `no_decision` として残る（[判断の記録](#判断の記録)）。
 
@@ -195,19 +197,19 @@ Slack のメンション·DM·スレッドの返信で始めた、または送�
 
 ```bash
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 [Kubernetes](/run-server/self-hosting/kubernetes) では、まず[設置の context・namespace・fullname の確認](/run-server/self-hosting/kubernetes#준비물)に従う。下の `werft` はその例の設置名である。
 
 ```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 リポジトリ checkout のローカルスタックでは、checkout で実行する。
 
 ```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
 ```
 
 ## Slack インストールの登録
@@ -220,7 +222,7 @@ docker compose --profile apps exec -T api bun run apps/control-host/src/api/slac
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
 read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
 docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
-  bun run apps/control-host/src/api/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
+  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
 unset SLACK_BOT_TOKEN
 ```
 
@@ -229,7 +231,7 @@ Kubernetes では `kubectl exec` に環境変数を渡すオプションがな�
 ```bash
 read -rs SLACK_BOT_TOKEN
 printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
-  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/api/slack-install.ts register --workspace "$1" --app-id "$2"' \
+  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
   sh "$WS" A0123ABCD
 unset SLACK_BOT_TOKEN
 ```
@@ -302,7 +304,7 @@ Werft 側がコミットされた後、Slack に bot token の失効（`auth.rev
 
 見られるのはワークスペースの admin とそのエージェントの管理者だけで、API キーでは読めない。非公開チャンネルの記録も、数・一覧・メッセージのリンクまで、そのチャンネルのメンバーかどうかに関係なく見える。どのチャンネルもメッセージ本文はなく、リンクは Slack でそのメッセージを読める人にだけ開く。
 
-判断を待つチャンネルの投稿は、直近 1 時間の判断が少ないチャンネルから、同じなら新しい投稿があるチャンネルから判断する。割り込みは投稿から 3 分以内にだけする。待つあいだにまとまりの最も新しい投稿から 3 分を過ぎても、そのまとまりは捨てず、割り込みの判断なしにチャンネル要約にだけ読み込む（追いつき）。追いつきは遅れたまとまりをいくつも 1 回のモデル呼び出しで読む。3 分を過ぎて終わった判断も割り込まず、要約に加えるだけだ。判断に失敗した、または判断できなかったまとまりの投稿は、1 分後に追いつきが読む。API が数分止まってから戻った場合も同じだ。だから聞こえた投稿を判断なしに消すことはない。追いつきが要約の行を加えられなかったときは、その投稿は残り、1 分後の追いつきがもう一度読む。読んだ投稿がそのあいだに削除・編集されて行を加えられなかったときは、削除された投稿だけが抜け、編集された投稿は残って編集後の本文でもう一度読まれる。追いつきが残すものがないと見た投稿は、行なしで消す。例外はそのあいだにチャンネルが削除されたときで、その投稿は消して、その数を `judgment_channel_tallies.unjudged_count` に数える。判断バッファがインストールの決めたディスクの量（`JUDGMENT_BUFFER_DISK_MB`、[設定](/run-server/self-hosting/reference/configuration)）の半分を超えると、すべてのチャンネルをすぐに追いつき、全部を超えたときだけ最も古い投稿から判断なしに消して、その数をチャンネルごとに `judgment_channel_tallies.unjudged_count` に数える。エージェントが参加したスレッドに人がメンションなしで付けた返信は、人が直接送った投稿なので時間がたっても捨てず、判断されるまで待つ。長い障害のあとは、そのあいだにたまったスレッドの返信に遅れて答えることがある。モデルの provider が 429 とともに 5 分より長い `Retry-After` を返すと、5 分ごとに問い直す。作業が動いているスレッドの返信はこれまでと同じだ。
+判断を待つチャンネルの投稿は、直近 1 時間の判断が少ないチャンネルから、同じなら新しい投稿があるチャンネルから判断する。割り込みは投稿から 3 分以内にだけする。待つあいだにまとまりの最も新しい投稿から 3 分を過ぎても、そのまとまりは捨てず、割り込みの判断なしにチャンネル要約にだけ読み込む（追いつき）。追いつきは遅れたまとまりをいくつも 1 回のモデル呼び出しで読む。3 分を過ぎて終わった判断も割り込まず、要約に加えるだけだ。判断に失敗した、または判断できなかったまとまりの投稿は、1 分後に追いつきが読む。API が数分止まってから戻った場合も同じだ。だから聞こえた投稿を判断なしに消すことはない。追いつきが要約の行を加えられなかったときは、その投稿は残り、1 分後の追いつきがもう一度読む。読んだ投稿がそのあいだに削除・編集されて行を加えられなかったときは、削除された投稿だけが抜け、編集された投稿は残って編集後の本文でもう一度読まれる。追いつきが残すものがないと見た投稿は、行なしで消す。例外はそのあいだにチャンネルが削除されたときで、その投稿は消して、その数を `judgment_channel_tallies.unjudged_count` に数える。判断バッファがインストールの決めたディスクの量（`JUDGMENT_BUFFER_DISK_MB`、[設定](/run-server/self-hosting/reference/configuration)）の半分を超えると、すべてのチャンネルをすぐに追いつき、全部を超えたときだけ最も古い投稿から判断なしに消して、その数をチャンネルごとに `judgment_channel_tallies.unjudged_count` に数える。エージェントが参加したスレッドに人がメンションなしで付けた返信は、人が直接送った投稿なので時間がたっても捨てず、判断されるまで待つ。長い障害のあとは、そのあいだにたまったスレッドの返信に遅れて答えることがある。モデルの provider が 429 とともに 5 分より長い `Retry-After` を返すと、5 分ごとに問い直す。モデルの provider が混んでいることを示す 529（overloaded）と、`Retry-After` を返すか本文のエラー種別が `overloaded_error`・`rate_limit_error` の 503 も、429 と同じように待ち、判断と要約の折りたたみの失敗には数えない。それ以外の 503 は失敗になる。作業が動いているスレッドの返信はこれまでと同じだ。
 
 判断が多すぎたり少なすぎたりするときは、チャンネルの聞く設定、リポジトリのエージェント指示(AGENTS.md)で調整する。判断の費用はチームの月の予算で決める。
 
@@ -310,16 +312,17 @@ Werft 側がコミットされた後、Slack に bot token の失効（`auth.rev
 
 エージェントは人だけでなく、ほかのボットのメンションにも応答できる。受け付けるのは、エージェント管理者がコンソールの Slack タブの **基本 > 応答するボット** で選んだボットだけだ。初期値は空のリストで、空のあいだは従来どおりすべてのボットのメッセージを無視する。
 
-- 選べるのは、エージェントをインストールした Slack ワークスペースのボットだけで、最大 20 件。エージェント自身のボット、同じ Werft にあるほかのエージェントのボット、Slack Connect で入ってきたほかのチームのボットは選べない。エージェント同士は Slack のメンションで呼び合わない。
+- 選べるのは、エージェントをインストールした Slack ワークスペースのボットだけ。数の決まりはなく、一度に送るリクエストの大きさ（64 KiB）に収まればよい。エージェント自身のボット、同じ Werft にあるほかのエージェントのボット、Slack Connect で入ってきたほかのチームのボットは選べない。エージェント同士は Slack のメンションで呼び合わない。
 - ワークスペースが大きく Slack の一覧を最後まで読めなかったときは、選択画面にその案内と **Slack ユーザー ID で追加** 欄が出る。入れた ID はそのワークスペースの有効なボットのときだけすぐ保存され、そうでなければ理由を 1 行で示す。
 - 選んだボットがチャンネルやスレッドでエージェントを直接 @メンションしたときだけ応答する。メンションのないボットの投稿と DM は常に無視する。エージェント自身のアプリの投稿(エージェントの返答、Web コンソールから人の名前で送った指示)は、許可リストにかかわらず最初に捨てる(捨てた理由 `own_bot_user`)。Slackbot(`USLACK`)の投稿は DM でもチャンネルでも捨てる(捨てた理由 `slackbot`)。同じ Werft のほかのエージェントのボットの投稿は、リストに残っていても捨てる(捨てた理由 `werft_agent_bot`)。それ以外のボットの投稿を捨てた理由は、許可リストが空なら `bot_allowlist_empty`、送ったボットがリストにないなら `bot_not_allowed`、リストのボットでも DM か直接のメンションでなければ `bot_message` である。
 - 選んだあとで Slack から削除・無効化されたボットは、リストに **Slack から削除済み** として残り、そのメンションは無視する。リストから外すことはできるが、選び直すことはできない。
+- Slack の一覧を最後まで読めないワークスペースでは、すでに選んだボットを Slack に問い合わせ直さない。読んだ範囲の外にあるボットは **未確認** と表示され、保存されたまま応答を続ける。Slack に確認するのは新しく加えるボットだけで、その確認が Slack の制限にかかると 503 になり、何も保存しない。Slack が応答しなくてもボットを外す保存は止まらない。保存は Slack の読み取りより先に終わる。
 - ボットが始めたセッションには開始した人がいない。エージェントの API キーで始めたセッションと同じだ。人がそのスレッドで続けてもセッションの持ち主は変わらず、セッションの記録には始めたボットの Slack ユーザー ID が残る(`requester_kind` が `slack_bot`)。ボットが始めたターンはエージェントとワークスペースの接続だけを使い、個人の接続は使わない。セッションのコスト上限にも数える。
 - 1 つの Slack スレッドで、人を挟まずにボットが始めたターンが 5 回続くと止まる。6 回目のメンションを受けたエージェントがそのスレッドに `人を挟まずにボット同士で5回やり取りしたため、ここで止まります。続きは人が進めてください` を 1 回だけ残し、その後のボットのメンションは何も言わずに無視する。回数はスレッドごとに数え、どのエージェントが応答したかにかかわらず合算する。人がそのスレッドに書き込むと 0 に戻る。時間が経っても戻らない。
 
-`GET /v1/agents/{id}/slack/app/bots` は `items` と `truncated` を返す。各項目に `user_id`・`name`・`state`(`active`・`gone`)・`allowed` があり、`truncated` が `true` なら Slack の一覧を最後まで読めなかったことを示す。`PUT` は `{ "allowed_user_ids": ["U0..."] }` でリスト全体を置き換え、エージェント管理者が Web セッションで呼ぶ。新しく加える ID を受け付けられなければ 400 で、`details.reason_code` が理由を示す: `slack_bot_own`(エージェント自身のボット)、`slack_bot_werft_agent`(同じ Werft のほかのエージェントのボット)、`slack_bot_other_team`(ほかのチームのボット)、`slack_bot_unknown`(有効なボットではない)。`details.user_ids` にその理由で拒否した ID が入る。アプリがインストールされていなければ 409 `SLACK_NOT_INSTALLED`、Slack の 429 は `Retry-After` 付きの 503 になる。
+`GET /v1/agents/{id}/slack/app/bots` は `items` と `truncated` を返す。各項目に `user_id`・`name`・`state`(`active`・`gone`・`unverified`)・`allowed` があり、`truncated` が `true` なら Slack の一覧を最後まで読めなかったことを示す。`PUT` は `{ "allowed_user_ids": ["U0..."] }` でリスト全体を置き換え、エージェント管理者が Web セッションで呼ぶ。新しく加える ID を受け付けられなければ 400 で、`details.reason_code` が理由を示す: `slack_bot_own`(エージェント自身のボット)、`slack_bot_werft_agent`(同じ Werft のほかのエージェントのボット)、`slack_bot_other_team`(ほかのチームのボット)、`slack_bot_unknown`(有効なボットではない)。`details.user_ids` にその理由で拒否した ID が入る。アプリがインストールされていなければ 409 `SLACK_NOT_INSTALLED`、Slack の 429 は `Retry-After` 付きの 503 になる。
 
-テストと復旧では、データベースに触れる運用者が API コンテナーで([運用者コマンドの実行](#運用者コマンドの実行)) `bun run apps/control-host/src/api/slack-app.ts list-bots --agent <agent_id>`、`allow-bot --agent <agent_id> --bot <bot_user_id>`、`disallow-bot --agent <agent_id> --bot <bot_user_id>` を使える。普段はコンソールで変更する。`allow-bot` は上と同じ検査(`slack_bot_own`・`slack_bot_werft_agent`・`slack_bot_other_team`・`slack_bot_unknown`)を通し、拒否すると終了コード 10 で終わる。リストが変わると `by` が `operator_cli` の receipt `set_slack_allowed_bots` が残る（コンソールで変えた場合は `by` が `web` で、`actor` が変えたユーザー）。すでに許可した Bot をもう一度許可しても、許可していない Bot を外しても、何も変わらず receipt も残らない。API は引き続き Web セッション専用で、API キーでは開かない。
+テストと復旧では、データベースに触れる運用者が API コンテナーで([運用者コマンドの実行](#運用者コマンドの実行)) `bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>`、`allow-bot --agent <agent_id> --bot <bot_user_id>`、`disallow-bot --agent <agent_id> --bot <bot_user_id>` を使える。普段はコンソールで変更する。`allow-bot` は上と同じ検査(`slack_bot_own`・`slack_bot_werft_agent`・`slack_bot_other_team`・`slack_bot_unknown`)を通し、拒否すると終了コード 10 で終わる。リストが変わると `by` が `operator_cli` の receipt `set_slack_allowed_bots` が残る（コンソールで変えた場合は `by` が `web` で、`actor` が変えたユーザー）。すでに許可した Bot をもう一度許可しても、許可していない Bot を外しても、何も変わらず receipt も残らない。API は引き続き Web セッション専用で、API キーでは開かない。
 
 ## チャンネル参加とデプロイの歓迎メッセージ
 
@@ -338,7 +341,7 @@ release が初めてデプロイされると、home チャンネルに`안녕하
 
 ## チャンネルのアーカイブ・名前変更・削除
 
-エージェントのアプリは、チャンネルのアーカイブ(`channel_archive`・`group_archive`)、アーカイブ解除(`channel_unarchive`・`group_unarchive`)、名前変更(`channel_rename`・`group_rename`)、削除(`channel_deleted`・`group_deleted`)のイベントを受け取る。`channel_*` は公開チャンネル、`group_*` は非公開チャンネルのものだ。アプリがすでに持つ scope で届くイベントなので、新しい scope はない。Slack のドキュメントでは、すでに持つ scope のイベントを追加するのに再インストールは要らない。これらのイベントより前に作ったアプリには、API の起動時に manifest を自動で送り直す。起動のたびに各アプリの manifest を Slack から読み(`apps.manifest.export`)、bot イベントだけが違えば manifest 全体を送り、bot scope が違うか、アプリに user scope があれば送らない。結果は `GET /v1/agents/{id}/slack/app` の `manifest_sync` に残る。`error` が null でなければ、コンソールの Slack タブのアプリ欄に「更新が必要」と理由が出る。理由は `config_token_inactive`(有効な App Configuration Token がなく、読みも送りもしない)、`events_url_unset`、`slack_refused`、`no_answer` だ。次の起動か **再確認**(`POST /v1/agents/{id}/slack/app/events/recheck`)がもう一度試し、その間に自動の再試行はない。複数の API レプリカが同時に起動しても、1 つのアプリは 10 分以内に 1 回だけ確認する。コンソールを使わずに送るには、API コンテナーで([運用者コマンドの実行](#運用者コマンドの実行)) `bun run apps/control-host/src/api/slack-app.ts finalize --agent <agent_id>` を実行する。送り直した manifest がインストールにない scope を求め、Slack が権限が変わったと答えた場合は、再確認の応答(`reinstall_required: true`)とコンソールの案内がアプリの再インストールを求める。
+エージェントのアプリは、チャンネルのアーカイブ(`channel_archive`・`group_archive`)、アーカイブ解除(`channel_unarchive`・`group_unarchive`)、名前変更(`channel_rename`・`group_rename`)、削除(`channel_deleted`・`group_deleted`)のイベントを受け取る。`channel_*` は公開チャンネル、`group_*` は非公開チャンネルのものだ。アプリがすでに持つ scope で届くイベントなので、新しい scope はない。Slack のドキュメントでは、すでに持つ scope のイベントを追加するのに再インストールは要らない。これらのイベントより前に作ったアプリには、API の起動時に manifest を自動で送り直す。起動のたびに各アプリの manifest を Slack から読み(`apps.manifest.export`)、bot イベントだけが違えば manifest 全体を送り、bot scope が違うか、アプリに user scope があれば送らない。結果は `GET /v1/agents/{id}/slack/app` の `manifest_sync` に残る。`error` が null でなければ、コンソールの Slack タブのアプリ欄に「更新が必要」と理由が出る。理由は `config_token_inactive`(有効な App Configuration Token がなく、読みも送りもしない)、`events_url_unset`、`slack_refused`、`no_answer` だ。次の起動か **再確認**(`POST /v1/agents/{id}/slack/app/events/recheck`)がもう一度試し、その間に自動の再試行はない。複数の API レプリカが同時に起動しても、1 つのアプリは 10 分以内に 1 回だけ確認する。コンソールを使わずに送るには、API コンテナーで([運用者コマンドの実行](#運用者コマンドの実行)) `bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>` を実行する。送り直した manifest がインストールにない scope を求め、Slack が権限が変わったと答えた場合は、再確認の応答(`reinstall_required: true`)とコンソールの案内がアプリの再インストールを求める。
 
 チャンネルがほかの組織と共有されたとき、共有が終わったときに届く `channel_shared`・`channel_unshared` も受け取る。アプリがすでに持つ `channels:read`・`groups:read` で届くイベントなので再インストールは要らず、これらのイベントより前に作ったアプリは上と同じく再確認で受け取るようになる。イベントが届く前でも、共有されているかはチャンネルの投稿が届いたときに Slack に問い合わせて知る。
 

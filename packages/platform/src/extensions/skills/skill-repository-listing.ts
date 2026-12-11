@@ -26,9 +26,9 @@ import type {
 // tree, before any SKILL.md is fetched; the full check runs when a skill is
 // switched on.
 
+// Sizes only: how many skills, plugins or paths a repository has is not
+// counted. The listing's bytes bound what it reads.
 export const SKILL_REPOSITORY_LIMITS = {
-  /** Skill directories in one repository. */
-  maxSkills: 200,
   /** One SKILL.md a listing reads. */
   maxSkillFileBytes: 64 * 1024,
   /** Every SKILL.md of one listing together. */
@@ -37,12 +37,8 @@ export const SKILL_REPOSITORY_LIMITS = {
   maxPathBytes: 1024,
   /** `.claude-plugin/marketplace.json`, judged by the tree's size. */
   maxMarketplaceBytes: 64 * 1024,
-  /** Plugins one marketplace file names. */
-  maxPlugins: 200,
   /** A plugin's name, in characters. */
   maxPluginNameLength: 200,
-  /** Paths the plugins of one marketplace file name, each plugin's counted. */
-  maxPluginPaths: 1000,
 } as const;
 
 export const MARKETPLACE_FILE = ".claude-plugin/marketplace.json";
@@ -160,11 +156,6 @@ async function marketplaceOf(
   }
   if (!isObject(json) || !Array.isArray(json.plugins))
     return invalid('"plugins" is not an array');
-  if (json.plugins.length > SKILL_REPOSITORY_LIMITS.maxPlugins) {
-    return invalid(
-      `A marketplace file names at most ${SKILL_REPOSITORY_LIMITS.maxPlugins} plugins`,
-    );
-  }
   const outside = (path: string) =>
     refused(
       "path_outside_repository",
@@ -173,7 +164,6 @@ async function marketplaceOf(
     );
   const paths = new Set<string>();
   const plugins: SkillListingPlugin[] = [];
-  let namedPaths = 0;
   for (const plugin of json.plugins as unknown[]) {
     if (!isObject(plugin)) return invalid("A plugin is not an object");
     const { name, source, skills } = plugin;
@@ -238,13 +228,6 @@ async function marketplaceOf(
       }
     }
     const own = [...new Set(named)];
-    namedPaths += own.length;
-    if (namedPaths > SKILL_REPOSITORY_LIMITS.maxPluginPaths) {
-      return refused(
-        "too_many_skills",
-        `The plugins of a marketplace file name at most ${SKILL_REPOSITORY_LIMITS.maxPluginPaths} paths together`,
-      );
-    }
     for (const path of own) paths.add(path);
     plugins.push({ name: storable(name), external: false, paths: own });
   }
@@ -320,12 +303,6 @@ export async function listSkillRepository(
             ? { path, file: found, issue: null }
             : { path, file: null, issue: found };
         });
-  if (skills.length > SKILL_REPOSITORY_LIMITS.maxSkills) {
-    return refused(
-      "too_many_skills",
-      `A repository lists at most ${SKILL_REPOSITORY_LIMITS.maxSkills} skill directories`,
-    );
-  }
   const encoder = new TextEncoder();
   if (
     skills.some(
@@ -343,7 +320,21 @@ export async function listSkillRepository(
       .filter((entry) => entry.type === "tree")
       .map((entry) => [entry.path, entry.sha]),
   );
-  const files = tree.entries.filter((entry) => entry.type !== "tree");
+  // Each file under the skill directories above it, in tree order: one pass,
+  // not one pass of the whole tree per skill.
+  const skillPaths = new Set(skills.map(({ path }) => path));
+  const filesUnder = new Map<string, GitHubTreeEntry[]>();
+  for (const entry of tree.entries) {
+    if (entry.type === "tree") continue;
+    const parts = entry.path.split("/");
+    for (let depth = 0; depth < parts.length; depth += 1) {
+      const above = parts.slice(0, depth).join("/");
+      if (!skillPaths.has(above)) continue;
+      const under = filesUnder.get(above);
+      if (under === undefined) filesUnder.set(above, [entry]);
+      else under.push(entry);
+    }
+  }
 
   const candidates = skills.map(({ path, file, issue }) => {
     const treeSha = path === "" ? tree.sha : (trees.get(path) ?? "");
@@ -363,9 +354,10 @@ export async function listSkillRepository(
       };
     }
     const prefix = path === "" ? "" : `${path}/`;
-    const inside = files
-      .filter((entry) => entry.path.startsWith(prefix))
-      .map((entry) => ({ ...entry, rest: entry.path.slice(prefix.length) }));
+    const inside = (filesUnder.get(path) ?? []).map((entry) => ({
+      ...entry,
+      rest: entry.path.slice(prefix.length),
+    }));
     const issues: SkillSyncIssue[] = [];
     let totalBytes = 0;
     for (const entry of inside) {

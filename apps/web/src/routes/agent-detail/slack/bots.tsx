@@ -68,6 +68,7 @@ export function SlackAllowedBots({
   });
   const items = bots.data?.items ?? [];
   const allowed = items.filter((bot) => bot.allowed);
+  const unverified = items.some((bot) => bot.state === "unverified");
   const lost = bots.isError && !bots.data;
   const [typed, setTyped] = useState("");
   const [typedError, setTypedError] = useState("");
@@ -104,7 +105,12 @@ export function SlackAllowedBots({
       setTypedError(t("slack.botIdInvalid"));
       return;
     }
-    if (items.some((bot) => bot.user_id === id && bot.state === "active")) {
+    // Saved already, or live: ticked, since sending it again repeats the id.
+    if (
+      items.some(
+        (bot) => bot.user_id === id && (bot.allowed || bot.state === "active"),
+      )
+    ) {
       setChosen((now) => (now.includes(id) ? now : [...now, id]));
       setTyped("");
       return;
@@ -145,6 +151,9 @@ export function SlackAllowedBots({
                   kept={bots.data !== undefined}
                   onRetry={() => void bots.refetch()}
                 />
+              ) : null}
+              {unverified ? (
+                <Text variant="sub">{t("slack.botsUnverifiedHint")}</Text>
               ) : null}
               {allowed.length > 0 ? (
                 <ul className="flex flex-wrap gap-2">
@@ -275,6 +284,8 @@ function BotName({ bot }: { readonly bot: SlackBot }) {
       <Text as="span">{bot.name ?? bot.user_id}</Text>
       {bot.state === "gone" ? (
         <Badge variant="gray">{t("slack.botGone")}</Badge>
+      ) : bot.state === "unverified" ? (
+        <Badge variant="gray">{t("slack.botUnverified")}</Badge>
       ) : null}
     </span>
   );

@@ -114,8 +114,8 @@ Preconditions:
   손으로 만든 앱 경로(운영자 CLI). 플랫폼이 만든 앱이 아니라 사람이 Slack에서 만든 앱을 쓸 때만 설치 행을 `slack-install register`로 만든다. mock은 고정 bot 하나(app `A0MOCK`, bot 사용자 `U0MOCKBOT`)에 답한다. 그 bot token은 mock 소스(`packages/testkit/src/mock-slack-oidc-main.ts`의 `MOCK_SLACK_BOT_TOKEN` 기본값)에 있으므로 api 컨테이너 안에서 그 파일을 읽어 CLI에 넘긴다. host 셸 변수나 `-e`로 넘기면 agent-guard가 명령을 거부한다. link 앱도 CLI로 미리 만들 수 있다(위에서 이미 만들었으면 `outcome: exists`). 두 줄은 Bash 호출 하나씩으로 부른다.
 
   ```sh
-  ap_compose exec -T -e SLACK_API_URL=http://mock-slack:4020/api api sh -c 'export SLACK_BOT_TOKEN=$(grep -o "MOCK_SLACK_BOT_TOKEN ?? \"[^\"]*\"" /app/packages/testkit/src/mock-slack-oidc-main.ts | cut -d\" -f2); exec bun run /app/apps/control-host/src/api/slack-install.ts register --workspace "$1" --app-id A0MOCK' _ "$WS"; echo "exit $?"
-  ap_compose exec -T api bun run /app/apps/control-host/src/api/slack-app.ts create --kind link --workspace "$WS"; echo "exit $?"
+  ap_compose exec -T -e SLACK_API_URL=http://mock-slack:4020/api api sh -c 'export SLACK_BOT_TOKEN=$(grep -o "MOCK_SLACK_BOT_TOKEN ?? \"[^\"]*\"" /app/packages/testkit/src/mock-slack-oidc-main.ts | cut -d\" -f2); exec bun run /app/apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id A0MOCK' _ "$WS"; echo "exit $?"
+  ap_compose exec -T api bun run /app/apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WS"; echo "exit $?"
   ```
 
   기대: register는 JSON 한 줄 `outcome: verified`(`team_id` `T0MOCK`, `bot_user_id` `U0MOCKBOT`)와 `exit 0`. 이 설치는 에이전트에 연결되지 않으니 g처럼 `POST /v1/agents/{id}/identities`로 잇는다. `create --kind link`는 `outcome: exists`(또는 처음이면 `created`)와 `exit 0`.

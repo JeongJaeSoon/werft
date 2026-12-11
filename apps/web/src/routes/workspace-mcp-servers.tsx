@@ -1,14 +1,10 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   DiscoverWorkspaceMcpServerResponse,
   PutWorkspaceMcpToolsRequest,
+  WorkspaceMcpLeftOutReason,
   WorkspaceMcpServer,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -44,7 +40,14 @@ import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { WORKSPACE_MCP_RESERVED_NAMES } from "../auth/limits.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
-import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { reasonCode } from "../components/refusal.ts";
+import { useScreenWrite } from "../components/screen-write.ts";
+import {
+  isMessageKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
@@ -73,20 +76,26 @@ export function workspaceMcpRefusal(
   error: ApiError,
   role: string | undefined,
 ): string {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
-  for (const name of [reason, error.code]) {
+  for (const name of [reasonCode(error), error.code]) {
     const key = `workspaceMcp.error.${String(name)}`;
     if (typeof name === "string" && isMessageKey(key)) return t(key);
   }
   return refusalText(t, error, "workspace.manage", role);
 }
 
-const STATE_BADGE = {
+/** A connection's state as a badge color; the agent's MCP tab uses it too. */
+export const MCP_STATE_BADGE = {
   none: "gray",
   active: "green",
   needs_reauth: "amber",
 } as const;
+
+/** Why a server is not in a session, as its message; the agent's MCP tab uses it too. */
+export const MCP_LEFT_OUT_MESSAGE = {
+  server_too_large: "workspaceMcp.leftOut.server_too_large",
+  tools_unfinished: "workspaceMcp.leftOut.tools_unfinished",
+  session_full: "workspaceMcp.leftOut.session_full",
+} as const satisfies Record<WorkspaceMcpLeftOutReason, MessageKey>;
 
 type Dialogs =
   | { readonly kind: "disconnect" | "delete" | "token" | "client" }
@@ -188,30 +197,25 @@ export function WorkspaceMcpServers() {
 }
 
 /** A write on one server, then the list read again. */
-function useServerWrite<V, R>(
+export function useServerWrite<V, R>(
   write: (client: ApiClient, variables: V) => Promise<R>,
   handlers: {
     readonly onDone: (answer: R, variables: V) => void;
     readonly onRefused: (text: string) => void;
   },
 ) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const cache = useQueryClient();
-  const role = useRole();
-  return useMutation<R, ApiError, V>({
-    // Some writes carry a credential; a settled one must not wait in the
-    // mutation cache for its five-minute collection.
-    gcTime: 0,
-    mutationFn: (variables) => write(client, variables),
-    onSuccess: async (answer, variables) => {
-      handlers.onDone(answer, variables);
-      await cache.invalidateQueries({
-        queryKey: workspaceMcpServersKey(client),
-      });
+  return useScreenWrite(
+    write,
+    {
+      refusal: workspaceMcpRefusal,
+      reread: (client) => [workspaceMcpServersKey(client)],
+      after: "done",
+      // Some writes carry a credential; a settled one must not wait in the
+      // mutation cache for its five-minute collection.
+      gcTime: 0,
     },
-    onError: (error) => handlers.onRefused(workspaceMcpRefusal(t, error, role)),
-  });
+    handlers,
+  );
 }
 
 function ServerRow({
@@ -371,7 +375,7 @@ function ServerRow({
             <Text as="span" weight="medium" className="wrap-anywhere">
               <Code size="inherit">{name}</Code>
             </Text>
-            <Badge variant={STATE_BADGE[connection.state]}>
+            <Badge variant={MCP_STATE_BADGE[connection.state]}>
               {t(`workspaceMcp.state.${connection.state}`)}
             </Badge>
             <Badge>
@@ -404,6 +408,13 @@ function ServerRow({
             <Code>{`mcp__${name}__*`}</Code>
           </Text>
         </RowLines>
+        {server.session_left_out ? (
+          <Alert variant="amber">
+            <AlertDescription>
+              {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {reauth ? (
           <Alert variant="amber">
             <AlertDescription>{reauth}</AlertDescription>

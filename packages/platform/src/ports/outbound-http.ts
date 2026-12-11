@@ -29,8 +29,16 @@ export class OutboundRefusedError extends Error {
       /** The installation's own hosts cannot be told, and a public one waits. */
       | "installation_hosts_pending",
     message: string,
-    /** `status`: what an `answered` server answered; `timedOut`: an `unreachable` request ran out of time. */
-    readonly detail: { status?: number; timedOut?: boolean } = {},
+    /**
+     * `status`, `headers`, `text`: what an `answered` server answered, its
+     * body as read; `timedOut`: an `unreachable` request ran out of time.
+     */
+    readonly detail: {
+      status?: number;
+      timedOut?: boolean;
+      headers?: Headers;
+      text?: string;
+    } = {},
   ) {
     super(message);
   }

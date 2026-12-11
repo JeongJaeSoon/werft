@@ -458,7 +458,7 @@ const PUBLISH_PATHS = [
   "packages/testkit/src/seed-credentials-main.ts",
   "packages/testkit/src/fake-github.ts",
   "packages/testkit/src/git-http.ts",
-  "apps/control-host/src/api/settings.ts",
+  "apps/control-host/src/cli/settings.ts",
   "apps/web/package.json",
   "THIRD_PARTY_NOTICES.md",
   "scripts/third-party-notices.ts",

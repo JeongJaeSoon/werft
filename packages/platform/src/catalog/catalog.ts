@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import { isMetadataName, isPrivateAddress } from "@werft-ai/system";
 import { z } from "zod";
 import { repoRefOf } from "../action/ports/forge.ts";
+import { CONNECTION_KINDS } from "./connection-kinds.ts";
 import type { ToolCatalogs } from "./tool-names.ts";
 
 // An entry never holds a credential value outside `secret_values`: it names
@@ -135,10 +136,11 @@ export const catalogConnectionsSchema = z.record(
  */
 export const CONNECTION_ENDPOINT_DEFAULTS: Readonly<
   Partial<Record<z.infer<typeof catalogProviderSchema>["kind"], string>>
-> = {
-  anthropic: "https://api.anthropic.com",
-  openai_decisions: "https://api.openai.com",
-};
+> = Object.fromEntries(
+  Object.entries(CONNECTION_KINDS).flatMap(([kind, { endpointDefault }]) =>
+    endpointDefault === null ? [] : [[kind, endpointDefault]],
+  ),
+);
 
 const PRIVATE_NAME_SUFFIXES = [
   ".internal",

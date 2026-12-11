@@ -10,6 +10,7 @@ import {
   CONVERSATION_CALL_TIMEOUT_MS,
   type ConversationCallExecutor,
   type ConversationCallResult,
+  providerLimited,
 } from "./conversation-call-executor.ts";
 import { askAgainAfter, dataBlock, type M1Release } from "./m1-judge.ts";
 import type { M1Place } from "./m1-judgments.ts";
@@ -153,8 +154,8 @@ export type SummaryFold =
  * agent's judgment model, a summary call on its team as nobody's request, with
  * the channel's summary held so one fold runs at a time and none more often
  * than CHANNEL_SUMMARY_FOLD_INTERVAL_MS. The gate is asked before the call and
- * again where the result is written. A 429 is waited out and the call made
- * again while the hold has room for it. A failed or refused call leaves the
+ * again where the result is written. The provider's limit (providerLimited)
+ * is waited out and the call made again while the hold has room for it. A failed or refused call leaves the
  * summary as it is, which the context assembler keeps within its cap meanwhile.
  */
 export function createSummaryFolder(deps: {
@@ -220,9 +221,7 @@ export function createSummaryFolder(deps: {
             messages: [{ role: "user", content: foldData(lines) }],
             parse: parseFoldAnswer,
           });
-          if (result.outcome !== "provider_error" || result.status !== 429) {
-            break;
-          }
+          if (!providerLimited(result)) break;
           // Waited as a judgment waits, while its hold leaves room for one
           // more call and the writes.
           const pause = askAgainAfter(attempt, result.retryAfterMs ?? 0);

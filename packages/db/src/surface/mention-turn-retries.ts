@@ -33,7 +33,9 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import {
   countedTries,
+  forgetUnansweredInputs,
   inputTexts,
+  keepUnansweredInput,
   keptTurnRequest,
   markTurnGaveUp,
   outsideTry,
@@ -43,10 +45,8 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
-import {
-  createPostgresSlackOutboxStore,
-  noticeLocale,
-} from "./slack-outbox.ts";
+import { noticeLocale } from "./notice-locale.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /** A mention's "trying again" line: one per input, however many tries. */
 export const MENTION_RETRY_NOTICE_KEY_PREFIX = "mention_retry_notice:";
@@ -322,6 +322,14 @@ export function createPostgresMentionTurnRetries(
 
     async letGo(turnId) {
       await releaseKeptTurnRequest(db, turnId);
+    },
+
+    async keepUnanswered(turnId, at) {
+      await keepUnansweredInput(db, turnId, at);
+    },
+
+    forgetUnanswered(at, limit) {
+      return forgetUnansweredInputs(db, at, limit);
     },
 
     async gaveUp(turnId) {

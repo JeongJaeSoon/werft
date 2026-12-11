@@ -67,7 +67,6 @@ import {
 import { memberSummariesQuery, scopedKey } from "../api/queries.ts";
 import {
   permissionReason,
-  refusalText,
   useHasPermission,
   useMe,
   useRole,
@@ -76,6 +75,7 @@ import { ReasonButton } from "../auth/reason-button.tsx";
 import { FormRow } from "../components/form-row.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { achievementPeriod } from "./achievements.tsx";
 import {
@@ -114,36 +114,29 @@ const SMALL_BUTTON = buttonVariants({ variant: "outline", size: "sm" });
 
 type Reason = string | undefined;
 
-function reasonCode(error: ApiError): unknown {
-  return (error.details as { reason_code?: unknown } | null)?.reason_code;
-}
-
 /** Which of the workspace's limits a write can reach. */
 type Limit = "type" | "rule";
 
-function changeRefusal(
+const REFUSALS = {
+  name_taken: "achievementRules.nameTaken",
+  key_taken: "achievementRules.type.keyTaken",
+  category_in_use: "achievementRules.category.inUse",
+  type_in_use: "achievementRules.rules.typeInUse",
+} as const;
+
+export function changeRefusal(
   t: Translate,
   error: ApiError,
   role: string | undefined,
   limit?: Limit,
 ): string {
-  switch (reasonCode(error)) {
-    case "limit_reached":
-      if (limit === "type")
-        return t("achievementRules.typeLimit", { max: ACHIEVEMENT_TYPE_LIMIT });
-      if (limit === "rule")
-        return t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT });
-      break;
-    case "name_taken":
-      return t("achievementRules.nameTaken");
-    case "key_taken":
-      return t("achievementRules.type.keyTaken");
-    case "category_in_use":
-      return t("achievementRules.category.inUse");
-    case "type_in_use":
-      return t("achievementRules.rules.typeInUse");
+  if (reasonCode(error) === "limit_reached") {
+    if (limit === "type")
+      return t("achievementRules.typeLimit", { max: ACHIEVEMENT_TYPE_LIMIT });
+    if (limit === "rule")
+      return t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT });
   }
-  return refusalText(t, error, "achievement_rule.manage", role);
+  return reasonRefusal(t, error, REFUSALS, "achievement_rule.manage", role);
 }
 
 /** Renders `template` with `mark` in place of its one variable. */

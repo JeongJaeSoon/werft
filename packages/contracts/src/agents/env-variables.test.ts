@@ -170,14 +170,14 @@ describe("a card's env declaration", () => {
     expect(withEnv([{ name: "GITHUB_TOKEN" }]).success).toBe(true);
   });
 
-  test("an empty list is allowed; more than 32, a repeat or a malformed name is not", () => {
+  test("an empty list and any count are allowed; a repeat or a malformed name is not", () => {
     expect(withEnv([]).success).toBe(true);
-    expect(
-      withEnv(Array.from({ length: 32 }, (_, i) => ({ name: `V${i}` })))
-        .success,
-    ).toBe(true);
+    for (const length of [32, 33, 500]) {
+      expect(
+        withEnv(Array.from({ length }, (_, i) => ({ name: `V${i}` }))).success,
+      ).toBe(true);
+    }
     for (const env of [
-      Array.from({ length: 33 }, (_, i) => ({ name: `V${i}` })),
       [{ name: "A_B" }, { name: "A_B" }],
       [{ name: "lower" }],
       [{ name: "A_B", value: "x" }],

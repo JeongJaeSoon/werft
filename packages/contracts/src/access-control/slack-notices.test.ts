@@ -9,6 +9,7 @@ import {
 } from "./authorization.ts";
 import {
   approvalWaitText,
+  cleanupNoticeText,
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
 } from "./slack-notices.ts";
@@ -279,6 +280,74 @@ describe("approvalWaitText", () => {
       },
     );
   }
+});
+
+describe("cleanupNoticeText", () => {
+  const deleteAfter = new Date("2026-12-20T09:30:41.500Z");
+  const date =
+    "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
+  const WORK_FILES = {
+    ko: "작업 공간의 파일",
+    ja: "作業スペースのファイル",
+    en: "the files in its workspace",
+  } as const;
+
+  for (const locale of USER_LOCALE_VALUES) {
+    const m = SLACK_NOTICE_MESSAGES[locale];
+
+    test(`${locale}: a task and any other session are told their unused days and the earliest deletion as a Slack date`, () => {
+      const task = cleanupNoticeText(locale, {
+        task: true,
+        idleDays: 23,
+        deleteAfter,
+      });
+      const other = cleanupNoticeText(locale, {
+        task: false,
+        idleDays: 3643,
+        deleteAfter,
+      });
+      expect(task).toBe(
+        m.cleanupNoticeTask.replace("{days}", "23").replace("{time}", date),
+      );
+      expect(other).toBe(
+        m.cleanupNoticeSession
+          .replace("{days}", "3643")
+          .replace("{time}", date),
+      );
+      expect(task).not.toBe(
+        cleanupNoticeText(locale, { task: false, idleDays: 23, deleteAfter }),
+      );
+      for (const said of [task, other]) {
+        expect(said.replace(date, "")).not.toMatch(/\{(days|time)\}|<!date/);
+      }
+    });
+
+    test(`${locale}: the line says the work area's files go too`, () => {
+      expect(m.cleanupNoticeTask).toContain(WORK_FILES[locale]);
+      expect(m.cleanupNoticeSession).toContain(WORK_FILES[locale]);
+    });
+  }
+
+  test("a day count that is not a whole number of days, or a date that is not one, is refused", () => {
+    for (const idleDays of [
+      0,
+      -1,
+      23.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      expect(() =>
+        cleanupNoticeText("ko", { task: true, idleDays, deleteAfter }),
+      ).toThrow(RangeError);
+    }
+    expect(() =>
+      cleanupNoticeText("ko", {
+        task: true,
+        idleDays: 23,
+        deleteAfter: new Date(Number.NaN),
+      }),
+    ).toThrow(RangeError);
+  });
 });
 
 describe("cost notices send people to a workspace admin", () => {

@@ -10,7 +10,7 @@ import {
 import {
   chatEvents,
   chatResult,
-  conversationSlotsOf,
+  conversationCellsOf,
   mentionText,
   postText,
   replyText,
@@ -649,9 +649,9 @@ describe("seat-load company scenes", () => {
       bucketSpecOf(s.provider ?? { rpm: null, itpm: null, otpm: null }),
     ).toBe("50:-:8000:30");
     expect(modelOnlyNotes(s).join("\n")).toContain("provider.order prio2");
-    // The product takes two conversation slots at least.
+    // The product takes two conversation cells at least.
     expect(modelOnlyNotes(s).join("\n")).toContain(
-      "chat.slots 1 is below the product's least conversation_slots: the run used 2",
+      "chat.slots 1 is below the product's least conversation_cells: the run used 2",
     );
     // A Slack account links to one member: each run's people are new users.
     expect(slackUserOf("a1b2c3d4", 7)).toBe("UA1B2C3D4P7");
@@ -684,20 +684,20 @@ describe("seat-load company scenes", () => {
     ).toThrow("provider.rpm");
   });
 
-  test("a scene with chat.slots 1 (s16) runs with 2 conversation slots and says so in its notes; 3 stays 3", () => {
+  test("a scene with chat.slots 1 (s16) runs with 2 conversation cells and says so in its notes; 3 stays 3", () => {
     const s16 = parseScenario(companyScene());
     expect(s16.chat?.slots).toBe(1);
-    expect(conversationSlotsOf(s16.chat as NonNullable<typeof s16.chat>)).toBe(
+    expect(conversationCellsOf(s16.chat as NonNullable<typeof s16.chat>)).toBe(
       2,
     );
     expect(modelOnlyNotes(s16)).toContain(
-      "chat.slots 1 is below the product's least conversation_slots: the run used 2",
+      "chat.slots 1 is below the product's least conversation_cells: the run used 2",
     );
 
     const s32Scene = companyScene();
     s32Scene.chat.slots = 3;
     const s32 = parseScenario(s32Scene);
-    expect(conversationSlotsOf(s32.chat as NonNullable<typeof s32.chat>)).toBe(
+    expect(conversationCellsOf(s32.chat as NonNullable<typeof s32.chat>)).toBe(
       3,
     );
     expect(modelOnlyNotes(s32).join("\n")).not.toContain("least conversation");
@@ -785,21 +785,21 @@ describe("seat-load company scenes", () => {
       expect(sent.filter((r) => r.path === "/consent")).toHaveLength(3);
     });
 
-    test("setUpChat patches conversation_slots to 2 for chat.slots 1 (s16) and to 3 for chat.slots 3", async () => {
+    test("setUpChat patches conversation_cells to 2 for chat.slots 1 (s16) and to 3 for chat.slots 3", async () => {
       const patches = async (slots: number) =>
         (await runSetUp(slots)).filter((r) => r.method === "PATCH");
       expect(await patches(1)).toEqual([
         {
           method: "PATCH",
           path: "/v1/installation-config",
-          body: { conversation_slots: 2 },
+          body: { conversation_cells: 2 },
         },
       ]);
       expect(await patches(3)).toEqual([
         {
           method: "PATCH",
           path: "/v1/installation-config",
-          body: { conversation_slots: 3 },
+          body: { conversation_cells: 3 },
         },
       ]);
     });

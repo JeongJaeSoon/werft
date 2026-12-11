@@ -739,7 +739,7 @@ record_release() {
 settings_applied() {
   local notes
   notes="$(mktemp)"
-  ops_compose run --rm --no-deps -T migrate bun run apps/control-host/src/api/settings.ts \
+  ops_compose run --rm --no-deps -T migrate bun run apps/control-host/src/cli/settings.ts \
     import --document /settings/installation.json --dry-run </dev/null 2>"$notes" \
     | jq -e '.add == []' >/dev/null \
     || { cat "$notes" >&2; rm -f "${notes:?}"; die "the database does not hold the settings document the manifest names"; }
@@ -1087,7 +1087,7 @@ key() {
   load_current
   render
   check_identity
-  ops_compose exec -T api bun run apps/control-host/src/api/keys.ts "$@" </dev/null
+  ops_compose exec -T api bun run apps/control-host/src/cli/keys.ts "$@" </dev/null
 }
 
 # The link is made inside the API container into a 0600 file there, copied to

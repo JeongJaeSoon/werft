@@ -57,6 +57,9 @@ export function skillRepositoryView(
             commit: sync.commit,
             result: sync.result,
             issues: sync.issues,
+            ...(sync.retryAt === undefined
+              ? {}
+              : { retry_at: sync.retryAt.toISOString() }),
           },
     checking: repository.checking,
     discovery: repository.listing?.discovery ?? null,

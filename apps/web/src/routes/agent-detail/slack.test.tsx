@@ -802,6 +802,23 @@ describe("Slack management", () => {
     );
   });
 
+  // happy-dom computes no layout, so this pins the classes that let a long
+  // option label shrink inside its cell instead of widening the page.
+  test("lets the listen and report selects shrink inside their cells", async () => {
+    renderAt(DETAIL, routes(APP, true));
+    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    for (const name of ["채널 ID: C123 듣기", "채널 ID: C123 보고 방식"]) {
+      const select = await within(list).findByRole("combobox", { name });
+      expect(select.classList.contains("max-w-full")).toBe(true);
+      const cell = select.parentElement?.parentElement;
+      expect(cell?.classList.contains("min-w-0")).toBe(true);
+      expect(cell?.classList.contains("max-w-full")).toBe(true);
+      expect(cell?.className).toContain(
+        "[&>[data-slot=native-select-wrapper]]:min-w-0",
+      );
+    }
+  });
+
   test("names the channel whose report mode was refused and keeps its value", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
@@ -1191,6 +1208,172 @@ describe("Slack management", () => {
     ]);
   });
 
+  describe("a channel the bot is not in says why and how to try again", () => {
+    const JOIN_FAILED_WHY =
+      "보관된 채널이거나 워크스페이스 정책이 봇의 참여를 막았습니다.";
+    const JOIN_FAILED_RETRY =
+      "보관을 풀거나 정책을 바꾼 뒤 이 채널의 사용을 껐다 켜면 다시 참여합니다.";
+    const CONFIG_ERROR_WHY =
+      "Slack이 앱의 토큰이나 권한을 거절해 봇이 채널에 있는지 알 수 없습니다.";
+    const CONFIG_ERROR_RETRY =
+      "Slack 앱을 다시 설치하면 다시 확인하고 참여합니다.";
+    const BADGES = ["/invite 필요", "참여 실패", "채널 설정 확인 필요"];
+    const cases = [
+      {
+        name: "waiting for an invite",
+        kind: "private_channel",
+        membership: { state: "awaiting_invite", error: null },
+        badge: "/invite 필요",
+        lines: [],
+      },
+      {
+        name: "a join Slack refused, with Slack's code",
+        kind: "public_channel",
+        membership: { state: "join_failed", error: "is_archived" },
+        badge: "참여 실패",
+        lines: [
+          `${JOIN_FAILED_WHY} (Slack 오류: is_archived)`,
+          JOIN_FAILED_RETRY,
+        ],
+      },
+      {
+        name: "a join Slack refused, with no code",
+        kind: "public_channel",
+        membership: { state: "join_failed", error: null },
+        badge: "참여 실패",
+        lines: [JOIN_FAILED_WHY, JOIN_FAILED_RETRY],
+      },
+      {
+        name: "a token or scope Slack refused",
+        kind: "private_channel",
+        membership: { state: "config_error", error: "token_revoked" },
+        badge: "채널 설정 확인 필요",
+        lines: [
+          `${CONFIG_ERROR_WHY} (Slack 오류: token_revoked)`,
+          CONFIG_ERROR_RETRY,
+        ],
+      },
+    ] as const;
+
+    for (const each of cases) {
+      test(each.name, async () => {
+        renderAt(DETAIL, {
+          ...routes(APP, true),
+          [`GET ${PATH}/slack-bindings`]: () =>
+            json(200, {
+              items: [
+                HOME_ROW,
+                {
+                  ...BINDING,
+                  surface_kind: each.kind,
+                  home: false,
+                  membership: each.membership,
+                },
+              ],
+            }),
+          [`GET ${PATH}/slack/channels`]: () =>
+            json(200, {
+              items: [
+                {
+                  id: "C123",
+                  name: "trouble",
+                  is_private: each.kind === "private_channel",
+                  is_member: false,
+                },
+              ],
+              next_cursor: null,
+              stale: false,
+              truncated: false,
+            }),
+        });
+        const user = await setupUser();
+        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        const said = (scope: HTMLElement) => {
+          for (const line of each.lines)
+            expect(within(scope).getByText(line)).toBeDefined();
+          expect(
+            BADGES.filter((badge) => within(scope).queryByText(badge)),
+          ).toEqual([each.badge]);
+        };
+        const archived =
+          each.membership.error === "is_archived" ? " (보관됨)" : "";
+        said(
+          (await within(list).findByText(`#trouble${archived}`)).closest(
+            "[role=row]",
+          ) as HTMLElement,
+        );
+        await user.click(
+          await screen.findByRole("button", { name: "채널 추가" }),
+        );
+        const dialog = screen.getByRole("dialog");
+        said(
+          (await within(dialog).findByText("#trouble")).closest(
+            "[data-slot=setting-row], li",
+          ) as HTMLElement,
+        );
+      });
+    }
+
+    for (const lookedUp of [
+      {
+        name: "an archived channel Slack's list leaves out shows its looked-up name and 보관됨",
+        item: { id: "C123", name: "old-launch", state: "known" },
+        shown: "#old-launch (보관됨)",
+      },
+      {
+        name: "an archived channel with no name to look up still shows its id",
+        item: { id: "C123", name: "unknown", state: "unknown" },
+        shown: "채널 ID: C123",
+      },
+    ] as const) {
+      test(lookedUp.name, async () => {
+        renderAt(DETAIL, {
+          ...routes(APP, true),
+          [`GET ${PATH}/slack-bindings`]: () =>
+            json(200, {
+              items: [
+                HOME_ROW,
+                {
+                  ...BINDING,
+                  surface_kind: "public_channel",
+                  home: false,
+                  membership: { state: "join_failed", error: "is_archived" },
+                },
+              ],
+            }),
+          [`GET ${PATH}/slack-channels`]: () =>
+            json(200, { items: [lookedUp.item] }),
+        });
+        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        expect(await within(list).findByText(lookedUp.shown)).toBeDefined();
+      });
+    }
+
+    test("lets a 64-character Slack code wrap inside the table column", async () => {
+      const code = "a".repeat(64);
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () =>
+          json(200, {
+            items: [
+              HOME_ROW,
+              {
+                ...BINDING,
+                surface_kind: "public_channel",
+                home: false,
+                membership: { state: "join_failed", error: code },
+              },
+            ],
+          }),
+      });
+      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const why = await within(list).findByText(
+        `${JOIN_FAILED_WHY} (Slack 오류: ${code})`,
+      );
+      expect(why.className).toContain("[overflow-wrap:anywhere]");
+    });
+  });
+
   for (const refused of [false, true]) {
     test(`connects a new channel in use while mention-only is ${refused ? "unreadable" : "loading"}`, async () => {
       const { api } = renderAt(DETAIL, {
@@ -1389,6 +1572,46 @@ describe("Slack management", () => {
     );
     expect(within(basic).getByText("review")).toBeDefined();
     expect(within(basic).queryByText("Slack에서 사라짐") === null).toBe(true);
+  });
+
+  test("marks a saved bot of a large Slack as unchecked, says it still works, and adding its id again only ticks it", async () => {
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/app/bots`]: () =>
+        json(200, {
+          items: [
+            {
+              user_id: "U0FAR",
+              name: null,
+              state: "unverified",
+              allowed: true,
+            },
+          ],
+          truncated: true,
+        }),
+    });
+    const user = await setupUser();
+    const basic = await screen.findByRole("region", { name: "기본" });
+    expect(await within(basic).findByText("확인 안 됨")).toBeDefined();
+    expect(
+      within(basic).getByText(
+        "Slack 워크스페이스가 커서 '확인 안 됨' 봇은 지금 확인하지 못했습니다. 저장되어 있고 그대로 동작합니다.",
+      ),
+    ).toBeDefined();
+    await user.click(within(basic).getByRole("button", { name: "변경" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "답할 봇 고르기",
+    });
+    const far = within(dialog).getByRole("checkbox", { name: /U0FAR/ });
+    expect(far.hasAttribute("disabled")).toBe(false);
+    await user.click(far);
+    await user.type(
+      within(dialog).getByLabelText("Slack 사용자 ID로 추가"),
+      "U0FAR",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    expect(far.getAttribute("aria-checked")).toBe("true");
+    expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
   });
 
   test("keeps the bot picker open with Slack's refusal in words", async () => {
@@ -3963,6 +4186,19 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(document.body.textContent).toContain(
       "M1 지침: 릴리스 2026-10-11_10:01:00, commit abcdef0",
     );
+  });
+
+  test("the judgments' note names the listening setting, the instructions and the team's monthly budget, with no hourly limit", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
+    });
+    await screen.findByRole("table", { name: "채널별 판단" });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(
+      "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 팀의 월 예산으로 정합니다.",
+    );
+    expect(text).not.toContain("시간당 판단 상한");
   });
 
   test("the hint says nothing is posted while the switch is shadow", async () => {

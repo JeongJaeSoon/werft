@@ -47,6 +47,7 @@ export * from "./access-control/agent-authority.ts";
 export * from "./access-control/agent-caller-limits.ts";
 export * from "./access-control/agent-identities.ts";
 export * from "./access-control/agent-ownership.ts";
+export * from "./access-control/api-key-records.ts";
 export * from "./access-control/api-keys.ts";
 export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
@@ -55,6 +56,7 @@ export * from "./access-control/credential-bindings.ts";
 export { createPostgresEnvVariableStore } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
+export * from "./access-control/identity-store.ts";
 export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
 export * from "./access-control/login-methods.ts";
@@ -92,8 +94,8 @@ export * from "./conversations/conversation-turn-list.ts";
 export {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
+  tellCellFreed,
   tellConversationTurnQueue,
-  tellSlotFreed,
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
@@ -173,6 +175,7 @@ export {
   expireEgressDenials,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
+export { createPostgresEgressDestinationStore } from "./sessions/egress-destinations.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
@@ -180,6 +183,7 @@ export * from "./sessions/execution-seats.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";
+export * from "./sessions/judgment-exchanges.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";

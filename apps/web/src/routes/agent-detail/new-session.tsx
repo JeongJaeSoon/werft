@@ -39,6 +39,7 @@ import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
 import { FormError } from "../../components/auth-page.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
+import { reasonCode } from "../../components/refusal.ts";
 import { releaseLine } from "../../components/release-id.tsx";
 import { errorKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 
@@ -196,11 +197,8 @@ function skillRefusalOf(
   error: ApiError,
 ): { reason: string; bundle: string } | null {
   if (error.code !== "UNSUPPORTED_CAPABILITY") return null;
-  const details = error.details as {
-    reason_code?: unknown;
-    bundle?: unknown;
-  } | null;
-  const reason = details?.reason_code;
+  const details = error.details as { bundle?: unknown } | null;
+  const reason = reasonCode(error);
   if (typeof reason !== "string" || !SKILL_REFUSALS.has(reason)) return null;
   return {
     reason,
@@ -211,12 +209,9 @@ function skillRefusalOf(
 /** The release id a start was refused for as one this build cannot read. */
 function unreadableReleaseOf(error: ApiError): string | null {
   if (error.code !== "RELEASE_SPEC_UNAVAILABLE") return null;
-  const details = error.details as {
-    reason_code?: unknown;
-    release_id?: unknown;
-  } | null;
-  return details?.reason_code === "release_unreadable" &&
-    typeof details.release_id === "string"
+  const details = error.details as { release_id?: unknown } | null;
+  return reasonCode(error) === "release_unreadable" &&
+    typeof details?.release_id === "string"
     ? details.release_id
     : null;
 }

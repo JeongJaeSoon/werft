@@ -8,10 +8,10 @@ import {
 import { publicStatus } from "@werft-ai/platform";
 import { and, desc, eq, lt, notExists, sql } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
-import type { ControlStageMeasure } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { events, sessionEventArchives, sessions } from "../schema.ts";
+import type { ControlStageMeasure } from "./control-locks.ts";
 import { actionableOfSession, awaitingInputAt } from "./pending-status.ts";
 
 /**

@@ -110,7 +110,7 @@ export type MentionTurnAttempt = {
 
 /**
  * A thread line of a mention's try: `waiting` once per input, as a try still
- * waits for its slot, unless `retrying` came first; `retrying` once per input, as it is tried again;
+ * waits for its cell, unless `retrying` came first; `retrying` once per input, as it is tried again;
  * `failed` once its last try ended with no decision; `budget`, the account's
  * refusal, `too_large`, a call larger than all its provider gives, and
  * `expired`, no runtime there for its whole wait, each with no try again;
@@ -152,6 +152,13 @@ export interface MentionTurnRetryStore {
   ): Promise<ConversationTurnId[]>;
   /** Lets go of the input the try kept for one after it. */
   letGo(turnId: ConversationTurnId): Promise<void>;
+  /**
+   * Keeps the input of a try whose message is given up unanswered for its
+   * days from `at`, for no try after it.
+   */
+  keepUnanswered(turnId: ConversationTurnId, at: Date): Promise<void>;
+  /** Lets go of up to `limit` unanswered inputs past their days; how many. */
+  forgetUnanswered(at: Date, limit: number): Promise<number>;
   /** Writes on the try's row that its input's tries were given up with it. */
   gaveUp(turnId: ConversationTurnId): Promise<void>;
 }

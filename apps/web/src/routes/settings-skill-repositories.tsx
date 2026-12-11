@@ -235,7 +235,7 @@ function RepositoryRow({
             <>
               <RelativeTime value={sync.at} locale={locale} now={readAt} />
               {" · "}
-              {syncText(t, sync)}
+              {syncText(t, sync, locale)}
             </>
           )}
         </Text>
@@ -262,7 +262,7 @@ export function AddSkillRepository({
   readonly opener: HTMLElement | null;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
   const role = useRole();
@@ -282,7 +282,7 @@ export function AddSkillRepository({
         { repository, skills },
       ),
     onError: (failure) => {
-      setError(repositoryRefusalText(t, failure, role));
+      setError(repositoryRefusalText(t, failure, role, locale));
       setUnreachable(refusedAsUnreachable(failure));
     },
     onSettled: () =>

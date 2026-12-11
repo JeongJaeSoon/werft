@@ -98,6 +98,8 @@ function pass(options: {
           return "enqueued";
         },
         letGo: log("letGo"),
+        keepUnanswered: log("keepUnanswered"),
+        forgetUnanswered: async () => 0,
         gaveUp: log("gaveUp"),
         waitedPast: async () => [],
       },
@@ -185,7 +187,7 @@ async function chainOf(ends: (tried: number) => ConversationTurnOutcome) {
 }
 
 describe("a mention's tries that end outside the model", () => {
-  test("engine_failed tries are tried again 10 s, 30 s, 1 min, 2 min, 5 min, then 5 min after each, and past 30 min from the first given up as gave_up_after_retries, the failure line said and the input let go", async () => {
+  test("engine_failed tries are tried again 10 s, 30 s, 1 min, 2 min, 5 min, then 5 min after each, and past 30 min from the first given up as gave_up_after_retries, the failure line said and the input kept unanswered", async () => {
     const chain = await chainOf(() => engineFailed);
 
     expect(chain.gaps).toEqual([
@@ -195,11 +197,13 @@ describe("a mention's tries that end outside the model", () => {
     // The tenth try ends at 28 min 40 s: the next would come at 33 min 40 s.
     expect(chain.gaveUpAt).toBe(28 * MIN + 40_000);
     expect(
-      chain.calls.filter((call) => /^(gaveUp|tell|letGo)/.test(call)),
+      chain.calls.filter((call) =>
+        /^(gaveUp|tell|letGo|keepUnanswered)/.test(call),
+      ),
     ).toEqual([
       expect.stringMatching(/^gaveUp /),
       expect.stringMatching(/^tell failed /),
-      expect.stringMatching(/^letGo /),
+      expect.stringMatching(/^keepUnanswered /),
     ]);
   });
 
@@ -484,7 +488,7 @@ describe("unasked turns placed again, with the queue's order", () => {
               requester: input.requester,
             });
           }
-          // One slot: the first in the queue's order goes, and ends at once.
+          // One cell: the first in the queue's order goes, and ends at once.
           const lease = () => {
             const [next] = leaseOrder(queue, new Map());
             if (next === undefined) return;
@@ -553,6 +557,8 @@ describe("unasked turns placed again, with the queue's order", () => {
                   return "enqueued";
                 },
                 letGo: async () => {},
+                keepUnanswered: async () => {},
+                forgetUnanswered: async () => 0,
                 gaveUp: async (turnId) => {
                   said.push(`gaveUp ${turnId}`);
                 },

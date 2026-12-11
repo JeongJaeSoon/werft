@@ -102,12 +102,14 @@ domains:
     shards: 2
     paths:
       - apps/control-host/src/api/
+      - apps/control-host/src/cli/
       - apps/control-host/src/ingest/
       - apps/control-host/src/judgment-buffer-disk
       - apps/control-host/src/main
       - apps/control-host/src/metrics/
       - apps/control-host/src/pass-loop/
       - apps/control-host/src/reconciler/
+      - apps/control-host/src/role-start
       - apps/control-host/src/wiring/
       - packages/adapters/forge/
       - tests/catalog-mismatch.
@@ -267,6 +269,7 @@ domains:
       - tests/address-report-retries.
       - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
+      - tests/egress-purposes.
   # What runs inside a worker, none of it needing a service: the worker
   # process, runtime adapters, platform services — plus the UI component
   # library and the repository's own tooling suites, which need no
@@ -311,6 +314,7 @@ domains:
       - packages/runtime-core/
       - packages/system/
       - packages/ui/
+      - packages/testkit/src/busy-answers.
       - packages/testkit/src/fake-anthropic.
       - packages/testkit/src/fake-bucket.
       - packages/testkit/src/fake-github.
@@ -333,6 +337,7 @@ domains:
       - tests/receipt-writes.
       - tests/server-file-read.
       - tests/server-auth-wiring.
+      - tests/server-heartbeat-wiring.
       - tests/shell-early-close.
       - tests/no-owner-role.
       - tests/codex-purge-setting.

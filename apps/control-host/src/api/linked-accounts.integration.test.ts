@@ -17,6 +17,7 @@ import {
   createDatabaseIdentityReader,
   createPostgresLinkedAccountStore,
   createPostgresMemberStore,
+  DatabaseIdentityStore,
   linkedAccounts,
   memberships,
   registerSlackInstallation,
@@ -43,7 +44,6 @@ import {
   SLACK_LINK_COOKIE_NAME,
 } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import {
