@@ -2104,7 +2104,9 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `purging`, `purged` | 완전히 지우는 중, 완전히 지움 |
 | `restored` | 되살림. 지우기 전 상태로 돌아왔고, 되살린 때부터 기간을 새로 잰다 |
 
-지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. `deleted` 세션을 읽기 길과 Slack 스레드에서 가리는 일, 되살리기, 완전히 지우기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 관리자는 `GET /v1/admin/session-cleanups`로 알린 세션과 지운 세션을 보고, `POST /v1/admin/session-cleanups/{session_id}/restore`로 지운 세션을 되살린다(`packages/db/src/sessions/cleanup-admin.ts`). 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. 미룬 세션(`deferred`)은 아직 저장하는 곳이 없어 목록은 빈 목록과 0을 돌려준다. Slack 스레드에서 가리는 일과 완전히 지우기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+
+`deleted`, `purging`, `purged` 세션은 읽기 길에서 가려진다(`sessionCleanedUp`, `packages/db/src/sessions/cleanup-hidden.ts`). 세션 목록과 수, 홈 timeline, 에이전트의 세션 읽기 도구, 에이전트 카드의 진행 중 수에서 빠진다. 도구 호출 목록은 줄을 두고 세션 id와 제목만 null로 둔다. id로 세션을 가리키는 요청은 policy가 `cleaned_up`으로 거절해 404가 된다. 세션을 볼 수 있었던 사람에게만 가려진 때(`cleaned_up_at`)를 준다. 관리자가 공유 밖에서 하는 일도 같다. 사용량과 감사 수치는 가린 세션도 센다.
 
 ### 값
 
@@ -2122,12 +2124,12 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 ### 전이 표
 
-판정은 모두 세션을 잠근 뒤 같은 SQL로 다시 한다. 누가 일으키나는 모두 reconciler의 단계다(system, `inactive_cleanup`).
+판정은 모두 세션을 잠근 뒤 같은 SQL로 다시 한다. 누가 일으키나는 C10만 관리자이고, 나머지는 모두 reconciler의 단계다(system, `inactive_cleanup`).
 
 | 번호 | 지금 상태 | 다음 상태 | 조건 | 시험(`packages/db/src/sessions/cleanup-sweep.test.ts`) |
 | --- | --- | --- | --- | --- |
 | C1 | (줄 없음) | `notified` | N > 0. U′ ≤ now − (N − 7일). 지우지 않는 세션이 아니다. 같은 transaction에서 줄을 넣고, 세션의 스레드가 있으면 알림 줄을 outbox에 넣는다(`slack_notice` `pending`). 스레드는 열린 primary link, 없으면 가장 늦게 닫힌 것이고, 철회된 link는 세지 않는다. 스레드가 없으면 `no_thread`로 넣고 `delete_after` = now + 7일. 세션 행은 잠그기만 하고 쓰지 않는다 | "the notice goes at the period less seven days, not five seconds before: its row, and one line to its thread", "a session with no thread is told on the console's list alone, and its days run from then", "a closed thread is told too: the line goes to the link closed last" |
-| C2 | `restored` | `notified` | C1과 같다. 같은 줄을 고치고 `notice_id`를 새로 만든다 | 없음(되살리기가 아직 없다. 판정은 `cleanup-verdict.test.ts`의 "a restored session is judged as one with no row, from when it was restored") |
+| C2 | `restored` | `notified` | C1과 같다. 같은 줄을 고치고 `notice_id`를 새로 만든다 | 없음(단계의 시험이 아직 없다. 판정은 `cleanup-verdict.test.ts`의 "a restored session is judged as one with no row, from when it was restored") |
 | C3 | `notified`(`pending`) | 그대로 | outbox 줄이 `sent`면 `sent`, 보낼 수 없게 끝났거나 줄이 없으면 `failed`. 확인한 때를 `notice_settled_at`에 적고 `delete_after` = 그때 + 7일. 아직 가는 중이면 그대로 | "seven days run from when the notice was seen sent, not from when it was queued", "a line that could not go is settled as failed, and its days run from then" |
 | C4 | `notified` | (줄 지움) | U가 줄의 `last_used_at`보다 늦다(알린 뒤 썼다) | "a session spoken to after its notice is let go, and told anew with a new line when it comes due again" |
 | C5 | `notified` | (줄 지움) | N = 0(설정 끔). 한 문장으로 모두 푼다 | "with the setting off nothing is told or deleted, and those told are let go" |
@@ -2135,6 +2137,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | C7 | `notified` | 그대로 | 기간을 줄였다. `delete_after`는 앞당겨지지 않는다 | "a shorter period never brings a notice's days forward" |
 | C8 | `notified` | 그대로 | `delete_after`가 지났지만 지우지 않는 세션이 되었다. `waiting`이나 `held`로 세고 다음 run이 다시 본다 | "a session something keeps is neither told nor deleted, whatever keeps it", "a session told whose workspace holds work no checkpoint covers is not deleted, and is counted held" |
 | C9 | `notified` | `deleted` | `delete_after` ≤ now. `slack_notice`가 `pending`이 아니다. N > 0이고 U′ ≤ now − N. 알린 뒤 쓴 것이 없다. 지우지 않는 세션이 아니다. `deleted_at` = now, `purge_after` = now + 7일, 같은 transaction에서 receipt `delete_inactive_session`. 세션은 닫지 않는다: admission, revision, `updated_at`, link가 그대로다 | "a session deleted is hidden and nothing of it is closed", "its receipt names the system, the period and the times, and nothing a person wrote" |
+| C10 | `deleted` | `restored` | 관리자(workspace 역할 `admin`, 로그인한 사람)가 되살린다. `purge_after` > now. 세션을 잠근 뒤 상태와 기한을 같은 UPDATE에서 다시 본다. 완전히 지우기도 같은 잠금을 먼저 잡으므로 둘 중 하나만 이긴다. `restored_at` = now, `restored_by_user_id`, 같은 transaction에서 receipt `restore_inactive_session`(id와 시각만). 세션 행은 쓰지 않는다. 이미 `restored`면 다시 쓰지 않고 첫 되살림을 답한다 | `packages/db/src/sessions/cleanup-admin.test.ts`의 "brings it back as it was, under one receipt, and a second restore answers the first", "loses to a purge that claimed the session first" |
 | C11 | `deleted` | 그대로 | 설정을 끄거나 기간을 바꿨다. `purge_after`는 그대로 간다 | "the setting turned off does not stop it: a deleted session goes on to its close" |
 | C11b | `deleted` | 그대로(세션이 닫힌다) | `purge_after` ≤ now이고 세션이 열려 있다. 지우지 않는 세션이 아니다. 닫는 잠금 아래에서 상태가 여전히 `deleted`인지 다시 본다. 세션의 닫기(`closeAtomic`)를 actor `{kind: system, by: inactive_cleanup}`으로 부른다. 작업 세션에도 닫은 사유(`task_closed_reason`)는 쓰지 않는다. 닫기가 거절하면 `held`로 세고 다음 run이 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a deleted session already closed is left as it is" |
 
@@ -2154,6 +2157,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 되살리기 기간이 끝나기 전에, 또는 되살린 세션을 닫는다 | 닫는 잠금 아래에서 `deleted`이고 `purge_after` ≤ now인지 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a session restored before its days ran out is not closed" |
 | 닫으면 일을 잃는 세션을 닫는다 | 세션의 닫기가 거절한다 | "a deleted session a close would lose work of is left open, and counted held" |
 | 되살리기 기간이 끝났지만 그 사이 지우지 않는 세션이 된 것을 닫는다 | 닫는 잠금 아래에서 지우지 않는 세션인지 다시 보고, 그러면 `waiting`으로 세어 다음 run이 다시 본다. 복구 결정을 기다리는 세션은 세션의 닫기가 그보다 먼저 거절해 `held`로 센다 | "a deleted session waiting on a person's answer is not closed when its restore days ran out", "a deleted session with work running is not closed when its restore days ran out", "a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", "a deleted session waiting on a recovery decision is not closed either, and is counted held" |
+| `deleted`가 아니거나 되살리기 기간이 끝난 세션을 되살린다 | UPDATE가 `state = 'deleted' AND purge_after > now()`에서만 쓴다. 아니면 아무것도 쓰지 않고 409 `REQUEST_STALE`(`details.reason_code` `not_restorable`, `details.state`)로 답한다 | `cleanup-admin.test.ts`의 "refuses, with its state and nothing written, a session it cannot bring back", `apps/control-host/src/api/routes/sessions/session-cleanups.test.ts`의 "answers 409 with the cleanup's state for a session it can no longer bring back" |
+| 관리자가 아닌 사람이나 API key가 되살린다 | policy의 `session.cleanup_restore`가 workspace 역할 `admin`만 받고, API key는 역할 규칙이 거절한다. 서비스는 로그인한 사람만 받는다 | `packages/platform/src/access-control/policy-cleaned-up.test.ts`의 "leaves its restore to an admin, on the workspace", `packages/platform/src/sessions/session-cleanup-admin.test.ts`의 "is a signed-in admin's, who is named with the receipt" |
+| 다른 workspace의 세션을 되살린다 | 세션 잠금이 workspace로 찾는다. 없으면 404 | `cleanup-admin.test.ts`의 "answers not found for another workspace's session" |
+| 가린 세션을 읽기 길이 보인다 | 세션 행 정책(`sessionFilter`), timeline, 읽기 도구, 카드 수가 `sessionCleanedUp`으로 빼고, policy가 id로 가리키는 요청을 `cleaned_up`으로 거절한다 | `cleanup-admin.test.ts`의 "the list and its count leave it out, and show it again once restored", `packages/db/src/sessions/timeline-events.test.ts`의 "a session the cleanup of unused sessions hid is left out until it is restored", `packages/db/src/conversations/conversation-read-tools.test.ts`의 "open tasks: one the cleanup of unused sessions hid is not listed until it is restored", `packages/db/src/tool-call-pages.test.ts`의 "a call of a session the cleanup of unused sessions hid stays, without its session's id or title", `policy-cleaned-up.test.ts`의 "refuses every action on it, the admin's outside its share too, and gives its date only to one who could see it" |
+| 가린 때를 세션을 볼 수 없던 사람에게 알린다 | policy가 가시성 판정 뒤에만 `cleaned_up`을 낸다. 그 밖에는 보통 404다 | `policy-cleaned-up.test.ts`의 "answers 404 with the date it was hidden to its creator, a plain 404 to anyone else" |
 | dry run에서 무엇이든 쓴다 | reconciler가 dry run에서는 단계를 부르지 않는다 | `apps/control-host/src/reconciler/reconcile.test.ts`의 "a dry run asks every pass not to write and logs what it would do" |
 
 ### 지킬 성질
@@ -2166,6 +2174,8 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 지움 표시는 세션을 닫지 않는다. `deleted` 동안 세션의 행과 link는 그대로다. 시험: "a session deleted is hidden and nothing of it is closed".
 - 한 run이 알리는 수는 `SESSION_CLEANUPS_PER_RUN` 이하이고, 다음 run은 멈춘 곳에서 잇는다. 시험: "a run tells at most its number, and the next goes on from where it stopped".
 - receipt와 로그에는 id, 시각, 수만 있다. 제목, 글, 사람 이름이 없다. 로그 한 줄에는 세션 id도 없다. 시험: "its receipt names the system, the period and the times, and nothing a person wrote", `reconcile.test.ts`의 "runs one bounded batch and logs the affected session IDs"(정리 줄의 칸은 수뿐이다).
+- 되살림은 receipt 하나와 함께 한 번만 쓰인다. 되살린 세션은 지우기 전과 같이 목록과 수에 다시 보인다. 시험: `cleanup-admin.test.ts`의 "brings it back as it was, under one receipt, and a second restore answers the first", "the list and its count leave it out, and show it again once restored".
+- 관리자 목록에서 비공개 채널과 DM 뒤 세션의 제목은 null이다. 진행 수는 목록에 없다. 목록은 지울 때나 완전히 지울 때가 가까운 것부터 보이고, 알림 결과가 확정되지 않아 `delete_after`가 없는 것은 끝에 온다. 시험: `cleanup-admin.test.ts`의 "pages each list soonest first, with the counts of every state".
 - 판정 함수는 표의 모든 칸과 맞는다. 시험: `cleanup-verdict.test.ts`의 "answers as the transition table, row by row, for all 1920".
 
 ### 알려진 한계

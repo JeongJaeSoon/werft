@@ -84,6 +84,7 @@ function policy(identity: IdentityReader) {
       async originOf() {
         return { creatorUserId: null, creatorApiKeyId: KEY };
       },
+      cleanedUp: async () => null,
       async requestPlace(_ownerId, sessionId, requestId) {
         return sessionId === SESSION && requestId === REQUEST
           ? {

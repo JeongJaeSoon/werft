@@ -15,8 +15,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // Each budget sits a few bytes over its measure, rounded up to a multiple
   // of 128; a change that puts an entry over takes 128 bytes more, and says
   // by how much it went over.
-  "./schemas": 105 * 1024 + 256,
-  "./forms": 102 * 1024 + 384,
+  // The admin's list and restore of the unused-session cleanup put ./schemas
+  // 210 and ./forms 174 over (107,986 and 105,006 on 1.4.5, over main at
+  // a7336abc): 256 more each.
+  "./schemas": 105 * 1024 + 512,
+  "./forms": 102 * 1024 + 640,
 };
 
 test("every entry has a budget", () => {

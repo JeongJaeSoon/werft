@@ -116,6 +116,7 @@ import {
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
+  listSessionCleanupsResponseSchema,
   listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
   listSessionOutcomesResponseSchema,
@@ -182,6 +183,7 @@ import {
   rerunWorkflowResponseSchema,
   resendDmMirrorResponseSchema,
   resolveSlackBindingResponseSchema,
+  restoreSessionCleanupResponseSchema,
   resumeSessionResponseSchema,
   retryGitHubWebhookUpdatesResponseSchema,
   retrySlackEventsUpdatesResponseSchema,
@@ -404,6 +406,9 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/share": sessionShareSchema,
   "POST /v1/sessions/{id}/share": setSessionShareResponseSchema,
   "POST /v1/sessions/{id}/audit-read": auditReadResponseSchema,
+  "GET /v1/admin/session-cleanups": listSessionCleanupsResponseSchema,
+  "POST /v1/admin/session-cleanups/{session_id}/restore":
+    restoreSessionCleanupResponseSchema,
   "GET /v1/admin/sessions": listAdminSessionsResponseSchema,
   "POST /v1/admin/sessions/{id}/terminate": terminateSessionResponseSchema,
   "POST /v1/admin/sessions/{id}/recovery-decisions":

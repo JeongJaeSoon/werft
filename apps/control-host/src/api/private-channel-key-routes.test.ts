@@ -93,6 +93,7 @@ const sessions: SessionAccess = {
   async originOf() {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
+  cleanedUp: async () => null,
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [

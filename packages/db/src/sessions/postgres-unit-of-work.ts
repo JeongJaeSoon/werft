@@ -176,6 +176,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -1276,9 +1277,8 @@ export function createPostgresSessionUnitOfWork(
 }
 
 function receiptFields(row: typeof receipts.$inferSelect) {
-  // A resource or user target (the interface-track routes, account
-  // recovery) parses as stored, strict, rather than being forced into
-  // the session shape.
+  // A resource or user target (the interface-track routes, account recovery)
+  // parses as stored, strict, rather than being forced into the session shape.
   const stored = (row.targetRef ?? {}) as Partial<ReceiptSessionTarget>;
   const target =
     "resource" in stored || "user_id" in stored
@@ -1730,9 +1730,8 @@ export function createPostgresSessionReader(
     if (status === "needs_input") {
       return and(
         sessionNeedsInput(db),
-        // Implied by `sessionNeedsInput`, but uncorrelated: the plan can
-        // start from the few open requests instead of every session of the
-        // owner.
+        // Implied by `sessionNeedsInput`, but uncorrelated: the plan can start
+        // from the few open requests instead of every session of the owner.
         inArray(
           sessions.id,
           db
@@ -1971,6 +1970,7 @@ export function createPostgresSessionReader(
     return and(
       eq(sessions.ownerId, ownerId),
       sessionVisibleTo(db, viewer),
+      not(sessionCleanedUp(sessions.id)),
       query.relation === undefined || query.relation === "all"
         ? undefined
         : sessionRelationIs(db, viewer, query.relation),

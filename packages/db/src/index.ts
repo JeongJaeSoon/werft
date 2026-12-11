@@ -18,6 +18,7 @@ import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
+import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
@@ -389,6 +390,13 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCloseParticipation,
     slackSessionCleanupNotices,
   );
+
+/** The admin's list and restore of the sessions the cleanup told or hid. */
+export const createPostgresSessionCleanupAdmin = (db: Database) =>
+  createSessionCleanupAdminWith(db, {
+    servedTitle: sessionSources.servedTitle,
+    conversationIsDm,
+  });
 
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>

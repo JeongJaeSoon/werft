@@ -486,6 +486,7 @@ import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
+import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
 import {
@@ -2437,16 +2438,14 @@ const app = createApiApp({
     });
     registerMemberRoutes(router, members, invites);
     registerAgentRoutes(router, agents);
-    registerAgentIdentityRoutes(router, {
-      service: agentIdentities,
-      logger,
-    });
+    registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
     egressDenialRoutes({ db, authorization })(router);
+    sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
