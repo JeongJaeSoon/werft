@@ -43,7 +43,7 @@ export async function hiddenSession(
           WHERE t.session_id = s.id)::int AS turns
       FROM sessions s
       JOIN session_cleanups c ON c.session_id = s.id
-      WHERE s.id = ${sessionId}::uuid AND c.state IN ('deleted', 'purging')`),
+      WHERE s.id = ${sessionId}::uuid AND ${sessionHidden("s")}`),
   );
   if (row === undefined) return null;
   return {

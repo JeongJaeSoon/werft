@@ -1,18 +1,22 @@
 import type { SlackNotice } from "@werft-ai/contracts";
 import type { BoundReplyStore, HiddenWork } from "@werft-ai/platform";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
+import {
+  SESSION_CLEANUP_NOTICE_KEY_PREFIX,
+  slackThreadNoticeDedupeKey,
+} from "./slack-outbox-enqueue.ts";
 import { slackTsBefore } from "./slack-stopped-work.ts";
 
 /**
  * The thread line's once-key: one line a deletion (`noticeId`), so a session
- * restored and deleted again is told again.
+ * restored and deleted again is told again. It starts as the cleanup's keys
+ * do, so a muted thread, and one told of no turns, hears it as well.
  */
 export function hiddenWorkLineKey(
   place: { installationId: string; surfaceRef: string; sessionId: string },
   noticeId: string,
 ): string {
-  return `${place.installationId}:${place.surfaceRef}:session_hidden:${place.sessionId}:${noticeId}`;
+  return `${SESSION_CLEANUP_NOTICE_KEY_PREFIX}${place.installationId}:${place.surfaceRef}:session_hidden:${place.sessionId}:${noticeId}`;
 }
 
 /** The line: deleted, and the last moment an admin may restore it. */

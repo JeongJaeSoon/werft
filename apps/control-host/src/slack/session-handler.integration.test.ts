@@ -15472,13 +15472,18 @@ describe.each(ENGINES)(
     const UNTIL =
       "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
     /** Hidden as the cleanup's deletion hides it; the line it is told. */
-    const hide = async (sessionId: string) => {
+    const hide = async (
+      sessionId: string,
+      state: "deleted" | "purging" = "deleted",
+    ) => {
       await db.execute(sql`
         INSERT INTO session_cleanups (session_id, state, notice_id,
           period_days, last_used_at, notified_at, slack_notice,
-          notice_settled_at, delete_after, deleted_at, purge_after)
-        VALUES (${sessionId}::uuid, 'deleted', ${randomUUID()}::uuid, 30,
-          now(), now(), 'sent', now(), now(), now(), ${PURGE_AFTER}::timestamptz)`);
+          notice_settled_at, delete_after, deleted_at, purge_after,
+          purge_claimed_at)
+        VALUES (${sessionId}::uuid, ${state}, ${randomUUID()}::uuid, 30,
+          now(), now(), 'sent', now(), now(), now(), ${PURGE_AFTER}::timestamptz,
+          ${state === "purging" ? sql`now()` : sql`NULL`})`);
       const [row] = await db
         .select({ task: sessions.taskClosing })
         .from(sessions)
@@ -15561,6 +15566,39 @@ describe.each(ENGINES)(
       expect(marks).toEqual([[at(1), 1, "hidden"]]);
       expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
     });
+
+    test("a mention in the thread of a session being purged is told the same line, and makes no turn", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      const line = await hide(sessionId, "purging");
+      await deliver(fixture, call(1, "and the next step"));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      expect(await told(fixture)).toEqual([line]);
+      expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+      expect(await judgments()).toEqual([]);
+    });
+
+    test.each([
+      ["muted", sql`muted = true`],
+      ["told of no turns", sql`report_mode = 'none'`],
+    ])(
+      "the thread of a hidden session, %s, is told the line once, and the line is claimed",
+      async (_how, silenced) => {
+        const { fixture, handle, sessionId } = await workThread();
+        await db.execute(sql`
+        UPDATE session_links SET ${silenced}
+        WHERE session_id = ${sessionId}::uuid`);
+        const line = await hide(sessionId);
+        await deliver(fixture, call(1, "and the next step"));
+        await drain(handle);
+        await deliver(fixture, reply(2, "anyone there?"));
+        await drain(handle);
+        expect(await told(fixture)).toEqual([line]);
+        const claimed = await schema
+          .createPostgresSlackOutboxStore(db)
+          .claim({ limit: 10, leaseMs: 60_000 });
+        expect(claimed.map((row) => row.kind)).toEqual(["failure_notice"]);
+      },
+    );
 
     test("the first turn after a restore reads the posts from the hidden days again from Slack, the mentions among them", async () => {
       // No wait for M1: the work takes its replies as before.

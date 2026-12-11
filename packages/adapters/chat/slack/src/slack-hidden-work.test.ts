@@ -67,7 +67,7 @@ describe("a post in the thread of work the cleanup hides", () => {
   }
 
   test("a person's post enqueues the deletion's one line, marked from the earliest post it goes with, as a hidden session's", async () => {
-    const onceKey = `${ids.installationId}:slack:T0TEAM:C0CHAN:100.000000:session_hidden:${ids.sessionId}:${ids.noticeId}`;
+    const onceKey = `session_cleanup_notice:${ids.installationId}:slack:T0TEAM:C0CHAN:100.000000:session_hidden:${ids.sessionId}:${ids.noticeId}`;
     expect(
       hiddenWorkLineKey(
         {
@@ -99,7 +99,9 @@ describe("a post in the thread of work the cleanup hides", () => {
       holds: [
         {
           sessionId: ids.sessionId,
-          dedupeKey: `thread_notice:${onceKey}`,
+          // The outbox's key as it is: its start is what a muted thread's
+          // claim lets through.
+          dedupeKey: onceKey,
           ts: "100.000200",
           turns: 3,
           hidden: true,
