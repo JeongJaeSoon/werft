@@ -127,10 +127,10 @@ export const BUN_BUILDS: Record<
   string,
   { revision: string; webkit: string; tinycc: string }
 > = {
-  "1.3.14": {
-    revision: "0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
-    webkit: "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
-    tinycc: "12882eee073cfe5c7621bcfadf679e1372d4537b",
+  "1.4.5": {
+    revision: "a7733435cf40429e3b35c36072769df2052b80f1",
+    webkit: "d6375c72affe0f70222cdcb45012b10f0bf3a9d5",
+    tinycc: "05f0fafaa3be31e31d7b4b5c17dc60f62c991171",
   },
 };
 

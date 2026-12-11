@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { parseArgs } from "node:util";
 import type { WorkspaceRole } from "@werft-ai/contracts";
 import {
   type ChannelSessionRow,
@@ -41,6 +40,7 @@ import {
   createSlackChannelKinds,
   readChannelMemberPages,
 } from "../wiring/chat-slack.ts";
+import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 
 // Sessions from before private channel sessions were private_channel are moved
 // by the operator.
@@ -93,15 +93,12 @@ export function parsePrivateChannelSessionsCommand(
   argv: string[],
 ): PrivateChannelSessionsCommand {
   const usage = (message?: string) =>
-    new PrivateChannelSessionsUsageError(
-      message ? `${message}\n${USAGE}` : USAGE,
-    );
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch {
-    throw usage("unknown option or argument, or an option without its value");
-  }
+    new PrivateChannelSessionsUsageError(withUsage(USAGE, message));
+  const parsed = readArgs(
+    argv,
+    { workspace: { type: "string" }, agent: { type: "string" } },
+    () => usage(UNREADABLE_ARGS),
+  );
   const [command, ...extra] = parsed.positionals;
   if (extra.length > 0 || (command !== "plan" && command !== "apply")) {
     throw usage();
@@ -127,18 +124,6 @@ export function parsePrivateChannelSessionsCommand(
       ...(agent === undefined ? {} : { agentId: agent.toLowerCase() }),
     },
   };
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
-      workspace: { type: "string" },
-      agent: { type: "string" },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 /** What the command asks Slack, with the agent's own bot token. */

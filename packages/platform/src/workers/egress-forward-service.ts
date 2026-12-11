@@ -1,14 +1,18 @@
 import { isIP } from "node:net";
 import { egressHostOf } from "./egress-destinations-service.ts";
-import type { EgressForwardRead } from "./ports/egress-forward.ts";
+import type {
+  EgressClientAddress,
+  EgressForwardBinding,
+  EgressForwardRead,
+} from "./ports/egress-forward.ts";
 
 /**
  * The egress proxy's question about a destination off its lists: does the
  * workspace of the attempt that asks allow it. Asked for every connection,
  * so a row added opens the next one and a row taken away closes it. Judged
- * cheapest first: the token, the row, the credential routes' hosts as text,
- * then the installation's own hosts, which the answer carries for the proxy
- * to hold the addresses it dials off.
+ * cheapest first: the token, the address it is bound to, the row, the
+ * credential routes' hosts as text, then the installation's own hosts,
+ * which the answer carries for the proxy to hold the addresses it dials off.
  */
 
 export type EgressForwardAnswer =
@@ -29,8 +33,21 @@ export type EgressForwardOutcome =
   /** Not judged: the installation's own hosts are not told yet. */
   | { kind: "unavailable"; reasonCode: "installation_hosts_pending" };
 
+/** A token asked about from an address it was not bound to, revoked. */
+export type EgressForwardMove = {
+  attemptId: string;
+  sessionId: string;
+  firstAddress: EgressClientAddress;
+  otherAddress: EgressClientAddress;
+  host: string;
+  port: number;
+};
+
 export type EgressForwardServiceDeps = {
   read: EgressForwardRead;
+  binding: EgressForwardBinding;
+  /** The security audit's line for a revocation; once per token. */
+  revoked: (move: EgressForwardMove) => void;
   /** Whether a credential is carried to host:port for the workspace. */
   credentialRoute: (
     workspaceId: string,
@@ -62,6 +79,30 @@ export function forwardHostOf(host: string): string | null {
   return isIP(kept) !== 0 || kept === host ? kept : null;
 }
 
+/**
+ * The peer address as the proxy saw it, in one spelling: a proxy that listens
+ * on `::` sees an IPv4 peer as `::ffff:a.b.c.d`, which is the same peer as
+ * `a.b.c.d` seen by one on `0.0.0.0`. Null for anything that is no address.
+ */
+export function egressClientAddressOf(
+  client: string,
+): EgressClientAddress | null {
+  const family = isIP(client);
+  if (family === 4) return client as EgressClientAddress;
+  if (family !== 6) return null;
+  let spelled: string;
+  try {
+    spelled = new URL(`http://[${client}]/`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(spelled);
+  if (mapped === null) return spelled as EgressClientAddress;
+  const high = Number.parseInt(mapped[1] ?? "", 16);
+  const low = Number.parseInt(mapped[2] ?? "", 16);
+  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}` as EgressClientAddress;
+}
+
 export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   async function refuse(
     tokenHash: Uint8Array,
@@ -82,19 +123,45 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       tokenHash: Uint8Array;
       host: string;
       port: number;
+      client: EgressClientAddress;
     }): Promise<EgressForwardOutcome> {
-      const { tokenHash, port } = question;
+      const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
+      const stale: EgressForwardOutcome = {
+        kind: "answer",
+        answer: { decision: "deny", reason: "stale" },
+      };
       const found = await deps.read.find({
         tokenHash,
         host: host ?? question.host,
         port,
       });
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
-        return {
-          kind: "answer",
-          answer: { decision: "deny", reason: "stale" },
-        };
+        return stale;
+      }
+      // Before the row: a token asked about from a second address was taken
+      // off its worker, whatever it asks for. Neither side can be told from
+      // the other, so the attempt loses its allowed addresses altogether.
+      const bound = await deps.binding.bind({ tokenHash, client });
+      if (bound.outcome === "gone") return stale;
+      if (bound.outcome === "moved") {
+        const revocation = await deps.binding.revoke({
+          tokenHash,
+          first: bound.first,
+          host: host ?? question.host,
+          port,
+        });
+        if (revocation.revoked) {
+          deps.revoked({
+            attemptId: revocation.attemptId,
+            sessionId: revocation.sessionId,
+            firstAddress: bound.first,
+            otherAddress: client,
+            host: host ?? question.host,
+            port,
+          });
+        }
+        return stale;
       }
       if (host === null || found.outcome === "unlisted") {
         return refuse(tokenHash, question.host, port, "not_listed");

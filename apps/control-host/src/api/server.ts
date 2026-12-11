@@ -5,7 +5,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   agentDeleted,
-  budgetChoiceOfCall,
   COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
   closeLostCheckpointNotices,
@@ -97,8 +96,6 @@ import {
   createPostgresWorkspaceKeyStore,
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
-  createProviderExchangeLedger,
-  createProviderLine,
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
@@ -111,10 +108,8 @@ import {
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
-  recordBudgetAccountRefusal,
   recordInstallationHostsHeld,
   recordPackageHold,
-  recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
@@ -133,7 +128,6 @@ import {
 } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
-  admitsReservations,
   CATALOG_REFRESH_MS,
   conversationCallGates,
   createAchievementJudge,
@@ -226,6 +220,7 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import {
   wireAppBotUsers,
@@ -2190,17 +2185,11 @@ const authorizerListener =
                   logger,
                   // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
-                  exchanges: createProviderExchangeLedger(db, {
-                    admits: async () =>
-                      admitsReservations(
-                        await installationConfig.sessionBudget(),
-                      ),
+                  ...wireEgressLedgers({
+                    db,
+                    logger,
+                    sessionBudget: installationConfig.sessionBudget,
                   }),
-                  budgetOf: (call) => budgetChoiceOfCall(db, call),
-                  recordAccountRefusal: (refusal) =>
-                    recordBudgetAccountRefusal(db, refusal),
-                  recordSessionRefusal: (r) => recordSessionLimitRefusal(db, r),
-                  ...createProviderLine(db),
                   ...(githubMcpGrantKey === null
                     ? {}
                     : {

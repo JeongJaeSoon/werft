@@ -178,6 +178,9 @@ export function workerEnvironmentTail(
     [ENV.httpsProxyLower, settings.egressProxyUrl],
     [ENV.noProxy, noProxyValueFor(settings)],
     [ENV.noProxyLower, noProxyValueFor(settings)],
+    // Without it a script's node:http request looks its destination up
+    // itself, on a network where only the proxy can.
+    [ENV.nodeUseEnvProxy, "1"],
     // No object store credential or endpoint: the worker reaches its
     // objects through the proxy's object store route.
     [ENV.objectBucket, settings.objectStore.bucket],

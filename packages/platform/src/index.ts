@@ -183,6 +183,7 @@ export * from "./access-control/ports/team-store.ts";
 export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";
 export * from "./sessions/ports/timeline-store.ts";
+export * from "./sessions/ports/session-cleanup.ts";
 export * from "./sessions/ports/task-closes.ts";
 export * from "./limits/ports/budget-ledger.ts";
 export * from "./limits/ports/limits-reader.ts";
@@ -274,6 +275,12 @@ export {
   exchangeBudgetRefusal,
   meteredCallRefusal,
 } from "./workers/egress-refusals.ts";
+export {
+  type ProviderExchangeCall,
+  type ProviderExchangeDeps,
+  type ProviderExchanges,
+  providerExchangesOf,
+} from "./workers/provider-exchanges.ts";
 export * from "./extensions/builtin/index.ts";
 export { MASKED, maskSecrets } from "./text-checks.ts";
 export * from "./memory/index.ts";

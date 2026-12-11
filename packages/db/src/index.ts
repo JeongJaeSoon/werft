@@ -6,6 +6,11 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
+import {
+  budgetChoiceOfCall,
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
+} from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
@@ -13,6 +18,7 @@ import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
+import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
@@ -37,6 +43,7 @@ import {
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
 import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
+import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
@@ -177,7 +184,11 @@ export {
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export { createPostgresEgressDestinationStore } from "./sessions/egress-destinations.ts";
-export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
+export {
+  createPostgresEgressForwardBinding,
+  createPostgresEgressForwardRead,
+  SOURCE_ADDRESS_CHANGED,
+} from "./sessions/egress-forward.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
@@ -271,6 +282,22 @@ export const createProviderExchangeLedger = (
     settleEstimated: settleEstimatedIn,
   });
 
+/** What an exchange's open holds its call on and keeps its refusal in. */
+export const providerExchangeStores = (
+  db: Database,
+  options: Parameters<typeof createProviderExchangeLedger>[1],
+) => ({
+  ledger: createProviderExchangeLedger(db, options),
+  budgetOf: (call: Parameters<typeof budgetChoiceOfCall>[1]) =>
+    budgetChoiceOfCall(db, call),
+  recordAccountRefusal: (
+    refusal: Parameters<typeof recordBudgetAccountRefusal>[1],
+  ) => recordBudgetAccountRefusal(db, refusal),
+  recordSessionRefusal: (
+    refusal: Parameters<typeof recordSessionLimitRefusal>[1],
+  ) => recordSessionLimitRefusal(db, refusal),
+});
+
 /**
  * The session reads: a deleted source withholds what it gave, a task's
  * detail counts its threads' activity, and a session's detail names the
@@ -354,6 +381,14 @@ export const createPostgresTimelineStore = (db: Database) =>
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>
   createTaskClosesWith(db, slackSessionCloseParticipation);
+
+/** The cleanup of sessions long unused, telling their Slack threads. */
+export const createPostgresSessionCleanup = (db: Database) =>
+  createSessionCleanupWith(
+    db,
+    slackSessionCloseParticipation,
+    slackSessionCleanupNotices,
+  );
 
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>

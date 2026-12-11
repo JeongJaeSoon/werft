@@ -3361,6 +3361,58 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
   });
 
+  test("a session cleanup notice goes to its thread once, muted as it is", async () => {
+    const fixture = await agentInSlack();
+    await mention(fixture, THREAD);
+    const sessionId = await sessionOf(fixture);
+    await endTurn(sessionId, 1, "completed", [[text("hi")]]);
+    expect(await outboxPass()).toMatchObject({ sent: 1 });
+    // The session ends, and 23 days go by with nothing said in its thread.
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed", status: "stopped" });
+    const by = sql`interval '23 days'`;
+    await db.execute(sql`
+      UPDATE sessions SET created_at = created_at - ${by},
+        last_turn_at = last_turn_at - ${by}`);
+    await db.execute(sql`
+      UPDATE turns SET created_at = created_at - ${by},
+        started_at = started_at - ${by}, ended_at = ended_at - ${by}`);
+    await db.execute(sql`
+      UPDATE slack_inbound_events SET received_at = received_at - ${by}`);
+    await db.execute(sql`
+      UPDATE conversation_inputs SET received_at = received_at - ${by}`);
+    await db.update(sessionLinks).set({ muted: true });
+
+    expect(
+      await schema.createPostgresSessionCleanup(db).apply(30),
+    ).toMatchObject({ notified: 1 });
+    expect(await outboxPass()).toMatchObject({ sent: 1, failed: 0 });
+    expect(await outboxPass()).toMatchObject({ sent: 0 });
+
+    expect(posted().map((message) => message.threadTs)).toEqual([
+      THREAD,
+      THREAD,
+    ]);
+    // The days unused, then when it is deleted, in any language.
+    expect(posted()[1]?.text).toMatch(/(?<!\d)23(?!\d)[^<]*<!date\^\d+\^/);
+    expect((await rows()).at(-1)).toMatchObject({
+      kind: "failure_notice",
+      status: "sent",
+      dedupeKey: expect.stringMatching(/^session_cleanup_notice:/),
+    });
+    // Its notice is seen sent, and its days run from then.
+    await db.execute(sql`
+      UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'`);
+    await schema.createPostgresSessionCleanup(db).apply(30);
+    const settled = (await db.execute(sql`
+      SELECT slack_notice, delete_after IS NOT NULL AS dated
+      FROM session_cleanups WHERE session_id = ${sessionId}::uuid`)) as unknown as {
+      rows: unknown[];
+    };
+    expect(settled.rows).toEqual([{ slack_notice: "sent", dated: true }]);
+  });
+
   test("a closed link's turns are not answered; once enqueued, a reply still goes", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);

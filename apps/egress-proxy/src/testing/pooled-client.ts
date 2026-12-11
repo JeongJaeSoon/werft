@@ -19,7 +19,12 @@ if (args.length === 0 || args.length % 3 !== 0) {
   throw new Error("usage: pooled-client.ts (fetch|http) METHOD URL ...");
 }
 
-const agent = new http.Agent({ keepAlive: true });
+// From Bun 1.4 an agent of the caller's own goes to the proxy only when
+// given the environment, as in Node; `@types/node` has no `proxyEnv` yet.
+const agent = new http.Agent({
+  keepAlive: true,
+  proxyEnv: process.env,
+} as http.AgentOptions);
 
 function viaNodeHttp(method: string, url: string): Promise<string> {
   const body = method === "GET" ? undefined : "x".repeat(7240);

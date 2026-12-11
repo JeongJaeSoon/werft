@@ -345,12 +345,16 @@ describe("createInstallationHosts", () => {
 
   test("a component the resolver cannot answer for, and a wired name that does not exist, leave no list", async () => {
     const notImplemented = Object.assign(new Error("no"), { code: "ENOTIMP" });
+    const tryAgain = Object.assign(new Error("no"), { code: "EAI_AGAIN" });
     for (const [names, components, answers] of [
       // Asked and not answered: it may be running at an address unknown.
       [[], ["egress-proxy"], { "egress-proxy": new Error("EAI_AGAIN") }],
       // Not implemented is absence only of one that may be left out.
       [[], ["egress-proxy"], { "egress-proxy": notImplemented }],
+      [[], ["egress-proxy"], { "egress-proxy": tryAgain }],
       [["migrate"], ["migrate?"], { migrate: notImplemented }],
+      [["migrate"], ["migrate?"], { migrate: tryAgain }],
+      [[], ["migrate", "migrate?"], { migrate: tryAgain }],
       [[], ["migrate", "migrate?"], { migrate: notImplemented }],
       [[], ["migrate?", "migrate"], { migrate: notImplemented }],
       [[], ["egress-proxy"], { "egress-proxy": ["not-an-address"] }],
@@ -1755,7 +1759,7 @@ describe("how long an address is remembered, and which failures are absence", ()
     expect(await hosts()).toEqual(["conversation-runtime"]);
   });
 
-  test("a component that may be left out is absent on the three answers that say so; any other failure leaves no list", async () => {
+  test("a component that may be left out is absent on the answers that say so; any other failure leaves no list", async () => {
     const failing = (code: string | undefined) =>
       createInstallationHosts({
         names: [],
@@ -1765,7 +1769,7 @@ describe("how long an address is remembered, and which failures are absence", ()
           throw Object.assign(new Error("lookup failed"), { code });
         },
       })();
-    for (const code of ["ENOTFOUND", "ENODATA", "ENOTIMP"]) {
+    for (const code of ["ENOTFOUND", "ENODATA", "ENOTIMP", "EAI_AGAIN"]) {
       expect([code, await failing(code)]).toEqual([
         code,
         ["worker", "172.20.0.3"],
@@ -1777,7 +1781,6 @@ describe("how long an address is remembered, and which failures are absence", ()
       "ESERVFAIL",
       "ETIMEOUT",
       "ECONNREFUSED",
-      "EAI_AGAIN",
       "EREFUSED",
       "ENOTIMP_X",
       "enotimp",
