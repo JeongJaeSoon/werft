@@ -23,6 +23,7 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { heartbeatBatch } from "./heartbeat.ts";
+import { heartbeatLane } from "./heartbeat-batch.ts";
 import { createPostgresRepositoryAttachments } from "./repository-attachments.ts";
 
 // The heartbeat's verdicts and writes, each case once as the single
@@ -103,10 +104,69 @@ const paths = {
   },
 };
 
+// Several workers' beats at once: one statement for the batch, one after
+// another for the single statement.
+const together = {
+  single: async (inputs: HeartbeatInput[]) => {
+    const answers: Awaited<ReturnType<typeof heartbeatBatch>> = [];
+    for (const input of inputs) answers.push(await paths.single(input));
+    return answers;
+  },
+  batch: (inputs: HeartbeatInput[]) => heartbeatBatch(db, inputs),
+};
+
 async function attemptRow(id: string) {
   const [row] = await db.select().from(attempts).where(eq(attempts.id, id));
   if (!row) throw new Error("attempt vanished");
   return row;
+}
+
+type Worker = Awaited<ReturnType<typeof worker>>;
+type Entry = {
+  w: Worker;
+  outcome: string;
+  before: Awaited<ReturnType<typeof writtenRows>>;
+};
+
+// What a beat that judged wrongly would rewrite: less than half the tokens'
+// lifetime left, and an observation another state and a lease behind.
+async function staleRows(w: Worker) {
+  await db
+    .update(workerCredentials)
+    .set({
+      expiresAt: sql`clock_timestamp() + ${TOKEN_TTL_MS * 0.4}::double precision * interval '1 millisecond'`,
+    })
+    .where(eq(workerCredentials.attemptId, w.fence.attemptId));
+  await db
+    .update(executions)
+    .set({
+      observedAt: new Date(Date.now() - LEASE_TTL_MS - 1_000),
+      observedState: "terminating",
+    })
+    .where(eq(executions.id, w.executionId));
+}
+
+async function writtenRows(w: Worker) {
+  const [execution] = await db
+    .select({
+      observedAt: executions.observedAt,
+      observedState: executions.observedState,
+    })
+    .from(executions)
+    .where(eq(executions.id, w.executionId));
+  const [session] = await db
+    .select({
+      persisted: sessions.lastTranscriptPersistedAt,
+      reason: sessions.checkpointPendingReason,
+      attempt: sessions.checkpointPendingAttemptId,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, w.fence.sessionId));
+  const credentials = await db
+    .select({ expiresAt: workerCredentials.expiresAt })
+    .from(workerCredentials)
+    .where(eq(workerCredentials.attemptId, w.fence.attemptId));
+  return { credentials, execution, session };
 }
 
 for (const [path, send] of Object.entries(paths)) {
@@ -264,6 +324,62 @@ for (const [path, send] of Object.entries(paths)) {
       expect(
         await beat({ ...w.fence, attemptId: crypto.randomUUID() }),
       ).toEqual(path === "batch" ? LEFT : { outcome: "stale_epoch" });
+    });
+
+    test("writes only its own answer, whoever is renewed beside it: not the tokens' expiry, the execution's observation or the session's mirror error", async () => {
+      const refusedBy = new Set([
+        "session epoch",
+        "ended attempt",
+        "lease that ran out",
+      ]);
+      const refused: Entry[] = [];
+      for (const [what, outcome, change] of changes) {
+        if (!refusedBy.has(what)) continue;
+        const w = await worker();
+        await staleRows(w);
+        await client.query(
+          change
+            .replace("$s", `'${w.fence.sessionId}'`)
+            .replace("$a", `'${w.fence.attemptId}'`),
+        );
+        refused.push({ w, outcome, before: await writtenRows(w) });
+      }
+      const renewed = await worker();
+      await staleRows(renewed);
+      // The one beat that holds sits between refused ones.
+      const entries: Entry[] = [
+        ...refused.slice(0, 1),
+        { w: renewed, outcome: "ok", before: await writtenRows(renewed) },
+        ...refused.slice(1),
+      ];
+      expect(entries).toHaveLength(refusedBy.size + 1);
+      const transcript = {
+        persistedAt: new Date("2026-09-22T00:00:10.000Z"),
+        mirrorError: "batch 3 dropped",
+      };
+      const sentAt = Date.now();
+      const sendAll = path === "batch" ? together.batch : together.single;
+      const answers = await sendAll(
+        entries.map(({ w }) => beatInput(w.fence, { transcript })),
+      );
+      const said: (string | undefined)[] = answers.map((answer) =>
+        answer instanceof Error ? "error" : answer?.outcome,
+      );
+      expect(said).toEqual(entries.map((entry) => entry.outcome));
+      for (const { w, outcome, before } of entries) {
+        const after = await writtenRows(w);
+        if (outcome !== "ok") {
+          expect(after).toEqual(before);
+          continue;
+        }
+        expect(after.execution?.observedState).toBe("running");
+        expect(after.session?.reason).toBe("mirror_error");
+        for (const credential of after.credentials) {
+          expect(credential.expiresAt.getTime()).toBeGreaterThanOrEqual(
+            sentAt + TOKEN_TTL_MS - 1_000,
+          );
+        }
+      }
     });
   });
 
@@ -461,5 +577,73 @@ describe("one batch of several workers' heartbeats", () => {
     expect(
       marks.find((row) => row.id === b.fence.sessionId)?.persisted ?? null,
     ).toBeNull();
+  });
+
+  test("answers each beat the lease its own attempt row holds", async () => {
+    const workers = [await worker(), await worker(), await worker()];
+    // Close to their end, so each renewal shows, and each beat asks another
+    // length, so no two rows end alike.
+    for (const w of workers) {
+      await client.query(
+        `UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 second' WHERE id = '${w.fence.attemptId}'`,
+      );
+    }
+    const answers = await heartbeatBatch(
+      db,
+      workers.map((w, n) =>
+        beatInput(w.fence, { leaseTtlMs: (n + 1) * LEASE_TTL_MS }),
+      ),
+    );
+    const held = new Set<number>();
+    for (const [n, w] of workers.entries()) {
+      const answer = answers[n];
+      if (answer === undefined || answer instanceof Error) {
+        throw answer ?? new Error("left to its own statement");
+      }
+      if (answer.outcome !== "ok") throw new Error(answer.outcome);
+      const row = await attemptRow(w.fence.attemptId);
+      expect(answer.leaseExpiresAt.getTime()).toBe(
+        row.leaseExpiresAt.getTime(),
+      );
+      held.add(row.leaseExpiresAt.getTime());
+    }
+    expect(held.size).toBe(workers.length);
+  });
+});
+
+describe("the heartbeat lane", () => {
+  // Which database each statement of a beat went to: the beat's own
+  // connections carry the batch, the API's the beat the batch left, which the
+  // worst-case sum of a beat's waits counts on.
+  function watched(name: string, used: string[]) {
+    return new Proxy(drizzle(client, { schema }), {
+      get(target, prop) {
+        if (prop === "transaction") used.push(name);
+        return Reflect.get(target, prop);
+      },
+    });
+  }
+
+  test("a beat the batch left goes on over the API's connections, never the heartbeat's", async () => {
+    const w = await worker();
+    const used: string[] = [];
+    const lane = heartbeatLane(watched("api", used), {
+      heartbeatDb: watched("heartbeat", used),
+    });
+    expect(await lane(beatInput(w.fence))).toMatchObject({ outcome: "ok" });
+    expect(used).toEqual(["heartbeat"]);
+    used.length = 0;
+    expect(
+      await lane(beatInput({ ...w.fence, attemptId: crypto.randomUUID() })),
+    ).toEqual({ outcome: "stale_epoch" });
+    expect(used).toEqual(["heartbeat", "api"]);
+  });
+
+  test("without connections of its own, every beat goes over the API's", async () => {
+    const w = await worker();
+    const used: string[] = [];
+    const lane = heartbeatLane(watched("api", used), {});
+    expect(await lane(beatInput(w.fence))).toMatchObject({ outcome: "ok" });
+    expect(used).toEqual(["api"]);
   });
 });
