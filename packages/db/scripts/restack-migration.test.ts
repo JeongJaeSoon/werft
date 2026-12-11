@@ -58,11 +58,13 @@ function bun(...args: string[]) {
   });
 }
 
+// A file of its own, so the fresh import of schema.ts below sees it.
 function addTable(name: string): void {
-  appendFileSync(
-    join(pkg, "src/schema.ts"),
-    `\nexport const ${name} = pgTable("${name}", { id: text().primaryKey() });\n`,
+  writeFileSync(
+    join(pkg, `src/${name}.ts`),
+    `import { pgTable, text } from "drizzle-orm/pg-core";\n\nexport const ${name} = pgTable("${name}", { id: text().primaryKey() });\n`,
   );
+  appendFileSync(join(pkg, "src/schema.ts"), `export * from "./${name}.ts";\n`);
 }
 
 function generate(name: string): string {

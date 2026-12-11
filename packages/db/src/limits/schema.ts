@@ -1,0 +1,577 @@
+import {
+  BUDGET_LIMIT_SUBJECT_VALUES,
+  BUDGET_OWNER_KIND_VALUES,
+  BUDGET_RESERVATION_STATE_VALUES,
+  BUDGET_ROOT_KIND_VALUES,
+  BUDGET_UNKNOWN_RESOLUTION_VALUES,
+  type BudgetAccountId,
+  type BudgetLimitSubject,
+  type BudgetOwnerKind,
+  type BudgetReservationState,
+  type BudgetRootKind,
+  type BudgetUnknownResolution,
+  CONVERSATION_CALL_CLASS_VALUES,
+  CONVERSATION_CALL_STATE_VALUES,
+  type ConversationCallClass,
+  type ConversationCallId,
+  type ConversationCallKey,
+  type ConversationCallState,
+  type ConversationId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+} from "@werft-ai/contracts";
+import type {
+  PricedBy,
+  ProviderCallGrade,
+  ProviderUsage,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  bigint,
+  boolean,
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import {
+  agentReleases,
+  agents,
+  conversations,
+  conversationTopics,
+  conversationTurns,
+  workspaces,
+} from "../schema.ts";
+import { bytea, sqlList } from "../schema-shared.ts";
+
+// A provider call the egress proxy opened before calling upstream and that no
+// usage report has settled yet. A report for the exchange deletes the row in
+// its own transaction. Observation only: no limit reads it yet. No foreign
+// keys: an insert would take KEY SHARE on the session and attempt rows, which
+// the fence and the model cut lock in different orders, so an open could join a
+// deadlock. The open reads the pair instead; nothing deletes sessions or
+// attempts.
+export const providerExchanges = pgTable(
+  "provider_exchanges",
+  {
+    exchangeId: text("exchange_id").primaryKey(),
+    sessionId: uuid("session_id").notNull(),
+    attemptId: text("attempt_id").notNull(),
+    // What the request alone says the call may use: an estimate, not a
+    // ceiling (cache-write premiums and tool fees are not in it).
+    reserve: jsonb().$type<ProviderUsage>().notNull(),
+    // The first insert's time; a renewal or a repeated open keeps it.
+    openedAt: timestamp("opened_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    leaseExpiresAt: timestamp("lease_expires_at", {
+      withTimezone: true,
+    }).notNull(),
+    // When the reconciler logged the lease as expired; a renewal clears it.
+    noticedAt: timestamp("noticed_at", { withTimezone: true }),
+    // Set when the proxy said the provider never billed the call: the row stays
+    // so a late open cannot count the reserve again, and no judgment counts it.
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    // The budget account the call is held on beside its session, and the
+    // root kind it was charged as; the budget_reservations row of the same
+    // call id holds the amounts. No kind: an open that named no account, held
+    // by the session limit alone. A kind with no account: a key or an agent
+    // with no team to charge. No foreign key, as above: the open already
+    // holds the account row.
+    budgetRootKind: text("budget_root_kind").$type<BudgetRootKind>(),
+    budgetAccountId: uuid("budget_account_id").$type<BudgetAccountId>(),
+    // What priced the reserve when the call opened, and with which price
+    // data (PRICE_VERSION): `unknown` is a request for a model nothing
+    // prices. Null in a row an older API opened and in a release's mark; an
+    // open judges every held reserve again from `reserve`, never from these.
+    pricedBy: text("priced_by").$type<PricedBy>(),
+    priceVersion: text("price_version"),
+  },
+  (table) => [
+    index("provider_exchanges_lease_idx").on(table.leaseExpiresAt),
+    index("provider_exchanges_session_held_idx")
+      .on(table.sessionId)
+      .where(sql`${table.releasedAt} IS NULL`),
+    check(
+      "provider_exchanges_budget_root_kind_check",
+      sql`${table.budgetRootKind} IN (${sql.raw(sqlList(BUDGET_ROOT_KIND_VALUES))})`,
+    ),
+    check(
+      "provider_exchanges_budget_account_check",
+      sql`${table.budgetAccountId} IS NULL OR ${table.budgetRootKind} IS NOT NULL`,
+    ),
+  ],
+);
+
+// What a provider last said it was too busy for, by connection and the model
+// the call named: a 429 with a retry-after in seconds, as the egress proxy
+// reported it. Times are the database's. Never deleted: the count is a
+// counter the metrics read.
+export const providerThrottles = pgTable(
+  "provider_throttles",
+  {
+    connectionId: text("connection_id").notNull(),
+    model: text().notNull(),
+    throttledUntil: timestamp("throttled_until", {
+      withTimezone: true,
+    }).notNull(),
+    lastThrottledAt: timestamp("last_throttled_at", {
+      withTimezone: true,
+    }).notNull(),
+    throttledCount: bigint("throttled_count", { mode: "number" }).notNull(),
+    firstThrottledAt: timestamp("first_throttled_at", {
+      withTimezone: true,
+    }).notNull(),
+    // When the line's head was let out to try the provider after its last
+    // 429; null until one is, and again at the next 429.
+    probeOutAt: timestamp("probe_out_at", { withTimezone: true }),
+    // All the input tokens a minute the provider's last 429 said it gives.
+    minuteInputTokens: bigint("minute_input_tokens", { mode: "number" }),
+    // When the line last let a call out; the next goes a send interval after.
+    lastOutAt: timestamp("last_out_at", { withTimezone: true }),
+  },
+  (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
+);
+
+// Model calls waiting their turn on a connection and model a provider held
+// back: one row a caller's turn, named by a key that says nothing here.
+// waiting_since is its first ask and stays through later tries; passed_at
+// and the exchange are set while a call of it is out. The database's times.
+export const providerCallLine = pgTable(
+  "provider_call_line",
+  {
+    connectionId: text("connection_id").notNull(),
+    model: text().notNull(),
+    lineKey: text("line_key").notNull(),
+    grade: text().$type<ProviderCallGrade>().notNull(),
+    waitingSince: timestamp("waiting_since", { withTimezone: true }).notNull(),
+    lastAskedAt: timestamp("last_asked_at", { withTimezone: true }).notNull(),
+    passedAt: timestamp("passed_at", { withTimezone: true }),
+    passedExchangeId: uuid("passed_exchange_id"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.connectionId, table.model, table.lineKey] }),
+    index("provider_call_line_exchange_idx").on(table.passedExchangeId),
+    check(
+      "provider_call_line_grade_check",
+      sql`${table.grade} IN ('first', 'second')`,
+    ),
+  ],
+);
+
+// A NaN cost passes `>= 0` (PostgreSQL sorts it above every number) and
+// would turn a limit off; tokens past 2^53 lose precision where the limits
+// are judged. Null passes both, as in any CHECK.
+const budgetCostOk = (column: AnyPgColumn) =>
+  sql`(${column} >= 0 AND ${column} <> 'NaN')`;
+const budgetTokensOk = (column: AnyPgColumn) =>
+  sql`${column} BETWEEN 0 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))}`;
+
+// Budget limits an organization admin sets: one for every person in the
+// workspace, one person's own in its place, one per agent team. An absent row
+// is no limit, and so is a row with neither limit.
+export const budgetLimits = pgTable(
+  "budget_limits",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    subject: text().$type<BudgetLimitSubject>().notNull(),
+    // The user or the member team; null for `person_default`. No foreign
+    // key: the two kinds are different tables.
+    subjectId: uuid("subject_id"),
+    costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" }),
+    tokens: bigint({ mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("budget_limits_subject_key")
+      .on(table.workspaceId, table.subject, table.subjectId)
+      .nullsNotDistinct(),
+    check(
+      "budget_limits_subject_check",
+      sql`${table.subject} IN (${sql.raw(sqlList(BUDGET_LIMIT_SUBJECT_VALUES))})`,
+    ),
+    check(
+      "budget_limits_subject_id_check",
+      sql`(${table.subject} = 'person_default') = (${table.subjectId} IS NULL)`,
+    ),
+    check(
+      "budget_limits_nonneg_check",
+      sql`${budgetCostOk(table.costUsd)} AND ${budgetTokensOk(table.tokens)}`,
+    ),
+  ],
+);
+
+// One account's month: a person's in a workspace, or an agent team's. Rows
+// are made by the first reservation of the month (UTC), so a new month
+// starts at zero. Spent and reserved are counted here alone, apart from
+// provider_usage and its rollups.
+export const budgetAccounts = pgTable(
+  "budget_accounts",
+  {
+    id: uuid().$type<BudgetAccountId>().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    ownerKind: text("owner_kind").$type<BudgetOwnerKind>().notNull(),
+    // The user or the member team. No foreign key, as above.
+    ownerId: uuid("owner_id").notNull(),
+    // The first day of the month, UTC.
+    periodStart: date("period_start", { mode: "string" }).notNull(),
+    spentCostUsd: numeric("spent_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    })
+      .notNull()
+      .default(0),
+    spentTokens: bigint("spent_tokens", { mode: "number" })
+      .notNull()
+      .default(0),
+    reservedCostUsd: numeric("reserved_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    })
+      .notNull()
+      .default(0),
+    reservedTokens: bigint("reserved_tokens", { mode: "number" })
+      .notNull()
+      .default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("budget_accounts_owner_period_key").on(
+      table.workspaceId,
+      table.ownerKind,
+      table.ownerId,
+      table.periodStart,
+    ),
+    check(
+      "budget_accounts_owner_kind_check",
+      sql`${table.ownerKind} IN (${sql.raw(sqlList(BUDGET_OWNER_KIND_VALUES))})`,
+    ),
+    check(
+      "budget_accounts_period_check",
+      sql`extract(day from ${table.periodStart}) = 1`,
+    ),
+    check(
+      "budget_accounts_nonneg_check",
+      sql`${budgetCostOk(table.spentCostUsd)} AND ${budgetTokensOk(table.spentTokens)} AND ${budgetCostOk(table.reservedCostUsd)} AND ${budgetTokensOk(table.reservedTokens)}`,
+    ),
+  ],
+);
+
+// One call's reservation, by the call's id. A call with no account to
+// charge (a key of an agent with no team) is kept all the same, with its
+// root kind. A settled or released row stays, so the same id does not
+// count twice. unknown_at marks a reserved row whose call was used and not
+// reported within its lease: still held. Older images ignore the column and
+// settle or release the row as reserved. An operator resolves such a row,
+// or the reconciler once its call can no longer run (resolution `estimated`):
+// settled_* is then what it charged, and resolution says which way.
+export const budgetReservations = pgTable(
+  "budget_reservations",
+  {
+    callId: text("call_id").primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    accountId: uuid("account_id")
+      .$type<BudgetAccountId>()
+      .references(() => budgetAccounts.id),
+    rootKind: text("root_kind").$type<BudgetRootKind>().notNull(),
+    // The connection bills nothing: the costs stay 0 and only tokens count.
+    unmetered: boolean().notNull(),
+    costUsd: numeric("cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }).notNull(),
+    tokens: bigint({ mode: "number" }).notNull(),
+    state: text().$type<BudgetReservationState>().notNull().default("reserved"),
+    settledCostUsd: numeric("settled_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }),
+    settledTokens: bigint("settled_tokens", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    unknownAt: timestamp("unknown_at", { withTimezone: true }),
+    resolution: text().$type<BudgetUnknownResolution>(),
+  },
+  (table) => [
+    index("budget_reservations_account_idx").on(table.accountId),
+    index("budget_reservations_unknown_idx")
+      .on(table.accountId)
+      .where(
+        sql`${table.state} = 'reserved' AND ${table.unknownAt} IS NOT NULL`,
+      ),
+    check(
+      "budget_reservations_root_kind_check",
+      sql`${table.rootKind} IN (${sql.raw(sqlList(BUDGET_ROOT_KIND_VALUES))})`,
+    ),
+    check(
+      "budget_reservations_state_check",
+      sql`${table.state} IN (${sql.raw(sqlList(BUDGET_RESERVATION_STATE_VALUES))})`,
+    ),
+    check(
+      "budget_reservations_ended_check",
+      sql`(${table.state} = 'reserved') = (${table.endedAt} IS NULL)`,
+    ),
+    check(
+      "budget_reservations_settled_check",
+      sql`CASE WHEN ${table.state} IN ('settled', 'resolved') THEN ${table.settledCostUsd} IS NOT NULL AND ${table.settledTokens} IS NOT NULL ELSE ${table.settledCostUsd} IS NULL AND ${table.settledTokens} IS NULL END`,
+    ),
+    check(
+      "budget_reservations_resolution_check",
+      sql`(${table.state} = 'resolved') = (${table.resolution} IS NOT NULL) AND ${table.resolution} IN (${sql.raw(sqlList(BUDGET_UNKNOWN_RESOLUTION_VALUES))})`,
+    ),
+    check(
+      "budget_reservations_nonneg_check",
+      sql`${budgetCostOk(table.costUsd)} AND ${budgetTokensOk(table.tokens)} AND ${budgetCostOk(table.settledCostUsd)} AND ${budgetTokensOk(table.settledTokens)}`,
+    ),
+    check(
+      "budget_reservations_unmetered_check",
+      sql`NOT ${table.unmetered} OR (${table.costUsd} = 0 AND coalesce(${table.settledCostUsd}, 0) = 0)`,
+    ),
+  ],
+);
+
+// The one adjustment of a reservation an operator resolved, written when its
+// late report came: the report's amount and its difference from what the
+// resolve charged, added to the spent of the reservation's own account and
+// month, however long ago that was. Keyed by the call, so a report repeated
+// adds nothing more.
+export const budgetAdjustments = pgTable(
+  "budget_adjustments",
+  {
+    callId: text("call_id")
+      .primaryKey()
+      .references(() => budgetReservations.callId),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    accountId: uuid("account_id")
+      .$type<BudgetAccountId>()
+      .references(() => budgetAccounts.id),
+    reportedCostUsd: numeric("reported_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }).notNull(),
+    reportedTokens: bigint("reported_tokens", { mode: "number" }).notNull(),
+    // Signed: negative gives back part of what the resolve charged.
+    costUsd: numeric("cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }).notNull(),
+    tokens: bigint({ mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("budget_adjustments_account_idx").on(table.accountId),
+    check(
+      "budget_adjustments_amount_check",
+      sql`${budgetCostOk(table.reportedCostUsd)} AND ${budgetTokensOk(table.reportedTokens)} AND ${table.costUsd} <> 'NaN' AND ${table.tokens} BETWEEN -9007199254740991 AND 9007199254740991`,
+    ),
+  ],
+);
+
+// A provider call that serves no session (a conversation's), from the
+// token's issue to its usage report. Only what the reservation needs: the
+// account side is the budget_reservations row whose call_id is this id.
+// The token is kept as its hash alone.
+export const conversationCalls = pgTable(
+  "conversation_calls",
+  {
+    id: uuid().$type<ConversationCallId>().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id),
+    tokenHash: bytea("token_hash").notNull(),
+    // Whose request it serves, as the reservation was charged; the person
+    // when there is one (a personal key's maker for a key).
+    rootKind: text("root_kind").$type<BudgetRootKind>().notNull(),
+    requesterUserId: uuid("requester_user_id"),
+    // The one request the token covers.
+    connectionId: text("connection_id").notNull(),
+    path: text().notNull(),
+    model: text().notNull(),
+    maxTokens: integer("max_tokens").notNull(),
+    maxRequestBytes: integer("max_request_bytes").notNull(),
+    state: text().$type<ConversationCallState>().notNull().default("reserved"),
+    // The exchange the first grant bound the token to.
+    exchangeId: text("exchange_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // What the report said and what it was settled at.
+    usage: jsonb().$type<ProviderUsage>(),
+    costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" }),
+    tokens: bigint({ mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    // What priced the model the call was issued for, written when it is held,
+    // and what settled it, written by the report: an older image writes
+    // neither, and one that settles leaves priced_by null. A call marked
+    // unknown refuses every further metered call of its account (or, with
+    // none, its agent) for the month.
+    reservePricedBy:
+      text("reserve_priced_by").$type<Exclude<PricedBy, "fallback">>(),
+    pricedBy: text("priced_by").$type<Exclude<PricedBy, "fallback">>(),
+    // In flight past the lease with no report: its end is unknown, still
+    // held. Older images ignore it and treat the row as in flight.
+    unknownAt: timestamp("unknown_at", { withTimezone: true }),
+    // What the call is for. All empty on a row an image from before these
+    // columns issued; a call with a key has the rest but its topic and release.
+    conversationId: uuid("conversation_id").$type<ConversationId>(),
+    // Emptied when the buffer drops the topic; the call stays.
+    topicId: uuid("topic_id").$type<ConversationTopicId>(),
+    callClass: text("call_class").$type<ConversationCallClass>(),
+    // The agent's active release when the call was issued.
+    releaseId: text("release_id"),
+    callKey: text("call_key").$type<ConversationCallKey>(),
+    // A retry keeps the key and takes the next attempt.
+    attempt: integer(),
+    // Its 429 kept from the engine and asked again: not in its turn's count.
+    askedAgain: boolean("asked_again"),
+    // An m2 call's turn, of which a turn has many. Emptied when an admin
+    // deletes the turn; the call stays.
+    conversationTurnId: uuid(
+      "conversation_turn_id",
+    ).$type<ConversationTurnId>(),
+  },
+  (table) => [
+    uniqueIndex("conversation_calls_token_uniq").on(table.tokenHash),
+    uniqueIndex("conversation_calls_exchange_uniq").on(table.exchangeId),
+    index("conversation_calls_reserved_expiry_idx")
+      .on(table.expiresAt)
+      .where(sql`${table.state} = 'reserved'`),
+    index("conversation_calls_in_flight_started_idx")
+      .on(table.startedAt)
+      .where(sql`${table.state} = 'in_flight' AND ${table.unknownAt} IS NULL`),
+    // Nulls are distinct, so the rows with no key never collide.
+    uniqueIndex("conversation_calls_call_key_uniq").on(
+      table.agentId,
+      table.callKey,
+      table.attempt,
+    ),
+    // The calls in progress an issue counts (holdConversationCallLimitsIn),
+    // all of the call's own agent.
+    index("conversation_calls_agent_open_idx")
+      .on(table.agentId)
+      .where(sql`${table.state} IN ('reserved', 'in_flight')`),
+    // The usage reads' period range; an installation's has no workspace to
+    // lead with.
+    index("conversation_calls_period_idx")
+      .on(table.createdAt)
+      .where(sql`${table.state} <> 'released'`),
+    // For the topic FK's ON DELETE, so dropping a topic reads no other row.
+    index("conversation_calls_topic_idx")
+      .on(table.topicId)
+      .where(sql`${table.topicId} IS NOT NULL`),
+    foreignKey({
+      name: "conversation_calls_conversation_fk",
+      columns: [table.conversationId],
+      foreignColumns: [conversations.id],
+    }),
+    foreignKey({
+      name: "conversation_calls_topic_fk",
+      columns: [table.topicId],
+      foreignColumns: [conversationTopics.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "conversation_calls_release_fk",
+      columns: [table.agentId, table.releaseId],
+      foreignColumns: [agentReleases.agentId, agentReleases.id],
+    }),
+    foreignKey({
+      name: "conversation_calls_conversation_turn_fk",
+      columns: [table.conversationTurnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("set null"),
+    index("conversation_calls_conversation_turn_idx")
+      .on(table.conversationTurnId)
+      .where(sql`${table.conversationTurnId} IS NOT NULL`),
+    check(
+      "conversation_calls_priced_by_check",
+      sql`${table.reservePricedBy} IN ('table', 'litellm', 'unknown', 'unmetered') AND ${table.pricedBy} IN ('table', 'litellm', 'unknown', 'unmetered')`,
+    ),
+    check(
+      "conversation_calls_conversation_turn_check",
+      sql`${table.conversationTurnId} IS NULL OR COALESCE(${table.callClass} = 'm2', false)`,
+    ),
+    check(
+      "conversation_calls_call_class_check",
+      sql`${table.callClass} IN (${sql.raw(sqlList(CONVERSATION_CALL_CLASS_VALUES))})`,
+    ),
+    // A key names its class, as conversationCallKeySchema reads it.
+    check(
+      "conversation_calls_call_key_check",
+      sql`CASE WHEN ${table.callKey} IS NULL
+        THEN ${table.conversationId} IS NULL AND ${table.topicId} IS NULL AND ${table.callClass} IS NULL AND ${table.releaseId} IS NULL AND ${table.attempt} IS NULL
+        ELSE ${table.conversationId} IS NOT NULL AND ${table.callClass} IS NOT NULL AND ${table.attempt} IS NOT NULL AND ${table.attempt} >= 1 AND ${table.callKey} ~ ('^[A-Za-z0-9_-]{1,128}:' || ${table.callClass} || '$')
+      END`,
+    ),
+    check(
+      "conversation_calls_root_kind_check",
+      sql`${table.rootKind} IN (${sql.raw(sqlList(BUDGET_ROOT_KIND_VALUES))})`,
+    ),
+    check(
+      "conversation_calls_state_check",
+      sql`${table.state} IN (${sql.raw(sqlList(CONVERSATION_CALL_STATE_VALUES))})`,
+    ),
+    check(
+      "conversation_calls_limits_check",
+      sql`${table.maxTokens} > 0 AND ${table.maxRequestBytes} > 0`,
+    ),
+    // Each state with exactly the columns it has reached: bound once used,
+    // ended once settled or released, priced once settled.
+    check(
+      "conversation_calls_state_columns_check",
+      sql`CASE ${table.state}
+        WHEN 'reserved' THEN ${table.exchangeId} IS NULL AND ${table.startedAt} IS NULL AND ${table.endedAt} IS NULL AND ${table.usage} IS NULL
+        WHEN 'in_flight' THEN ${table.exchangeId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NULL AND ${table.usage} IS NULL
+        WHEN 'settled' THEN ${table.exchangeId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND ${table.usage} IS NOT NULL
+        WHEN 'resolved' THEN ${table.exchangeId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND ${table.usage} IS NULL
+        WHEN 'timed_out' THEN ${table.exchangeId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND ${table.usage} IS NULL
+        ELSE ${table.exchangeId} IS NULL AND ${table.startedAt} IS NULL AND ${table.endedAt} IS NOT NULL AND ${table.usage} IS NULL
+      END`,
+    ),
+    check(
+      "conversation_calls_settled_check",
+      sql`(${table.state} = 'settled') = (${table.costUsd} IS NOT NULL AND ${table.tokens} IS NOT NULL)`,
+    ),
+    check(
+      "conversation_calls_nonneg_check",
+      sql`${budgetCostOk(table.costUsd)} AND ${budgetTokensOk(table.tokens)}`,
+    ),
+  ],
+);
