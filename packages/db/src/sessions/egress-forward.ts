@@ -1,15 +1,27 @@
-import type { EgressForwardRead } from "@werft-ai/platform";
-import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import type {
+  EgressForwardBinding,
+  EgressForwardRead,
+  EgressForwardRevocation,
+} from "@werft-ai/platform";
+import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  egressDenials,
   sessions,
+  turns,
   workerCredentials,
   workspaceEgressDestinations,
 } from "../schema.ts";
+import { EGRESS_DENIALS_PER_ATTEMPT } from "./egress-denials.ts";
 import { attemptHoldsConditions } from "./fence.ts";
+import { insertSystemReceipt } from "./receipt-writes.ts";
+
+/** Why a token was revoked, as its receipt and the audit line say it. */
+export const SOURCE_ADDRESS_CHANGED = "source_address_changed";
 
 /**
  * The egress proxy's question about one destination, read and never locked:
@@ -69,6 +81,155 @@ export function createPostgresEgressForwardRead(
             workspaceId: token.workspaceId,
             network: row.network,
           };
+    },
+  };
+}
+
+/**
+ * The `egress_report` token held to the address of the first `/forward` that
+ * named it. Issued, its binding is the session's id; the first question
+ * writes its address there, so every proxy replica and every API process
+ * sees one first address. Binding locks the token's row alone; a heartbeat
+ * locks it last, after the attempt and the session.
+ */
+export function createPostgresEgressForwardBinding(
+  db: Database,
+): EgressForwardBinding {
+  const byToken = (tokenHash: Uint8Array) =>
+    and(
+      eq(workerCredentials.tokenHash, tokenHash),
+      eq(workerCredentials.purpose, "egress_report"),
+    );
+  return {
+    async bind({ tokenHash, client }) {
+      const live = and(
+        isNull(workerCredentials.revokedAt),
+        gt(workerCredentials.expiresAt, DB_NOW),
+      );
+      const bound = await db
+        .update(workerCredentials)
+        .set({ binding: client })
+        .where(
+          and(
+            byToken(tokenHash),
+            live,
+            sql`${workerCredentials.binding} = (SELECT ${attempts.sessionId}::text FROM ${attempts} WHERE ${attempts.id} = ${workerCredentials.attemptId})`,
+          ),
+        )
+        .returning({ binding: workerCredentials.binding });
+      if (bound.length > 0) return { outcome: "held" };
+      // Bound already, by this question's address or another's: a question
+      // that waited on one bound at the same moment reads that one here.
+      const [token] = await db
+        .select({
+          binding: workerCredentials.binding,
+          live: sql<boolean>`${live}`,
+        })
+        .from(workerCredentials)
+        .where(byToken(tokenHash))
+        .limit(1);
+      if (!token?.live || token.binding === null) return { outcome: "gone" };
+      return token.binding === client
+        ? { outcome: "held" }
+        : { outcome: "moved", first: token.binding };
+    },
+
+    revoke({ tokenHash, first, host, port }) {
+      return db.transaction(async (tx): Promise<EgressForwardRevocation> => {
+        const [attempt] = await tx
+          .select({
+            attemptId: workerCredentials.attemptId,
+            sessionId: attempts.sessionId,
+            ownerId: sessions.ownerId,
+          })
+          .from(workerCredentials)
+          .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+          .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+          .where(byToken(tokenHash))
+          .limit(1);
+        if (!attempt) return { revoked: false };
+        // The rows the receipt and the refusal point at, before the token's:
+        // a path that locks the session and then the credentials (a lease
+        // reconcile, an execution revocation) never waits on this one.
+        await tx
+          .select({ id: attempts.id })
+          .from(attempts)
+          .where(eq(attempts.id, attempt.attemptId))
+          .for("key share");
+        await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.id, attempt.sessionId))
+          .for("key share");
+        const [revoked] = await tx
+          .update(workerCredentials)
+          .set({ revokedAt: DB_NOW })
+          .where(
+            and(
+              byToken(tokenHash),
+              isNull(workerCredentials.revokedAt),
+              eq(workerCredentials.binding, first),
+            ),
+          )
+          .returning({ attemptId: workerCredentials.attemptId });
+        if (!revoked) return { revoked: false };
+        const [turn] = await tx
+          .select({ id: turns.id, sequence: turns.sequence })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.sessionId, attempt.sessionId),
+              eq(turns.attemptId, revoked.attemptId),
+              eq(turns.status, "running"),
+            ),
+          )
+          .orderBy(desc(turns.id))
+          .limit(1);
+        // The one refusal the session's list gets: the token reports none
+        // after this, as no dead token does.
+        const [held] = await tx
+          .select({ n: count() })
+          .from(egressDenials)
+          .where(eq(egressDenials.attemptId, revoked.attemptId));
+        if ((held?.n ?? 0) < EGRESS_DENIALS_PER_ATTEMPT) {
+          await tx
+            .insert(egressDenials)
+            .values({
+              id: randomUUID(),
+              sessionId: attempt.sessionId,
+              attemptId: revoked.attemptId,
+              turnId: turn?.id ?? null,
+              host,
+              port,
+            })
+            .onConflictDoNothing();
+        }
+        // The session owner's list, where revoke_execution's goes too; the
+        // addresses stay in the operator's audit line.
+        await insertSystemReceipt(tx, {
+          id: randomUUID(),
+          requestId: null,
+          ownerId: attempt.ownerId,
+          operation: "revoke_egress_token",
+          targetRef: {
+            session_id: attempt.sessionId,
+            turn_id: turn === undefined ? null : String(turn.sequence),
+            request_id: null,
+          },
+          status: "succeeded",
+          result: {
+            attempt_id: revoked.attemptId,
+            reason: SOURCE_ADDRESS_CHANGED,
+            host,
+            port,
+          },
+        });
+        return {
+          revoked: true,
+          attemptId: revoked.attemptId,
+          sessionId: attempt.sessionId,
+        };
+      });
     },
   };
 }

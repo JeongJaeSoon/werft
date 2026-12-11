@@ -1,0 +1,51 @@
+import { describe, expect, test } from "bun:test";
+import type { ForwardAllow } from "./forward-allow.ts";
+import type { ProxyLogger } from "./logger.ts";
+import { NOT_ALLOWLISTED } from "./policy.ts";
+import { createUnlisted } from "./unlisted.ts";
+
+function unlistedAsking() {
+  const asked: string[] = [];
+  const lines: string[] = [];
+  const log = (message: string) => void lines.push(message);
+  const logger: ProxyLogger = { debug: log, error: log, info: log, warn: log };
+  const forwardAllow = {
+    async ask(question) {
+      asked.push(question.client);
+      return { kind: "deny", reason: "not_listed" };
+    },
+  } as Pick<ForwardAllow, "ask"> as ForwardAllow;
+  const unlisted = createUnlisted({
+    logger,
+    resolve: async () => [],
+    forwardAllow,
+  });
+  const ask = (client: string) =>
+    unlisted(
+      {
+        kind: "connect",
+        host: "api.example.com",
+        port: 443,
+        proxyAuthorization: () => undefined,
+      },
+      { allowed: false, failure: "denied", reason: NOT_ALLOWLISTED },
+      `wed_${crypto.randomUUID()}`,
+      "destination is not allowlisted (api.example.com:443)",
+      client,
+      () => 1_000,
+    );
+  return { ask, asked, lines };
+}
+
+describe("a destination off the lists from a connection with no peer", () => {
+  test("a connection with no peer address is not asked about and opens nothing", async () => {
+    const { ask, asked, lines } = unlistedAsking();
+    for (const client of ["", undefined as unknown as string]) {
+      expect(await ask(client)).toMatchObject({ kind: "reply", status: 503 });
+    }
+    expect(asked).toEqual([]);
+    expect(lines).toContain("Forward allow list not asked: no peer address");
+    expect((await ask("172.30.4.7")).kind).toBe("reply");
+    expect(asked).toEqual(["172.30.4.7"]);
+  });
+});

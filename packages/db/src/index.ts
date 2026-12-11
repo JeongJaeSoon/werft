@@ -176,7 +176,11 @@ export {
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export { createPostgresEgressDestinationStore } from "./sessions/egress-destinations.ts";
-export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
+export {
+  createPostgresEgressForwardBinding,
+  createPostgresEgressForwardRead,
+  SOURCE_ADDRESS_CHANGED,
+} from "./sessions/egress-forward.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
