@@ -390,8 +390,15 @@ export function wiredProposalPresses(
     ...deps,
     links: createPostgresLinkedAccountStore(db),
   });
-  /** A reply of `slackUserId`'s in the thread, read as starting the proposal. */
-  const reply = (slackUserId: string, body: string) =>
+  /**
+   * A reply of `slackUserId`'s in the thread, read as starting the proposal;
+   * `topicId` is the topic the reply was read in, the proposal's own by default.
+   */
+  const reply = (
+    slackUserId: string,
+    body: string,
+    topicId: ConversationTopicId = stage.topicId,
+  ) =>
     replies.start({
       judgmentId: randomUUID() as ConversationJudgmentId,
       proposalId: stage.proposalId,
@@ -399,7 +406,7 @@ export function wiredProposalPresses(
       agentId: stage.agentId,
       teamId: TEAM,
       channelId: CHANNEL,
-      topicId: stage.topicId,
+      topicId,
       slackUserId,
       reply: { ts: REPLY_TS, body },
     });

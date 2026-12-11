@@ -222,47 +222,54 @@ describe("topic turn fragments", () => {
     expect(await answersIn(otherTopic)).toEqual([]);
   });
 
-  test("a topic's turn reads the proposal open in it, as the draft and the message it was made from; one ended, past its expiry or another topic's is not read", async () => {
-    const proposed = async (
-      state: "open" | "expired" | "withdrawn",
-      options: { topic?: ConversationTopicId; past?: boolean } = {},
-    ) => {
-      const topic = options.topic ?? topicId;
-      const turnId = await answered({ answer: "proposed", topic });
-      const id = randomUUID() as TaskProposalId;
-      const source = ts();
-      await client.query(
-        `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
-           topic_id, turn_id, source_ts, draft, state, opened_at, expires_at,
-           ended_at, withdrawn_reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9,
-           now() - interval '2 days',
-           now() ${options.past === true ? "- interval '1 day'" : "+ interval '1 day'"},
-           ${state === "open" ? "NULL" : "now()"},
-           ${state === "withdrawn" ? "'source_deleted'" : "NULL"})`,
-        [
-          id,
-          workspaceId,
-          agentId,
-          conversationId,
-          topic,
-          turnId,
-          source,
-          JSON.stringify({
-            goal: `${state} goal`,
-            doneWhen: "done",
-            repository: null,
-          }),
-          state,
-        ],
-      );
-      return { id, source };
-    };
-    const proposalsIn = async (topic = topicId) =>
-      (await source().read(channelKey(), { topicId: topic })).fragments.filter(
-        (f) => f.kind === "open_proposal",
-      );
+  async function proposed(
+    state: "open" | "expired" | "withdrawn",
+    options: {
+      topic?: ConversationTopicId;
+      past?: boolean;
+      goal?: string;
+      /** How long ago it was opened; the oldest is the default. */
+      openedDaysAgo?: number;
+    } = {},
+  ) {
+    const topic = options.topic ?? topicId;
+    const turnId = await answered({ answer: "proposed", topic });
+    const id = randomUUID() as TaskProposalId;
+    const source = ts();
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+         topic_id, turn_id, source_ts, draft, state, opened_at, expires_at,
+         ended_at, withdrawn_reason)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9,
+         now() - make_interval(days => $10::int),
+         now() ${options.past === true ? "- interval '1 day'" : "+ interval '1 day'"},
+         ${state === "open" ? "NULL" : "now()"},
+         ${state === "withdrawn" ? "'source_deleted'" : "NULL"})`,
+      [
+        id,
+        workspaceId,
+        agentId,
+        conversationId,
+        topic,
+        turnId,
+        source,
+        JSON.stringify({
+          goal: options.goal ?? `${state} goal`,
+          doneWhen: "done",
+          repository: null,
+        }),
+        state,
+        options.openedDaysAgo ?? 2,
+      ],
+    );
+    return { id, source };
+  }
+  const proposalsIn = async (topic = topicId) =>
+    (await source().read(channelKey(), { topicId: topic })).fragments.filter(
+      (f) => f.kind === "open_proposal",
+    );
 
+  test("a topic's turn reads the proposal open in it, as the draft and the message it was made from; one ended, past its expiry or another topic's is not read", async () => {
     await proposed("withdrawn");
     await proposed("expired");
     await proposed("open", { past: true });
@@ -286,6 +293,24 @@ describe("topic turn fragments", () => {
         (f) => f.kind === "open_proposal",
       ),
     ).toEqual([]);
+  });
+
+  test("a topic's turn reads its own open proposal though another topic of the conversation opened one after it", async () => {
+    await proposed("open", { goal: "own goal", openedDaysAgo: 2 });
+    const sibling = await topicOf(conversationId);
+    // The latest opened of the conversation: only the topic keeps it out.
+    await proposed("open", {
+      topic: sibling,
+      goal: "sibling goal",
+      openedDaysAgo: 1,
+    });
+
+    const goalsIn = async (topic: ConversationTopicId) =>
+      (await proposalsIn(topic)).flatMap((f) =>
+        f.kind === "open_proposal" ? [f.draft.goal] : [],
+      );
+    expect(await goalsIn(topicId)).toEqual(["own goal"]);
+    expect(await goalsIn(sibling)).toEqual(["sibling goal"]);
   });
 
   test("a turn whose source is deleted, one past its source list, one with no answer, and one an admin deleted are not read", async () => {

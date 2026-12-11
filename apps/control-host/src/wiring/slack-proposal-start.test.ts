@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationDecision,
+  type ConversationTopicId,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
@@ -268,6 +270,25 @@ describe("a reply read as starting the proposal, through the M1 runner's starter
         text: SLACK_NOTICE_MESSAGES.en.proposalStartWordsUnread,
       },
     ]);
+  });
+
+  test("a reply read in another topic than the proposal's starts nothing, though its proposal id is open: unavailable, no session, no line, the proposal open", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    expect(
+      await wired.reply(
+        slackUserId,
+        "go ahead",
+        randomUUID() as ConversationTopicId,
+      ),
+    ).toBe("unavailable");
+    expect(wired.created).toEqual([]);
+    expect(wired.ephemerals).toEqual([]);
+    const row = await proposalRow(db, stage.proposalId);
+    expect(row?.state).toBe("open");
+    expect(row?.started_session_id).toBeNull();
   });
 
   test("a reply after a press started it opens nothing, and its replier alone is told it already started", async () => {
