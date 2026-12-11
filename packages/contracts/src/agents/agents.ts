@@ -1189,12 +1189,13 @@ export const agentSummarySchema = z
      * the clock parked that no one has answered yet.
      */
     parked_wait_count: z.number().int().nonnegative(),
-    // The three below are absent from a server older than them. The cost
+    // The four below are absent from a server older than them. The cost
     // sums the agent's sessions the caller can see created in the
     // FLEET_COST_DAYS before today's 00:00 UTC; the task is the newest of
     // them running or needing input; the count is of their open question and
     // permission requests the caller may answer, as GET /v1/sessions/counts'
-    // `awaiting_me` judges them.
+    // `awaiting_me` judges them, over the oldest ANSWERABLE_PENDING_REQUESTS_MAX
+    // of the whole page's agents together.
     cost_usd: costUsdSchema.optional(),
     current_task: z
       .object({ session_id: sessionIdSchema, title: z.string().nullable() })
@@ -1202,6 +1203,10 @@ export const agentSummarySchema = z
       .nullable()
       .optional(),
     awaiting_me_count: z.number().int().nonnegative().optional(),
+    awaiting_me_more: z.boolean().optional().meta({
+      description:
+        "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
+    }),
     /**
      * The first thing the agent's Slack tab asks a person to do, or null
      * when it asks nothing (no app, or one that is set up). Not installed:

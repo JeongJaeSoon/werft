@@ -16,6 +16,7 @@ import {
   attempts,
   channelContexts,
   conversations,
+  deletedSources,
   executions,
   memberships,
   pendingRequests,
@@ -312,6 +313,73 @@ describe("the fleet reads the sessions the list shows", () => {
       [agentA, { costUsd: "0", currentTask: null }],
       [agentB, { costUsd: "0", currentTask: null }],
     ]);
+  });
+
+  test("an agent whose sessions are all idle has no current task", async () => {
+    const creator = viewerOf(requester);
+    const byAgent = await fleet().agentFleet(ws, [agentA, agentB], creator);
+    // Both agents have cost; only the one with a session running has a task.
+    expect(byAgent.get(agentA)?.currentTask?.session_id).toBe(ids.mine);
+    expect(byAgent.get(agentB)).toEqual({
+      costUsd: "32.000000",
+      currentTask: null,
+    });
+
+    // needs_input is in flight too: a viewer who sees only that session.
+    const inChannel = viewerOf(member, [privConv]);
+    expect(
+      (await fleet().agentFleet(ws, [agentA], inChannel)).get(agentA)
+        ?.currentTask?.session_id,
+    ).toBe(ids.priv);
+  });
+
+  // Its session is idle and costs nothing, so the sums and tasks the other
+  // tests read stay as they are.
+  test("a request of a turn whose instruction Slack deleted is not counted", async () => {
+    const [release] = await db
+      .select({ id: agentReleases.id })
+      .from(agentReleases)
+      .where(eq(agentReleases.agentId, agentA))
+      .limit(1);
+    if (!release) throw new Error("release missing");
+    const sessionId = randomUUID();
+    const place = { team_id: "T0FLEET", channel_id: "C0OPEN", ts: "1.000100" };
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId: ws,
+      workspaceId: ws,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      createdByUserId: requester,
+      agentReleaseId: release.id,
+      ...sessionPinColumns(),
+      status: "idle",
+      title: "asked in Slack",
+    });
+    await openRequest(sessionId);
+    await db
+      .update(turns)
+      .set({ sources: { direct: [place], inherited: [] } as never })
+      .where(eq(turns.sessionId, sessionId));
+
+    const creator = viewerOf(requester);
+    const listed = async (agentIds?: string[]) =>
+      (await fleet().openRequests(ws, {}, creator, 100, agentIds)).map(
+        (ref) => ref.sessionId,
+      );
+    // Both reads, the fleet's header and an agent's card, list it first.
+    expect(await listed()).toContain(sessionId);
+    expect(await listed([agentA])).toContain(sessionId);
+
+    await db.insert(deletedSources).values({
+      workspaceId: ws,
+      teamId: place.team_id,
+      channelId: place.channel_id,
+      ts: place.ts,
+      deletedAt: new Date(),
+    });
+    expect(await listed()).not.toContain(sessionId);
+    expect(await listed([agentA])).not.toContain(sessionId);
   });
 
   test("every read agrees with the list for each viewer", async () => {

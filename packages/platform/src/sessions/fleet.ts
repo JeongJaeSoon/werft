@@ -93,7 +93,7 @@ export async function fleetCounts(
 
 export type AgentFleetSummary = Pick<
   AgentSummary,
-  "cost_usd" | "current_task" | "awaiting_me_count"
+  "cost_usd" | "current_task" | "awaiting_me_count" | "awaiting_me_more"
 >;
 
 /** What a fleet card adds to each of `agentIds`, keyed by agent id. */
@@ -115,7 +115,9 @@ export async function fleetSummaries(
       agentIds,
     ),
   ]);
-  const { answerable } = await answerableOf(authorization, actor, refs);
+  // One read judges the page's agents together, so when it was cut short any
+  // agent's count may be short, not only the one the cut fell in.
+  const { answerable, more } = await answerableOf(authorization, actor, refs);
   const awaiting = new Map<string, number>();
   for (const { agentId } of answerable) {
     if (agentId !== null)
@@ -128,6 +130,7 @@ export async function fleetSummaries(
         cost_usd: reads.get(id)?.costUsd ?? "0",
         current_task: reads.get(id)?.currentTask ?? null,
         awaiting_me_count: awaiting.get(id) ?? 0,
+        awaiting_me_more: more,
       },
     ]),
   );

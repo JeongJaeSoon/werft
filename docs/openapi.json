@@ -29004,6 +29004,10 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "awaiting_me_more": {
+                      "description": "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
+                      "type": "boolean"
+                    },
                     "slack_action": {
                       "anyOf": [
                         {

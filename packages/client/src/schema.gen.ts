@@ -12253,6 +12253,8 @@ export interface components {
                         title: string | null;
                     } | null;
                     awaiting_me_count?: number;
+                    /** @description True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field. */
+                    awaiting_me_more?: boolean;
                     slack_action: ("events_failed" | "events_unverified" | "install" | "reinstall" | "home_unset" | "channel_pending") | null;
                     pending_channel_count: number;
                     /** @description The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release. */

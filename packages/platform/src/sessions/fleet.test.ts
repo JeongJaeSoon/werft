@@ -210,12 +210,42 @@ describe("withFleet", () => {
       cost_usd: "2.000000",
       current_task: { session_id: "s-1", title: "fix" },
       awaiting_me_count: 2,
+      awaiting_me_more: false,
     } as unknown as AgentSummary);
     expect(merged.get("agent-b")).toEqual({
       running_count: 1,
       cost_usd: "0",
       current_task: null,
       awaiting_me_count: 0,
+      awaiting_me_more: false,
     } as unknown as AgentSummary);
+  });
+
+  test("every agent says its count may be short when the page had more open requests than were judged", async () => {
+    const { policy } = answering();
+    const refs = Array.from(
+      { length: ANSWERABLE_PENDING_REQUESTS_MAX + 1 },
+      (_, index) => ref(`r${index}`, "agent-a"),
+    );
+    const merged = await withFleet(
+      policy,
+      fakeFleet(refs),
+      caller,
+      new Map([
+        ["agent-a", summary],
+        ["agent-b", summary],
+      ]),
+      viewer,
+    );
+    const more = (id: string) =>
+      (merged.get(id) as unknown as { awaiting_me_more: boolean })
+        .awaiting_me_more;
+    expect(more("agent-a")).toBe(true);
+    // agent-b has none open, yet the cut hid how many it has.
+    expect(more("agent-b")).toBe(true);
+    expect(
+      (merged.get("agent-a") as unknown as { awaiting_me_count: number })
+        .awaiting_me_count,
+    ).toBe(ANSWERABLE_PENDING_REQUESTS_MAX);
   });
 });
