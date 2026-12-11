@@ -31,7 +31,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
-import { lockPeople, parseTurnSequence, UUID } from "../control-shared.ts";
+import { parseTurnSequence, UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -56,6 +56,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
+import { lockPeople } from "./people-locks.ts";
 
 // The kind the channel of conversation `conversation` (a conversations row
 // or alias) has now, read from every binding of that channel in the

@@ -24,15 +24,15 @@ import {
   managingWrite,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { withJobDatabase } from "../job-database.ts";
 import {
   generateWebSessionToken,
   hashPassword,
   hashWebSessionToken,
   WEB_SESSION_TTL_MS,
   WEB_SESSIONS_PER_USER,
-} from "./auth.ts";
-import { generateInviteToken } from "./routes/access-control/invites.ts";
+} from "../api/auth.ts";
+import { generateInviteToken } from "../api/routes/access-control/invites.ts";
+import { withJobDatabase } from "../job-database.ts";
 
 // The web console's demo sign-ins for a local development stack, the same
 // on every machine (docs/quickstart.md "웹 콘솔 데모 계정"). Public on

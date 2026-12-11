@@ -48,9 +48,9 @@ function parse(args: readonly string[]): { role: Role; mode: Mode } | string {
   return { role: role as Role, mode: mode as Mode };
 }
 
-// `admin <command>`: an operator's one-shot command (api/admin.ts), not a role.
+// `admin <command>`: an operator's one-shot command (cli/admin.ts), not a role.
 if (process.argv[2] === "admin") {
-  const { runAdmin } = await import("./api/admin.ts");
+  const { runAdmin } = await import("./cli/admin.ts");
   process.exit(await runAdmin(process.argv.slice(3)));
 }
 

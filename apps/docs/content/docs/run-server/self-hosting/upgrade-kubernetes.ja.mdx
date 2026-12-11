@@ -332,7 +332,7 @@ kubectl -n werft exec deploy/werft-api -- env \
   WORKER_GATEWAY_URL='<WORKER_GATEWAY_URL of the scheduler of the target revision>' \
   WORKER_IMAGE='<worker image of the target revision>' WORKER_IMAGE_RUNTIME='<its runtime JSON>' \
   WORKER_IMAGE_PREVIOUS='<workerPrevious of that revision>' WORKER_IMAGE_PREVIOUS_RUNTIME='<its runtime JSON>' \
-  bun run apps/control-host/src/api/upgrade-check.ts
+  bun run apps/control-host/src/cli/upgrade-check.ts
 ```
 
 二つの gateway アドレスは、scheduler Deployment の `WORKER_GATEWAY_URL` です。戻す revision の値は `helm get manifest --revision <revision>` にあります。二つが違うと、slot を持つ worker のセッションが `worker_ends` として載ります。デプロイ済み scheduler がイメージ一覧で動いている場合は、`UPGRADE_DEPLOYED_WORKER_IMAGE` で始まる四つの値の代わりに、その scheduler の `WORKER_IMAGES` を `UPGRADE_DEPLOYED_WORKER_IMAGES` として渡します。その環境の api Pod も `WORKER_IMAGES` を持つため、単一イメージの revision に戻す検査は `env -u WORKER_IMAGES` でその値を外して実行します。外さないと `WORKER_IMAGES replaces WORKER_IMAGE` で `check_failed` です。戻す revision を runtime なしでデプロイしていた場合、`WORKER_IMAGE_RUNTIME` はそのリリースの manifest の `workerRuntime` から得ます（[イメージ一覧の環境の upgrade](#이미지-목록-설치의-upgrade) の `KNOWN` と同じです）。空にすると `check_failed` です。戻す revision も一覧なら、`WORKER_IMAGE` で始まる四つの値の代わりに、その revision の scheduler が受け取った `WORKER_IMAGES` を渡します（`helm get manifest --revision <revision>` にあります）。

@@ -5,7 +5,6 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { settleTurnPushIntents } from "../action/push-intents.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
-  lockSessionForControl,
   OPEN_TURN_STATUSES,
 } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -18,6 +17,7 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { lockSessionForControl } from "./control-locks.ts";
 import { cancelQueuedInput, stopExecution } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
 import { pauseReceiptResult } from "./pause-control.ts";

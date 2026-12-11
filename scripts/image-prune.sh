@@ -40,8 +40,8 @@ matches() {
          -name '*.fixture.ts' -o \
          -path '*/src/testing.ts' -o \
          -path apps/control-host/src/api/route-error-coverage.ts -o \
-         -path apps/control-host/src/api/demo-accounts.ts -o \
-         -path apps/control-host/src/api/demo-data.ts \
+         -path apps/control-host/src/cli/demo-accounts.ts -o \
+         -path apps/control-host/src/cli/demo-data.ts \
        \) -print \)
 }
 
