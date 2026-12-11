@@ -756,7 +756,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
       })
     ).json()) as { reportToken: string };
     const allowed = await fetch(
-      `${authorizerControl}/allow?host=${deniedName}&port=8080`,
+      `${authorizerControl}/allow?host=${deniedName}&port=8080&report=${encodeURIComponent(session.reportToken)}`,
       { method: "POST", signal: AbortSignal.timeout(30_000) },
     );
     expect(allowed.status).toBe(204);
@@ -1665,7 +1665,9 @@ Bun.serve({
       return Response.json({ sessionId: session.sessionId, token: await session.claim(), reportToken: session.reportToken() });
     }
     if (url.pathname === "/allow") {
-      await fixture.allowDestination(url.searchParams.get("host"), Number(url.searchParams.get("port")));
+      const session = [...sessions.values()].find((s) => s.reportToken() === url.searchParams.get("report"));
+      if (session === undefined) return new Response(null, { status: 404 });
+      await session.allowDestination(url.searchParams.get("host"), Number(url.searchParams.get("port")));
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/claim") {

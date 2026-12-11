@@ -38,19 +38,27 @@ import {
  * and claims the next. It returns the new attempt's object store token.
  */
 
+// The installation's own hosts as the authorizer tells them: told, so a
+// private destination is judged, and no upstream of either suite.
+const OWN_HOSTS = ["192.0.2.1"];
+
 type ObjectRouteSession = {
   sessionId: string;
   claim(): Promise<string>;
   /** The last claim's `egress_report` token. */
   reportToken(): string;
+  /**
+   * An internal address TEST_OWNER's workspace allows, for every agent, with
+   * this session put in that workspace: one accepted without an actor has
+   * none, and so no allowed addresses.
+   */
+  allowDestination(host: string, port: number): Promise<void>;
 };
 
 export type ObjectRouteFixture = {
   authorizerUrl: string;
   authorizerToken: string;
   openSession(): Promise<ObjectRouteSession>;
-  /** An internal address the sessions' workspace allows, for every agent. */
-  allowDestination(host: string, port: number): Promise<void>;
   /** The database goes away under a running authorizer, as in an outage. */
   stopDatabase(): Promise<void>;
   stop(): Promise<void>;
@@ -108,11 +116,12 @@ export async function startObjectRouteFixture(options: {
         db: db as unknown as schema.Database,
         logger: createLogger({ sinks: [] }),
         token: authorizerToken,
-        installationHosts: async () => [],
+        installationHosts: async () => OWN_HOSTS,
         listed: null,
       },
       createEgressAuthorizer({
         gateway,
+        privateDeny: async () => OWN_HOSTS,
         logger: createLogger({ sinks: [] }),
         objectStore: createObjectRouteSigner({
           bucket: options.objectStore.bucket,
@@ -151,6 +160,19 @@ export async function startObjectRouteFixture(options: {
     return {
       sessionId,
       reportToken: () => report,
+      async allowDestination(host, port) {
+        await db
+          .update(schema.sessions)
+          .set({ workspaceId: TEST_OWNER })
+          .where(eq(schema.sessions.id, sessionId));
+        await db.insert(schema.workspaceEgressDestinations).values({
+          id: crypto.randomUUID(),
+          workspaceId: TEST_OWNER,
+          host,
+          port,
+          network: "private",
+        });
+      },
       async claim() {
         if (execution !== null) {
           await confirmExecutionGone(db, execution);
@@ -187,15 +209,6 @@ export async function startObjectRouteFixture(options: {
     authorizerUrl: `http://${authorizer.hostname}:${authorizer.port}`,
     authorizerToken,
     openSession,
-    async allowDestination(host, port) {
-      await db.insert(schema.workspaceEgressDestinations).values({
-        id: crypto.randomUUID(),
-        workspaceId: TEST_OWNER,
-        host,
-        port,
-        network: "private",
-      });
-    },
     stopDatabase: () => client.close(),
     async stop() {
       authorizer.stop(true);
