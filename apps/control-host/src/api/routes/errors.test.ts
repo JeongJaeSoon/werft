@@ -4,7 +4,7 @@ import { resolveAgentRelease, SessionServiceError } from "@werft-ai/platform";
 import { ApiHttpError } from "../app.ts";
 import { mapped } from "./errors.ts";
 
-describe("the variable errors a session start can answer", () => {
+describe("the variable error a session start can answer", () => {
   test("a name that has no value is 409 VARIABLE_UNRESOLVED, and the details pass through as they are", async () => {
     const details = {
       reason_code: "variable_unresolved",
@@ -26,19 +26,6 @@ describe("the variable errors a session start can answer", () => {
       status: 409,
       code: "VARIABLE_UNRESOLVED",
       details,
-    });
-  });
-
-  test("a card that declares a name the platform sets itself is 400 VARIABLE_NAME_RESERVED", async () => {
-    const error = await mapped(async () => {
-      throw new SessionServiceError(
-        "VARIABLE_NAME_RESERVED",
-        "The card declares PATH, a name the platform sets itself",
-      );
-    }).catch((caught: unknown) => caught);
-    expect(error).toMatchObject({
-      status: 400,
-      code: "VARIABLE_NAME_RESERVED",
     });
   });
 });

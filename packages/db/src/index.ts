@@ -60,7 +60,7 @@ export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
 export * from "./access-control/credential-bindings.ts";
-export { createPostgresEnvVariableStore } from "./access-control/env-variables.ts";
+export { countUserVariables } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";

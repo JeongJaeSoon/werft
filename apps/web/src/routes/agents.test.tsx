@@ -3163,6 +3163,30 @@ describe("에이전트 상세", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(server.releases).toHaveLength(2);
   });
+  test.each([
+    [
+      "이름이 하나라도 있으면 더는 쓰이지 않는다고 알린다",
+      [{ name: "DEPLOY_ENV" }],
+      "저장하고 새 세션에 적용했습니다. 카드는 버전 2입니다. 이 카드의 capabilities.env는 더는 쓰이지 않습니다. 그대로 저장되지만 세션에 변수는 전달되지 않습니다.",
+    ],
+    [
+      "이름이 없으면 알리지 않는다",
+      [],
+      "저장하고 새 세션에 적용했습니다. 카드는 버전 2입니다.",
+    ],
+  ])("capabilities.env가 든 카드를 저장할 때 %s", async (_case, env, shown) => {
+    const server = agentServer();
+    const first = server.versions[0] as (typeof server.versions)[number];
+    Object.assign(first.card.capabilities, { env });
+    await seedRelease(server);
+    renderAt(CARD_TAB, { ...meOk, ...server.routes });
+    const user = await setupUser();
+    await openCardEditor(user);
+    await user.selectOptions(await screen.findByLabelText("답변 언어"), "en");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    await screen.findByText(shown);
+    expect(server.versions.at(-1)?.card.capabilities.env).toEqual(env);
+  });
 });
 
 describe("두 탭 동시 되돌리기", () => {

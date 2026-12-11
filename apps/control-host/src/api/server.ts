@@ -28,7 +28,6 @@ import {
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
-  createPostgresEnvVariableStore,
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
@@ -148,7 +147,6 @@ import {
   createConversationRuntimeTurns,
   createCredentialBindingService,
   createDecisionsClient,
-  createEnvVariableService,
   createExtensionBundleService,
   createGitHubAppService,
   createGitHubConnectionResolver,
@@ -1037,10 +1035,6 @@ const slackSettingsAdmin = createSlackSettingsAdmin({
 const credentialBindingService = createCredentialBindingService({
   authorization,
   store: credentialBindings,
-});
-const envVariableService = createEnvVariableService({
-  authorization,
-  store: createPostgresEnvVariableStore(db),
 });
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
 // The egress proxy's authorizer, on a port of its own that no worker
@@ -2463,7 +2457,7 @@ const app = createApiApp({
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);
-    registerEnvVariableRoutes(router, envVariableService);
+    registerEnvVariableRoutes(router);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
     egressDestinationRoutes({
       db,

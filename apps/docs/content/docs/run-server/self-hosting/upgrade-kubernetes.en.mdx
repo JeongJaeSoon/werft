@@ -268,7 +268,7 @@ The commands are joined by `&&`, so `helm upgrade` does not run when the program
 <a id="업그레이드-전-검사" />
 #### Pre-upgrade check
 
-Before migrate (hook weight -5), helm upgrade runs upgrade-check using the target release's api image. It reads combinations from every session's uncollected checkpoint pointer and selects sessions resumable on neither target images.worker nor images.workerPrevious. Pointers committed before combination recording are also selected. It also reads the images of launches still holding a slot (unclaimed ones included). It reads the session of every launch a worker claimed that still holds its slot too, and selects the workers this upgrade ends (see "Workers this upgrade ends" below). Job logs contain one JSON result line.
+Before migrate (hook weight -5), helm upgrade runs upgrade-check using the target release's api image. It reads combinations from every session's uncollected checkpoint pointer and selects sessions resumable on neither target images.worker nor images.workerPrevious. Pointers committed before combination recording are also selected. It also reads the images of launches still holding a slot (unclaimed ones included). It reads the session of every launch a worker claimed that still holds its slot too, and selects the workers this upgrade ends (see "Workers this upgrade ends" below). Job logs contain one JSON result line. When user variables are registered, or sessions not closed hold a copied value of one, the same line carries their counts in `userVariables` (`registered`, `openSessionsWithValues`). User variables are retired, so those values are no longer used. The counts only inform and do not change the verdict, and no name or value is printed.
 
 ```bash
 kubectl -n werft logs job/werft-upgrade-check

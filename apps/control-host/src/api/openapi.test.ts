@@ -956,8 +956,15 @@ describe("OpenAPI document", () => {
     >;
     const retired = ROUTES.filter((route) => "never" in route.success);
     expect(retired.map((route) => route.operationId).sort()).toEqual([
+      "deleteAgentVariable",
+      "deleteWorkspaceVariable",
+      "listAgentVariables",
+      "listWorkspaceVariables",
       "putAgentPullRequestSettings",
+      "putAgentVariable",
       "putGitHubPullRequestSettings",
+      "putWorkspaceVariable",
+      "putWorkspaceVariableGrants",
     ]);
     for (const route of retired) {
       const operation = paths[route.path]?.[route.method];

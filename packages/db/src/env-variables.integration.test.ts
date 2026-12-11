@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { hashWorkerToken, type Principal } from "@werft-ai/platform";
+import { hashWorkerToken } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -9,10 +9,7 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import {
-  createPostgresEnvVariableStore,
-  ENV_START_RETENTION_MS,
-} from "./access-control/env-variables.ts";
+import { ENV_START_RETENTION_MS } from "./access-control/env-variables.ts";
 import { createPostgresWorkerUnitOfWork } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -75,7 +72,6 @@ integration("user variables on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  const store = () => createPostgresEnvVariableStore(db);
   const inputs = () => createPostgresSessionUnitOfWork(db);
 
   async function workspace() {
@@ -84,17 +80,6 @@ integration("user variables on PostgreSQL", () => {
     await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
     return workspaceId;
   }
-
-  const PERSON = randomUUID();
-  const principal = (workspaceId: string): Principal => ({
-    ownerId: workspaceId,
-    actor: {
-      principal: { kind: "user", id: PERSON },
-      userId: PERSON,
-      workspaceId,
-      apiKeyId: null,
-    },
-  });
 
   async function agentOn(workspaceId: string) {
     const agentId = randomUUID();
@@ -135,30 +120,26 @@ integration("user variables on PostgreSQL", () => {
     return { agentId, releaseId };
   }
 
-  const put = (
-    workspaceId: string,
-    agentId: string | null,
-    name: string,
-    value: string,
-    precondition: { create: true } | { ifMatch: number } = { create: true },
-  ) =>
-    store().put({
-      principal: principal(workspaceId),
-      scope: { workspaceId, agentId },
-      name,
-      value,
-      precondition,
-    });
-
+  // Rows as the retired variable API left them: nothing writes them now.
   async function saved(
     workspaceId: string,
     agentId: string | null,
     name: string,
     value: string,
   ) {
-    const result = await put(workspaceId, agentId, name, value);
-    if (result.outcome !== "saved") throw new Error(result.outcome);
-    return result;
+    const [row] = await db
+      .insert(envVariables)
+      .values({
+        id: randomUUID(),
+        workspaceId,
+        agentId,
+        name,
+        kind: "plain",
+        value,
+      })
+      .returning({ id: envVariables.id, version: envVariables.version });
+    if (!row) throw new Error("no variable");
+    return row;
   }
 
   async function grant(
@@ -168,24 +149,32 @@ integration("user variables on PostgreSQL", () => {
     grantAll = false,
   ) {
     const [row] = await db
-      .select({ grantVersion: envVariables.grantVersion })
+      .select({ id: envVariables.id })
       .from(envVariables)
       .where(
         and(
           eq(envVariables.workspaceId, workspaceId),
           eq(envVariables.name, name),
+          isNull(envVariables.agentId),
           isNull(envVariables.deletedAt),
         ),
       );
-    const result = await store().setGrants({
-      principal: principal(workspaceId),
-      workspaceId,
-      name,
-      ifMatch: row?.grantVersion ?? 0,
-      grantAll,
-      agents: agentIds.map((id) => ({ id, allowAutomation: false })),
-    });
-    if (result.outcome !== "saved") throw new Error(result.outcome);
+    if (!row) throw new Error("no variable");
+    if (agentIds.length > 0) {
+      await db.insert(envVariableGrants).values(
+        agentIds.map((agentId) => ({
+          workspaceId,
+          variableId: row.id,
+          agentId,
+        })),
+      );
+    }
+    if (grantAll) {
+      await db
+        .update(envVariables)
+        .set({ grantAll: true })
+        .where(eq(envVariables.id, row.id));
+    }
   }
 
   async function accept(
@@ -345,279 +334,6 @@ integration("user variables on PostgreSQL", () => {
     });
   });
 
-  describe("the store", () => {
-    test("create needs If-None-Match, replace needs the version last read", async () => {
-      const workspaceId = await workspace();
-      const first = await saved(workspaceId, null, "TOKEN_URL", "one");
-      expect(await put(workspaceId, null, "TOKEN_URL", "two")).toEqual({
-        outcome: "version_mismatch",
-        current: first.version,
-      });
-      expect(
-        await put(workspaceId, null, "TOKEN_URL", "two", {
-          ifMatch: first.version + 1000,
-        }),
-      ).toEqual({ outcome: "version_mismatch", current: first.version });
-      expect(
-        await put(workspaceId, null, "MISSING_ONE", "x", { ifMatch: 1 }),
-      ).toEqual({ outcome: "version_mismatch", current: null });
-      const second = await put(workspaceId, null, "TOKEN_URL", "two", {
-        ifMatch: first.version,
-      });
-      expect(second).toMatchObject({ outcome: "saved", created: false });
-      if (second.outcome !== "saved") return;
-      expect(second.version).toBeGreaterThan(first.version);
-      const [listed] = await store().list({ workspaceId, agentId: null });
-      expect(listed).toMatchObject({
-        name: "TOKEN_URL",
-        value: "two",
-        version: second.version,
-      });
-    });
-
-    test("a deleted and re-created variable never repeats a version", async () => {
-      const workspaceId = await workspace();
-      const first = await saved(workspaceId, null, "AGAIN_ONE", "a");
-      const deleted = await store().delete({
-        principal: principal(workspaceId),
-        scope: { workspaceId, agentId: null },
-        name: "AGAIN_ONE",
-        ifMatch: first.version,
-      });
-      expect(deleted.outcome).toBe("deleted");
-      const second = await saved(workspaceId, null, "AGAIN_ONE", "a");
-      expect(second.version).toBeGreaterThan(first.version);
-      // The `If-Match` read before the delete does not match the new row.
-      expect(
-        await put(workspaceId, null, "AGAIN_ONE", "b", {
-          ifMatch: first.version,
-        }),
-      ).toMatchObject({ outcome: "version_mismatch" });
-    });
-
-    test("a deleted variable stays as a row without its value, outside every list and count", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      await saved(workspaceId, null, "KEEP", "v");
-      const gone = await saved(workspaceId, null, "GONE", "plain-value");
-      await grant(workspaceId, "GONE", [agentId]);
-      expect(
-        (
-          await store().delete({
-            principal: principal(workspaceId),
-            scope: { workspaceId, agentId: null },
-            name: "GONE",
-            ifMatch: gone.version,
-          })
-        ).outcome,
-      ).toBe("deleted");
-      const [row] = await db
-        .select()
-        .from(envVariables)
-        .where(
-          and(
-            eq(envVariables.workspaceId, workspaceId),
-            eq(envVariables.name, "GONE"),
-          ),
-        );
-      expect(row).toMatchObject({ value: null, deletedBy: PERSON });
-      expect(row?.deletedAt).toBeInstanceOf(Date);
-      expect(
-        await db
-          .select()
-          .from(envVariableGrants)
-          .where(eq(envVariableGrants.variableId, row?.id ?? "")),
-      ).toEqual([]);
-      const listed = await store().list({ workspaceId, agentId: null });
-      expect(listed.map((variable) => variable.name)).toEqual(["KEEP"]);
-      expect(
-        await store().delete({
-          principal: principal(workspaceId),
-          scope: { workspaceId, agentId: null },
-          name: "GONE",
-          ifMatch: gone.version,
-        }),
-      ).toEqual({ outcome: "not_found" });
-    });
-
-    test("writers racing for new names in one scope all save", async () => {
-      const workspaceId = await workspace();
-      const names = ["RACE_A", "RACE_B", "RACE_C", "RACE_D", "RACE_E"];
-      const results = await Promise.all(
-        names.map((name) => put(workspaceId, null, name, "v")),
-      );
-      expect(results.map((r) => r.outcome)).toEqual(names.map(() => "saved"));
-      expect(await store().list({ workspaceId, agentId: null })).toHaveLength(
-        names.length,
-      );
-    }, 60_000);
-
-    test("a workspace saves a 101st variable and an agent a 51st: nothing counts them", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      for (let i = 0; i < 101; i++) {
-        await saved(workspaceId, null, `SHARED_${i}`, "v");
-      }
-      for (let i = 0; i < 51; i++) {
-        await saved(workspaceId, agentId, `OWN_${i}`, "v");
-      }
-      expect(await store().list({ workspaceId, agentId: null })).toHaveLength(
-        101,
-      );
-      expect(await store().list({ workspaceId, agentId })).toHaveLength(51);
-      expect(await put(workspaceId, randomUUID(), "GHOST_ONE", "v")).toEqual({
-        outcome: "agent_not_found",
-      });
-    }, 60_000);
-
-    test("an agent is found only in its own workspace", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      expect(await store().hasAgent(workspaceId, agentId)).toBe(true);
-      expect(await store().hasAgent(await workspace(), agentId)).toBe(false);
-      expect(await store().hasAgent(workspaceId, randomUUID())).toBe(false);
-    }, 60_000);
-
-    test("the agent view returns the agent's own and the workspace's variables with grants", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      expect(await put(workspaceId, null, "SHARED_ONE", "w")).toMatchObject({
-        outcome: "saved",
-      });
-      expect(await put(workspaceId, agentId, "OWN_ONE", "a")).toMatchObject({
-        outcome: "saved",
-      });
-      const view = await store().readAgentView(workspaceId, agentId);
-      expect(view.own.map((record) => record.name)).toEqual(["OWN_ONE"]);
-      expect(view.workspace.map((record) => record.name)).toEqual([
-        "SHARED_ONE",
-      ]);
-      expect(view.workspace[0]?.grantedAgents).toEqual([]);
-    }, 60_000);
-
-    test("a delete says who received the value and which open sessions hold a copy", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const { agentId: other } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, null, "SHARED_URL", "u");
-      await grant(workspaceId, "SHARED_URL", [agentId, other]);
-      await accepted(workspaceId, releaseId, ["SHARED_URL"]);
-      const closed = await accepted(workspaceId, releaseId, ["SHARED_URL"]);
-      await db
-        .update(sessions)
-        .set({ admissionState: "closed" })
-        .where(eq(sessions.id, closed));
-
-      const result = await store().delete({
-        principal: principal(workspaceId),
-        scope: { workspaceId, agentId: null },
-        name: "SHARED_URL",
-        ifMatch: created.version,
-      });
-      expect(result).toMatchObject({
-        outcome: "deleted",
-        affectedAgents: 2,
-        openSessions: 1,
-      });
-      expect(
-        await store().delete({
-          principal: principal(workspaceId),
-          scope: { workspaceId, agentId: null },
-          name: "SHARED_URL",
-          ifMatch: created.version,
-        }),
-      ).toEqual({ outcome: "not_found" });
-    });
-
-    test("grants replace the whole set under their own version", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      const { agentId: other } = await agentOn(workspaceId);
-      const { agentId: foreign } = await agentOn(await workspace());
-      const created = await saved(workspaceId, null, "GRANT_ME", "v");
-      const base = {
-        principal: principal(workspaceId),
-        workspaceId,
-        name: "GRANT_ME",
-      };
-      expect(
-        await store().setGrants({
-          ...base,
-          ifMatch: created.grantVersion + 99,
-          grantAll: false,
-          agents: [],
-        }),
-      ).toEqual({
-        outcome: "version_mismatch",
-        current: created.grantVersion,
-      });
-      expect(
-        await store().setGrants({
-          ...base,
-          ifMatch: created.grantVersion,
-          grantAll: false,
-          agents: [{ id: foreign, allowAutomation: false }],
-        }),
-      ).toEqual({ outcome: "agent_not_found" });
-      const first = await store().setGrants({
-        ...base,
-        ifMatch: created.grantVersion,
-        grantAll: false,
-        agents: [
-          { id: agentId, allowAutomation: false },
-          { id: other, allowAutomation: false },
-        ],
-      });
-      if (first.outcome !== "saved") throw new Error(first.outcome);
-      const second = await store().setGrants({
-        ...base,
-        ifMatch: first.grantVersion,
-        grantAll: false,
-        agents: [{ id: other, allowAutomation: false }],
-      });
-      if (second.outcome !== "saved") throw new Error(second.outcome);
-      const [listed] = await store().list({ workspaceId, agentId: null });
-      expect(listed?.grantedAgents).toEqual([
-        { id: other, allowAutomation: false },
-      ]);
-      // A value edit leaves the grants' version alone.
-      const edited = await put(workspaceId, null, "GRANT_ME", "w", {
-        ifMatch: created.version,
-      });
-      if (edited.outcome !== "saved") throw new Error(edited.outcome);
-      expect(edited.grantVersion).toBe(second.grantVersion);
-    });
-
-    test("every write leaves a receipt that carries the name and version, never the value", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      const marker = "marker-value-that-must-stay-out-of-receipts";
-      const created = await saved(workspaceId, null, "RECEIPT_ONE", marker);
-      await grant(workspaceId, "RECEIPT_ONE", [agentId]);
-      await store().delete({
-        principal: principal(workspaceId),
-        scope: { workspaceId, agentId: null },
-        name: "RECEIPT_ONE",
-        ifMatch: created.version,
-      });
-      const all = await db
-        .select()
-        .from(receipts)
-        .where(eq(receipts.ownerId, workspaceId));
-      expect(all.map((r) => r.operation).sort()).toEqual([
-        "delete_env_variable",
-        "set_env_variable",
-        "set_env_variable_grants",
-      ]);
-      expect(JSON.stringify(all)).not.toContain(marker);
-      const set = all.find((r) => r.operation === "set_env_variable");
-      expect(set?.result).toMatchObject({
-        name: "RECEIPT_ONE",
-        version: created.version,
-      });
-    });
-  });
-
   describe("a session's variables at accept", () => {
     test("a session whose card declares nothing is accepted as before", async () => {
       const workspaceId = await workspace();
@@ -758,12 +474,10 @@ integration("user variables on PostgreSQL", () => {
       const key = randomUUID();
       const first = await accept(workspaceId, releaseId, ["GONE_SOON"], key);
       if (first.outcome !== "accepted") throw new Error(first.outcome);
-      await store().delete({
-        principal: principal(workspaceId),
-        scope: { workspaceId, agentId },
-        name: "GONE_SOON",
-        ifMatch: created.version,
-      });
+      await db
+        .update(envVariables)
+        .set({ value: null, deletedAt: new Date(), deletedBy: randomUUID() })
+        .where(eq(envVariables.id, created.id));
       const replay = await accept(workspaceId, releaseId, ["GONE_SOON"], key);
       expect(replay).toEqual({ outcome: "replayed", response: first.response });
       // The copy outlived the original.
@@ -781,9 +495,13 @@ integration("user variables on PostgreSQL", () => {
       const { agentId, releaseId } = await agentOn(workspaceId);
       const created = await saved(workspaceId, agentId, "EDITED_ONE", "old");
       const sessionId = await accepted(workspaceId, releaseId, ["EDITED_ONE"]);
-      await put(workspaceId, agentId, "EDITED_ONE", "new", {
-        ifMatch: created.version,
-      });
+      await db
+        .update(envVariables)
+        .set({
+          value: "new",
+          version: sql<number>`nextval('env_variable_versions_seq')`,
+        })
+        .where(eq(envVariables.id, created.id));
       expect(await envStartOf(sessionId)).toMatchObject({
         entries: [{ name: "EDITED_ONE", value: "old" }],
       });
