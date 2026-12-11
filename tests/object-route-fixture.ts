@@ -18,6 +18,7 @@ import { createObjectRouteSigner } from "@werft-ai/storage";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createEgressAuthorizer } from "../apps/control-host/src/api/egress-authorizer.ts";
+import { routeEgressReports } from "../apps/control-host/src/api/egress-forward.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   releaseIn,
@@ -37,9 +38,21 @@ import {
  * and claims the next. It returns the new attempt's object store token.
  */
 
+// The installation's own hosts as the authorizer tells them: told, so a
+// private destination is judged, and no upstream of either suite.
+const OWN_HOSTS = ["192.0.2.1"];
+
 type ObjectRouteSession = {
   sessionId: string;
   claim(): Promise<string>;
+  /** The last claim's `egress_report` token. */
+  reportToken(): string;
+  /**
+   * An internal address TEST_OWNER's workspace allows, for every agent, with
+   * this session put in that workspace: one accepted without an actor has
+   * none, and so no allowed addresses.
+   */
+  allowDestination(host: string, port: number): Promise<void>;
 };
 
 export type ObjectRouteFixture = {
@@ -98,20 +111,30 @@ export async function startObjectRouteFixture(options: {
   const authorizer = Bun.serve({
     hostname: options.hostname ?? "127.0.0.1",
     port: options.port ?? 0,
-    fetch: createEgressAuthorizer({
-      gateway,
-      logger: createLogger({ sinks: [] }),
-      objectStore: createObjectRouteSigner({
-        bucket: options.objectStore.bucket,
-        credentials: {
-          accessKeyId: options.objectStore.accessKeyId,
-          secretAccessKey: options.objectStore.secretAccessKey,
-        },
-        endpoint: options.objectStore.endpoint,
-        region: options.objectStore.region,
+    fetch: routeEgressReports(
+      {
+        db: db as unknown as schema.Database,
+        logger: createLogger({ sinks: [] }),
+        token: authorizerToken,
+        installationHosts: async () => OWN_HOSTS,
+        listed: null,
+      },
+      createEgressAuthorizer({
+        gateway,
+        privateDeny: async () => OWN_HOSTS,
+        logger: createLogger({ sinks: [] }),
+        objectStore: createObjectRouteSigner({
+          bucket: options.objectStore.bucket,
+          credentials: {
+            accessKeyId: options.objectStore.accessKeyId,
+            secretAccessKey: options.objectStore.secretAccessKey,
+          },
+          endpoint: options.objectStore.endpoint,
+          region: options.objectStore.region,
+        }),
+        token: authorizerToken,
       }),
-      token: authorizerToken,
-    }),
+    ),
   });
 
   const sessions = createPostgresSessionUnitOfWork(db);
@@ -133,8 +156,23 @@ export async function startObjectRouteFixture(options: {
     if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
     const sessionId = accepted.response.session_id;
     let execution: string | null = null;
+    let report = "";
     return {
       sessionId,
+      reportToken: () => report,
+      async allowDestination(host, port) {
+        await db
+          .update(schema.sessions)
+          .set({ workspaceId: TEST_OWNER })
+          .where(eq(schema.sessions.id, sessionId));
+        await db.insert(schema.workspaceEgressDestinations).values({
+          id: crypto.randomUUID(),
+          workspaceId: TEST_OWNER,
+          host,
+          port,
+          network: "private",
+        });
+      },
       async claim() {
         if (execution !== null) {
           await confirmExecutionGone(db, execution);
@@ -161,6 +199,7 @@ export async function startObjectRouteFixture(options: {
         if (claim.session_id !== sessionId) {
           throw new Error(`claimed ${claim.session_id}, not ${sessionId}`);
         }
+        report = claim.egress_report?.token ?? "";
         return claim.object_store.access.token;
       },
     };
