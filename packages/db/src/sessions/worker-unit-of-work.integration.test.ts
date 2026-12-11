@@ -3061,6 +3061,11 @@ integration("worker gateway on PostgreSQL", () => {
         (await queuedSession(partitionFor("batch-bound"))).session_id,
       ),
     );
+    // Longer than the wait below, which this file's 2 s lease is not.
+    await pool.query(
+      "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
+      [claimed.attempt_id],
+    );
     const work = createPostgresWorkerUnitOfWork(db, { heartbeatDb: beatDb });
     // A table lock is one SKIP LOCKED does not pass: every statement that
     // renews credentials waits on it.
