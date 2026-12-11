@@ -3,8 +3,9 @@ import { join } from "node:path";
 import packageJson from "../package.json" with { type: "json" };
 
 // Minified and gzipped, as a browser downloads each entry on its own. The
-// schemas and forms entries each carry zod and every contracts module: the
-// contracts are not marked side-effect free, so a bundler keeps all of them.
+// schemas and forms entries each carry zod and every contracts module their
+// entry point re-exports: the contracts are not marked side-effect free, so a
+// bundler keeps all of those.
 const BUDGET_BYTES: Record<string, number> = {
   ".": 4 * 1024,
   // Set from Bun 1.4.5's bundles, which gzip about 65 KB (38%) under Bun

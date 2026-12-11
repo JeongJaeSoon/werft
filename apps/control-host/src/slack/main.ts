@@ -522,6 +522,15 @@ export function slackConversationTasks(deps: {
 }
 
 /**
+ * How long a proposal opened now stays open: the installation's seconds, read
+ * as each proposal opens.
+ */
+export const taskProposalOpenForMs =
+  (db: Database, logger: Pick<StructuredLogger, "warn">) => async () =>
+    (await installationConfigOf(db, logger).get("task_proposal_open_sec")) *
+    1000;
+
+/**
  * The pass's step that ends mention turns and sets their threads back from
  * "processing", each once: also the one that ends a turn out of time, so the
  * time limit holds as long as the passes run.
@@ -596,10 +605,7 @@ export function slackMentionTurnEndings(deps: {
       db,
       createPostgresSlackOutboxStore(db),
       createPostgresConversationProposals(db, {
-        openForMs: async () =>
-          (await installationConfigOf(db, deps.logger).get(
-            "task_proposal_open_sec",
-          )) * 1000,
+        openForMs: taskProposalOpenForMs(db, deps.logger),
       }),
     ),
     tasks: deps.tasks,
