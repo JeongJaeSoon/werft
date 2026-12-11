@@ -169,8 +169,8 @@ integration("reconciler process on PostgreSQL", () => {
     await pool.query(
       `INSERT INTO conversation_turns (id, workspace_id, agent_id,
          conversation_id, topic_id, origin, state, requester_kind, requester_id)
-       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'agent', $3)`,
-      [turnId, workspaceId, agentId, conversation.id, topic.id],
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'agent', $6)`,
+      [turnId, workspaceId, agentId, conversation.id, topic.id, agentId],
     );
     const proposalId = crypto.randomUUID() as TaskProposalId;
     const opened = await createPostgresTaskProposalStore(db).openAtomic({
