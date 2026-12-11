@@ -14,9 +14,10 @@
  * its line count on the base, so it never grows back into that room unless
  * the label allows it. A file the PR renamed is held to its old path's lines
  * on the base, so a rename cannot be used to grow into that room. A file new
- * to the base (a rename git did not pair, or a delete and a create) may hold
- * only what the entries the PR removed held, each at the smaller of its cap
- * and its lines on the base, so it cannot inherit a removed entry's room.
+ * to the base (a rename git did not pair, a delete and a create, or a split)
+ * may hold only the lines the PR freed: for each entry on the base, what its
+ * file now lacks of the smaller of its cap and its lines on the base. So it
+ * cannot inherit an entry's room above the base, nor lines still in place.
  */
 import {
   existsSync,
@@ -93,16 +94,17 @@ export function linesGrown(
       if (count === undefined || count <= held) return [];
       const note =
         !(file in base) && room !== undefined
-          ? ` (new to the base: the removed entries held ${room} lines)`
+          ? ` (new to the base: the capped files freed ${room} lines)`
           : "";
       return [`baseline.lineCap.${file}: ${held} -> ${count}${note}`];
     });
 }
 
 /**
- * The lines the entries `now` lacks held on `base`, each at the smaller of
- * its cap and its lines there. An entry whose file was renamed to a path
- * still capped is not counted: that path is held to it already.
+ * The lines the checkout freed from the entries `was` had on `base`: for
+ * each, the smaller of its cap and its lines there, less its lines now (0
+ * once the file is gone), never below 0. An entry whose file was renamed to
+ * a path still capped is not counted: that path is held to it already.
  */
 export function inheritable(
   repo: string,
@@ -115,12 +117,16 @@ export function inheritable(
     Object.keys(now).flatMap((file) => renames[file] ?? []),
   );
   return Object.keys(was)
-    .filter((file) => !(file in now) && !moved.has(file))
-    .reduce(
-      (sum, file) =>
-        sum + Math.min(was[file] ?? 0, lineCount(baseText(repo, base, file))),
-      0,
-    );
+    .filter((file) => !moved.has(file))
+    .reduce((sum, file) => {
+      const path = join(repo, file);
+      const left = existsSync(path) ? lineCount(readFileSync(path, "utf8")) : 0;
+      const held = Math.min(
+        was[file] ?? 0,
+        lineCount(baseText(repo, base, file)),
+      );
+      return sum + Math.max(0, held - left);
+    }, 0);
 }
 
 /** The run's lines and exit code for what grew and the PR's labels. */

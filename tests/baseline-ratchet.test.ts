@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   baseOf,
   growLabel,
@@ -14,6 +14,64 @@ import {
 } from "../.github/scripts/baseline-ratchet.ts";
 
 const script = join(import.meta.dir, "../.github/scripts/baseline-ratchet.ts");
+
+type Tree = Record<string, string | null>;
+
+const lines = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `${prefix} ${i}\n`).join("");
+
+const caps = (lineCap: Record<string, number>): Tree => ({
+  "tests/architecture.baseline.ts": `export const baseline = { lineCap: ${JSON.stringify(lineCap)} };`,
+});
+
+/**
+ * Runs the ratchet on GitHub's merge of a PR head: `opened` is the main the
+ * PR branched from, `main` what main changed after it, and `pr` what the PR
+ * changed. A null file is deleted.
+ */
+function ratchetMerged(opened: Tree, main: Tree, pr: Tree) {
+  const repo = mkdtempSync(join(tmpdir(), "ratchet-merged-"));
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(
+      ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+      { cwd: repo },
+    );
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    return result.stdout.toString().trim();
+  };
+  const commit = (tree: Tree, message: string) => {
+    for (const [file, content] of Object.entries(tree)) {
+      if (content === null) git("rm", "-q", file);
+      else {
+        mkdirSync(dirname(join(repo, file)), { recursive: true });
+        writeFileSync(join(repo, file), content);
+      }
+    }
+    git("add", "-A");
+    git("commit", "-q", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  try {
+    git("init", "-q", "-b", "main");
+    const start = commit(opened, "opened");
+    commit({ ...main, "main.txt": "main moved" }, "main moved");
+    git("switch", "-q", "-c", "pr", start);
+    const head = commit(pr, "pr");
+    git("switch", "-q", "main");
+    git("merge", "-q", "--no-ff", "-m", "merge", "pr");
+    const result = Bun.spawnSync(["bun", script], {
+      cwd: repo,
+      env: { ...Bun.env, HEAD_SHA: head, PR_NUMBER: "", GH_REPO: "" },
+    });
+    return {
+      code: result.exitCode,
+      out: result.stdout.toString(),
+      renames: renamedFrom(repo, "HEAD^1"),
+    };
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
 
 describe("baseline ratchet", () => {
   test("sizes a list by its entries and a record of counts by their sum, under dotted names", () => {
@@ -81,7 +139,7 @@ describe("baseline ratchet", () => {
       expect(linesGrown({ [file]: cap }, {}, { [file]: now }, room)).toEqual(
         grew.map(
           (line) =>
-            `baseline.lineCap.${file}: ${line} (new to the base: the removed entries held ${room} lines)`,
+            `baseline.lineCap.${file}: ${line} (new to the base: the capped files freed ${room} lines)`,
         ),
       );
     },
@@ -96,7 +154,7 @@ describe("baseline ratchet", () => {
         1000,
       ),
     ).toEqual([
-      "baseline.lineCap.b.ts: 400 -> 500 (new to the base: the removed entries held 1000 lines)",
+      "baseline.lineCap.b.ts: 400 -> 500 (new to the base: the capped files freed 1000 lines)",
     ]);
   });
 
@@ -376,82 +434,139 @@ describe("baseline ratchet", () => {
   ] as const)(
     "holds a new capped file that %s to the 1900 lines the removed entry held, in GitHub's merge of the head",
     (_, file, kept, added, grew) => {
-      const repo = mkdtempSync(join(tmpdir(), "ratchet-inherit-"));
-      const git = (...args: string[]) => {
-        const result = Bun.spawnSync(
-          [
-            "git",
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.com",
-            ...args,
-          ],
-          { cwd: repo },
+      const result = ratchetMerged(
+        { ...caps({ "long.ts": 2000 }), "long.ts": lines("a", 1900) },
+        {},
+        {
+          ...caps({ [file]: 2000 }),
+          "long.ts": null,
+          [file]: lines("a", kept) + lines("b", added),
+        },
+      );
+      // Under half of the lines are kept, so git does not pair the rename.
+      expect(result.renames).toEqual({});
+      expect(result.out).toContain("baseline.lineCap: 2000 -> 2000");
+      if (grew === undefined) expect(result.code).toBe(0);
+      else {
+        expect(result.code).toBe(1);
+        expect(result.out).toContain(
+          `::error::baseline.lineCap.${file}: 1900 -> ${grew} (new to the base: the capped files freed 1900 lines). A baseline never grows`,
         );
-        if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-        return result.stdout.toString().trim();
-      };
-      const text = (prefix: string, lines: number) =>
-        Array.from({ length: lines }, (_, i) => `${prefix} ${i}\n`).join("");
-      const capped = (file: string) =>
-        writeFileSync(
-          join(repo, "tests/architecture.baseline.ts"),
-          `export const baseline = { lineCap: { "${file}": 2000 } };`,
-        );
-      let opened = "";
-      // The PR deletes long.ts and caps `file` at 2000 with `content`, then
-      // GitHub merges its head onto a main that moved on.
-      const merged = (name: string, file: string, content: string) => {
-        git("switch", "-q", "-c", name, opened);
-        git("rm", "-q", "long.ts");
-        writeFileSync(join(repo, file), content);
-        capped(file);
-        git("add", ".");
-        git("commit", "-q", "-m", name);
-        const head = git("rev-parse", "HEAD");
-        git("switch", "-q", "-c", `${name}-merge`, "main");
-        git("merge", "-q", "--no-ff", "-m", "merge", name);
-        return head;
-      };
-      const ratchet = (head: string) => {
-        const result = Bun.spawnSync(["bun", script], {
-          cwd: repo,
-          env: { ...Bun.env, HEAD_SHA: head, PR_NUMBER: "", GH_REPO: "" },
-        });
-        return { code: result.exitCode, out: result.stdout.toString() };
-      };
-      const inherited =
-        "(new to the base: the removed entries held 1900 lines). A baseline never grows";
-      try {
-        mkdirSync(join(repo, "tests"));
-        git("init", "-q", "-b", "main");
-        capped("long.ts");
-        writeFileSync(join(repo, "long.ts"), text("a", 1900));
-        git("add", ".");
-        git("commit", "-q", "-m", "long");
-        opened = git("rev-parse", "HEAD");
-        writeFileSync(join(repo, "main.txt"), "main moved");
-        git("add", ".");
-        git("commit", "-q", "-m", "main moved");
-
-        const result = ratchet(
-          merged("pr", file, text("a", kept) + text("b", added)),
-        );
-        // Under half of the lines are kept, so git does not pair the rename.
-        expect(renamedFrom(repo, "main")).toEqual({});
-        expect(result.out).toContain("baseline.lineCap: 2000 -> 2000");
-        if (grew === undefined) expect(result.code).toBe(0);
-        else {
-          expect(result.code).toBe(1);
-          expect(result.out).toContain(
-            `::error::baseline.lineCap.${file}: 1900 -> ${grew} ${inherited}`,
-          );
-        }
-      } finally {
-        rmSync(repo, { recursive: true, force: true });
       }
     },
     30_000,
   );
+
+  // The PR splits long.ts (2000 lines on main, capped at 2000): long.ts keeps
+  // 1000 lines under a cap of 1000, and a new b.ts takes `count` under 1000.
+  test.each([
+    ["900 lines", 900, undefined],
+    ["1100 lines", 1100, "1000 -> 1100"],
+  ] as const)(
+    "holds b.ts split from long.ts with %s to the 1000 lines long.ts freed, in GitHub's merge of the head",
+    (_, count, grew) => {
+      const result = ratchetMerged(
+        { ...caps({ "long.ts": 2000 }), "long.ts": lines("a", 2000) },
+        {},
+        {
+          ...caps({ "b.ts": 1000, "long.ts": 1000 }),
+          "long.ts": lines("a", 1000),
+          "b.ts": lines("b", count),
+        },
+      );
+      expect(result.out).toContain("baseline.lineCap: 2000 -> 2000");
+      if (grew === undefined) expect(result.code).toBe(0);
+      else {
+        expect(result.code).toBe(1);
+        expect(result.out).toContain(
+          `::error::baseline.lineCap.b.ts: ${grew} (new to the base: the capped files freed 1000 lines). A baseline never grows`,
+        );
+      }
+    },
+    30_000,
+  );
+
+  // The PR drops long.ts's entry (cap 2000, 1900 lines on main) but keeps
+  // 1500 of its lines, and caps a new b.ts at 2000 with `count` lines.
+  test.each([
+    ["400 lines", 400, undefined],
+    ["401 lines", 401, "400 -> 401"],
+  ] as const)(
+    "lends b.ts with %s only the 400 lines long.ts freed when its entry goes but 1500 lines stay, in GitHub's merge of the head",
+    (_, count, grew) => {
+      const result = ratchetMerged(
+        { ...caps({ "long.ts": 2000 }), "long.ts": lines("a", 1900) },
+        {},
+        {
+          ...caps({ "b.ts": 2000 }),
+          "long.ts": lines("a", 1500),
+          "b.ts": lines("b", count),
+        },
+      );
+      expect(result.out).toContain("baseline.lineCap: 2000 -> 2000");
+      if (grew === undefined) expect(result.code).toBe(0);
+      else {
+        expect(result.code).toBe(1);
+        expect(result.out).toContain(
+          `::error::baseline.lineCap.b.ts: ${grew} (new to the base: the capped files freed 400 lines). A baseline never grows`,
+        );
+      }
+    },
+    30_000,
+  );
+
+  test("lends nothing from an entry whose file was renamed to a capped path, in GitHub's merge of the head", () => {
+    const result = ratchetMerged(
+      { ...caps({ "long.ts": 2000 }), "long.ts": lines("a", 1900) },
+      {},
+      {
+        ...caps({ "fresh.ts": 100, "moved.ts": 1900 }),
+        "long.ts": null,
+        "moved.ts": lines("a", 1900),
+        "fresh.ts": lines("b", 100),
+      },
+    );
+    expect(result.renames).toEqual({ "moved.ts": "long.ts" });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(
+      "::error::baseline.lineCap.fresh.ts: 0 -> 100 (new to the base: the capped files freed 0 lines). A baseline never grows",
+    );
+  }, 30_000);
+
+  // main cuts long.ts from 2000 lines to 1500 after the PR branched; the PR
+  // lowers long.ts's cap to 1500 and caps a new fresh.ts at 500.
+  test("counts what a file freed from its lines on main, not on the PR's merge base, in GitHub's merge of the head", () => {
+    const result = ratchetMerged(
+      { ...caps({ "long.ts": 2000 }), "long.ts": lines("a", 2000) },
+      { "long.ts": lines("a", 1500) },
+      {
+        ...caps({ "fresh.ts": 500, "long.ts": 1500 }),
+        "fresh.ts": lines("b", 500),
+      },
+    );
+    expect(result.code).toBe(1);
+    expect(result.out).toContain(
+      "::error::baseline.lineCap.fresh.ts: 0 -> 500 (new to the base: the capped files freed 0 lines). A baseline never grows",
+    );
+  }, 30_000);
+
+  test("adds up what every entry freed when two capped files are joined into one, in GitHub's merge of the head", () => {
+    const result = ratchetMerged(
+      {
+        ...caps({ "a.ts": 1000, "c.ts": 900 }),
+        "a.ts": lines("a", 1000),
+        "c.ts": lines("c", 900),
+      },
+      {},
+      {
+        ...caps({ "joined.ts": 1900 }),
+        "a.ts": null,
+        "c.ts": null,
+        "joined.ts": lines("j", 1900),
+      },
+    );
+    expect(result.renames).toEqual({});
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("No baseline grew.");
+  }, 30_000);
 });
