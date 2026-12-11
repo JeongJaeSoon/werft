@@ -482,6 +482,18 @@ const cases: [string, Case][] = [
     },
   ],
   [
+    "main이 지운 파일을 브랜치가 바꿈 FAIL",
+    {
+      old: { ...old, "src/other.txt": "x\nbranch\n" },
+      main: without(mainApi, "src/other.txt"),
+      next: { ...regenerated, "src/other.txt": "x\nbranch\n" },
+      pass: false,
+      reasons: [
+        /^src\/other\.txt: the branch's own change differs between the heads \(main deletes the file the branch changes\)$/,
+      ],
+    },
+  ],
+  [
     "같은 이름의 파일을 main과 브랜치가 따로 더함 FAIL",
     {
       old: { ...old, [added]: "new\n" },
