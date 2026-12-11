@@ -1371,6 +1371,11 @@ export type CredentialProxyOptions = {
    */
   exchangeDeadline?: (timeoutMs: number) => AbortSignal;
   hostname?: string;
+  /**
+   * Bun's idle clock, in seconds, where nothing else sets it: before a
+   * request is authorized, and after an answer. 30 when unset.
+   */
+  idleSeconds?: number;
   logger?: ProxyLogger;
   maxExchanges?: number;
   maxExchangesPerClient?: number;
@@ -1502,6 +1507,7 @@ export function startCredentialProxy(
       options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
     waitRoom: options.maxConnections ?? connectionsFor(openFileLimitAtStart()),
   });
+  const idleSeconds = options.idleSeconds ?? UNAUTHORIZED_IDLE_SECONDS;
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
@@ -3412,7 +3418,7 @@ export function startCredentialProxy(
   const server: Server<undefined> = Bun.serve({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port ?? DEFAULT_CREDENTIAL_PORT,
-    idleTimeout: UNAUTHORIZED_IDLE_SECONDS,
+    idleTimeout: idleSeconds,
     // The object store's cap; the other routes hold to their own below.
     maxRequestBodySize: MAX_OBJECT_BODY_BYTES,
     async fetch(request, server) {
@@ -3480,7 +3486,9 @@ export function startCredentialProxy(
       );
       if (turn === "wait_room") {
         logger.warn("Credential exchange past the wait room", { client });
-        return retryLater(route.purpose, "proxy is at its connection limit");
+        return unread(
+          retryLater(route.purpose, "proxy is at its connection limit"),
+        );
       }
       if (typeof turn === "string") {
         if (turn !== "gone") {
@@ -3496,9 +3504,10 @@ export function startCredentialProxy(
           route.purpose,
           "no slot came free while the exchange waited its turn; retry in a few seconds",
         );
+        server.timeout(request, idleSeconds);
         return turn === "body_room" ? unread(answer) : answer;
       }
-      server.timeout(request, UNAUTHORIZED_IDLE_SECONDS);
+      server.timeout(request, idleSeconds);
       const revocation = new AbortController();
       // Aborted with the `BodyStalledError` once the body stopped arriving.
       const bodyStall = new AbortController();
@@ -3738,7 +3747,7 @@ export function startCredentialProxy(
           // Silent for the whole hold, so the idle clock is moved past it.
           server.timeout(
             request,
-            UNAUTHORIZED_IDLE_SECONDS + Math.ceil(holdMs / 1000),
+            idleSeconds + Math.ceil(holdMs / 1000),
           );
           authorized = await Promise.race([
             // The first ask is part of the hold, not ahead of it.

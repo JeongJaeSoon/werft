@@ -990,7 +990,7 @@ describe("exchanges waiting past their client's count", () => {
     expect((await held).status).toBe(200);
   });
 
-  test("a connection its worker leaves open after the 503 is closed by the proxy, refused at once or at its hold's end", async () => {
+  test("a connection its worker leaves open after the 503 is closed by the proxy: at once when refused past the wait room, on the idle clock when its hold ended", async () => {
     const up = provider();
     up.hold();
     const auth = authorizer(() => sessionGrant(up.port));
@@ -999,6 +999,7 @@ describe("exchanges waiting past their client's count", () => {
       maxExchangesPerClient: 1,
       maxConnections: 3,
       lineHoldMs,
+      idleSeconds: 5,
     });
     const key = tokenOf();
     const held = messages(server.port, key);
@@ -1009,19 +1010,25 @@ describe("exchanges waiting past their client's count", () => {
         rawCall(server.port, key, { leaveOpen: true }),
       ),
     );
-    // The hold, the second the idle clock runs past it, and Bun's idle
-    // clock, which ticks every 4 s.
+    // The hold, the idle clock from the answer, and Bun's idle clock, which
+    // ticks every 4 s: 5 s is two ticks, so past 4 s after the answer.
     await until(
       () => answers.every((one) => one.closedMs() !== undefined),
-      300 + 1_000 + 4_000,
+      300 + 5_000 + 4_000,
     );
 
     const refused = answers.filter(({ got }) =>
       got.endsWith("\r\n\r\nproxy is at its connection limit\n"),
     );
+    const ended = answers.filter((one) => !refused.includes(one));
     expect(refused).toHaveLength(3);
-    for (const one of answers) {
-      expect(one.closedMs()).toBeLessThan(5_300);
+    for (const one of refused) {
+      expect(one.got).toMatch(/\r\nconnection: close\r\n/i);
+      expect(one.closedMs()).toBeLessThan(150);
+    }
+    for (const one of ended) {
+      expect(one.got).not.toMatch(/\r\nconnection: close\r\n/i);
+      expect(one.closedMs()).toBeGreaterThan(300 + 4_000);
     }
     up.letAllGo();
     expect((await held).status).toBe(200);
