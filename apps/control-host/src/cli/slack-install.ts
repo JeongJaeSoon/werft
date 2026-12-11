@@ -1,5 +1,4 @@
 import { parseArgs } from "node:util";
-import * as schema from "@werft-ai/db";
 import {
   type Database,
   findWorkspace,
@@ -7,11 +6,10 @@ import {
   type SlackInstallationStatus,
   verifySlackInstallation,
 } from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
-import { drizzle } from "drizzle-orm/node-postgres";
 import { SlackConfigError, slackApiUrlFrom } from "../api/slack-config.ts";
+import { openJobDatabase } from "../job-database.ts";
 
 // Registers the Slack app's install in a team for a workspace and marks it
 // verified, with the team and bot user Slack itself reports for the bot
@@ -391,13 +389,12 @@ export async function runCommand(): Promise<void> {
     out: (line) => console.log(line),
     err: (line) => console.error(line),
     async openDatabase(databaseUrl) {
-      const pool = createEnforcedPool(
+      const { db, close } = openJobDatabase(
+        "slack-install",
         databaseUrl,
         createLogger(),
-        "slack-install",
-        JOB_POOL_TIMEOUTS,
       );
-      return { db: drizzle(pool, { schema }), close: () => pool.end() };
+      return { db, close };
     },
   });
 }

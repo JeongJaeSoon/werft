@@ -119,6 +119,7 @@
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |
+| `achievement_judgment_exchanges` | `sessions` | Kiel. proxy가 연 판정 호출. 보고나 추정 정산이 지운다 |
 | `achievement_judgment_usage` | `sessions` | Kiel |
 | `achievement_judgments` | `sessions` | Kiel |
 | `achievement_rules` | `sessions` | Kiel |

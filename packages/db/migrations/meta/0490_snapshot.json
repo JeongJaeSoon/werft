@@ -1,5 +1,5 @@
 {
-  "id": "b1bd94ce-9098-4f04-9f05-7e6f9138820b",
+  "id": "e162eb97-f8c0-4e93-bd33-13989e580162",
   "prevId": "0866dd57-4e48-456a-b722-1c57a4fe40f0",
   "version": "7",
   "dialect": "postgresql",
@@ -18485,6 +18485,72 @@
       },
       "isRLSEnabled": false
     },
+    "public.achievement_judgment_exchanges": {
+      "name": "achievement_judgment_exchanges",
+      "schema": "",
+      "columns": {
+        "exchange_id": {
+          "name": "exchange_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "judgment_id": {
+          "name": "judgment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reserve": {
+          "name": "reserve",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "lease_expires_at": {
+          "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "achievement_judgment_exchanges_lease_idx": {
+          "name": "achievement_judgment_exchanges_lease_idx",
+          "columns": [
+            {
+              "expression": "lease_expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.achievement_judgment_usage": {
       "name": "achievement_judgment_usage",
       "schema": "",
@@ -18661,6 +18727,13 @@
         "cost_usd": {
           "name": "cost_usd",
           "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "estimated_calls": {
+          "name": "estimated_calls",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -19472,231 +19545,6 @@
         "session_achievements_reviewed_check": {
           "name": "session_achievements_reviewed_check",
           "value": "(\"session_achievements\".\"reviewed_by\" IS NULL) = (\"session_achievements\".\"reviewed_at\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.session_cleanup_sweep": {
-      "name": "session_cleanup_sweep",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "last_run_at": {
-          "name": "last_run_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "after_created_at": {
-          "name": "after_created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "after_id": {
-          "name": "after_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "session_cleanup_sweep_single_row_check": {
-          "name": "session_cleanup_sweep_single_row_check",
-          "value": "\"session_cleanup_sweep\".\"id\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.session_cleanups": {
-      "name": "session_cleanups",
-      "schema": "",
-      "columns": {
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notice_id": {
-          "name": "notice_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "period_days": {
-          "name": "period_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_used_at": {
-          "name": "last_used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notified_at": {
-          "name": "notified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "slack_notice": {
-          "name": "slack_notice",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notice_settled_at": {
-          "name": "notice_settled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delete_after": {
-          "name": "delete_after",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purge_after": {
-          "name": "purge_after",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purge_claimed_at": {
-          "name": "purge_claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purged_at": {
-          "name": "purged_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "restored_at": {
-          "name": "restored_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "restored_by_user_id": {
-          "name": "restored_by_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "session_cleanups_delete_after_idx": {
-          "name": "session_cleanups_delete_after_idx",
-          "columns": [
-            {
-              "expression": "delete_after",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"session_cleanups\".\"state\" = 'notified'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "session_cleanups_purge_after_idx": {
-          "name": "session_cleanups_purge_after_idx",
-          "columns": [
-            {
-              "expression": "purge_after",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"session_cleanups\".\"state\" IN ('deleted', 'purging')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "session_cleanups_workspace_state_idx": {
-          "name": "session_cleanups_workspace_state_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "state",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "session_cleanups_session_id_sessions_id_fk": {
-          "name": "session_cleanups_session_id_sessions_id_fk",
-          "tableFrom": "session_cleanups",
-          "tableTo": "sessions",
-          "columnsFrom": ["session_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "session_cleanups_value_check": {
-          "name": "session_cleanups_value_check",
-          "value": "\"session_cleanups\".\"state\" IN ('notified','deleted','purging','purged','restored')\n        AND \"session_cleanups\".\"slack_notice\" IN ('pending','sent','no_thread','failed')\n        AND \"session_cleanups\".\"period_days\" BETWEEN 30 AND 3650"
-        },
-        "session_cleanups_state_check": {
-          "name": "session_cleanups_state_check",
-          "value": "(\"session_cleanups\".\"state\" NOT IN ('deleted', 'purging', 'purged')\n          OR (\"session_cleanups\".\"deleted_at\" IS NOT NULL AND \"session_cleanups\".\"purge_after\" IS NOT NULL))\n        AND (\"session_cleanups\".\"state\" <> 'purging' OR \"session_cleanups\".\"purge_claimed_at\" IS NOT NULL)\n        AND (\"session_cleanups\".\"state\" <> 'purged' OR \"session_cleanups\".\"purged_at\" IS NOT NULL)\n        AND (\"session_cleanups\".\"state\" <> 'restored' OR \"session_cleanups\".\"restored_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
