@@ -6704,7 +6704,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listEgressDestinations",
     tag: "Workspace settings",
     summary: "Network access: the workspace's allowed addresses",
-    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. The egress proxy does not read this list yet.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent.`,
     auth: "session",
     success: {
       status: 200,
@@ -6721,7 +6721,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createEgressDestination",
     tag: "Workspace settings",
     summary: "Network access: add an allowed address",
-    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 \`host_invalid\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 \`credential_route_host\`: agents reach it only through that route. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An address on the internal network (every address private) is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network and \`private_acknowledged\`.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 \`host_invalid\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 \`credential_route_host\`: agents reach it only through that route. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An address on the internal network (every address private) is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network and \`private_acknowledged\`.`,
     auth: "session",
     body: "CreateEgressDestinationRequest",
     requestExample: { host: "api.example.com" },
@@ -6741,7 +6741,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "deleteEgressDestination",
     tag: "Workspace settings",
     summary: "Network access: remove an allowed address",
-    description: `${EGRESS_DESTINATION_MANAGERS} Deletes the row; another workspace's id is 404. Writes a \`remove_egress_destination\` receipt with what the row was.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} Deletes the row; another workspace's id is 404. It applies from the next new connection, at most 5 s later; connections already open are asked about again every 30 s. Writes a \`remove_egress_destination\` receipt with what the row was.`,
     auth: "session",
     success: {
       status: 200,

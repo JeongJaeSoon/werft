@@ -191,6 +191,8 @@ export * from "./limits/ports/provider-exchange-ledger.ts";
 export * from "./usage/ports/usage-reader.ts";
 export * from "./workers/egress-destinations-service.ts";
 export * from "./workers/ports/egress-destinations.ts";
+export * from "./workers/egress-forward-service.ts";
+export * from "./workers/ports/egress-forward.ts";
 export * from "./workers/ports/worker-unit-of-work.ts";
 export * from "./workers/ports/workspace-mcp-egress.ts";
 export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
@@ -267,6 +269,10 @@ export * from "./sessions/session-work.ts";
 export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
+export {
+  exchangeBudgetRefusal,
+  meteredCallRefusal,
+} from "./workers/egress-refusals.ts";
 export * from "./extensions/builtin/index.ts";
 export { MASKED, maskSecrets } from "./text-checks.ts";
 export * from "./memory/index.ts";

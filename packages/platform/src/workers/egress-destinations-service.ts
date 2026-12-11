@@ -46,6 +46,10 @@ export type EgressDestinationServiceDeps = {
     host: string,
     port: number,
   ) => Promise<boolean>;
+  /** The hosts a credential is carried to for the workspace, at `port`. */
+  credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
+  /** A name's addresses as it answers now. */
+  resolve: (host: string) => Promise<string[]>;
   newId?: () => string;
 };
 
@@ -132,6 +136,24 @@ export function createEgressDestinationService(
     };
   }
 
+  /**
+   * Whether an address literal is one a credential host answers at the same
+   * port. A host that does not resolve answers nothing.
+   */
+  async function credentialAddress(
+    workspaceId: string,
+    address: string,
+    port: number,
+  ): Promise<boolean> {
+    const hosts = await deps.credentialHosts(workspaceId, port);
+    const answers = await Promise.all(
+      hosts
+        .filter((host) => isIP(host) === 0)
+        .map((host) => deps.resolve(host).catch(() => [])),
+    );
+    return answers.flat().some((answer) => egressHostOf(answer) === address);
+  }
+
   /** What host:port resolves to; private only once acknowledged. */
   async function judged(
     host: string,
@@ -196,7 +218,13 @@ export function createEgressDestinationService(
         );
       }
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
-      if (await deps.credentialRoute(change.workspaceId, host, port)) {
+      // An address written out is held to the credential hosts' answers as
+      // well as to their names: the proxy would never open it.
+      if (
+        (await deps.credentialRoute(change.workspaceId, host, port)) ||
+        (isIP(host) !== 0 &&
+          (await credentialAddress(change.workspaceId, host, port)))
+      ) {
         throw refused(
           "credential_route_host",
           "A credential is carried to this address (a model endpoint, an MCP server, a package registry or a host on the operator's credential list), so agents reach it only through that route; it cannot be an allowed address",

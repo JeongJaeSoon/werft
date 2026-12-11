@@ -878,8 +878,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   repository_access: egressTokenAuthSchema.optional(),
   // The attempt's marker for the forward proxy: the engine's proxy variables
   // carry it as userinfo, so a refusal the proxy reports names its attempt.
-  // It opens nothing: no route authorizes it, and the proxy reads it only off
-  // a request it already refused. Top-level so an older worker drops it.
+  // No credential route takes it; the proxy reads it off a request no operator
+  // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
 });
 

@@ -1,10 +1,19 @@
 import { startAddressReports } from "./address-report.ts";
 import { egressProxyConfigFromEnv } from "./config.ts";
-import { startCredentialProxy } from "./credential.ts";
+import {
+  addressKeys,
+  addressMemory,
+  denyOf,
+  installationHosts,
+  installationRefusal,
+  privateRefusal,
+  startCredentialProxy,
+} from "./credential.ts";
 import { createDenialReporter } from "./denial-report.ts";
+import { createForwardAllow } from "./forward-allow.ts";
 import { createProxyLogger } from "./logger.ts";
 import { createPackageHoldReporter } from "./package-hold-report.ts";
-import { startEgressProxy } from "./proxy.ts";
+import { startEgressProxy, systemResolver } from "./proxy.ts";
 import {
   bodyRoomsAtStart,
   containerMemoryMib,
@@ -45,6 +54,24 @@ export async function main(
     memoryMib,
     queueRoomMib,
   });
+  // A workspace's allowed addresses are told by the same authorizer.
+  const forwardAllow =
+    config.credential === null
+      ? null
+      : createForwardAllow({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+          resolve: systemResolver,
+          rules: {
+            addressKeys,
+            addressMemory,
+            denyOf,
+            installationHosts,
+            installationRefusal,
+            privateRefusal,
+          },
+        });
   const forward = await startEgressProxy({
     ...(config.gateway === null ? {} : { gateway: config.gateway }),
     hostname: config.hostname,
@@ -63,6 +90,7 @@ export async function main(
             logger,
           }),
         }),
+    ...(forwardAllow === null ? {} : { forwardAllow }),
     sourceDigest: sourceDigest(import.meta.dir),
   });
   if (config.credential === null || rooms === null) {
@@ -119,6 +147,7 @@ export async function main(
       await reports.stop();
       credential.stop();
       forward.stop();
+      forwardAllow?.stop();
       holds.stop();
     },
   };

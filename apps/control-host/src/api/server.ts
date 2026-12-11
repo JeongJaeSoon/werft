@@ -112,7 +112,6 @@ import {
   openLostCheckpointNotices,
   readSettingsGeneration,
   recordBudgetAccountRefusal,
-  recordEgressDenial,
   recordInstallationHostsHeld,
   recordPackageHold,
   recordSessionLimitRefusal,
@@ -332,11 +331,8 @@ import {
   werftMcpGrantKeyOf,
 } from "./egress-authorizer.ts";
 import { egressDenialRoutes } from "./egress-denial-routes.ts";
-import {
-  createEgressDenialHandler,
-  routeEgressDenials,
-} from "./egress-denials.ts";
 import { egressDestinationRoutes } from "./egress-destination-routes.ts";
+import { routeEgressReports } from "./egress-forward.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   githubApiEnvWarnings,
@@ -2170,12 +2166,14 @@ const authorizerListener =
               logger,
               token: egressAuthorizer.token,
             }),
-            routeEgressDenials(
-              createEgressDenialHandler({
-                record: (report) => recordEgressDenial(db, report),
+            routeEgressReports(
+              {
+                db,
                 logger,
+                installationHosts: () => installationHosts(),
+                listed: workspaceMcpHosts,
                 token: egressAuthorizer.token,
-              }),
+              },
               routeComponentAddresses(
                 createComponentAddressHandler({
                   // Always a proxy's row: the bearer is the proxy's alone.
