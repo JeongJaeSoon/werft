@@ -541,7 +541,7 @@ export function createProviderRequest(
       throw new OidcUnavailableError(
         "answered",
         `Provider answered ${response.status}`,
-        { status: response.status },
+        { status: response.status, headers: response.headers, text },
       );
     }
     if (unread !== null && response.status >= 200 && response.status < 300) {

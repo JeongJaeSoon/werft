@@ -8,6 +8,7 @@ import {
 import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  askAgainAfter,
   type BudgetChoice,
   type BuiltinMcpGrant,
   CONVERSATION_CALL_TOKEN_PREFIX,
@@ -91,10 +92,18 @@ export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
 // would hold the call past what its caller waits.
 export const EGRESS_LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
 export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
-// On a conversation call's report of a 429: the proxy kept the answer from
-// the engine and asks the call again in its place.
+// On a report of a busy answer (throttleSecondsOf): the proxy kept it from
+// the engine and asks the call again in its place, and how many such answers
+// in a row the call has had, this one included. A proxy from before sends 1.
 export const EGRESS_PROVIDER_ASKED_AGAIN_HEADER =
   "x-werft-provider-asked-again";
+// On a report of a 503 whose body the proxy read: the error type it named.
+export const EGRESS_PROVIDER_ERROR_TYPE_HEADER = "x-werft-provider-error-type";
+/** The error types a provider's 503 names when it turns calls away for load. */
+const BUSY_ERROR_TYPES: ReadonlySet<string> = new Set([
+  "overloaded_error",
+  "rate_limit_error",
+]);
 // On a report of a 429: all the input tokens a minute its provider said the
 // connection and model are given, when it said.
 export const EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER =
@@ -116,16 +125,29 @@ const countOf = (header: string | null) =>
   header !== null && /^\d{1,12}$/.test(header) ? Number(header) : undefined;
 
 /**
- * The seconds a provider's 429 said to wait, from the headers the proxy
- * passed on; null for any other answer and for a 429 that names no wait in
- * seconds (a spend limit's, or a date), which says nothing about load.
+ * The seconds the line waits after a provider's busy answer, from the
+ * headers the proxy passed on: a 429, a 529 (overloaded), or a 503 that said
+ * when to come back or whose body named the overload or a rate limit. As
+ * askAgainAfter waits a judgment's: the wait in seconds it asked for, from
+ * the second in a row no less than a mention turn's; else that wait, doubled
+ * with each answer in a row. Null for any other answer, which is a failure.
  */
 export function throttleSecondsOf(headers: Headers): number | null {
-  if (headers.get(EGRESS_PROVIDER_STATUS_HEADER) !== "429") return null;
+  const status = headers.get(EGRESS_PROVIDER_STATUS_HEADER);
   const retryAfter = headers.get(EGRESS_PROVIDER_RETRY_AFTER_HEADER);
-  return retryAfter !== null && /^\d{1,6}$/.test(retryAfter)
-    ? Number(retryAfter)
-    : null;
+  const errorType = headers.get(EGRESS_PROVIDER_ERROR_TYPE_HEADER) ?? "";
+  const busy =
+    status === "429" ||
+    status === "529" ||
+    (status === "503" &&
+      (retryAfter !== null || BUSY_ERROR_TYPES.has(errorType)));
+  if (!busy) return null;
+  const askedMs =
+    retryAfter !== null && /^\d{1,6}$/.test(retryAfter)
+      ? Number(retryAfter) * 1_000
+      : 0;
+  const inARow = countOf(headers.get(EGRESS_PROVIDER_ASKED_AGAIN_HEADER)) ?? 1;
+  return Math.ceil(askAgainAfter(Math.max(inARow, 1), askedMs) / 1_000);
 }
 /**
  * Whose model call asks the line: a session's attempt, a turn's permit, or
