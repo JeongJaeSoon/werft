@@ -38,10 +38,9 @@ export const auditLogKo = {
   "auditLog.emptyHint": "기간을 넓히거나 다른 종류·사람을 고르세요.",
   "auditLog.export": "내보내기",
   "auditLog.exporting": "내보내는 중…",
-  "auditLog.exportContinue": "이어서 내보내기",
   "auditLog.exported": "{count}행을 내보냈습니다.",
-  "auditLog.exportTruncated":
-    "한 번에 내보낼 수 있는 {count}행에서 멈췄습니다. 나머지는 이어서 내보내세요.",
+  "auditLog.exportWaiting":
+    "차례를 기다립니다. 이 워크스페이스에서 앞선 내보내기가 {count}개 있습니다.",
   "auditLog.exportCut":
     "내보내기가 끝까지 오지 않아 파일을 저장하지 않았습니다. 다시 내보내세요.",
   "auditLog.exportBusy":
@@ -88,10 +87,9 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.emptyHint": "Widen the period or pick another kind or person.",
   "auditLog.export": "Export",
   "auditLog.exporting": "Exporting…",
-  "auditLog.exportContinue": "Continue export",
   "auditLog.exported": "Exported {count} rows.",
-  "auditLog.exportTruncated":
-    "Stopped at {count} rows, the most one export holds. Continue to get the rest.",
+  "auditLog.exportWaiting":
+    "Waiting for its turn. Exports of this workspace ahead of it: {count}.",
   "auditLog.exportCut":
     "The export did not arrive in full, so no file was saved. Export again.",
   "auditLog.exportBusy":
@@ -138,10 +136,9 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.emptyHint": "期間を広げるか、別の種類・人を選んでください。",
   "auditLog.export": "エクスポート",
   "auditLog.exporting": "エクスポート中…",
-  "auditLog.exportContinue": "続きをエクスポート",
   "auditLog.exported": "{count} 行をエクスポートしました。",
-  "auditLog.exportTruncated":
-    "1回でエクスポートできる {count} 行で止まりました。続きをエクスポートしてください。",
+  "auditLog.exportWaiting":
+    "順番を待っています。このワークスペースで先に進むエクスポートは {count} 件です。",
   "auditLog.exportCut":
     "エクスポートが最後まで届かなかったため、ファイルを保存しませんでした。もう一度エクスポートしてください。",
   "auditLog.exportBusy":

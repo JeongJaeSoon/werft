@@ -4,9 +4,7 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackSettingsStore,
-  type Database,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
   SecretDecryptError,
@@ -29,7 +27,6 @@ import {
   importSlackEventsPublicUrl,
   slackEventsBaseOf,
 } from "../api/slack-settings.ts";
-import { openJobDatabase } from "../job-database.ts";
 import { slackEventsUrl } from "../wiring/chat-slack.ts";
 import {
   type SlackCliDeps,
@@ -40,6 +37,7 @@ import {
   wireSlackCliLinkAppService,
 } from "../wiring/slack-config-cli.ts";
 import { readArgs, unreadableByCode, withUsage } from "./cli-args.ts";
+import { type DatabaseCommandIo, runIoCommand } from "./database-command.ts";
 
 /** Part of the CLI contract: scripts and the verify skill branch on these. */
 export const SLACK_APP_EXIT = {
@@ -197,17 +195,11 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
     : { ...common, kind: "agent", agentId: agent.toLowerCase() };
 }
 
-export type SlackAppIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
+export type SlackAppIo = DatabaseCommandIo & {
   fetch?: typeof fetch;
   loadKey: (
     env: Record<string, string | undefined>,
   ) => Promise<SecretKey | null>;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
 };
 
 const EXIT_BY_CODE: Partial<Record<string, number>> = {
@@ -449,20 +441,9 @@ export async function runSlackApp(
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runSlackApp(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    loadKey: async (env) =>
+  await runIoCommand("slack-app", runSlackApp, {
+    loadKey: async (env: Record<string, string | undefined>) =>
       masterKeyConfigured(env) ? loadSecretKey(env) : null,
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "slack-app",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
   });
 }
 

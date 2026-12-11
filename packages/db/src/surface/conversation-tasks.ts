@@ -22,6 +22,7 @@ import {
   lockedDeletedSource,
   recordOpenedSession,
   releaseKeptTurnRequest,
+  withdrawForThreadWork,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
@@ -177,6 +178,7 @@ export function createPostgresConversationTasks(
         if (written.length === 0) return false;
         if (settled.effect === "opened") {
           await recordOpenedSession(tx, task.turnId, settled.sessionId);
+          await withdrawForThreadWork(tx, task);
         }
         if (line === null || task.thread.appId === null) return true;
         const { message, count: _count, ...link } = line;

@@ -122,7 +122,7 @@ function row(index: number): AuditEvent {
 
 type Hooks = {
   rows?: number;
-  onPage?: (call: number) => Promise<void> | void;
+  onPage?: (call: number, cursor: string | undefined) => Promise<void> | void;
   fail?: unknown;
   /** What count() finds in each table before the cap it is given. */
   rowsPerKind?: { decision: number; receipt: number };
@@ -154,7 +154,7 @@ function readerWith(hooks: Hooks): AuditLogReader & {
       limit: number,
     ) {
       reader.calls += 1;
-      await hooks.onPage?.(reader.calls);
+      await hooks.onPage?.(reader.calls, cursor);
       if (hooks.fail) throw hooks.fail;
       if (cursor !== undefined && !/^\d+$/.test(cursor)) {
         throw new InvalidCursorError();
@@ -332,43 +332,99 @@ test("an export streams every row with its cursor, then the end line, recorded o
   expect(auditExportEndSchema.parse(body.at(-1))).toEqual({
     kind: "end",
     rows: 7,
-    truncated: false,
-    next_cursor: null,
   });
   expect(reader.calls).toBe(3);
   expect(auditReads()).toHaveLength(1);
 });
 
-test("an export stops at its row cap and says where to continue", async () => {
-  const { app } = appWith({ rows: 12 }, { pageRows: 2, maxRows: 5 });
+test("an export of 100,001 rows streams every one in 1,000-row pages and ends with rows 100001", async () => {
+  const { app, reader } = appWith({ rows: 100_001 }, { pageRows: 1000 });
   const body = await lines(
-    await get(app, signIn("admin"), "?cursor=1", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
-  expect(body).toHaveLength(6);
+  expect(body).toHaveLength(100_002);
+  const cursors = body
+    .slice(0, -1)
+    .map((line) => (line as { cursor: string }).cursor);
+  expect(new Set(cursors).size).toBe(100_001);
+  expect(cursors.at(-1)).toBe("100001");
   expect(auditExportEndSchema.parse(body.at(-1))).toEqual({
     kind: "end",
-    rows: 5,
-    truncated: true,
-    next_cursor: "6",
+    rows: 100_001,
   });
+  // 100 full pages and the last with one row.
+  expect(reader.calls).toBe(101);
 });
 
-test("a second export of the workspace while one runs is 429", async () => {
-  let release: () => void = () => {};
+// Reads every line as it comes, so a test can watch a waiting export.
+function follow(response: Response) {
+  const got: { kind?: string; ahead?: number; rows?: number }[] = [];
+  let changed = () => {};
+  const reader = response.body?.getReader();
+  const done = (async () => {
+    if (!reader) return;
+    const decoder = new TextDecoder();
+    let text = "";
+    try {
+      for (;;) {
+        const { done: ended, value } = await reader.read();
+        if (ended) break;
+        text += decoder.decode(value, { stream: true });
+        const parts = text.split("\n");
+        text = parts.pop() ?? "";
+        for (const part of parts) if (part) got.push(JSON.parse(part));
+        changed();
+      }
+    } catch {}
+    changed();
+  })();
+  const until = async (seen: () => boolean) => {
+    const bound = Date.now() + 2000;
+    while (!seen()) {
+      if (Date.now() > bound)
+        throw new Error(`not seen: ${JSON.stringify(got)}`);
+      await new Promise<void>((resolve) => {
+        changed = resolve;
+        setTimeout(resolve, 20);
+      });
+    }
+  };
+  const waits = () =>
+    got.filter((line) => line.kind === "waiting").map((line) => line.ahead);
+  return { got, done, until, waits, cancel: () => reader?.cancel() };
+}
+
+// Holds the first read of a second page, the running export's, until
+// released: whatever comes after it waits behind that export.
+function holdRunning() {
+  let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const { app } = appWith(
-    { rows: 4, onPage: (call) => (call === 2 ? held : undefined) },
-    { pageRows: 2 },
-  );
+  let holding = true;
+  return {
+    onPage: (_call: number, cursor: string | undefined) => {
+      if (cursor !== "2" || !holding) return;
+      holding = false;
+      return held;
+    },
+    release: () => release(),
+  };
+}
+
+test("a second export waits its turn instead of 429: waiting lines say how many are ahead, then it ends with every row", async () => {
+  const gate = holdRunning();
+  const { app } = appWith({ rows: 4, onPage: gate.onPage }, { pageRows: 2 });
   const owner = signIn("admin");
-  const first = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
-  expect(first.status).toBe(200);
-  const second = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
-  expect(second.status).toBe(429);
-  expect(second.headers.get("Retry-After")).toBe("60");
-  // A refused caller is still refused, and on record, while one runs.
+  const first = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const secondResponse = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
+  expect(secondResponse.status).toBe(200);
+  const second = follow(secondResponse);
+  const third = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  await second.until(() => second.waits().includes(1));
+  await third.until(() => third.waits().includes(2));
+  expect(second.got.every((line) => line.kind === "waiting")).toBe(true);
+  // A refused caller is still refused, and on record, while the line waits.
   recorded.length = 0;
   const member = await get(app, signIn("member"), "", AUDIT_EXPORT_MEDIA_TYPE);
   expect(member.status).toBe(403);
@@ -377,10 +433,143 @@ test("a second export of the workspace while one runs is 429", async () => {
       decision: expect.objectContaining({ outcome: "deny" }),
     }),
   ]);
-  release();
-  expect(auditExportEndSchema.parse((await lines(first)).at(-1)).rows).toBe(4);
-  // The slot is free again once the first export ends.
-  expect((await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE)).status).toBe(200);
+  gate.release();
+  for (const one of [first, second, third]) {
+    await one.done;
+    const rows = one.got.filter((line) => line.kind !== "waiting");
+    expect(rows.map((line) => (line as { cursor?: string }).cursor)).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+      undefined,
+    ]);
+    expect(auditExportEndSchema.parse(rows.at(-1)).rows).toBe(4);
+  }
+  // The third moved up once the first ended, before its own turn came.
+  expect(third.waits()).toEqual(expect.arrayContaining([2, 1]));
+  expect(first.waits()).toEqual([]);
+});
+
+test("a waiting export whose client leaves drops out of the line: the one behind it moves up", async () => {
+  const gate = holdRunning();
+  const { app } = appWith({ rows: 4, onPage: gate.onPage }, { pageRows: 2 });
+  const owner = signIn("admin");
+  const first = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const second = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const third = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  await third.until(() => third.waits().includes(2));
+  await second.cancel();
+  // The first is still held, so only the second leaving moves the third up.
+  await third.until(() => third.waits().includes(1));
+  gate.release();
+  await Promise.all([first.done, third.done]);
+  expect(third.got.at(-1)).toEqual({ kind: "end", rows: 4 });
+});
+
+test("a waiting export whose admin signs out ends without rows and leaves the line", async () => {
+  const gate = holdRunning();
+  const { app } = appWith(
+    { rows: 4, onPage: gate.onPage },
+    { pageRows: 2, checkMs: 40 },
+  );
+  const running = signIn("admin");
+  const leaving = signIn("admin");
+  const behind = signIn("admin");
+  const first = follow(await get(app, running, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const second = follow(await get(app, leaving, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const third = follow(await get(app, behind, "", AUDIT_EXPORT_MEDIA_TYPE));
+  await third.until(() => third.waits().includes(2));
+  leaving.signOut();
+  await second.done;
+  expect(second.got.every((line) => line.kind === "waiting")).toBe(true);
+  await third.until(() => third.waits().includes(1));
+  gate.release();
+  await Promise.all([first.done, third.done]);
+  expect(third.got.at(-1)).toEqual({ kind: "end", rows: 4 });
+});
+
+test("an export demoted while it waits reads no page once its turn comes", async () => {
+  let demoted = false;
+  const authorization: AuthorizationPolicy = {
+    async authorize(request, options) {
+      const decision = await policy.authorize(request, options);
+      return demoted && options?.record === false
+        ? { ...decision, outcome: "deny", reason_code: "role" }
+        : decision;
+    },
+  };
+  const gate = holdRunning();
+  const { app } = appWith(
+    { rows: 4, onPage: gate.onPage },
+    { pageRows: 2 },
+    authorization,
+  );
+  const owner = signIn("admin");
+  const first = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const second = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  await second.until(() => second.waits().includes(1));
+  demoted = true;
+  gate.release();
+  await Promise.all([first.done, second.done]);
+  // The first page it read before waiting is not sent once the allow is gone.
+  expect(second.got.every((line) => line.kind === "waiting")).toBe(true);
+});
+
+test("an export alone writes no waiting line", async () => {
+  const { app } = appWith({ rows: 3 }, { pageRows: 2 });
+  const body = await lines(
+    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+  );
+  expect(
+    body.filter((line) => (line as { kind?: string }).kind === "waiting"),
+  ).toEqual([]);
+  expect(body.at(-1)).toEqual({ kind: "end", rows: 3 });
+});
+
+// An export that fails before its first page leaves the line at once: the
+// next one runs without a single waiting line.
+async function expectNextExportRunsAtOnce(
+  app: ReturnType<typeof appWith>["app"],
+  owner: ReturnType<typeof signIn>,
+) {
+  const next = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const outcome = await Promise.race([
+    next.done.then(() => "ended" as const),
+    Bun.sleep(1000).then(() => "stuck" as const),
+  ]);
+  expect(outcome, JSON.stringify(next.got)).toBe("ended");
+  expect(next.got.some((line) => line.kind === "waiting")).toBe(false);
+  expect(next.got.at(-1)).toEqual({ kind: "end", rows: 3 });
+  next.cancel();
+}
+
+test("an export refused for a forged cursor leaves the line: the next export ends within a second", async () => {
+  const { app } = appWith({ rows: 3 });
+  const owner = signIn("admin");
+  const refused = await get(
+    app,
+    owner,
+    "?cursor=forged",
+    AUDIT_EXPORT_MEDIA_TYPE,
+  );
+  expect(refused.status).toBe(400);
+  await expectNextExportRunsAtOnce(app, owner);
+});
+
+test("an export that fails on a storage outage leaves the line: the next export ends within a second", async () => {
+  const hooks: Hooks = {
+    rows: 3,
+    fail: Object.assign(new Error("connection refused"), {
+      code: "ECONNREFUSED",
+    }),
+  };
+  const { app } = appWith(hooks);
+  const owner = signIn("admin");
+  const failed = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
+  expect(failed.status).toBe(503);
+  hooks.fail = undefined;
+  await expectNextExportRunsAtOnce(app, owner);
 });
 
 test("an owner demoted mid-export gets no more rows and no end line", async () => {
@@ -436,17 +625,6 @@ test("signing out or losing the role mid-export ends it without the end line", a
       change,
     ).toBe(false);
   }
-});
-
-test("an export past its time limit ends without the end line", async () => {
-  const { app } = appWith(
-    { rows: 6, onPage: (call) => (call > 1 ? Bun.sleep(60) : undefined) },
-    { pageRows: 2, maxMs: 30 },
-  );
-  const body = await lines(
-    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
-  );
-  expect(body).toHaveLength(2);
 });
 
 const counts = (
