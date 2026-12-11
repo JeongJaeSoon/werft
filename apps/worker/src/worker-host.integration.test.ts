@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, statSync } from "node:fs";
 import type { CheckpointRef, RuntimeConfig } from "@werft-ai/contracts";
 import type {
   CheckpointPreparation,
@@ -469,4 +470,136 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
     },
     90_000,
   );
+});
+
+// What a stop signal leaves of a turn running a command today: nothing is
+// finalized or captured, so once the execution is gone the server records
+// the turn as outcome_unknown and the session waits on a recovery decision.
+describe("WorkerHost stop signal against the actual Claude SDK", () => {
+  test("a SIGTERM while a shell command runs waits out the drain budget, cuts the command and releases the turn unfinalized", async () => {
+    isolated = await createIsolatedWorkspace({ prefix: "94s-2983-" });
+    const { home, workspace } = isolated;
+    server = startFakeAnthropicServer((_request, index) =>
+      index === 0
+        ? toolReply(
+            "Bash",
+            {
+              command:
+                "echo $$ > loop.pid; while :; do echo tick; sleep 0.2; done",
+              description: "Run until stopped",
+            },
+            "toolu_cut",
+          )
+        : textReply("after the command"),
+    );
+    const engines = new EngineProcesses();
+    const gateway = new FakeWorkerGateway({
+      runtimeConfig: {
+        // auto mode's check (the fake's, which allows) lets the loop run.
+        model: "claude-sonnet-5",
+        tools: ["Bash"],
+        permission_mode: "auto",
+        provider: {
+          kind: "anthropic",
+          endpoint: server.url,
+          auth: { kind: "egress_token", token: "[REDACTED]" },
+        },
+      },
+      sessionId: SESSION_ID,
+    });
+    const checkpoints = new RecordingCheckpoints({ mode: "new" });
+    const trail: string[] = [];
+    gateway.enqueue("run a command that does not end");
+    const host = new WorkerHost({
+      checkpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      engines,
+      gateway,
+      logger: {
+        info: (event) => trail.push(event),
+        warn: (event) => trail.push(event),
+        error: (event) => trail.push(event),
+      },
+      runtimes: sdkRuntimes(server.url, home, workspace, engines),
+      timeouts,
+      workspace: noWorkspace,
+    });
+
+    const loop = host.runLoop();
+    const pidPath = `${workspace}/loop.pid`;
+    await waitFor(
+      () => existsSync(pidPath) && statSync(pidPath).size > 0,
+      "the command to start",
+    );
+    const pid = Number((await Bun.file(pidPath).text()).trim());
+    const signalled = Date.now();
+    host.drain("received SIGTERM");
+    const summary = await loop;
+
+    expect(Date.now() - signalled).toBeGreaterThanOrEqual(
+      timeouts.drainTimeoutMs,
+    );
+    expect(summary).toEqual({
+      outcome: "drained",
+      reason: "received SIGTERM",
+      turns: [],
+    });
+    expect(gateway.finalized).toEqual([]);
+    expect(checkpoints.preparations).toEqual([]);
+    expect(gateway.releases).toEqual([
+      {
+        session_id: SESSION_ID,
+        turn_id: null,
+        attempt_id: "att_fake",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        reason: "received SIGTERM",
+        stop_kind: "drain",
+      },
+    ]);
+    expect(trail).toEqual([
+      "worker.claimed",
+      "worker.workspace.prepared",
+      "worker.turn.started",
+      "worker.stopping",
+      "worker.engine.exited",
+      "worker.released",
+    ]);
+    // The model was not asked again after the command was cut.
+    expect(server.requests).toHaveLength(1);
+    expect(() => process.kill(pid, 0)).toThrow();
+
+    // What the session's stream holds of the cut call.
+    const fromCall = gateway.events.slice(
+      gateway.events.findIndex((event) => event.event === "tool_use"),
+    );
+    const kinds = fromCall.map(
+      (event) =>
+        `${event.event}:${(event.data as { subtype?: string }).subtype ?? ""}`,
+    );
+    expect(kinds[0]).toBe("tool_use:");
+    expect(kinds.at(-1)).toBe("result:error_during_execution");
+    // The task's notification and the call's result come in either order.
+    expect(kinds.slice(1, -1).sort()).toEqual([
+      "system:task_notification",
+      "system:task_started",
+      "tool_result:",
+    ]);
+    expect(
+      fromCall.find((event) => event.event === "tool_result")?.data,
+    ).toEqual({
+      type: "tool_result",
+      content:
+        "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed. Correction to the text above: this call was stopped while running, not refused before it ran. It may have run in part or in full, and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote command, a background process) may still be running, so check before starting the same work again. The instruction to stop and wait still stands.",
+      is_error: true,
+      tool_use_id: "toolu_cut",
+    });
+    expect(fromCall.at(-1)?.data).toMatchObject({
+      type: "result",
+      subtype: "error_during_execution",
+      terminal_reason: "aborted_tools",
+      is_error: true,
+    });
+  }, 90_000);
 });
