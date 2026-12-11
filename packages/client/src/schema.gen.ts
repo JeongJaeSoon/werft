@@ -7434,6 +7434,12 @@ export interface components {
                 cut_off: number;
             };
             total: number;
+            /** @description What the counted sessions created since 00:00 UTC 30 days ago cost. Absent from a server older than the field. */
+            cost_usd?: string;
+            /** @description The open question and permission requests of the counted sessions the caller may answer, judged over the oldest 100. Absent from a server older than the field. */
+            awaiting_me?: number;
+            /** @description True when more than 100 were open, so `awaiting_me` counts only the oldest. */
+            awaiting_me_more?: boolean;
             /**
              * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
              * @constant
@@ -7571,6 +7577,10 @@ export interface components {
              * @default false
              */
             last_turn_cut_off: boolean;
+            /** @description The conversation whose turn opened the session as a task, or null. Absent from a server older than the field. */
+            parent_conversation_id?: string | null;
+            /** @description What the session has cost so far. Absent from a server older than the field. */
+            cost_usd?: string;
             last_event_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -7730,6 +7740,10 @@ export interface components {
              * @default false
              */
             last_turn_cut_off: boolean;
+            /** @description The conversation whose turn opened the session as a task, or null. Absent from a server older than the field. */
+            parent_conversation_id?: string | null;
+            /** @description What the session has cost so far. Absent from a server older than the field. */
+            cost_usd?: string;
             last_event_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -12232,6 +12246,13 @@ export interface components {
                     needs_input_count: number;
                     running_count: number;
                     parked_wait_count: number;
+                    cost_usd?: string;
+                    current_task?: {
+                        /** Format: uuid */
+                        session_id: string;
+                        title: string | null;
+                    } | null;
+                    awaiting_me_count?: number;
                     slack_action: ("events_failed" | "events_unverified" | "install" | "reinstall" | "home_unset" | "channel_pending") | null;
                     pending_channel_count: number;
                     /** @description The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release. */

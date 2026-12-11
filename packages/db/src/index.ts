@@ -28,6 +28,7 @@ import {
   createPostgresSessionReader as createSessionReaderWith,
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWithoutSurface,
 } from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
@@ -393,6 +394,10 @@ export const createPostgresSessionCleanup = (db: Database) =>
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, sessionSources);
+
+/** The fleet's reads across sessions, with the same sources withheld. */
+export const createPostgresSessionFleet = (db: Database) =>
+  createSessionFleetWith(db, sessionSources);
 
 /** The reconciler's pass over lapsed parks: a turn carried on keeps its sources. */
 export const expireParkedGroups = (

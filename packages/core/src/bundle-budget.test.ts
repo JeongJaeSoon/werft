@@ -14,9 +14,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // On main at 5c6c109c, 1.4.5 gives ./schemas 107,695 and ./forms 104,752.
   // Each budget sits a few bytes over its measure, rounded up to a multiple
   // of 128; a change that puts an entry over takes 128 bytes more, and says
-  // by how much it went over.
-  "./schemas": 105 * 1024 + 256,
-  "./forms": 102 * 1024 + 384,
+  // by how much it went over. The fleet's fields (a session's conversation
+  // and cost, a count's cost and awaiting requests, an agent's cost, current
+  // task and awaiting count) put ./schemas at 107,895 (119 over) and ./forms
+  // at 104,923 (91 over), so each takes 128 bytes more.
+  "./schemas": 105 * 1024 + 384,
+  "./forms": 102 * 1024 + 512,
 };
 
 test("every entry has a budget", () => {

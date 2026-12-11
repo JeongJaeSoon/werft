@@ -1,0 +1,138 @@
+import { type CountSessionsQuery, FLEET_COST_DAYS } from "@werft-ai/contracts";
+import {
+  type AgentFleetRead,
+  IN_FLIGHT_STATUSES,
+  type SessionFleetReader,
+  type SessionViewer,
+} from "@werft-ai/platform";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import {
+  sessionRelationIs,
+  sessionVisibleTo,
+} from "../access-control/session-shares.ts";
+import { agentIdOfRelease } from "../agents/index.ts";
+import { containsPattern } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import { sessions } from "../schema.ts";
+import { answerableRefs } from "./pending-requests.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
+
+type FleetSources = Pick<
+  SessionSourceParticipation,
+  "directSourceDeletedAt" | "titleDeletedAt" | "servedTitle"
+>;
+
+const ID_PREFIX = /^[0-9a-f-]+$/;
+
+/**
+ * What GET /v1/sessions, its counts and the fleet all read, so a count is
+ * always the list read to its end with the same filters; agent_id is the
+ * list's alone.
+ */
+export function sessionFilter(
+  db: Database,
+  sources: Pick<FleetSources, "titleDeletedAt">,
+  ownerId: string,
+  query: CountSessionsQuery,
+  viewer: SessionViewer,
+) {
+  const q = query.q?.toLowerCase();
+  return and(
+    eq(sessions.ownerId, ownerId),
+    sessionVisibleTo(db, viewer),
+    query.relation === undefined || query.relation === "all"
+      ? undefined
+      : sessionRelationIs(db, viewer, query.relation),
+    q === undefined
+      ? undefined
+      : or(
+          // A title withheld for its deleted message finds nothing.
+          sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${sources.titleDeletedAt("sessions")} IS NULL)`,
+          ID_PREFIX.test(q)
+            ? sql`${sessions.id}::text LIKE ${`${q}%`}`
+            : undefined,
+        ),
+  );
+}
+
+// From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
+const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UTC') - make_interval(days => ${FLEET_COST_DAYS}::int)`;
+const COST_SUM = sql<string>`coalesce(sum(${sessions.costUsd}), 0)::text`;
+const AGENT_OF_SESSION = agentIdOfRelease(sessions.agentReleaseId);
+
+export function createPostgresSessionFleet(
+  db: Database,
+  sources: FleetSources,
+): SessionFleetReader {
+  return {
+    async openRequests(ownerId, query, viewer, limit, agentIds) {
+      if (agentIds?.length === 0) return [];
+      return answerableRefs(
+        db,
+        sources,
+        and(
+          sessionFilter(db, sources, ownerId, query, viewer),
+          agentIds === undefined
+            ? undefined
+            : inArray(AGENT_OF_SESSION, [...agentIds]),
+        ),
+        limit,
+      );
+    },
+
+    async costOf(ownerId, query, viewer) {
+      const [row] = await db
+        .select({ cost: COST_SUM })
+        .from(sessions)
+        .where(
+          and(
+            sessionFilter(db, sources, ownerId, query, viewer),
+            IN_COST_WINDOW,
+          ),
+        );
+      return row?.cost ?? "0";
+    },
+
+    async agentFleet(ownerId, agentIds, viewer) {
+      if (agentIds.length === 0) return new Map();
+      const seen = and(
+        sessionFilter(db, sources, ownerId, {}, viewer),
+        inArray(AGENT_OF_SESSION, [...agentIds]),
+      );
+      const [costs, tasks] = await Promise.all([
+        db
+          .select({ agentId: AGENT_OF_SESSION, cost: COST_SUM })
+          .from(sessions)
+          .where(and(seen, IN_COST_WINDOW))
+          .groupBy(sql`1`),
+        db
+          .selectDistinctOn([AGENT_OF_SESSION], {
+            agentId: AGENT_OF_SESSION,
+            id: sessions.id,
+            title: sql<string | null>`${sources.servedTitle("sessions")}`,
+          })
+          .from(sessions)
+          .where(and(seen, inArray(sessions.status, IN_FLIGHT_STATUSES)))
+          .orderBy(
+            AGENT_OF_SESSION,
+            desc(sessions.createdAt),
+            desc(sessions.id),
+          ),
+      ]);
+      return new Map(
+        agentIds.map((id): [string, AgentFleetRead] => {
+          const task = tasks.find((row) => row.agentId === id);
+          return [
+            id,
+            {
+              costUsd: costs.find((row) => row.agentId === id)?.cost ?? "0",
+              currentTask: task
+                ? { session_id: task.id, title: task.title }
+                : null,
+            },
+          ];
+        }),
+      );
+    },
+  };
+}

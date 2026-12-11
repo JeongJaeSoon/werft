@@ -1,0 +1,158 @@
+import {
+  type AgentSummary,
+  ANSWERABLE_PENDING_REQUESTS_MAX,
+  type CountSessionsQuery,
+  type CountSessionsResponse,
+} from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  refusedUnlessUndecided,
+} from "../access-control/index.ts";
+import type {
+  OpenRequestRef,
+  SessionFleetReader,
+} from "./ports/session-fleet.ts";
+import type { SessionViewer } from "./ports/session-share-store.ts";
+
+/** Whether `actor` may answer: what a screen offers, so nothing is recorded. */
+export function mayAnswerRequest(
+  authorization: AuthorizationPolicy,
+  actor: Caller,
+  sessionId: string,
+  requestId?: string,
+): Promise<boolean> {
+  return authorization
+    .authorize(
+      {
+        subject: actor.subject,
+        action: "session.approve",
+        resource: {
+          kind: "session",
+          id: sessionId,
+          owner_scope: actor.ownerId,
+          ...(requestId === undefined ? {} : { pending_request_id: requestId }),
+        },
+        request_id: actor.requestId,
+      },
+      { record: false },
+    )
+    .then(
+      (answer) => answer.outcome === "allow",
+      (error: unknown) => refusedUnlessUndecided(error) ?? false,
+    );
+}
+
+/**
+ * Of the oldest ANSWERABLE_PENDING_REQUESTS_MAX of `refs`, those `actor` may
+ * answer, each judged as its answer would be; `more` when `refs` had more.
+ */
+export async function answerableOf<Ref extends OpenRequestRef>(
+  authorization: AuthorizationPolicy,
+  actor: Caller,
+  refs: readonly Ref[],
+): Promise<{ answerable: Ref[]; more: boolean }> {
+  const looked = refs.slice(0, ANSWERABLE_PENDING_REQUESTS_MAX);
+  const each = await Promise.all(
+    looked.map((ref) =>
+      mayAnswerRequest(authorization, actor, ref.sessionId, ref.requestId),
+    ),
+  );
+  return {
+    answerable: looked.filter((_, index) => each[index] === true),
+    more: refs.length > ANSWERABLE_PENDING_REQUESTS_MAX,
+  };
+}
+
+/** What GET /v1/sessions/counts adds for the fleet's header. */
+export async function fleetCounts(
+  authorization: AuthorizationPolicy,
+  fleet: SessionFleetReader,
+  actor: Caller,
+  query: CountSessionsQuery,
+  viewer: SessionViewer,
+): Promise<
+  Pick<CountSessionsResponse, "cost_usd" | "awaiting_me" | "awaiting_me_more">
+> {
+  const [refs, cost] = await Promise.all([
+    fleet.openRequests(
+      actor.ownerId,
+      query,
+      viewer,
+      ANSWERABLE_PENDING_REQUESTS_MAX + 1,
+    ),
+    fleet.costOf(actor.ownerId, query, viewer),
+  ]);
+  const { answerable, more } = await answerableOf(authorization, actor, refs);
+  return {
+    cost_usd: cost,
+    awaiting_me: answerable.length,
+    awaiting_me_more: more,
+  };
+}
+
+export type AgentFleetSummary = Pick<
+  AgentSummary,
+  "cost_usd" | "current_task" | "awaiting_me_count"
+>;
+
+/** What a fleet card adds to each of `agentIds`, keyed by agent id. */
+export async function fleetSummaries(
+  authorization: AuthorizationPolicy,
+  fleet: SessionFleetReader,
+  actor: Caller,
+  agentIds: readonly string[],
+  viewer: SessionViewer,
+): Promise<Map<string, AgentFleetSummary>> {
+  if (agentIds.length === 0) return new Map();
+  const [reads, refs] = await Promise.all([
+    fleet.agentFleet(actor.ownerId, agentIds, viewer),
+    fleet.openRequests(
+      actor.ownerId,
+      {},
+      viewer,
+      ANSWERABLE_PENDING_REQUESTS_MAX + 1,
+      agentIds,
+    ),
+  ]);
+  const { answerable } = await answerableOf(authorization, actor, refs);
+  const awaiting = new Map<string, number>();
+  for (const { agentId } of answerable) {
+    if (agentId !== null)
+      awaiting.set(agentId, (awaiting.get(agentId) ?? 0) + 1);
+  }
+  return new Map(
+    agentIds.map((id) => [
+      id,
+      {
+        cost_usd: reads.get(id)?.costUsd ?? "0",
+        current_task: reads.get(id)?.currentTask ?? null,
+        awaiting_me_count: awaiting.get(id) ?? 0,
+      },
+    ]),
+  );
+}
+
+/** `summaries` with their fleet fields; as they are without `fleet`. */
+export async function withFleet(
+  authorization: AuthorizationPolicy,
+  fleet: SessionFleetReader | undefined,
+  actor: Caller,
+  summaries: Map<string, AgentSummary>,
+  viewer: SessionViewer,
+): Promise<Map<string, AgentSummary>> {
+  if (fleet === undefined) return summaries;
+  const added = await fleetSummaries(
+    authorization,
+    fleet,
+    actor,
+    [...summaries.keys()],
+    viewer,
+  );
+  return new Map(
+    [...summaries].map(([id, summary]) => [
+      id,
+      { ...summary, ...added.get(id) },
+    ]),
+  );
+}
