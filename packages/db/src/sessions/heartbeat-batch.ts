@@ -42,6 +42,9 @@ export type BeatBatcher = {
  * count. A beat waits in line however long that takes. A newer beat of the
  * same attempt and token takes the place of one still in line, and its
  * answer is both requests'; a request whose caller is gone leaves the line.
+ * One beat of an attempt and token is out at a time: a newer one waits in
+ * line and follows it, or takes it on if it comes back skipped. An attempt's
+ * beats come one after another, so this costs next to no concurrency.
  * A beat a batch skipped goes once more in a batch of its own, then with the
  * next one a fresh beat starts, and every beat of a failed batch goes into
  * one more before its failure is the answer.
@@ -52,6 +55,7 @@ export function createBeatBatcher(options: {
   onBatchError?: (error: unknown, beats: number) => void;
 }): BeatBatcher {
   let queue: Waiting[] = [];
+  const out = new Set<Waiting>();
   let running = 0;
 
   const settle = (beat: Waiting, answer: (waiter: Waiter) => void) => {
@@ -81,30 +85,31 @@ export function createBeatBatcher(options: {
     queue.unshift(...back);
   }
 
-  // A second beat of a session already taken waits for the next batch.
+  // A beat of a key out in a batch, or a second beat of a session already
+  // taken, waits for a later batch. None goes unless one skipped fewer than
+  // twice can, so a beat skipped twice never goes on its own.
   function take(): Waiting[] {
+    const free = queue.filter(
+      (beat) => ![...out].some((taken) => taken.key === beat.key),
+    );
+    if (!free.some((beat) => beat.skips < 2)) return [];
     const taken: Waiting[] = [];
-    const kept: Waiting[] = [];
     const sessions = new Set<string>();
-    for (const beat of queue) {
+    for (const beat of free) {
       const session = beat.input.fence.sessionId.toLowerCase();
-      if (sessions.has(session)) {
-        kept.push(beat);
-        continue;
-      }
+      if (sessions.has(session)) continue;
       sessions.add(session);
       taken.push(beat);
     }
-    queue = kept;
+    queue = queue.filter((beat) => !taken.includes(beat));
     return taken;
   }
 
   function pump(): void {
-    while (
-      running < options.connections &&
-      queue.some((beat) => beat.skips < 2)
-    ) {
+    while (running < options.connections) {
       const beats = take();
+      if (beats.length === 0) break;
+      for (const taken of beats) out.add(taken);
       running += 1;
       options
         .batch(beats.map((beat) => beat.input))
@@ -135,6 +140,7 @@ export function createBeatBatcher(options: {
           },
         )
         .finally(() => {
+          for (const taken of beats) out.delete(taken);
           running -= 1;
           pump();
         });
