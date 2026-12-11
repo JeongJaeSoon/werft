@@ -37,18 +37,18 @@ describe("the reconciler's unknown ends", () => {
     ];
     const asked: number[] = [];
     await runUnknownBudgetReport({
-      environment: { RECONCILER_BATCH_SIZE: "2" },
+      environment: {},
       logger: sink,
       unknownByAccount: async (limit) => {
         asked.push(limit);
-        // Three accounts hold unknown ends; the batch logs two.
+        // Three accounts hold unknown ends; the store returns two.
         return {
           accounts: held,
           total: { accountCount: 3, count: 4, costUsd: 2, tokens: 5_000 },
         };
       },
     });
-    expect(asked).toEqual([2]);
+    expect(asked).toEqual([100]);
     expect(sink.records).toEqual([
       {
         level: "warn",
