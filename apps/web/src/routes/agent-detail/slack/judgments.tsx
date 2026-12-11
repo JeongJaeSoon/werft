@@ -19,7 +19,7 @@ import { useId } from "react";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import {
-  PROPOSAL_RESULT_LABEL,
+  proposalResultLabel,
   proposalStatus,
 } from "../conversation-turn-detail.tsx";
 import {
@@ -202,7 +202,7 @@ export function SlackJudgments({
                   }),
                   ...data.proposals.results.map((row) =>
                     t("slack.judgments.proposalResultCount", {
-                      result: t(PROPOSAL_RESULT_LABEL[row.result]),
+                      result: proposalResultLabel(t, row.result),
                       count: row.count,
                     }),
                   ),

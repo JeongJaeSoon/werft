@@ -4379,6 +4379,63 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     ).toBeDefined();
   });
 
+  test("a proposal result this screen does not know falls to its state, and the table stays", async () => {
+    const [first] = JUDGMENTS.recent;
+    if (!first) throw new Error("fixture");
+    renderAt(
+      DETAIL,
+      {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack/judgments`]: () =>
+          json(200, {
+            ...JUDGMENTS,
+            recent: [
+              {
+                ...first,
+                answer: "no_reply",
+                proposal: {
+                  effect: "proposed",
+                  state: "expired",
+                  result: "ignored",
+                },
+              },
+            ],
+          }),
+      },
+      "ko",
+      // Production only warns on a value a later release added.
+      "warn",
+    );
+    const recent = await screen.findByRole("table", { name: "최근 판단" });
+    expect(within(recent).getByText("작업 제안 · 만료됨")).toBeDefined();
+  });
+
+  test("a result in the window's count this screen does not know shows as named, with its count", async () => {
+    renderAt(
+      DETAIL,
+      {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack/judgments`]: () =>
+          json(200, {
+            ...JUDGMENTS,
+            proposals: {
+              count: 2,
+              results: [
+                { result: "completed", count: 1 },
+                { result: "ignored", count: 1 },
+              ],
+            },
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(
+      screen.getByText("최근 7일 작업 제안 2건 · 완료됨 1건 · ignored 1건"),
+    ).toBeDefined();
+  });
+
   test("no proposal line when the window has none or an older server sends no count", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
