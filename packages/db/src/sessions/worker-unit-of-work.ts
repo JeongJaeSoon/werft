@@ -2188,7 +2188,7 @@ async function issueCredentials(
             tokenHash: input.egress.reportHash,
             attemptId,
             purpose: "egress_report",
-            // Names the session only: the token reaches no route.
+            // The session, until the first forward question binds an address.
             binding: session.id,
             expiresAt,
           },

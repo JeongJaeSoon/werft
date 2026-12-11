@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import { slackIdSchema } from "@werft-ai/contracts";
 import {
   createPostgresSecretStore,
@@ -40,6 +39,7 @@ import {
   wireSlackCliEventsFinalize,
   wireSlackCliLinkAppService,
 } from "../wiring/slack-config-cli.ts";
+import { readArgs, unreadableByCode, withUsage } from "./cli-args.ts";
 
 /** Part of the CLI contract: scripts and the verify skill branch on these. */
 export const SLACK_APP_EXIT = {
@@ -112,16 +112,18 @@ export type SlackAppCommand =
   | { command: "disallow-bot"; agentId: string; botUserId: string };
 
 export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch (error) {
-    // parseArgs quotes the offending option; only its code is turned into words.
-    const code = (error as { code?: unknown }).code;
-    throw new SlackAppUsageError(
-      `${code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" ? "an option is missing its value" : "unknown option or argument"}\n${USAGE}`,
-    );
-  }
+  const parsed = readArgs(
+    argv,
+    {
+      kind: { type: "string" },
+      workspace: { type: "string" },
+      agent: { type: "string" },
+      bot: { type: "string" },
+      "replace-uncertain": { type: "boolean" },
+    },
+    (error) =>
+      new SlackAppUsageError(withUsage(USAGE, unreadableByCode(error))),
+  );
   const { workspace, agent } = parsed.values;
   const [verb] = parsed.positionals;
   if (verb === "list-bots" || verb === "allow-bot" || verb === "disallow-bot") {
@@ -193,21 +195,6 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
   return agent === undefined
     ? { ...common, kind: "link" }
     : { ...common, kind: "agent", agentId: agent.toLowerCase() };
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
-      kind: { type: "string" },
-      workspace: { type: "string" },
-      agent: { type: "string" },
-      bot: { type: "string" },
-      "replace-uncertain": { type: "boolean" },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 export type SlackAppIo = {

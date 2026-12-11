@@ -192,9 +192,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // propose_task decision of an agent's own turn (its schema, what became of
   // it, and the decision tools a runtime says it knows) put ./schemas at
   // 173,302 (118 over its budget), so it takes 128 bytes more; ./forms, at
-  // 170,187, fits.
-  "./schemas": 169 * 1024 + 256,
-  "./forms": 166 * 1024 + 256,
+  // 170,187, fits. Two installation keys for task proposal expiry (how long a
+  // proposal is open, how many a pass closes) put ./schemas at 173,394 and
+  // ./forms at 170,280, and each budget is raised to exactly that.
+  "./schemas": 169 * 1024 + 338,
+  "./forms": 166 * 1024 + 296,
 };
 
 test("every entry has a budget", () => {

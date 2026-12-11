@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { parseArgs } from "node:util";
 import {
   emailSchema,
   normalizeEmail,
@@ -21,6 +20,7 @@ import {
   hashWebSessionToken,
 } from "../api/auth.ts";
 import { openJobDatabase } from "../job-database.ts";
+import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 
 // The way back in when sign-in is broken: for whoever can run a command in the
 // API container, which is whoever holds the database.
@@ -61,13 +61,16 @@ export function parseLoginRecoveryCommand(
   argv: string[],
 ): LoginRecoveryCommand {
   const usage = (message?: string) =>
-    new LoginRecoveryUsageError(message ? `${message}\n${USAGE}` : USAGE);
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch {
-    throw usage("unknown option or argument, or an option without its value");
-  }
+    new LoginRecoveryUsageError(withUsage(USAGE, message));
+  const parsed = readArgs(
+    argv,
+    {
+      id: { type: "string" },
+      all: { type: "boolean" },
+      email: { type: "string" },
+    },
+    () => usage(UNREADABLE_ARGS),
+  );
   const [command, ...extra] = parsed.positionals;
   const { id, all, email } = parsed.values;
   if (extra.length > 0) throw usage();
@@ -96,19 +99,6 @@ export function parseLoginRecoveryCommand(
     default:
       throw usage();
   }
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
-      id: { type: "string" },
-      all: { type: "boolean" },
-      email: { type: "string" },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 export type LoginRecoveryIo = {

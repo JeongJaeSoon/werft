@@ -1,14 +1,18 @@
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import {
+  createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
   type Database,
   recordEgressDenial,
+  SOURCE_ADDRESS_CHANGED,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createEgressForwardService,
+  type EgressForwardMove,
   type EgressForwardService,
+  egressClientAddressOf,
   hashToken,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -37,11 +41,18 @@ const questionSchema = z
     token: z.string().min(1).max(512),
     host: z.string().refine((host) => isIP(host) !== 0 || DNS_NAME.test(host)),
     port: z.number().int().min(1).max(65_535),
-    // The connection's peer. Only its shape is read: nothing is bound to it.
+    // The connection's peer: the token is held to the first that asks.
     client: z
       .string()
       .max(64)
-      .refine((client) => isIP(client) !== 0),
+      .transform((client, context) => {
+        const address = egressClientAddressOf(client);
+        if (address === null) {
+          context.addIssue({ code: "custom", message: "not an address" });
+          return z.NEVER;
+        }
+        return address;
+      }),
   })
   .strict();
 
@@ -52,6 +63,27 @@ function problem(
   headers: Record<string, string> = {},
 ): Response {
   return Response.json({ error: { code, message } }, { status, headers });
+}
+
+/**
+ * The security audit's line for a revoked token: both addresses, which the
+ * owner's receipt leaves out as the installation's own network.
+ */
+export function egressTokenRevokedLine(
+  move: EgressForwardMove,
+): [string, Record<string, unknown>] {
+  return [
+    "Egress token revoked: its source address changed",
+    {
+      attempt_id: move.attemptId,
+      session_id: move.sessionId,
+      first_address: move.firstAddress,
+      other_address: move.otherAddress,
+      host: move.host,
+      port: move.port,
+      reason: SOURCE_ADDRESS_CHANGED,
+    },
+  ];
 }
 
 const unavailable = (message: string): Response =>
@@ -96,7 +128,7 @@ export function createEgressForwardHandler(deps: {
     if (!parsed.success) {
       return problem(400, "VALIDATION_ERROR", "Not a forward question");
     }
-    const { token, host, port } = parsed.data;
+    const { token, host, port, client } = parsed.data;
     const started = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
@@ -107,7 +139,12 @@ export function createEgressForwardHandler(deps: {
     });
     try {
       const outcome = await Promise.race([
-        deps.service.answer({ tokenHash: hashToken(token), host, port }),
+        deps.service.answer({
+          tokenHash: hashToken(token),
+          host,
+          port,
+          client,
+        }),
         late,
       ]);
       const fields = {
@@ -164,6 +201,8 @@ export function routeEgressReports(
   const forward = createEgressForwardHandler({
     service: createEgressForwardService({
       read: createPostgresEgressForwardRead(db),
+      binding: createPostgresEgressForwardBinding(db),
+      revoked: (move) => logger.warn(...egressTokenRevokedLine(move)),
       credentialRoute: credential.route,
       credentialHosts: credential.hosts,
       installationHosts: deps.installationHosts,

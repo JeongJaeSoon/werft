@@ -6,6 +6,11 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
+import {
+  budgetChoiceOfCall,
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
+} from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
@@ -177,7 +182,11 @@ export {
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export { createPostgresEgressDestinationStore } from "./sessions/egress-destinations.ts";
-export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
+export {
+  createPostgresEgressForwardBinding,
+  createPostgresEgressForwardRead,
+  SOURCE_ADDRESS_CHANGED,
+} from "./sessions/egress-forward.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
@@ -270,6 +279,22 @@ export const createProviderExchangeLedger = (
     ...options,
     settleEstimated: settleEstimatedIn,
   });
+
+/** What an exchange's open holds its call on and keeps its refusal in. */
+export const providerExchangeStores = (
+  db: Database,
+  options: Parameters<typeof createProviderExchangeLedger>[1],
+) => ({
+  ledger: createProviderExchangeLedger(db, options),
+  budgetOf: (call: Parameters<typeof budgetChoiceOfCall>[1]) =>
+    budgetChoiceOfCall(db, call),
+  recordAccountRefusal: (
+    refusal: Parameters<typeof recordBudgetAccountRefusal>[1],
+  ) => recordBudgetAccountRefusal(db, refusal),
+  recordSessionRefusal: (
+    refusal: Parameters<typeof recordSessionLimitRefusal>[1],
+  ) => recordSessionLimitRefusal(db, refusal),
+});
 
 /**
  * The session reads: a deleted source withholds what it gave, a task's
