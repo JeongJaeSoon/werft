@@ -1614,13 +1614,13 @@ console.log("TLS " + response.status + " " + (await response.text()));
       await Bun.sleep(500);
     }
     console.log(
-      `94S-344: ${allowedName} ${oldAddress} -> ${newAddress}; proxy back after ${proxyAfterMs}ms, S3 handler after ${handlerAfterMs}ms; node:dns still answers ${last?.cares}`,
+      `94S-344: ${allowedName} ${oldAddress} -> ${newAddress}; proxy back after ${proxyAfterMs}ms, S3 handler after ${handlerAfterMs}ms; node:dns answers ${last?.cares}`,
     );
     expect(proxyAfterMs).toBeDefined();
     expect(handlerAfterMs).toBeDefined();
-    // The control: node:dns in the same process still hands out the old
-    // address, so this run did reproduce the cache the fix steps around.
-    expect(last?.cares).toBe(oldAddress);
+    // No control on node:dns: up to Bun 1.3.14 it kept handing out the old
+    // address, which showed the run reproduced the cache the fix steps
+    // around; Bun 1.4.5's follows the new one, so it shows nothing either way.
   }, 240_000);
 });
 

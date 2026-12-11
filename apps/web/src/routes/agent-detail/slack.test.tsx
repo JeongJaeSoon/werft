@@ -2855,7 +2855,8 @@ describe("Slack management", () => {
     // Slack's check lands in the next read: the notice goes, no reload.
     read = { state: "verified", checked_at: AT, url: SENT };
     await act(() => appQuery().fetch());
-    expect(screen.queryByText(LOCK)).toBeNull();
+    // The query tells its observers on a timer of its own, after act.
+    await waitFor(() => expect(screen.queryByText(LOCK)).toBeNull());
     expect(new Set(intervals())).toEqual(new Set([false]));
   });
 
