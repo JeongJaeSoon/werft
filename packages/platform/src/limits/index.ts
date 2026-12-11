@@ -43,4 +43,5 @@ export type {
   MeteredCallSettle,
   MeteredCalls,
 } from "./ports/metered-call-gate.ts";
+export type { ProviderExchangeOpenResult } from "./ports/provider-exchange-ledger.ts";
 export type { ProviderCallGrade } from "./provider-call-grade.ts";
