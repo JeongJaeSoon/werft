@@ -30,7 +30,10 @@ export const UNCARRIED_CLAIMS: Record<Uncarried["outcome"], string> = {
     "The session's skills need a plugin renamed and this worker does not rename plugins yet",
 };
 
-/** The claim's announced capabilities that decide which sessions it may bind. */
+/**
+ * The claim's announced capabilities that decide which sessions it may bind,
+ * and how its `egress_report` token is issued.
+ */
 export function claimCapabilitiesOf(
   capabilities: WorkerCapabilities | undefined,
 ): Pick<
@@ -41,6 +44,7 @@ export function claimCapabilitiesOf(
   | "workspaceMcpOrdered"
   | "qualifiedExtensionNames"
   | "renamedExtensionPlugins"
+  | "egressStartBind"
 > {
   const on = <K extends string>(key: K, announced: true | undefined) =>
     announced === true ? ({ [key]: true } as { [P in K]: true }) : {};
@@ -51,5 +55,6 @@ export function claimCapabilitiesOf(
     ...on("workspaceMcpOrdered", capabilities?.workspace_mcp_ordered),
     ...on("qualifiedExtensionNames", capabilities?.qualified_extension_names),
     ...on("renamedExtensionPlugins", capabilities?.renamed_extension_plugins),
+    ...on("egressStartBind", capabilities?.egress_start_bind),
   };
 }

@@ -4,6 +4,7 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
+import { createEgressBind } from "./egress-bind.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
@@ -29,7 +30,7 @@ import {
 } from "./proxy-sockets.ts";
 import type { ClientState, Lane, UpstreamAttempt } from "./proxy-state.ts";
 import { resendable } from "./proxy-state.ts";
-import { describe, loggedHost, nameable, reasonPhrase } from "./proxy-words.ts";
+import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import { MAX_CLIENT_HELLO_BYTES, parseClientHelloSni } from "./tls.ts";
@@ -189,6 +190,7 @@ export async function startEgressProxy(
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
   const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
+  const bindToken = createEgressBind(options.forwardAllow);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
@@ -653,6 +655,11 @@ export async function startEgressProxy(
     const closed = (): boolean => socket.data.phase === "closed";
     if (request.kind === "health") {
       reply(socket, 200, health);
+      return;
+    }
+    if (request.kind === "bind") {
+      const answer = await bindToken(request.proxyAuthorization, state.remote);
+      if (!closed()) reply(socket, answer.status, answer.message, answer.head);
       return;
     }
     if (request.kind === "invalid") {
@@ -1453,17 +1460,9 @@ export async function startEgressProxy(
     message: string,
     head = "",
   ): void {
-    const body = `${message}\n`;
     socket.data.phase = "closed";
     clearHeadTimer(socket.data);
-    socket.end(
-      `HTTP/1.1 ${status} ${reasonPhrase(status)}\r\n` +
-        "content-type: text/plain; charset=utf-8\r\n" +
-        head +
-        `content-length: ${new TextEncoder().encode(body).byteLength}\r\n` +
-        "connection: close\r\n\r\n" +
-        body,
-    );
+    socket.end(plainReply(status, message, head));
   }
 
   logger.info("Egress proxy listening", {

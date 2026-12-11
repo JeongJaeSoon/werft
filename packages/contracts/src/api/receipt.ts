@@ -307,9 +307,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // the person acknowledged an internal-network address.
   "allow_egress_destination",
   "remove_egress_destination",
-  // An attempt's egress token asked about from a second source address and
-  // revoked: its allowed addresses are closed for the rest of the attempt.
-  // The attempt, why (`source_address_changed`) and the host:port asked.
+  // An attempt's egress token asked about or bound from a second source
+  // address and revoked: its allowed addresses are closed for the rest of the
+  // attempt. The attempt, why (`source_address_changed`) and where (`via`:
+  // `forward` with the host:port asked, or the worker's `start_bind`).
   "revoke_egress_token",
   // An admin's delete of one channel conversation's records (engagements,
   // channel summary, buffer), from the operator CLI: counts only.

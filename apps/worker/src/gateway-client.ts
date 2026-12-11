@@ -61,6 +61,11 @@ import {
   workerReadyResponseSchema,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import {
+  claimWithBoundToken,
+  type EgressBindOutcome,
+  type EgressBindWarn,
+} from "./egress-bind.ts";
 import { messageOf as message } from "./message-of.ts";
 
 import type { WorkerGatewaySession } from "./worker-host.ts";
@@ -87,6 +92,7 @@ const REFUSABLE_CAPABILITIES = [
   "repository_instructions",
   "agent_memory",
   "boundary_stop",
+  "egress_start_bind",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.
@@ -101,6 +107,13 @@ export type HttpWorkerGatewayClientOptions = {
   credential: string;
   fetch?: FetchLike;
   requestTimeoutMs: number;
+  /**
+   * Binds a claim's `egress_report` token through the egress proxy, for a
+   * claim that announced `egress_start_bind` to a server that took it.
+   */
+  egressBind?: (token: string) => Promise<EgressBindOutcome>;
+  /** Where a bind that failed is told. */
+  warn?: EgressBindWarn;
 };
 
 /**
@@ -116,6 +129,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
   private readonly baseUrl: string;
   private readonly call: FetchLike;
   private readonly requestTimeoutMs: number;
+  private readonly egressBind:
+    | ((token: string) => Promise<EgressBindOutcome>)
+    | undefined;
+  private readonly warn: EgressBindWarn;
 
   constructor(options: HttpWorkerGatewayClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
@@ -123,6 +140,8 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     this.call =
       options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.requestTimeoutMs = options.requestTimeoutMs;
+    this.egressBind = options.egressBind;
+    this.warn = options.warn ?? (() => {});
   }
 
   private currentTraceparent: (() => string | undefined) | undefined;
@@ -141,12 +160,22 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     this.unconfirmed = unconfirmed;
   }
 
-  bootstrapClaim(
+  async bootstrapClaim(
     request: BootstrapClaimRequest,
   ): Promise<BootstrapClaimResponse> {
-    return this.withCapabilityFallback(request, (body) =>
+    const claim = await this.withCapabilityFallback(request, (body) =>
       this.post("/bootstrap-claim", body, bootstrapClaimResponseSchema),
     );
+    // A server that refused the key issued the token for the first question
+    // to bind, as one before it did: it goes to the engine as it came.
+    if (
+      this.egressBind === undefined ||
+      request.capabilities?.egress_start_bind !== true ||
+      this.refusedCapabilities.has("egress_start_bind")
+    ) {
+      return claim;
+    }
+    return claimWithBoundToken(claim, this.egressBind, this.warn);
   }
 
   // A control-host older than a capability key refuses the whole body for that
