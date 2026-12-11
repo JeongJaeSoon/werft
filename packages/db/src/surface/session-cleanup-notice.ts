@@ -1,0 +1,62 @@
+import { randomUUID } from "node:crypto";
+import { cleanupNoticeText, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import { sql } from "drizzle-orm";
+import { sessionNoticeThread } from "../access-control/index.ts";
+import { slackOutbox } from "../schema.ts";
+import type { SessionCleanupNotices } from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
+
+/**
+ * The outbox key of the line telling a thread its session is about to be
+ * deleted, before the notice's id: a new id each time a session is told, so
+ * one told again after its notice was let go gets a new line.
+ */
+export const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
+
+/**
+ * Slack's part in the cleanup. The line goes to the session's open thread,
+ * else the one closed last; a session with no thread left, or only revoked
+ * ones, has none to tell. A line that ended any way but sent, or is gone,
+ * failed.
+ */
+export const slackSessionCleanupNotices: SessionCleanupNotices = {
+  async tell(tx, notice) {
+    const link = await sessionNoticeThread(tx, notice.sessionId, "any");
+    if (!link) return false;
+    const locale = link.locale ?? DEFAULT_USER_LOCALE;
+    await tx.insert(slackOutbox).values({
+      id: randomUUID(),
+      workspaceId: link.workspaceId,
+      agentId: link.agentId,
+      slackAppId: link.slackAppId,
+      installationId: link.installationId,
+      kind: "failure_notice",
+      channelId: link.channelId,
+      threadTs: link.threadTs,
+      slackUserId: null,
+      sessionId: notice.sessionId,
+      sessionLinkId: link.id,
+      body: {
+        text: cleanupNoticeText(locale, {
+          task: notice.task,
+          idleDays: notice.idleDays,
+          deleteAfter: notice.deleteAfter,
+        }),
+        locale,
+      },
+      dedupeKey: `${SESSION_CLEANUP_NOTICE_KEY_PREFIX}${notice.noticeId}`,
+    });
+    await wakeSlack(tx, "outbox");
+    return true;
+  },
+
+  outcome(noticeId) {
+    return sql`(SELECT CASE
+        WHEN o.status = 'sent' THEN 'sent'
+        WHEN o.status IN ('pending', 'sending') THEN NULL
+        ELSE 'failed' END
+      FROM (SELECT 1) one
+      LEFT JOIN slack_outbox o
+        ON o.dedupe_key = ${SESSION_CLEANUP_NOTICE_KEY_PREFIX} || ${noticeId}::text)`;
+  },
+};

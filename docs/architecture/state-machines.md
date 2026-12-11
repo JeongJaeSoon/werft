@@ -1,6 +1,6 @@
 # 상태 기계
 
-일곱 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치, 기억 파일, 개인 대화 설정, 작업 제안)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
+여덟 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치, 기억 파일, 개인 대화 설정, 작업 제안, 안 쓰는 세션 정리)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
 
 절에는 세 가지를 적는다.
 
@@ -2054,3 +2054,86 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - turn 하나는 제안을 많아야 하나 낸다. 시험: 저장: "a turn proposes once: its second proposal is a duplicate and writes nothing".
 - 제안과 출처 글 자리는 그 turn과 함께 지워진다. 시험: 저장: "an admin's delete of the conversation's records takes its turns, their proposals and their source refs".
 - 출처 글 자리에는 본문이 없다. 시험: 저장: "a proposal keeps as refs its message and its turn's Slack sources, once each, and no input or text".
+
+## 8. 안 쓰는 세션 정리
+
+설치가 정한 기간 동안 쓰지 않은 세션을 알리고, 가리고, 지우는 표시다. 세션의 admission이나 `dormant_since`와 따로 있다: 한 세션이 내려 둔 채 "알림됨"일 수 있다. 상태는 `session_cleanups.state`이고(`packages/db/src/sessions/schema-cleanups.ts`), 줄이 없으면 쓰는 세션이다.
+
+| 상태 | 뜻 |
+| --- | --- |
+| (줄 없음) | 쓰는 세션 |
+| `notified` | 알림됨. 지울 수 있는 때(`delete_after`)를 기다린다 |
+| `deleted` | 지워짐. 가려졌고 데이터는 그대로다. 세션은 닫히지 않는다: 열려 있던 세션은 열린 채, 닫혀 있던 세션은 닫힌 채다 |
+| `purging`, `purged` | 완전히 지우는 중, 완전히 지움 |
+| `restored` | 되살림. 지우기 전 상태로 돌아왔고, 되살린 때부터 기간을 새로 잰다 |
+
+지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. `deleted` 세션을 읽기 길과 Slack 스레드에서 가리는 일, 되살리기, 완전히 지우기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+
+### 값
+
+| 이름 | 값 | 뜻 |
+| --- | --- | --- |
+| N | 0 또는 30~3650일 | 설치의 기간. 0은 꺼짐. 단계는 그 밖의 값을 문장 하나 돌리기 전에 거절한다 |
+| `SESSION_CLEANUP_NOTICE_DAYS` | 7 | 알림 결과가 확정된 때부터 지울 수 있는 때까지 |
+| `SESSION_CLEANUP_RESTORE_DAYS` | 7 | 지움 표시부터 되살릴 수 있는 기간의 끝까지 |
+| `SESSION_CLEANUP_RUN_EVERY_MS` | 1시간 | 단계가 도는 간격. 모든 replica를 통틀어 한 번 |
+| `SESSION_CLEANUPS_PER_RUN` | 200 | 한 번에 알리는 수, 한 번에 지움 표시하는 수(각각). 넘는 세션은 다음 run이 한다. 재기 전의 시작값이다 |
+
+"썼다" 시각 U는 작업의 시간 규칙이 쓰는 시계 하나다(`turnClock`, 1절 "작업 내림"). 정리는 닫힌 link의 스레드에 온 사람 글도 센다. 되살린 세션은 되살린 때를 바닥값으로 쓴다: U′ = greatest(U, `restored_at`). 알림 줄은 U에 들지 않는다.
+
+지우지 않는 세션(`cleanupKeep`, `packages/db/src/sessions/cleanup-keep.ts`): 사람의 답을 기다리는 세션(열린 요청, 결정을 기다리는 push 요청), 일이 도는 세션(queued·running turn, slot을 쥔 launch, 가라앉는 중인 admission), 복구 결정을 기다리는 세션, 답하지 못한 글을 남기는 중인 스레드의 세션. 닫으면 작업 공간에만 있는 일을 잃는 세션(checkpoint가 마지막 turn을 덮지 못한 `active`, 그대로 resume할 수 없는 `stopped`)도 알리지도 지움 표시하지도 않고 `held`로 센다.
+
+### 전이 표
+
+판정은 모두 세션을 잠근 뒤 같은 SQL로 다시 한다. 누가 일으키나는 모두 reconciler의 단계다(system, `inactive_cleanup`).
+
+| 번호 | 지금 상태 | 다음 상태 | 조건 | 시험(`packages/db/src/sessions/cleanup-sweep.test.ts`) |
+| --- | --- | --- | --- | --- |
+| C1 | (줄 없음) | `notified` | N > 0. U′ ≤ now − (N − 7일). 지우지 않는 세션이 아니다. 같은 transaction에서 줄을 넣고, 세션의 스레드가 있으면 알림 줄을 outbox에 넣는다(`slack_notice` `pending`). 스레드는 열린 primary link, 없으면 가장 늦게 닫힌 것이고, 철회된 link는 세지 않는다. 스레드가 없으면 `no_thread`로 넣고 `delete_after` = now + 7일. 세션 행은 잠그기만 하고 쓰지 않는다 | "the notice goes at the period less seven days, not five seconds before: its row, and one line to its thread", "a session with no thread is told on the console's list alone, and its days run from then", "a closed thread is told too: the line goes to the link closed last" |
+| C2 | `restored` | `notified` | C1과 같다. 같은 줄을 고치고 `notice_id`를 새로 만든다 | 없음(되살리기가 아직 없다. 판정은 `cleanup-verdict.test.ts`의 "a restored session is judged as one with no row, from when it was restored") |
+| C3 | `notified`(`pending`) | 그대로 | outbox 줄이 `sent`면 `sent`, 보낼 수 없게 끝났거나 줄이 없으면 `failed`. 확인한 때를 `notice_settled_at`에 적고 `delete_after` = 그때 + 7일. 아직 가는 중이면 그대로 | "seven days run from when the notice was seen sent, not from when it was queued", "a line that could not go is settled as failed, and its days run from then" |
+| C4 | `notified` | (줄 지움) | U가 줄의 `last_used_at`보다 늦다(알린 뒤 썼다) | "a session spoken to after its notice is let go, and told anew with a new line when it comes due again" |
+| C5 | `notified` | (줄 지움) | N = 0(설정 끔). 한 문장으로 모두 푼다 | "with the setting off nothing is told or deleted, and those told are let go" |
+| C6 | `notified` | (줄 지움) | 기간을 늘려 더는 기한이 아니다: U′ > now − (N − 7일) | "a longer period lets go the notices no longer due, and deletes none within it" |
+| C7 | `notified` | 그대로 | 기간을 줄였다. `delete_after`는 앞당겨지지 않는다 | "a shorter period never brings a notice's days forward" |
+| C8 | `notified` | 그대로 | `delete_after`가 지났지만 지우지 않는 세션이 되었다. `waiting`이나 `held`로 세고 다음 run이 다시 본다 | "a session something keeps is neither told nor deleted, whatever keeps it", "a session told whose workspace holds work no checkpoint covers is not deleted, and is counted held" |
+| C9 | `notified` | `deleted` | `delete_after` ≤ now. `slack_notice`가 `pending`이 아니다. N > 0이고 U′ ≤ now − N. 알린 뒤 쓴 것이 없다. 지우지 않는 세션이 아니다. `deleted_at` = now, `purge_after` = now + 7일, 같은 transaction에서 receipt `delete_inactive_session`. 세션은 닫지 않는다: admission, revision, `updated_at`, link가 그대로다 | "a session deleted is hidden and nothing of it is closed", "its receipt names the system, the period and the times, and nothing a person wrote" |
+| C11 | `deleted` | 그대로 | 설정을 끄거나 기간을 바꿨다. `purge_after`는 그대로 간다 | "the setting turned off does not stop it: a deleted session goes on to its close" |
+| C11b | `deleted` | 그대로(세션이 닫힌다) | `purge_after` ≤ now이고 세션이 열려 있다. 지우지 않는 세션이 아니다. 닫는 잠금 아래에서 상태가 여전히 `deleted`인지 다시 본다. 세션의 닫기(`closeAtomic`)를 actor `{kind: system, by: inactive_cleanup}`으로 부른다. 작업 세션에도 닫은 사유(`task_closed_reason`)는 쓰지 않는다. 닫기가 거절하면 `held`로 세고 다음 run이 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a deleted session already closed is left as it is" |
+
+### 막을 전이
+
+| 전이 | 막는 것 | 시험 |
+| --- | --- | --- |
+| N = 0에서 알리거나 지움 표시한다 | 판정이 꺼짐에서 `notify`와 `delete`를 내지 않는다. 꺼져 있고 볼 줄이 없으면 단계는 sweep 줄도 잡지 않는다 | "with the setting off nothing is told or deleted, and those told are let go", "with the setting off and nothing told or deleted, a run takes no hour and writes nothing" |
+| 기간이 0도 30~3650일도 아니다 | 문장 하나 돌리기 전에 거절한다 | "a period that is neither 0 nor 30 to 3650 whole days is refused before any statement" |
+| 지우지 않는 세션을 알리거나 지움 표시한다 | 잠금 아래 판정이 `wait`를 낸다 | "a session something keeps is neither told nor deleted, whatever keeps it", "a session whose workspace holds work no checkpoint covers is not told, and is counted held" |
+| 알리지 않은 세션을 지움 표시한다 | 판정이 `notified`에서만 `delete`를 낸다 | "a session never told is never deleted, however long unused", `cleanup-verdict.test.ts`의 "deletes only a session told before, never one with no row or restored" |
+| 알림 결과가 확정되기 전, 또는 확정 뒤 7일이 되기 전에 지움 표시한다 | `delete_after`는 확정 때에만 생기고 그때 + 7일이다 | "seven days run from when the notice was seen sent, not from when it was queued" |
+| 알린 뒤 쓴 세션을 지움 표시한다 | 잠금 아래 판정이 `release`를 낸다 | "a session spoken to after its notice is not deleted when its days are out: it is let go" |
+| 한 알림에 줄이 둘 나간다, 한 시간에 두 replica가 돈다 | sweep 줄을 한 문장으로 잡은 replica만 돈다. 줄과 outbox 줄은 한 transaction이고 `session_id`가 PK다 | "two runs at once tell a session once: one takes the hour, one row, one line", "a run within the hour of the last does nothing" |
+| receipt 없이 지움 표시한다 | 상태 바꿈과 receipt가 한 transaction이다 | "no session is deleted without its receipt in the same transaction" |
+| 알림 줄이 시계를 다시 시작한다 | 알림 줄은 U에 들지 않는다 | "the notice line does not start the clock again: a session told stays told" |
+| 되살리기 기간이 끝나기 전에, 또는 되살린 세션을 닫는다 | 닫는 잠금 아래에서 `deleted`이고 `purge_after` ≤ now인지 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a session restored before its days ran out is not closed" |
+| 닫으면 일을 잃는 세션을 닫는다 | 세션의 닫기가 거절한다 | "a deleted session a close would lose work of is left open, and counted held" |
+| dry run에서 무엇이든 쓴다 | reconciler가 dry run에서는 단계를 부르지 않는다 | `apps/control-host/src/reconciler/reconcile.test.ts`의 "a dry run asks every pass not to write and logs what it would do" |
+
+### 지킬 성질
+
+- 지우기 전에 늘 7일을 알린다. `deleted_at`은 `notice_settled_at` + 7일보다 이르지 않다. 시험: "a session is deleted only seven days or more after its notice settled"(쓰기·기다리기·기간 바꾸기·run의 임의 순서).
+- `delete_after`는 한 번 정해지면 움직이지 않는다. 시험: "a notice's delete time, once set, never moves", "a notice's days, once set, are not set again".
+- 지움 표시는 그 세션이 받은 알림 아래에서만 일어난다. 시험: "a session is deleted only under a notice it was seen told with".
+- 알림은 세션 행에 아무것도 쓰지 않는다. 시험: "telling a session writes nothing to its row".
+- 지움 표시는 세션을 닫지 않는다. `deleted` 동안 세션의 행과 link는 그대로다. 시험: "a session deleted is hidden and nothing of it is closed".
+- 한 run이 알리는 수는 `SESSION_CLEANUPS_PER_RUN` 이하이고, 다음 run은 멈춘 곳에서 잇는다. 시험: "a run tells at most its number, and the next goes on from where it stopped".
+- receipt와 로그에는 id, 시각, 수만 있다. 제목, 글, 사람 이름이 없다. 로그 한 줄에는 세션 id도 없다. 시험: "its receipt names the system, the period and the times, and nothing a person wrote", `reconcile.test.ts`의 "runs one bounded batch and logs the affected session IDs"(정리 줄의 칸은 수뿐이다).
+- 판정 함수는 표의 모든 칸과 맞는다. 시험: `cleanup-verdict.test.ts`의 "answers as the transition table, row by row, for all 1920".
+
+### 알려진 한계
+
+- 스레드 글은 세션을 잠그지 않고 들어온다. 잠금 아래 판정 뒤에 커밋된 글은 막 지움 표시된 세션에 온 글이 된다. 데이터는 7일 남는다.
+- 알림이 풀린 뒤에도 이미 outbox에 든 줄은 나갈 수 있다. 기간을 늘리거나 꺼서 풀린 세션의 스레드에는 "지워져요" 줄이 그대로 남는다.
+- 알림 줄의 날짜는 줄을 넣은 때 + 7일이다. 실제로 지울 수 있는 때는 줄이 나간 것을 확인한 때 + 7일이라 그보다 이르지 않다.
+- 한 시간에 200개씩 알리므로, 처음 켠 설치의 오래된 세션 5만 개는 열흘쯤 걸린다.
+- 기한이 된 알림과 닫을 세션은 run마다 무작위로 200개씩 고른다. 계속 남는 세션(`held`, `waiting`)이 다른 세션을 밀어내지 않게 하려는 것이다.
+- 복구 결정을 기다리는 세션 가운데 작업이 아닌 것, 그리고 닫으면 일을 잃는 세션은 정리되지 않고 남는다. 작업의 시간 규칙에서도 남는 세션이다.

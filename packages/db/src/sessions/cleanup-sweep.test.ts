@@ -1,0 +1,833 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  SESSION_CLEANUPS_PER_RUN,
+  type SessionCleanupApplied,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { sessions, turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
+import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
+import {
+  createPostgresSessionCleanup,
+  DELETE_INACTIVE_SESSION,
+} from "./cleanup-sweep.ts";
+
+const SECOND = 1_000;
+const HOUR = 3_600 * SECOND;
+const DAY = 24 * HOUR;
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const cleanup = () =>
+  createPostgresSessionCleanup(
+    db,
+    slackSessionCloseParticipation,
+    slackSessionCleanupNotices,
+  );
+
+/** One run, as the first of its hour. */
+async function run(
+  periodDays: number,
+  onFailure?: (error: unknown) => void,
+): Promise<SessionCleanupApplied | null> {
+  await db.execute(sql`
+    UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'`);
+  return cleanup().apply(periodDays, onFailure);
+}
+
+/** Lets `ms` go by for every session: all they and their notices hold moves back. */
+async function pass(ms: number) {
+  const by = sql`make_interval(secs => ${ms / SECOND})`;
+  await db.execute(sql`
+    UPDATE sessions SET created_at = created_at - ${by},
+      last_turn_at = last_turn_at - ${by}`);
+  await db.execute(sql`
+    UPDATE turns SET created_at = created_at - ${by},
+      started_at = started_at - ${by}, ended_at = ended_at - ${by}`);
+  await db.execute(sql`
+    UPDATE session_cleanups SET last_used_at = last_used_at - ${by},
+      notified_at = notified_at - ${by},
+      notice_settled_at = notice_settled_at - ${by},
+      delete_after = delete_after - ${by}, deleted_at = deleted_at - ${by},
+      purge_after = purge_after - ${by}, restored_at = restored_at - ${by}`);
+  await db.execute(sql`
+    UPDATE session_cleanup_sweep
+    SET after_created_at = after_created_at - ${by}`);
+}
+
+/** A person's use of the session now. */
+const use = (sessionId: string) =>
+  db.execute(sql`
+    UPDATE sessions SET last_turn_at = now() WHERE id = ${sessionId}::uuid`);
+
+/**
+ * A session whose one turn completed `idleMs` ago and nothing since, in
+ * `admissionState`: closed as most long unused are, or paused, open work a
+ * close may end.
+ */
+async function idleSession(
+  idleMs: number,
+  admissionState: "closed" | "paused" | "active" = "closed",
+): Promise<string> {
+  const { sessionId } = await newPartitionedSession(
+    db,
+    `sweep-${randomUUID()}`,
+  );
+  const usedAt = new Date(Date.now() - idleMs);
+  await db
+    .update(sessions)
+    .set({
+      createdAt: new Date(usedAt.getTime() - DAY),
+      lastTurnAt: usedAt,
+      admissionState,
+      ...(admissionState === "closed" ? { status: "stopped" as const } : {}),
+    })
+    .where(eq(sessions.id, sessionId));
+  await db
+    .update(turns)
+    .set({
+      status: "completed",
+      createdAt: usedAt,
+      startedAt: usedAt,
+      endedAt: usedAt,
+    })
+    .where(eq(turns.sessionId, sessionId));
+  return sessionId;
+}
+
+/**
+ * Makes the session active with its turn delivered to an engine and no
+ * checkpoint since: work only its workspace holds, which a close refuses.
+ */
+async function workUncovered(sessionId: string) {
+  await db
+    .update(sessions)
+    .set({ admissionState: "active" })
+    .where(eq(sessions.id, sessionId));
+  await db.execute(sql`
+    UPDATE turns SET delivery_started_at = started_at
+    WHERE session_id = ${sessionId}::uuid`);
+}
+
+/** Sessions long closed with nothing but their row, made `count` at once. */
+async function bareSessions(count: number, idleMs: number): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO sessions (id, owner_id, repository_mode, status,
+      admission_state, created_at)
+    SELECT gen_random_uuid(), ${randomUUID()}, 'none', 'stopped', 'closed',
+      now() - make_interval(secs => ${idleMs / SECOND}) - n * interval '1 second'
+    FROM generate_series(1, ${count}::int) n`);
+}
+
+type CleanupRow = {
+  state: string;
+  notice_id: string;
+  slack_notice: string;
+  period_days: number;
+  delete_after: Date | string | null;
+  notice_settled_at: Date | string | null;
+  deleted_at: Date | string | null;
+  purge_after: Date | string | null;
+};
+
+async function rowOf(sessionId: string): Promise<CleanupRow | undefined> {
+  const [row] = rowsOf<CleanupRow>(
+    await db.execute(sql`
+      SELECT state, notice_id, slack_notice, period_days, delete_after,
+        notice_settled_at, deleted_at, purge_after
+      FROM session_cleanups WHERE session_id = ${sessionId}::uuid`),
+  );
+  return row;
+}
+
+const linesOf = async (sessionId: string) =>
+  rowsOf<{ dedupe_key: string; kind: string; text: string; status: string }>(
+    await db.execute(sql`
+      SELECT dedupe_key, kind, body ->> 'text' AS text, status
+      FROM slack_outbox
+      WHERE session_id = ${sessionId}::uuid
+        AND dedupe_key LIKE 'session_cleanup_notice:%'
+      ORDER BY seq`),
+  );
+
+/** The outbox ends the session's pending lines as `status`. */
+const lineEnds = (sessionId: string, status: "sent" | "failed") =>
+  db.execute(sql`
+    UPDATE slack_outbox SET status = ${status}
+    WHERE session_id = ${sessionId}::uuid AND status = 'pending'`);
+
+const receiptsOf = async (sessionId: string) =>
+  rowsOf<{ status: string; actor: unknown; result: Record<string, unknown> }>(
+    await db.execute(sql`
+      SELECT status, actor, result FROM receipts
+      WHERE operation = ${DELETE_INACTIVE_SESSION}
+        AND target_ref ->> 'session_id' = ${sessionId}`),
+  );
+
+const ms = (value: Date | string | null) =>
+  value === null ? Number.NaN : new Date(value).getTime();
+
+/**
+ * Tells the session and, where it has a thread, has its line seen sent; its
+ * notice days start.
+ */
+async function toldAndSent(sessionId: string, periodDays: number) {
+  expect((await run(periodDays))?.notified).toBe(1);
+  if ((await linesOf(sessionId)).length > 0) {
+    await lineEnds(sessionId, "sent");
+    await run(periodDays);
+  }
+  expect((await rowOf(sessionId))?.slack_notice).not.toBe("pending");
+}
+
+describe("telling a session long unused", () => {
+  test("the notice goes at the period less seven days, not five seconds before: its row, and one line to its thread", async () => {
+    const sessionId = await idleSession(23 * DAY - 5 * SECOND);
+    await fixtureSessionThread(db, sessionId);
+
+    expect(await run(30)).toMatchObject({ notified: 0, waiting: 0 });
+    expect(await rowOf(sessionId)).toBeUndefined();
+
+    await pass(10 * SECOND);
+    expect(await run(30)).toMatchObject({ periodDays: 30, notified: 1 });
+    expect(await rowOf(sessionId)).toMatchObject({
+      state: "notified",
+      slack_notice: "pending",
+      period_days: 30,
+      delete_after: null,
+    });
+    const lines = await linesOf(sessionId);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.kind).toBe("failure_notice");
+    expect(lines[0]?.text).toContain("23");
+    expect(lines[0]?.text).toContain("<!date^");
+
+    // Told once: the next run tells it nothing more.
+    expect(await run(30)).toMatchObject({ notified: 0 });
+    expect(await linesOf(sessionId)).toHaveLength(1);
+  });
+
+  test("telling a session writes nothing to its row", async () => {
+    const sessionId = await idleSession(40 * DAY, "paused");
+    await fixtureSessionThread(db, sessionId);
+    const read = async () =>
+      rowsOf(
+        await db.execute(sql`
+          SELECT admission_state, status, revision, lease_epoch, updated_at,
+            dormant_since, last_turn_at
+          FROM sessions WHERE id = ${sessionId}::uuid`),
+      );
+    const before = await read();
+    expect((await run(30))?.notified).toBe(1);
+    expect(await read()).toEqual(before);
+  });
+
+  test("a session with no thread is told on the console's list alone, and its days run from then", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    expect((await run(30))?.notified).toBe(1);
+    const row = await rowOf(sessionId);
+    expect(row).toMatchObject({ state: "notified", slack_notice: "no_thread" });
+    expect(
+      ms(row?.delete_after ?? null) - ms(row?.notice_settled_at ?? null),
+    ).toBe(7 * DAY);
+    expect(await linesOf(sessionId)).toEqual([]);
+  });
+
+  test("a session whose only thread was revoked has none to tell", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    const { linkId } = await fixtureSessionThread(db, sessionId);
+    await db.execute(sql`
+      UPDATE session_links SET revoked_at = now() WHERE id = ${linkId}::uuid`);
+    expect((await run(30))?.notified).toBe(1);
+    expect((await rowOf(sessionId))?.slack_notice).toBe("no_thread");
+    expect(await linesOf(sessionId)).toEqual([]);
+  });
+
+  test("a closed thread is told too: the line goes to the link closed last", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    const { linkId } = await fixtureSessionThread(db, sessionId);
+    await db.execute(sql`
+      UPDATE session_links SET closed_at = now() - interval '39 days',
+        closed_reason = 'completed'
+      WHERE id = ${linkId}::uuid`);
+    expect((await run(30))?.notified).toBe(1);
+    expect(await linesOf(sessionId)).toHaveLength(1);
+  });
+
+  test("a session something keeps is neither told nor deleted, whatever keeps it", async () => {
+    const keeps: [string, (sessionId: string) => Promise<unknown>][] = [
+      [
+        "a person's answer",
+        (sessionId) =>
+          db.execute(sql`
+            INSERT INTO pending_requests (request_id, session_id, turn_id,
+              attempt_id, kind, payload, input_hash, expires_at)
+            SELECT ${`req-${randomUUID()}`}, t.session_id, t.id,
+              ${randomUUID()}, 'question', '{}'::jsonb, ${randomUUID()},
+              now() + interval '1 day'
+            FROM turns t WHERE t.session_id = ${sessionId}::uuid`),
+      ],
+      [
+        "work running",
+        (sessionId) =>
+          db.execute(sql`
+            INSERT INTO worker_launches (execution_id, generation, session_id,
+              backend)
+            VALUES (${`exec-${randomUUID()}`}, 1, ${sessionId}::uuid,
+              'local-docker')`),
+      ],
+      [
+        "a recovery decision",
+        (sessionId) =>
+          db.execute(sql`
+            UPDATE sessions SET admission_state = 'recovery_required'
+            WHERE id = ${sessionId}::uuid`),
+      ],
+    ];
+    for (const [what, keep] of keeps) {
+      // Never told while kept.
+      const untold = await idleSession(40 * DAY, "paused");
+      await keep(untold);
+      expect([what, await run(30)]).toEqual([
+        what,
+        expect.objectContaining({ notified: 0, waiting: 1 }),
+      ]);
+      expect(await rowOf(untold)).toBeUndefined();
+      await db.execute(sql`
+        UPDATE sessions SET last_turn_at = now() WHERE id = ${untold}::uuid`);
+
+      // Told, its days out, then kept: not deleted.
+      const told = await idleSession(40 * DAY, "paused");
+      expect((await run(30))?.notified).toBe(1);
+      await pass(7 * DAY + HOUR);
+      await keep(told);
+      expect([what, await run(30)]).toEqual([
+        what,
+        expect.objectContaining({ deleted: 0, waiting: 1 }),
+      ]);
+      expect((await rowOf(told))?.state).toBe("notified");
+      await db.execute(sql`
+        DELETE FROM session_cleanups WHERE session_id = ${told}::uuid`);
+      await db.execute(sql`
+        UPDATE sessions SET last_turn_at = now() WHERE id = ${told}::uuid`);
+    }
+  });
+
+  test("a session whose workspace holds work no checkpoint covers is not told, and is counted held", async () => {
+    const sessionId = await idleSession(40 * DAY, "active");
+    await workUncovered(sessionId);
+    expect(await run(30)).toMatchObject({ notified: 0, held: 1 });
+    expect(await rowOf(sessionId)).toBeUndefined();
+  });
+
+  test("a run tells at most its number, and the next goes on from where it stopped", async () => {
+    await bareSessions(SESSION_CLEANUPS_PER_RUN + 5, 40 * DAY);
+    const told = async () =>
+      Number(
+        rowsOf<{ n: number }>(
+          await db.execute(sql`
+            SELECT count(*)::int AS n FROM session_cleanups`),
+        )[0]?.n,
+      );
+    expect((await run(30))?.notified).toBe(SESSION_CLEANUPS_PER_RUN);
+    expect(await told()).toBe(SESSION_CLEANUPS_PER_RUN);
+    expect((await run(30))?.notified).toBe(5);
+    expect(await told()).toBe(SESSION_CLEANUPS_PER_RUN + 5);
+    // All read: the next run starts over and finds none left to tell.
+    expect((await run(30))?.notified).toBe(0);
+  });
+});
+
+describe("one run an hour, on one replica", () => {
+  test("two runs at once tell a session once: one takes the hour, one row, one line", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await fixtureSessionThread(db, sessionId);
+    await db.execute(sql`
+      INSERT INTO session_cleanup_sweep (id, last_run_at)
+      VALUES (true, now() - interval '2 hours')`);
+    const runs = await Promise.all([cleanup().apply(30), cleanup().apply(30)]);
+    expect(runs.filter((applied) => applied === null)).toHaveLength(1);
+    expect(runs.find((applied) => applied !== null)?.notified).toBe(1);
+    expect(await linesOf(sessionId)).toHaveLength(1);
+  });
+
+  test("a run within the hour of the last does nothing", async () => {
+    await idleSession(40 * DAY);
+    await db.execute(sql`
+      INSERT INTO session_cleanup_sweep (id, last_run_at)
+      VALUES (true, now() - interval '59 minutes')`);
+    expect(await cleanup().apply(30)).toBeNull();
+    await db.execute(sql`
+      UPDATE session_cleanup_sweep SET last_run_at = now() - interval '61 minutes'`);
+    expect((await cleanup().apply(30))?.notified).toBe(1);
+  });
+
+  test("with the setting off and nothing told or deleted, a run takes no hour and writes nothing", async () => {
+    await idleSession(400 * DAY);
+    expect(await cleanup().apply(0)).toBeNull();
+    expect(
+      rowsOf(await db.execute(sql`SELECT 1 FROM session_cleanup_sweep`)),
+    ).toEqual([]);
+    expect(
+      rowsOf(await db.execute(sql`SELECT 1 FROM session_cleanups`)),
+    ).toEqual([]);
+  });
+
+  test("a period that is neither 0 nor 30 to 3650 whole days is refused before any statement", async () => {
+    for (const period of [1, 29, 3651, 30.5, -1, Number.NaN]) {
+      await expect(cleanup().apply(period)).rejects.toThrow(RangeError);
+    }
+    expect(
+      rowsOf(await db.execute(sql`SELECT 1 FROM session_cleanup_sweep`)),
+    ).toEqual([]);
+  });
+});
+
+describe("a notice's days", () => {
+  test("seven days run from when the notice was seen sent, not from when it was queued", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await fixtureSessionThread(db, sessionId);
+    expect((await run(30))?.notified).toBe(1);
+
+    // Three days in the outbox: no days run, and nothing is deleted.
+    await pass(3 * DAY);
+    await pass(7 * DAY);
+    expect(await run(30)).toMatchObject({ deleted: 0 });
+    expect(await rowOf(sessionId)).toMatchObject({
+      state: "notified",
+      slack_notice: "pending",
+      delete_after: null,
+    });
+
+    await lineEnds(sessionId, "sent");
+    await run(30);
+    const settled = await rowOf(sessionId);
+    expect(settled).toMatchObject({ state: "notified", slack_notice: "sent" });
+    expect(
+      ms(settled?.delete_after ?? null) -
+        ms(settled?.notice_settled_at ?? null),
+    ).toBe(7 * DAY);
+
+    await pass(7 * DAY - HOUR);
+    expect(await run(30)).toMatchObject({ deleted: 0 });
+    expect((await rowOf(sessionId))?.state).toBe("notified");
+
+    await pass(2 * HOUR);
+    expect(await run(30)).toMatchObject({ deleted: 1 });
+    expect((await rowOf(sessionId))?.state).toBe("deleted");
+  });
+
+  test("a line that could not go is settled as failed, and its days run from then", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await fixtureSessionThread(db, sessionId);
+    expect((await run(30))?.notified).toBe(1);
+    await lineEnds(sessionId, "failed");
+    await run(30);
+    const row = await rowOf(sessionId);
+    expect(row).toMatchObject({ state: "notified", slack_notice: "failed" });
+    expect(
+      ms(row?.delete_after ?? null) - ms(row?.notice_settled_at ?? null),
+    ).toBe(7 * DAY);
+  });
+
+  test("a notice's days, once set, are not set again", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await fixtureSessionThread(db, sessionId);
+    await toldAndSent(sessionId, 30);
+    const first = await rowOf(sessionId);
+    await pass(DAY);
+    await run(30);
+    const later = await rowOf(sessionId);
+    expect(ms(later?.delete_after ?? null)).toBe(
+      ms(first?.delete_after ?? null) - DAY,
+    );
+  });
+
+  test("a session spoken to after its notice is let go, and told anew with a new line when it comes due again", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await fixtureSessionThread(db, sessionId);
+    await toldAndSent(sessionId, 30);
+    const first = await rowOf(sessionId);
+
+    await use(sessionId);
+    expect(await run(30)).toMatchObject({ released: 1, notified: 0 });
+    expect(await rowOf(sessionId)).toBeUndefined();
+
+    await pass(23 * DAY + HOUR);
+    expect(await run(30)).toMatchObject({ notified: 1 });
+    const second = await rowOf(sessionId);
+    expect(second?.notice_id).not.toBe(first?.notice_id);
+    expect(second?.slack_notice).toBe("pending");
+    const lines = await linesOf(sessionId);
+    expect(lines).toHaveLength(2);
+    expect(new Set(lines.map((line) => line.dedupe_key)).size).toBe(2);
+  });
+
+  test("a session spoken to after its notice is not deleted when its days are out: it is let go", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await toldAndSent(sessionId, 30);
+    await pass(7 * DAY + HOUR);
+    await use(sessionId);
+    expect(await run(30)).toMatchObject({ deleted: 0, released: 1 });
+    expect(await rowOf(sessionId)).toBeUndefined();
+    expect(await receiptsOf(sessionId)).toEqual([]);
+  });
+
+  test("the notice line does not start the clock again: a session told stays told", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await fixtureSessionThread(db, sessionId);
+    await toldAndSent(sessionId, 30);
+    expect(await run(30)).toMatchObject({ released: 0 });
+    expect((await rowOf(sessionId))?.state).toBe("notified");
+  });
+
+  test("with the setting off nothing is told or deleted, and those told are let go", async () => {
+    const told = await idleSession(40 * DAY);
+    await toldAndSent(told, 30);
+    await pass(7 * DAY + HOUR);
+    const untold = await idleSession(400 * DAY);
+
+    expect(await run(0)).toMatchObject({
+      periodDays: 0,
+      notified: 0,
+      deleted: 0,
+      released: 1,
+    });
+    expect(await rowOf(told)).toBeUndefined();
+    expect(await rowOf(untold)).toBeUndefined();
+    expect(await receiptsOf(told)).toEqual([]);
+  });
+
+  test("a longer period lets go the notices no longer due, and deletes none within it", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await toldAndSent(sessionId, 30);
+    await pass(7 * DAY + HOUR);
+    // Unused 47 days and its notice days out, but the period is now 90.
+    expect(await run(90)).toMatchObject({ deleted: 0, released: 1 });
+    expect(await rowOf(sessionId)).toBeUndefined();
+  });
+
+  test("a shorter period never brings a notice's days forward", async () => {
+    const sessionId = await idleSession(100 * DAY);
+    await toldAndSent(sessionId, 90);
+    const before = await rowOf(sessionId);
+    await pass(DAY);
+    expect(await run(30)).toMatchObject({ deleted: 0, released: 0 });
+    const after = await rowOf(sessionId);
+    expect(after?.state).toBe("notified");
+    expect(ms(after?.delete_after ?? null)).toBe(
+      ms(before?.delete_after ?? null) - DAY,
+    );
+  });
+});
+
+describe("deleting a session told", () => {
+  test("a session deleted is hidden and nothing of it is closed", async () => {
+    const sessionId = await idleSession(40 * DAY, "paused");
+    const { linkId } = await fixtureSessionThread(db, sessionId);
+    await toldAndSent(sessionId, 30);
+    await pass(7 * DAY + HOUR);
+    const read = async () =>
+      rowsOf(
+        await db.execute(sql`
+          SELECT s.admission_state, s.status, s.revision, s.lease_epoch,
+            s.updated_at, s.dormant_since, s.task_closed_reason,
+            (SELECT l.closed_at FROM session_links l
+              WHERE l.id = ${linkId}::uuid) AS link_closed_at
+          FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+      );
+    const before = await read();
+
+    expect(await run(30)).toMatchObject({ deleted: 1, closed: 0 });
+    const row = await rowOf(sessionId);
+    expect(row?.state).toBe("deleted");
+    expect(ms(row?.purge_after ?? null) - ms(row?.deleted_at ?? null)).toBe(
+      7 * DAY,
+    );
+    expect(await read()).toEqual(before);
+    expect(before[0]).toMatchObject({
+      admission_state: "paused",
+      link_closed_at: null,
+    });
+  });
+
+  test("its receipt names the system, the period and the times, and nothing a person wrote", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await db
+      .update(sessions)
+      .set({ title: "a title a person gave" })
+      .where(eq(sessions.id, sessionId));
+    await toldAndSent(sessionId, 30);
+    await pass(7 * DAY + HOUR);
+    expect(await run(30)).toMatchObject({ deleted: 1 });
+
+    const receipts = await receiptsOf(sessionId);
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({ status: "succeeded", actor: null });
+    expect(Object.keys(receipts[0]?.result ?? {}).sort()).toEqual([
+      "admission_state",
+      "by",
+      "deleted_at",
+      "last_used_at",
+      "notified_at",
+      "period_days",
+      "purge_after",
+      "slack_notice",
+    ]);
+    expect(receipts[0]?.result).toMatchObject({
+      by: "inactive_cleanup",
+      period_days: 30,
+      slack_notice: "no_thread",
+      admission_state: "closed",
+    });
+    expect(JSON.stringify(receipts[0])).not.toContain("a title");
+
+    // Deleted once: a later run writes no second receipt.
+    await run(30);
+    expect(await receiptsOf(sessionId)).toHaveLength(1);
+  });
+
+  test("no session is deleted without its receipt in the same transaction", async () => {
+    const sessionId = await idleSession(40 * DAY);
+    await toldAndSent(sessionId, 30);
+    await pass(7 * DAY + HOUR);
+    await client.exec(`
+      CREATE FUNCTION refuse_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'no receipt'; END $$;
+      CREATE TRIGGER refuse_receipt BEFORE INSERT ON receipts
+        FOR EACH ROW WHEN (NEW.operation = '${DELETE_INACTIVE_SESSION}')
+        EXECUTE FUNCTION refuse_receipt();`);
+    const failures: unknown[] = [];
+    expect(await run(30, (error) => failures.push(error))).toMatchObject({
+      deleted: 0,
+      failed: 1,
+    });
+    expect(failures).toHaveLength(1);
+    expect((await rowOf(sessionId))?.state).toBe("notified");
+
+    await client.exec("DROP TRIGGER refuse_receipt ON receipts");
+    expect(await run(30)).toMatchObject({ deleted: 1, failed: 0 });
+    expect(await receiptsOf(sessionId)).toHaveLength(1);
+  });
+
+  test("a session never told is never deleted, however long unused", async () => {
+    const sessionId = await idleSession(400 * DAY);
+    const applied = await run(30);
+    expect(applied).toMatchObject({ notified: 1, deleted: 0 });
+    expect((await rowOf(sessionId))?.state).toBe("notified");
+  });
+
+  test("a session told whose workspace holds work no checkpoint covers is not deleted, and is counted held", async () => {
+    const sessionId = await idleSession(40 * DAY, "paused");
+    await toldAndSent(sessionId, 30);
+    await pass(7 * DAY + HOUR);
+    await workUncovered(sessionId);
+    expect(await run(30)).toMatchObject({ deleted: 0, held: 1 });
+    expect((await rowOf(sessionId))?.state).toBe("notified");
+  });
+});
+
+describe("closing a deleted session as its restore days run out", () => {
+  async function deleted(admissionState: "closed" | "paused") {
+    const sessionId = await idleSession(40 * DAY, admissionState);
+    await toldAndSent(sessionId, 30);
+    await pass(7 * DAY + HOUR);
+    expect(await run(30)).toMatchObject({ deleted: 1 });
+    return sessionId;
+  }
+  const admissionOf = async (sessionId: string) =>
+    rowsOf<{ admission_state: string }>(
+      await db.execute(sql`
+        SELECT admission_state FROM sessions WHERE id = ${sessionId}::uuid`),
+    )[0]?.admission_state;
+
+  test("an open session deleted is closed when its restore days ran out, not before", async () => {
+    const sessionId = await deleted("paused");
+
+    await pass(7 * DAY - HOUR);
+    expect(await run(30)).toMatchObject({ closed: 0 });
+    expect(await admissionOf(sessionId)).toBe("paused");
+
+    await pass(2 * HOUR);
+    expect(await run(30)).toMatchObject({ closed: 1 });
+    expect(await admissionOf(sessionId)).toBe("closed");
+    // Still deleted: its purge takes it from here, and a task gets no reason.
+    expect((await rowOf(sessionId))?.state).toBe("deleted");
+    const [closed] = rowsOf<{ by: string; kind: string; reason: unknown }>(
+      await db.execute(sql`
+        SELECT e.payload -> 'actor' ->> 'by' AS by,
+          e.payload -> 'actor' ->> 'kind' AS kind,
+          (SELECT s.task_closed_reason FROM sessions s
+            WHERE s.id = e.session_id) AS reason
+        FROM events e
+        WHERE e.session_id = ${sessionId}::uuid AND e.type = 'status'
+          AND e.payload ->> 'admission_state' = 'closed'`),
+    );
+    expect(closed).toEqual({
+      by: "inactive_cleanup",
+      kind: "system",
+      reason: null,
+    });
+
+    // Closed already: nothing more to close.
+    expect(await run(30)).toMatchObject({ closed: 0 });
+  });
+
+  test("the setting turned off does not stop it: a deleted session goes on to its close", async () => {
+    const sessionId = await deleted("paused");
+    await pass(7 * DAY + HOUR);
+    expect(await run(0)).toMatchObject({ periodDays: 0, closed: 1 });
+    expect(await admissionOf(sessionId)).toBe("closed");
+  });
+
+  test("a deleted session already closed is left as it is", async () => {
+    const sessionId = await deleted("closed");
+    await pass(7 * DAY + HOUR);
+    expect(await run(30)).toMatchObject({ closed: 0, held: 0, waiting: 0 });
+    expect(await admissionOf(sessionId)).toBe("closed");
+  });
+
+  test("a session restored before its days ran out is not closed", async () => {
+    const sessionId = await deleted("paused");
+    await pass(7 * DAY + HOUR);
+    await db.execute(sql`
+      UPDATE session_cleanups SET state = 'restored', restored_at = now()
+      WHERE session_id = ${sessionId}::uuid`);
+    expect(await run(30)).toMatchObject({ closed: 0 });
+    expect(await admissionOf(sessionId)).toBe("paused");
+  });
+
+  test("a deleted session a close would lose work of is left open, and counted held", async () => {
+    const sessionId = await deleted("paused");
+    await pass(7 * DAY + HOUR);
+    await workUncovered(sessionId);
+    expect(await run(30)).toMatchObject({ closed: 0, held: 1 });
+    expect(await admissionOf(sessionId)).toBe("active");
+  });
+});
+
+describe("whatever the order of use, waiting, periods and runs", () => {
+  type Step =
+    | { kind: "wait"; days: number }
+    | { kind: "use" }
+    | { kind: "run"; periodDays: number };
+  const step: fc.Arbitrary<Step> = fc.oneof(
+    fc.record({
+      kind: fc.constant("wait" as const),
+      days: fc.integer({ min: 1, max: 40 }),
+    }),
+    fc.constant({ kind: "use" as const }),
+    fc.record({
+      kind: fc.constant("run" as const),
+      periodDays: fc.constantFrom(0, 30, 45),
+    }),
+  );
+
+  /**
+   * Runs the steps on one bare session and returns what each run left:
+   * the row, and the days gone by so far, so times read as if none were
+   * moved back.
+   */
+  async function walk(steps: readonly Step[]) {
+    await db.execute(sql`DELETE FROM session_cleanups`);
+    await db.execute(sql`DELETE FROM sessions`);
+    await bareSessions(1, 0);
+    const [{ id }] = rowsOf<{ id: string }>(
+      await db.execute(sql`SELECT id FROM sessions`),
+    ) as [{ id: string }];
+    let gone = 0;
+    const seen: { row: CleanupRow | undefined; gone: number }[] = [];
+    for (const s of steps) {
+      if (s.kind === "wait") {
+        await pass(s.days * DAY);
+        gone += s.days * DAY;
+      } else if (s.kind === "use") {
+        await use(id);
+      } else {
+        await run(s.periodDays);
+        seen.push({ row: await rowOf(id), gone });
+      }
+    }
+    return seen;
+  }
+  const steps = fc.array(step, { minLength: 1, maxLength: 14 });
+  const runs = { runs: 30 };
+  // Above the daily job's time limit for one property.
+  const TIMEOUT_MS = 15_000;
+
+  test(
+    "a session is deleted only seven days or more after its notice settled",
+    async () => {
+      await assertProperty(
+        fc.asyncProperty(steps, async (list) => {
+          for (const { row } of await walk(list)) {
+            if (row?.state !== "deleted") continue;
+            expect(
+              ms(row.deleted_at) - ms(row.notice_settled_at),
+            ).toBeGreaterThanOrEqual(7 * DAY);
+          }
+        }),
+        runs,
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a notice's delete time, once set, never moves",
+    async () => {
+      await assertProperty(
+        fc.asyncProperty(steps, async (list) => {
+          const set = new Map<string, number>();
+          for (const { row, gone } of await walk(list)) {
+            if (row === undefined || row.delete_after === null) continue;
+            const at = ms(row.delete_after) + gone;
+            expect(set.get(row.notice_id) ?? at).toBe(at);
+            set.set(row.notice_id, at);
+          }
+        }),
+        runs,
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a session is deleted only under a notice it was seen told with",
+    async () => {
+      await assertProperty(
+        fc.asyncProperty(steps, async (list) => {
+          const told = new Set<string>();
+          for (const { row } of await walk(list)) {
+            if (row?.state === "notified") told.add(row.notice_id);
+            if (row?.state === "deleted") {
+              expect(told.has(row.notice_id)).toBe(true);
+            }
+          }
+        }),
+        runs,
+      );
+    },
+    TIMEOUT_MS,
+  );
+});
