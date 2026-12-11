@@ -277,6 +277,14 @@ function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
 }
 
 /**
+ * The failures a name has while its process restarts: Docker's DNS has no
+ * container to answer with for a moment, or the resolver does not answer
+ * in time. A name that answered within the five minutes is then held off
+ * at what it answered with, as a component that left its name is.
+ */
+const RESTARTING = new Set(["EAI_AGAIN", "ENOTFOUND", "ETIMEOUT"]);
+
+/**
  * What one call to the installation's hosts tells beside its list.
  * `failed`: what a direct ask of this call threw. `known`: told once when
  * the call leaves no list, with every key it knows the installation holds
@@ -310,7 +318,11 @@ type Seen = Set<string>;
  * says has no such name (one not in DNS) is held off by its name and
  * whatever address it answered with in the last five minutes. Null, they
  * cannot be told, and neither can the list. One marked `?` (see
- * `componentHostNames`) is absent on not implemented too.
+ * `componentHostNames`) is absent on not implemented too. Any name, wired
+ * and reporting ones too, that fails as a restarting process's does
+ * (`RESTARTING`) is held off the same way while what it answered is under
+ * five minutes old: such a failure closes no other call, and counts as no
+ * answer. A name with nothing that recent leaves no list.
  *
  * `reported` are the addresses the components' own processes said they
  * hold (every interface, on whatever network), and all of them are in the
@@ -410,8 +422,11 @@ export function createInstallationHosts(deps: {
   lookup?: Lookup;
   /** A clock that never steps back; what it counts from does not matter. */
   now?: () => number;
-  /** Told once each time a name stops answering, with why. */
-  unanswered?: (host: string, reason: string) => void;
+  /**
+   * Told once each time a name stops answering, with why; `held` when it is
+   * held off at its last addresses meanwhile, and again once it no longer is.
+   */
+  unanswered?: (host: string, reason: string, held: boolean) => void;
   /** Told each time a list would hold more than MAX_DENIED_HOSTS hosts. */
   overflowed?: (count: number) => void;
 }): (watch?: InstallationHostsWatch) => Promise<readonly string[] | null> {
@@ -469,7 +484,8 @@ export function createInstallationHosts(deps: {
     {
       until: Map<string, number>;
       failed: number;
-      told: boolean;
+      /** What `unanswered` was told since the name last answered. */
+      told: null | "held" | "failed";
       answers: { question: number; keys: readonly string[] }[];
       unreported: boolean;
     }
@@ -479,26 +495,32 @@ export function createInstallationHosts(deps: {
   let questions = 0;
   let uninspected = false;
 
+  /** Whether `until` still holds an address at `at`. */
+  const remembers = (until: ReadonlyMap<string, number>, at: number) =>
+    [...until.values()].some((end) => end > at);
+
   /**
-   * Which question `name` answered, or null when it did not. `heard` is
-   * told every address the answer holds, even one that leaves no list.
+   * Which question `name` answered, or null when it did not; `held` when
+   * it failed and stands for what it answered within the five minutes.
+   * `heard` is told every address the answer holds, even one that leaves
+   * no list.
    */
   async function ask(
     name: string,
     absentOk: boolean,
     leftOut: boolean,
     heard: (keys: readonly string[]) => void,
-  ): Promise<number | null> {
+  ): Promise<{ question: number; held: boolean } | null> {
     questions += 1;
     const question = questions;
     // An address names itself; its key is already in the list.
-    if (isIP(name) !== 0) return question;
+    if (isIP(name) !== 0) return { question, held: false };
     let state = known.get(name);
     if (state === undefined) {
       state = {
         until: new Map(),
         failed: 0,
-        told: false,
+        told: null,
         answers: [],
         unreported: false,
       };
@@ -507,8 +529,8 @@ export function createInstallationHosts(deps: {
     const { until } = state;
     const failed = (reason: string) => {
       state.failed = Math.max(state.failed, question);
-      if (!state.told) deps.unanswered?.(name, reason);
-      state.told = true;
+      if (state.told !== "failed") deps.unanswered?.(name, reason, false);
+      state.told = "failed";
       return null;
     };
     let answers: readonly { address: string }[];
@@ -532,7 +554,24 @@ export function createInstallationHosts(deps: {
     } catch (error) {
       const code = failureCode(error);
       if (absentOk && noSuchName(code, leftOut)) answers = [];
-      else return failed(code ?? "failed");
+      else if (
+        code !== null &&
+        RESTARTING.has(code) &&
+        remembers(until, now())
+      ) {
+        // Neither newest failure nor answer, and no address's time is
+        // lengthened: the memory still lapses five minutes after the name
+        // last answered.
+        if (state.told === null) {
+          deps.unanswered?.(
+            name,
+            `${code}, held off at its last addresses`,
+            true,
+          );
+        }
+        state.told ??= "held";
+        return { question, held: true };
+      } else return failed(code ?? "failed");
     } finally {
       clearTimeout(timer);
     }
@@ -542,14 +581,14 @@ export function createInstallationHosts(deps: {
     if (keys.includes(null)) return failed("an answer that is no address");
     // An answer to a question asked before the newest failure says nothing
     // of whether the name answers now.
-    if (question > state.failed) state.told = false;
+    if (question > state.failed) state.told = null;
     state.answers.push({ question, keys: keys as string[] });
     const at = now();
     for (const key of keys) until.set(key as string, at + MEMORY_MS);
     for (const [address, end] of until) {
       if (end <= at) until.delete(address);
     }
-    return question;
+    return { question, held: false };
   }
 
   /** The list for a call whose first question is `first`. */
@@ -646,7 +685,9 @@ export function createInstallationHosts(deps: {
       if (state === undefined) continue;
       // A question of this name asked after this call's failed: what this
       // call holds of it may be behind, and nothing says it is not.
-      if (state.failed > mine) return null;
+      if (state.failed > mine.question) return null;
+      // Held at a memory that lapsed since: nothing stands for the name.
+      if (mine.held && !remembers(state.until, at)) return null;
       for (const [address, end] of state.until) {
         if (end <= at) continue;
         hosts.add(address);
@@ -733,7 +774,9 @@ export function createInstallationHosts(deps: {
     for (const [index, { name }] of wired.entries()) {
       const state = known.get(name);
       if (state === undefined) continue;
-      if (state.failed > (asked[index] as number)) return null;
+      const mine = asked[index] as { question: number; held: boolean };
+      if (state.failed > mine.question) return null;
+      if (mine.held && !remembers(state.until, later)) return null;
       // An address the name first answered with meanwhile: what was asked
       // directly was asked without it.
       for (const [address, end] of state.until) {

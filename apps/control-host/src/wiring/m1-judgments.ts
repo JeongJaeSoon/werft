@@ -1,36 +1,52 @@
 import { type AgentRelease, judgmentInstructionsOf } from "@werft-ai/contracts";
 import {
+  createPostgresConversationCalls,
+  createPostgresConversationTurnQueue,
+  createPostgresJudgmentAnswers,
   createPostgresJudgmentBatchStore,
   createPostgresJudgmentContexts,
+  createPostgresLinkedAccountStore,
   createPostgresM1JudgmentStore,
+  createPostgresMentionTurnStatuses,
   createPostgresSummaryFoldContexts,
   createPostgresSummaryFoldStore,
 } from "@werft-ai/db";
 import {
   type AgentStore,
+  createConversationCalls,
   createM1Judge,
   createM1JudgmentRunner,
   createSummaryFolder,
+  createUnsolicitedTurnSpeaker,
   judgmentCallOf,
   type M1Release,
-  type M1Speaker,
   type SessionCatalog,
   storedRuntimeRuns,
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
+import { createUnsolicitedConversationTurns } from "../api/conversation-runtime.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
+import {
+  type SlackProposalStartDeps,
+  slackReplyProposalStarter,
+} from "./slack-proposal-start.ts";
 
 type ExecutorDeps = Parameters<typeof wireConversationCallExecutor>[0];
 type Deps = Omit<ExecutorDeps, "logger"> & {
-  agents: Pick<AgentStore, "get">;
-  catalog: Pick<SessionCatalog, "connections">;
-  /** Makes the agent's unasked turn of a judgment that spoke. */
-  speaker?: M1Speaker;
+  agents: Parameters<typeof createUnsolicitedConversationTurns>[0]["agents"] &
+    Pick<AgentStore, "get">;
+  catalog: Parameters<typeof createUnsolicitedConversationTurns>[0]["catalog"] &
+    Pick<SessionCatalog, "connections">;
+  /** The key the turn queue seals what it holds with. */
+  secretKey: Parameters<typeof createPostgresConversationTurnQueue>[1];
   /** The installation's cells, which conversation turns take from too. */
   cells: NonNullable<Parameters<typeof createM1JudgmentRunner>[0]["cells"]>;
+  /** What a reply read as starting its thread's proposal starts it with. */
+  proposals: Omit<SlackProposalStartDeps, "db" | "links" | "logger">;
   logger: ExecutorDeps["logger"] &
-    Parameters<typeof createM1JudgmentRunner>[0]["logger"];
+    Parameters<typeof createM1JudgmentRunner>[0]["logger"] &
+    SlackProposalStartDeps["logger"];
 };
 
 /**
@@ -64,9 +80,10 @@ export function m1ReleaseOf(
 /**
  * M1's judge over PostgreSQL: the buffer's batches and the replies of bound or
  * lately engaged threads, judged on the agent's active release and recorded;
- * one that spoke goes to `speaker`, which answers it once the agent's rollout
- * is on. A summary a batch's line takes past its cap is folded on the same
- * release's judgment model.
+ * one that spoke is answered by the agent's own turn once its rollout is on,
+ * and one read as starting its thread's proposal starts it.
+ * A summary a batch's line takes past its cap is folded on the same release's
+ * judgment model.
  */
 export function wireM1JudgmentRunner(deps: Deps) {
   const store = createPostgresM1JudgmentStore(deps.db);
@@ -99,7 +116,27 @@ export function wireM1JudgmentRunner(deps: Deps) {
       store: createPostgresSummaryFoldStore(deps.db),
       executor,
     }),
-    ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
+    speaker: createUnsolicitedTurnSpeaker({
+      start: createUnsolicitedConversationTurns({
+        calls: createConversationCalls({
+          store: createPostgresConversationCalls(deps.db),
+          catalog: deps.catalog,
+        }),
+        queue: createPostgresConversationTurnQueue(deps.db, deps.secretKey),
+        statuses: createPostgresMentionTurnStatuses(deps.db),
+        agents: deps.agents,
+        catalog: deps.catalog,
+        runtimeKinds: installedRuntimeKinds,
+      }).start,
+      answers: createPostgresJudgmentAnswers(deps.db),
+      logger: deps.logger,
+    }),
+    proposals: slackReplyProposalStarter({
+      ...deps.proposals,
+      db: deps.db,
+      links: createPostgresLinkedAccountStore(deps.db),
+      logger: deps.logger,
+    }),
     cells: deps.cells,
     // Read at startup: a value not read stops the api.
     diskBytes: judgmentBufferDiskBytesFromEnv(process.env),

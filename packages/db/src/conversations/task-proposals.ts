@@ -58,6 +58,21 @@ const closed = (row: ProposalRow): ClosedTaskProposal => ({
   turnId: row.turn_id,
 });
 
+/**
+ * Withdraws the agent's proposal open in a topic once work opened in its
+ * thread another way: no [Start] could open its task there any more.
+ */
+export async function withdrawForThreadWork(
+  tx: Database,
+  input: { agentId: string; topicId: string },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'thread_work'
+    WHERE topic_id = ${input.topicId}::uuid
+      AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
+}
+
 /** The state of the proposal a turn made, as a SQL value; null for none. */
 export const taskProposalStateOfTurn = (turnId: SQL) =>
   sql<TaskProposalState | null>`(
@@ -206,7 +221,7 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'started', started_by_user_id = ${input.starter}::uuid,
-              started_at = now()
+              started_at = now(), start_reply_ts = ${input.replyTs ?? null}
             WHERE id = ${input.proposalId}::uuid
               AND agent_id = ${input.agentId}::uuid
               AND state = 'open' AND expires_at > now()
@@ -268,7 +283,8 @@ export function createPostgresTaskProposalStore(
     withdrawOfSource: async (input) => {
       const rows = rowsOf<ProposalRow>(
         await db.execute(sql`
-          UPDATE task_proposals SET state = 'withdrawn', ended_at = now()
+          UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+            withdrawn_reason = 'source_deleted'
           WHERE state = 'open' AND id IN (
             SELECT proposal_id FROM task_proposal_sources
             WHERE (workspace_id, team_id, channel_id, ts) =
@@ -284,6 +300,7 @@ export function createPostgresTaskProposalStore(
         ProposalRow & {
           started_by_user_id: string | null;
           started_session_id: string | null;
+          start_reply_ts: string | null;
           sources_overflow: boolean;
           sources: StoredSourceSet | null;
           release_id: string | null;
@@ -335,6 +352,7 @@ export function createPostgresTaskProposalStore(
         state: row.state,
         startedByUserId: row.started_by_user_id,
         startedSessionId: row.started_session_id,
+        startReplyTs: row.start_reply_ts,
         sourceTs: row.source_ts,
         sources: row.sources,
         sourcesOverflow: row.sources_overflow,
