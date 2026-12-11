@@ -20,6 +20,7 @@ import {
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import type { SessionEventWakeup } from "../../session-notifier.ts";
 import { createShutdown } from "../../shutdown.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerEventRoutes, SSE_KEEPALIVE_MS } from "./events.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/events.test.ts");
@@ -206,7 +207,6 @@ function harness(
   });
   let handle: ReturnType<typeof registerEventRoutes> | undefined;
   const app = createApiApp({
-    authMode: "none",
     registerRoutes: (router) => {
       handle = registerEventRoutes(router, service, {
         wakeup,
@@ -293,7 +293,7 @@ function open(
   init: RequestInit = {},
 ) {
   return app.request(`/v1/sessions/${SESSION}/events`, {
-    headers: { "X-Owner-Id": OWNER, ...headers },
+    headers: { Authorization: bearerFor(OWNER), ...headers },
     ...init,
   });
 }
@@ -375,7 +375,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     store.append(event(1));
     const response = await app.request(
       `/v1/sessions/${SESSION.toUpperCase()}/events`,
-      { headers: { "X-Owner-Id": OWNER } },
+      { headers: { Authorization: bearerFor(OWNER) } },
     );
     expect(response.status).toBe(200);
     const frames = new FrameReader(response);
@@ -474,7 +474,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -624,7 +623,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -686,7 +684,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return { ...KEY, scopes };
@@ -769,7 +766,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return revoked ? silent : KEY;
@@ -854,7 +850,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     });
     let handle: ReturnType<typeof registerEventRoutes> | undefined;
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -932,7 +927,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -1010,7 +1004,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     });
     let handle: ReturnType<typeof registerEventRoutes> | undefined;
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -1087,7 +1080,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         find() {
           lookups += 1;
@@ -1192,7 +1184,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           lookups += 1;
@@ -1226,7 +1217,11 @@ describe("GET /v1/sessions/{id}/events", () => {
     const openFor = async (owner: string) => {
       const controller = new AbortController();
       controllers.push(controller);
-      return open(app, { "X-Owner-Id": owner }, { signal: controller.signal });
+      return open(
+        app,
+        { Authorization: bearerFor(owner) },
+        { signal: controller.signal },
+      );
     };
     expect((await openFor(OWNER)).status).toBe(200);
     expect((await openFor(OWNER)).status).toBe(200);
@@ -1283,7 +1278,7 @@ describe("GET /v1/sessions/{id}/events", () => {
   test("answers 404 for a session of another owner", async () => {
     const { app, store } = harness();
     store.append(event(1));
-    const response = await open(app, { "X-Owner-Id": "owner-b" });
+    const response = await open(app, { Authorization: bearerFor("owner-b") });
     expect(response.status).toBe(404);
     expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
       "NOT_FOUND",
@@ -1428,7 +1423,7 @@ describe("GET /v1/sessions/{id}/events on shutdown", () => {
       const frames = new FrameReader(
         await fetch(
           `http://127.0.0.1:${server.port}/v1/sessions/${SESSION}/events`,
-          { headers: { "X-Owner-Id": OWNER } },
+          { headers: { Authorization: bearerFor(OWNER) } },
         ),
       );
       expect((await frames.next())?.id).toBe("ev_1");
@@ -1500,7 +1495,6 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
       ) => read(OWNER, sessionId, query),
     } as unknown as SessionService;
     const app = createApiApp({
-      authMode: "api-key",
       identity,
       keyStore: { find: async () => null },
       registerRoutes: (router) => {
@@ -1526,9 +1520,15 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
     };
   }
 
+  // The cookie alone: `open` would add a key, which authenticates first.
+  const openSignedIn = (app: ReturnType<typeof createApiApp>, cookie: string) =>
+    app.request(`/v1/sessions/${SESSION}/events`, {
+      headers: { Cookie: cookie },
+    });
+
   test("a wake for its sign-in holds every frame until the re-check answers; a no ends the stream with none sent", async () => {
     const { app, store, wakeup, login, waitFor, answers, cookie } = signedIn();
-    const response = await open(app, { Cookie: cookie });
+    const response = await openSignedIn(app, cookie);
     expect(response.status).toBe(200);
     const frames = new FrameReader(response);
     await waitFor(() =>
@@ -1548,7 +1548,7 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
 
   test("a wake whose re-check says yes lets the held frame out and keeps watching the sign-in", async () => {
     const { app, store, wakeup, login, waitFor, answers, cookie } = signedIn();
-    const frames = new FrameReader(await open(app, { Cookie: cookie }));
+    const frames = new FrameReader(await openSignedIn(app, cookie));
     await waitFor(() =>
       wakeup.waiters.some((item) => item.sessionId === login.sessionId),
     );
@@ -1573,7 +1573,7 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
     // The timed check first starts at half a keepalive.
     const { app, store, wakeup, login, waitFor, answers, cookie } =
       signedIn(1_000);
-    const frames = new FrameReader(await open(app, { Cookie: cookie }));
+    const frames = new FrameReader(await openSignedIn(app, cookie));
     await waitFor(() => answers.length === 1, 400);
     // The sign-in ends and a check after it starts, while the first is out.
     wakeup.notify(login.sessionId);

@@ -545,7 +545,7 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "actor_inactive" };
         }
-        // AUTH_MODE=none and keys from before workspaces have no settings.
+        // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         let usage: UsageDecision | null = null;
         let callerLimit: CallerLimit | null = null;

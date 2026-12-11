@@ -35,7 +35,9 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { releaseIn } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
+import { DatabaseApiKeyStore } from "./keys.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
+import { bearerFor, storedKeys } from "./test-support/bearer.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -69,7 +71,7 @@ integration("usage API on PostgreSQL", () => {
       limits,
     });
     app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
       registerRoutes: (router) => registerUsageRoutes(router, service),
     });
   }, 60_000);
@@ -99,7 +101,7 @@ integration("usage API on PostgreSQL", () => {
 
   function get(path: string, owner: string) {
     return app.request(`http://localhost${path}`, {
-      headers: { "X-Owner-Id": owner },
+      headers: { Authorization: bearerFor(owner) },
     });
   }
 

@@ -156,7 +156,7 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
   lineCap: {
-    "apps/control-host/src/api/server.ts": 2656,
+    "apps/control-host/src/api/server.ts": 2653,
     "apps/egress-proxy/src/credential.ts": 4275,
     "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
@@ -175,7 +175,7 @@ export const baseline: Baseline = {
     "packages/db/src/sessions/postgres-unit-of-work.ts": 2604,
     "packages/db/src/sessions/worker-unit-of-work.ts": 4299,
     "packages/db/src/surface/slack-outbox.ts": 2854,
-    "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
+    "packages/platform/src/action/change-request/pull-request-service.ts": 1578,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2377,
     "packages/platform/src/sessions/session-service.ts": 1893,
     "packages/platform/src/workers/worker-gateway.ts": 3973,

@@ -233,6 +233,5 @@ export function actorOf(context: Context<ApiEnvironment>): PushActor {
     caller: context.get("caller"),
     principal: context.get("principal"),
     ownerId: context.get("ownerId"),
-    verified: context.get("verified"),
   };
 }

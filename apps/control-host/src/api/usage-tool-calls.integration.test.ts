@@ -64,7 +64,6 @@ beforeAll(async () => {
     passwords: new PasswordChecks(),
   };
   app = createApiApp({
-    authMode: "api-key",
     keyStore: new DatabaseApiKeyStore(db),
     identity,
     authorization,

@@ -194,7 +194,6 @@ const decisions: DecisionLog = {
 };
 
 const app = createApiApp({
-  authMode: "api-key",
   identity,
   keyStore: {
     async find(candidate) {
@@ -863,7 +862,6 @@ describe("a session's achievements", () => {
   };
   const asked: Array<[string, string]> = [];
   const api = createApiApp({
-    authMode: "api-key",
     keyStore: {
       async find(hash) {
         const found = ["ach_reader", "ach_none"].find((candidate) =>
@@ -937,7 +935,6 @@ describe("a session's achievements", () => {
   test("a member is not shown a session not shared with them, and the store is not read", async () => {
     const unshared: string[] = [];
     const members = createApiApp({
-      authMode: "api-key",
       identity,
       registerRoutes: (router) =>
         registerSessionAchievementRoutes(
@@ -985,7 +982,6 @@ describe("POST /v1/sessions/{id}/achievement-judgments", () => {
     outcome = "queued";
   });
   const rejudging = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore: {
       async find(candidate) {
@@ -1144,7 +1140,6 @@ describe("POST /v1/achievements/{id}/review", () => {
     created_at: AT,
   };
   const reviewing = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore: {
       async find(candidate) {

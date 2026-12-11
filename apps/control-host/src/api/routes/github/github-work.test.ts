@@ -288,7 +288,6 @@ function app(
   });
   const logs = new MemoryLogSink();
   const api = createApiApp({
-    authMode: "api-key",
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
     keyStore: {
       async find(hash) {
@@ -811,7 +810,6 @@ describe("GET /v1/sessions/{id}/github/attribution", () => {
     },
   };
   const api = createApiApp({
-    authMode: "api-key",
     keyStore: {
       async find(hash) {
         const key = ["attr_reader", "attr_none"].find((candidate) =>
@@ -973,7 +971,6 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
     return owner === "owner-a" && session === SESSION ? items : null;
   };
   const api = createApiApp({
-    authMode: "api-key",
     keyStore: {
       async find(hash) {
         const key = ["out_reader", "out_none"].find((candidate) =>

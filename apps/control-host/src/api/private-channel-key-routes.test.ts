@@ -173,7 +173,6 @@ function app(reached: Record<string, unknown> = {}) {
     catalog: unreached("catalog"),
   } as never);
   const api = createApiApp({
-    authMode: "api-key",
     logger: new StructuredLogger({ sinks: [] }),
     keyStore: {
       async find(hash) {

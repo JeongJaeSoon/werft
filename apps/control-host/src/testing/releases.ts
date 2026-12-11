@@ -198,7 +198,7 @@ export function sessionReleases(
 
 /**
  * A session service whose createSession sees the caller as a key of the
- * workspace named by its owner id, as a workspace key is: AUTH_MODE=none
+ * workspace named by its owner id, as a workspace key is: a test caller
  * names no workspace, and only a workspace's caller names a release. The
  * policy is asked nothing: a key's scopes would come from its stored row.
  */

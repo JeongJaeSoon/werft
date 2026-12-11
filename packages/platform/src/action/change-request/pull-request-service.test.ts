@@ -101,7 +101,6 @@ const actor = {
   caller: testCaller("owner-a"),
   principal: human,
   ownerId: "owner-a",
-  verified: true,
 };
 
 function harness(
@@ -565,7 +564,6 @@ describe("opening a pull request", () => {
       },
       principal: person,
       ownerId: "owner-a",
-      verified: true,
     };
     // Lets every session action through; `agent.manage` as `manages` says.
     const policy = (manages: boolean): AuthorizationPolicy => ({
@@ -1152,17 +1150,6 @@ describe("opening a pull request", () => {
       expect(read).toBe(false);
       expect(receipts).toHaveLength(1);
     }
-    const { service, receipts } = harness();
-    expect(
-      (
-        await refusal(
-          service.open({ ...actor, verified: false }, SESSION, PUSH, {
-            readBody: async () => ({}),
-          }),
-        )
-      ).code,
-    ).toBe("FORBIDDEN");
-    expect(receipts).toEqual([]);
   });
 
   test("a forge failure is a 503 with a receipt", async () => {
@@ -1915,7 +1902,6 @@ describe("a caller that may submit to the session", () => {
     }),
     principal: agentKey,
     ownerId: WORKSPACE,
-    verified: true,
   };
   const policy = createAuthorizationPolicy({
     identity: {

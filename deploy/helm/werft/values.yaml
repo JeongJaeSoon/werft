@@ -118,8 +118,6 @@ serviceAccounts:
 
 config:
   logLevel: info
-  # api-key, not none: workers reach the api through the proxy, and in
-  # `none` mode /v1 takes any X-Owner-Id as the caller.
   authMode: api-key
   # production | test. A setting that gives up a production guarantee for an
   # easier trial (checkpoints.objectsLost: forget) is accepted only on test;

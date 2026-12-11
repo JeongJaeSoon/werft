@@ -25,19 +25,18 @@ import {
 import { type ApiKeyStore, hashApiKey } from "./keys.ts";
 import { buildOpenApiDocument } from "./openapi.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
+import { bearerFor } from "./test-support/bearer.ts";
 
 const createApiApp = recordRouteErrors("app.test.ts");
 
 test("serves the generated OpenAPI document without authentication", async () => {
-  const response = await createApiApp({ authMode: "api-key" }).request(
-    "/v1/openapi.json",
-  );
+  const response = await createApiApp().request("/v1/openapi.json");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual(buildOpenApiDocument());
 });
 
 test("serves the API reference with same-origin test requests and no authentication", async () => {
-  const app = createApiApp({ authMode: "api-key" });
+  const app = createApiApp();
   const html = await app.request("/docs");
   expect(html.status).toBe(200);
   expect(html.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -116,7 +115,7 @@ test("the style nonce script gives each new <style> the page's nonce, and nothin
 test("serves the API reference from the documented package-directory launch", async () => {
   const script = `
     import { createApiApp } from ${JSON.stringify(join(import.meta.dir, "app.ts"))};
-    const app = createApiApp({ authMode: "api-key" });
+    const app = createApiApp();
     const html = await app.request("/docs");
     const scalar = await app.request("/docs/scalar.js");
     console.log(JSON.stringify({ html: html.status, scalar: scalar.status }));
@@ -147,7 +146,6 @@ function loggerWithMemory(): {
 describe("API authentication", () => {
   test("internal routes get the same idle clock management as /v1", async () => {
     const app = createApiApp({
-      authMode: "none",
       logger: loggerWithMemory().logger,
       registerInternalRoutes: (router) => {
         router.get("/poll", (context) => context.json({ ok: true }));
@@ -182,7 +180,6 @@ describe("API authentication", () => {
   test("routes to /internal only when the undecoded path starts with /internal", async () => {
     let handled = 0;
     const app = createApiApp({
-      authMode: "none",
       logger: loggerWithMemory().logger,
       registerInternalRoutes: (router) => {
         router.get("/worker/poll", (context) => {
@@ -218,7 +215,6 @@ describe("API authentication", () => {
   test("holds the idle clock above the deadline for database work and re-arms it only while an authenticated body is read", async () => {
     let bodyRead = false;
     const app = createApiApp({
-      authMode: "none",
       logger: loggerWithMemory().logger,
       registerRoutes: (router) => {
         router.get("/echo", (context) => context.json({ ok: true }));
@@ -254,7 +250,7 @@ describe("API authentication", () => {
     // response is decided (a stream keeps its own clocks).
     const ok = await app.request(
       "/v1/echo",
-      { headers: { "X-Owner-Id": "local-owner" } },
+      { headers: { Authorization: bearerFor("local-owner") } },
       env,
     );
     expect(ok.status).toBe(200);
@@ -268,7 +264,7 @@ describe("API authentication", () => {
     calls.length = 0;
     const streamed = await app.request(
       "/v1/stream",
-      { headers: { "X-Owner-Id": "local-owner" } },
+      { headers: { Authorization: bearerFor("local-owner") } },
       env,
     );
     expect(streamed.status).toBe(200);
@@ -277,7 +273,9 @@ describe("API authentication", () => {
     // POST: the body streams in under the short idle clock, then the route
     // gets the deadline's clock back; the route sees the same bytes.
     calls.length = 0;
-    const accepted = await post("{}", { "X-Owner-Id": "local-owner" });
+    const accepted = await post("{}", {
+      Authorization: bearerFor("local-owner"),
+    });
     expect(await accepted.json()).toEqual({ bytes: 2 });
     expect(calls).toEqual([
       REQUEST_IDLE_TIMEOUT_SECONDS,
@@ -300,7 +298,7 @@ describe("API authentication", () => {
     // Oversized: rejected straight from the body phase.
     calls.length = 0;
     const oversized = await post("x".repeat(65 * 1024), {
-      "X-Owner-Id": "local-owner",
+      Authorization: bearerFor("local-owner"),
     });
     expect(oversized.status).toBe(413);
     expect(calls).toEqual([
@@ -310,25 +308,26 @@ describe("API authentication", () => {
     ]);
   });
 
-  test("fails closed when AUTH_MODE is missing and ignores X-Owner-Id", async () => {
+  test("answers 401 to a /v1 request without Authorization, even with AUTH_MODE=none", async () => {
     const previous = process.env.AUTH_MODE;
-    delete process.env.AUTH_MODE;
+    process.env.AUTH_MODE = "none";
     try {
       const app = createApiApp();
-      const response = await app.request("/v1", {
-        headers: { "X-Owner-Id": "forged-owner" },
+      const bare = await app.request("/v1");
+      expect(bare.status).toBe(401);
+      expect(
+        apiErrorResponseSchema.parse(await bare.json()).error,
+      ).toMatchObject({
+        code: "UNAUTHORIZED",
+        message: "Authentication is required",
+        retryable: false,
+        details: null,
       });
-      expect(response.status).toBe(401);
-      expect(apiErrorResponseSchema.parse(await response.json())).toMatchObject(
-        {
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Authentication is required",
-            retryable: false,
-            details: null,
-          },
-        },
-      );
+      // The same request with a key is served: the 401 is the missing header.
+      const keyed = await app.request("/v1", {
+        headers: { Authorization: bearerFor("owner-a") },
+      });
+      expect(keyed.status).toBe(200);
     } finally {
       if (previous === undefined) {
         delete process.env.AUTH_MODE;
@@ -338,12 +337,17 @@ describe("API authentication", () => {
     }
   });
 
-  test("treats an unknown AUTH_MODE as authenticated mode", async () => {
-    const app = createApiApp({ authMode: "unexpected" });
-    const response = await app.request("/v1", {
-      headers: { "X-Owner-Id": "forged-owner" },
+  test("X-Owner-Id grants nothing: 401 alone, and never another owner's partition", async () => {
+    const app = createApiApp();
+    const forged = await app.request("/v1", {
+      headers: { "X-Owner-Id": "owner-b" },
     });
-    expect(response.status).toBe(401);
+    expect(forged.status).toBe(401);
+    expect(await forged.text()).not.toContain("owner-b");
+    const keyed = await app.request("/v1", {
+      headers: { Authorization: bearerFor("owner-a"), "X-Owner-Id": "owner-b" },
+    });
+    expect(await keyed.json()).toEqual({ status: "ok", owner_id: "owner-a" });
   });
 
   test("accepts one bearer key and passes its owner to the handler", async () => {
@@ -366,7 +370,7 @@ describe("API authentication", () => {
           : null;
       },
     };
-    const app = createApiApp({ authMode: "api-key", keyStore });
+    const app = createApiApp({ keyStore });
 
     const accepted = await app.request("/v1", {
       headers: { Authorization: `Bearer ${plaintext}` },
@@ -404,7 +408,7 @@ describe("API authentication", () => {
         });
       },
     };
-    const app = createApiApp({ authMode: "api-key", keyStore, logger });
+    const app = createApiApp({ keyStore, logger });
     const response = await app.request("/v1", {
       headers: { Authorization: "Bearer csp_any" },
     });
@@ -494,7 +498,7 @@ describe("API authentication", () => {
         throw new Error("Failed query", { cause: failure });
       },
     };
-    const app = createApiApp({ authMode: "api-key", keyStore });
+    const app = createApiApp({ keyStore });
     const response = await app.request("/v1", {
       headers: { Authorization: "Bearer csp_any" },
     });
@@ -513,7 +517,7 @@ describe("API authentication", () => {
         });
       },
     };
-    const app = createApiApp({ authMode: "api-key", keyStore, logger });
+    const app = createApiApp({ keyStore, logger });
     const response = await app.request("/v1", {
       headers: { Authorization: "Bearer csp_any" },
     });
@@ -525,32 +529,12 @@ describe("API authentication", () => {
       expect.objectContaining({ level: "error" }),
     );
   });
-
-  test("trusts X-Owner-Id only in explicit local mode and warns", async () => {
-    const { logger, sink } = loggerWithMemory();
-    const app = createApiApp({ authMode: "none", logger });
-    const response = await app.request("/v1", {
-      headers: { "X-Owner-Id": "local-owner" },
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      status: "ok",
-      owner_id: "local-owner",
-    });
-    expect(sink.records).toContainEqual(
-      expect.objectContaining({
-        level: "warn",
-        message: "API authentication is disabled",
-      }),
-    );
-  });
 });
 
 describe("API validation and errors", () => {
   test("logs every /v1 completion without request bodies or credentials", async () => {
     const { logger, sink } = loggerWithMemory();
     const app = createApiApp({
-      authMode: "none",
       logger,
       registerRoutes(router) {
         router.post("/sessions/:id/echo", async (context) => {
@@ -563,9 +547,8 @@ describe("API validation and errors", () => {
     const response = await app.request("/v1/sessions/session-actual-id/echo", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${secret}`,
+        Authorization: bearerFor("local-owner"),
         "Content-Type": "application/json",
-        "X-Owner-Id": "local-owner",
       },
       body: JSON.stringify({ message: secret }),
     });
@@ -590,12 +573,12 @@ describe("API validation and errors", () => {
     const logged = JSON.stringify(record);
     expect(logged).not.toContain("session-actual-id");
     expect(logged).not.toContain(secret);
+    expect(logged).not.toContain(bearerFor("local-owner").slice(7));
   });
 
   test("logs a worker route's completion only when it is a 5xx", async () => {
     const { logger, sink } = loggerWithMemory();
     const app = createApiApp({
-      authMode: "none",
       logger,
       registerInternalRoutes(router) {
         router.post("/worker/ok", (context) => context.json({ ok: true }));
@@ -636,7 +619,6 @@ describe("API validation and errors", () => {
 
   test("rejects unknown request fields through the contracts schema", async () => {
     const app = createApiApp({
-      authMode: "none",
       registerRoutes(router) {
         router.post("/echo", async (context) => {
           await parseJsonBody(context, postSessionMessageRequestSchema);
@@ -650,7 +632,7 @@ describe("API validation and errors", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "local-owner",
+        Authorization: bearerFor("local-owner"),
       },
       body: JSON.stringify({ message: "hello", unexpected: true }),
     });
@@ -664,7 +646,7 @@ describe("API validation and errors", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "local-owner",
+        Authorization: bearerFor("local-owner"),
       },
       body: JSON.stringify({ message: "x".repeat(65 * 1024) }),
     });
@@ -676,7 +658,6 @@ describe("API validation and errors", () => {
 
   test("returns a stable 500 without exposing an error or stack", async () => {
     const app = createApiApp({
-      authMode: "none",
       registerRoutes(router) {
         router.get("/explode", () => {
           throw new Error("sensitive implementation detail");
@@ -684,7 +665,7 @@ describe("API validation and errors", () => {
       },
     });
     const response = await app.request("/v1/explode", {
-      headers: { "X-Owner-Id": "local-owner" },
+      headers: { Authorization: bearerFor("local-owner") },
     });
     const text = await response.text();
     expect(response.status).toBe(500);
@@ -697,7 +678,6 @@ describe("API validation and errors", () => {
 
   test("limits that cannot be read answer a retryable 503 that names the setting", async () => {
     const app = createApiApp({
-      authMode: "none",
       registerRoutes(router) {
         router.get("/blocked", () => {
           throw new InstallationConfigUnavailableError(
@@ -710,7 +690,7 @@ describe("API validation and errors", () => {
       },
     });
     const blocked = await app.request("/v1/blocked", {
-      headers: { "X-Owner-Id": "local-owner" },
+      headers: { Authorization: bearerFor("local-owner") },
     });
     expect(blocked.status).toBe(503);
     const { error } = apiErrorResponseSchema.parse(await blocked.json());
@@ -720,7 +700,7 @@ describe("API validation and errors", () => {
     });
     expect(error.message).toContain("queued_input_limit_per_session");
     const stale = await app.request("/v1/stale", {
-      headers: { "X-Owner-Id": "local-owner" },
+      headers: { Authorization: bearerFor("local-owner") },
     });
     expect(stale.status).toBe(503);
     expect(apiErrorResponseSchema.parse(await stale.json()).error.message).toBe(
@@ -730,7 +710,6 @@ describe("API validation and errors", () => {
 
   test("validates responses before serializing them", async () => {
     const app = createApiApp({
-      authMode: "none",
       registerRoutes(router) {
         router.get("/invalid-response", (context) =>
           jsonWithSchema(context, healthResponseSchema, {
@@ -740,7 +719,7 @@ describe("API validation and errors", () => {
       },
     });
     const response = await app.request("/v1/invalid-response", {
-      headers: { "X-Owner-Id": "local-owner" },
+      headers: { Authorization: bearerFor("local-owner") },
     });
     expect(response.status).toBe(500);
     expect(
@@ -752,7 +731,6 @@ describe("API validation and errors", () => {
 describe("web console (WEB_DIST_DIR)", () => {
   async function withDist(
     run: (app: ReturnType<typeof createApiApp>) => Promise<void>,
-    authMode = "api-key",
   ) {
     const parent = await mkdtemp(join(tmpdir(), "web-dist-"));
     const dist = join(parent, "dist");
@@ -766,7 +744,7 @@ describe("web console (WEB_DIST_DIR)", () => {
       await writeFile(join(dist, "assets", "index-abc.js"), "console.log(1)");
       await writeFile(join(dist, "favicon.svg"), "<svg/>");
       await writeFile(join(parent, "outside-web-dist.txt"), "secret");
-      await run(createApiApp({ authMode, webDistDir: dist }));
+      await run(createApiApp({ webDistDir: dist }));
     } finally {
       await rm(parent, { recursive: true, force: true });
     }
@@ -821,7 +799,7 @@ describe("web console (WEB_DIST_DIR)", () => {
     await withDist(async (app) => {
       for (const path of ["/v1/nope", "/internal/nope"]) {
         const response = await app.request(path, {
-          headers: { "X-Owner-Id": "local-owner" },
+          headers: { Authorization: bearerFor("local-owner") },
         });
         expect(response.status).toBe(404);
         expect(response.headers.get("Content-Type")).toContain(
@@ -831,7 +809,7 @@ describe("web console (WEB_DIST_DIR)", () => {
           apiErrorResponseSchema.safeParse(await response.json()).success,
         ).toBe(true);
       }
-    }, "none");
+    });
   });
 
   test("leaves /v1 behind its authentication", async () => {
@@ -864,9 +842,7 @@ describe("web console (WEB_DIST_DIR)", () => {
   });
 
   test("without WEB_DIST_DIR a page path is the JSON 404 it always was", async () => {
-    const response = await createApiApp({ authMode: "api-key" }).request(
-      "/login",
-    );
+    const response = await createApiApp().request("/login");
     expect(response.status).toBe(404);
     expect(response.headers.get("Content-Type")).toContain("application/json");
   });

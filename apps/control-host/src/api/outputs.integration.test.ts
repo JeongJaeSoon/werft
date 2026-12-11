@@ -151,7 +151,6 @@ integration("session outputs over HTTP on PostgreSQL", () => {
       releases: sessionReleases(db, catalog),
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,

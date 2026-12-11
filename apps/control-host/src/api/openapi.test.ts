@@ -156,7 +156,6 @@ describe("OpenAPI document", () => {
         `${pathToFileURL(entry).href}?${crypto.randomUUID()}`
       )) as typeof import("./app.ts");
       const app = bundled.createApiApp({
-        authMode: "none",
         registerRoutes(router) {
           bundled.apiRoute(router, "getInstallationLimits", () =>
             Promise.resolve(new Response()),

@@ -23,6 +23,7 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
+import { DatabaseApiKeyStore } from "../apps/control-host/src/api/keys.ts";
 import { registerEventRoutes } from "../apps/control-host/src/api/routes/sessions/events.ts";
 import { registerInterruptRoutes } from "../apps/control-host/src/api/routes/sessions/interrupt.ts";
 import { registerPendingRoutes } from "../apps/control-host/src/api/routes/sessions/pending.ts";
@@ -30,6 +31,10 @@ import { registerReceiptRoutes } from "../apps/control-host/src/api/routes/sessi
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import { PostgresSessionNotifier } from "../apps/control-host/src/api/session-notifier.ts";
+import {
+  bearerFor,
+  storedKeys,
+} from "../apps/control-host/src/api/test-support/bearer.ts";
 import {
   allowingPolicy,
   allowRepositories,
@@ -130,7 +135,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       },
     });
     const app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
       logger,
       registerRoutes: (router) => {
         registerSessionRoutes(router, sessions);
@@ -178,7 +183,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       ...init,
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
         ...init.headers,
       },
     });
