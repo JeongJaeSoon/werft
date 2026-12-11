@@ -1,0 +1,360 @@
+import { randomUUID } from "node:crypto";
+import {
+  SESSION_PURGE_CLAIM_MS,
+  SESSION_PURGE_ROWS_PER_STATEMENT,
+  SESSION_PURGES_PER_RUN,
+  type SessionPurge,
+  type SessionPurgeClaim,
+  type SessionPurgeRows,
+} from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { purgeSessionPushes } from "../action/index.ts";
+import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
+import { transactionWithBindingRetry } from "../control-shared.ts";
+import { forgetMountsOf } from "../memory/index.ts";
+import type { Database } from "../queries.ts";
+import { sessions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { cleanupKeep } from "./cleanup-keep.ts";
+import {
+  DENIED_REQUEST_SKELETON,
+  emptiedColumns,
+  SESSION_SKELETON,
+  TURN_SKELETON,
+} from "./cleanup-skeleton.ts";
+import type { SESSION_TABLES_ON_PURGE } from "./cleanup-tables.ts";
+import { INACTIVE_CLEANUP } from "./close-control.ts";
+import {
+  refuseCloseWithoutSurface,
+  type SessionCloseParticipation,
+} from "./close-participation.ts";
+import { lockSessionForControl } from "./control-locks.ts";
+import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
+import { insertSystemReceipt } from "./receipt-writes.ts";
+
+/** The receipt of a deleted session purged. */
+export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
+
+/**
+ * The part a surface has in the purge of a session: deleting or emptying
+ * what it holds of the session's content, in the caller's transaction.
+ * `turnIds` are the session's turns, which stay. Returns the rows it
+ * deleted or emptied.
+ */
+export type SessionPurgeParticipation = {
+  purge(
+    tx: Database,
+    session: { sessionId: string; turnIds: readonly number[] },
+  ): Promise<number>;
+};
+
+/** For an installation no surface takes part in: nothing of its to delete. */
+export const purgeWithoutSurface: SessionPurgeParticipation = {
+  async purge() {
+    return 0;
+  },
+};
+
+type Purged = {
+  [Table in keyof typeof SESSION_TABLES_ON_PURGE]: (typeof SESSION_TABLES_ON_PURGE)[Table] extends "purge"
+    ? Table
+    : never;
+}[keyof typeof SESSION_TABLES_ON_PURGE];
+
+/**
+ * Who deletes each purged table's rows of a session: this file by the
+ * table's session_id, in the order written here, which their foreign keys
+ * allow; this file another way; the folder that owns the table; or the
+ * delete of another table, by a cascade or its trigger. A table classed
+ * purge with no line here does not compile.
+ */
+export const PURGED_BY = {
+  permission_grants: "session_id",
+  pending_requests: "here",
+  approval_checkpoint_voids: "session_id",
+  approval_checkpoints: "session_id",
+  control_intents: "session_id",
+  egress_denials: "session_id",
+  queue_messages: "session_id",
+  events: "here",
+  session_event_archives: "session_id",
+  session_title_requests: "session_id",
+  session_repository_attachments: "session_id",
+  session_repository_pins: "session_id",
+  session_stops: "session_id",
+  unassigned_sessions: "session_id",
+  no_approver_notices: "session_id",
+  retired_catalog_mcp_notices: "session_id",
+  session_shares: "session_id",
+  session_share_targets: "cascade",
+  turn_continuations: "here",
+  checkpoint_outputs: "session_id",
+  checkpoint_output_objects: "cascade",
+  checkpoints: "checkpoints",
+  checkpoint_restore_check: "checkpoints",
+  checkpoint_bundle_verdicts: "cascade",
+  worker_credentials: "here",
+  worker_launches: "here",
+  executions: "session_id",
+  memory_mounts: "memory",
+  push_follow_ups: "action",
+  push_intents: "action",
+  push_requests: "action",
+  slack_outbox: "surface",
+  task_thread_mirrors: "surface",
+} as const satisfies Record<
+  Purged,
+  | "session_id"
+  | "here"
+  | "action"
+  | "checkpoints"
+  | "memory"
+  | "surface"
+  | "cascade"
+>;
+
+// A denied permission request stays, emptied: the metrics count its tool call
+// as denied by the session, the tool use and this decision.
+const DENIED = sql`(kind = 'permission' AND (answer ->> 'decision') = 'deny'
+  AND tool_use_id IS NOT NULL)`;
+
+const iso = (value: Date | string) => new Date(value).toISOString();
+
+/**
+ * The purge of sessions deleted as long unused, with the parts of the
+ * surface their threads are on. Refused without them, before any statement.
+ */
+export function createPostgresSessionPurge(
+  db: Database,
+  close: SessionCloseParticipation,
+  surface: SessionPurgeParticipation,
+): SessionPurge {
+  refuseCloseWithoutSurface(close);
+  if (typeof surface?.purge !== "function") {
+    throw new Error("a session purge needs its surface's part");
+  }
+
+  /** The rows `statement` deletes, counted in the database. */
+  const gone = async (statement: SQL) => {
+    const [row] = rowsOf<{ n: number }>(
+      await db.execute(sql`
+        WITH gone AS (${statement} RETURNING 1)
+        SELECT count(*)::int AS n FROM gone`),
+    );
+    return Number(row?.n ?? 0);
+  };
+
+  /**
+   * Takes a session for this run, judged under its lock. A deleted one must
+   * be closed, with nothing keeping it and its workspace given up; one
+   * already being purged is taken over once its claim is old, whatever
+   * else, as there is no way back from there.
+   */
+  function claimOne(sessionId: string) {
+    return transactionWithBindingRetry(db, async (tx, attempt) => {
+      const session = await lockSessionForControl(tx, { sessionId, attempt });
+      if (!session) return null;
+      const [row] = rowsOf<{
+        state: string;
+        due: boolean;
+        stale: boolean;
+        ready: boolean;
+      }>(
+        await tx.execute(sql`
+          SELECT c.state, c.purge_after <= now() AS due,
+            coalesce(c.purge_claimed_at <= now() - make_interval(
+              secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int), false) AS stale,
+            s.admission_state = 'closed'
+              AND ${cleanupKeep(close)} = 'none'
+              AND (s.workspace_retained_until IS NULL
+                OR s.workspace_retained_until <= now())
+              AND s.workspace_reclaim_id IS NULL AS ready
+          FROM ${sessions} s
+          JOIN session_cleanups c ON c.session_id = s.id
+          WHERE s.id = ${sessionId}::uuid`),
+      );
+      if (!row) return null;
+      const takenOver = row.state === "purging";
+      if (takenOver ? !row.stale : !(row.state === "deleted" && row.due)) {
+        return null;
+      }
+      if (!takenOver && !row.ready) return "waiting" as const;
+      const claimed = rowsOf(
+        await tx.execute(sql`
+          UPDATE session_cleanups
+          SET state = 'purging', purge_claimed_at = now()
+          WHERE session_id = ${sessionId}::uuid AND state = ${row.state}
+          RETURNING session_id`),
+      );
+      return claimed.length === 0 ? null : { sessionId, takenOver };
+    });
+  }
+
+  return {
+    async claim(onFailure) {
+      const due = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT c.session_id AS id FROM session_cleanups c
+          WHERE c.state IN ('deleted', 'purging') AND c.purge_after <= now()
+            AND (c.state = 'deleted' OR c.purge_claimed_at <= now()
+              - make_interval(secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int))
+          ORDER BY random() LIMIT ${SESSION_PURGES_PER_RUN}`),
+      );
+      const claimed: SessionPurgeClaim[] = [];
+      let waiting = 0;
+      // One session failing leaves the others their turn.
+      for (const { id } of due) {
+        try {
+          const taken = await claimOne(id);
+          if (taken === "waiting") waiting += 1;
+          else if (taken !== null) claimed.push(taken);
+        } catch (error) {
+          onFailure?.(error);
+        }
+      }
+      return { claimed, waiting };
+    },
+
+    async rows(sessionId) {
+      const [purging] = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM session_cleanups
+          WHERE session_id = ${sessionId}::uuid AND state = 'purging'`),
+      );
+      if (!purging) throw new Error("the session is not being purged");
+      const of = sql`session_id = ${sessionId}::uuid`;
+      const turnsOf = sql`(SELECT t.id FROM turns t WHERE t.session_id = ${sessionId}::uuid)`;
+      const attemptsOf = sql`(SELECT a.id FROM attempts a WHERE a.session_id = ${sessionId}::uuid)`;
+      const done: SessionPurgeRows = {
+        events: 0,
+        turns: 0,
+        checkpoints: 0,
+        other: 0,
+      };
+
+      // The request rows that stay name no approval checkpoint from here, so
+      // those can go after them.
+      await db.execute(sql`
+        UPDATE pending_requests
+        SET ${emptiedColumns(DENIED_REQUEST_SKELETON)}
+        WHERE ${of} AND ${DENIED}`);
+      done.other += await gone(sql`
+        DELETE FROM turn_continuations
+        WHERE turn_id IN ${turnsOf} OR parked_turn_id IN ${turnsOf}`);
+      done.other += await gone(sql`
+        DELETE FROM worker_credentials WHERE attempt_id IN ${attemptsOf}`);
+      // A launch names its session only when it was started for it; its
+      // execution always does.
+      done.other += await gone(sql`
+        DELETE FROM worker_launches WHERE ${of}
+          OR execution_id IN (SELECT e.id FROM executions e
+            WHERE e.session_id = ${sessionId}::uuid)`);
+      for (const [table, by] of Object.entries(PURGED_BY)) {
+        if (by === "session_id") {
+          done.other += await gone(
+            sql`DELETE FROM ${sql.identifier(table)} WHERE ${of}`,
+          );
+        }
+        // In its place among them: after its grants, before the approval
+        // checkpoints its rows name.
+        if (table === "pending_requests") {
+          done.other += await gone(sql`
+            DELETE FROM pending_requests WHERE ${of} AND NOT ${DENIED}`);
+        }
+      }
+      for (;;) {
+        const batch = await gone(sql`
+          DELETE FROM events WHERE id IN (SELECT e.id FROM events e
+            WHERE e.session_id = ${sessionId}::uuid
+            ORDER BY e.id LIMIT ${SESSION_PURGE_ROWS_PER_STATEMENT})`);
+        done.events += batch;
+        if (batch < SESSION_PURGE_ROWS_PER_STATEMENT) break;
+      }
+      done.checkpoints += await purgeSessionCheckpoints(db, sessionId);
+      done.other += await db.transaction((tx) =>
+        purgeSessionPushes(tx, sessionId),
+      );
+      done.other += await forgetMountsOf(
+        db,
+        rowsOf<{ id: string }>(await db.execute(attemptsOf)).map(
+          (row) => row.id,
+        ),
+      );
+      const turnIds = rowsOf<{ id: number }>(await db.execute(turnsOf)).map(
+        (row) => Number(row.id),
+      );
+      done.other += await db.transaction((tx) =>
+        surface.purge(tx, { sessionId, turnIds }),
+      );
+
+      // Each turn's text was charged to the stored bytes when it was taken
+      // in; emptied in the statement that gives those bytes back, so a run
+      // again finds none to give.
+      const [emptied] = rowsOf<{ n: number }>(
+        await db.execute(sql`
+          WITH held AS (
+            SELECT t.id, octet_length(t.message) AS bytes FROM turns t
+            WHERE t.session_id = ${sessionId}::uuid FOR UPDATE),
+          emptied AS (
+            UPDATE turns SET ${emptiedColumns(TURN_SKELETON)}
+            FROM held WHERE turns.id = held.id RETURNING held.bytes),
+          freed AS (
+            UPDATE storage_usage
+            SET bytes = greatest(storage_usage.bytes
+              - (SELECT coalesce(sum(bytes), 0) FROM emptied), 0),
+              updated_at = now()
+            WHERE scope = ${INSTALLATION_STORAGE_SCOPE}
+              AND (SELECT coalesce(sum(bytes), 0) FROM emptied) > 0
+            RETURNING 1)
+          SELECT count(*)::int AS n FROM emptied`),
+      );
+      done.turns = Number(emptied?.n ?? 0);
+      return done;
+    },
+
+    finish(claim, done) {
+      const { sessionId } = claim;
+      return transactionWithBindingRetry(db, async (tx, attempt) => {
+        const session = await lockSessionForControl(tx, { sessionId, attempt });
+        if (!session) return false;
+        const [row] = rowsOf<{
+          deleted_at: Date | string;
+          purged_at: Date | string;
+        }>(
+          await tx.execute(sql`
+            UPDATE session_cleanups SET state = 'purged', purged_at = now()
+            WHERE session_id = ${sessionId}::uuid AND state = 'purging'
+            RETURNING deleted_at, purged_at`),
+        );
+        if (!row) return false;
+        await tx.execute(sql`
+          UPDATE ${sessions} SET ${emptiedColumns(SESSION_SKELETON)}
+          WHERE id = ${sessionId}::uuid`);
+        await insertSystemReceipt(tx, {
+          id: randomUUID(),
+          ownerId: session.ownerId,
+          operation: PURGE_INACTIVE_SESSION,
+          targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+          status: "succeeded",
+          // Ids, times and counts only: no title, text or name.
+          result: {
+            by: INACTIVE_CLEANUP,
+            deleted_at: iso(row.deleted_at),
+            purged_at: iso(row.purged_at),
+            // Its counts are then of the run that ended it alone.
+            taken_over: claim.takenOver,
+            events: done.rows.events,
+            turns: done.rows.turns,
+            checkpoints: done.rows.checkpoints,
+            other_rows: done.rows.other,
+            objects: done.objects.objects,
+            archive_objects: done.objects.archiveObjects,
+            objects_left: done.objects.objectsLeft,
+          },
+          requestId: null,
+        });
+        return true;
+      });
+    },
+  };
+}

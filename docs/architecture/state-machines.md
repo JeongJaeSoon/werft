@@ -2104,7 +2104,9 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `purging`, `purged` | 완전히 지우는 중, 완전히 지움 |
 | `restored` | 되살림. 지우기 전 상태로 돌아왔고, 되살린 때부터 기간을 새로 잰다 |
 
-지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. `deleted` 세션을 읽기 길과 Slack 스레드에서 가리는 일, 되살리기, 완전히 지우기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝난 열린 세션 닫기다. 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. 완전히 지우기는 DB 쪽 세 걸음(`createPostgresSessionPurge`, `packages/db/src/sessions/cleanup-purge.ts`)이 있다: 잡기(`claim`), 행 지우기(`rows`), 끝내기(`finish`). 이 걸음을 차례로 부르고 그 사이에 객체를 지우는 job은 아직 없어서, 제품에서는 어떤 세션도 `purging`으로 가지 않는다. `deleted` 세션을 읽기 길과 Slack 스레드에서 가리는 일과 되살리기는 아직 코드가 없다. 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+
+완전히 지울 때 표마다 하는 일은 `SESSION_TABLES_ON_PURGE`(`packages/db/src/sessions/cleanup-tables.ts`)가 정한다: 지우거나(`purge`) 남긴다(`keep`). 세션 행과 그 turn, 거절된 permission 요청은 지우지 않고 뼈대로 남긴다(`packages/db/src/sessions/cleanup-skeleton.ts`). 뼈대는 상태, 시각, id, 수, 비용을 남기고 사람이나 모델이 쓴 글, 출처, trace, 설정, 지운 것을 가리키는 값을 비운다. 사용량과 지표가 turn과 세션 행을 읽을 때마다 세기 때문이다. DELETE trigger가 남은 행을 다시 세는 표(`tool_calls`, `provider_usage`)는 지우면 합계가 줄어서 남긴다.
 
 ### 값
 
@@ -2115,6 +2117,9 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `SESSION_CLEANUP_RESTORE_DAYS` | 7 | 지움 표시부터 되살릴 수 있는 기간의 끝까지 |
 | `SESSION_CLEANUP_RUN_EVERY_MS` | 1시간 | 단계가 도는 간격. 모든 replica를 통틀어 한 번 |
 | `SESSION_CLEANUPS_PER_RUN` | 200 | 한 번에 알리는 수, 한 번에 지움 표시하는 수(각각). 넘는 세션은 다음 run이 한다. 재기 전의 시작값이다 |
+| `SESSION_PURGES_PER_RUN` | 200 | 완전히 지우기 한 번이 잡는 세션 수. 넘는 세션은 다음 run이 한다. 재기 전의 시작값이다 |
+| `SESSION_PURGE_ROWS_PER_STATEMENT` | 5,000 | 쓸수록 자라는 표(`events`)에서 한 문장이 지우는 행 수 |
+| `SESSION_PURGE_CLAIM_MS` | 15분 | 지우다 멈춘 run의 claim을 다른 run이 넘겨받을 수 있는 때 |
 
 "썼다" 시각 U는 작업의 시간 규칙이 쓰는 시계 하나다(`turnClock`, 1절 "작업 내림"). 정리는 닫힌 link의 스레드에 온 사람 글도 센다. 되살린 세션은 되살린 때를 바닥값으로 쓴다: U′ = greatest(U, `restored_at`). 알림 줄은 U에 들지 않는다.
 
@@ -2122,7 +2127,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 ### 전이 표
 
-판정은 모두 세션을 잠근 뒤 같은 SQL로 다시 한다. 누가 일으키나는 모두 reconciler의 단계다(system, `inactive_cleanup`).
+판정은 모두 세션을 잠근 뒤 같은 SQL로 다시 한다. C1~C11b는 reconciler의 단계가, C12~C15는 완전히 지우기가 일으킨다(둘 다 system, `inactive_cleanup`). C12~C16의 시험은 `packages/db/src/sessions/cleanup-purge.test.ts`에 있다.
 
 | 번호 | 지금 상태 | 다음 상태 | 조건 | 시험(`packages/db/src/sessions/cleanup-sweep.test.ts`) |
 | --- | --- | --- | --- | --- |
@@ -2137,6 +2142,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | C9 | `notified` | `deleted` | `delete_after` ≤ now. `slack_notice`가 `pending`이 아니다. N > 0이고 U′ ≤ now − N. 알린 뒤 쓴 것이 없다. 지우지 않는 세션이 아니다. `deleted_at` = now, `purge_after` = now + 7일, 같은 transaction에서 receipt `delete_inactive_session`. 세션은 닫지 않는다: admission, revision, `updated_at`, link가 그대로다 | "a session deleted is hidden and nothing of it is closed", "its receipt names the system, the period and the times, and nothing a person wrote" |
 | C11 | `deleted` | 그대로 | 설정을 끄거나 기간을 바꿨다. `purge_after`는 그대로 간다 | "the setting turned off does not stop it: a deleted session goes on to its close" |
 | C11b | `deleted` | 그대로(세션이 닫힌다) | `purge_after` ≤ now이고 세션이 열려 있다. 지우지 않는 세션이 아니다. 닫는 잠금 아래에서 상태가 여전히 `deleted`인지 다시 본다. 세션의 닫기(`closeAtomic`)를 actor `{kind: system, by: inactive_cleanup}`으로 부른다. 작업 세션에도 닫은 사유(`task_closed_reason`)는 쓰지 않는다. 닫기가 거절하면 `held`로 세고 다음 run이 다시 본다 | "an open session deleted is closed when its restore days ran out, not before", "a deleted session already closed is left as it is" |
+| C12 | `deleted` | `purging` | `purge_after` ≤ now. 세션이 `closed`다. 지우지 않는 세션이 아니다(`cleanupKeep`). 작업 공간을 남기는 것이 없다: `workspace_retained_until`이 없거나 지났고, 걸린 회수 claim(`workspace_reclaim_id`)이 없다. 세션 잠금 아래 `deleted`에서만 바꾸고 `purge_claimed_at` = now | "a deleted session is kept whole for seven days: purged at 7 days, not at 6 days 23 hours", "two runs at once claim a session once" |
+| C13 | `deleted` | 그대로 | `purge_after`가 지났지만 C12의 조건이 차지 않았다. `waiting`으로 세고 다음 run이 다시 본다 | "a session still closing is not purged, nor one still open: it waits", "a session whose workspace is still kept is not purged", "a deleted session something keeps is not purged, whatever keeps it" |
+| C14 | `purging` | `purged` | 끝내기. 한 transaction에서 `purging`일 때만 `purged`로 바꾸고 `purged_at` = now, 세션 행을 뼈대로 비우고, receipt `purge_inactive_session`(시각과 지운 수)을 쓴다. 이미 끝난 세션이면 아무것도 쓰지 않는다 | "its receipt names the system, the times and the counts, and nothing a person wrote", "a purge ended twice writes one receipt" |
+| C15 | `purging`(claim이 15분 지남) | `purging` | 멈춘 run의 claim을 넘겨받는다: `purge_claimed_at` = now. 되돌아갈 길이 없으므로 C12의 조건은 다시 보지 않는다. receipt의 `taken_over`가 참이 되고, 그 수는 끝낸 run이 지운 것만이다 | "a claim 14 minutes old is left to its run, and one 15 minutes old is taken over", "a purge stopped before its last step leaves no receipt and is finished by the next run with one" |
+| C16 | `purged` | — | 끝 상태. 다시 잡히지 않는다 | "a purged session is not claimed again" |
 
 ### 막을 전이
 
@@ -2155,6 +2165,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 닫으면 일을 잃는 세션을 닫는다 | 세션의 닫기가 거절한다 | "a deleted session a close would lose work of is left open, and counted held" |
 | 되살리기 기간이 끝났지만 그 사이 지우지 않는 세션이 된 것을 닫는다 | 닫는 잠금 아래에서 지우지 않는 세션인지 다시 보고, 그러면 `waiting`으로 세어 다음 run이 다시 본다. 복구 결정을 기다리는 세션은 세션의 닫기가 그보다 먼저 거절해 `held`로 센다 | "a deleted session waiting on a person's answer is not closed when its restore days ran out", "a deleted session with work running is not closed when its restore days ran out", "a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", "a deleted session waiting on a recovery decision is not closed either, and is counted held" |
 | dry run에서 무엇이든 쓴다 | reconciler가 dry run에서는 단계를 부르지 않는다 | `apps/control-host/src/reconciler/reconcile.test.ts`의 "a dry run asks every pass not to write and logs what it would do" |
+| 지움 표시 뒤 7일이 되기 전에 완전히 지운다 | 잡기가 잠금 아래에서 `purge_after` ≤ now를 다시 본다 | `cleanup-purge.test.ts`의 "a deleted session is kept whole for seven days: purged at 7 days, not at 6 days 23 hours" |
+| 닫히지 않은 세션, 작업 공간을 남기는 세션, 지우지 않는 세션을 완전히 지운다 | 잡기가 잠금 아래에서 다시 보고 `waiting`으로 센다 | `cleanup-purge.test.ts`의 "a session still closing is not purged, nor one still open: it waits", "a session whose workspace is still kept is not purged", "a deleted session something keeps is not purged, whatever keeps it" |
+| `purging`이 아닌 세션의 행을 지운다 | 행 지우기가 첫 문장 전에 상태를 보고 거절한다 | `cleanup-purge.test.ts`의 "the rows of a session not being purged are refused, and none goes" |
+| 남길 표의 행이나 `sessions` 행을 지운다 | 지우는 표는 분류표의 `purge`뿐이고, `PURGED_BY`가 그 표를 빠짐없이 적는다(빠지면 compile되지 않는다) | `cleanup-purge.test.ts`의 "a kept table loses no row, and the sessions row stays", "no row of the session is left in a purged table, and another session's rows stay" |
+| 한 지움에 receipt가 둘 생긴다, receipt 없이 `purged`가 된다 | 상태 바꿈과 receipt가 한 transaction이고 `purging`에서만 나간다 | `cleanup-purge.test.ts`의 "a purge ended twice writes one receipt", `cleanup-purge.integration.test.ts`의 "two runs on two connections claim a session once, and it ends with one receipt" |
 
 ### 지킬 성질
 
@@ -2167,6 +2182,11 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 한 run이 알리는 수는 `SESSION_CLEANUPS_PER_RUN` 이하이고, 다음 run은 멈춘 곳에서 잇는다. 시험: "a run tells at most its number, and the next goes on from where it stopped".
 - receipt와 로그에는 id, 시각, 수만 있다. 제목, 글, 사람 이름이 없다. 로그 한 줄에는 세션 id도 없다. 시험: "its receipt names the system, the period and the times, and nothing a person wrote", `reconcile.test.ts`의 "runs one bounded batch and logs the affected session IDs"(정리 줄의 칸은 수뿐이다).
 - 판정 함수는 표의 모든 칸과 맞는다. 시험: `cleanup-verdict.test.ts`의 "answers as the transition table, row by row, for all 1920".
+- 완전히 지운 뒤에도 지난 사용량과 비용은 지우기 전과 같다: 사용량 요약, 세션 사용량, 끝난 turn 수와 실행 시간, 도구 호출 수(거절 포함), provider 합계. 시험: `cleanup-purge.test.ts`의 "usage and cost of a purged session read as before".
+- 뼈대에는 사람이나 모델이 쓴 글이 남지 않는다. 시험: `cleanup-purge.test.ts`의 "the skeleton holds nothing a person or the model wrote".
+- 세션을 가리키는 표는 모두 `purge`나 `keep`으로 분류되어 있고, 뼈대로 남는 세 표의 열은 모두 남김이나 비움으로 분류되어 있다. 표나 열을 더하면서 분류를 빠뜨리면 시험이 실패한다. 지울 표에 DELETE trigger가 새로 붙어도 실패한다. 시험: `cleanup-tables.test.ts`의 "every table that names a session or points at a purged table is classed purge or keep, and the classes name no other table", "a table with a trigger on delete that keeps a count is kept", `cleanup-skeleton.test.ts`의 "every column of sessions is classed kept or emptied, and the classes name no other".
+- 완전히 지우기의 걸음은 다시 해도 결과가 같다. 저장 사용량은 비운 글과 놓은 출력만큼만, 한 번만 준다. 시험: `cleanup-purge.test.ts`의 "the stored bytes fall by the text emptied and the outputs no longer kept, once", "a purge stopped before its last step leaves no receipt and is finished by the next run with one".
+- 세션이 연 pull request는 목록에 남는다. push 요청만 지워지고, pull request 행은 그 요청을 더는 가리키지 않는다. 시험: `cleanup-purge.test.ts`의 "a pull request the session opened stays listed, no longer naming its push request".
 
 ### 알려진 한계
 
@@ -2176,3 +2196,6 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 한 시간에 200개씩 알리므로, 처음 켠 설치의 오래된 세션 5만 개는 열흘쯤 걸린다.
 - 기한이 된 알림과 닫을 세션은 run마다 무작위로 200개씩 고른다. 계속 남는 세션(`held`, `waiting`)이 다른 세션을 밀어내지 않게 하려는 것이다.
 - 복구 결정을 기다리는 세션 가운데 작업이 아닌 것, 그리고 닫으면 일을 잃는 세션은 정리되지 않고 남는다. 작업의 시간 규칙에서도 남는 세션이다.
+- 넘겨받은 지움의 receipt는 끝낸 run이 지운 수만 적는다(`taken_over`). 멈춘 run이 이미 지운 행은 수에 없다.
+- 완전히 지우기 전에 outcome이 없던 pull request는 지울 때 outcome을 얻는다. 새 outcome은 성과 판정 하나를 줄에 넣는데, 그 세션의 기록은 이미 없다.
+- turn의 저장 바이트는 지금 글의 크기만큼 뺀다. counter가 0 아래로 가지는 않는다.
