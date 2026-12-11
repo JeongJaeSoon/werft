@@ -294,7 +294,10 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
       ["1764000000.000900", "proposed", "expired", null, false],
       ["1764000000.001000", "proposed", "expired", null, true],
     ] as const;
-    for (const [ts, effect, state, closed, recorded] of proposals) {
+    for (const [
+      order,
+      [ts, effect, state, closed, recorded],
+    ] of proposals.entries()) {
       const turnId = crypto.randomUUID();
       const conversationId = await conversation("C0PUBLIC");
       const topicId = crypto.randomUUID();
@@ -322,7 +325,8 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
           prompt_version, outcome, decision, reason, judged_at, target_ts,
           answer, turn_id)
          VALUES ($1, $2, $3, $4, 'buffer_m1', $5, 'C0PUBLIC', $6, 1, 'judged',
-          'speak', 'needs_agent', now() - interval '30 minutes', $7,
+          'speak', 'needs_agent',
+          now() - interval '30 minutes' + $9 * interval '1 second', $7,
           'no_reply', $8)`,
         [
           crypto.randomUUID(),
@@ -333,6 +337,9 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
           [ts],
           ts,
           turnId,
+          // A judged time of its own: the database's clock may give two
+          // rows the same one, and the list orders by it.
+          order,
         ],
       );
       if (state === null) continue;
