@@ -42,7 +42,7 @@ export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
  * deleted or emptied.
  */
 export type SessionPurgeParticipation = {
-  purge(
+  clear(
     tx: Database,
     session: { sessionId: string; turnIds: readonly number[] },
   ): Promise<number>;
@@ -50,7 +50,7 @@ export type SessionPurgeParticipation = {
 
 /** For an installation no surface takes part in: nothing of its to delete. */
 export const purgeWithoutSurface: SessionPurgeParticipation = {
-  async purge() {
+  async clear() {
     return 0;
   },
 };
@@ -130,7 +130,7 @@ export function createPostgresSessionPurge(
   surface: SessionPurgeParticipation,
 ): SessionPurge {
   refuseCloseWithoutSurface(close);
-  if (typeof surface?.purge !== "function") {
+  if (typeof surface?.clear !== "function") {
     throw new Error("a session purge needs its surface's part");
   }
 
@@ -286,7 +286,7 @@ export function createPostgresSessionPurge(
         (row) => Number(row.id),
       );
       done.other += await db.transaction((tx) =>
-        surface.purge(tx, { sessionId, turnIds }),
+        surface.clear(tx, { sessionId, turnIds }),
       );
 
       // Each turn's text was charged to the stored bytes when it was taken

@@ -10,7 +10,7 @@ import type { SessionPurgeParticipation } from "../sessions/index.ts";
  * emptied. Its links stay, which hold no text.
  */
 export const slackSessionPurgeParticipation: SessionPurgeParticipation = {
-  async purge(tx, session) {
+  async clear(tx, session) {
     const lines = await tx
       .delete(slackOutbox)
       .where(eq(slackOutbox.sessionId, session.sessionId))

@@ -1011,7 +1011,7 @@ describe("ending a purge", () => {
 
     // The first run stops part way: its surface's part fails.
     const stopping: SessionPurgeParticipation = {
-      async purge() {
+      async clear() {
         throw new Error("stopped");
       },
     };
