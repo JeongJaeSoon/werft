@@ -86,7 +86,11 @@ beforeAll(async () => {
   messagesUrl = env.messagesUrl;
   apiUrl = env.apiUrl;
   cookie = await e2eOwnerCookie(apiUrl);
-  const me = await web<{ workspace: { id: string } }>(200, "GET", "/v1/auth/me");
+  const me = await web<{ workspace: { id: string } }>(
+    200,
+    "GET",
+    "/v1/auth/me",
+  );
   workspaceId = me.workspace.id;
   const judge = await web<{
     achievement_judge: { connection_id: string | null };
