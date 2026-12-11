@@ -26,6 +26,7 @@ import {
   stopReading,
 } from "./proxy-sockets.ts";
 import type { ClientState, Lane, UpstreamAttempt } from "./proxy-state.ts";
+import { resendable } from "./proxy-state.ts";
 import { describe, loggedHost, nameable, reasonPhrase } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
@@ -90,11 +91,7 @@ const DEFAULT_QUEUE_ROOM_BYTES = 2048 * 1024 * 1024;
 const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
 /** A destination resolving to more addresses than this is not tried further. */
 const MAX_CONNECT_ATTEMPTS = 4;
-/**
- * How much of a request sent down a kept upstream connection is held to be
- * sent again. A worker's polls and heartbeats fit; a larger request that
- * meets a closed connection is answered 502 and left to its sender.
- */
+/** Past this a request that meets a closed kept connection is answered 502. */
 const MAX_RESEND_BYTES = MAX_HEAD_BYTES;
 
 export type EgressProxyOptions = {
@@ -851,7 +848,7 @@ export async function startEgressProxy(
      * A kept upstream connection may already be closed by its upstream,
      * which shows only once a request is written to it: a Bun server that
      * stopped listening ends a kept connection at its next request, unread.
-     * So the request is sent again, once, down a connection dialled now.
+     * So one `resendable` allows is sent again, once, down a new connection.
      */
     const sendAgain = (): boolean => {
       const sent = state.resend;
@@ -923,7 +920,10 @@ export async function startEgressProxy(
       return;
     }
     state.phase = "piping";
-    state.resend = upstream.kept ? { bytes: 0, chunks: [] } : null;
+    state.resend =
+      upstream.kept && resendable(request.head, laneOf(request))
+        ? { bytes: 0, chunks: [] }
+        : null;
     upstream.adopt();
     forward(socket, upstream.socket, new TextEncoder().encode(request.head));
     releaseEarly(socket, upstream.socket);

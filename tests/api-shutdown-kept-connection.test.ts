@@ -198,7 +198,8 @@ describe("an idle worker's poll through the egress proxy while its API replica s
   // Up to Bun 1.3.14 a stopped server went on answering a kept connection,
   // so this replica got the polls back until one met the closed pool: a 500
   // the worker does not send again, which ended it. Bun now ends a kept
-  // connection at its next request, unread, and the proxy dials again.
+  // connection at its next request, unread. The proxy does not send a POST
+  // twice: it answers that poll 502, which the worker sends again itself.
   test("a replica that says keep-alive through its shutdown is not sent the next poll either, and the worker meets a failure it sends again, never the closed pool", async () => {
     const met = await rollout({
       serve: (handler) => async (request) => {

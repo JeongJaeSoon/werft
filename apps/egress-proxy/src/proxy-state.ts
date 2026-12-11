@@ -10,6 +10,27 @@ import type { ClientHelloCursor } from "./tls.ts";
 /** The line a request stands in: the control API's, or all other work's. */
 export type Lane = "work" | "control";
 
+/** Methods an upstream handles twice as it handles once. */
+const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set([
+  "GET",
+  "HEAD",
+  "PUT",
+  "DELETE",
+  "OPTIONS",
+]);
+
+/**
+ * Whether a forwarded request whose kept upstream connection closed before a
+ * byte of an answer may be sent again down a new one: an idempotent method to
+ * the control API. A POST may have been handled already, and among other
+ * work's requests the proxy cannot tell a model call or a billed one by its
+ * destination, so neither is sent twice; the control API serves neither.
+ */
+export function resendable(head: string, lane: Lane): boolean {
+  const method = head.slice(0, head.indexOf(" "));
+  return lane === "control" && IDEMPOTENT_METHODS.has(method);
+}
+
 /**
  * One dialled address. Until `adopt` names it the tunnel's upstream, its
  * handlers touch nothing on the client: what the upstream sends first is
