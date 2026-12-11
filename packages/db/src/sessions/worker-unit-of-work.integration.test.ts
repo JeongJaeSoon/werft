@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+  WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
   type WorkerEvent,
   type WorkerScope,
@@ -38,6 +39,7 @@ import {
 } from "../index.ts";
 import {
   createEnforcedPool,
+  HEARTBEAT_BATCH_STATEMENT_MS,
   HEARTBEAT_LOCK_TIMEOUT_MS,
   isConnectionFailure,
   JOB_POOL_TIMEOUTS,
@@ -89,6 +91,7 @@ import {
   recordEgressDenial,
 } from "./egress-denials.ts";
 import { acquireFence } from "./fence.ts";
+import { heartbeatBatch } from "./heartbeat.ts";
 import { launchRefusal } from "./launch-gate.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
 import { pauseBlocker } from "./pause-control.ts";
@@ -3000,6 +3003,93 @@ integration("worker gateway on PostgreSQL", () => {
     } finally {
       blocker.release();
     }
+  });
+
+  const beatInput = (claimed: Awaited<ReturnType<typeof claim>>) => ({
+    fence: fenceOf(claimed),
+    now: new Date(),
+    leaseTtlMs: LEASE_TTL_MS,
+    credentialTtlMs: 60 * 60_000,
+    attemptState: "running" as const,
+  });
+
+  test("a heartbeat batch does not wait on a row another transaction holds: the other beat answers at once, the held one on its own once the row is free", async () => {
+    const held = await claim(
+      await launch(
+        (await queuedSession(partitionFor("batch-held"))).session_id,
+      ),
+    );
+    const free = await claim(
+      await launch(
+        (await queuedSession(partitionFor("batch-free"))).session_id,
+      ),
+    );
+    const work = createPostgresWorkerUnitOfWork(db, { heartbeatDb: beatDb });
+    const blocker = await pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
+        held.session_id,
+      ]);
+      // Both in one statement: waiting on the held row, it would have
+      // answered neither before the lock_timeout.
+      const started = Date.now();
+      const [heldAnswer, freeAnswer] = await heartbeatBatch(beatDb, [
+        beatInput(held),
+        beatInput(free),
+      ]);
+      expect(Date.now() - started).toBeLessThan(HEARTBEAT_LOCK_TIMEOUT_MS / 2);
+      expect(heldAnswer).toBeUndefined();
+      expect(freeAnswer).toMatchObject({ outcome: "ok" });
+      // Left by the batch, the held beat goes on its own and waits there.
+      const heldBeat = work.heartbeatAtomic(beatInput(held));
+      heldBeat.catch(() => {});
+      expect(await lockWaitSeen()).toBe(true);
+      await blocker.query("COMMIT");
+      expect((await heldBeat).outcome).toBe("ok");
+    } catch (error) {
+      await blocker.query("ROLLBACK");
+      throw error;
+    } finally {
+      blocker.release();
+    }
+  });
+
+  test("a heartbeat batch held until its statement gives up still lands its beat, on its own, within the time a worker allows a beat", async () => {
+    const claimed = await claim(
+      await launch(
+        (await queuedSession(partitionFor("batch-bound"))).session_id,
+      ),
+    );
+    const work = createPostgresWorkerUnitOfWork(db, { heartbeatDb: beatDb });
+    // A table lock is one SKIP LOCKED does not pass: every statement that
+    // renews credentials waits on it.
+    const blocker = await pool.connect();
+    let pending: ReturnType<typeof work.heartbeatAtomic> | undefined;
+    const started = Date.now();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(
+        "LOCK TABLE worker_credentials IN ACCESS EXCLUSIVE MODE",
+      );
+      pending = work.heartbeatAtomic(beatInput(claimed));
+      pending.catch(() => {});
+      await sleep(HEARTBEAT_BATCH_STATEMENT_MS + 300);
+      await blocker.query("COMMIT");
+    } catch (error) {
+      await blocker.query("ROLLBACK");
+      throw error;
+    } finally {
+      blocker.release();
+    }
+    expect((await pending).outcome).toBe("ok");
+    const took = Date.now() - started;
+    expect(took).toBeGreaterThanOrEqual(HEARTBEAT_BATCH_STATEMENT_MS);
+    expect(took).toBeLessThan(
+      DEFAULT_LEASE_TTL_MS -
+        WORKER_LEASE_SAFETY_MARGIN_MS -
+        WORKER_HEARTBEAT_INTERVAL_MS,
+    );
   });
 
   test("an exit confirmed with an end reason records it on the attempts it ends", async () => {
