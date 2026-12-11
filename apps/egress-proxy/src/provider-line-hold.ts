@@ -3,7 +3,8 @@
  * decide (an outage), and while the call waits its turn in the line its
  * provider's 429s stand calls in. The authorizer keeps the line; the proxy
  * only holds the worker's request, asks again when told, and, once a call
- * is out, keeps a 429 from the engine and asks for the same call again.
+ * is out, keeps a busy answer (a 429, a 529, a busy 503) from the engine and
+ * asks for the same call again.
  */
 
 import type { ProxyLogger } from "./logger.ts";
@@ -318,29 +319,106 @@ export async function heldInLine<A extends Answer>(
   }
 }
 
+/** The error types a provider's 503 names when it turns calls away for load. */
+const BUSY_ERROR_TYPES: ReadonlySet<string> = new Set([
+  "overloaded_error",
+  "rate_limit_error",
+]);
+
 /**
- * How long the provider's 429 says to wait, when the proxy keeps it from
- * the engine and asks the call again: only for a grant that names the
- * call's grade (its authorizer keeps the line), a wait in whole seconds,
- * and one that ends before the call's hold does, `leftMs` from now. Null
- * hands the answer to the engine as it came.
+ * A provider's error answer whose body this proxy read, handed on as it
+ * came, with the error type the body named when it named one a report may
+ * carry.
+ */
+export class ReadAnswer extends Response {
+  constructor(
+    body: ArrayBuffer | null,
+    init: ResponseInit,
+    readonly errorType?: string,
+  ) {
+    super(body, init);
+  }
+}
+
+/** The error type a provider's answer named, when its body was read. */
+export const errorTypeOf = (provider: Response): string | undefined =>
+  provider instanceof ReadAnswer ? provider.errorType : undefined;
+
+/**
+ * Whether the provider turned the call away for its load, which is waited
+ * out: a 429, a 529 (overloaded), or a 503 that says when to come back or
+ * whose body named the overload or a rate limit (withErrorType). Any other
+ * 503 is a failure, as before.
+ */
+export function providerBusy(provider: Response): boolean {
+  if (provider.status === 429 || provider.status === 529) return true;
+  const errorType = errorTypeOf(provider);
+  return (
+    provider.status === 503 &&
+    (provider.headers.has("retry-after") ||
+      (errorType !== undefined && BUSY_ERROR_TYPES.has(errorType)))
+  );
+}
+
+/**
+ * A provider's 503 with no retry-after read for the error type its body
+ * names, which alone tells its load from a failure: a ReadAnswer. Any other
+ * answer is not read.
+ */
+export async function withErrorType(provider: Response): Promise<Response> {
+  if (provider.status !== 503 || provider.headers.has("retry-after")) {
+    return provider;
+  }
+  const said = await provider.arrayBuffer().catch(() => null);
+  const init = {
+    status: provider.status,
+    statusText: provider.statusText,
+    headers: provider.headers,
+  };
+  let type: unknown;
+  try {
+    if (said !== null && said.byteLength <= MAX_REFUSAL_BYTES) {
+      ({ type } =
+        (
+          JSON.parse(new TextDecoder().decode(said)) as {
+            error?: { type?: unknown } | null;
+          }
+        ).error ?? {});
+    }
+  } catch {}
+  return typeof type === "string" && REASON_CODE.test(type)
+    ? new ReadAnswer(said, init, type)
+    : new ReadAnswer(said, init);
+}
+
+/**
+ * How long to wait before the call is asked for again, when the proxy
+ * keeps the provider's busy answer (providerBusy) from the engine: only for
+ * a grant that names the call's grade (its authorizer keeps the line), and
+ * one that ends before the call's hold does, `leftMs` from now. A wait in
+ * whole seconds is the one asked for; an answer that names none asks again
+ * as soon as a waiting call does (ASK_AGAIN_MS), and the authorizer's line
+ * says how long it then waits. Null hands the answer to the engine as it
+ * came.
  */
 export function caughtWaitMs(
   provider: Response,
   grade: LineGrade | undefined,
   leftMs: number,
 ): number | null {
-  if (grade === undefined || provider.status !== 429) return null;
+  if (grade === undefined || !providerBusy(provider)) return null;
   const retryAfter = provider.headers.get("retry-after");
-  if (retryAfter === null || !/^\d{1,6}$/.test(retryAfter)) return null;
-  const waitMs = Number(retryAfter) * 1_000;
+  const waitMs =
+    retryAfter !== null && /^\d{1,6}$/.test(retryAfter)
+      ? Number(retryAfter) * 1_000
+      : ASK_AGAIN_MS;
   return waitMs < leftMs ? waitMs : null;
 }
 
 /**
- * One call's caught 429s, its first question asked at `askedAt`: `caught`
- * judges an answer (caughtWaitMs; none once the exchange has ended) and
- * keeps its wait, `taken` reads the wait and forgets it.
+ * One call's caught busy answers, its first question asked at `askedAt`:
+ * `caught` judges an answer (caughtWaitMs; none once the exchange has
+ * ended) and keeps its wait, `taken` reads the wait and forgets it.
  */
 export function caughtRounds(
   askedAt: number,
@@ -366,9 +444,9 @@ export function caughtRounds(
 }
 
 /**
- * Sends a call, and while its provider's 429 is caught (`caught` reads the
- * wait and forgets it), has `next` wait and ask for it again: null from it
- * sends the call once more, a response ends on that instead.
+ * Sends a call, and while its provider's busy answer is caught (`caught`
+ * reads the wait and forgets it), has `next` wait and ask for it again: null
+ * from it sends the call once more, a response ends on that instead.
  */
 export async function answeredInLine(
   send: () => Promise<Response>,

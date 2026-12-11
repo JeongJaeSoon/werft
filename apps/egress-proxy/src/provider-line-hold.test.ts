@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   caughtWaitMs,
+  errorTypeOf,
   heldInLine,
   lineGradeOf,
   lineWait,
+  providerBusy,
+  ReadAnswer,
   tooLargeIfMinuteFree,
   uncachedTextBytes,
   undecidedOf,
+  withErrorType,
 } from "./provider-line-hold.ts";
 
 type Answer =
@@ -210,32 +214,127 @@ describe("what the authorizer's waiting answer says", () => {
   });
 });
 
+/** An answer; with `errorType`, one whose body was read as naming it. */
+const answer = (status: number, retryAfter?: string, errorType?: string) => {
+  const init = {
+    status,
+    headers: retryAfter === undefined ? {} : { "retry-after": retryAfter },
+  };
+  return errorType === undefined
+    ? new Response(null, init)
+    : new ReadAnswer(null, init, errorType);
+};
+
 describe("caughtWaitMs", () => {
-  const answer = (status: number, retryAfter?: string) =>
-    new Response(null, {
-      status,
-      headers: retryAfter === undefined ? {} : { "retry-after": retryAfter },
+  test("a busy answer whose wait ends inside the hold is kept: for the seconds it asked, else a second", () => {
+    for (const [name, response, waitMs] of [
+      ["429 7s", answer(429, "7"), 7_000],
+      ["429 none", answer(429), 1_000],
+      ["429 a date", answer(429, "Wed, 21 Oct 2026 07:28:00 GMT"), 1_000],
+      ["529 7s", answer(529, "7"), 7_000],
+      ["529 none", answer(529), 1_000],
+      ["503 7s", answer(503, "7"), 7_000],
+      ["503 overloaded", answer(503, undefined, "overloaded_error"), 1_000],
+      ["503 rate limit", answer(503, undefined, "rate_limit_error"), 1_000],
+    ] as const) {
+      expect([name, caughtWaitMs(response, "second", 60_000)]).toEqual([
+        name,
+        waitMs,
+      ]);
+    }
+  });
+
+  test("any other answer is handed on", () => {
+    for (const [name, response, grade, leftMs] of [
+      // No grade on the grant: its authorizer keeps no line.
+      ["no line", answer(429, "7"), undefined, 60_000],
+      ["529 no line", answer(529), undefined, 60_000],
+      // The wait would end at or past the hold's end.
+      ["past the hold", answer(429, "7"), "first", 7_000],
+      ["529 past the hold", answer(529), "first", 1_000],
+      // A 503 that says nothing of its load is a failure.
+      ["503 bare", answer(503), "first", 60_000],
+      ["503 api_error", answer(503, undefined, "api_error"), "first", 60_000],
+      ["500", answer(500, "7"), "first", 60_000],
+      ["502", answer(502, undefined, "overloaded_error"), "first", 60_000],
+      ["200", answer(200), "first", 60_000],
+    ] as const) {
+      expect([name, caughtWaitMs(response, grade, leftMs)]).toEqual([
+        name,
+        null,
+      ]);
+    }
+  });
+});
+
+describe("withErrorType", () => {
+  const said503 = (body: string, retryAfter?: string) =>
+    new Response(body, {
+      status: 503,
+      statusText: "Service Unavailable",
+      headers: {
+        "content-type": "application/json",
+        ...(retryAfter === undefined ? {} : { "retry-after": retryAfter }),
+      },
     });
 
-  test("a 429 with a wait in seconds that ends inside the hold is kept; any other answer is handed on", () => {
-    expect(caughtWaitMs(answer(429, "7"), "second", 60_000)).toBe(7_000);
-    for (const [response, grade, leftMs] of [
-      // No grade on the grant: its authorizer keeps no line.
-      [answer(429, "7"), undefined, 60_000],
-      // The wait would end at or past the hold's end.
-      [answer(429, "7"), "first", 7_000],
-      // A spend limit's 429 names no wait; a date is not seconds.
-      [answer(429), "first", 60_000],
-      [answer(429, "Wed, 21 Oct 2026 07:28:00 GMT"), "first", 60_000],
-      [answer(529, "7"), "first", 60_000],
-      [answer(200), "first", 60_000],
+  test("a 503 with no retry-after is read for the type its body names, and handed on with the same status, headers and body", async () => {
+    const body = '{"type":"error","error":{"type":"overloaded_error"}}';
+    const response = await withErrorType(said503(body));
+    expect(errorTypeOf(response)).toBe("overloaded_error");
+    expect(response.status).toBe(503);
+    expect(response.statusText).toBe("Service Unavailable");
+    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(await response.text()).toBe(body);
+  });
+
+  test("a body that is not JSON, names no type, or names one no report may carry gives no type, and is handed on as it came", async () => {
+    for (const body of [
+      "upstream connect error",
+      '{"type":"error"}',
+      '{"type":"error","error":null}',
+      '{"type":"error","error":{"type":7}}',
+      '{"type":"error","error":{"type":"Overloaded Error"}}',
+    ]) {
+      const response = await withErrorType(said503(body));
+      expect([body, errorTypeOf(response), await response.text()]).toEqual([
+        body,
+        undefined,
+        body,
+      ]);
+    }
+  });
+
+  test("a 503 with a retry-after, and any answer that is no 503, is not read", async () => {
+    for (const provider of [
+      said503('{"error":{"type":"overloaded_error"}}', "3"),
+      new Response('{"error":{"type":"overloaded_error"}}', { status: 529 }),
+      new Response("{}", { status: 429 }),
+      Response.json({ id: "msg_1" }),
+    ]) {
+      const read = await withErrorType(provider);
+      expect(read).toBe(provider);
+      expect(errorTypeOf(read)).toBeUndefined();
+      expect(provider.bodyUsed).toBe(false);
+    }
+  });
+});
+
+describe("providerBusy", () => {
+  test("a 429 and a 529 always; a 503 only with a retry-after or a body naming the overload or a rate limit", () => {
+    for (const [name, response, busy] of [
+      ["429", answer(429), true],
+      ["529", answer(529), true],
+      ["503 retry-after", answer(503, "2"), true],
+      ["503 overloaded", answer(503, undefined, "overloaded_error"), true],
+      ["503 rate limit", answer(503, undefined, "rate_limit_error"), true],
+      ["503 bare", answer(503), false],
+      ["503 api_error", answer(503, undefined, "api_error"), false],
+      ["500 retry-after", answer(500, "2"), false],
+      ["502 overloaded", answer(502, undefined, "overloaded_error"), false],
+      ["400", answer(400, undefined, "rate_limit_error"), false],
     ] as const) {
-      expect([
-        response.status,
-        grade,
-        leftMs,
-        caughtWaitMs(response, grade, leftMs),
-      ]).toEqual([response.status, grade, leftMs, null]);
+      expect([name, providerBusy(response)]).toEqual([name, busy]);
     }
   });
 });

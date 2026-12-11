@@ -81,6 +81,7 @@ import {
   lineHeaders,
   lineWait,
   PROVIDER_REQUEST_TOO_LARGE,
+  providerBusy,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
   UNREACHABLE,
@@ -88,6 +89,7 @@ import {
   undecidedMessage,
   undecidedOf,
   waitingHeaders,
+  withErrorType,
 } from "./provider-line-hold.ts";
 import { providerStatusHeaders } from "./provider-status.ts";
 import { systemResolver } from "./proxy.ts";
@@ -2583,8 +2585,7 @@ export function startCredentialProxy(
 
   /**
    * The release times a registry document gives, asked of the registry the
-   * request went to, at the address judged for it; null when it could not
-   * be had.
+   * request went to, at the address judged for it; null if none could be had.
    */
   async function releaseTimesAt(
     upstream: URL,
@@ -2908,8 +2909,7 @@ export function startCredentialProxy(
       return reply(502, "the authorizer signed no request", route.purpose);
     }
     let response: Response;
-    // What a Messages answer that says too little about its usage is
-    // charged from.
+    // Charged from when a Messages answer says too little about its usage.
     let sent: Uint8Array | null = null;
     // When the request began to go: the answer's head is timed from it.
     let sentAt = performance.now();
@@ -3061,14 +3061,15 @@ export function startCredentialProxy(
     if (grant.providerLine !== undefined) {
       response = await tooLargeIfMinuteFree(response);
     }
+    if (route.purpose === "provider") response = await withErrorType(response);
     // A provider bills no call it answered with an error.
     if (!response.ok) ledger?.release(response);
     const caught = !response.ok && since?.caught?.(response) === true;
-    // A 429 says which it was: kept here and asked again, or handed on.
+    // A busy answer says which it was: kept here and asked again, or handed on.
     logger.info("Credential route", {
       ...fields,
       status: response.status,
-      ...(response.status === 429 ? { caught } : {}),
+      ...(providerBusy(response) ? { caught } : {}),
     });
     // A conversation call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
@@ -3526,8 +3527,7 @@ export function startCredentialProxy(
       const revocation = new AbortController();
       // Aborted with the `BodyStalledError` once the body stopped arriving.
       const bodyStall = new AbortController();
-      // Everything that ends an exchange, the wait for a trickled request
-      // body included.
+      // All that ends an exchange, a trickled request body's wait included.
       const ends = AbortSignal.any([
         request.signal,
         revocation.signal,
@@ -3535,7 +3535,7 @@ export function startCredentialProxy(
         exchangeDeadline(exchangeTimeoutMs),
       ]);
       let regrant: ReturnType<typeof setTimeout> | undefined;
-      // A call asked for again after a caught 429 is a new exchange.
+      // A call asked for again after a caught busy answer is a new exchange.
       let exchangeId = crypto.randomUUID();
       // Set once the ledger opened the call: renewals follow it, never lead.
       let opened = false;
@@ -3889,7 +3889,7 @@ export function startCredentialProxy(
               cut: async () => entry && toLedger({ op: "cut", ...entry }),
             }
           : undefined;
-        // The call's grant as last asked for, and its 429s kept from the worker.
+        // The call's grant as last asked for; its busy answers kept back.
         let grant = authorized.grant;
         const rounds = caughtRounds(
           place.arrivedAt,
@@ -3919,7 +3919,7 @@ export function startCredentialProxy(
               caught: (provider) => {
                 const kept = rounds.caught(provider, grant.providerLine);
                 // Handed on, its next try stands where this call stood.
-                if (!kept && provider.status === 429) turnLine.keep(place);
+                if (!kept && providerBusy(provider)) turnLine.keep(place);
                 return kept;
               },
             },
@@ -3932,8 +3932,8 @@ export function startCredentialProxy(
                     attemptId: authorized.grant.attemptId,
                   }),
           );
-        // The exchange a caught 429 answered is over: the call waits its turn
-        // and goes as a new one, with its own ledger entry and regrants.
+        // The exchange a caught busy answer ended is over: the call waits its
+        // turn and goes as a new one, with its own ledger entry and regrants.
         const askedAgain = async (waitMs: number) => {
           const grade = grant.providerLine ?? "second";
           clearTimeout(regrant);
