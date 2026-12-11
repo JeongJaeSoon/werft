@@ -157,7 +157,7 @@ describe("control host executable", () => {
   );
 
   test(
-    "the slack loop warns once at start when MOCK_SLACK_API_URL is set, without the value",
+    "on a test installation the slack loop warns once at start when MOCK_SLACK_API_URL is set, without the value",
     async () => {
       const seen = await runUntil(
         ["slack"],
@@ -165,11 +165,31 @@ describe("control host executable", () => {
           DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
           PLATFORM_SECRET_KEY: "ab".repeat(32),
           MOCK_SLACK_API_URL: "https://slack-proxy.example/api",
+          INSTALLATION_PROFILE: "test",
         },
         "Mock Slack override in use: MOCK_SLACK_API_URL",
       );
       expect(seen).toContain("Mock Slack override in use: MOCK_SLACK_API_URL");
       expect(seen).not.toContain("slack-proxy.example");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "on a production installation the slack loop refuses to start when MOCK_SLACK_API_URL is set, without the value",
+    async () => {
+      const loop = await run(["slack"], {
+        DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+        PLATFORM_SECRET_KEY: "ab".repeat(32),
+        MOCK_SLACK_API_URL: "https://slack-proxy.example/api",
+      });
+      expect(loop.exitCode).not.toBe(0);
+      expect(loop.stderr).toContain(
+        "MOCK_SLACK_API_URL is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+      expect(`${loop.stdout}${loop.stderr}`).not.toContain(
+        "slack-proxy.example",
+      );
     },
     TIMEOUT_MS,
   );

@@ -79,3 +79,26 @@ users:
     await preflight(untouchable);
   });
 });
+
+describe("the shared worker network", () => {
+  test("stops a production scheduler by name and starts a test one", () => {
+    const shared = { ...base, EXECUTION_TEST_SHARED_NETWORK: "1" };
+    for (const profile of [{}, { INSTALLATION_PROFILE: "production" }])
+      expect(() => schedulerConfigFromEnv({ ...shared, ...profile })).toThrow(
+        "EXECUTION_TEST_SHARED_NETWORK is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+    const { execution } = schedulerConfigFromEnv({
+      ...shared,
+      INSTALLATION_PROFILE: "test",
+    });
+    expect(execution.backend === "local_docker" && execution.docker).toEqual(
+      expect.objectContaining({ sharedNetwork: true }),
+    );
+  });
+
+  test("left empty, a production scheduler starts", () => {
+    expect(() =>
+      schedulerConfigFromEnv({ ...base, EXECUTION_TEST_SHARED_NETWORK: "" }),
+    ).not.toThrow();
+  });
+});

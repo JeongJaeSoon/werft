@@ -26,6 +26,7 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { queueDatabaseUrl } from "../database-url.ts";
+import { refuseTestOnlyInProduction } from "../installation-profile.ts";
 
 type ImageRuntime = NonNullable<SchedulerOptions["imageRuntime"]>;
 
@@ -33,6 +34,7 @@ export type SchedulerEnvironment = LocalDockerBackendEnvironment &
   InstallationLimitsEnvironment & {
     DATABASE_URL?: string | undefined;
     EXECUTION_BACKEND?: string | undefined;
+    INSTALLATION_PROFILE?: string | undefined;
     LOG_LEVEL?: string | undefined;
     QUEUE_DATABASE_URL?: string | undefined;
     WORKER_CPUS?: string | undefined;
@@ -185,14 +187,14 @@ function executionFromEnv(
 ): SchedulerExecution {
   const backend = environment.EXECUTION_BACKEND || "local_docker";
   switch (backend) {
-    case "local_docker":
-      return {
-        backend,
-        docker: {
-          ...localDockerConfigFromEnv(environment),
-          ...worker,
-        },
-      };
+    case "local_docker": {
+      const docker = localDockerConfigFromEnv(environment);
+      refuseTestOnlyInProduction(
+        environment,
+        docker.sharedNetwork === true ? ["EXECUTION_TEST_SHARED_NETWORK"] : [],
+      );
+      return { backend, docker: { ...docker, ...worker } };
+    }
     case "kubernetes":
       return {
         backend,

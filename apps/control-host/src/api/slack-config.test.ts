@@ -175,11 +175,13 @@ describe("settings an older deployment may still pass", () => {
 });
 
 describe("slackEnvWarnings", () => {
+  const TEST_PROFILE = { INSTALLATION_PROFILE: "test" };
+
   test("a clean installation is silent", () => {
     expect(slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN })).toEqual([]);
   });
 
-  test("a mock override warns once, whatever host it names, Slack's own and the mock's included", () => {
+  test("on a test installation a mock override warns once, whatever host it names, Slack's own and the mock's included", () => {
     for (const value of [
       "http://mock-slack:4020",
       "https://slack.com",
@@ -190,6 +192,7 @@ describe("slackEnvWarnings", () => {
           CONSOLE_ORIGIN: ORIGIN,
           MOCK_SLACK_API_URL: `${value}/api`,
           MOCK_SLACK_OIDC_ISSUER: value,
+          ...TEST_PROFILE,
         }),
       ).toEqual([
         "Mock Slack override in use: MOCK_SLACK_API_URL, MOCK_SLACK_OIDC_ISSUER. It is for the mock Slack test stack only; remove it from operational config",
@@ -199,10 +202,46 @@ describe("slackEnvWarnings", () => {
       slackEnvWarnings({
         CONSOLE_ORIGIN: ORIGIN,
         MOCK_SLACK_OIDC_ISSUER: "http://mock-slack:4020",
+        ...TEST_PROFILE,
       }),
     ).toEqual([
       "Mock Slack override in use: MOCK_SLACK_OIDC_ISSUER. It is for the mock Slack test stack only; remove it from operational config",
     ]);
+  });
+
+  test("on a production installation a mock override stops the API and the Slack role, naming it and never the value", () => {
+    const mocks = {
+      MOCK_SLACK_API_URL: "https://slack-proxy.example/canary-api",
+      MOCK_SLACK_OIDC_ISSUER: "https://slack-proxy.example/canary-issuer",
+    };
+    const refusal = (run: () => unknown) => {
+      try {
+        run();
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return "";
+    };
+    for (const profile of [{}, { INSTALLATION_PROFILE: "production" }]) {
+      expect(
+        refusal(() =>
+          slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN, ...mocks, ...profile }),
+        ),
+      ).toBe(
+        "MOCK_SLACK_API_URL, MOCK_SLACK_OIDC_ISSUER are for test stacks only and this installation is production (INSTALLATION_PROFILE): remove them from its configuration",
+      );
+      expect(refusal(() => slackApiUrlWarnings({ ...mocks, ...profile }))).toBe(
+        "MOCK_SLACK_API_URL is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+    }
+    // Empty, as a compose file passes an unset one, is no override.
+    expect(
+      slackEnvWarnings({
+        CONSOLE_ORIGIN: ORIGIN,
+        MOCK_SLACK_API_URL: "",
+        MOCK_SLACK_OIDC_ISSUER: "",
+      }),
+    ).toEqual([]);
   });
 
   test("the Slack role's warnings name the API address only", () => {
@@ -210,6 +249,7 @@ describe("slackEnvWarnings", () => {
       slackApiUrlWarnings({
         MOCK_SLACK_API_URL: "http://mock-slack:4020/api",
         MOCK_SLACK_OIDC_ISSUER: "http://mock-slack:4020",
+        ...TEST_PROFILE,
       }),
     ).toEqual([
       "Mock Slack override in use: MOCK_SLACK_API_URL. It is for the mock Slack test stack only; remove it from operational config",
@@ -274,8 +314,12 @@ describe("slackEnvWarnings", () => {
         ),
         (env: Partial<Record<(typeof SETTINGS)[number], string>>) => {
           const text = [
-            ...slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN, ...env }),
-            ...slackApiUrlWarnings(env),
+            ...slackEnvWarnings({
+              CONSOLE_ORIGIN: ORIGIN,
+              ...env,
+              ...TEST_PROFILE,
+            }),
+            ...slackApiUrlWarnings({ ...env, ...TEST_PROFILE }),
           ].join("\n");
           for (const set of Object.values(env)) {
             for (const part of partsOf(set)) {

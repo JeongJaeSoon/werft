@@ -81,12 +81,15 @@ services:
       # A workspace's GitHub App is checked and read through the fake, which
       # serves a public anthropics/skills (tests/e2e/skill-repository.e2e.ts).
       MOCK_GITHUB_API_URL: http://fake-git:3000
+      # A production installation refuses to start with the fake's URL.
+      INSTALLATION_PROFILE: test
   scheduler:
     restart: "no"
     environment:
       EXECUTION_SLOT_LIMIT: ${E2E_EXECUTION_SLOT_LIMIT:-18}
       EXECUTION_NETWORK_LIMIT: ${E2E_EXECUTION_NETWORK_LIMIT:-4}
       EXECUTION_TEST_SHARED_NETWORK: ${E2E_EXECUTION_SHARED_NETWORK:-}
+      INSTALLATION_PROFILE: test
       SCHEDULER_INTERVAL_SEC: "2"
       SCHEDULER_MAX_CONSECUTIVE_FAILURES: "1000"
       WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-120}
