@@ -1,0 +1,186 @@
+import { timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
+import {
+  createPostgresEgressForwardRead,
+  type Database,
+  recordEgressDenial,
+} from "@werft-ai/db";
+import type { StructuredLogger } from "@werft-ai/observability";
+import {
+  createEgressForwardService,
+  type EgressForwardService,
+  hashToken,
+} from "@werft-ai/platform";
+import { z } from "zod";
+import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
+import {
+  createEgressDenialHandler,
+  DNS_NAME,
+  routeEgressDenials,
+} from "./egress-denials.ts";
+import type { WorkspaceMcpHosts } from "./routes/extensions/mcp/workspace-mcp.ts";
+
+/**
+ * Where the egress proxy asks about a destination off its lists: does the
+ * workspace of the attempt whose `egress_report` token it read allow it. On
+ * the authorizer's listener, behind the proxy's bearer, beside the denial
+ * reports.
+ */
+export const EGRESS_FORWARD_PATH = "/forward";
+
+const MAX_BODY_BYTES = 4096;
+// Inside the proxy's five seconds, so a slow answer is a 503 it can read.
+const ANSWER_DEADLINE_MS = 4_000;
+
+const questionSchema = z
+  .object({
+    token: z.string().min(1).max(512),
+    host: z.string().refine((host) => isIP(host) !== 0 || DNS_NAME.test(host)),
+    port: z.number().int().min(1).max(65_535),
+    // The connection's peer. Only its shape is read: nothing is bound to it.
+    client: z
+      .string()
+      .max(64)
+      .refine((client) => isIP(client) !== 0),
+  })
+  .strict();
+
+function problem(
+  status: number,
+  code: string,
+  message: string,
+  headers: Record<string, string> = {},
+): Response {
+  return Response.json({ error: { code, message } }, { status, headers });
+}
+
+const unavailable = (message: string): Response =>
+  problem(503, "BACKEND_UNAVAILABLE", message, { "retry-after": "1" });
+
+export function createEgressForwardHandler(deps: {
+  service: EgressForwardService;
+  logger: StructuredLogger;
+  token: string;
+  deadlineMs?: number;
+}): (request: Request) => Promise<Response> {
+  const expected = hashToken(`Bearer ${deps.token}`);
+  const deadlineMs = deps.deadlineMs ?? ANSWER_DEADLINE_MS;
+  return async (request) => {
+    if (request.method !== "POST") {
+      return problem(405, "METHOD_NOT_ALLOWED", "POST only");
+    }
+    // Compared as digests, as the authorizer does.
+    if (
+      !timingSafeEqual(
+        hashToken(request.headers.get("authorization") ?? ""),
+        expected,
+      )
+    ) {
+      return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
+    }
+    const declared = Number(request.headers.get("content-length") ?? "0");
+    if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {
+      return problem(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
+    }
+    const text = await request.text();
+    if (text.length > MAX_BODY_BYTES) {
+      return problem(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return problem(400, "VALIDATION_ERROR", "Body is not JSON");
+    }
+    const parsed = questionSchema.safeParse(body);
+    if (!parsed.success) {
+      return problem(400, "VALIDATION_ERROR", "Not a forward question");
+    }
+    const { token, host, port } = parsed.data;
+    const started = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the answer took too long")),
+        deadlineMs,
+      );
+    });
+    try {
+      const outcome = await Promise.race([
+        deps.service.answer({ tokenHash: hashToken(token), host, port }),
+        late,
+      ]);
+      const fields = {
+        host,
+        port,
+        answer_ms: Math.round(performance.now() - started),
+      };
+      if (outcome.kind === "unavailable") {
+        deps.logger.warn("Forward question not judged", {
+          ...fields,
+          reason_code: outcome.reasonCode,
+        });
+        return unavailable("This installation's own hosts are not told yet");
+      }
+      deps.logger.info("Forward question answered", {
+        ...fields,
+        decision: outcome.answer.decision,
+        ...(outcome.answer.decision === "deny"
+          ? { reason: outcome.answer.reason }
+          : { network: outcome.answer.network }),
+      });
+      return Response.json(outcome.answer);
+    } catch (error) {
+      deps.logger.warn("Forward question not answered", {
+        host,
+        port,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return unavailable("The allowed addresses could not be read");
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+/**
+ * The authorizer's listener with the proxy's two reports taken off the
+ * front: a refused destination, and the question about one off its lists.
+ */
+export function routeEgressReports(
+  deps: {
+    db: Database;
+    logger: StructuredLogger;
+    token: string;
+    installationHosts: () => Promise<readonly string[] | null>;
+    listed: WorkspaceMcpHosts | null;
+  },
+  rest: (request: Request) => Promise<Response>,
+): (request: Request) => Promise<Response> {
+  const { db, logger, token } = deps;
+  const record = (report: Parameters<typeof recordEgressDenial>[1]) =>
+    recordEgressDenial(db, report);
+  const credential = egressCredentialRoutesOf(db, deps.listed);
+  const forward = createEgressForwardHandler({
+    service: createEgressForwardService({
+      read: createPostgresEgressForwardRead(db),
+      credentialRoute: credential.route,
+      credentialHosts: credential.hosts,
+      installationHosts: deps.installationHosts,
+      recordDenial: record,
+      recordFailed: (error) =>
+        logger.warn("Egress denial not recorded", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+    }),
+    logger,
+    token,
+  });
+  return routeEgressDenials(
+    createEgressDenialHandler({ record, logger, token }),
+    (request) =>
+      new URL(request.url).pathname === EGRESS_FORWARD_PATH
+        ? forward(request)
+        : rest(request),
+  );
+}

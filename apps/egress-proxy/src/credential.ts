@@ -942,7 +942,7 @@ const MAX_AUTHORIZER_ADDRESSES = 64;
 
 export { hostKey };
 
-function denyOf(value: unknown): string[] | null {
+export function denyOf(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length > MAX_DENIED_HOSTS) return null;
   const hosts: string[] = [];
   for (const entry of value) {

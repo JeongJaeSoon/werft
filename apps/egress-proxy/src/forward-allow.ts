@@ -1,0 +1,502 @@
+import { isIP } from "node:net";
+import type {
+  addressKeys,
+  addressMemory,
+  denyOf,
+  installationHosts,
+  installationRefusal,
+  privateRefusal,
+} from "./credential.ts";
+import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
+import { classifyAddress } from "./ip-address.ts";
+import type { ProxyLogger } from "./logger.ts";
+import { messageOf } from "./message-of.ts";
+import type { EgressResolver } from "./policy.ts";
+
+/**
+ * The forward port's question about a destination off its allowlists: is it
+ * one the attempt's workspace allowed, through the authorizer's `/forward`.
+ * Nothing is kept of an allowed answer, so a row taken away closes the next
+ * connection. A refusal is kept a few seconds, so a tool that knocks again at
+ * once does not knock on the API. A connection opened on an allowed answer is
+ * asked about again while it stays open.
+ */
+
+export type ForwardQuestion = {
+  token: string;
+  host: string;
+  port: number;
+  /** The connection's peer, sent along; the API reads only its shape. */
+  client: string;
+};
+
+export type ForwardGrant = {
+  network: "public" | "private";
+  /** The installation's own hosts, as host keys. */
+  deny: string[];
+  /** The workspace's credential route hosts at the asked port, as host keys. */
+  credentialHosts: string[];
+  /** Ask the installation's hosts again once a private connection stands. */
+  recheck: boolean;
+};
+
+export type ForwardAnswer =
+  | { kind: "allow"; grant: ForwardGrant }
+  | { kind: "deny"; reason: string }
+  /** An API from before the question: it answers 404. */
+  | { kind: "older" }
+  /** No answer that can be acted on: nothing opens. */
+  | { kind: "unread"; reason: string };
+
+/** Why the address may not be dialled for this grant; null when it may. */
+export type ForwardJudge = (address: string) => string | null;
+
+/** The credential route's rules, handed in: this module never imports it. */
+export type ForwardRules = {
+  addressKeys: typeof addressKeys;
+  addressMemory: typeof addressMemory;
+  denyOf: typeof denyOf;
+  installationHosts: typeof installationHosts;
+  installationRefusal: typeof installationRefusal;
+  privateRefusal: typeof privateRefusal;
+};
+
+export type ForwardAllow = {
+  ask(question: ForwardQuestion): Promise<ForwardAnswer>;
+  /**
+   * The judge of the grant's addresses by what is known now; null when the
+   * authorizer's own addresses are not known and the grant is private.
+   */
+  judge(
+    question: ForwardQuestion,
+    grant: ForwardGrant,
+  ): Promise<ForwardJudge | null>;
+  /** The installation's hosts as the authorizer tells them now; null untold. */
+  deniedNow(): Promise<string[] | null>;
+  /**
+   * Asks about an open connection again on a beat, together with every other
+   * connection of the same attempt to the same destination, and calls `end`
+   * once its row is gone, its address is refused, or no answer came for the
+   * grace. It leaves, never ended, once `alive` is false or the returned
+   * function is called.
+   */
+  watch(
+    question: ForwardQuestion,
+    grant: ForwardGrant,
+    address: string,
+    end: (reason: string) => void,
+    alive?: () => boolean,
+  ): () => void;
+  stop(): void;
+};
+
+const ASK_TIMEOUT_MS = 5_000;
+const REFUSAL_MEMORY_MS = 5_000;
+// The credential route's regrant numbers (credential.ts).
+const RECHECK_INTERVAL_MS = 30_000;
+const RECHECK_GRACE_MS = 90_000;
+const CREDENTIAL_LOOKUP_MS = 30_000;
+const CREDENTIAL_ADDRESS_MEMORY_MS = 5 * 60_000;
+const AUTHORIZER_ADDRESS_MEMORY_MS = 5 * 60_000;
+const ADDRESSES_KEPT = 64;
+
+const DENY_REASONS = new Set(["not_listed", "credential_route", "stale"]);
+
+/** The answer's body, read field by field; null when any is not as told. */
+export function forwardAnswerOf(
+  body: unknown,
+  denyOf: ForwardRules["denyOf"],
+): ForwardAnswer | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return null;
+  }
+  const { decision, network, deny, credential_hosts, recheck, reason } =
+    body as Record<string, unknown>;
+  if (decision === "deny") {
+    return typeof reason === "string" && DENY_REASONS.has(reason)
+      ? { kind: "deny", reason }
+      : null;
+  }
+  if (decision !== "allow") return null;
+  if (network !== "public" && network !== "private") return null;
+  if (recheck !== undefined && recheck !== true) return null;
+  const denied = denyOf(deny);
+  // A list that names nothing is not one: the API always holds itself.
+  if (denied === null || denied.length === 0) return null;
+  const credentialHosts = denyOf(credential_hosts);
+  if (credentialHosts === null) return null;
+  return {
+    kind: "allow",
+    grant: {
+      network,
+      deny: denied,
+      credentialHosts,
+      recheck: network === "private" && recheck === true,
+    },
+  };
+}
+
+const keyOf = (question: ForwardQuestion): string =>
+  `${question.token} ${question.host} ${question.port}`;
+
+export function createForwardAllow(options: {
+  authorizerUrl: string;
+  token: string;
+  logger: ProxyLogger;
+  rules: ForwardRules;
+  resolve: EgressResolver;
+  askTimeoutMs?: number;
+  refusalMemoryMs?: number;
+  recheckIntervalMs?: number;
+  recheckGraceMs?: number;
+  now?: () => number;
+}): ForwardAllow {
+  const { logger, rules, resolve } = options;
+  const forwardUrl = new URL("/forward", options.authorizerUrl);
+  const privateDenyUrl = new URL("/private-deny", options.authorizerUrl);
+  const authorizerName = forwardUrl.hostname;
+  const authorizerHost = hostKey(authorizerName) ?? authorizerName;
+  const askMs = options.askTimeoutMs ?? ASK_TIMEOUT_MS;
+  const refusalMs = options.refusalMemoryMs ?? REFUSAL_MEMORY_MS;
+  const intervalMs = options.recheckIntervalMs ?? RECHECK_INTERVAL_MS;
+  const graceMs = options.recheckGraceMs ?? RECHECK_GRACE_MS;
+  const now = options.now ?? (() => performance.now());
+  const authorizerSeen = rules.addressMemory(
+    AUTHORIZER_ADDRESS_MEMORY_MS,
+    ADDRESSES_KEPT,
+    now,
+  );
+  const refused = new Map<string, { until: number; answer: ForwardAnswer }>();
+  const inFlight = new Map<string, Promise<ForwardAnswer>>();
+  const credentialLookups = new Map<
+    string,
+    { at: number; seen: (resolved: readonly string[]) => string[] | null }
+  >();
+  const watched = new Map<
+    string,
+    {
+      question: ForwardQuestion;
+      members: Set<{
+        network: string;
+        address: string;
+        end: (r: string) => void;
+        alive: () => boolean;
+      }>;
+      lastAllow: number;
+      timer: ReturnType<typeof setTimeout> | undefined;
+    }
+  >();
+  const headers = {
+    authorization: `Bearer ${options.token}`,
+    "content-type": "application/json",
+  };
+
+  /** One POST, tried again once only when it failed before any answer. */
+  async function post(question: ForwardQuestion): Promise<Response> {
+    const signal = AbortSignal.timeout(askMs);
+    const send = () =>
+      fetch(forwardUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(question),
+        redirect: "error",
+        signal,
+      });
+    try {
+      return await send();
+    } catch (error) {
+      // A kept connection the API closed while shutting down fails here
+      // with nothing answered; the question is the same if asked again.
+      if (signal.aborted) throw error;
+      return await send();
+    }
+  }
+
+  async function askNow(question: ForwardQuestion): Promise<ForwardAnswer> {
+    const started = now();
+    let answer: ForwardAnswer;
+    let status: number | null = null;
+    try {
+      const response = await post(question);
+      status = response.status;
+      if (status === 404) {
+        await response.body?.cancel();
+        answer = { kind: "older" };
+      } else if (status !== 200) {
+        await response.body?.cancel();
+        answer = {
+          kind: "unread",
+          reason: `the authorizer answered ${status}`,
+        };
+      } else {
+        const body: unknown = await response.json().catch(() => null);
+        answer = forwardAnswerOf(body, rules.denyOf) ?? {
+          kind: "unread",
+          reason: "the authorizer's answer could not be read",
+        };
+      }
+    } catch (error) {
+      answer = { kind: "unread", reason: messageOf(error) };
+    }
+    const fields = {
+      host: question.host,
+      port: question.port,
+      outcome: answer.kind === "deny" ? `deny:${answer.reason}` : answer.kind,
+      status,
+      ask_ms: Math.round(now() - started),
+    };
+    if (status === 401) {
+      logger.error("Forward allow list refused this proxy's bearer", fields);
+    } else if (answer.kind === "unread") {
+      logger.warn("Forward allow list could not be read", {
+        ...fields,
+        reason: answer.reason,
+      });
+    } else {
+      logger.info("Forward allow list asked", fields);
+    }
+    return answer;
+  }
+
+  function ask(question: ForwardQuestion): Promise<ForwardAnswer> {
+    const key = keyOf(question);
+    const at = now();
+    for (const [old, kept] of refused)
+      if (kept.until <= at) refused.delete(old);
+    const kept = refused.get(key);
+    if (kept !== undefined) return Promise.resolve(kept.answer);
+    const flying = inFlight.get(key);
+    if (flying !== undefined) return flying;
+    const asked = askNow(question)
+      .then((answer) => {
+        // Only a refusal: an answer that could not be read, or an older
+        // API's, is asked again by the next connection.
+        if (answer.kind === "deny") {
+          refused.set(key, { until: now() + refusalMs, answer });
+        }
+        return answer;
+      })
+      .finally(() => inFlight.delete(key));
+    inFlight.set(key, asked);
+    return asked;
+  }
+
+  /** The authorizer's addresses, looked up now into what is remembered. */
+  async function authorizerAddresses(): Promise<string[] | null> {
+    if (isIP(authorizerHost) !== 0) return [];
+    try {
+      authorizerSeen(rules.addressKeys(await resolve(authorizerName)));
+    } catch {}
+    return authorizerSeen([]);
+  }
+
+  /**
+   * The addresses of the credential route hosts, as address keys. A host
+   * that does not resolve drops out: the API's own comparison still stands.
+   */
+  async function credentialAddresses(
+    hosts: readonly string[],
+  ): Promise<Set<string>> {
+    const at = now();
+    for (const [host, lookup] of credentialLookups) {
+      if (at - lookup.at >= CREDENTIAL_ADDRESS_MEMORY_MS) {
+        credentialLookups.delete(host);
+      }
+    }
+    const keys = new Set<string>();
+    await Promise.all(
+      hosts.map(async (host) => {
+        if (isIP(host) !== 0) {
+          for (const key of rules.addressKeys([host])) keys.add(key);
+          return;
+        }
+        let lookup = credentialLookups.get(host);
+        if (lookup === undefined || at - lookup.at >= CREDENTIAL_LOOKUP_MS) {
+          const seen =
+            lookup?.seen ??
+            rules.addressMemory(
+              CREDENTIAL_ADDRESS_MEMORY_MS,
+              ADDRESSES_KEPT,
+              now,
+            );
+          lookup = { at, seen };
+          credentialLookups.set(host, lookup);
+          try {
+            seen(rules.addressKeys(await resolve(host)));
+          } catch (error) {
+            logger.warn("A credential route host did not resolve", {
+              host,
+              error: messageOf(error),
+            });
+          }
+        }
+        // A memory with a hole holds off what it holds all the same.
+        for (const key of lookup.seen([]) ?? []) keys.add(key);
+      }),
+    );
+    return keys;
+  }
+
+  async function judge(
+    question: ForwardQuestion,
+    grant: ForwardGrant,
+  ): Promise<ForwardJudge | null> {
+    const host = hostKey(question.host) ?? question.host;
+    const [authorizer, credential] = await Promise.all([
+      authorizerAddresses(),
+      credentialAddresses(grant.credentialHosts),
+    ]);
+    if (authorizer === null && grant.network === "private") return null;
+    const installation = rules.installationHosts(
+      grant.deny,
+      authorizerHost,
+      authorizer ?? [],
+    );
+    const literal = isIP(question.host) !== 0;
+    return (address) => {
+      const own =
+        grant.network === "private"
+          ? installation.has(host)
+            ? `${question.host} is the installation's own`
+            : rules.privateRefusal(address, installation)
+          : rules.installationRefusal(question.host, [address], installation);
+      if (own !== null) return own;
+      if (grant.credentialHosts.includes(host)) {
+        return `${question.host} is a credential route's host`;
+      }
+      // Under a name on a public address the TLS gate binds the name; an
+      // address literal, or a private address, binds nothing further.
+      const keys = [addressKey(address), nat64Ipv4(address)];
+      if (
+        keys.some((key) => key !== null && credential.has(key)) &&
+        (literal || classifyAddress(address) !== "public")
+      ) {
+        return `${address} is a credential route's address`;
+      }
+      return null;
+    };
+  }
+
+  async function deniedNow(): Promise<string[] | null> {
+    try {
+      const response = await fetch(privateDenyUrl, {
+        method: "POST",
+        headers,
+        body: "{}",
+        redirect: "error",
+        signal: AbortSignal.timeout(askMs),
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        return null;
+      }
+      const body: unknown = await response.json().catch(() => null);
+      const deny = rules.denyOf((body as { deny?: unknown } | null)?.deny);
+      return deny === null || deny.length === 0 ? null : deny;
+    } catch {
+      return null;
+    }
+  }
+
+  function schedule(key: string): void {
+    const group = watched.get(key);
+    if (group === undefined) return;
+    group.timer = setTimeout(() => void recheck(key), intervalMs);
+    group.timer.unref?.();
+  }
+
+  /** False once no member's exchange is still going; the group is gone then. */
+  function prune(key: string, group: { members: Set<{ alive(): boolean }> }) {
+    for (const member of group.members) {
+      if (!member.alive()) group.members.delete(member);
+    }
+    if (group.members.size > 0) return true;
+    watched.delete(key);
+    return false;
+  }
+
+  async function recheck(key: string): Promise<void> {
+    const group = watched.get(key);
+    if (group === undefined) return;
+    group.timer = undefined;
+    if (!prune(key, group)) return;
+    const answer = await askNow(group.question);
+    if (watched.get(key) !== group || !prune(key, group)) return;
+    const endAll = (reason: string) => {
+      for (const member of group.members) member.end(reason);
+      watched.delete(key);
+    };
+    if (answer.kind === "deny" || answer.kind === "older") {
+      endAll("its row is gone");
+      return;
+    }
+    if (answer.kind === "unread") {
+      if (now() - group.lastAllow >= graceMs) {
+        endAll("no answer from the authorizer within the grace");
+        return;
+      }
+      schedule(key);
+      return;
+    }
+    group.lastAllow = now();
+    const judged = await judge(group.question, answer.grant);
+    if (watched.get(key) !== group || !prune(key, group)) return;
+    for (const member of [...group.members]) {
+      const reason =
+        member.network !== answer.grant.network
+          ? "its row's network changed"
+          : judged === null
+            ? "the authorizer's addresses are unknown"
+            : judged(member.address);
+      if (reason === null) continue;
+      group.members.delete(member);
+      member.end(reason);
+    }
+    if (group.members.size === 0) {
+      watched.delete(key);
+      return;
+    }
+    schedule(key);
+  }
+
+  function watch(
+    question: ForwardQuestion,
+    grant: ForwardGrant,
+    address: string,
+    end: (reason: string) => void,
+    alive: () => boolean = () => true,
+  ): () => void {
+    const key = keyOf(question);
+    let group = watched.get(key);
+    if (group === undefined) {
+      group = {
+        question,
+        members: new Set(),
+        lastAllow: now(),
+        timer: undefined,
+      };
+      watched.set(key, group);
+      schedule(key);
+    }
+    const member = { network: grant.network, address, end, alive };
+    group.members.add(member);
+    const mine = group;
+    return () => {
+      mine.members.delete(member);
+      if (mine.members.size > 0 || watched.get(key) !== mine) return;
+      clearTimeout(mine.timer);
+      watched.delete(key);
+    };
+  }
+
+  return {
+    ask,
+    judge,
+    deniedNow,
+    watch,
+    stop() {
+      for (const group of watched.values()) clearTimeout(group.timer);
+      watched.clear();
+    },
+  };
+}
