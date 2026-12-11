@@ -3,6 +3,7 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
+export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";

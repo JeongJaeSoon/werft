@@ -21,15 +21,11 @@ import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
 import {
-  controlClock,
   controlReplay,
-  earliestUnknownTurn,
   findIdempotent,
   type IdempotencyScope,
   INPUT_RECEIPT_OPERATIONS,
   lockIdempotencyScope,
-  lockSessionForControl,
-  openControl,
   parseTurnSequence,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
@@ -51,6 +47,12 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { contextCoverage, contextGap, ranAfter } from "./context-gap.ts";
+import {
+  controlClock,
+  earliestUnknownTurn,
+  lockSessionForControl,
+  openControl,
+} from "./control-locks.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";

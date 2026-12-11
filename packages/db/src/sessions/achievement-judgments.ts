@@ -42,9 +42,10 @@ import {
 } from "drizzle-orm";
 import {
   lockedAdministers,
+  lockPeople,
   lockSessionReach,
 } from "../access-control/index.ts";
-import { findPgError, lockPeople } from "../control-shared.ts";
+import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   achievementJudgments,

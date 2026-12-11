@@ -11,12 +11,12 @@ import type {
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
-import { actorStillMember } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, slackInstallations, workspaces } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { findLiveRole } from "./identity-reader.ts";
+import { actorStillMember } from "./people-locks.ts";
 
 const columns = {
   id: linkedAccounts.id,

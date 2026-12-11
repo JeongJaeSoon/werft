@@ -1,0 +1,97 @@
+import type { Principal } from "@werft-ai/platform";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { findPgError } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import { memberships, users } from "../schema.ts";
+
+/**
+ * The actor's user row, before any membership: accepting takes it in that
+ * order, and an invite's invited_by key check would otherwise wait on it
+ * while holding the membership. A share lock rather than a key share, so an
+ * account disable either waits for this write or is seen by it — re-checked
+ * after a membership lock wait, a joined user row is the old snapshot's.
+ */
+export async function lockActorAccount(tx: Database, userId: string) {
+  await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("share");
+}
+
+/**
+ * Several people's user rows, then their memberships of `workspaceId`, each
+ * in user_id order as a suspension and a role change take them, so a write
+ * that reads the actor and the person it acts on queues behind those
+ * instead of deadlocking them.
+ */
+export async function lockPeople(
+  tx: Database,
+  workspaceId: string,
+  userIds: readonly string[],
+) {
+  const ids = [...new Set(userIds)];
+  await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(inArray(users.id, ids))
+    .orderBy(asc(users.id))
+    .for("share");
+  return tx
+    .select({
+      userId: memberships.userId,
+      role: memberships.role,
+      live: sql<boolean>`${memberships.disabledAt} is null and ${users.disabledAt} is null`,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        inArray(memberships.userId, ids),
+      ),
+    )
+    .orderBy(asc(memberships.userId))
+    .for("share", { of: memberships });
+}
+
+// Authorization read the membership before this transaction opened. The share
+// locks make an offboarding or a suspension that commits since then either
+// wait for this write (and see what it wrote) or be seen here. Take them
+// before any session row lock: user, membership, session.
+export async function actorStillMember(
+  tx: Database,
+  principal: Principal,
+): Promise<boolean> {
+  const actor = principal.actor;
+  if (!actor?.userId || !actor.workspaceId) return true;
+  await lockActorAccount(tx, actor.userId);
+  const live = await tx
+    .select({ userId: memberships.userId })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(
+      and(
+        eq(memberships.workspaceId, actor.workspaceId),
+        eq(memberships.userId, actor.userId),
+        isNull(memberships.disabledAt),
+        isNull(users.disabledAt),
+      ),
+    )
+    .limit(1)
+    .for("share", { of: memberships });
+  return live.length > 0;
+}
+
+// The constraint triggers that keep every workspace a live admin.
+const KEEP_ADMIN = [
+  "memberships_keep_admin_update",
+  "memberships_keep_admin_delete",
+  "users_keep_admin",
+  "users_keep_admin_insert",
+];
+
+/** The commit was refused because a workspace would be left with no live admin. */
+export function leftWithoutAdmin(error: unknown): boolean {
+  return KEEP_ADMIN.includes(String(findPgError(error, "23514")?.constraint));
+}

@@ -4,8 +4,8 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { leftWithoutAdmin } from "../control-shared.ts";
 import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
+import { leftWithoutAdmin } from "./people-locks.ts";
 
 const REFUSED = /would be left with no live admin/;
 
