@@ -58,7 +58,8 @@ export function sessionFilter(
 // From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
 const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UTC') - make_interval(days => ${FLEET_COST_DAYS}::int)`;
 const COST_SUM = sql<string>`coalesce(sum(${sessions.costUsd}), 0)::text`;
-const AGENT_OF_SESSION = agentIdOfRelease(sessions.agentReleaseId);
+// Built on call: agents/index.ts is still loading when a cycle reaches here.
+const agentOfSession = () => agentIdOfRelease(sessions.agentReleaseId);
 
 export function createPostgresSessionFleet(
   db: Database,
@@ -74,7 +75,7 @@ export function createPostgresSessionFleet(
           sessionFilter(db, sources, ownerId, query, viewer),
           agentIds === undefined
             ? undefined
-            : inArray(AGENT_OF_SESSION, [...agentIds]),
+            : inArray(agentOfSession(), [...agentIds]),
         ),
         limit,
       );
@@ -95,29 +96,26 @@ export function createPostgresSessionFleet(
 
     async agentFleet(ownerId, agentIds, viewer) {
       if (agentIds.length === 0) return new Map();
+      const agent = agentOfSession();
       const seen = and(
         sessionFilter(db, sources, ownerId, {}, viewer),
-        inArray(AGENT_OF_SESSION, [...agentIds]),
+        inArray(agent, [...agentIds]),
       );
       const [costs, tasks] = await Promise.all([
         db
-          .select({ agentId: AGENT_OF_SESSION, cost: COST_SUM })
+          .select({ agentId: agent, cost: COST_SUM })
           .from(sessions)
           .where(and(seen, IN_COST_WINDOW))
           .groupBy(sql`1`),
         db
-          .selectDistinctOn([AGENT_OF_SESSION], {
-            agentId: AGENT_OF_SESSION,
+          .selectDistinctOn([agent], {
+            agentId: agent,
             id: sessions.id,
             title: sql<string | null>`${sources.servedTitle("sessions")}`,
           })
           .from(sessions)
           .where(and(seen, inArray(sessions.status, IN_FLIGHT_STATUSES)))
-          .orderBy(
-            AGENT_OF_SESSION,
-            desc(sessions.createdAt),
-            desc(sessions.id),
-          ),
+          .orderBy(agent, desc(sessions.createdAt), desc(sessions.id)),
       ]);
       return new Map(
         agentIds.map((id): [string, AgentFleetRead] => {
