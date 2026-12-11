@@ -270,6 +270,7 @@ describe("the release jobs of a main run", () => {
       ".github/scripts/release-auto.sh main-chain",
       ".github/scripts/release-auto.sh conformance",
       ".github/scripts/release-auto.sh k8s-smoke",
+      ".github/scripts/release-auto.sh suites",
       ".github/scripts/release-auto.sh free",
     ]);
     expect(
@@ -1275,7 +1276,7 @@ esac
       expect(run.code).toBe(1);
       expect(run.err).toContain("once that head's push run has passed");
       expect(run.err).toContain(
-        "conformance and k8s-smoke evidence of its own",
+        "conformance, k8s-smoke, e2e, quickstart and workspace-quota evidence of its own",
       );
     });
 
@@ -1301,7 +1302,7 @@ esac
     run_attempt?: number;
   };
   type Answers = { runs?: Run[]; jobs?: Record<string, JobRow[]> };
-  const apiRun = (command: string, answers: Answers) =>
+  const apiRun = (command: string | string[], answers: Answers) =>
     sandbox((directory) => {
       mkdirSync(join(directory, "bin"));
       if (answers.runs !== undefined) {
@@ -1336,14 +1337,16 @@ jq -r "$q" "${directory}/$f"
 `,
         { mode: 0o755 },
       );
-      const run = sh(directory, [script("release-auto.sh"), command], {
+      const run = sh(directory, [script("release-auto.sh"), command].flat(), {
         GITHUB_SHA: sha,
       });
       return {
         ...run,
-        calls: readFileSync(join(directory, "calls.log"), "utf8")
-          .split("\n")
-          .filter(Boolean),
+        calls: existsSync(join(directory, "calls.log"))
+          ? readFileSync(join(directory, "calls.log"), "utf8")
+              .split("\n")
+              .filter(Boolean)
+          : [],
       };
     });
 
@@ -1667,6 +1670,263 @@ jq -r "$q" "${directory}/$f"
         });
       }
       expect(ancestors("release-approve").has("release-gate")).toBe(true);
+    });
+  });
+
+  // e2e, the two guides and workspace-quota run every night on main
+  // (daily-suites.yml) and hold every release to their pass on its commit.
+  describe("suites", () => {
+    const run = (id: number, event = "push", head = sha): Run => ({
+      id,
+      head_sha: head,
+      event,
+    });
+    const ci = Bun.YAML.parse(
+      readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        Job & {
+          name?: string;
+          strategy?: {
+            matrix: { shard?: number[]; include?: Record<string, string>[] };
+          };
+        }
+      >;
+    };
+    // Each job a suite's pass needs, with its test step, as ci.yml names them.
+    const quickstartGuides =
+      ci.jobs.quickstart?.strategy?.matrix.include?.map((m) => m.guide) ?? [];
+    const want: Record<string, [string, string][]> = {
+      e2e: (ci.jobs.e2e?.strategy?.matrix.shard ?? []).map((n) => [
+        `e2e (scenario ${n}/3)`,
+        "Alpha path against the compose stack",
+      ]),
+      quickstart: quickstartGuides.map((g) => [`quickstart (${g})`, g]),
+      "workspace-quota": [
+        ["workspace-quota", "Workspace suite against a quota-capable daemon"],
+      ],
+    };
+    const passing = (only: string, attempt = 1): JobRow[] =>
+      (want[only] ?? []).map(([name, step]) => ({
+        name,
+        conclusion: "success",
+        run_attempt: attempt,
+        steps: [
+          { name: "Set up job", conclusion: "success" },
+          { name: step, conclusion: "success" },
+        ],
+      }));
+    const all = () => Object.keys(want).flatMap((only) => passing(only));
+
+    test("the jobs and steps it reads are ci.yml's", () => {
+      expect(want.e2e).toHaveLength(3);
+      expect(quickstartGuides).toEqual([
+        "docs/quickstart.md",
+        "reference/api-guide.mdx",
+      ]);
+      const steps = (id: string) =>
+        ci.jobs[id]?.steps.map((s) => s.name) ?? [];
+      expect(steps("e2e")).toContain("Alpha path against the compose stack");
+      expect(steps("quickstart")).toContain(`$` + "{{ matrix.guide }}");
+      expect(steps("workspace-quota")).toContain(
+        "Workspace suite against a quota-capable daemon",
+      );
+      expect(ci.jobs.e2e?.name).toBe(`e2e (scenario \${{ matrix.shard }}/3)`);
+      expect(ci.jobs.quickstart?.name).toBe(`quickstart (\${{ matrix.guide }})`);
+      // Its names are the `only` values ci.yml takes.
+      const options = (
+        Bun.YAML.parse(
+          readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
+        ) as {
+          on: {
+            workflow_dispatch: { inputs: { only: { options: string[] } } };
+          };
+        }
+      ).on.workflow_dispatch.inputs.only.options;
+      for (const only of Object.keys(want)) expect(options).toContain(only);
+      expect(readFileSync(script("release-auto.sh"), "utf8")).toContain(
+        `release_suites=(${Object.keys(want).join(" ")})`,
+      );
+    });
+
+    test.each(Object.keys(want))(
+      "suite %s passes on a push or manual run of this commit where every job ran its tests",
+      (only) => {
+        for (const event of ["push", "workflow_dispatch"]) {
+          const passed = apiRun(["suite", only], {
+            runs: [run(42, event)],
+            jobs: { "42": passing(only) },
+          });
+          expect(passed.code).toBe(0);
+          expect(passed.out).toContain(`${only}: passed in ci.yml run 42`);
+          expect(passed.calls[0]).toContain(`head_sha=${sha}`);
+          expect(passed.calls[1]).toContain("filter=all");
+        }
+      },
+    );
+
+    test("a job missing, failed, cancelled or skipped, or its test step not passed, is no pass", () => {
+      const [first, ...rest] = passing("e2e");
+      if (!first) throw new Error("no e2e job");
+      const bad: JobRow[] = [
+        { ...first, conclusion: "failure" },
+        { ...first, conclusion: "cancelled" },
+        { name: first.name, conclusion: "skipped" },
+        {
+          ...first,
+          steps: [
+            { name: "Alpha path against the compose stack", conclusion: "failure" },
+          ],
+        },
+        // Green with its tests skipped: a skipped plan ends green as well.
+        {
+          ...first,
+          steps: [
+            { name: "Alpha path against the compose stack", conclusion: "skipped" },
+          ],
+        },
+        // A job named like a shard but with a suffix is not that shard.
+        { ...first, name: `${first.name} x` },
+      ];
+      for (const row of bad) {
+        const result = apiRun(["suite", "e2e"], {
+          runs: [run(42)],
+          jobs: { "42": [row, ...rest] },
+        });
+        expect(result.code).toBe(1);
+        expect(result.out).toContain(
+          "ci.yml run 42 did not pass: e2e (scenario 1/3)",
+        );
+        expect(result.err).toContain("only=e2e");
+      }
+    });
+
+    test("each job is judged by its newest attempt", () => {
+      const rows = passing("workspace-quota");
+      const failed = rows.map((r) => ({
+        ...r,
+        conclusion: "failure",
+        run_attempt: 2,
+        steps: [],
+      }));
+      const rerunFailed = apiRun(["suite", "workspace-quota"], {
+        runs: [run(42)],
+        jobs: { "42": [...rows, ...failed] },
+      });
+      expect(rerunFailed.code).toBe(1);
+      const fixed = apiRun(["suite", "workspace-quota"], {
+        runs: [run(42)],
+        jobs: {
+          "42": [
+            ...failed.map((r) => ({ ...r, run_attempt: 1 })),
+            ...passing("workspace-quota", 2),
+          ],
+        },
+      });
+      expect(fixed.code).toBe(0);
+    });
+
+    test("the main push that reused its PR run, a pull_request run or another commit is no pass", () => {
+      // v0.6.12's push run: green, the suites skipped for the reused PR run.
+      const reused = apiRun(["suite", "e2e"], {
+        runs: [run(42)],
+        jobs: {
+          "42": [
+            { name: "e2e", conclusion: "success" },
+            ...want.e2e!.map(([name]) => ({ name, conclusion: "skipped" })),
+          ],
+        },
+      });
+      expect(reused.code).toBe(1);
+      const pr = apiRun(["suite", "e2e"], {
+        runs: [run(42, "pull_request")],
+        jobs: { "42": passing("e2e") },
+      });
+      expect(pr.code).toBe(1);
+      expect(pr.calls.some((call) => call.includes("runs/42/jobs"))).toBe(
+        false,
+      );
+      const other = apiRun(["suite", "e2e"], {
+        runs: [run(42, "push", "f".repeat(40))],
+        jobs: { "42": passing("e2e") },
+      });
+      expect(other.code).toBe(1);
+    });
+
+    test("an older run counts when the newest lacks a job", () => {
+      const result = apiRun(["suite", "quickstart"], {
+        runs: [run(42, "workflow_dispatch"), run(43)],
+        jobs: { "43": passing("quickstart").slice(1), "42": passing("quickstart") },
+      });
+      expect(result.code).toBe(0);
+      expect(result.out.indexOf("run 43 did not pass")).toBeLessThan(
+        result.out.indexOf("passed in ci.yml run 42"),
+      );
+    });
+
+    test("suites needs all three, each from a run of its own if need be, and names what is missing", () => {
+      const split = apiRun("suites", {
+        runs: [run(41, "workflow_dispatch"), run(42, "workflow_dispatch"), run(43)],
+        jobs: {
+          "43": passing("e2e"),
+          "42": passing("quickstart"),
+          "41": passing("workspace-quota"),
+        },
+      });
+      expect(split.code).toBe(0);
+      const missing = apiRun("suites", {
+        runs: [run(42)],
+        jobs: { "42": passing("e2e") },
+      });
+      expect(missing.code).toBe(1);
+      expect(missing.out).toContain("e2e: passed in ci.yml run 42");
+      expect(missing.err).toContain(
+        `${sha} has no pass of: quickstart, workspace-quota`,
+      );
+      expect(apiRun("suites", { runs: [run(42)], jobs: { "42": all() } }).code).toBe(0);
+    });
+
+    test("an unknown suite, no run or a failed lookup stops the release", () => {
+      const unknown = apiRun(["suite", "conformance"], { runs: [] });
+      expect(unknown.code).toBe(1);
+      expect(unknown.err).toContain("no suite 'conformance'");
+      expect(unknown.calls).toEqual([]);
+      const none = apiRun(["suite", "e2e"], { runs: [] });
+      expect(none.code).toBe(1);
+      expect(none.err).toContain("no ci.yml push or manual run");
+      const lookup = apiRun(["suite", "e2e"], {});
+      expect(lookup.code).toBe(1);
+      expect(lookup.err).toContain("could not read the ci.yml runs");
+      const jobs = apiRun(["suite", "e2e"], { runs: [run(42)] });
+      expect(jobs.code).toBe(1);
+      expect(jobs.err).toContain("could not read the jobs of ci.yml run 42");
+    });
+
+    test("a pushed tag and the release push or retry check them before their approval", () => {
+      expect(needsOf("publish")).toContain("tag-conformance");
+      for (const name of ["tag-conformance", "release-gate"]) {
+        const step = jobs[name]?.steps.find(
+          (s) => s.run === ".github/scripts/release-auto.sh suites",
+        );
+        expect(step?.env).toEqual({
+          GH_REPO: "$" + "{{ github.repository }}",
+          GH_TOKEN: "$" + "{{ github.token }}",
+        });
+      }
+      expect(ancestors("release-approve").has("release-gate")).toBe(true);
+    });
+
+    test("a release push runs the suites itself: ci.yml does not reuse a PR run for it", () => {
+      const reuse = ci.jobs.changes?.steps.find((s) => s.id === "reuse") as
+        | { if?: string }
+        | undefined;
+      expect(reuse?.if).toBe(
+        "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.conformance.outputs.run != 'true'",
+      );
+      // The plan it reads is decided before it.
+      const ids = ci.jobs.changes?.steps.map((s) => s.id) ?? [];
+      expect(ids.indexOf("conformance")).toBeLessThan(ids.indexOf("reuse"));
     });
   });
 
