@@ -349,7 +349,7 @@ export function createEgressAuthorizer(
       }
       const title =
         request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title";
-      return answerWithin(() => recordExchange(deps, exchanges, body, title), {
+      return answerWithin(() => recordExchange(exchanges, body, title), {
         purpose: "exchange",
       });
     }

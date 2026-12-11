@@ -5,7 +5,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   agentDeleted,
-  budgetChoiceOfCall,
   COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
   closeLostCheckpointNotices,
@@ -97,7 +96,6 @@ import {
   createPostgresWorkspaceKeyStore,
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
-  createProviderExchangeLedger,
   createProviderLine,
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
@@ -110,11 +108,10 @@ import {
   moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
+  providerExchangeStores,
   readSettingsGeneration,
-  recordBudgetAccountRefusal,
   recordInstallationHostsHeld,
   recordPackageHold,
-  recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
@@ -205,6 +202,7 @@ import {
   createWorkspaceMcpService,
   derivedSecretKey,
   messageOf,
+  providerExchangesOf,
   publicUpstreamJudge,
   registryCatalog,
   resolveAgentRelease,
@@ -2190,16 +2188,15 @@ const authorizerListener =
                   logger,
                   // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
-                  exchanges: createProviderExchangeLedger(db, {
-                    admits: async () =>
-                      admitsReservations(
-                        await installationConfig.sessionBudget(),
-                      ),
+                  exchanges: providerExchangesOf({
+                    ...providerExchangeStores(db, {
+                      admits: async () =>
+                        admitsReservations(
+                          await installationConfig.sessionBudget(),
+                        ),
+                    }),
+                    logger,
                   }),
-                  budgetOf: (call) => budgetChoiceOfCall(db, call),
-                  recordAccountRefusal: (refusal) =>
-                    recordBudgetAccountRefusal(db, refusal),
-                  recordSessionRefusal: (r) => recordSessionLimitRefusal(db, r),
                   ...createProviderLine(db),
                   ...(githubMcpGrantKey === null
                     ? {}

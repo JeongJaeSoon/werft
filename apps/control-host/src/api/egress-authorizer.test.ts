@@ -12,8 +12,10 @@ import {
   admitsReservations,
   createWorkerGateway,
   hashJudgmentToken,
+  type ProviderExchangeDeps,
   type ProviderExchangeInput,
   type ProviderExchangeLedger,
+  providerExchangesOf,
   type SessionBudget,
   WorkerGatewayError,
 } from "@werft-ai/platform";
@@ -502,13 +504,17 @@ describe("the provider exchange ledger route", () => {
     throttles = [];
     keeping = [];
     keepThrottle = (throttle) => schema.recordProviderThrottle(db, throttle);
+    const logger = createLogger({
+      sinks: [{ write: (record) => void records.push(record) }],
+    });
     withLedger = createEgressAuthorizer({
       gateway,
-      logger: createLogger({
-        sinks: [{ write: (record) => void records.push(record) }],
-      }),
-      exchanges: createProviderExchangeLedger(db, {
-        admits: async () => admitsReservations(budget),
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: createProviderExchangeLedger(db, {
+          admits: async () => admitsReservations(budget),
+        }),
+        logger,
       }),
       recordThrottle: (throttle) => {
         throttles.push(throttle);
@@ -1795,12 +1801,8 @@ describe("the budget account an open holds its call on", () => {
   function authorizerWith(
     open: ProviderExchangeLedger["open"],
     records: LogRecord[] = [],
-    recordAccountRefusal?: Parameters<
-      typeof createEgressAuthorizer
-    >[0]["recordAccountRefusal"],
-    recordSessionRefusal?: Parameters<
-      typeof createEgressAuthorizer
-    >[0]["recordSessionRefusal"],
+    recordAccountRefusal?: ProviderExchangeDeps["recordAccountRefusal"],
+    recordSessionRefusal?: ProviderExchangeDeps["recordSessionRefusal"],
   ) {
     const seen: { op: string; input: ProviderExchangeInput }[] = [];
     const asked: {
@@ -1809,32 +1811,36 @@ describe("the budget account an open holds its call on", () => {
       attemptId: string;
       title?: boolean;
     }[] = [];
+    const logger = createLogger({
+      sinks: [{ write: (record) => void records.push(record) }],
+    });
     const handle = createEgressAuthorizer({
       gateway,
-      logger: createLogger({
-        sinks: [{ write: (record) => void records.push(record) }],
+      logger,
+      exchanges: providerExchangesOf({
+        ledger: {
+          open: async (input) => {
+            seen.push({ op: "open", input });
+            return open(input);
+          },
+          renew: async () => "open",
+          release: async (input) => {
+            seen.push({ op: "release", input });
+            return "released";
+          },
+          cut: async (input) => {
+            seen.push({ op: "cut", input });
+            return { outcome: "estimated", costUsd: 0.25 };
+          },
+        },
+        logger,
+        budgetOf: async (call) => {
+          asked.push(call);
+          return { choice, turnId: "3" };
+        },
+        ...(recordAccountRefusal === undefined ? {} : { recordAccountRefusal }),
+        ...(recordSessionRefusal === undefined ? {} : { recordSessionRefusal }),
       }),
-      exchanges: {
-        open: async (input) => {
-          seen.push({ op: "open", input });
-          return open(input);
-        },
-        renew: async () => "open",
-        release: async (input) => {
-          seen.push({ op: "release", input });
-          return "released";
-        },
-        cut: async (input) => {
-          seen.push({ op: "cut", input });
-          return { outcome: "estimated", costUsd: 0.25 };
-        },
-      },
-      budgetOf: async (call) => {
-        asked.push(call);
-        return { choice, turnId: "3" };
-      },
-      ...(recordAccountRefusal === undefined ? {} : { recordAccountRefusal }),
-      ...(recordSessionRefusal === undefined ? {} : { recordSessionRefusal }),
       token: proxyAuth,
     });
     const send = (body: unknown, extra: Record<string, string> = {}) =>
