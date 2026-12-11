@@ -144,7 +144,7 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     expect(claude.issued).toHaveLength(1);
   });
 
-  test("writes it on the judgment, queues it as the named post's first try, answer or quiet only", async () => {
+  test("writes it on the judgment, queues it as the named post's first try, to answer, stay quiet or propose a task", async () => {
     const h = harness();
     const started = await h.turns.start(h.request);
     expect(started.outcome).toBe("queued");
@@ -166,7 +166,7 @@ describe("an unasked turn's start (v1-b/U1)", () => {
       provider: { auth: { kind: "egress_token", token: PERMIT } },
       call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
       input: { id: h.request.target.inputId, text: h.request.text },
-      decision_tools: ["reply", "no_reply"],
+      decision_tools: ["reply", "no_reply", "propose_task"],
     });
     expect(at).toMatchObject({ inputId: h.request.target.inputId, attempt: 1 });
     expect(h.released).toEqual([h.issued[0]?.turnId as string]);

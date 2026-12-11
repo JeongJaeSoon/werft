@@ -1,6 +1,6 @@
 {
-  "id": "5a50ef61-bed5-498b-8ab2-c9c07187e80f",
-  "prevId": "2469b02d-41fb-4b90-b527-612d64b24715",
+  "id": "be224084-d63e-4c0b-8bb5-5d4d8803d412",
+  "prevId": "5a50ef61-bed5-498b-8ab2-c9c07187e80f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7905,7 +7905,7 @@
         },
         "conversation_turns_decision_check": {
           "name": "conversation_turns_decision_check",
-          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply')"
+          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task')"
         },
         "conversation_turns_limit_check": {
           "name": "conversation_turns_limit_check",
@@ -7921,7 +7921,7 @@
         },
         "conversation_turns_task_check": {
           "name": "conversation_turns_task_check",
-          "value": "(\"conversation_turns\".\"task_draft\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task') AND (\"conversation_turns\".\"routed_session_id\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task') AND (\"conversation_turns\".\"task_effect\" IS NULL OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' AND \"conversation_turns\".\"task_effect\" IN ('opened','refused','failed','voided')) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task' AND \"conversation_turns\".\"task_effect\" IN ('routed','refused','failed','voided') AND (\"conversation_turns\".\"task_effect\" <> 'routed' OR \"conversation_turns\".\"routed_session_id\" IS NOT NULL)))"
+          "value": "(\"conversation_turns\".\"task_draft\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task') AND (\"conversation_turns\".\"routed_session_id\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task') AND (\"conversation_turns\".\"task_effect\" IS NULL OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' AND \"conversation_turns\".\"task_effect\" IN ('opened','refused','failed','voided')) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task' AND \"conversation_turns\".\"task_effect\" IN ('routed','refused','failed','voided') AND (\"conversation_turns\".\"task_effect\" <> 'routed' OR \"conversation_turns\".\"routed_session_id\" IS NOT NULL)) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task' AND \"conversation_turns\".\"task_effect\" IN ('proposed','open_proposal','open_work','expired_without_new_signal','rollout_not_on','no_thread')))"
         },
         "conversation_turns_text_check": {
           "name": "conversation_turns_text_check",
@@ -24890,11 +24890,11 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
-          "value": "(\"slack_outbox\".\"kind\" = 'conversation_reply') = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" <> 'conversation_reply' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> ''))"
+          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> ''))"
         },
         "slack_outbox_progress_check": {
           "name": "slack_outbox_progress_check",

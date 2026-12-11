@@ -38,7 +38,10 @@ import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 
 // What the turn keeps of a spawn_task decision: the model's reading alone.
 const taskDraftOf = (
-  decision: Extract<ConversationDecision, { tool: "spawn_task" }>,
+  decision: Extract<
+    ConversationDecision,
+    { tool: "spawn_task" | "propose_task" }
+  >,
 ): ConversationTaskDraft => ({
   goal: decision.goal,
   doneWhen: decision.done_when,
@@ -253,9 +256,16 @@ export function createPostgresConversationReadToolStore(
                 UPDATE conversation_turns
                 SET state = 'decided', decision = ${decision.tool},
                   decision_reason = ${decision.reason},
-                  answer_text = ${decision.tool === "reply" ? decision.body : null},
+                  answer_text = ${
+                    // A reply's answer, or the words a proposal is posted with.
+                    decision.tool === "reply" ||
+                    decision.tool === "propose_task"
+                      ? decision.body
+                      : null
+                  },
                   task_draft = ${
-                    decision.tool === "spawn_task"
+                    decision.tool === "spawn_task" ||
+                    decision.tool === "propose_task"
                       ? JSON.stringify(taskDraftOf(decision))
                       : null
                   }::jsonb,

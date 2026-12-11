@@ -883,6 +883,78 @@ describe("the decision tools as the control host answers them", () => {
     }
   });
 
+  const PROPOSAL: Extract<ConversationDecision, { tool: "propose_task" }> = {
+    tool: "propose_task",
+    body: "The nightly build keeps failing. I can look into it.",
+    goal: "find why the nightly build fails",
+    done_when: "the cause is written up in the thread",
+    reason: "three reports of the same failure",
+  };
+  const own = () => turnOf({ requester: { kind: "agent", id: "agent-1" } });
+
+  test("propose_task is refused to every turn but the agent's own: a person's, the operator's, another agent's, a web input's, a kind not known", async () => {
+    for (const turn of [
+      turnOf(),
+      turnOf({ requester: { kind: "slack_user", id: "U1" } }),
+      turnOf({ requester: { kind: "operator", id: "ops@host" } }),
+      turnOf({ requester: { kind: "slack_bot", id: "B1" } }),
+      turnOf({ requester: { kind: "robot", id: "r1" } }),
+      turnOf({
+        installationId: null,
+        place: { kind: "dm", personUserId: crypto.randomUUID() },
+      }),
+    ]) {
+      const s = setup(turn);
+      expect(await s.decide({ ...PROPOSAL, evidence: ["100.0"] })).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect(s.seen.decisions).toEqual([]);
+      // Refused before anything it named was kept.
+      expect(s.seen.added).toEqual([]);
+    }
+  });
+
+  test("the agent's own turn may propose, and is still refused a new task or a hand-off", async () => {
+    for (const decision of [...ALL, PROPOSAL]) {
+      const s = setup(own());
+      s.state.tasks = [task(taskId)];
+      const allowed =
+        decision.tool !== "spawn_task" && decision.tool !== "route_to_task";
+      expect(await s.decide(decision)).toEqual(
+        allowed
+          ? { outcome: "accepted" }
+          : { outcome: "refused", reason: "tool_not_allowed" },
+      );
+      expect(s.seen.decisions).toHaveLength(allowed ? 1 : 0);
+    }
+  });
+
+  test("the messages a proposal rests on join the turn's sources as places in the topic's channel, before its decision is written", async () => {
+    const s = setup(own());
+    const decision = { ...PROPOSAL, evidence: ["100.0", "101.0"] };
+    expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+    // Places alone: team, channel and ts, with no text beside them.
+    expect(s.seen.added).toEqual([
+      [placeSource(at("100.0")), placeSource(at("101.0"))],
+    ]);
+    expect(s.seen.decisions).toMatchObject([{ decision }]);
+
+    // Resting on none, it keeps none.
+    const bare = setup(own());
+    expect(await bare.decide(PROPOSAL)).toEqual({ outcome: "accepted" });
+    expect(bare.seen.added).toEqual([]);
+  });
+
+  test("a proposal whose turn ended before what it rests on was kept is not the turn's decision", async () => {
+    const s = setup(own());
+    s.state.running = false;
+    expect(await s.decide({ ...PROPOSAL, evidence: ["100.0"] })).toEqual({
+      outcome: "not_holder",
+    });
+    expect(s.seen.decisions).toEqual([]);
+  });
+
   test("a DM's turn may decide spawn_task, as a channel's", async () => {
     const spawn = ALL.find((decision) => decision.tool === "spawn_task");
     if (spawn === undefined) throw new Error("no spawn_task sample");
