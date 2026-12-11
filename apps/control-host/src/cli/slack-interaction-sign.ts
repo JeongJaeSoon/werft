@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { parseArgs } from "node:util";
 import {
   agentIdSchema,
   apiErrorResponseSchema,
@@ -19,6 +18,7 @@ import {
   type SlackInteractionTargets,
   slackRequestSignature,
 } from "../wiring/slack-interaction-sign.ts";
+import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 
 // Presses a card button the way Slack would: a block_actions form signed
 // with the agent app's signing secret, so an operator can check a card's
@@ -65,10 +65,14 @@ export type SlackInteractionPress = {
   url?: string;
 };
 
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
+export function parseSlackInteractionPress(
+  argv: string[],
+): SlackInteractionPress {
+  const usage = (message?: string) =>
+    new SlackInteractionSignUsageError(withUsage(USAGE, message));
+  const { values } = readArgs(
+    argv,
+    {
       agent: { type: "string" },
       "action-id": { type: "string" },
       value: { type: "string" },
@@ -79,24 +83,9 @@ function parse(argv: string[]) {
       team: { type: "string" },
       url: { type: "string" },
     },
-    allowPositionals: false,
-    strict: true,
-  });
-}
-
-export function parseSlackInteractionPress(
-  argv: string[],
-): SlackInteractionPress {
-  const usage = (message?: string) =>
-    new SlackInteractionSignUsageError(
-      message ? `${message}\n${USAGE}` : USAGE,
-    );
-  let values: ReturnType<typeof parse>["values"];
-  try {
-    values = parse(argv).values;
-  } catch {
-    throw usage("unknown option or argument, or an option without its value");
-  }
+    () => usage(UNREADABLE_ARGS),
+    { positionals: false },
+  );
   const required = [
     "agent",
     "action-id",

@@ -228,6 +228,45 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     ]);
   });
 
+  test("the results run from the most counted to the least, whatever order the store gave them in", async () => {
+    const { review } = service({
+      tallies: [tally("C0PUBLIC", "public_channel")],
+      proposals: [
+        {
+          state: "started",
+          taskClosedReason: "failed",
+          unanswered: false,
+          count: 1,
+        },
+        {
+          state: "expired",
+          taskClosedReason: null,
+          unanswered: false,
+          count: 5,
+        },
+        {
+          state: "started",
+          taskClosedReason: "completed",
+          unanswered: false,
+          count: 3,
+        },
+        {
+          state: "started",
+          taskClosedReason: null,
+          unanswered: false,
+          count: 2,
+        },
+      ],
+    });
+    const read = await review.getSlackJudgments(person, AGENT);
+    expect(read.proposals?.results).toEqual([
+      { result: "expired", count: 5 },
+      { result: "completed", count: 3 },
+      { result: "started", count: 2 },
+      { result: "failed", count: 1 },
+    ]);
+  });
+
   test("a reason narrows the list only: the store is asked for it, the counts stay whole", async () => {
     const { review, reasons } = service({
       tallies: [

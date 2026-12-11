@@ -2854,8 +2854,13 @@ describe("Slack management", () => {
     expect(new Set(intervals())).toEqual(new Set([UNVERIFIED_POLL_MS]));
     // Slack's check lands in the next read: the notice goes, no reload.
     read = { state: "verified", checked_at: AT, url: SENT };
-    await act(() => appQuery().fetch());
-    expect(screen.queryByText(LOCK)).toBeNull();
+    await act(async () => {
+      await appQuery().fetch();
+      // The query tells its observers on a zero timer of its own, set before
+      // fetch() resolves: one more lets it run inside act.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByText(LOCK) === null).toBe(true);
     expect(new Set(intervals())).toEqual(new Set([false]));
   });
 
@@ -4389,6 +4394,65 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(
       screen.getByText(
         "최근 7일 작업 제안 4건 · 완료됨 1건 · 무시됨 1건 · 만료됨 1건",
+      ),
+    ).toBeDefined();
+  });
+
+  test("a proposal result this screen does not know falls to its state, and the table stays", async () => {
+    const [first] = JUDGMENTS.recent;
+    if (!first) throw new Error("fixture");
+    renderAt(
+      DETAIL,
+      {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack/judgments`]: () =>
+          json(200, {
+            ...JUDGMENTS,
+            recent: [
+              {
+                ...first,
+                answer: "no_reply",
+                proposal: {
+                  effect: "proposed",
+                  state: "expired",
+                  result: "some_new_result",
+                },
+              },
+            ],
+          }),
+      },
+      "ko",
+      // Production only warns on a value a later release added.
+      "warn",
+    );
+    const recent = await screen.findByRole("table", { name: "최근 판단" });
+    expect(within(recent).getByText("작업 제안 · 만료됨")).toBeDefined();
+  });
+
+  test("a result in the window's count this screen does not know shows as named, with its count", async () => {
+    renderAt(
+      DETAIL,
+      {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack/judgments`]: () =>
+          json(200, {
+            ...JUDGMENTS,
+            proposals: {
+              count: 2,
+              results: [
+                { result: "completed", count: 1 },
+                { result: "some_new_result", count: 1 },
+              ],
+            },
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(
+      screen.getByText(
+        "최근 7일 작업 제안 2건 · 완료됨 1건 · some_new_result 1건",
       ),
     ).toBeDefined();
   });

@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
 import type { EgressDenial } from "./denial-report.ts";
 import type {
@@ -287,6 +288,15 @@ export function createUnlisted(options: {
     // the worker gateway's calls never wait on the authorizer.
     if (token === undefined || forwardAllow === undefined) {
       return refuse(request, refused, words, "unasked", token);
+    }
+    // A socket that lost a dual-stack race can come without its peer: with
+    // no address the token cannot be held to one, so nothing opens.
+    if (isIP(client) === 0) {
+      logger.warn("Forward allow list not asked: no peer address", {
+        host: request.host,
+        port: request.port,
+      });
+      return unread;
     }
     const question = {
       token,

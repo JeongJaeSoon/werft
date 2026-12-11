@@ -46,7 +46,7 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   read_task_progress: "agent.conversations.tool.read_task_progress",
 };
 
-export const PROPOSAL_RESULT_LABEL = {
+const PROPOSAL_RESULT_LABEL = {
   started: "agent.conversations.proposal.result.started",
   ignored: "agent.conversations.proposal.result.ignored",
   expired: "agent.conversations.proposal.result.expired",
@@ -74,18 +74,36 @@ const PROPOSAL_EFFECT_LABEL = {
   no_thread: "agent.conversations.proposal.effect.no_thread",
 } as const satisfies Record<ConversationProposalEffect, MessageKey>;
 
-/** Where a proposal stands: its result, else its state, else what its effect did. */
+/** A label table's key for a value a later server release may have added. */
+function labelKey(
+  table: Readonly<Record<string, MessageKey>>,
+  value: string | null | undefined,
+): MessageKey | undefined {
+  return value && Object.hasOwn(table, value) ? table[value] : undefined;
+}
+
+/** A proposal result as people say it; one a later release added, as named. */
+export function proposalResultLabel(t: Translate, result: string): string {
+  const key = labelKey(PROPOSAL_RESULT_LABEL, result);
+  return key ? t(key) : result;
+}
+
+/**
+ * Where a proposal stands: its result, else its state, else what its effect
+ * did. A value this screen does not know falls to the next one down, and the
+ * last unknown one shows as named.
+ */
 export function proposalStatus(
   t: Translate,
   proposal: TaskProposalView,
 ): string {
-  if (proposal.result) return t(PROPOSAL_RESULT_LABEL[proposal.result]);
-  if (proposal.state) return t(PROPOSAL_STATE_LABEL[proposal.state]);
-  return t(
-    proposal.effect
-      ? PROPOSAL_EFFECT_LABEL[proposal.effect]
-      : "agent.conversations.proposal.pending",
-  );
+  const key =
+    labelKey(PROPOSAL_RESULT_LABEL, proposal.result) ??
+    labelKey(PROPOSAL_STATE_LABEL, proposal.state) ??
+    labelKey(PROPOSAL_EFFECT_LABEL, proposal.effect);
+  if (key) return t(key);
+  const named = proposal.effect ?? proposal.state ?? proposal.result;
+  return named ?? t("agent.conversations.proposal.pending");
 }
 
 /** A read tool's name as people say it; one a later release added, as named. */

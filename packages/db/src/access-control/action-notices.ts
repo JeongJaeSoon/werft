@@ -138,8 +138,15 @@ export async function enqueueNoApproverNotice(
  * session with none (started from the web or the API, or its thread muted,
  * silent or closed). The language is the one of whoever started the session.
  * Share-locked against closeFinishedLinks: a closed link takes no new row.
+ * `any` is for the one line that tells a session it is about to be deleted:
+ * its open primary link, else the one closed last, muted or silent too, as
+ * long as it is not revoked.
  */
-export async function sessionNoticeThread(tx: Database, sessionId: string) {
+export async function sessionNoticeThread(
+  tx: Database,
+  sessionId: string,
+  which: "reporting" | "any" = "reporting",
+) {
   const [link] = await tx
     .select({
       id: sessionLinks.id,
@@ -169,13 +176,21 @@ export async function sessionNoticeThread(tx: Database, sessionId: string) {
         eq(sessionLinks.sessionId, sessionId),
         eq(sessionLinks.role, "primary"),
         isNull(sessionLinks.revokedAt),
-        eq(sessionLinks.muted, false),
-        reportsTurns(sql.raw('"session_links"')),
-        isNull(sessionLinks.closedAt),
+        ...(which === "any"
+          ? []
+          : [
+              eq(sessionLinks.muted, false),
+              reportsTurns(sql.raw('"session_links"')),
+              isNull(sessionLinks.closedAt),
+            ]),
         ne(slackInstallations.status, "revoked"),
       ),
     )
-    .orderBy(asc(sessionLinks.createdAt))
+    .orderBy(
+      // An open link first; of the closed, the one closed last.
+      sql`${sessionLinks.closedAt} DESC NULLS FIRST`,
+      asc(sessionLinks.createdAt),
+    )
     .limit(1)
     .for("share", { of: sessionLinks });
   return link;

@@ -36,6 +36,8 @@ async function judgment(row: {
   refs?: string[];
   agent?: string;
   judgedAgo?: string;
+  /** An exact instant, in place of `judgedAgo`. */
+  judgedAt?: Date;
   turnId?: string;
 }) {
   await client.query(
@@ -44,7 +46,8 @@ async function judgment(row: {
       prompt_version, outcome, decision, reason, judged_at, rule_decision,
       rule_reason, target_ts, answer, turn_id)
      VALUES ($1, $2, $3, $4, $12, $5, $6, $7, 1, $8, $9, $10,
-      CASE WHEN $8::text IS NULL THEN NULL ELSE now() - $11::interval END,
+      CASE WHEN $8::text IS NULL THEN NULL
+        ELSE COALESCE($18::timestamptz, now() - $11::interval) END,
       $13, $14, $15, $16, $17)`,
     [
       randomUUID(),
@@ -66,6 +69,7 @@ async function judgment(row: {
       row.answer === undefined ? null : (row.refs ?? ["100.000001"]).at(-1),
       row.answer ?? null,
       row.turnId ?? null,
+      row.judgedAt ?? null,
     ],
   );
 }
@@ -73,14 +77,16 @@ async function judgment(row: {
 /**
  * An unasked turn that decided to propose, with `effect`, and its proposal
  * in `state` when one was posted; a started one's task closed `closed` when
- * given, open when null. `replies` names a release that records replies:
- * none came, or a person answered; unnamed, an older release's row.
+ * given, open when null, or still `closing` when `closing` is set.
+ * `replies` names a release that records replies: none came, or a person
+ * answered; unnamed, an older release's row.
  */
 async function proposingTurn(
   effect: string,
   proposal?: {
     state: string;
     closed?: string | null;
+    closing?: boolean;
     replies?: "none" | "answered";
   },
 ) {
@@ -106,7 +112,11 @@ async function proposingTurn(
       [
         sessionId,
         WORKSPACE,
-        proposal.closed === null ? "active" : "closed",
+        proposal.closed === null
+          ? "active"
+          : proposal.closing
+            ? "closing"
+            : "closed",
         proposal.closed,
       ],
     );
@@ -436,6 +446,88 @@ test("a judgment whose turn proposed carries the proposal, its state and the sta
   expect(
     await store.proposalTallies({ ...input, agentId: OTHER_AGENT }),
   ).toEqual([]);
+});
+
+test("a started proposal whose task is closing reads that task's close like a closed one's", async () => {
+  const at = async (
+    ts: string,
+    closed: string,
+    closing: boolean,
+  ): Promise<void> =>
+    judgment({
+      channel: "C0PUBLIC",
+      outcome: "judged",
+      decision: "speak",
+      reason: "needs_agent",
+      answer: "no_reply",
+      refs: [ts],
+      turnId: await proposingTurn("proposed", {
+        state: "started",
+        closed,
+        closing,
+      }),
+    });
+  await at("100.000001", "failed", true);
+  await at("100.000002", "failed", false);
+  await at("100.000003", "completed", true);
+  const store = createPostgresJudgmentReviewStore(db);
+  const tallies = await store.proposalTallies({
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    since: since(),
+  });
+  expect(
+    [...tallies].sort((a, b) =>
+      `${a.taskClosedReason}`.localeCompare(`${b.taskClosedReason}`),
+    ),
+  ).toEqual([
+    {
+      state: "started",
+      taskClosedReason: "completed",
+      unanswered: false,
+      count: 1,
+    },
+    {
+      state: "started",
+      taskClosedReason: "failed",
+      unanswered: false,
+      count: 2,
+    },
+  ]);
+});
+
+test("the window is open at its start: a record judged exactly at `since` is outside, one a millisecond later inside", async () => {
+  const edge = new Date("2026-12-01T00:00:00.000Z");
+  const input = { workspaceId: WORKSPACE, agentId: AGENT, since: edge };
+  for (const [ts, judgedAt] of [
+    ["100.000001", edge],
+    ["100.000002", new Date(edge.getTime() + 1)],
+  ] as const) {
+    await judgment({
+      channel: "C0PUBLIC",
+      outcome: "judged",
+      decision: "speak",
+      reason: "needs_agent",
+      answer: "no_reply",
+      refs: [ts],
+      judgedAt,
+      turnId: await proposingTurn("proposed", { state: "expired" }),
+    });
+  }
+  const store = createPostgresJudgmentReviewStore(db);
+  expect((await store.tallies(input)).map((row) => row.count)).toEqual([1]);
+  expect(
+    (
+      await store.recent({
+        ...input,
+        channels: [{ teamId: TEAM, channelId: "C0PUBLIC" }],
+        limit: 50,
+      })
+    ).map((item) => item.ts),
+  ).toEqual(["100.000002"]);
+  expect(await store.proposalTallies(input)).toEqual([
+    { state: "expired", taskClosedReason: null, unanswered: false, count: 1 },
+  ]);
 });
 
 test("a voided record is neither counted nor listed: it has no result", async () => {

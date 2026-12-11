@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import {
   type Database,
   findWorkspace,
@@ -10,6 +9,7 @@ import { createLogger } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { SlackConfigError, slackApiUrlFrom } from "../api/slack-config.ts";
 import { openJobDatabase } from "../job-database.ts";
+import { readArgs, unreadableByCode, withUsage } from "./cli-args.ts";
 
 // Registers the Slack app's install in a team for a workspace and marks it
 // verified, with the team and bot user Slack itself reports for the bot
@@ -48,17 +48,12 @@ export type SlackInstallCommand = {
 };
 
 export function parseSlackInstallCommand(argv: string[]): SlackInstallCommand {
-  let parsed: ReturnType<typeof parse>;
-  try {
-    parsed = parse(argv);
-  } catch (error) {
-    // parseArgs quotes the offending option, which may be a pasted token, so
-    // only its error code is turned into words.
-    const code = (error as { code?: unknown }).code;
-    throw new SlackInstallUsageError(
-      `${code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" ? "an option is missing its value" : "unknown option or argument"}\n${USAGE}`,
-    );
-  }
+  const parsed = readArgs(
+    argv,
+    { workspace: { type: "string" }, "app-id": { type: "string" } },
+    (error) =>
+      new SlackInstallUsageError(withUsage(USAGE, unreadableByCode(error))),
+  );
   const { workspace, "app-id": appId } = parsed.values;
   if (
     parsed.positionals.length !== 1 ||
@@ -81,18 +76,6 @@ export function parseSlackInstallCommand(argv: string[]): SlackInstallCommand {
     workspaceId: workspace.toLowerCase(),
     appId,
   };
-}
-
-function parse(argv: string[]) {
-  return parseArgs({
-    args: argv,
-    options: {
-      workspace: { type: "string" },
-      "app-id": { type: "string" },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
 }
 
 // ---------------------------------------------------------------------------
