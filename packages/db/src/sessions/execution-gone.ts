@@ -76,9 +76,19 @@ import { settleTurnInterrupts } from "./turn-interrupts.ts";
  * the launch row, then the session row, then the execution's attempts.
  */
 
-/** On the receipt and the status event of a turn its worker's lost lease ended. */
-export const WORKER_OWNERSHIP_LOST_MESSAGE =
-  "the worker lost its lease before the turn was finalized; the session goes on from its last checkpoint";
+/**
+ * How a turn whose worker went away ends: its terminal reason, and the words
+ * its receipt and the session's status event carry. The error code stays
+ * WORKER_OWNERSHIP_LOST whatever the reason.
+ */
+export type LostWorkerTurnEnd = { reason: string; message: string };
+
+/** A worker that gave its lease up by itself. */
+export const WORKER_OWNERSHIP_LOST_END: LostWorkerTurnEnd = {
+  reason: WORKER_OWNERSHIP_LOST_REASON,
+  message:
+    "the worker lost its lease before the turn was finalized; the session goes on from its last checkpoint",
+};
 
 type Settled = { settled: ConfirmExecutionGoneResult };
 type ExitTurn = { id: number; sequence: number };
@@ -348,29 +358,46 @@ export async function endOpenAttempts(
   }
 }
 
+type LostTurnsInput = {
+  sessionId: string;
+  now: Date;
+  controlResults: ControlResultEvent[];
+  settlePushIntents: (turnRowId: number) => Promise<unknown>;
+};
+
 /**
- * A worker that gave its lease up by itself wrote nothing after it, and its
- * lease has run out: its turn failed, and the session goes on from its last
- * checkpoint. Nothing runs the turn again; what it did after that checkpoint
- * is for a person to check. `settlePushIntents` is the action domain's
- * settlement of each turn's push intents, run in its place in this order.
+ * Which exits fail their open turns rather than leave them unknown, and how
+ * those turns end: only a worker that gave its lease up by itself, once that
+ * lease has run out (`ownership` "lost").
  */
-export async function failOwnershipLostTurns(
+export async function failLostWorkerTurns(
   tx: Database,
-  input: {
-    sessionId: string;
-    now: Date;
-    controlResults: ControlResultEvent[];
-    settlePushIntents: (turnRowId: number) => Promise<unknown>;
-  },
+  input: LostTurnsInput & { ownership: "lost" | "no" },
+): Promise<{ turns: ExitTurn[]; end: LostWorkerTurnEnd | null }> {
+  const { ownership, ...rest } = input;
+  if (ownership !== "lost") return { turns: [], end: null };
+  const end = WORKER_OWNERSHIP_LOST_END;
+  return { turns: await endLostWorkerTurns(tx, { ...rest, end }), end };
+}
+
+/**
+ * A worker that went away wrote nothing after it: its turn failed, ending
+ * as `end` says, and the session goes on from its last checkpoint. Nothing
+ * runs the turn again; what it did after that checkpoint is for a person to
+ * check. `settlePushIntents` is the action domain's settlement of each
+ * turn's push intents, run in its place in this order.
+ */
+export async function endLostWorkerTurns(
+  tx: Database,
+  input: LostTurnsInput & { end: LostWorkerTurnEnd },
 ): Promise<ExitTurn[]> {
-  const { sessionId, now } = input;
+  const { sessionId, now, end } = input;
   const lostTurns = await tx
     .update(turns)
     .set({
       status: "failed",
       endedAt: now,
-      terminalReason: WORKER_OWNERSHIP_LOST_REASON,
+      terminalReason: end.reason,
     })
     .where(
       and(
@@ -386,7 +413,7 @@ export async function failOwnershipLostTurns(
         turnRowId: turn.id,
         turnSequence: turn.sequence,
         terminal: "failed",
-        terminalReason: WORKER_OWNERSHIP_LOST_REASON,
+        terminalReason: end.reason,
         at: now,
       })),
     );
@@ -406,10 +433,7 @@ export async function failOwnershipLostTurns(
       .update(receipts)
       .set({
         status: "failed",
-        error: {
-          code: "WORKER_OWNERSHIP_LOST",
-          message: WORKER_OWNERSHIP_LOST_MESSAGE,
-        },
+        error: { code: "WORKER_OWNERSHIP_LOST", message: end.message },
         updatedAt: now,
       })
       .where(
@@ -530,10 +554,14 @@ export async function judgeExitSettlement(
     session: SessionRow;
     launch: { claimedAttemptId: string | null } | undefined;
     unresolved: readonly ExitTurn[];
-    lostTurns: readonly ExitTurn[];
+    lost: {
+      turns: readonly ExitTurn[];
+      end: LostWorkerTurnEnd | null;
+    };
   },
 ) {
-  const { session, launch, unresolved, lostTurns } = input;
+  const { session, launch, unresolved } = input;
+  const { turns: lostTurns, end: lostEnd } = input.lost;
   // A session that asked for this kill (terminate, execution
   // revocation) lands in `stopped`. A turn the kill left unresolved
   // still holds it for a recovery decision, as after any other exit,
@@ -656,6 +684,7 @@ export async function judgeExitSettlement(
     contextLost,
     failedStartup,
     lostInto,
+    lostEnd,
   } as const;
 }
 
@@ -826,6 +855,7 @@ export async function recordExitStatus(
     pauseFailedInto,
     pauseBlockedBy,
     lostInto,
+    lostEnd,
   } = settlement;
   const settledInto = closed
     ? null
@@ -867,14 +897,14 @@ export async function recordExitStatus(
       now: observedAt,
     });
   }
-  if (lostInto !== null && settledInto === null) {
+  if (lostInto !== null && lostEnd !== null && settledInto === null) {
     await recordStatus(tx, {
       sessionId: session.id,
       phase: lostInto,
       extra: {
         admission_state: session.admissionState,
         code: "WORKER_OWNERSHIP_LOST",
-        message: WORKER_OWNERSHIP_LOST_MESSAGE,
+        message: lostEnd.message,
         failed_turn_count: settlement.lostCount,
       },
       turnRowId: null,

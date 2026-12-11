@@ -2,6 +2,7 @@ import {
   DEFAULT_USER_LOCALE,
   eventText,
   eventToolCall,
+  isLostWorkerTurnReason,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
@@ -19,10 +20,7 @@ import type {
   SurfaceUnansweredTurn,
   SurfaceWorkReportDue,
 } from "@werft-ai/platform";
-import {
-  askAgainAfter,
-  WORKER_OWNERSHIP_LOST_REASON,
-} from "@werft-ai/platform";
+import { askAgainAfter } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -596,11 +594,10 @@ export async function enqueueSlackTurnAnswers(deps: {
   for (const turn of turns) {
     const link_url = sessionUrl(deps.consoleOrigin, turn.sessionId);
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
-    // How the turn ended decides its notice: one its worker's lost lease
-    // ended says so, whatever was refused before the lease went.
+    // How the turn ended decides its notice: one its worker's going away
+    // ended says so, whatever was refused before the worker went.
     const ownershipLost =
-      turn.state === "failed" &&
-      turn.terminalReason === WORKER_OWNERSHIP_LOST_REASON;
+      turn.state === "failed" && isLostWorkerTurnReason(turn.terminalReason);
     // A turn of unknown outcome with no save point before it offers to run
     // it again in a new context.
     const startFresh = !ownershipLost && turn.startFreshOffered === true;

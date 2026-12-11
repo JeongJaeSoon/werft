@@ -42,6 +42,20 @@ export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
  */
 export const DM_TURNED_OFF_REASON = "dm_turned_off";
 
+/**
+ * A cut-off turn whose worker went away mid-turn, where no person stopped
+ * it: the turn failed, the session stays, and only a person continues it.
+ * Each is a cut-off reason too, written out there rather than spread in,
+ * which would carry this list into every bundle that reads that one.
+ */
+export const LOST_WORKER_TURN_REASONS = [
+  TURN_WORKER_OWNERSHIP_LOST_REASON,
+] as const;
+
+export function isLostWorkerTurnReason(reason: string | null | undefined) {
+  return (LOST_WORKER_TURN_REASONS as readonly unknown[]).includes(reason);
+}
+
 /** A turn that ended before its result: a person may go on from it. */
 export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_OWNERSHIP_LOST_REASON,
