@@ -77,6 +77,8 @@ const base = withApi(
     "src/other.txt": "x\n",
     "src/auth.ts": auth,
     [routesPath]: routes(),
+    "src/blob.bin": "a\0b\n",
+    "src/run.sh": "echo\n",
     "src/seed.sql": "x\n-- a\ny\n",
     "src/plus.txt": "x\n",
     [sql("0001_one")]: "CREATE TABLE one ();\n",
@@ -503,6 +505,30 @@ const cases: [string, Case][] = [
       ],
     },
   ],
+  [
+    "브랜치가 바꾼 binary 파일 FAIL",
+    {
+      old: { ...old, "src/blob.bin": "a\0c\n" },
+      main: mainApi,
+      next: { ...regenerated, "src/blob.bin": "a\0c\n" },
+      pass: false,
+      reasons: [
+        /^src\/blob\.bin: the branch's own change differs between the heads \(binary\)$/,
+      ],
+    },
+  ],
+  [
+    "브랜치가 실행 권한을 바꾼 파일 FAIL",
+    {
+      old: { ...old, "src/run.sh": "#!/bin/sh\necho\n" },
+      main: mainApi,
+      next: { ...regenerated, "src/run.sh": "#!/bin/sh\necho\n" },
+      pass: false,
+      reasons: [
+        /^src\/run\.sh: the branch's own change differs between the heads \(mode changes\)$/,
+      ],
+    },
+  ],
 ];
 
 const repos: string[] = [];
@@ -527,7 +553,10 @@ function fixture(main: State, next: State, dirty: boolean, before = old) {
     }
     for (const [path, content] of Object.entries(state)) {
       mkdirSync(dirname(join(repo, path)), { recursive: true });
-      writeFileSync(join(repo, path), content);
+      // A file that starts with "#!" is committed executable.
+      writeFileSync(join(repo, path), content, {
+        mode: content.startsWith("#!") ? 0o755 : 0o644,
+      });
     }
     git("add", "-A");
     git("commit", "-q", "--allow-empty", "-m", message);
