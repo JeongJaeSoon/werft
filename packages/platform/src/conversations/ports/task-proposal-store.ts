@@ -21,10 +21,11 @@ import type {
  */
 export interface TaskProposalStore {
   /**
-   * Opens a proposal of an agent's own turn, and engages its source message
-   * as `proactive` pointing at that turn, together or not at all. Under the
-   * thread's lock it reads the thread's proposals and open work and asks
-   * `skip`; anything but null opens nothing.
+   * Opens a proposal of an agent's own turn, with its sources as Slack refs
+   * (the message it is made from and the turn's sources, never text), and
+   * engages that message as `proactive` pointing at the turn, together or
+   * not at all. Under the thread's lock it reads the thread's proposals and
+   * open work and asks `skip`; anything but null opens nothing.
    */
   openAtomic(input: TaskProposalOpenInput): Promise<TaskProposalOpen>;
   /**
@@ -40,14 +41,18 @@ export interface TaskProposalStore {
   }): Promise<TaskProposalStart>;
   /**
    * Moves up to `limit` open proposals at or past their expiry to `expired`,
-   * the earliest expiry first, and says which.
+   * the earliest expiry first, and says which, in that order.
    */
-  expireDue(input: { limit: number }): Promise<{
+  expireDue(input: {
+    limit: number;
+    /** Lists what it would expire, and writes nothing. */
+    dryRun: boolean;
+  }): Promise<{
     expired: ClosedTaskProposal[];
   }>;
   /**
-   * Moves the open proposals made from the deleted message to `withdrawn`,
-   * and says which.
+   * Moves the open proposals that have the deleted message among their
+   * sources to `withdrawn`, and says which.
    */
   withdrawOfSource(input: {
     workspaceId: string;

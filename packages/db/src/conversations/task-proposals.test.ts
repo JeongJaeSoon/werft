@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  ConversationId,
-  ConversationTopicId,
-  ConversationTurnId,
-  TaskProposalId,
-  UserId,
+import {
+  type ConversationId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  conversationInputIdSchema,
+  type TaskProposalId,
+  type UserId,
 } from "@werft-ai/contracts";
 import {
   type OpenTaskWork,
   type RecordedTaskProposal,
+  type StoredSourceSet,
   type TaskProposalOpenInput,
   taskProposalSkip,
 } from "@werft-ai/platform";
@@ -18,6 +20,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -56,13 +59,15 @@ describe("task proposals", () => {
     options: {
       topic?: ConversationTopicId;
       requester?: "agent" | "slack_user";
+      sources?: StoredSourceSet;
     } = {},
   ): Promise<ConversationTurnId> {
     const id = randomUUID() as ConversationTurnId;
     await client.query(
       `INSERT INTO conversation_turns (id, workspace_id, agent_id,
-         conversation_id, topic_id, origin, state, requester_kind, requester_id)
-       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', $6, $7)`,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id,
+         sources)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', $6, $7, $8::jsonb)`,
       [
         id,
         workspaceId,
@@ -71,10 +76,25 @@ describe("task proposals", () => {
         options.topic ?? topicId,
         options.requester ?? "agent",
         options.requester === "slack_user" ? "U0ASKER" : agentId,
+        options.sources === undefined ? null : JSON.stringify(options.sources),
       ],
     );
     return id;
   }
+
+  const slackKey = (ts: string, channel = CHANNEL) => ({
+    team_id: TEAM,
+    channel_id: channel,
+    ts,
+  });
+
+  const sourceRefs = async (proposalId: TaskProposalId) =>
+    (
+      await client.query<{ team_id: string; channel_id: string; ts: string }>(
+        "SELECT team_id, channel_id, ts FROM task_proposal_sources WHERE proposal_id = $1 ORDER BY channel_id, ts",
+        [proposalId],
+      )
+    ).rows;
 
   const openInput = (
     turnId: ConversationTurnId,
@@ -133,6 +153,15 @@ describe("task proposals", () => {
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'acme')",
       [workspaceId],
     );
+    const adminId = randomUUID();
+    await client.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, 'admin@example.invalid', 'admin')",
+      [adminId],
+    );
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [workspaceId, adminId],
+    );
     const team = await fixtureTeam(db, workspaceId);
     await client.query(
       withAdminTeam(
@@ -178,6 +207,57 @@ describe("task proposals", () => {
         conversation_turn_id: turnId,
       },
     ]);
+  });
+
+  test("a proposal keeps as refs its message and its turn's Slack sources, once each, and no input or text", async () => {
+    const turnId = await turn({
+      sources: {
+        direct: [
+          slackKey("1700000000.000200"),
+          slackKey("1700000000.000210"),
+          { input_id: conversationInputIdSchema.parse(randomUUID()) },
+        ],
+        inherited: [
+          slackKey("1700000000.000050", "C0EARLIER"),
+          slackKey("1700000000.000210"),
+        ],
+      },
+    });
+    const id = await opened({ turnId });
+    expect(await sourceRefs(id)).toEqual([
+      slackKey("1700000000.000050", "C0EARLIER"),
+      slackKey("1700000000.000200"),
+      slackKey("1700000000.000210"),
+    ]);
+    const row = await client.query(
+      "SELECT sources_overflow FROM task_proposals WHERE id = $1",
+      [id],
+    );
+    expect(row.rows).toEqual([{ sources_overflow: false }]);
+  });
+
+  test("a turn with no sources gives its message alone; one whose sources overflowed says so", async () => {
+    const bare = await opened({ sourceTs: "1700000000.000300" });
+    expect(await sourceRefs(bare)).toEqual([slackKey("1700000000.000300")]);
+    const full = await opened({
+      sourceTs: "1700000000.000301",
+      turnId: await turn({
+        sources: {
+          direct: [slackKey("1700000000.000302")],
+          inherited: [],
+          overflow: true,
+        },
+      }),
+    });
+    expect(await sourceRefs(full)).toEqual([
+      slackKey("1700000000.000301"),
+      slackKey("1700000000.000302"),
+    ]);
+    const row = await client.query(
+      "SELECT sources_overflow FROM task_proposals WHERE id = $1",
+      [full],
+    );
+    expect(row.rows).toEqual([{ sources_overflow: true }]);
   });
 
   test("a message engaged already keeps its engagement, and the proposal still opens", async () => {
@@ -432,7 +512,7 @@ describe("task proposals", () => {
     expect(
       await store().startAtomic({ proposalId: late, agentId, starter }),
     ).toEqual({ outcome: "expired" });
-    await store().expireDue({ limit: 10 });
+    await store().expireDue({ limit: 10, dryRun: false });
     expect(
       await store().startAtomic({ proposalId: late, agentId, starter }),
     ).toEqual({ outcome: "expired" });
@@ -493,9 +573,22 @@ describe("task proposals", () => {
       [started],
     );
 
-    const first = await store().expireDue({ limit: 1 });
+    const states = async () =>
+      Object.fromEntries(
+        (
+          await client.query<{ id: string; state: string }>(
+            "SELECT id, state FROM task_proposals",
+          )
+        ).rows.map((row) => [row.id, row.state]),
+      );
+    const before = await states();
+    const dry = await store().expireDue({ limit: 10, dryRun: true });
+    expect(dry.expired.map((p) => p.proposalId)).toEqual([a, b]);
+    expect(await states()).toEqual(before);
+
+    const first = await store().expireDue({ limit: 1, dryRun: false });
     expect(first.expired.map((p) => p.proposalId)).toEqual([a]);
-    const rest = await store().expireDue({ limit: 10 });
+    const rest = await store().expireDue({ limit: 10, dryRun: false });
     expect(rest.expired.map((p) => p.proposalId)).toEqual([b]);
     expect(rest.expired[0]).toEqual({
       proposalId: b,
@@ -504,12 +597,7 @@ describe("task proposals", () => {
       topicId,
       turnId: expect.any(String),
     });
-    const states = await client.query<{ id: string; state: string }>(
-      "SELECT id, state FROM task_proposals",
-    );
-    expect(
-      Object.fromEntries(states.rows.map((row) => [row.id, row.state])),
-    ).toEqual({
+    expect(await states()).toEqual({
       [a]: "expired",
       [b]: "expired",
       [fresh]: "open",
@@ -517,9 +605,43 @@ describe("task proposals", () => {
     });
   });
 
-  test("withdrawOfSource withdraws the open proposals of that message in that channel alone", async () => {
+  test("expireDue lists many at once in expiry order, whatever order the rows were written in", async () => {
+    const ids: TaskProposalId[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      ids.push(await opened({ sourceTs: `1700000000.00080${i}` }));
+    }
+    // Written first, expiring last.
+    for (const [i, id] of ids.entries()) {
+      await client.query(
+        "UPDATE task_proposals SET opened_at = now() - interval '30 days', expires_at = now() - make_interval(hours => $2) WHERE id = $1",
+        [id, i + 1],
+      );
+    }
+    const expired = await store().expireDue({ limit: 10, dryRun: false });
+    expect(expired.expired.map((p) => p.proposalId)).toEqual(
+      [...ids].reverse(),
+    );
+  });
+
+  test("withdrawOfSource withdraws the open proposals with that message among their sources, in that channel alone", async () => {
     const hit = await opened({ sourceTs: "1700000000.000700" });
     const other = await opened({ sourceTs: "1700000000.000701" });
+    const fromTurn = await opened({
+      sourceTs: "1700000000.000703",
+      turnId: await turn({
+        sources: { direct: [slackKey("1700000000.000704")], inherited: [] },
+      }),
+    });
+    expect(
+      (
+        await store().withdrawOfSource({
+          workspaceId,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: "1700000000.000704",
+        })
+      ).withdrawn.map((p) => p.proposalId),
+    ).toEqual([fromTurn]);
     const started = await opened({ sourceTs: "1700000000.000702" });
     await store().startAtomic({
       proposalId: started,
@@ -554,10 +676,31 @@ describe("task proposals", () => {
     );
     expect(
       Object.fromEntries(states.rows.map((row) => [row.id, row.state])),
-    ).toEqual({ [hit]: "withdrawn", [other]: "open", [started]: "started" });
+    ).toEqual({
+      [hit]: "withdrawn",
+      [other]: "open",
+      [started]: "started",
+      [fromTurn]: "withdrawn",
+    });
   });
 
-  test("a proposal goes with its turn, and the table refuses a start with no starter or an end left open", async () => {
+  test("an admin's delete of the conversation's records takes its turns, their proposals and their source refs", async () => {
+    const turnId = await turn({
+      sources: { direct: [slackKey("1700000000.000210")], inherited: [] },
+    });
+    await opened({ turnId });
+    const result = await deleteConversationRecords(db, {
+      conversationId,
+      by: "admin@example.invalid",
+    });
+    expect(result).toMatchObject({ outcome: "deleted", counts: { turns: 1 } });
+    expect(await proposalRows()).toEqual([]);
+    expect(
+      (await client.query("SELECT 1 FROM task_proposal_sources")).rows,
+    ).toEqual([]);
+  });
+
+  test("the table refuses a start with no starter, an end left open, or a state it does not know", async () => {
     const turnId = await turn();
     const id = await opened({ turnId });
     await expect(
@@ -578,10 +721,5 @@ describe("task proposals", () => {
         [id],
       ),
     ).rejects.toThrow(/task_proposals_state_check/);
-    await client.query("DELETE FROM conversation_engagements");
-    await client.query("DELETE FROM conversation_turns WHERE id = $1", [
-      turnId,
-    ]);
-    expect(await proposalRows()).toEqual([]);
   });
 });

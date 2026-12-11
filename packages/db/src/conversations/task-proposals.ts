@@ -10,6 +10,7 @@ import {
   type ConversationTaskDraft,
   type OpenTaskWork,
   type RecordedTaskProposal,
+  type StoredSourceSet,
   sessionWorkClosed,
   type TaskProposalStore,
 } from "@werft-ai/platform";
@@ -52,12 +53,13 @@ export function createPostgresTaskProposalStore(
           team_id: string;
           channel_id: string;
           thread_ts: string;
+          sources: StoredSourceSet | null;
           now: Date | string;
         }>(
           await tx.execute(sql`
             SELECT tp.slack_team_id AS team_id,
               tp.slack_channel_id AS channel_id,
-              tp.slack_thread_ts AS thread_ts, now() AS now
+              tp.slack_thread_ts AS thread_ts, t.sources, now() AS now
             FROM conversation_turns t
             JOIN conversation_topics tp ON tp.id = t.topic_id
             WHERE t.id = ${input.turnId}::uuid
@@ -123,17 +125,42 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             INSERT INTO task_proposals (
               id, workspace_id, agent_id, conversation_id, topic_id, turn_id,
-              source_ts, draft, state, opened_at, expires_at
+              source_ts, draft, state, opened_at, expires_at, sources_overflow
             ) VALUES (
               ${input.proposalId}::uuid, ${input.workspaceId}::uuid,
               ${input.agentId}::uuid, ${input.conversationId}::uuid,
               ${input.topicId}::uuid, ${input.turnId}::uuid,
               ${input.sourceTs}, ${JSON.stringify(input.draft)}::jsonb, 'open',
-              now(), now() + ${input.openForMs} * interval '1 millisecond'
+              now(), now() + ${input.openForMs} * interval '1 millisecond',
+              ${thread.sources?.overflow === true}
             )
             RETURNING opened_at, expires_at`),
         );
         if (opened === undefined) throw new Error("task proposal not written");
+        // Its sources as refs alone: the message it is made from, and what
+        // its turn came from in Slack.
+        const refs = [
+          {
+            team_id: thread.team_id,
+            channel_id: thread.channel_id,
+            ts: input.sourceTs,
+          },
+          ...(thread.sources?.direct ?? []),
+          ...(thread.sources?.inherited ?? []),
+        ].flatMap((key) =>
+          key.team_id !== undefined &&
+          key.channel_id !== undefined &&
+          key.ts !== undefined
+            ? [
+                sql`(${input.proposalId}::uuid, ${input.workspaceId}::uuid, ${key.team_id}, ${key.channel_id}, ${key.ts})`,
+              ]
+            : [],
+        );
+        await tx.execute(sql`
+          INSERT INTO task_proposal_sources (
+            proposal_id, workspace_id, team_id, channel_id, ts
+          ) VALUES ${sql.join(refs, sql`, `)}
+          ON CONFLICT DO NOTHING`);
         // The agent spoke first on the message; one engaged already keeps
         // the engagement it has.
         await tx.execute(sql`
@@ -195,16 +222,25 @@ export function createPostgresTaskProposalStore(
       }),
 
     expireDue: async (input) => {
+      const due = sql`
+        SELECT id FROM task_proposals
+        WHERE state = 'open' AND expires_at <= now()
+        ORDER BY expires_at, id
+        LIMIT ${input.limit}`;
       const rows = rowsOf<ProposalRow>(
-        await db.execute(sql`
-          UPDATE task_proposals SET state = 'expired', ended_at = now()
-          WHERE id IN (
-            SELECT id FROM task_proposals
-            WHERE state = 'open' AND expires_at <= now()
-            ORDER BY expires_at, id
-            LIMIT ${input.limit}
-            FOR UPDATE SKIP LOCKED)
-          RETURNING *`),
+        await db.execute(
+          input.dryRun
+            ? sql`SELECT * FROM task_proposals WHERE id IN (${due})`
+            : sql`
+              UPDATE task_proposals SET state = 'expired', ended_at = now()
+              WHERE id IN (${due} FOR UPDATE SKIP LOCKED)
+              RETURNING *`,
+        ),
+      );
+      // RETURNING keeps no order of its own.
+      rows.sort(
+        (a, b) =>
+          ms(a.expires_at) - ms(b.expires_at) || a.id.localeCompare(b.id),
       );
       return { expired: rows.map(closed) };
     },
@@ -212,15 +248,13 @@ export function createPostgresTaskProposalStore(
     withdrawOfSource: async (input) => {
       const rows = rowsOf<ProposalRow>(
         await db.execute(sql`
-          UPDATE task_proposals p SET state = 'withdrawn', ended_at = now()
-          FROM conversation_topics tp
-          WHERE tp.id = p.topic_id
-            AND p.workspace_id = ${input.workspaceId}::uuid
-            AND tp.slack_team_id = ${input.teamId}
-            AND tp.slack_channel_id = ${input.channelId}
-            AND p.source_ts = ${input.ts}
-            AND p.state = 'open'
-          RETURNING p.*`),
+          UPDATE task_proposals SET state = 'withdrawn', ended_at = now()
+          WHERE state = 'open' AND id IN (
+            SELECT proposal_id FROM task_proposal_sources
+            WHERE (workspace_id, team_id, channel_id, ts) =
+              (${input.workspaceId}::uuid, ${input.teamId}, ${input.channelId},
+               ${input.ts}))
+          RETURNING *`),
       );
       return { withdrawn: rows.map(closed) };
     },
