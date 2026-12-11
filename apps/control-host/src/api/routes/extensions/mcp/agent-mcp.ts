@@ -14,7 +14,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../../app.ts";
-import { mapped, requireParams } from "../../errors.ts";
+import { requireParams } from "../../errors.ts";
 
 export function registerAgentWorkspaceMcpRoutes(
   router: ApiRouter,
@@ -25,7 +25,7 @@ export function registerAgentWorkspaceMcpRoutes(
     return jsonWithSchema(
       context,
       agentWorkspaceMcpServerListSchema,
-      await mapped(() => service.list(context.get("caller"), params.id)),
+      await service.list(context.get("caller"), params.id),
     );
   });
 
@@ -38,7 +38,7 @@ export function registerAgentWorkspaceMcpRoutes(
     return jsonWithSchema(
       context,
       putAgentWorkspaceMcpServersResponseSchema,
-      await mapped(() => service.put(context.get("caller"), params.id, body)),
+      await service.put(context.get("caller"), params.id, body),
     );
   });
 
@@ -51,13 +51,11 @@ export function registerAgentWorkspaceMcpRoutes(
     return jsonWithSchema(
       context,
       putAgentWorkspaceMcpToolsResponseSchema,
-      await mapped(() =>
-        service.putTools(
-          context.get("caller"),
-          params.id,
-          params.server_id,
-          body,
-        ),
+      await service.putTools(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+        body,
       ),
     );
   });
