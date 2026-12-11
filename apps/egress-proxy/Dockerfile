@@ -4,9 +4,9 @@
 # a source tree mounted into a stock Bun image. Built from the
 # repository root (`docker build -f apps/egress-proxy/Dockerfile .`).
 #
-# Base pinned by the multi-arch index digest of oven/bun:1.3.14; see
+# Base pinned by the multi-arch index digest of oven/bun:1.4.5; see
 # apps/worker/Dockerfile for why and tests/images.test.ts for the check.
-ARG BUN_IMAGE=oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+ARG BUN_IMAGE=oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 
 # One stage and no `bun install`: the proxy imports nothing but Bun and its
 # own files. tests/images.test.ts fails once apps/egress-proxy/package.json

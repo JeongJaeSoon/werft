@@ -95,19 +95,25 @@ describe("the S3 client over plain http", () => {
     expect(hosts).toEqual([`objects.test:${port}`]);
   });
 
-  // https: the certificate is checked against the name. A proxy: it dials
-  // the name, and its allowlist and NO_PROXY match by name (the worker).
-  test.each([
-    ["https", "https:", undefined],
-    ["a request under http_proxy", "http:", "http_proxy"],
-    ["a request under ALL_PROXY", "http:", "ALL_PROXY"],
-  ] as const)("%s is left to Bun, by name", async (_, protocol, variable) => {
-    if (variable) setEnv(variable, "http://proxy.test:3128");
+  // The certificate is checked against the name.
+  test("https is left to Bun, by name", async () => {
     const lookup = fakeDns(() => at("127.0.0.1"));
 
-    expect(await dialedHost(protocol)).toBe("objects.test");
+    expect(await dialedHost("https:")).toBe("objects.test");
     expect(lookup).not.toHaveBeenCalled();
   });
+
+  // node:http sends nothing of the SDK's through a proxy the environment
+  // names, so the address is looked up all the same.
+  test.each(["http_proxy", "ALL_PROXY"])(
+    "a request under %s is dialed at the address too",
+    async (variable) => {
+      setEnv(variable, "http://proxy.test:3128");
+      fakeDns(() => at("127.0.0.1"));
+
+      expect(await dialedHost("http:")).toBe("127.0.0.1");
+    },
+  );
 
   test("a name with several addresses is left to Bun, which tries each", async () => {
     fakeDns(() => async () => [
