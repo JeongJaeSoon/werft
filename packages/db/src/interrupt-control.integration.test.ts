@@ -129,6 +129,7 @@ integration("turn interrupts on PostgreSQL", () => {
 
   type Worker = {
     principal: WorkerPrincipal;
+    token: string;
     scope: WorkerScope;
     executionId: string;
   };
@@ -144,6 +145,7 @@ integration("turn interrupts on PostgreSQL", () => {
     });
     return {
       executionId,
+      token: claimed.session_credential,
       principal: {
         kind: "session",
         attemptId: claimed.attempt_id,
@@ -291,7 +293,7 @@ integration("turn interrupts on PostgreSQL", () => {
       "IDEMPOTENCY_CONFLICT",
     );
 
-    const beat = await gateway.heartbeat(worker.principal, {
+    const beat = await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
     });
@@ -571,7 +573,7 @@ integration("turn interrupts on PostgreSQL", () => {
     }
 
     function heartbeat(worker: Worker) {
-      return gateway.heartbeat(worker.principal, {
+      return gateway.heartbeat(worker.token, {
         ...worker.scope,
         attempt_state: "running",
       });

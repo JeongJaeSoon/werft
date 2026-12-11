@@ -301,21 +301,6 @@ integration("claim replay against the session's current binding", () => {
     );
   }
 
-  // The same, behind the session row: the first row a replayed claim and a
-  // fenced worker call both lock.
-  function inOrderBehindSessionLock<A, B>(
-    sessionId: string,
-    first: () => Promise<A>,
-    second: () => Promise<B>,
-  ) {
-    return inOrderBehindRowLock(
-      "SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE",
-      sessionId,
-      first,
-      second,
-    );
-  }
-
   async function inOrderBehindRowLock<A, B>(
     lockRow: string,
     id: string,
@@ -726,7 +711,7 @@ integration("claim replay against the session's current binding", () => {
   // starts the engine or anything else that could read the nonce out of the
   // container's environ.
   function activate(claimed: Claimed, via: WorkerGateway = gateway) {
-    return via.heartbeat(principalOf(claimed), {
+    return via.heartbeat(claimed.session_credential, {
       ...scopeOf(claimed),
       attempt_state: "starting",
     });
@@ -880,7 +865,7 @@ integration("claim replay against the session's current binding", () => {
   }
 
   test(
-    "activation queued ahead of a duplicate claim: the claim finds the attempt started and rotates nothing",
+    "activation ahead of a duplicate claim: the claim finds the attempt started and rotates nothing",
     async () => {
       const { session, l, claimed, unhurried } =
         await boundUnhurried("activate-first");
@@ -889,16 +874,12 @@ integration("claim replay against the session's current binding", () => {
         claimed.attempt_id,
       );
 
-      const [activation, duplicate] = await inOrderBehindSessionLock(
-        session.session_id,
-        () => activate(claimed, unhurried),
-        () => failure(claim(l, unhurried)),
-      );
-
-      expect(activation.status).toBe("fulfilled");
-      expect(duplicate).toEqual({
-        status: "fulfilled",
-        value: { status: 401, code: "UNAUTHORIZED" },
+      // A beat never waits on a row lock, so it cannot queue behind one:
+      // ahead of the claim is committed before it.
+      await activate(claimed, unhurried);
+      expect(await failure(claim(l, unhurried))).toEqual({
+        status: 401,
+        code: "UNAUTHORIZED",
       });
       const after = await replayFootprint(
         session.session_id,
@@ -918,19 +899,38 @@ integration("claim replay against the session's current binding", () => {
       const { session, l, claimed, unhurried } =
         await boundUnhurried("claim-first");
 
-      const [duplicate, activation] = await inOrderBehindSessionLock(
-        session.session_id,
-        () => claim(l, unhurried),
-        () => failure(activate(claimed, unhurried)),
-      );
+      // The claim waits on the session row; the activation behind it stands
+      // in line, never on the lock, and goes with the worker's next beat.
+      const holder = await pool.connect();
+      let duplicate: Promise<unknown> | undefined;
+      let activation: Promise<unknown> | undefined;
+      try {
+        await holder.query("BEGIN");
+        await holder.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
+          session.session_id,
+        ]);
+        const { rows } = await holder.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid",
+        );
+        duplicate = claim(l, unhurried);
+        await waiterBlockedBy([Number(rows[0]?.pid)]);
+        activation = failure(activate(claimed, unhurried));
+        await Bun.sleep(300);
+        await holder.query("COMMIT");
+      } catch (error) {
+        await holder.query("ROLLBACK");
+        throw error;
+      } finally {
+        holder.release();
+      }
+      await duplicate;
+      const next = failure(activate(claimed, unhurried));
 
       // The duplicate rotated the token away, so the beat sent under the
       // first one wrote nothing: the attempt is still the claim's to replay.
-      expect(duplicate.status).toBe("fulfilled");
-      expect(activation).toEqual({
-        status: "fulfilled",
-        value: { status: 409, code: "STALE_EPOCH" },
-      });
+      const refused = { status: 401, code: "UNAUTHORIZED" } as const;
+      expect(await activation).toEqual(refused);
+      expect(await next).toEqual(refused);
       expect(await resolves(claimed.session_credential)).toBe(false);
       expect(
         (await replayFootprint(session.session_id, claimed.attempt_id))
