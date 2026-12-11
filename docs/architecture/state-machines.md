@@ -2175,7 +2175,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 한 run이 알리는 수는 `SESSION_CLEANUPS_PER_RUN` 이하이고, 다음 run은 멈춘 곳에서 잇는다. 시험: "a run tells at most its number, and the next goes on from where it stopped".
 - receipt와 로그에는 id, 시각, 수만 있다. 제목, 글, 사람 이름이 없다. 로그 한 줄에는 세션 id도 없다. 시험: "its receipt names the system, the period and the times, and nothing a person wrote", `reconcile.test.ts`의 "runs one bounded batch and logs the affected session IDs"(정리 줄의 칸은 수뿐이다).
 - 되살림은 receipt 하나와 함께 한 번만 쓰인다. 되살린 세션은 지우기 전과 같이 목록과 수에 다시 보인다. 시험: `cleanup-admin.test.ts`의 "brings it back as it was, under one receipt, and a second restore answers the first", "the list and its count leave it out, and show it again once restored".
-- 관리자 목록에서 비공개 채널과 DM 뒤 세션의 제목은 null이다. 진행 수는 목록에 없다. 목록은 지울 때나 완전히 지울 때가 가까운 것부터 보이고, 알림 결과가 확정되지 않아 `delete_after`가 없는 것은 끝에 온다. 시험: `cleanup-admin.test.ts`의 "pages each list soonest first, with the counts of every state".
+- 관리자 목록에서 비공개 채널과 DM 뒤 세션의 제목은 null이다. 진행 수는 목록에 없다. 목록은 지울 때나 완전히 지울 때가 가까운 것부터 보이고, 알림 결과가 확정되지 않아 `delete_after`가 없는 것은 끝에 온다. 시험: `cleanup-admin.test.ts`의 "pages each list soonest first, with the counts of every state", "withholds the title of a session behind a private channel"(DM 갈래는 같은 CASE의 다른 조건이고 시험이 없다).
 - 판정 함수는 표의 모든 칸과 맞는다. 시험: `cleanup-verdict.test.ts`의 "answers as the transition table, row by row, for all 1920".
 
 ### 알려진 한계

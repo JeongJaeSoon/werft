@@ -12,7 +12,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { receipts, sessions } from "../schema.ts";
+import { receipts, sessionShares, sessions, workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   type CleanupState,
@@ -314,5 +314,40 @@ describe("the admin's list of the cleanup", () => {
         })
       ).items,
     ).toEqual([]);
+  });
+
+  test("withholds the title of a session behind a private channel", async () => {
+    const at = await sessionIn("notified");
+    // Only a workspace's session is shared.
+    await db.insert(workspaces).values({
+      id: at.workspaceId,
+      slug: `ws-${at.workspaceId}`,
+      name: "ws",
+    });
+    await db
+      .update(sessions)
+      .set({
+        workspaceId: at.workspaceId,
+        title: "Quarterly plan",
+        titleSource: "user",
+      })
+      .where(eq(sessions.id, at.sessionId));
+    const title = async () =>
+      (
+        await admin().list({
+          workspaceId: at.workspaceId,
+          list: "notified",
+          cursor: undefined,
+          limit: 10,
+        })
+      ).items.map((item) => item.title);
+    expect(await title()).toEqual(["Quarterly plan"]);
+    await db.insert(sessionShares).values({
+      sessionId: at.sessionId,
+      ownerId: at.workspaceId,
+      workspaceId: at.workspaceId,
+      scope: "private_channel",
+    });
+    expect(await title()).toEqual([null]);
   });
 });
