@@ -1,0 +1,9 @@
+# A verify run whose fake provider turns engine calls away first: a session
+# whose GATE-SPEC id starts with busy-mix or busy-bare gets that run's busy
+# answers and failures (packages/testkit/src/busy-answers.ts), then the
+# scripted answer. Test only: fake-messages runs from the checkout, so no
+# image carries it. `up.sh scripts/verify/compose.busy-messages.yml`; the
+# run's down line names it with -f too.
+services:
+  fake-messages:
+    command: ["bun", "run", "/app/packages/testkit/src/busy-messages-main.ts"]

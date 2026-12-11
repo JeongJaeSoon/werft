@@ -39,8 +39,8 @@ The prefix is `werft_`, defined in one place in the code.
 | `werft_tool_calls` | gauge | `tool`, `outcome` | Tool calls grouped by current outcome: `ok`, `failed`, `denied`, `unknown` (no result yet) |
 | `werft_provider_tokens_total` | counter | `model`, `priced_by`, `kind` | Tokens measured at provider calls. `kind`: `input`, `output`, `cache_read`, `cache_creation` |
 | `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | Estimated provider cost (USD), excluding Kubernetes infrastructure costs |
-| `werft_provider_throttled` | gauge | `connection`, `model` | 1 while the retry-after on the provider's last 429 has not run out, else 0. Under `model="other"`, the number of folded models in that state. While it is 1, calls on that connection and model wait their turn in a line. When the limit is near or below average demand, the line does not drain and background work is late or fails: raise your rate limit tier with the model provider |
-| `werft_provider_throttles_total` | counter | `connection`, `model` | 429 answers the provider gave a call with a retry-after in seconds |
+| `werft_provider_throttled` | gauge | `connection`, `model` | 1 while the wait for the provider's last busy 429, 529 or 503 has not run out, else 0. Under `model="other"`, the number of folded models in that state. While it is 1, calls on that connection and model wait their turn in a line. When the limit is near or below average demand, the line does not drain and background work is late or fails: raise your rate limit tier with the model provider |
+| `werft_provider_throttles_total` | counter | `connection`, `model` | Busy 429, 529 and 503 answers the provider gave a call |
 | `werft_launch_queue_sessions` | gauge | None | Sessions waiting for worker launch |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | None | Longest session wait in the launch queue; 0 when empty |
 | `werft_sessions_waiting_for_capacity` | gauge | None | Sessions whose worker Pod is up but has no node with room, so it waits to start. Kubernetes has marked the Pod `Unschedulable`. On Docker, also sessions whose worker cannot be built because the daemon holds `EXECUTION_NETWORK_LIMIT` worker networks |
@@ -94,8 +94,10 @@ The first matching row determines `state`. Each session matches exactly one row,
 <a id="provider-429" />
 ### Provider 429s
 
-- The egress-proxy passes the provider's status and `retry-after` to the control-host, which keeps one row per connection and model of the call. Session calls and conversation calls are both counted.
-- Only answers with status 429 and a `retry-after` in whole seconds count. A `retry-after` in date form, or a 429 without one, is not counted.
+- The egress-proxy passes the provider's status and `retry-after`, the error type a 503's body names, and how many busy answers in a row the call has had to the control-host, which keeps one row per connection and model of the call. Session calls and conversation calls are both counted.
+- Only busy answers count: a 429, a 529, and a 503 that gives a `retry-after` or whose body names the error type `overloaded_error` or `rate_limit_error`. Any other 503 or 5xx is a failure and is not counted.
+- The wait is the `retry-after` when it is in whole seconds, and at least 10 seconds from the second in a row on. With no `retry-after`, or one in date form, the first in a row waits 10 seconds and each next one twice as long, up to 5 minutes.
+- While the egress-proxy holds a call, a busy answer whose wait ends within the hold is not handed to the worker: the proxy asks the line again after the `retry-after` seconds, or after 1 second with none, and sends the same request again.
 - The wait's end is taken from the database clock. A later 429 whose wait ends earlier does not shorten a later end already kept.
 - When keeping a 429 fails, the call and its answer are unchanged, and the control-host logs `Provider 429 not kept` (warn).
 
