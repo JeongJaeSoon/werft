@@ -80,6 +80,7 @@ export {
 } from "./judgment-buffer.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export { adoptSessionParent } from "./session-parents.ts";
+export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
 export {
   sessionWorkClosed,
@@ -104,6 +105,7 @@ export {
   createPostgresTaskProposalStore,
   taskProposalStateOfTurn,
   turnProposal,
+  withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

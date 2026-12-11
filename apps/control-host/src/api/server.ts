@@ -43,7 +43,6 @@ import {
   createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
-  createPostgresJudgmentAnswers,
   createPostgresJudgmentEgress,
   createPostgresJudgmentReviewStore,
   createPostgresLinkedAccountStore,
@@ -54,7 +53,6 @@ import {
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
-  createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
@@ -192,7 +190,6 @@ import {
   createThreadPostTexts,
   createTimelineService,
   createTopicSessionChecks,
-  createUnsolicitedTurnSpeaker,
   createUsageService,
   createWerftMcpServer,
   createWorkerGateway,
@@ -308,7 +305,6 @@ import {
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
   createOperatorConversationTurns,
-  createUnsolicitedConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
@@ -1777,27 +1773,22 @@ const m1Judgments =
     ? undefined
     : wireM1JudgmentRunner({
         db,
+        secretKey,
         agents: agentStore,
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
         cells: () => installationConfig.get("conversation_cells"),
-        // A judgment that spoke, under the rollout on: the agent's own turn.
-        speaker: createUnsolicitedTurnSpeaker({
-          start: createUnsolicitedConversationTurns({
-            calls: createConversationCalls({
-              store: createPostgresConversationCalls(db),
-              catalog,
-            }),
-            queue: createPostgresConversationTurnQueue(db, secretKey),
-            statuses: createPostgresMentionTurnStatuses(db),
-            agents: agentStore,
-            catalog,
-            runtimeKinds: installedRuntimeKinds,
-          }).start,
-          answers: createPostgresJudgmentAnswers(db),
-          logger,
-        }),
+        proposals: {
+          secrets: slackSecretStore,
+          botApi: slackBotApi,
+          authorization,
+          agents: slackIdentityStore,
+          bindings: surfaceBindingStore,
+          sessions,
+          outbox: createPostgresSlackOutboxStore(db),
+          consoleOrigin,
+        },
       }).start();
 const interrupts = createInterruptService({
   authorization,

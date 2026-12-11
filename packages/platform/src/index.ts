@@ -184,6 +184,7 @@ export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";
 export * from "./sessions/ports/timeline-store.ts";
 export * from "./sessions/ports/session-cleanup.ts";
+export * from "./sessions/ports/session-purge.ts";
 export * from "./sessions/ports/task-closes.ts";
 export * from "./limits/ports/budget-ledger.ts";
 export * from "./limits/ports/limits-reader.ts";

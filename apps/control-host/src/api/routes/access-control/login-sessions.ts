@@ -10,26 +10,15 @@ import {
   ApiHttpError,
   type ApiRouter,
   apiRoute,
-  isStorageUnavailable,
   jsonWithSchema,
-  storageUnavailableError,
 } from "../../app.ts";
 import { clearWebSessionCookie } from "../../auth.ts";
-import { requireParams } from "../errors.ts";
+import { requireParams, storageMapped } from "../errors.ts";
 
 type LoginSessionStore = Pick<
   IdentityStore,
   "listLoginSessions" | "revokeLoginSession" | "revokeOtherLoginSessions"
 >;
-
-async function storageMapped<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (isStorageUnavailable(error)) throw storageUnavailableError();
-    throw error;
-  }
-}
 
 /**
  * A person's own sign-ins, seen and ended from one of them. No receipt is

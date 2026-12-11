@@ -200,6 +200,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   release_memory_file: "에이전트 기억 파일 격리 풀기",
   erase_memory_revision: "에이전트 기억 파일 옛 판 내용 지우기",
   delete_inactive_session: "안 쓰는 세션 지우기",
+  purge_inactive_session: "지운 세션 완전히 지우기",
   set_slack_secret: "Slack 비밀값 설정",
   delete_slack_app: "Slack 앱 삭제",
   delete_slack_secret: "Slack 비밀값 삭제",

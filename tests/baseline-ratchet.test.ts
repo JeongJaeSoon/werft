@@ -6,6 +6,8 @@ import {
   baseOf,
   growLabel,
   grown,
+  lineCount,
+  linesGrown,
   sizesOf,
   verdict,
 } from "../.github/scripts/baseline-ratchet.ts";
@@ -38,6 +40,37 @@ describe("baseline ratchet", () => {
       "a: 2 -> 3",
       "d: 0 -> 1",
     ]);
+  });
+
+  test.each([
+    ["grows past cap and main", 2000, 2000, 2001, ["2000 -> 2001"]],
+    ["shrinks under cap and main", 2000, 2000, 1999, []],
+    ["grows past main inside its cap", 2000, 1900, 1950, ["1900 -> 1950"]],
+    ["stays at main under its cap", 2000, 1900, 1900, []],
+    ["shrinks under main", 2000, 1900, 1899, []],
+    ["is new to main, at its cap", 1600, undefined, 1600, []],
+    ["is new to main, past its cap", 1600, undefined, 1601, ["1600 -> 1601"]],
+  ] as const)(
+    "holds a capped file that %s to min(cap, main lines)",
+    (_, cap, main, now, grew) => {
+      const file = "apps/x/src/long.ts";
+      expect(
+        linesGrown(
+          { [file]: cap },
+          main === undefined ? {} : { [file]: main },
+          { [file]: now },
+        ),
+      ).toEqual(grew.map((line) => `baseline.lineCap.${file}: ${line}`));
+    },
+  );
+
+  test("leaves a capped file that is gone to the architecture test, and counts lines as wc -l does", () => {
+    expect(linesGrown({ "gone.ts": 1600 }, { "gone.ts": 1600 }, {})).toEqual(
+      [],
+    );
+    expect(lineCount("")).toBe(0);
+    expect(lineCount("a\nb\n")).toBe(2);
+    expect(lineCount("a\nb")).toBe(1);
   });
 
   test("fails a growth, lets the label pass it with a warning, and passes no growth", () => {
@@ -118,7 +151,7 @@ describe("baseline ratchet", () => {
     const files = (pairs: string[], fetches: Record<string, number>) => {
       writeFileSync(
         join(repo, "tests/architecture.baseline.ts"),
-        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: ${JSON.stringify(fetches)} };\nexport const pathFixed = ["x", "y"];`,
+        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: ${JSON.stringify(fetches)}, lineCap: {} };\nexport const pathFixed = ["x", "y"];`,
       );
     };
     const ratchet = (base: string) => {
@@ -169,6 +202,54 @@ describe("baseline ratchet", () => {
       expect(absent.out).toContain(
         `::error::${"0".repeat(40)} is not in this clone`,
       );
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("holds a capped file to the base's line count when its cap sits above it", () => {
+    const repo = mkdtempSync(join(tmpdir(), "ratchet-lines-"));
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        { cwd: repo },
+      );
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString().trim();
+    };
+    const long = (lines: number) => {
+      writeFileSync(join(repo, "long.ts"), "x\n".repeat(lines));
+      git("add", ".");
+      git("commit", "-q", "--allow-empty", "-m", `${lines} lines`);
+    };
+    const ratchet = (base: string) => {
+      const result = Bun.spawnSync(["bun", script], {
+        cwd: repo,
+        env: { ...Bun.env, BASE_SHA: base, PR_NUMBER: "", GH_REPO: "" },
+      });
+      return { code: result.exitCode, out: result.stdout.toString() };
+    };
+    try {
+      mkdirSync(join(repo, "tests"));
+      git("init", "-q");
+      writeFileSync(
+        join(repo, "tests/architecture.baseline.ts"),
+        `export const baseline = { lineCap: { "long.ts": 2000 } };`,
+      );
+      long(1900);
+      const base = git("rev-parse", "HEAD");
+
+      long(1899);
+      expect(ratchet(base)).toMatchObject({ code: 0 });
+      long(1900);
+      expect(ratchet(base)).toMatchObject({ code: 0 });
+      long(1950);
+      const grew = ratchet(base);
+      expect(grew.code).toBe(1);
+      expect(grew.out).toContain(
+        "::error::baseline.lineCap.long.ts: 1900 -> 1950. A baseline never grows",
+      );
+      expect(grew.out).toContain("baseline.lineCap: 2000 -> 2000");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
