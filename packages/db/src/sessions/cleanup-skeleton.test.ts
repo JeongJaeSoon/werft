@@ -89,4 +89,17 @@ describe("the rows a purge leaves as a skeleton", () => {
     );
     expect(set).toEqual({ sql: `"b" = NULL, "c" = ''`, params: [] });
   });
+
+  test("a reason column keeps nothing and its codes, and empties anything else", () => {
+    const set = new PgDialect().sqlToQuery(
+      emptiedColumns({
+        d: { emptied: "NULL", unless: ["slot_yielded", "it's"] },
+        e: { emptied: "''", unless: [] },
+      }),
+    );
+    expect(set).toEqual({
+      sql: `"d" = CASE WHEN "d" IS NULL OR "d" IN ('slot_yielded', 'it''s') THEN "d" ELSE NULL END, "e" = CASE WHEN "e" IS NULL THEN "e" ELSE '' END`,
+      params: [],
+    });
+  });
 });

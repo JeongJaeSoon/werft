@@ -1,15 +1,106 @@
+import {
+  BEFORE_INPUT_TURN_REASONS,
+  EGRESS_TURN_STOPPED_REASON,
+  TURN_BUDGET_EXCEEDED_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_SLOT_YIELDED_REASON,
+  TURN_STALLED_REASON,
+  TURN_TOOL_CALL_LIMIT_REASON,
+  TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { START_FRESH_RERUN_REASON } from "./recovery-control.ts";
+import {
+  INCOMPATIBLE_CHECKPOINT_REASON,
+  RUNTIME_RETIRED_REASON,
+} from "./restore-failures.ts";
 
 /**
  * A column of a row the purge leaves as a skeleton: kept as it is, or
  * emptied to the SQL value given. Emptied is what a person or the model
  * wrote, where it came from, its trace, and settings and pointers to what
- * the purge deletes; kept is state, times, ids, counts and cost. A column
- * goes here when it is added to its table.
+ * the purge deletes; kept is state, times, ids, counts and cost. A reason
+ * column is emptied `unless` it holds a code the platform writes there, or
+ * nothing: what else lands in it is words a worker, the engine or an
+ * operator wrote. A column goes here when it is added to its table.
  */
-type Left = "keep" | { readonly emptied: string };
+type Left =
+  | "keep"
+  | { readonly emptied: string; readonly unless?: readonly string[] };
 
 const NULLED = { emptied: "NULL" } as const;
+
+/**
+ * The codes a turn ends with: the platform's, a worker's, and the engine's
+ * result subtype or terminal reason, which a worker passes on as it is.
+ */
+const TURN_REASON_CODES: readonly string[] = [
+  TURN_BUDGET_EXCEEDED_REASON,
+  TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
+  TURN_TOOL_CALL_LIMIT_REASON,
+  TURN_STALLED_REASON,
+  TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
+  ...BEFORE_INPUT_TURN_REASONS,
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_SLOT_YIELDED_REASON,
+  TURN_RAN_LONG_REASON,
+  EGRESS_TURN_STOPPED_REASON,
+  START_FRESH_RERUN_REASON,
+  "closed",
+  "terminated",
+  "stop_requested",
+  "execution_gone",
+  "operator_abandoned",
+  "operator_confirmed",
+  "launch_failed",
+  "catalog_mismatch",
+  "variables_refused",
+  // The worker's.
+  "error",
+  "turn_timeout",
+  "interrupt_unanswered",
+  "interrupt_checkpoint_unavailable",
+  "input_already_consumed",
+  "workspace_quota_interrupt_unanswered",
+  "tool_call_limit_interrupt_unanswered",
+  "turn_stalled_interrupt_unanswered",
+  // The Claude Agent SDK's.
+  "unknown",
+  "error_during_execution",
+  "error_max_turns",
+  "error_max_budget_usd",
+  "error_max_structured_output_retries",
+  "blocking_limit",
+  "rapid_refill_breaker",
+  "prompt_too_long",
+  "image_error",
+  "model_error",
+  "api_error",
+  "malformed_tool_use_exhausted",
+  "aborted_streaming",
+  "aborted_tools",
+  "stop_hook_prevented",
+  "hook_stopped",
+  "tool_deferred",
+  "max_turns",
+  "background_requested",
+  "completed",
+  "budget_exhausted",
+  "structured_output_retry_exhausted",
+  "tool_deferred_unavailable",
+  "turn_setup_failed",
+];
+
+/** The codes a session's startup fails with; a worker's reason is its words. */
+const RESTORE_FAILURE_CODES: readonly string[] = [
+  INCOMPATIBLE_CHECKPOINT_REASON,
+  RUNTIME_RETIRED_REASON,
+  "execution_gone",
+];
 
 /**
  * The sessions row of a purged session. Its repository columns stay as they
@@ -79,12 +170,14 @@ export const SESSION_SKELETON = {
   provider_tokens: "keep",
   input_announced: "keep",
   execution_revoked_at: "keep",
-  execution_revoked_reason: "keep",
+  // Set with its time (sessions_execution_revoked_check), and always an
+  // operator's own words.
+  execution_revoked_reason: { emptied: "''", unless: [] },
   source_deleted_at: "keep",
   restore_attempt_id: "keep",
   restore_failure_count: "keep",
   restore_retry_at: "keep",
-  restore_failure_reason: "keep",
+  restore_failure_reason: { emptied: "NULL", unless: RESTORE_FAILURE_CODES },
   partition: "keep",
   pause_reason: "keep",
   paused_at: "keep",
@@ -129,7 +222,7 @@ export const TURN_SKELETON = {
   },
   attempt_id: "keep",
   delivery_started_at: "keep",
-  terminal_reason: "keep",
+  terminal_reason: { emptied: "NULL", unless: TURN_REASON_CODES },
   outcome_unknown: "keep",
   created_at: "keep",
   actor_id: "keep",
@@ -202,8 +295,18 @@ export function emptiedColumns(skeleton: Record<string, Left>): SQL {
   return sql.raw(
     Object.entries(skeleton)
       .flatMap(([column, left]) =>
-        left === "keep" ? [] : [`"${column}" = ${left.emptied}`],
+        left === "keep" ? [] : [`"${column}" = ${emptiedTo(column, left)}`],
       )
       .join(", "),
   );
+}
+
+function emptiedTo(column: string, left: Exclude<Left, "keep">): string {
+  if (left.unless === undefined) return left.emptied;
+  const kept = [`"${column}" IS NULL`];
+  if (left.unless.length > 0) {
+    const codes = left.unless.map((code) => `'${code.replaceAll("'", "''")}'`);
+    kept.push(`"${column}" IN (${codes.join(", ")})`);
+  }
+  return `CASE WHEN ${kept.join(" OR ")} THEN "${column}" ELSE ${left.emptied} END`;
 }

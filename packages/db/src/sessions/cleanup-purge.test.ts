@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { CONVERSATION_INPUT_SLACK_MIRROR_VALUES } from "@werft-ai/contracts";
+import {
+  CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
+  TURN_EMERGENCY_STOPPED_REASON,
+  TURN_RAN_LONG_REASON,
+} from "@werft-ai/contracts";
 import {
   SESSION_PURGE_ROWS_PER_STATEMENT,
   type SessionPurgeObjects,
@@ -28,6 +32,7 @@ import {
   type SessionPurgeParticipation,
 } from "./cleanup-purge.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
+import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
 import { checkStorageCounter } from "./storage-counter-check.ts";
 
 const SECOND = 1_000;
@@ -859,6 +864,87 @@ describe("the rows of a purged session", () => {
           SELECT body FROM conversation_inputs WHERE turn_id = ${s.turnId}`),
       ),
     ).toEqual([{ body: "" }]);
+  });
+
+  test("a reason column keeps the platform's codes and loses words written there", async () => {
+    const coded = await closedSession();
+    const worded = await closedSession();
+    for (const s of [coded, worded]) {
+      await fill(s, { thread: false });
+      await deleted(s.sessionId);
+    }
+    const reasons = (s: Seeded, turn: [string, string], session: string) =>
+      db.execute(sql`
+        WITH turned AS (
+          UPDATE turns SET terminal_reason = CASE sequence
+            WHEN 1 THEN ${turn[0]} ELSE ${turn[1]} END
+          WHERE session_id = ${s.sessionId}::uuid RETURNING 1)
+        UPDATE sessions SET restore_failure_count = 1,
+          restore_failure_reason = ${session},
+          execution_revoked_at = now() - interval '44 days',
+          execution_revoked_reason = ${session}
+        WHERE id = ${s.sessionId}::uuid`);
+    await reasons(
+      coded,
+      [TURN_RAN_LONG_REASON, TURN_EMERGENCY_STOPPED_REASON],
+      INCOMPATIBLE_CHECKPOINT_REASON,
+    );
+    await reasons(
+      worded,
+      [`${words}: what the engine said`, `${words}: a worker's account`],
+      `${words}: why an operator stopped it`,
+    );
+    const period = {
+      since: new Date(Date.now() - 400 * DAY),
+      until: new Date(Date.now() + DAY),
+    };
+    const before = [
+      await figures(coded, period),
+      await figures(worded, period),
+    ];
+    const left = async (s: Seeded) => ({
+      turns: rowsOf(
+        await db.execute(sql`
+          SELECT terminal_reason FROM turns
+          WHERE session_id = ${s.sessionId}::uuid ORDER BY sequence`),
+      ),
+      session: rowsOf(
+        await db.execute(sql`
+          SELECT restore_failure_reason, execution_revoked_reason,
+            execution_revoked_at IS NOT NULL AS revoked
+          FROM sessions WHERE id = ${s.sessionId}::uuid`),
+      ),
+    });
+
+    await run();
+    expect(await left(coded)).toEqual({
+      turns: [
+        { terminal_reason: TURN_RAN_LONG_REASON },
+        { terminal_reason: TURN_EMERGENCY_STOPPED_REASON },
+      ],
+      // An operator's revocation is words whatever they say.
+      session: [
+        {
+          restore_failure_reason: INCOMPATIBLE_CHECKPOINT_REASON,
+          execution_revoked_reason: "",
+          revoked: true,
+        },
+      ],
+    });
+    expect(await left(worded)).toEqual({
+      turns: [{ terminal_reason: null }, { terminal_reason: null }],
+      session: [
+        {
+          restore_failure_reason: null,
+          execution_revoked_reason: "",
+          revoked: true,
+        },
+      ],
+    });
+    expect([
+      await figures(coded, period),
+      await figures(worded, period),
+    ]).toEqual(before);
   });
 
   test("the stored bytes fall by the text emptied and the outputs no longer kept, once", async () => {
