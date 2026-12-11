@@ -1,6 +1,6 @@
 {
-  "id": "be224084-d63e-4c0b-8bb5-5d4d8803d412",
-  "prevId": "5a50ef61-bed5-498b-8ab2-c9c07187e80f",
+  "id": "dc8c17ab-2d9e-4c1b-9a7f-76c594533fdd",
+  "prevId": "be224084-d63e-4c0b-8bb5-5d4d8803d412",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8766,6 +8766,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "withdrawn_reason": {
+          "name": "withdrawn_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8861,6 +8867,10 @@
         "task_proposals_state_check": {
           "name": "task_proposals_state_check",
           "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"
+        },
+        "task_proposals_withdrawn_check": {
+          "name": "task_proposals_withdrawn_check",
+          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work'))"
         },
         "task_proposals_source_check": {
           "name": "task_proposals_source_check",
@@ -22589,6 +22599,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "start_result": {
+          "name": "start_result",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "turn_id": {
           "name": "turn_id",
           "type": "uuid",
@@ -22822,7 +22838,11 @@
         },
         "conversation_judgments_task_reply_kind_check": {
           "name": "conversation_judgments_task_reply_kind_check",
-          "value": "\"conversation_judgments\".\"task_reply_kind\" IS NULL OR (\"conversation_judgments\".\"task_reply_kind\" IN ('btw','tell') AND \"conversation_judgments\".\"grade\" = 'm1_to_task' AND \"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak')"
+          "value": "\"conversation_judgments\".\"task_reply_kind\" IS NULL OR (\"conversation_judgments\".\"task_reply_kind\" IN ('btw','tell','start') AND (\"conversation_judgments\".\"task_reply_kind\" = 'start') = (\"conversation_judgments\".\"grade\" = 'm1_engaged') AND \"conversation_judgments\".\"grade\" IN ('m1_to_task', 'm1_engaged') AND \"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak')"
+        },
+        "conversation_judgments_start_result_check": {
+          "name": "conversation_judgments_start_result_check",
+          "value": "\"conversation_judgments\".\"start_result\" IS NULL OR (\"conversation_judgments\".\"start_result\" IN ('started','expired','already_started','refused','unavailable') AND \"conversation_judgments\".\"task_reply_kind\" IS NOT DISTINCT FROM 'start')"
         }
       },
       "isRLSEnabled": false

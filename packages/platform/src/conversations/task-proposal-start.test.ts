@@ -17,9 +17,12 @@ import type {
   SessionLinkReservation,
 } from "../surface/ports/session-link-store.ts";
 import type { StartableTaskProposal } from "./ports/task-proposal-store.ts";
+import { SOURCE_SET_LIMIT } from "./source-sets.ts";
 import {
   type ProposalPresserJudgment,
   type ProposalPressPlace,
+  type ProposalStarterWords,
+  STARTER_WORDS_LABEL,
   startTaskProposal,
   type TaskProposalPress,
 } from "./task-proposal-start.ts";
@@ -105,7 +108,7 @@ function linkOf(input: SessionLinkReservation): SessionLinkRecord {
   };
 }
 
-const run = (input = press()) =>
+const run = (input = press(), words?: ProposalStarterWords) =>
   startTaskProposal(
     {
       store: {
@@ -171,6 +174,7 @@ const run = (input = press()) =>
       logger: { info() {} },
     },
     input,
+    words,
   );
 
 beforeEach(() => {
@@ -473,5 +477,51 @@ describe("a press of a proposal's [Start]", () => {
     proposal.releaseId = null;
     expect(await run()).toBe("unavailable");
     expect(starts).toEqual([]);
+  });
+});
+
+describe("a reply read as starting the proposal", () => {
+  const REPLY = "1761300000.000300";
+  const words = { text: "go ahead, check the cache too", ts: REPLY };
+
+  test("its text follows the draft in the task's first turn, and its place joins the task's sources", async () => {
+    expect(await run(press(), words)).toBe("started");
+    expect(starts).toEqual([PRESSER]);
+    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
+    expect(opened[0]?.opening).toMatchObject({
+      message,
+      origin: {
+        intake: {
+          sources: {
+            direct: [
+              { team_id: TEAM, channel_id: CHANNEL, ts: SOURCE },
+              { team_id: TEAM, channel_id: CHANNEL, ts: REPLY },
+            ],
+            inherited: [],
+          },
+        },
+      },
+      task: {
+        requestText: message,
+        interpretation: {
+          goal: proposal.draft.goal,
+          doneWhen: proposal.draft.doneWhen,
+        },
+      },
+    });
+  });
+
+  test("one whose place would overflow the task's sources starts nothing", async () => {
+    proposal.sources = {
+      direct: Array.from({ length: SOURCE_SET_LIMIT }, (_, i) => ({
+        team_id: TEAM,
+        channel_id: CHANNEL,
+        ts: `1761200000.${String(i).padStart(6, "0")}`,
+      })),
+      inherited: [],
+    };
+    expect(await run(press(), words)).toBe("unavailable");
+    expect(starts).toEqual([]);
+    expect(opened).toEqual([]);
   });
 });

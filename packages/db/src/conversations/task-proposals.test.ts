@@ -27,7 +27,10 @@ import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
-import { createPostgresTaskProposalStore } from "./task-proposals.ts";
+import {
+  createPostgresTaskProposalStore,
+  withdrawForThreadWork,
+} from "./task-proposals.ts";
 
 const TEAM = "T0PROPOSE";
 const CHANNEL = "C0PROPOSE";
@@ -723,6 +726,82 @@ describe("task proposals", () => {
         [id],
       ),
     ).rejects.toThrow(/task_proposals_state_check/);
+  });
+
+  const reasonOf = async (id: TaskProposalId) =>
+    (
+      await client.query<{ state: string; withdrawn_reason: string | null }>(
+        "SELECT state, withdrawn_reason FROM task_proposals WHERE id = $1",
+        [id],
+      )
+    ).rows[0];
+
+  test("a withdrawal says why: a source deleted, or work opened in the thread", async () => {
+    const deleted = await opened({ sourceTs: "1700000000.000800" });
+    await store().withdrawOfSource({
+      workspaceId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      ts: "1700000000.000800",
+    });
+    expect(await reasonOf(deleted)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "source_deleted",
+    });
+    const taken = await opened();
+    await withdrawForThreadWork(db, { agentId, topicId });
+    expect(await reasonOf(taken)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "thread_work",
+    });
+  });
+
+  test("work opened in a thread withdraws the agent's open proposal there alone", async () => {
+    const other = await newTopic("1700000000.000900");
+    const elsewhere = await opened({
+      topicId: other,
+      turnId: await turn({ topic: other }),
+    });
+    const started = await opened();
+    await store().startAtomic({
+      proposalId: started,
+      agentId,
+      starter: await newUser(),
+    });
+    const open = await opened();
+    await withdrawForThreadWork(db, { agentId: randomUUID(), topicId });
+    expect((await reasonOf(open))?.state).toBe("open");
+    await withdrawForThreadWork(db, { agentId, topicId });
+    expect(await reasonOf(open)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "thread_work",
+    });
+    expect((await reasonOf(started))?.state).toBe("started");
+    expect((await reasonOf(elsewhere))?.state).toBe("open");
+  });
+
+  test("the table refuses a reason on a proposal not withdrawn, or one it does not know; an older image's withdrawal with none stands", async () => {
+    const id = await opened();
+    await expect(
+      client.query(
+        "UPDATE task_proposals SET withdrawn_reason = 'thread_work' WHERE id = $1",
+        [id],
+      ),
+    ).rejects.toThrow(/task_proposals_withdrawn_check/);
+    await expect(
+      client.query(
+        "UPDATE task_proposals SET state = 'withdrawn', ended_at = now(), withdrawn_reason = 'declined' WHERE id = $1",
+        [id],
+      ),
+    ).rejects.toThrow(/task_proposals_withdrawn_check/);
+    await client.query(
+      "UPDATE task_proposals SET state = 'withdrawn', ended_at = now() WHERE id = $1",
+      [id],
+    );
+    expect(await reasonOf(id)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: null,
+    });
   });
 
   describe("what a press of [Start] reads and writes", () => {

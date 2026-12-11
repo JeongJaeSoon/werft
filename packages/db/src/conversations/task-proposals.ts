@@ -44,6 +44,21 @@ const closed = (row: ProposalRow): ClosedTaskProposal => ({
   turnId: row.turn_id,
 });
 
+/**
+ * Withdraws the agent's proposal open in a topic once work opened in its
+ * thread another way: no [Start] could open its task there any more.
+ */
+export async function withdrawForThreadWork(
+  tx: Database,
+  input: { agentId: string; topicId: string },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'thread_work'
+    WHERE topic_id = ${input.topicId}::uuid
+      AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
+}
+
 export function createPostgresTaskProposalStore(
   db: Database,
 ): TaskProposalStore {
@@ -249,7 +264,8 @@ export function createPostgresTaskProposalStore(
     withdrawOfSource: async (input) => {
       const rows = rowsOf<ProposalRow>(
         await db.execute(sql`
-          UPDATE task_proposals SET state = 'withdrawn', ended_at = now()
+          UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+            withdrawn_reason = 'source_deleted'
           WHERE state = 'open' AND id IN (
             SELECT proposal_id FROM task_proposal_sources
             WHERE (workspace_id, team_id, channel_id, ts) =

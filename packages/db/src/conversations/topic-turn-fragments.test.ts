@@ -6,6 +6,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   conversationRuntimeTurnSchema,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
   type ConversationKey,
@@ -219,6 +220,72 @@ describe("topic turn fragments", () => {
     // Asked under another conversation, a topic that is not its own reads nothing.
     expect(await answersIn(dmTopic, dmKey(personId))).toEqual([]);
     expect(await answersIn(otherTopic)).toEqual([]);
+  });
+
+  test("a topic's turn reads the proposal open in it, as the draft and the message it was made from; one ended, past its expiry or another topic's is not read", async () => {
+    const proposed = async (
+      state: "open" | "expired" | "withdrawn",
+      options: { topic?: ConversationTopicId; past?: boolean } = {},
+    ) => {
+      const topic = options.topic ?? topicId;
+      const turnId = await answered({ answer: "proposed", topic });
+      const id = randomUUID() as TaskProposalId;
+      const source = ts();
+      await client.query(
+        `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+           topic_id, turn_id, source_ts, draft, state, opened_at, expires_at,
+           ended_at, withdrawn_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9,
+           now() - interval '2 days',
+           now() ${options.past === true ? "- interval '1 day'" : "+ interval '1 day'"},
+           ${state === "open" ? "NULL" : "now()"},
+           ${state === "withdrawn" ? "'source_deleted'" : "NULL"})`,
+        [
+          id,
+          workspaceId,
+          agentId,
+          conversationId,
+          topic,
+          turnId,
+          source,
+          JSON.stringify({
+            goal: `${state} goal`,
+            doneWhen: "done",
+            repository: null,
+          }),
+          state,
+        ],
+      );
+      return { id, source };
+    };
+    const proposalsIn = async (topic = topicId) =>
+      (await source().read(channelKey(), { topicId: topic })).fragments.filter(
+        (f) => f.kind === "open_proposal",
+      );
+
+    await proposed("withdrawn");
+    await proposed("expired");
+    await proposed("open", { past: true });
+    const sibling = await topicOf(conversationId);
+    await proposed("open", { topic: sibling });
+    const open = await proposed("open");
+
+    expect(await proposalsIn()).toEqual([
+      {
+        kind: "open_proposal",
+        scope: expect.any(String),
+        sources: [{ inputId: null, place: place(open.source) }],
+        proposalId: open.id,
+        draft: { goal: "open goal", doneWhen: "done", repository: null },
+        openedAt: expect.any(Date),
+      },
+    ]);
+    // Without a topic, a conversation's read has no proposal.
+    expect(
+      (await source().read(channelKey())).fragments.filter(
+        (f) => f.kind === "open_proposal",
+      ),
+    ).toEqual([]);
   });
 
   test("a turn whose source is deleted, one past its source list, one with no answer, and one an admin deleted are not read", async () => {

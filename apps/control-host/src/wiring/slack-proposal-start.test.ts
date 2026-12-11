@@ -6,12 +6,14 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { STARTER_WORDS_LABEL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   PROPOSAL_DRAFT,
   proposalPressStage,
   proposalRow,
+  REPLY_TS,
   wiredProposalPresses,
 } from "../testing/proposal-press.ts";
 
@@ -120,6 +122,91 @@ describe("a proposal's [Start] through the API role's interactions", () => {
     expect((await proposalRow(db, stage.proposalId))?.started_by_user_id).toBe(
       first.userId,
     );
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: later.slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted,
+      },
+    ]);
+  });
+});
+
+// A reply M1 read as telling the agent to go ahead: the same starter, the
+// replier its presser, the reply's text after the draft.
+describe("a reply read as starting the proposal, through the M1 runner's starter", () => {
+  test("starts it once as the replier's, its first turn the draft then the reply's words, the reply among its sources", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId, slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    expect(await wired.reply(slackUserId, "go ahead, look at the cache")).toBe(
+      "started",
+    );
+    expect(wired.created).toHaveLength(1);
+    const [made] = wired.created;
+    const message = `${PROPOSAL_DRAFT.goal}\n\n${STARTER_WORDS_LABEL}\ngo ahead, look at the cache`;
+    expect(made?.input).toMatchObject({
+      body: { message },
+      task: {
+        requestText: message,
+        interpretation: {
+          goal: PROPOSAL_DRAFT.goal,
+          doneWhen: PROPOSAL_DRAFT.doneWhen,
+        },
+      },
+    });
+    expect(JSON.stringify(made?.input)).toContain(REPLY_TS);
+    expect(made?.caller).toMatchObject({ actor: { userId } });
+    const row = await proposalRow(db, stage.proposalId);
+    expect(row?.started_by_user_id).toBe(userId);
+    expect(row?.started_session_id).toBe(made?.sessionId ?? "none");
+    expect(wired.ephemerals).toEqual([]);
+  });
+
+  test("a replier a mention of theirs would refuse starts nothing: judged on the release, refused, told alone, the proposal open", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "session.submit"
+        ? ({
+            outcome: "deny",
+            reason_code: "credential_unbound",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : ({
+            outcome: "allow",
+            reason_code: "role",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision),
+    );
+
+    expect(await wired.reply(slackUserId, "go")).toBe("refused");
+    const judged = wired.asked.filter(
+      (request) => request.action === "session.submit",
+    );
+    expect(judged.map((request) => request.resource)).toEqual([
+      expect.objectContaining({
+        kind: "surface_binding",
+        release_id: stage.releaseId,
+      }),
+    ]);
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+    expect(wired.ephemerals).toEqual([
+      { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en.taskNoRight },
+    ]);
+  });
+
+  test("a reply after a press started it opens nothing, and its replier alone is told it already started", async () => {
+    const stage = await proposalPressStage(db);
+    const first = await stage.member();
+    const later = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(first.slackUserId);
+    await wired.results(1);
+    expect(await wired.reply(later.slackUserId, "go")).toBe("already_started");
+    expect(wired.created).toHaveLength(1);
     expect(wired.ephemerals).toEqual([
       {
         userId: later.slackUserId,

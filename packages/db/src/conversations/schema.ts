@@ -46,8 +46,10 @@ import {
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
   TASK_PROPOSAL_STATE_VALUES,
+  TASK_PROPOSAL_WITHDRAWN_REASON_VALUES,
   type TaskProposalId,
   type TaskProposalState,
+  type TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
 import type {
   ConversationTaskDraft,
@@ -1101,6 +1103,10 @@ export const taskProposals = pgTable(
     // Its turn's sources had more than a set lists: the refs below are the
     // first of them.
     sourcesOverflow: boolean("sources_overflow").notNull().default(false),
+    // A withdrawn one's alone. One an older image withdrew has none: it
+    // withdrew for a deleted source.
+    withdrawnReason:
+      text("withdrawn_reason").$type<TaskProposalWithdrawnReason>(),
   },
   (table) => [
     foreignKey({
@@ -1137,6 +1143,10 @@ export const taskProposals = pgTable(
     check(
       "task_proposals_state_check",
       sql`${table.state} IN (${sql.raw(sqlList(TASK_PROPOSAL_STATE_VALUES))})`,
+    ),
+    check(
+      "task_proposals_withdrawn_check",
+      sql`${table.withdrawnReason} IS NULL OR (${table.state} = 'withdrawn' AND ${table.withdrawnReason} IN (${sql.raw(sqlList(TASK_PROPOSAL_WITHDRAWN_REASON_VALUES))}))`,
     ),
     check(
       "task_proposals_source_check",
