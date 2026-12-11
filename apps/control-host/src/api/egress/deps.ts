@@ -4,6 +4,7 @@ import type {
   BudgetChoice,
   BuiltinMcpGrant,
   JsonRpcResponse,
+  JudgmentExchangeLedger,
   ProviderExchangeLedger,
   ProviderLineAnswer,
   WerftMcpResponse,
@@ -36,6 +37,8 @@ export type EgressAuthorizerDeps = {
   logger: StructuredLogger;
   /** Absent, the exchanges route answers 404 as an older API does. */
   exchanges?: ProviderExchangeLedger;
+  /** Absent, a judgment's exchange answers 404 as an older API does. */
+  judgmentExchanges?: JudgmentExchangeLedger;
   /**
    * The budget account an open also holds its call on; undefined, or this
    * absent, the session's limit alone. A release frees what the open held.
