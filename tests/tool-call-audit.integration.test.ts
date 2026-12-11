@@ -27,7 +27,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
-import { DatabaseApiKeyStore } from "../apps/control-host/src/api/keys.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import {
   bearerFor,
@@ -123,7 +122,7 @@ integration("tool call audit end to end", () => {
       },
     });
     const app = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       registerRoutes: (router) => registerSessionRoutes(router, sessions),
     });
     server = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) });

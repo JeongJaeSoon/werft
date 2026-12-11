@@ -50,7 +50,6 @@ import {
   workspaceRelease,
 } from "../testing/releases.ts";
 import { createApiApp, isStorageUnavailable } from "./app.ts";
-import { DatabaseApiKeyStore } from "./keys.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
@@ -158,7 +157,7 @@ integration("sessions API on PostgreSQL", () => {
       sessionTokenLimit: 100,
     });
     tight = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       registerRoutes: (router) => registerSessionRoutes(router, tightService),
     });
     // The old queued-input setting at one, and room to store.
@@ -169,12 +168,12 @@ integration("sessions API on PostgreSQL", () => {
       sessionTokenLimit: null,
     });
     queuing = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       registerRoutes: (router) => registerSessionRoutes(router, queuingService),
     });
     probePool = createProbePool(databaseUrl ?? "", createLogger(), 500);
     app = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       registerRoutes: (router) => {
         registerSessionRoutes(router, service);
         registerReceiptRoutes(router, service);
@@ -542,7 +541,7 @@ integration("sessions API on PostgreSQL", () => {
     const table = `deadline_app_${crypto.randomUUID().replaceAll("-", "")}`;
     let statements = 0;
     const slowApp = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       requestDeadlineMs: 1_500,
       registerRoutes: (router) => {
         router.post("/slow", async (context) => {
@@ -1484,7 +1483,7 @@ integration("sessions API on PostgreSQL", () => {
         releases: sessionReleases(db, lost),
       });
     return createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       registerRoutes: (router) =>
         registerSessionRoutes(
           router,

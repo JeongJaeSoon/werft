@@ -231,7 +231,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     expect(notifier.listening).toBe(true);
     const logger = createLogger({ sinks: [sink] });
     app = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       logger,
       registerRoutes: (router) => {
         registerSessionRoutes(router, service);

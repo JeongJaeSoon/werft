@@ -23,7 +23,6 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
-import { DatabaseApiKeyStore } from "../apps/control-host/src/api/keys.ts";
 import { registerEventRoutes } from "../apps/control-host/src/api/routes/sessions/events.ts";
 import { registerInterruptRoutes } from "../apps/control-host/src/api/routes/sessions/interrupt.ts";
 import { registerPendingRoutes } from "../apps/control-host/src/api/routes/sessions/pending.ts";
@@ -135,7 +134,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       },
     });
     const app = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       logger,
       registerRoutes: (router) => {
         registerSessionRoutes(router, sessions);

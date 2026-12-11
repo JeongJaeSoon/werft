@@ -37,7 +37,6 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
-import { DatabaseApiKeyStore } from "../apps/control-host/src/api/keys.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import {
@@ -245,7 +244,7 @@ beforeAll(async () => {
     },
   });
   app = createApiApp({
-    keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+    keyStore: storedKeys(db),
     logger: createLogger({ sinks: [] }),
     registerRoutes: (router) => registerSessionRoutes(router, sessions),
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),

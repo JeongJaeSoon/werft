@@ -39,7 +39,6 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
-import { DatabaseApiKeyStore } from "../apps/control-host/src/api/keys.ts";
 import { registerReceiptRoutes } from "../apps/control-host/src/api/routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
@@ -321,7 +320,7 @@ integration("a session whose pair left the catalog, end to end", () => {
     await allowRepositories(db, owner, ["sample-app"]);
     // The API as it ran before the operator re-pointed sample-app.
     before = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       logger: createLogger({ sinks: [] }),
       registerRoutes: (router) =>
         registerSessionRoutes(router, serviceFor(catalogAt(OLD_URL))),
@@ -349,7 +348,7 @@ integration("a session whose pair left the catalog, end to end", () => {
       },
     });
     after = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       logger: createLogger({ sinks: [] }),
       registerRoutes: (router) => {
         registerSessionRoutes(router, sessions);

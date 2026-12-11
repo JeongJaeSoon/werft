@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { SESSION_SCOPE_VALUES } from "@werft-ai/contracts";
-import type { ApiKeyRecord } from "@werft-ai/db";
+import { type ApiKeyRecord, apiKeys, type Database } from "@werft-ai/db";
 import {
   type ApiKeyStore,
-  type ApiKeyWriter,
+  DatabaseApiKeyStore,
   generateApiKey,
   hashApiKey,
 } from "../keys.ts";
@@ -44,18 +44,22 @@ export const testKeyStore: ApiKeyStore = {
 };
 
 /**
- * `bearerFor`'s keys as rows of `store`, written on first use, for routes
- * whose writes name the key that made them.
+ * `bearerFor`'s keys as rows of `db`, written on first use, for routes whose
+ * writes name the key that made them. The row is inserted directly: these
+ * tests name a workspace as the owner, which `createApiKey` refuses for an
+ * operator key.
  */
-export function storedKeys(store: ApiKeyStore & ApiKeyWriter): ApiKeyStore {
+export function storedKeys(db: Database): ApiKeyStore {
+  const store = new DatabaseApiKeyStore(db);
   return {
     async find(keyHash) {
       const found = await store.find(keyHash);
       const minted = keys.get(hex(keyHash));
       if (found !== null || minted === undefined) return found;
       // A concurrent first use may write the row first; the read decides.
-      await store
-        .create({
+      await db
+        .insert(apiKeys)
+        .values({
           id: randomUUID(),
           ownerId: minted.ownerId,
           keyHash,

@@ -34,7 +34,6 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
-import { DatabaseApiKeyStore } from "../apps/control-host/src/api/keys.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import {
@@ -162,7 +161,7 @@ integration("worker lease on the monotonic clock end to end", () => {
         },
       });
       const app = createApiApp({
-        keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+        keyStore: storedKeys(db),
         logger,
         registerRoutes: (router) => registerSessionRoutes(router, sessions),
         registerInternalRoutes: (router) =>

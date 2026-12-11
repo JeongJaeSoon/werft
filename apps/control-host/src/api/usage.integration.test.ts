@@ -35,7 +35,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { releaseIn } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore } from "./keys.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { bearerFor, storedKeys } from "./test-support/bearer.ts";
 
@@ -71,7 +70,7 @@ integration("usage API on PostgreSQL", () => {
       limits,
     });
     app = createApiApp({
-      keyStore: storedKeys(new DatabaseApiKeyStore(db)),
+      keyStore: storedKeys(db),
       registerRoutes: (router) => registerUsageRoutes(router, service),
     });
   }, 60_000);
