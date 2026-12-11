@@ -23,13 +23,6 @@ export type TurnYieldSettings = {
 };
 
 /**
- * Turns one pass newly asks to give their slot up. A turn stops only at its
- * next tool, so what one pass asked comes back over the passes after it;
- * ten at a time keeps a wave of long turns from being cut together.
- */
-export const DEFAULT_TURN_YIELDS_PER_PASS = 10;
-
-/**
  * How many times one launch may be rebuilt before the scheduler gives up on
  * it. Three covers a teardown that needed a retry and a create that failed
  * once; a launch that needs more is being judged replaceable by something
@@ -68,14 +61,6 @@ export const DEFAULT_DRAIN_DEADLINE_MS = 30 * 60_000;
  * zone or a node that is gone) while other sessions could run.
  */
 export const ROOM_WAIT_BEFORE_SLOT_RETURN_MS = 15 * 60_000;
-
-/**
- * Idle workers one pass may ask to go when every slot is taken and sessions
- * that could launch wait for one. Each goes down and another comes up, so a
- * fault in the count cannot empty the host in one pass; the next pass asks
- * for the rest.
- */
-export const DEFAULT_IDLE_STOPS_PER_PASS = 10;
 
 /**
  * How many pass intervals a pass goes on launching for, from its first
@@ -170,8 +155,6 @@ export type SchedulerOptions = {
    * own engine only; without it any listed image is a candidate.
    */
   engineOfKind?: (kind: string) => string | undefined;
-  /** See `DEFAULT_IDLE_STOPS_PER_PASS`. */
-  idleStopsPerPass?: number;
   /** Failed attempts per launch before it is given up on; see the default. */
   launchFailureLimit?: number;
   /** First backoff after a failed attempt; doubles per failure up to the cap. */
@@ -223,8 +206,6 @@ export type SchedulerOptions = {
    * none asked is let off; launches go on.
    */
   turnYield?: Setting<TurnYieldSettings>;
-  /** Turns one pass newly asks; see `DEFAULT_TURN_YIELDS_PER_PASS`. */
-  turnYieldsPerPass?: number;
   /**
    * How long stopped and paused sessions keep their workspaces, read once
    * per reclaim; left out, the defaults (`DEFAULT_STOPPED_WORKSPACE_TTL_MS`,
