@@ -74,8 +74,8 @@ A connection imported this way is `needs_value` (**Needs a value** on screen) un
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/api/settings.ts export > settings.json
-docker exec -i "$API_CONTAINER" bun run apps/control-host/src/api/settings.ts import --document - --dry-run < settings.json
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts export > settings.json
+docker exec -i "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts import --document - --dry-run < settings.json
 ```
 
 Identify API_CONTAINER from this installation's status and project label. On Kubernetes, the package scripts below require a checkout matching the installed version and host Bun/kubectl. Substitute `bun run settings:k8s export` and `bun run settings:k8s import --document - --dry-run`. Review additions and errors from dry-run, then remove `--dry-run` from the same command to import. This tool does not unconditionally overwrite existing database rows with file contents. A connection's `models` go in when the connection is added; change the list of an existing connection in the console. The `model_families` of a document an earlier version exported is read and dropped. Write credentials in the document only as `"stored": true` and enter the values in the console.

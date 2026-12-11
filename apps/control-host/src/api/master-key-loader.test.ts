@@ -20,8 +20,8 @@ const SETTING_CONSTANTS = new Set([
 const KEY_READERS = [
   "api/server.ts",
   "slack/main.ts",
-  "api/slack-app.ts",
-  "api/slack-interaction-sign.ts",
+  "cli/slack-app.ts",
+  "cli/slack-interaction-sign.ts",
 ];
 
 function nameOf(node: ts.Node | undefined): string | null {

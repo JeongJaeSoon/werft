@@ -21,12 +21,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import {
-  containsPattern,
-  findPgError,
-  lockPeople,
-  UUID,
-} from "../control-shared.ts";
+import { containsPattern, findPgError, UUID } from "../control-shared.ts";
 import {
   decodeTeamCursor,
   encodeTeamCursor,
@@ -54,6 +49,7 @@ import {
 import { insertPrincipalReceipt, usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
+import { lockPeople } from "./people-locks.ts";
 
 // Teams. Lock order, everywhere here: the people involved (users, then
 // memberships, in user_id order), the team, then team member rows — the order

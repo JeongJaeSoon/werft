@@ -17,9 +17,9 @@ import {
   type SecretOwnerRef,
   sealSecret,
 } from "@werft-ai/platform";
+import { createApiApp } from "../api/app.ts";
+import { registerSlackInteractionRoutes } from "../api/routes/surface/slack-interactions.ts";
 import type { SlackInteractionTarget } from "../wiring/slack-interaction-sign.ts";
-import { createApiApp } from "./app.ts";
-import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import {
   parseSlackInteractionPress,
   runSlackInteractionSign,

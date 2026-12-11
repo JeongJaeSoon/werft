@@ -12,7 +12,7 @@ import type {
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { agentOf, managingTeamName, ownerlessNow } from "../agents/agents.ts";
-import { findPgError, lockPeople, UUID } from "../control-shared.ts";
+import { findPgError, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -38,6 +38,7 @@ import {
   lockTeamsForRule,
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
+import { lockPeople } from "./people-locks.ts";
 
 /**
  * `administers`, inside a write: the rows that make it true are share-locked

@@ -31,9 +31,9 @@ import {
   type StructuredLogger,
 } from "@werft-ai/observability";
 import { type IdentityStore, messageOf } from "@werft-ai/platform";
+import { issueSetupToken, setupLinkPath } from "../api/auth.ts";
+import { consoleOriginFrom } from "../api/slack-config.ts";
 import { withJobDatabase } from "../job-database.ts";
-import { issueSetupToken, setupLinkPath } from "./auth.ts";
-import { consoleOriginFrom } from "./slack-config.ts";
 
 export const ADMIN_USAGE = `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>`;

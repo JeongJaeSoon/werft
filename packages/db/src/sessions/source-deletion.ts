@@ -2,17 +2,17 @@ import { randomUUID } from "node:crypto";
 import type { AdmissionState } from "@werft-ai/contracts";
 import { publicStatus } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import {
-  controlClock,
-  liveDrainer,
-  lockSessionForControl,
-  transactionWithBindingRetry,
-} from "../control-shared.ts";
+import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { receipts, sessions } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  controlClock,
+  liveDrainer,
+  lockSessionForControl,
+} from "./control-locks.ts";
 import { stopExecution, stoppedAdmission } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
 import { openPauseReceipt } from "./pause-control.ts";

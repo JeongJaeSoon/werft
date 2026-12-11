@@ -159,7 +159,7 @@ switch (cmd) {
     if (!["owner", "member"].includes(who))
       throw new Error("demo role must be owner or member");
     const source = readFileSync(
-      join(state.VERIFY_REPO, "apps/control-host/src/api/demo-accounts.ts"),
+      join(state.VERIFY_REPO, "apps/control-host/src/cli/demo-accounts.ts"),
       "utf8",
     );
     const password = source.match(
