@@ -623,6 +623,32 @@ describe("keys CLI arguments", () => {
     expect(() => parseKeysCommand(["revoke", keyId, "extra"])).toThrow("Usage");
   });
 
+  test("the old api/keys.ts path fails with one stderr line naming cli/keys.ts instead of exiting 0", () => {
+    const result = Bun.spawnSync(
+      [
+        "bun",
+        "run",
+        join(import.meta.dir, "../api/keys.ts"),
+        "create",
+        "owner-a",
+        "--scopes",
+        "sessions:read",
+      ],
+      {
+        env: { PATH: process.env.PATH ?? "" },
+        stderr: "pipe",
+        stdout: "pipe",
+        timeout: 4_000,
+      },
+    );
+    const lines = result.stderr.toString().trimEnd().split("\n");
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(lines).toEqual([
+      "keys moved to apps/control-host/src/cli/keys.ts; run it there",
+    ]);
+  });
+
   test("the CLI prints a refused argument as a message and exits 1, without a stack trace", () => {
     for (const [args, message] of [
       [["create", "owner-a"], "--scopes is required"],
