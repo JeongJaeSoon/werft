@@ -31,11 +31,11 @@ outcome: "互換性とバックアップを確認して新 release を適用し�
 
 リリースバンドル(`werft-test-ops-<tag>.tar.gz`)でインストールしたホストには checkout も Bun もありません。バンドルの `scripts/test-ops.sh` は `upgrade`、`backup`、`reseed`、`restore-drill` を拒否するので(`… is not in the release bundle`)、上げる前にホストを準備します。
 
-1. Bun 1.3.14 をインストールします(リポジトリの `packageManager` は `bun@1.3.14` です)。Docker のある glibc の Linux ホストなら、リポジトリが固定したイメージから実行ファイルをコピーして使えます。ほかの方法で入れた場合は `bun --version` が `1.3.14` か確かめます。
+1. Bun 1.4.5 をインストールします(リポジトリの `packageManager` は `bun@1.4.5` です)。Docker のある glibc の Linux ホストなら、リポジトリが固定したイメージから実行ファイルをコピーして使えます。ほかの方法で入れた場合は `bun --version` が `1.4.5` か確かめます。
 
 ```bash
 mkdir -p ~/.local/bin
-docker create --name bun-copy oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+docker create --name bun-copy oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 docker cp bun-copy:/usr/local/bin/bun ~/.local/bin/bun
 docker rm bun-copy
 ~/.local/bin/bun --version

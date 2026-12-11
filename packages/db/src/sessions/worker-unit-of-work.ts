@@ -50,8 +50,6 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
-  type HeartbeatInput,
-  type HeartbeatResult,
   type InstalledEngine,
   type NextInputInput,
   type NextInputPendingInput,
@@ -193,6 +191,7 @@ import {
   recordCutOff,
 } from "./cut-off-input.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
+import { egressReportCredentials } from "./egress-forward.ts";
 import {
   egressTurnStopped,
   type LastHandedTurn,
@@ -2095,7 +2094,10 @@ function withRestoreConfigs(
 
 async function issueCredentials(
   tx: Database,
-  input: Pick<ClaimInput, "credentialHash" | "credentialTtlMs" | "egress">,
+  input: Pick<
+    ClaimInput,
+    "credentialHash" | "credentialTtlMs" | "egress" | "egressStartBind"
+  >,
   attemptId: string,
   session: Pick<
     SessionRow,
@@ -2181,18 +2183,7 @@ async function issueCredentials(
             expiresAt,
           },
         ]),
-    ...(input.egress.reportHash === undefined
-      ? []
-      : [
-          {
-            tokenHash: input.egress.reportHash,
-            attemptId,
-            purpose: "egress_report",
-            // Names the session only: the token reaches no route.
-            binding: session.id,
-            expiresAt,
-          },
-        ]),
+    ...egressReportCredentials(input, attemptId, session.id, expiresAt),
   ]);
 }
 
@@ -2302,7 +2293,6 @@ export function createPostgresWorkerUnitOfWork(
     heartbeatDb?: Database;
   } = {},
 ): WorkerUnitOfWork {
-  const beatDb = options.heartbeatDb ?? db;
   const writeBeat = heartbeatLane(db, options);
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
@@ -2678,9 +2668,8 @@ export function createPostgresWorkerUnitOfWork(
 
     async resolveCredential(
       tokenHash: Uint8Array,
-      lane?: "heartbeat",
     ): Promise<ResolvedCredential> {
-      const [session] = await (lane === "heartbeat" ? beatDb : db)
+      const [session] = await db
         .select({
           attemptId: attempts.id,
           sessionId: attempts.sessionId,
@@ -3078,9 +3067,7 @@ export function createPostgresWorkerUnitOfWork(
       );
     },
 
-    heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult> {
-      return writeBeat(input);
-    },
+    heartbeatAtomic: writeBeat,
 
     commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult> {
       const { fence } = input;

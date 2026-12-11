@@ -48,6 +48,23 @@ export type FenceRejection = {
   outcome: "stale_epoch" | "lease_expired";
 };
 
+/** The digest of a worker's bearer token, the only form storage sees. */
+export type WorkerTokenHash = Uint8Array & {
+  readonly __brand: "WorkerTokenHash";
+};
+
+/**
+ * Why a token may not act for the binding a request names, in the order
+ * they are judged: no live gateway token, a launch nonce, a token of another
+ * binding, a fence behind the token's or ahead of it.
+ */
+export type TokenRefusal =
+  | "unauthorized"
+  | "bootstrap"
+  | "other_binding"
+  | "behind"
+  | "ahead";
+
 export type WorkerBinding = {
   sessionId: string;
   attemptId: string;
@@ -182,6 +199,9 @@ export type ClaimInput = {
   // sources give the engine one plugin name is not bound to one that did not:
   // that worker would hand the engine both under it.
   renamedExtensionPlugins?: true;
+  // The worker announced `egress_start_bind`: its `egress_report` token waits
+  // for the worker's own bind, and no `/forward` question binds it.
+  egressStartBind?: true;
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
@@ -421,6 +441,9 @@ export type HeartbeatInput = {
   // lifetime follows the lease instead of cutting a healthy attempt off at a
   // fixed horizon. Both are lifetimes measured on the storage clock.
   credentialTtlMs: number;
+  // Judged in the statement that writes the beat, so a token revoked before
+  // the write cannot renew the lease.
+  tokenHash: WorkerTokenHash;
   fence: WorkerFence;
   now: Date;
   leaseTtlMs: number;
@@ -441,6 +464,7 @@ export type HeartbeatResult =
       // pendingControl poll, or its session is draining.
       controlPending: boolean;
     }
+  | { outcome: "token_refused"; refusal: TokenRefusal }
   | FenceRejection;
 
 export type ToolAuditOutcome = {
@@ -741,13 +765,8 @@ export type ConfirmExecutionGoneResult = {
 
 export interface WorkerUnitOfWork {
   claimAtomic(input: ClaimInput): Promise<ClaimResult>;
-  // Expiry is judged on the storage clock, so no caller time is taken. A
-  // heartbeat's token is read on the connections heartbeats have to
-  // themselves.
-  resolveCredential(
-    tokenHash: Uint8Array,
-    lane?: "heartbeat",
-  ): Promise<ResolvedCredential>;
+  // Expiry is judged on the storage clock, so no caller time is taken.
+  resolveCredential(tokenHash: Uint8Array): Promise<ResolvedCredential>;
   // The egress proxy's check, on every request: the token is live for this
   // purpose and its attempt holds the lease under the session's current
   // fence. The first one also closes the claim replay, like any other
@@ -778,7 +797,12 @@ export interface WorkerUnitOfWork {
   // not the session may be given it yet. A head another attempt was handed
   // and has not finished is false; only its settling changes the answer.
   nextInputPending(input: NextInputPendingInput): Promise<boolean>;
-  heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult>;
+  // `gone` aborts once nobody waits for the answer: a beat no statement has
+  // taken yet is dropped.
+  heartbeatAtomic(
+    input: HeartbeatInput,
+    gone?: AbortSignal,
+  ): Promise<HeartbeatResult>;
   commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult>;
   // The same question finalizeAtomic answers, without committing anything:
   // it lets a caller settle a replay before doing work that can fail.

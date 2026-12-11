@@ -38,6 +38,9 @@ export const ENV = {
   httpsProxyLower: "https_proxy",
   noProxy: "NO_PROXY",
   noProxyLower: "no_proxy",
+  // Bun's node:http and node:https, and Node itself, follow the proxy
+  // variables only when this says so; Bun's fetch follows them anyway.
+  nodeUseEnvProxy: "NODE_USE_ENV_PROXY",
   objectBucket: "S3_BUCKET",
   objectPrefix: "WORKER_OBJECT_PREFIX",
   objectRegion: "AWS_REGION",

@@ -177,6 +177,7 @@ integration("LocalDockerBackend against a real daemon", () => {
         `${ENV.httpsProxyLower}=http://egress-proxy:3128`,
         `${ENV.noProxy}=${NO_PROXY_VALUE},egress-proxy`,
         `${ENV.noProxyLower}=${NO_PROXY_VALUE},egress-proxy`,
+        `${ENV.nodeUseEnvProxy}=1`,
         `${ENV.objectBucket}=claude-sessions`,
         `${ENV.objectPrefix}=sessions/${intent.sessionId}/`,
         `${ENV.objectRegion}=ap-northeast-1`,

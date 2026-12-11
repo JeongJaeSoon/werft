@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
 import {
+  type EgressClientAddress,
   type EgressForwardOutcome,
   type EgressForwardService,
+  egressClientAddressOf,
   hashToken,
 } from "@werft-ai/platform";
 import {
   createEgressForwardHandler,
   EGRESS_FORWARD_PATH,
+  egressTokenRevokedLine,
 } from "./egress-forward.ts";
 
 const proxyBearer = `pb-${crypto.randomUUID()}`;
@@ -24,14 +27,24 @@ function setup(
     },
   }),
   deadlineMs?: number,
+  start: EgressForwardService["start"] = async () => ({ bound: true }),
 ) {
-  const asked: Array<{ tokenHash: Uint8Array; host: string; port: number }> =
-    [];
+  const started: Array<{ tokenHash: Uint8Array; client: string }> = [];
+  const asked: Array<{
+    tokenHash: Uint8Array;
+    host: string;
+    port: number;
+    client: string;
+  }> = [];
   const lines: string[] = [];
   const service: EgressForwardService = {
     answer: async (question) => {
       asked.push(question);
       return answer();
+    },
+    start: async (question) => {
+      started.push(question);
+      return start(question);
     },
   };
   const handler = createEgressForwardHandler({
@@ -42,7 +55,7 @@ function setup(
     token: proxyBearer,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { asked, handler, lines };
+  return { asked, handler, lines, started };
 }
 
 const attemptToken = `wed_${crypto.randomUUID()}`;
@@ -76,6 +89,7 @@ describe("the proxy's question about a destination off its lists", () => {
         tokenHash: hashToken(attemptToken),
         host: "api.example.com",
         port: 443,
+        client: "172.18.0.5",
       },
     ]);
     expect(lines.join("\n")).not.toContain(attemptToken);
@@ -158,5 +172,135 @@ describe("the proxy's question about a destination off its lists", () => {
       }),
     );
     expect(response.status).toBe(405);
+  });
+
+  test("the peer reaches the service in one spelling, and no peer is refused", async () => {
+    const { asked, handler } = setup();
+    expect(
+      (await handler(post({ ...question, client: "::ffff:172.18.0.5" })))
+        .status,
+    ).toBe(200);
+    expect(asked.map((one) => one.client)).toEqual(["172.18.0.5"]);
+    for (const client of ["", "fe80::1%eth0", "172.18.0.5:3128"]) {
+      expect((await handler(post({ ...question, client }))).status).toBe(400);
+    }
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe("a worker's bind of its token, sent on by the proxy", () => {
+  const report = `wed_${crypto.randomUUID()}`;
+  const bind = { token: report, client: "::ffff:172.18.0.5", start: true };
+
+  test("is bound by the token's hash at the peer in one spelling", async () => {
+    const { asked, handler, lines, started } = setup();
+    const response = await handler(post(bind));
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { bound: true },
+    ]);
+    expect(started).toEqual([
+      { tokenHash: hashToken(report), client: "172.18.0.5" },
+    ]);
+    expect(asked).toEqual([]);
+    expect(lines.join("\n")).not.toContain(report);
+  });
+
+  test("a refusal is answered as one, saying whether another address had bound it first", async () => {
+    for (const elsewhere of [false, true]) {
+      const { handler } = setup(undefined, undefined, async () => ({
+        bound: false,
+        elsewhere,
+      }));
+      const response = await handler(post(bind));
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { bound: false, elsewhere },
+      ]);
+    }
+  });
+
+  test("a bind of any other shape is refused, and none is a question", async () => {
+    const { asked, handler, started } = setup();
+    for (const body of [
+      { ...bind, start: false },
+      { ...bind, client: "worker" },
+      { ...bind, host: "api.example.com" },
+      { token: report, start: true },
+    ]) {
+      expect((await handler(post(body))).status).toBe(400);
+    }
+    expect(started).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  test("a store that fails or a slow answer is 503 with retry-after", async () => {
+    for (const start of [
+      async (): Promise<never> => {
+        throw new Error("connection refused");
+      },
+      () => new Promise<never>(() => {}),
+    ]) {
+      const { handler } = setup(undefined, 20, start);
+      const response = await handler(post(bind));
+      expect([response.status, response.headers.get("retry-after")]).toEqual([
+        503,
+        "1",
+      ]);
+    }
+  });
+});
+
+function address(text: string): EgressClientAddress {
+  const parsed = egressClientAddressOf(text);
+  if (parsed === null) throw new Error(`${text} is no address`);
+  return parsed;
+}
+
+describe("the security audit's line for a revoked token", () => {
+  test("names the attempt, both addresses and why", () => {
+    const attemptId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const [message, fields] = egressTokenRevokedLine({
+      attemptId,
+      sessionId,
+      firstAddress: address("10.0.3.2"),
+      otherAddress: address("10.0.9.9"),
+      via: "forward",
+      host: "api.example.com",
+      port: 443,
+    });
+    expect(message).toBe("Egress token revoked: its source address changed");
+    expect(fields).toEqual({
+      attempt_id: attemptId,
+      session_id: sessionId,
+      first_address: "10.0.3.2",
+      other_address: "10.0.9.9",
+      via: "forward",
+      host: "api.example.com",
+      port: 443,
+      reason: "source_address_changed",
+    });
+  });
+
+  test("a worker's bind that revoked it says so, and names no destination", () => {
+    const attemptId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const [message, fields] = egressTokenRevokedLine({
+      attemptId,
+      sessionId,
+      firstAddress: address("10.0.9.9"),
+      otherAddress: address("10.0.3.2"),
+      via: "start_bind",
+    });
+    expect(message).toBe("Egress token revoked: its source address changed");
+    expect(fields).toEqual({
+      attempt_id: attemptId,
+      session_id: sessionId,
+      first_address: "10.0.9.9",
+      other_address: "10.0.3.2",
+      via: "start_bind",
+      reason: "source_address_changed",
+    });
   });
 });

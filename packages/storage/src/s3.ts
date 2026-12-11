@@ -136,11 +136,9 @@ export class BoundedNodeHttpHandler extends NodeHttpHandler {
  *
  * https is left to Bun: dialing an address would lose the server name the
  * certificate is checked against, and no https endpoint here is a container
- * that restarts. So is any request while `http_proxy` (or `all_proxy`) is
- * set: Bun then sends
- * it to the proxy, which dials the name itself, and both the proxy's
- * allowlist and `NO_PROXY` judge it by name — the worker's case, which is
- * why its handlers stay {@link BoundedNodeHttpHandler}.
+ * that restarts. The proxy variables play no part: from Bun 1.4 `node:http`
+ * sends a request through them only on the global agent, and the SDK brings
+ * agents of its own, so every request here is dialed directly.
  */
 export class FreshAddressHttpHandler extends BoundedNodeHttpHandler {
   readonly #lookupMs: number;
@@ -231,10 +229,6 @@ function onAbort(
 async function atFreshAddress(request: HttpRequest): Promise<HttpRequest> {
   const { hostname, port, protocol } = request;
   if (protocol !== "http:" || isIP(hostname) !== 0) return request;
-  const { env } = process;
-  if (env.http_proxy || env.HTTP_PROXY || env.all_proxy || env.ALL_PROXY) {
-    return request;
-  }
   const addresses = await resolveEveryTime(hostname);
   // One answer, as Docker gives for a container. A name with several (a
   // dual-stack `localhost`) stays with Bun, which tries each in turn.

@@ -1355,7 +1355,7 @@ export async function runGitBytes(
   if (options.limits !== undefined) {
     if (timedOut) throw new GitResourceLimitError(late);
     if (!stopped && code !== 0) {
-      const killedBy = child.signalCode ?? "";
+      const killedBy = String(child.signalCode ?? "");
       if (LIMIT_SIGNALS.has(killedBy)) {
         throw new GitResourceLimitError(killedBy);
       }

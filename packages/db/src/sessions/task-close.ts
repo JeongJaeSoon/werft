@@ -290,7 +290,7 @@ type LockedSession = NonNullable<
 >;
 
 /** Whether nothing is lost if the session's workspace goes (TimeRuleFacts). */
-async function restorable(
+export async function restorable(
   tx: Database,
   session: LockedSession,
 ): Promise<boolean> {

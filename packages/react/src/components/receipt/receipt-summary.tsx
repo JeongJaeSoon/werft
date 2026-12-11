@@ -186,6 +186,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_skill_default_install: "스킬 기본 설치 변경",
   allow_egress_destination: "허용한 주소 추가",
   remove_egress_destination: "허용한 주소 삭제",
+  revoke_egress_token:
+    "출발 주소 바뀜: 이 attempt 동안 허용한 주소를 더 쓸 수 없음",
   delete_conversation_records: "대화 기록 삭제",
   set_slack_allowed_bots: "Slack 허용 봇 변경",
   resolve_unknown_budget: "끝을 모르는 예산 예약 풀기",
@@ -197,6 +199,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   purge_memory_file: "에이전트 기억 파일 영구 삭제",
   release_memory_file: "에이전트 기억 파일 격리 풀기",
   erase_memory_revision: "에이전트 기억 파일 옛 판 내용 지우기",
+  delete_inactive_session: "안 쓰는 세션 지우기",
   set_slack_secret: "Slack 비밀값 설정",
   delete_slack_app: "Slack 앱 삭제",
   delete_slack_secret: "Slack 비밀값 삭제",

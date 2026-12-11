@@ -85,6 +85,26 @@ export const agentConversationsKo = {
   "agent.conversations.detail.source.web": "웹 콘솔",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "에이전트 답",
+  "agent.conversations.detail.proposalText": "제안 글",
+  "agent.conversations.detail.proposal": "작업 제안",
+  "agent.conversations.proposal.pending": "처리 전",
+  "agent.conversations.proposal.effect.proposed": "제안함",
+  "agent.conversations.proposal.effect.open_proposal":
+    "열린 제안이 있어 내지 않음",
+  "agent.conversations.proposal.effect.open_work":
+    "진행 중인 작업이 있어 내지 않음",
+  "agent.conversations.proposal.effect.expired_without_new_signal":
+    "만료된 제안 뒤 새 글이 없어 내지 않음",
+  "agent.conversations.proposal.effect.rollout_not_on":
+    "부르면 답하기가 꺼져 있어 내지 않음",
+  "agent.conversations.proposal.effect.no_thread":
+    "올릴 스레드가 없어 내지 않음",
+  "agent.conversations.proposal.state.open": "열려 있음",
+  "agent.conversations.proposal.state.withdrawn": "원문이 지워져 거둠",
+  "agent.conversations.proposal.result.started": "시작됨",
+  "agent.conversations.proposal.result.expired": "만료됨",
+  "agent.conversations.proposal.result.completed": "완료됨",
+  "agent.conversations.proposal.result.failed": "실패함",
   "agent.conversations.detail.body.loading":
     "Slack에서 글을 불러오는 중입니다. 잠시 뒤 다시 엽니다.",
   "agent.conversations.detail.body.not_loaded":
@@ -185,6 +205,27 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.source.web": "Web console",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "Agent's answer",
+  "agent.conversations.detail.proposalText": "Proposal text",
+  "agent.conversations.detail.proposal": "Task proposal",
+  "agent.conversations.proposal.pending": "Not handled yet",
+  "agent.conversations.proposal.effect.proposed": "Proposed",
+  "agent.conversations.proposal.effect.open_proposal":
+    "Not posted: a proposal is already open",
+  "agent.conversations.proposal.effect.open_work":
+    "Not posted: work is already open",
+  "agent.conversations.proposal.effect.expired_without_new_signal":
+    "Not posted: nothing new since a proposal expired",
+  "agent.conversations.proposal.effect.rollout_not_on":
+    "Not posted: answer when called is off",
+  "agent.conversations.proposal.effect.no_thread":
+    "Not posted: no thread to post in",
+  "agent.conversations.proposal.state.open": "Open",
+  "agent.conversations.proposal.state.withdrawn":
+    "Withdrawn: its message was deleted",
+  "agent.conversations.proposal.result.started": "Started",
+  "agent.conversations.proposal.result.expired": "Expired",
+  "agent.conversations.proposal.result.completed": "Completed",
+  "agent.conversations.proposal.result.failed": "Failed",
   "agent.conversations.detail.body.loading":
     "Loading the message from Slack. Open it again shortly.",
   "agent.conversations.detail.body.not_loaded":
@@ -286,6 +327,26 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.source.web": "ウェブコンソール",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "エージェントの返信",
+  "agent.conversations.detail.proposalText": "提案文",
+  "agent.conversations.detail.proposal": "作業の提案",
+  "agent.conversations.proposal.pending": "処理前",
+  "agent.conversations.proposal.effect.proposed": "提案済み",
+  "agent.conversations.proposal.effect.open_proposal":
+    "開いている提案があるため出さず",
+  "agent.conversations.proposal.effect.open_work":
+    "進行中の作業があるため出さず",
+  "agent.conversations.proposal.effect.expired_without_new_signal":
+    "期限切れの提案以後に新しい投稿がないため出さず",
+  "agent.conversations.proposal.effect.rollout_not_on":
+    "「呼ばれたら答える」がオフのため出さず",
+  "agent.conversations.proposal.effect.no_thread":
+    "投稿するスレッドがないため出さず",
+  "agent.conversations.proposal.state.open": "受付中",
+  "agent.conversations.proposal.state.withdrawn": "元の投稿が削除され取り下げ",
+  "agent.conversations.proposal.result.started": "開始済み",
+  "agent.conversations.proposal.result.expired": "期限切れ",
+  "agent.conversations.proposal.result.completed": "完了",
+  "agent.conversations.proposal.result.failed": "失敗",
   "agent.conversations.detail.body.loading":
     "Slackからメッセージを読み込み中です。少し後でもう一度開いてください。",
   "agent.conversations.detail.body.not_loaded":

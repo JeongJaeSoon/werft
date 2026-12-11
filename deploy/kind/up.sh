@@ -387,7 +387,7 @@ if [ "$KIND_MODEL" != none ] && [ "$status" = 0 ]; then
   if [ "$KIND_MODEL" = fake ]; then
     # The fake model takes any key.
     kind_placeholder_key=local-placeholder-key
-    seeds=(connections:fake-messages=kind_placeholder_key)
+    seeds=(connections:fake-messages=kind_placeholder_key connections:fake-decisions=kind_placeholder_key)
   else
     seeds=(connections:anthropic=kind_model_key)
   fi

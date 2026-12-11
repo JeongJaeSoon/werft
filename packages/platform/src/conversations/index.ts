@@ -9,3 +9,8 @@ export type {
   SourcePlace,
   StoredSourceSet,
 } from "./source-sets.ts";
+export {
+  type StoredTaskProposal,
+  taskProposalResult,
+  taskProposalView,
+} from "./task-proposal-rules.ts";
