@@ -3,6 +3,7 @@ import {
   egressCredentialUrlOf,
   noProxyValueFor,
 } from "@werft-ai/contracts/execution";
+import { SecretScrubber } from "@werft-ai/system";
 import { sessionObjectPrefix } from "../checkpoints/index.ts";
 import {
   type ExecutionRef,
@@ -63,15 +64,11 @@ export function withoutSecrets(
   secrets: readonly string[],
 ): unknown {
   if (!(error instanceof Error)) return error;
-  for (const secret of secrets) {
-    if (secret === "") continue;
-    error.message = error.message.split(secret).join("[redacted]");
-    if (error instanceof BackendApiError) {
-      // `body` is a readonly field in the type, not in the object.
-      Object.assign(error, {
-        body: error.body.split(secret).join("[redacted]"),
-      });
-    }
+  const scrubber = new SecretScrubber(secrets, "[redacted]");
+  error.message = scrubber.scrub(error.message);
+  if (error instanceof BackendApiError) {
+    // `body` is a readonly field in the type, not in the object.
+    Object.assign(error, { body: scrubber.scrub(error.body) });
   }
   return error;
 }
