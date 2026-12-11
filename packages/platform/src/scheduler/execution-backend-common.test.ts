@@ -1,10 +1,43 @@
 import { expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
+  isolationVerdictOf,
   LOG_TAIL_READ_BYTES,
   readLogTail,
+  staleOf,
   withoutSecrets,
   workerEnvironmentTail,
 } from "./execution-backend-common.ts";
+
+test("only a stamp made for this contract with other settings reads as settings that moved; no stamp, or any other, as an older contract", () => {
+  const current = `7:${randomBytes(8).toString("hex")}`;
+  const other = randomBytes(8).toString("hex");
+  const verdicts = [
+    undefined,
+    "x:ab",
+    `6:${other}`,
+    "7",
+    `7:${other.slice(1)}`,
+    `07:${other}`,
+    `7:${other}`,
+    current,
+    `8:${other}`,
+  ].map((stamp) => isolationVerdictOf(stamp, 7, current));
+  expect(verdicts).toEqual([
+    "stale",
+    "stale",
+    "stale",
+    "stale",
+    "stale",
+    "stale",
+    "settings",
+    "current",
+    "newer",
+  ]);
+  expect(
+    (["current", "settings", "stale"] as const).map((v) => staleOf(v)),
+  ).toEqual([{}, { settingsOnly: true, stale: true }, { stale: true }]);
+});
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 

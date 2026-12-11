@@ -369,7 +369,15 @@ describe("worker limits pinned to the launch", () => {
     // What a v0.3.0 host stamped this config's Pod with, its worker given
     // `limits`.
     annotations[ANNOTATIONS.isolation] = "2:83f1edc3b6cd4f37";
-    expect((await host.inspect(intent)).stale).toBe(true);
+    // The same contract number: only what the stamp covers moved.
+    expect(await host.inspect(intent)).toMatchObject({
+      settingsOnly: true,
+      stale: true,
+    });
+    annotations[ANNOTATIONS.isolation] = "1";
+    const older = await host.inspect(intent);
+    expect(older.stale).toBe(true);
+    expect(older.settingsOnly).toBeUndefined();
   });
 
   test("inspect reports the limits the Pod's worker was started with", async () => {
@@ -509,7 +517,10 @@ describe("egress proxy hand-off", () => {
 
     // The same scheduler sees the move on its next inspect, no launch needed.
     address = "10.96.0.20";
-    expect((await backend.inspect(intent)).stale).toBe(true);
+    expect(await backend.inspect(intent)).toMatchObject({
+      settingsOnly: true,
+      stale: true,
+    });
 
     const again = await backend.ensureExecution(intent);
     expect(again.created).toBe(true);

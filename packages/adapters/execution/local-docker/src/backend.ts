@@ -19,6 +19,7 @@ import {
   type NetworkReconcileResult,
   outcomeUnknownOnTimeout,
   readLogTail,
+  staleOf,
   type TerminateExecutionResult,
   type TerminateOptions,
   WORKER_LIMITS_PINNED,
@@ -447,10 +448,10 @@ export class ExecutionConflictError extends Error {
 export class IsolationContractError extends Error {
   constructor(
     readonly ref: ExecutionRef,
-    readonly found: string,
+    readonly found: string | undefined,
   ) {
     super(
-      `Container for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found}, newer than this control host's ${ISOLATION_CONTRACT}; roll forward or remove it deliberately`,
+      `Container for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found ?? "<none>"}, newer than this control host's ${ISOLATION_CONTRACT}; roll forward or remove it deliberately`,
     );
     this.name = "IsolationContractError";
   }
@@ -788,14 +789,12 @@ export class LocalDockerBackend implements ExecutionBackend {
     // installation, other generation, other execution) must never be
     // reported as this execution's healthy resource.
     this.assertOwned(ref, container);
-    const verdict = contractVerdictOf(container.Config.Labels, this.config);
+    const labels = container.Config.Labels ?? {};
+    const verdict = contractVerdictOf(labels, this.config);
     if (verdict === "newer") {
       // Neither healthy nor ours to replace. Throwing leaves the row live and
       // the pass non-zero, which is the only honest answer.
-      throw new IsolationContractError(
-        ref,
-        container.Config.Labels?.[LABELS.isolation] ?? "<none>",
-      );
+      throw new IsolationContractError(ref, labels[LABELS.isolation]);
     }
     const state = stateOf(container.State.Status);
     const failed = state === "terminated" && container.State.ExitCode !== 0;
@@ -808,12 +807,12 @@ export class LocalDockerBackend implements ExecutionBackend {
       ...(logTail === undefined ? {} : { logTail }),
       credentialFingerprint: credentialFingerprintOf(container),
       found: true,
-      launchSpec: container.Config.Labels?.[LABELS.launchSpec] ?? null,
+      launchSpec: labels[LABELS.launchSpec] ?? null,
       observedAt,
       providerRef: container.Id,
       state,
       workerLimits: workerLimitsOfContainer(container),
-      ...(verdict === "current" ? {} : { stale: true }),
+      ...staleOf(verdict),
     };
   }
 
@@ -1977,7 +1976,7 @@ function workerLimitsOfContainer(
 function contractVerdictOf(
   labels: Record<string, string> | null | undefined,
   config: LocalDockerBackendConfig,
-): "current" | "newer" | "stale" {
+): ReturnType<typeof isolationVerdictOf> {
   return isolationVerdictOf(
     labels?.[LABELS.isolation],
     ISOLATION_CONTRACT,

@@ -14,6 +14,7 @@ import {
   type ManagedWorkspace,
   outcomeUnknownOnTimeout,
   readLogTail,
+  staleOf,
   type TerminateExecutionResult,
   type TerminateOptions,
   type WorkspaceRemovalResult,
@@ -336,7 +337,7 @@ export class KubernetesBackend implements ExecutionBackend {
       providerRef: uidOf(pod),
       state,
       workerLimits: workerLimitsOfPod(pod),
-      ...(verdict === "current" ? {} : { stale: true }),
+      ...staleOf(verdict),
     };
   }
 
@@ -811,7 +812,7 @@ export class KubernetesBackend implements ExecutionBackend {
   private contractVerdictOf(
     pod: Pod,
     proxyAddress: string,
-  ): "current" | "newer" | "stale" {
+  ): ReturnType<typeof isolationVerdictOf> {
     return isolationVerdictOf(
       pod.metadata.annotations?.[ANNOTATIONS.isolation],
       ISOLATION_CONTRACT,

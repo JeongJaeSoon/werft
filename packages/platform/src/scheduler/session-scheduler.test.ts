@@ -572,7 +572,7 @@ class MemoryStore implements SchedulerStore {
     return "confirmed";
   }
 
-  async requestDrain(ref: ExecutionRef, deadlineMs: number) {
+  async requestDrain(ref: ExecutionRef, deadlineMs: number | null) {
     const row = this.executions.get(ref.executionId);
     if (
       !row ||
@@ -586,7 +586,10 @@ class MemoryStore implements SchedulerStore {
     row.drainRequestedAt ??= this.storageNow();
     return {
       busy: this.busySessions.has(row.sessionId),
-      overdue: row.drainRequestedAt + deadlineMs <= this.storageNow(),
+      overdue:
+        deadlineMs !== null &&
+        row.drainRequestedAt + deadlineMs <= this.storageNow(),
+      requestedForMs: this.storageNow() - row.drainRequestedAt,
     };
   }
 
@@ -960,6 +963,8 @@ class FakeBackend implements ExecutionBackend {
   failRemoveFor = new Set<string>();
   /** Containers the provider reports as built on an older isolation contract. */
   staleFor = new Set<string>();
+  /** Of those, the ones on this host's contract whose settings moved. */
+  settingsOnlyFor = new Set<string>();
   /** Session ids whose replacement the provider says it could not create. */
   refuseReplacementFor = new Set<string>();
   mismatchTerminateFor = new Set<string>();
@@ -1125,6 +1130,7 @@ class FakeBackend implements ExecutionBackend {
     return {
       ...(container.exited ? (container.failure ?? { exitCode: 0 }) : {}),
       ...(this.staleFor.has(nameOf(ref)) ? { stale: true } : {}),
+      ...(this.settingsOnlyFor.has(nameOf(ref)) ? { settingsOnly: true } : {}),
       // Labelled the way the real backend labels: from the nonce it was
       // created with, and nothing on a hand-seeded container.
       credentialFingerprint: fingerprintOf(container.nonce),
@@ -2612,7 +2618,11 @@ describe("runScheduler", () => {
     function running(
       store: MemoryStore,
       backend: FakeBackend,
-      launch: { claimed: boolean; resources: ExecutionResources | null },
+      launch: {
+        claimed: boolean;
+        image?: string;
+        resources: ExecutionResources | null;
+      },
       workerLimits?: WorkerLimits,
     ): { ref: ExecutionRef; sessionId: string } {
       const row = store.seedActive({
@@ -2633,31 +2643,229 @@ describe("runScheduler", () => {
       };
     }
 
-    test("a claimed launch reserved with other limits finishes its turn under its own turn time, then goes", async () => {
-      // The host's own deadline is far longer: only the pinned one ends it.
-      const { backend, run, store } = harness(10, {
-        drainDeadlineMs: 60 * 60_000,
-        resources: current,
-      });
+    const RETRACTED = [
+      {
+        image: "worker:previous",
+        runtime: {
+          engine: "claude",
+          sdkVersion: "0.3.270",
+          cliVersion: "2.1.270",
+          profileDigestScheme: 1,
+        },
+      },
+    ];
+    const retriesMoved: ExecutionResources = {
+      ...RESOURCES,
+      workerLimits: { maxTurnSeconds: 600, providerMaxRetries: 5 },
+    };
+
+    test.each([
+      ["turn time", pinnedAt(60), false],
+      ["provider retries", retriesMoved, false],
+      ["isolation settings", current, true],
+    ] as const)(
+      "a claimed launch whose %s moved runs its turn to the end however long it takes, and goes only once it ends",
+      async (_, resources, settingsOnly) => {
+        const { backend, records, run, store } = harness(10, {
+          resources: current,
+        });
+        const { ref, sessionId } = running(store, backend, {
+          claimed: true,
+          resources,
+        });
+        if (settingsOnly) {
+          backend.staleFor.add("exec-1#1");
+          backend.settingsOnlyFor.add("exec-1#1");
+        }
+        store.busySessions.add(sessionId);
+        expect((await run()).draining).toEqual([ref]);
+
+        // Up to and onto the deadline a 60 s turn time would set (360,000 ms),
+        // then past the one of the longest turn time a worker may have
+        // (605,100,000 ms), each counted from the first request.
+        for (const step of [359_999, 1, 604_740_000]) {
+          store.elapse(step);
+          const pass = await run();
+          expect(pass.draining).toEqual([ref]);
+          expect(pass.drainsOverdue).toEqual([]);
+          expect(pass.replaced).toEqual([]);
+        }
+        expect(backend.terminateCalls).toEqual([]);
+        expect(store.confirmedGone).toEqual([]);
+
+        store.busySessions.delete(sessionId);
+        const after = await run();
+        expect(after.draining).toEqual([]);
+        expect(after.replaced).toEqual([ref]);
+        expect(backend.terminateCalls).toEqual([ref]);
+        expect(store.confirmedGone).toEqual(["exec-1"]);
+        // Nothing is rebuilt from a claimed launch on its old limits.
+        expect(
+          backend.ensureCalls.filter((c) => c.executionId === "exec-1"),
+        ).toEqual([]);
+        expect(
+          records.filter((r) => r.message.includes("Drain deadline passed")),
+        ).toEqual([]);
+      },
+    );
+
+    test.each([
+      ["an older isolation contract", true, undefined],
+      ["a retracted image", false, "sha256:worker:previous"],
+    ] as const)(
+      "a claimed launch on %s is cut once its own turn time and 5 minutes have passed",
+      async (_, stale, image) => {
+        const { backend, records, run, store } = harness(10, {
+          resources: current,
+          retractedImages: RETRACTED,
+        });
+        const { ref, sessionId } = running(store, backend, {
+          claimed: true,
+          ...(image === undefined ? {} : { image }),
+          resources: current,
+        });
+        if (stale) backend.staleFor.add("exec-1#1");
+        store.busySessions.add(sessionId);
+        expect((await run()).draining).toEqual([ref]);
+
+        store.elapse(899_999);
+        const before = await run();
+        expect(before.draining).toEqual([ref]);
+        expect(before.drainsOverdue).toEqual([]);
+
+        store.elapse(1);
+        const due = await run();
+        expect(due.draining).toEqual([]);
+        expect(due.drainsOverdue).toEqual([ref]);
+        expect(due.replaced).toEqual([ref]);
+        expect(store.confirmedGone).toEqual(["exec-1"]);
+        expect(
+          records.filter(
+            (r) =>
+              r.message ===
+              "Drain deadline passed with the worker still busy; replacing anyway",
+          ),
+        ).toHaveLength(1);
+      },
+    );
+
+    test.each([
+      [
+        "isolation settings found before a retracted image",
+        { settingsOnly: true, image: "sha256:worker:previous" },
+        ["isolation_settings", "retracted_image"],
+      ],
+      [
+        "an older contract found before moved retries",
+        { settingsOnly: false, image: undefined },
+        ["isolation_contract", "worker_limits"],
+      ],
+    ] as const)(
+      "with %s, the reason that is cut at its deadline sets one",
+      async (_, how, reasons) => {
+        const { backend, records, run, store } = harness(10, {
+          resources: current,
+          retractedImages: RETRACTED,
+        });
+        const { ref, sessionId } = running(store, backend, {
+          claimed: true,
+          ...(how.image === undefined ? {} : { image: how.image }),
+          resources: how.settingsOnly ? current : retriesMoved,
+        });
+        backend.staleFor.add("exec-1#1");
+        if (how.settingsOnly) backend.settingsOnlyFor.add("exec-1#1");
+        store.busySessions.add(sessionId);
+        expect((await run()).draining).toEqual([ref]);
+
+        store.elapse(899_999);
+        expect((await run()).drainsOverdue).toEqual([]);
+        store.elapse(1);
+        const due = await run();
+        expect(due.drainsOverdue).toEqual([ref]);
+        expect(due.replaced).toEqual([ref]);
+        expect(
+          records.find((r) => r.message.startsWith("Drain deadline passed"))
+            ?.fields,
+        ).toEqual({
+          deadline_ms: 900_000,
+          draining_for_ms: 900_000,
+          execution_id: "exec-1",
+          generation: 1,
+          reasons,
+          session_id: sessionId,
+        });
+      },
+    );
+
+    test("a reason with a deadline that comes up two hours into a wait with none counts it from the first request", async () => {
+      const options: Parameters<typeof harness>[1] = { resources: current };
+      const { backend, records, run, store } = harness(10, options);
       const { ref, sessionId } = running(store, backend, {
         claimed: true,
+        image: "sha256:worker:previous",
         resources: pinnedAt(60),
       });
       store.busySessions.add(sessionId);
       expect((await run()).draining).toEqual([ref]);
+      store.elapse(7_200_000);
+      const waited = await run();
+      expect(waited.draining).toEqual([ref]);
+      expect(waited.drainsOverdue).toEqual([]);
 
-      store.elapse(60_000 + DRAIN_FINALIZE_GRACE_MS - 1_000);
-      expect((await run()).draining).toEqual([ref]);
-
-      store.elapse(1_000);
-      const overdue = await run();
-      expect(overdue.drainsOverdue).toEqual([ref]);
-      expect(overdue.replaced).toEqual([ref]);
+      // The image it runs is retracted: its 60 s turn time and 5 minutes
+      // have long passed since the first request.
+      options.retractedImages = RETRACTED;
+      const cut = await run();
+      expect(cut.drainsOverdue).toEqual([ref]);
+      expect(cut.replaced).toEqual([ref]);
       expect(store.confirmedGone).toEqual(["exec-1"]);
-      // Nothing is rebuilt from a claimed launch on its old limits.
       expect(
-        backend.ensureCalls.filter((c) => c.executionId === "exec-1"),
-      ).toEqual([]);
+        records.find((r) => r.message.startsWith("Drain deadline passed"))
+          ?.fields,
+      ).toEqual({
+        deadline_ms: 360_000,
+        draining_for_ms: 7_200_000,
+        execution_id: "exec-1",
+        generation: 1,
+        reasons: ["worker_limits", "retracted_image"],
+        session_id: sessionId,
+      });
+    });
+
+    test("each pass logs how long a draining worker has run its old build, why, and that it has no deadline", async () => {
+      const { backend, records, run, store } = harness(10, {
+        resources: current,
+      });
+      const { sessionId } = running(store, backend, {
+        claimed: true,
+        resources: pinnedAt(60),
+      });
+      store.busySessions.add(sessionId);
+      await run();
+      store.elapse(3_600_000);
+      await run();
+      const line = (drainingForMs: number) => ({
+        level: "info",
+        message: "Claimed execution draining before its replacement",
+        fields: {
+          deadline_ms: null,
+          draining_for_ms: drainingForMs,
+          execution_id: "exec-1",
+          generation: 1,
+          reasons: ["worker_limits"],
+          session_id: sessionId,
+        },
+      });
+      expect(
+        records.filter((r) =>
+          r.message.startsWith("Claimed execution draining"),
+        ),
+      ).toEqual([line(0), line(3_600_000)]);
+      expect(
+        records
+          .filter((r) => r.message === "Scheduling pass completed")
+          .map((r) => r.fields),
+      ).toMatchObject([{ draining_count: 1 }, { draining_count: 1 }]);
     });
 
     test("an unclaimed launch reserved with other limits is given back, and its session launches with the current ones", async () => {
@@ -2824,7 +3032,7 @@ describe("runScheduler", () => {
         }
       });
 
-      test("a worker from before the pin whose env names other limits drains under them", async () => {
+      test("a worker from before the pin whose env names other limits drains past its turn time", async () => {
         const { backend, run, store } = harness(10, {
           drainDeadlineMs: 60 * 60_000,
           workerLimits: async () => limitsOf(600),
@@ -2838,9 +3046,10 @@ describe("runScheduler", () => {
         store.busySessions.add(sessionId);
         expect((await run()).draining).toEqual([ref]);
         store.elapse(60_000 + DRAIN_FINALIZE_GRACE_MS);
-        const overdue = await run();
-        expect(overdue.drainsOverdue).toEqual([ref]);
-        expect(overdue.replaced).toEqual([ref]);
+        const waiting = await run();
+        expect(waiting.draining).toEqual([ref]);
+        expect(waiting.drainsOverdue).toEqual([]);
+        expect(waiting.replaced).toEqual([]);
       });
     });
   });

@@ -270,60 +270,18 @@ async function reconcile(
     await reensure(ctx, execution, execution.pendingReplacement ?? "missing");
     return;
   }
-  if (up && observed.stale) {
-    // The resource runs under an isolation contract this host no longer
-    // promises, and an upgrade cannot reach inside a running resource. It
-    // is torn down here and re-created from the stored intent.
-    logger.warn("Execution resource predates the isolation contract", {
-      ...fieldsOf(ref),
-      provider_ref: observed.providerRef,
-      session_id: execution.sessionId,
-      state: observed.state,
-    });
-    if (execution.claimed && !(await drained(ctx, execution, observed))) {
+  const outdated = up ? await outdatedBy(ctx, execution, observed) : [];
+  if (outdated.length > 0) {
+    // A claimed one finishes its turn first (`drained`); an unclaimed one
+    // goes now. Recorded under a reason every scheduler reads: a value an
+    // older one does not know fails its whole pass, and a rollback lands on
+    // one while an interrupted teardown leaves the record on the row.
+    if (
+      execution.claimed &&
+      !(await drained(ctx, execution, observed, outdated))
+    ) {
       return;
     }
-    await replace(ctx, execution, "stale_isolation", observed);
-    return;
-  }
-  if (up && limitsChanged(ctx, execution, observed)) {
-    // Its worker runs the turn time and retries it was started with, and
-    // the owner has moved on from them. A claimed one finishes its turn
-    // under them first; an unclaimed one is given back, not rebuilt — a
-    // rebuild would start the worker on the same pinned limits — so its
-    // session's next launch takes the current ones. One reserved before
-    // they were pinned is rebuilt, and starts with the current ones.
-    logger.warn("Execution resource runs other worker limits", {
-      ...fieldsOf(ref),
-      claimed: execution.claimed,
-      provider_ref: observed.providerRef,
-      session_id: execution.sessionId,
-      state: observed.state,
-    });
-    if (execution.claimed && !(await drained(ctx, execution, observed))) {
-      return;
-    }
-    await replace(ctx, execution, "stale_isolation", observed);
-    return;
-  }
-  if (up && (await runsRetracted(ctx, execution))) {
-    // Retracted after it was built: like a stale contract, a claimed one
-    // finishes its turn first. Neither is built again on that image; the
-    // session chooses an image anew, or stops when none restores it.
-    logger.warn("Execution resource runs a retracted worker image", {
-      ...fieldsOf(ref),
-      claimed: execution.claimed,
-      image: execution.image,
-      provider_ref: observed.providerRef,
-      session_id: execution.sessionId,
-      state: observed.state,
-    });
-    if (execution.claimed && !(await drained(ctx, execution, observed))) {
-      return;
-    }
-    // Recorded under a reason every scheduler reads: a value an older one
-    // does not know fails its whole pass, and a rollback lands on one while
-    // an interrupted teardown leaves the record on the row.
     await replace(ctx, execution, "stale_isolation", observed);
     return;
   }
@@ -686,25 +644,107 @@ async function reconcile(
   await reensure(ctx, execution, "missing");
 }
 
+type Outdated =
+  | "isolation_contract"
+  | "isolation_settings"
+  | "retracted_image"
+  | "worker_limits";
+
+/** What a worker is not left to run past its turn time for. */
+const CUT_AT_DEADLINE: ReadonlySet<Outdated> = new Set([
+  "isolation_contract",
+  "retracted_image",
+]);
+
+/**
+ * Every reason a resource that is up has to go, gathered before anything
+ * is judged on them: `drained` sets its deadline from all of them, so the
+ * order they are found in decides nothing. An unclaimed resource goes at
+ * once whatever the reason, so the first is enough for it.
+ */
+async function outdatedBy(
+  ctx: PassContext,
+  execution: ActiveExecution,
+  observed: ExecutionObservation,
+): Promise<Outdated[]> {
+  const { logger } = ctx;
+  const ref = refOf(execution);
+  const outdated: Outdated[] = [];
+  if (observed.stale) {
+    // The resource runs under an isolation contract this host no longer
+    // promises, and an upgrade cannot reach inside a running resource. It
+    // is torn down here and re-created from the stored intent.
+    logger.warn("Execution resource predates the isolation contract", {
+      ...fieldsOf(ref),
+      provider_ref: observed.providerRef,
+      session_id: execution.sessionId,
+      state: observed.state,
+    });
+    outdated.push(
+      observed.settingsOnly === true
+        ? "isolation_settings"
+        : "isolation_contract",
+    );
+    if (!execution.claimed) return outdated;
+  }
+  if (limitsChanged(ctx, execution, observed)) {
+    // Its worker runs the turn time and retries it was started with, and
+    // the owner has moved on from them. An unclaimed one is given back, not
+    // rebuilt — a rebuild would start the worker on the same pinned limits
+    // — so its session's next launch takes the current ones. One reserved
+    // before they were pinned is rebuilt, and starts with the current ones.
+    logger.warn("Execution resource runs other worker limits", {
+      ...fieldsOf(ref),
+      claimed: execution.claimed,
+      provider_ref: observed.providerRef,
+      session_id: execution.sessionId,
+      state: observed.state,
+    });
+    outdated.push("worker_limits");
+    if (!execution.claimed) return outdated;
+  }
+  if (await runsRetracted(ctx, execution)) {
+    // Retracted after it was built. Neither is built again on that image;
+    // the session chooses an image anew, or stops when none restores it.
+    logger.warn("Execution resource runs a retracted worker image", {
+      ...fieldsOf(ref),
+      claimed: execution.claimed,
+      image: execution.image,
+      provider_ref: observed.providerRef,
+      session_id: execution.sessionId,
+      state: observed.state,
+    });
+    outdated.push("retracted_image");
+  }
+  return outdated;
+}
+
 /**
  * A claimed resource cannot be rebuilt, only torn down and its session
  * handed to a new launch, so tearing it down mid-turn would leave that
  * turn unknown for an operator. Its worker is asked to take no
  * new turn instead, and it goes once the one it runs has ended. True when
  * the teardown may go ahead now: nothing is left open, or the deadline
- * passed first. The deadline is the worker's own turn time, so a host whose
- * turn limit was lowered since does not cut a longer turn short.
+ * passed first. Only an older contract or a retracted image sets one, the
+ * worker's own turn time, so a host whose turn limit was lowered since does
+ * not cut a longer turn short; any other reason waits for the turn however
+ * long it runs. The deadline counts from the first request, also when the
+ * reason that sets it came later.
  */
 async function drained(
   ctx: PassContext,
   execution: ActiveExecution,
   observed: ExecutionObservation,
+  outdated: readonly Outdated[],
 ): Promise<boolean> {
   const { lock, logger, store, summary } = ctx;
   const ref = refOf(execution);
   const limits = execution.resources?.workerLimits ?? observed.workerLimits;
-  const drainDeadlineMs =
-    limits == null
+  const drainDeadlineMs = !outdated.some((reason) =>
+    CUT_AT_DEADLINE.has(reason),
+  )
+    ? null
+    : limits == null
       ? ctx.drainDeadlineMs
       : limits.maxTurnSeconds * 1_000 + DRAIN_FINALIZE_GRACE_MS;
   lock.throwIfAborted();
@@ -713,23 +753,23 @@ async function drained(
   // what the launch is now.
   if (drain === null) return false;
   if (!drain.busy) return true;
+  const fields = {
+    ...fieldsOf(ref),
+    deadline_ms: drainDeadlineMs,
+    // How long the old build has run on since it was first asked to go.
+    draining_for_ms: drain.requestedForMs,
+    reasons: outdated,
+    session_id: execution.sessionId,
+  };
   if (!drain.overdue) {
     summary.draining.push(ref);
-    logger.info("Claimed execution draining before its replacement", {
-      ...fieldsOf(ref),
-      deadline_ms: drainDeadlineMs,
-      session_id: execution.sessionId,
-    });
+    logger.info("Claimed execution draining before its replacement", fields);
     return false;
   }
   summary.drainsOverdue.push(ref);
   logger.warn(
     "Drain deadline passed with the worker still busy; replacing anyway",
-    {
-      ...fieldsOf(ref),
-      deadline_ms: drainDeadlineMs,
-      session_id: execution.sessionId,
-    },
+    fields,
   );
   return true;
 }

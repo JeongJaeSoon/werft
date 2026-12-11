@@ -1720,10 +1720,26 @@ describe("LocalDockerBackend.inspect", () => {
     const body = await createBodyOf(intent);
     body.Labels[LABELS.isolation] = "1";
     docker.add(containerNameFor(intent, "test-a"), body);
-    expect(await backend.inspect(intent)).toMatchObject({
+    const observed = await backend.inspect(intent);
+    expect(observed).toMatchObject({
       found: true,
       stale: true,
       state: "running",
+    });
+    expect(observed.settingsOnly).toBeUndefined();
+  });
+
+  test("a container whose tmpfs size alone moved under this contract is stale for its settings", async () => {
+    const intent = intentFor();
+    const body = await createBodyOf(intent);
+    body.Labels[LABELS.isolation] = isolationStampFor({
+      ...configFor(docker.host),
+      tmpfsSizeBytes: 1,
+    });
+    docker.add(containerNameFor(intent, "test-a"), body);
+    expect(await backend.inspect(intent)).toMatchObject({
+      settingsOnly: true,
+      stale: true,
     });
   });
 
@@ -1734,7 +1750,9 @@ describe("LocalDockerBackend.inspect", () => {
     const [, digest] = isolationStampFor(configFor(docker.host)).split(":");
     body.Labels[LABELS.isolation] = `5:${digest}`;
     docker.add(containerNameFor(intent, "test-a"), body);
-    expect(await backend.inspect(intent)).toMatchObject({ stale: true });
+    const observed = await backend.inspect(intent);
+    expect(observed).toMatchObject({ stale: true });
+    expect(observed.settingsOnly).toBeUndefined();
   });
 
   test("a stale container is reported without the workspace being read", async () => {

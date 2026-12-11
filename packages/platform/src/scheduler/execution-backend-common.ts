@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts/execution";
 import { sessionObjectPrefix } from "../checkpoints/index.ts";
 import {
+  type ExecutionObservation,
   type ExecutionRef,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
@@ -80,17 +81,34 @@ export function withoutSecrets(
  * `newer` is neither: the stamp says a control host we do not know built the
  * worker, and nothing here can tell whether its network and proxy are the
  * ones this host would demand. Both adopting it and replacing it are wrong.
+ * `settings` is stale too, under this very contract: only the settings it
+ * was built under moved. A stamp of any other shape is `stale`. Only an
+ * older contract cuts a running turn at a deadline, so a change a worker
+ * must not keep running under raises the contract, not only the stamp.
  */
 export function isolationVerdictOf(
   stamp: string | undefined,
   contract: number,
   current: string,
-): "current" | "newer" | "stale" {
+): "current" | "newer" | "settings" | "stale" {
   if (stamp === undefined) return "stale";
   const version = Number(stamp.split(":")[0]);
   if (!Number.isInteger(version) || version < 1) return "stale";
   if (version > contract) return "newer";
-  return stamp === current ? "current" : "stale";
+  if (stamp === current) return "current";
+  return version === contract && /^[1-9]\d*:[0-9a-f]{16}$/.test(stamp)
+    ? "settings"
+    : "stale";
+}
+
+/** What an inspect reports of a resource's isolation verdict. */
+export function staleOf(
+  verdict: "current" | "settings" | "stale",
+): Pick<ExecutionObservation, "settingsOnly" | "stale"> {
+  if (verdict === "current") return {};
+  return verdict === "settings"
+    ? { settingsOnly: true, stale: true }
+    : { stale: true };
 }
 
 const LOG_TAIL_LINES = [200, 20, 1];

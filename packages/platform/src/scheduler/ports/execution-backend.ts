@@ -116,6 +116,13 @@ export type ExecutionObservation = {
    */
   stale?: boolean;
   /**
+   * With `stale`: the resource's stamp names this host's contract version,
+   * and only the settings it was built under differ. Absent when the stamp
+   * names an older version or cannot be read, which is how the scheduler
+   * also reads a backend that never says.
+   */
+  settingsOnly?: boolean;
+  /**
    * The fingerprint the resource was labelled with at creation, for the
    * scheduler to hold against `ActiveExecution.nonceFingerprint`: a running
    * resource whose credential the registry no longer accepts can never bind
