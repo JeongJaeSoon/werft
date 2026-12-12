@@ -480,6 +480,7 @@ describe("WorkerHost spans", () => {
     gateway.enqueue("two");
     const before = Date.now();
     await worker.runLoop();
+    const after = Date.now();
     await Bun.sleep(20);
     const launches = named(finished, "werft.worker_launch");
     expect(launches).toHaveLength(1);
@@ -489,8 +490,9 @@ describe("WorkerHost spans", () => {
     expect(launches[0]?.parentSpanId).toBe(first?.spanId);
     expect(launches[0]?.attributes["werft.execution_id"]).toBe("exec-1");
     expect(launches[0]?.startMs).toBe(reservedAt);
-    // Ends when this worker's claim was answered: after the run began.
+    // Ends when this worker's claim was answered: within the run.
     expect(launches[0]?.endMs).toBeGreaterThanOrEqual(before);
+    expect(launches[0]?.endMs).toBeLessThanOrEqual(after);
   });
 
   test("a claim without launched_at draws no launch", async () => {
