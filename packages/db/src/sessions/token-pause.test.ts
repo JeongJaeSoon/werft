@@ -511,6 +511,87 @@ describe("a session that counts no cost, at a turn's end", () => {
     });
   });
 
+  test("T14: a person's input it does not wake for the session token limit says why in its response: held_by session_limit, no resumed", async () => {
+    const { worker } = await tokenPaused();
+
+    const sent = await send(worker.sessionId, "go on", {
+      principal: await person(),
+      budget: { costUsd: 1_000, tokens: 5_000_000 },
+    });
+    expect(sent.outcome === "accepted" ? sent.response : sent).toEqual({
+      turn_id: "2",
+      receipt_id: expect.any(String),
+      receipt_status: "accepted",
+      held_by: "session_limit",
+    });
+    expect((await row(worker.sessionId)).admission).toBe("paused");
+  });
+
+  test("T14: past the session cost limit instead, the same: held_by session_limit", async () => {
+    const { worker } = await tokenPaused();
+    await db
+      .update(sessions)
+      .set({ costUsd: 30 })
+      .where(eq(sessions.id, worker.sessionId));
+
+    const sent = await send(worker.sessionId, "go on", {
+      principal: await person(),
+      budget: { costUsd: 25, tokens: null },
+    });
+    expect(sent.outcome === "accepted" ? sent.response : sent).toEqual({
+      turn_id: "2",
+      receipt_id: expect.any(String),
+      receipt_status: "accepted",
+      held_by: "session_limit",
+    });
+    expect((await row(worker.sessionId)).admission).toBe("paused");
+  });
+
+  test("T14: within its limits a person's input wakes it and says only resumed", async () => {
+    const { worker } = await tokenPaused();
+
+    const sent = await send(worker.sessionId, "go on", {
+      principal: await person(),
+    });
+    expect(sent.outcome === "accepted" ? sent.response : sent).toEqual({
+      turn_id: "2",
+      receipt_id: expect.any(String),
+      receipt_status: "accepted",
+      resumed: true,
+    });
+  });
+
+  test("T14: a key's input past the limits says nothing of them: no held_by, no resumed", async () => {
+    const { worker } = await tokenPaused();
+
+    const sent = await send(worker.sessionId, "from a key", {
+      budget: { costUsd: 1_000, tokens: 5_000_000 },
+    });
+    expect(sent.outcome === "accepted" ? sent.response : sent).toEqual({
+      turn_id: "2",
+      receipt_id: expect.any(String),
+      receipt_status: "accepted",
+    });
+    expect((await row(worker.sessionId)).admission).toBe("paused");
+  });
+
+  test("T14: while the pause still drains, a person's input past the limits only waits: no held_by, no resumed", async () => {
+    const { gateway, worker, turnId } = await running();
+    await endTurn(gateway, worker, turnId, 10_000_000, 0);
+    expect((await row(worker.sessionId)).admission).toBe("pausing");
+
+    const sent = await send(worker.sessionId, "go on", {
+      principal: await person(),
+      budget: { costUsd: 1_000, tokens: 5_000_000 },
+    });
+    expect(sent.outcome === "accepted" ? sent.response : sent).toEqual({
+      turn_id: "2",
+      receipt_id: expect.any(String),
+      receipt_status: "accepted",
+    });
+    expect((await row(worker.sessionId)).admission).toBe("pausing");
+  });
+
   test("T12: paused with its spend past the session token limit, a resume is refused BUDGET_EXCEEDED and it stays paused; within the limit the same resume goes on", async () => {
     const { worker } = await tokenPaused();
 
