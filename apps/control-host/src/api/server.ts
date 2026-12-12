@@ -40,6 +40,7 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
+  createPostgresImagePackages,
   createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
@@ -500,7 +501,6 @@ import {
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
 const databaseUrl = requiredDatabaseUrl(process.env);
-
 const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup. The SDK
 // adapter is only loaded when tracing is on.
@@ -1992,6 +1992,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
+  imagePackages: { store: createPostgresImagePackages(db), logger },
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,
@@ -2204,7 +2205,6 @@ if (authorizerListener === undefined) {
 } else {
   logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
-
 const identity = new DatabaseIdentityStore(db);
 // Every replica counts in the same table under the same derived key.
 const passwords = new PasswordChecks({

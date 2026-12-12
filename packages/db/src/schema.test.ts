@@ -272,6 +272,7 @@ describe("database schema", () => {
       "view_marks",
       "web_sessions",
       "worker_credentials",
+      "worker_image_packages",
       "worker_image_refusals",
       "worker_launches",
       "workers",

@@ -606,6 +606,7 @@ describe("images.yml supply-chain", () => {
       "packages/db/package.json",
       "THIRD_PARTY_NOTICES.md",
       "scripts/third-party-notices.ts",
+      "scripts/image-packages.ts",
       "scripts/image-prune.sh",
       "apps/worker/git-hooks/werft-hook",
       "packages/adapters/runtimes/registry/src/index.ts",

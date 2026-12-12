@@ -171,6 +171,9 @@ export function registerWorkerRoutes(
   call("/repository-pins", (principal, body) =>
     gateway.repositoryPins(principal, body),
   );
+  call("/image-packages", (principal, body) =>
+    gateway.imagePackages(principal, body),
+  );
   call("/memory-files", (principal, body) =>
     gateway.memoryFiles(principal, body),
   );
