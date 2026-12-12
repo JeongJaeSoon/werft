@@ -36,8 +36,10 @@ export function addressPoolRoomError(
  * `limit` worker networks, of any installation. Every one is a bridge the
  * daemon (on macOS, its VM's vmnet too) sets up and tears down, and a daemon
  * fed them faster than it removes them stops answering. One that is already
- * there — a replacement coming back to it — costs nothing more. Only checked
- * here, so two hosts on one daemon can each pass it before either creates:
+ * there — a replacement coming back to it — costs nothing more. A host's
+ * backend lets one launch at a time through this check and its network
+ * create. Only checked here, so two hosts on one daemon can each pass it
+ * before either creates:
  * the ceiling may be passed by as many hosts as share it, never by one. The
  * reason says how many are this installation's, so an operator can tell a
  * full daemon from a full installation.

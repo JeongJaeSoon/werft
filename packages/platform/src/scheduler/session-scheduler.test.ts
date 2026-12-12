@@ -65,6 +65,7 @@ import {
   DEFAULT_PAUSED_WORKSPACE_TTL_MS,
   DEFAULT_STOPPED_WORKSPACE_TTL_MS,
   DRAIN_FINALIZE_GRACE_MS,
+  LAUNCH_STARTS_AT_ONCE,
   launchRetryDelayMs,
   reclaimNetworks,
   reclaimWorkspaces,
@@ -1053,6 +1054,17 @@ class FakeBackend implements ExecutionBackend {
         state: "running",
       };
     }
+    // As the real backend: with room counted, one launch at a time goes
+    // from the count to its network (here, its container) being there.
+    if (this.roomLimit === undefined) return this.create(intent);
+    const created = this.roomTurn.then(() => this.create(intent));
+    this.roomTurn = created.catch(() => undefined);
+    return created;
+  }
+
+  private roomTurn: Promise<unknown> = Promise.resolve();
+
+  private async create(intent: LaunchIntent): Promise<EnsureExecutionResult> {
     if (
       this.roomLimit !== undefined &&
       this.containers.size >= this.roomLimit
@@ -5615,8 +5627,9 @@ describe("a pass that launches past its time", () => {
   }
 
   /**
-   * Ten sessions in line for ten free slots, on a provider that takes three
-   * seconds to build each, under a pass interval of five.
+   * Ten sessions in line for ten free slots, with three seconds passing
+   * between one reservation and the next (the clock moves as each start goes
+   * out), under a pass interval of five.
    */
   function slowLine(options: Parameters<typeof harness>[1] = {}) {
     const clock = clockAt();
@@ -5639,7 +5652,7 @@ describe("a pass that launches past its time", () => {
   test("stops reserving two intervals after its first launch and says more; the passes after it take the rest of the line in order", async () => {
     const { line, order, records, run } = slowLine();
 
-    // Launches begin at 0, 3, 6 and 9 seconds; at 12 the ten seconds are up.
+    // Reserved at 0, 3, 6 and 9 seconds; at 12 the ten seconds are up.
     const first = await run();
     expect(first.launched).toHaveLength(4);
     expect(first.moreToLaunch).toBe(true);
@@ -5677,12 +5690,12 @@ describe("a pass that launches past its time", () => {
   });
 
   test.each([
-    // Launches begin at 0 and 5 seconds; at 10 the time is up exactly.
+    // Reserved at 0 and 5 seconds; at 10 the time is up exactly.
     [5_000, 2],
-    // At 0, 4.999 and 9.998 seconds: the third begins just inside it.
+    // At 0, 4.999 and 9.998 seconds: the third is reserved just inside it.
     [4_999, 3],
   ])(
-    "launches that take %i ms each: %i begin before two intervals of five seconds are up",
+    "reservations %i ms apart: %i are made before two intervals of five seconds are up",
     async (buildMs, launched) => {
       const clock = clockAt();
       const { backend, run, store } = harness(10, {
@@ -5802,6 +5815,204 @@ describe("a pass that launches past its time", () => {
         }),
       ).rejects.toThrow("passIntervalMs");
     }
+  });
+});
+
+describe("starts out at the provider at once", () => {
+  const AT_ONCE = LAUNCH_STARTS_AT_ONCE;
+
+  /** Holds each start `held` names at the provider until the test lets it go. */
+  function holdStarts(
+    backend: FakeBackend,
+    held: (sessionId: string) => boolean = () => true,
+  ) {
+    const gates = new Map<string, () => void>();
+    let holding = true;
+    backend.beforeCreate = async ({ sessionId }) => {
+      if (!holding || !held(sessionId)) return;
+      const gate = Promise.withResolvers<void>();
+      gates.set(sessionId, gate.resolve);
+      await gate.promise;
+    };
+    return {
+      release(sessionId: string) {
+        gates.get(sessionId)?.();
+        gates.delete(sessionId);
+      },
+      releaseAll() {
+        holding = false;
+        for (const open of gates.values()) open();
+        gates.clear();
+      },
+    };
+  }
+
+  /** Lets everything that is not held run on to where it waits. */
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  const firstOf = (line: string[]): string => {
+    const [first] = line;
+    if (first === undefined) throw new Error("empty line");
+    return first;
+  };
+
+  test("a start that hangs does not hold up the line behind it; launched stays in line order", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(10);
+    const starts = holdStarts(h.backend, (id) => id === firstOf(line));
+
+    const pass = h.run();
+    await settle();
+
+    expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual(line);
+    expect(h.backend.containers.size).toBe(9);
+
+    starts.release(firstOf(line));
+    const summary = await pass;
+
+    expect(launchedSessions(h, summary.launched)).toEqual(line);
+    expect(summary.failedLaunches).toEqual([]);
+  });
+
+  test("with as many starts out as go at once, the next in line is reserved only once one answers", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(10);
+    const starts = holdStarts(h.backend);
+
+    const pass = h.run();
+    await settle();
+
+    expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual(
+      line.slice(0, AT_ONCE),
+    );
+    expect(h.store.executions.size).toBe(AT_ONCE);
+
+    starts.release(firstOf(line));
+    await settle();
+
+    expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual(
+      line.slice(0, AT_ONCE + 1),
+    );
+    expect(h.store.executions.size).toBe(AT_ONCE + 1);
+
+    starts.releaseAll();
+    const summary = await pass;
+
+    expect(launchedSessions(h, summary.launched)).toEqual(line);
+    expect(summary.failedLaunches).toEqual([]);
+    expect(summary.waitingForRoom).toEqual([]);
+    expect(summary.moreToLaunch).toBe(false);
+  });
+
+  test.each([
+    [9_999, AT_ONCE + 1],
+    [10_000, AT_ONCE],
+  ])(
+    "the pass's time is judged after the wait for a start: %i ms spent waiting leaves %i reserved",
+    async (waitedMs, reserved) => {
+      let at = Date.parse("2026-12-12T03:00:00.000Z");
+      const h = harness(10, {
+        now: () => new Date(at),
+        passIntervalMs: 5_000,
+      });
+      const line = h.store.addUnassigned(10);
+      const starts = holdStarts(h.backend);
+
+      const pass = h.run();
+      await settle();
+      at += waitedMs;
+      starts.release(firstOf(line));
+      await settle();
+
+      expect(h.store.executions.size).toBe(reserved);
+      expect(h.backend.ensureCalls).toHaveLength(reserved);
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(summary.moreToLaunch).toBe(reserved === AT_ONCE);
+    },
+  );
+
+  test("a pass cut at its time logs what it launched once every start out has answered", async () => {
+    let at = Date.parse("2026-12-12T03:00:00.000Z");
+    const h = harness(10, { now: () => new Date(at), passIntervalMs: 5_000 });
+    const line = h.store.addUnassigned(10);
+    const starts = holdStarts(h.backend);
+
+    const pass = h.run();
+    await settle();
+    at += 10_000;
+    starts.release(firstOf(line));
+    await settle();
+    starts.releaseAll();
+    const summary = await pass;
+
+    expect(summary.moreToLaunch).toBe(true);
+    expect(launchedSessions(h, summary.launched)).toEqual(
+      line.slice(0, AT_ONCE),
+    );
+    expect(
+      h.records.filter(
+        (r) =>
+          r.message ===
+          "Launching stopped at the pass's time; the next pass goes on",
+      ),
+    ).toEqual([
+      {
+        fields: { free: 10 - AT_ONCE, launched_count: AT_ONCE },
+        level: "info",
+        message: "Launching stopped at the pass's time; the next pass goes on",
+      },
+    ]);
+  });
+
+  test("a start that fails beside one that is slow: launched and failedLaunches each keep line order", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(3);
+    const [first, second, third] = line;
+    if (!first || !second || !third) throw new Error("short line");
+    h.backend.failEnsureFor.add(second);
+    const starts = holdStarts(h.backend, (id) => id === first);
+
+    const pass = h.run();
+    await settle();
+
+    expect(h.backend.containers.size).toBe(1);
+
+    starts.release(first);
+    const summary = await pass;
+
+    expect(launchedSessions(h, summary.launched)).toEqual([first, third]);
+    expect(launchedSessions(h, summary.failedLaunches)).toEqual([second]);
+  });
+
+  test("a lock lost with starts out reserves nothing more and ends the pass only once they all answered", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(10);
+    const starts = holdStarts(h.backend);
+
+    let ended = false;
+    const pass = h.run().finally(() => {
+      ended = true;
+    });
+    await settle();
+    expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+
+    h.store.loseLock();
+    starts.release(firstOf(line));
+    await settle();
+
+    expect(h.store.executions.size).toBe(AT_ONCE);
+    expect(ended).toBe(false);
+    expect(h.store.locked).toBe(true);
+
+    starts.releaseAll();
+    await expect(pass).rejects.toThrow("pass lock connection ended");
+
+    expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+    expect(h.store.executions.size).toBe(AT_ONCE);
+    expect(h.store.locked).toBe(false);
   });
 });
 
