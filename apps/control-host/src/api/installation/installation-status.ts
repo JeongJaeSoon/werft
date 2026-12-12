@@ -5,7 +5,7 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "@werft-ai/platform";
-import type { InstallationProfile } from "../installation-profile.ts";
+import type { InstallationProfile } from "../../installation-profile.ts";
 
 /**
  * EXECUTION_WORKSPACE_QUOTA=off, as the scheduler reads it: worker workspaces

@@ -6,7 +6,10 @@ import {
 } from "./database-addresses.ts";
 import { componentHostNames } from "./installation-hosts.ts";
 
-const COMPOSE = new URL("../../../../infra/compose.core.yml", import.meta.url);
+const COMPOSE = new URL(
+  "../../../../../infra/compose.core.yml",
+  import.meta.url,
+);
 
 describe("databaseComponent", () => {
   const components = ["api", "egress-proxy", "postgres", "migrate?", "slack?"];
