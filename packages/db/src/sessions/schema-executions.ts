@@ -319,6 +319,10 @@ export const attempts = pgTable(
     // The session's model when this attempt claimed it. The attempt runs it
     // to the end, so a model move takes effect at the next claim.
     model: text(),
+    // The session's agent release when this attempt claimed it, kept beside
+    // the model for the same reason. Not a foreign key: the ALTER would lock
+    // agent_releases too. Null on an attempt from before it was recorded.
+    agentReleaseId: text("agent_release_id"),
     // When this attempt was handed its agent's memory folder to lay out, an
     // empty one too. Null for an attempt handed none: its turns hand nothing
     // in.

@@ -75,7 +75,7 @@ import {
   SessionComposer,
   SessionControls,
 } from "./session-actions.tsx";
-import { SessionChat } from "./session-chat.tsx";
+import { SessionChat, StreamRestMark } from "./session-chat.tsx";
 import {
   blockedReason,
   SessionInputNeeded,
@@ -356,6 +356,8 @@ export function SessionDetail({
             state={events.state}
             failedAttempts={events.failedAttempts}
             onReconnect={events.reconnect}
+            rest={events.rest}
+            onWake={events.wake}
             lostTurnAction={(turnId) => continueTurn(turnId)}
             {...(noApproverAction === undefined
               ? {}
@@ -485,11 +487,14 @@ export function SessionDetail({
               ) : null}
             </span>
           </h1>
-          <SessionControls
-            session={detail}
-            unavailable={unavailable}
-            refusal={refusal}
-          />
+          <div className="flex min-h-[var(--werft-control-height-sm)] flex-wrap items-center gap-x-4 gap-y-2">
+            <StreamRestMark rest={events.rest} onWake={events.wake} />
+            <SessionControls
+              session={detail}
+              unavailable={unavailable}
+              refusal={refusal}
+            />
+          </div>
         </div>
         <SessionMeta
           session={detail}

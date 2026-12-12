@@ -2286,6 +2286,48 @@ describe("게시 전 에이전트", () => {
     expect(keys[0]).toBe(keys[1] ?? "missing");
   });
 
+  test("미리보기의 실시간 연결이 쉬면 쉼 표시와 이어 받기 버튼이 나오고, 누르면 다시 잇는다", async () => {
+    const server = agentServer();
+    await saveOnly(server, CARD);
+    const opened: Request[] = [];
+    renderAt(DETAIL, {
+      ...meOk,
+      ...server.routes,
+      ...previewSession(),
+      [`GET /v1/sessions/${PREVIEW_SESSION}/events`]: (request: Request) => {
+        opened.push(request);
+        if (opened.length === 1)
+          return new Response(": rested\n\n", {
+            headers: { "content-type": "text/event-stream" },
+          });
+        return new Promise<Response>((_, reject) =>
+          request.signal.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        );
+      },
+    });
+    const user = await setupUser();
+    const notice = (
+      await screen.findByText("아직 게시하지 않았습니다")
+    ).closest("[data-status=unpublished]") as HTMLElement;
+    await user.click(
+      within(notice).getByRole("button", { name: "미리 써 보기" }),
+    );
+    const preview = await screen.findByRole("dialog");
+    await user.type(within(preview).getByLabelText("보낼 메시지"), "처음");
+    await user.click(within(preview).getByRole("button", { name: "보내기" }));
+    expect(await within(preview).findByText("실시간 쉬는 중")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(opened).toHaveLength(1);
+
+    await user.click(
+      within(preview).getByRole("button", { name: "이어 받기" }),
+    );
+    await waitFor(() => expect(opened).toHaveLength(2));
+    expect(await within(preview).findByText("이어 받는 중")).toBeTruthy();
+  });
+
   test("바뀐 것 없이 저장만 하고 미리 써 보기는 켜져 있는 릴리스로 미리보기를 연다", async () => {
     const server = agentServer();
     await seedRelease(server);

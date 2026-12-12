@@ -976,7 +976,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     },
   });
   expect(permissions).toEqual({ contents: "read" });
-  expect(Object.keys(jobs)).toEqual(["report", "conformance-daily"]);
+  expect(Object.keys(jobs)).toEqual(["report", "daily-suites"]);
   const report = jobs.report;
   // A cancelled push run too: a job may have failed before a newer push
   // cancelled it. main-failure-body.sh exits 3 when none did.
@@ -1033,8 +1033,8 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   expect(report3(1).code).toBe(1);
   expect(report3(2).code).toBe(2);
 
-  // The daily conformance run: a manual CI run the bot started, its own issue.
-  const daily = jobs["conformance-daily"];
+  // The daily suite runs: manual CI runs the bot started, their own issue.
+  const daily = jobs["daily-suites"];
   expect(daily?.if).toBe(
     [
       "github.event.workflow_run.name == 'CI'",
@@ -1058,15 +1058,63 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md',
   );
   expect(dailyStep?.run).toContain(
-    'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: daily conformance failed on main" body.md',
+    'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md',
   );
+  // One line per failed suite, read from the failed job lines.
+  const dailyBody = (failed: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "daily-suites-issue-"));
+    try {
+      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
+      const lines = failed.map((name) => `echo '- [${name}](https://x/1)'`);
+      for (const [name, script] of [
+        [
+          "main-failure-body.sh",
+          [
+            "echo '<!-- ci-main-failure -->'",
+            "echo 'Failed jobs:'",
+            ...lines,
+          ].join("\n"),
+        ],
+        ["upsert-ci-issue.sh", 'cat "$3"'],
+      ] as const) {
+        writeFileSync(join(dir, ".github/scripts", name), script, {
+          mode: 0o755,
+        });
+      }
+      const out = Bun.spawnSync(["bash", "-e", "-c", dailyStep?.run ?? ""], {
+        cwd: dir,
+      });
+      expect(out.exitCode).toBe(0);
+      return out.stdout
+        .toString()
+        .split("\n")
+        .filter((l) => l.startsWith("- failed:"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  expect(
+    dailyBody([
+      "e2e (scenario 2/3)",
+      "e2e",
+      "quickstart (docs/quickstart.md)",
+      "workspace-quota",
+      "conformance (claude_agent_sdk)",
+      "e2e-like x",
+    ]),
+  ).toEqual(
+    ["conformance", "e2e", "quickstart", "workspace-quota"].map(
+      (s) =>
+        `- failed: \`${s}\`; reproduce with \`gh workflow run ci.yml --ref main -f only=${s}\``,
+    ),
+  );
+  expect(dailyBody(["changes"])).toEqual([
+    "- failed: no suite job listed; see the failed jobs below",
+  ]);
 });
 
-describe("the daily conformance run", () => {
-  const file = join(
-    import.meta.dir,
-    "../.github/workflows/conformance-daily.yml",
-  );
+describe("the daily suite runs", () => {
+  const file = join(import.meta.dir, "../.github/workflows/daily-suites.yml");
   const daily = Bun.YAML.parse(readFileSync(file, "utf8")) as {
     on: Record<string, unknown>;
     permissions: Record<string, string>;
@@ -1083,7 +1131,7 @@ describe("the daily conformance run", () => {
     });
     expect(daily.permissions).toEqual({});
     expect(daily.concurrency).toEqual({
-      group: "conformance-daily",
+      group: "daily-suites",
       "cancel-in-progress": false,
     });
     expect(Object.keys(daily.jobs)).toEqual(["dispatch", "report-failure"]);
@@ -1098,7 +1146,7 @@ describe("the daily conformance run", () => {
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).not.toContain("${{");
     expect(report?.steps.at(-1)?.run).toContain(
-      'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: daily conformance failed on main" body.md',
+      'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md',
     );
     expect(readFileSync(file, "utf8")).not.toMatch(
       /packages:|id-token:|docker login|ghcr\.io/,
@@ -1142,23 +1190,36 @@ describe("the daily conformance run", () => {
     expect(names).toContain(`conformance (\${{ matrix.engine }})`);
   });
 
-  // The step against a fake `gh` whose ci.yml runs come from a file.
-  function dispatchWith(runs: unknown, jobs: string[], fail = false) {
-    const dir = mkdtempSync(join(tmpdir(), "conformance-daily-"));
+  // The step against a fake `gh` whose ci.yml runs come from a file; a
+  // dispatch whose `only` is listed in `refuse` fails.
+  type Row = {
+    name: string;
+    conclusion: string;
+    steps?: { name: string; conclusion: string }[];
+  };
+  function dispatchWith(
+    runs: unknown,
+    jobs: Row[],
+    fail = false,
+    refuse: string[] = [],
+  ) {
+    const dir = mkdtempSync(join(tmpdir(), "daily-suites-"));
     try {
       mkdirSync(join(dir, "bin"));
       writeFileSync(join(dir, "runs.json"), JSON.stringify(runs));
+      writeFileSync(join(dir, "jobs.json"), JSON.stringify({ jobs }));
       writeFileSync(
-        join(dir, "jobs.json"),
-        JSON.stringify({
-          jobs: jobs.map((name) => ({ name, conclusion: "success" })),
-        }),
+        join(dir, "refuse"),
+        refuse.map((o) => `only=${o}\n`).join(""),
       );
       writeFileSync(
         join(dir, "bin/gh"),
         `#!/usr/bin/env bash
 echo "$*" >>"$FAKE/calls"
-[ "$1" = workflow ] && exit 0
+if [ "$1" = workflow ]; then
+  for arg in "$@"; do grep -qxF -- "$arg" "$FAKE/refuse" && exit 1; done
+  exit 0
+fi
 shift
 q=.
 while [ $# -gt 0 ]; do
@@ -1194,32 +1255,71 @@ esac
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const started =
-    "workflow run ci.yml --ref main -f only=conformance -f allow_parallel=true";
+  const suites = ["conformance", "e2e", "quickstart", "workspace-quota"];
+  const started = (only: string) =>
+    `workflow run ci.yml --ref main -f only=${only} -f allow_parallel=true`;
   const run = { id: 5, head_sha: "a".repeat(40), event: "workflow_dispatch" };
-  const all = ["claude_agent_sdk"].map((e) => `conformance (${e})`);
+  const passed = (name: string, step: string): Row => ({
+    name,
+    conclusion: "success",
+    steps: [{ name: step, conclusion: "success" }],
+  });
+  const rows: Record<string, Row[]> = {
+    conformance: [
+      { name: "conformance (claude_agent_sdk)", conclusion: "success" },
+    ],
+    e2e: [1, 2, 3].map((n) =>
+      passed(`e2e (scenario ${n}/3)`, "Alpha path against the compose stack"),
+    ),
+    quickstart: ["docs/quickstart.md", "reference/api-guide.mdx"].map((g) =>
+      passed(`quickstart (${g})`, g),
+    ),
+    "workspace-quota": [
+      passed(
+        "workspace-quota",
+        "Workspace suite against a quota-capable daemon",
+      ),
+    ],
+  };
+  const all = suites.flatMap((s) => rows[s] ?? []);
 
-  test("starts ci.yml only=conformance on main when the head has not passed it", () => {
+  test("starts each suite's manual ci.yml run on main when the head has not passed it", () => {
     const r = dispatchWith({ workflow_runs: [] }, []);
     expect(r.code).toBe(0);
-    expect(r.calls).toContain(started);
+    for (const only of suites) expect(r.calls).toContain(started(only));
     expect(r.out).not.toContain("::error::");
   });
 
-  test("does not run again where the head passed on every engine", () => {
+  test("does not run a suite again where the head passed it", () => {
     const r = dispatchWith({ workflow_runs: [run] }, all);
     expect(r.code).toBe(0);
     expect(r.calls).not.toContain("workflow run");
     expect(r.out).toContain("conformance: passed in ci.yml run 5");
+    expect(r.out).toContain("workspace-quota: passed in ci.yml run 5");
+    const some = dispatchWith({ workflow_runs: [run] }, [
+      ...(rows.conformance ?? []),
+      ...(rows.quickstart ?? []),
+    ]);
+    expect(some.code).toBe(0);
+    expect(some.calls).not.toContain(started("conformance"));
+    expect(some.calls).not.toContain(started("quickstart"));
+    expect(some.calls).toContain(started("e2e"));
+    expect(some.calls).toContain(started("workspace-quota"));
   });
 
-  test("an engine missing, or a lookup that fails, runs it", () => {
+  test("a job missing, or a lookup that fails, runs it", () => {
     expect(
       dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
-    ).toContain(started);
-    expect(dispatchWith({ workflow_runs: [run] }, all, true).calls).toContain(
-      started,
-    );
+    ).toContain(started("workspace-quota"));
+    const lookup = dispatchWith({ workflow_runs: [run] }, all, true);
+    for (const only of suites) expect(lookup.calls).toContain(started(only));
+  });
+
+  test("a refused dispatch still starts the others, then fails the job", () => {
+    const r = dispatchWith({ workflow_runs: [] }, [], false, ["e2e"]);
+    expect(r.code).toBe(1);
+    for (const only of suites) expect(r.calls).toContain(started(only));
+    expect(r.out).toContain("::error::could not start ci.yml for: e2e");
   });
 });
 

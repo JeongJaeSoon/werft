@@ -22,12 +22,14 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 
-const workflows = readdirSync(dir)
-  .filter((file) => /\.ya?ml$/.test(file))
-  .map((file) => ({
-    file,
-    workflow: Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as Workflow,
-  }));
+// GitHub runs both extensions, and only the files directly in the directory.
+const workflowFiles = (from: string) =>
+  readdirSync(from).filter((file) => /\.ya?ml$/.test(file));
+
+const workflows = workflowFiles(dir).map((file) => ({
+  file,
+  workflow: Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as Workflow,
+}));
 
 const PR_ONLY_CANCEL = "${{ github.event_name == 'pull_request' }}";
 
@@ -559,5 +561,78 @@ describe("ci.yml main push group", () => {
         waits: !prompt.has(name),
       });
     }
+  });
+});
+
+// pull_request_target runs a pull request's workflow with the repository's
+// token and secrets, so no workflow may be triggered by it.
+const triggersOf = (text: string): string[] => {
+  const on = (Bun.YAML.parse(text) as { on?: unknown }).on;
+  if (typeof on === "string") return [on];
+  if (Array.isArray(on)) return on.map(String);
+  return on && typeof on === "object" ? Object.keys(on) : [];
+};
+const usesPullRequestTarget = (text: string) =>
+  triggersOf(text).includes("pull_request_target");
+const offendersIn = (from: string) =>
+  workflowFiles(from).filter((file) =>
+    usesPullRequestTarget(readFileSync(join(from, file), "utf8")),
+  );
+// Outside .github/workflows, so GitHub never runs these.
+const fixtures = join(import.meta.dir, "fixtures", "workflows-pr-target");
+
+describe("no workflow runs on pull_request_target", () => {
+  test("the workflows directory is read, not an empty or wrong path", () => {
+    expect(workflows.length).toBeGreaterThan(0);
+    expect(workflows.map((w) => w.file)).toContain("ci.yml");
+  });
+
+  test("no workflow file lists it under `on`", () => {
+    expect(offendersIn(dir)).toEqual([]);
+  });
+
+  test("a .yaml file is checked like a .yml one, and a clean file is not named", () => {
+    expect(offendersIn(fixtures)).toEqual(["pull-request-target.yaml"]);
+  });
+
+  test("a subdirectory is not read, as GitHub does not run its files", () => {
+    expect(workflowFiles(fixtures).sort()).toEqual([
+      "clean.yml",
+      "pull-request-target.yaml",
+    ]);
+  });
+
+  test("the check refuses it in the string, list and map forms of `on`", () => {
+    expect(usesPullRequestTarget("on: pull_request_target\njobs: {}\n")).toBe(
+      true,
+    );
+    expect(
+      usesPullRequestTarget("on: [push, pull_request_target]\njobs: {}\n"),
+    ).toBe(true);
+    expect(
+      usesPullRequestTarget("on:\n  - push\n  - pull_request_target\n"),
+    ).toBe(true);
+    expect(
+      usesPullRequestTarget(
+        "on:\n  push:\n    branches: [main]\n  pull_request_target:\n    types: [opened]\n",
+      ),
+    ).toBe(true);
+    expect(usesPullRequestTarget("on:\n  pull_request_target:\n")).toBe(true);
+  });
+
+  test("the check passes the triggers that look close", () => {
+    expect(usesPullRequestTarget("on: pull_request\n")).toBe(false);
+    expect(usesPullRequestTarget("on: [push, workflow_dispatch]\n")).toBe(
+      false,
+    );
+    expect(
+      usesPullRequestTarget("on:\n  pull_request:\n  workflow_run:\n"),
+    ).toBe(false);
+    // The name inside a job is not a trigger.
+    expect(
+      usesPullRequestTarget(
+        "on: push\njobs:\n  a:\n    steps:\n      - run: echo pull_request_target\n",
+      ),
+    ).toBe(false);
   });
 });

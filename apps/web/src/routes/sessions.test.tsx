@@ -104,6 +104,11 @@ class FakeEventStream {
       `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(envelope)}\n\n`,
     );
   }
+  /** The server lets this stream rest for the person's busier ones. */
+  rest() {
+    this.live?.push(": rested\n\n");
+    this.drop();
+  }
   /** The connection ends; the screen reconnects with Last-Event-ID. */
   drop() {
     this.live?.end();
@@ -2220,6 +2225,139 @@ describe("session detail", () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByText("미리보기")).toBeNull();
+  });
+
+  test("a tab whose stream was put to rest says so quietly, and catches up once it is seen", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    const tab = (next: DocumentVisibilityState) => {
+      visibility = next;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    };
+    try {
+      renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_1", "assistant", {
+          type: "assistant",
+          text: "Before the rest",
+        }),
+      );
+      expect(await screen.findByText("Before the rest")).toBeTruthy();
+
+      tab("hidden");
+      act(() => stream.rest());
+      const mark = await screen.findByText("실시간 쉬는 중");
+      expect(mark.getAttribute("role")).toBe("status");
+      const note = document.getElementById(
+        mark.getAttribute("aria-describedby") ?? "",
+      );
+      expect(note?.textContent).toBe(
+        "열린 탭이 많아, 한동안 새 소식이 없던 이 탭의 실시간 연결을 쉬고 있습니다. 이어 받기를 누르거나 이 탭에 입력하면 다시 이어집니다.",
+      );
+      // Nothing raised: the conversation stays as it was.
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("button", { name: "다시 연결" })).toBeNull();
+      expect(screen.queryByText("이벤트 연결이 끊겼습니다.")).toBeNull();
+      expect(screen.getByText("Before the rest")).toBeTruthy();
+      // Hidden still, whatever the page says meanwhile: only coming into
+      // view wakes a hidden tab.
+      tab("hidden");
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(stream.requests).toHaveLength(1);
+
+      tab("visible");
+      expect(await screen.findByText("이어 받는 중")).toBeTruthy();
+      expect(screen.queryByText("실시간 쉬는 중")).toBeNull();
+      await waitFor(() => expect(stream.requests).toHaveLength(2));
+      expect(stream.requests[1]?.headers.get("last-event-id")).toBe("ev_1");
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_2", "assistant", {
+          type: "assistant",
+          text: "While it rested",
+        }),
+      );
+      expect(await screen.findByText("While it rested")).toBeTruthy();
+      await waitFor(() =>
+        expect(screen.queryByText("이어 받는 중")).toBeNull(),
+      );
+      expect(screen.getAllByText("Before the rest")).toHaveLength(1);
+    } finally {
+      visibility = "visible";
+    }
+  });
+
+  describe("a tab in view whose stream was put to rest", () => {
+    // Rested while in view, as when the person's tabs sit in other windows.
+    async function restedInView() {
+      const view = renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_1", "assistant", {
+          type: "assistant",
+          text: "Before the rest",
+        }),
+      );
+      expect(await screen.findByText("Before the rest")).toBeTruthy();
+      act(() => stream.rest());
+      await screen.findByText("실시간 쉬는 중");
+      return view;
+    }
+    const caughtUp = async () => {
+      await waitFor(() => expect(stream.requests).toHaveLength(2));
+      expect(stream.requests[1]?.headers.get("last-event-id")).toBe("ev_1");
+      await act(async () => stream.open());
+      await waitFor(() =>
+        expect(screen.queryByText("이어 받는 중")).toBeNull(),
+      );
+      expect(screen.queryByText("실시간 쉬는 중")).toBeNull();
+    };
+
+    test("stays resting by itself, and the button catches it up", async () => {
+      await restedInView();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(stream.requests).toHaveLength(1);
+      const user = await setupUser();
+      await user.click(screen.getByRole("button", { name: "이어 받기" }));
+      await caughtUp();
+      expect(screen.queryByRole("button", { name: "이어 받기" })).toBeNull();
+    });
+
+    test("its window gaining focus catches it up", async () => {
+      await restedInView();
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await caughtUp();
+    });
+
+    test("typing in it catches it up", async () => {
+      await restedInView();
+      fireEvent.input(screen.getByRole("textbox", { name: "다음 지시" }), {
+        target: { value: "n" },
+      });
+      await caughtUp();
+    });
+
+    test("sending from it catches it up", async () => {
+      await restedInView();
+      const field = screen.getByRole("textbox", { name: "다음 지시" });
+      const form = field.closest("form");
+      if (!form) throw new Error("the composer has no form");
+      fireEvent.submit(form);
+      await caughtUp();
+    });
   });
 
   test("shows status, cost, pending requests and streamed events", async () => {

@@ -175,11 +175,13 @@ describe("settings an older deployment may still pass", () => {
 });
 
 describe("slackEnvWarnings", () => {
+  const TEST_PROFILE = { INSTALLATION_PROFILE: "test" };
+
   test("a clean installation is silent", () => {
     expect(slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN })).toEqual([]);
   });
 
-  test("a mock override warns once, whatever host it names, Slack's own and the mock's included", () => {
+  test("on a test installation a mock override warns once, whatever host it names, Slack's own and the mock's included", () => {
     for (const value of [
       "http://mock-slack:4020",
       "https://slack.com",
@@ -190,6 +192,7 @@ describe("slackEnvWarnings", () => {
           CONSOLE_ORIGIN: ORIGIN,
           MOCK_SLACK_API_URL: `${value}/api`,
           MOCK_SLACK_OIDC_ISSUER: value,
+          ...TEST_PROFILE,
         }),
       ).toEqual([
         "Mock Slack override in use: MOCK_SLACK_API_URL, MOCK_SLACK_OIDC_ISSUER. It is for the mock Slack test stack only; remove it from operational config",
@@ -199,10 +202,46 @@ describe("slackEnvWarnings", () => {
       slackEnvWarnings({
         CONSOLE_ORIGIN: ORIGIN,
         MOCK_SLACK_OIDC_ISSUER: "http://mock-slack:4020",
+        ...TEST_PROFILE,
       }),
     ).toEqual([
       "Mock Slack override in use: MOCK_SLACK_OIDC_ISSUER. It is for the mock Slack test stack only; remove it from operational config",
     ]);
+  });
+
+  test("on a production installation a mock override stops the API and the Slack role, naming it and never the value", () => {
+    const mocks = {
+      MOCK_SLACK_API_URL: "https://slack-proxy.example/canary-api",
+      MOCK_SLACK_OIDC_ISSUER: "https://slack-proxy.example/canary-issuer",
+    };
+    const refusal = (run: () => unknown) => {
+      try {
+        run();
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return "";
+    };
+    for (const profile of [{}, { INSTALLATION_PROFILE: "production" }]) {
+      expect(
+        refusal(() =>
+          slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN, ...mocks, ...profile }),
+        ),
+      ).toBe(
+        "MOCK_SLACK_API_URL, MOCK_SLACK_OIDC_ISSUER are for test stacks only and this installation is production (INSTALLATION_PROFILE): remove them from its configuration",
+      );
+      expect(refusal(() => slackApiUrlWarnings({ ...mocks, ...profile }))).toBe(
+        "MOCK_SLACK_API_URL is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+    }
+    // Empty, as a compose file passes an unset one, is no override.
+    expect(
+      slackEnvWarnings({
+        CONSOLE_ORIGIN: ORIGIN,
+        MOCK_SLACK_API_URL: "",
+        MOCK_SLACK_OIDC_ISSUER: "",
+      }),
+    ).toEqual([]);
   });
 
   test("the Slack role's warnings name the API address only", () => {
@@ -210,6 +249,7 @@ describe("slackEnvWarnings", () => {
       slackApiUrlWarnings({
         MOCK_SLACK_API_URL: "http://mock-slack:4020/api",
         MOCK_SLACK_OIDC_ISSUER: "http://mock-slack:4020",
+        ...TEST_PROFILE,
       }),
     ).toEqual([
       "Mock Slack override in use: MOCK_SLACK_API_URL. It is for the mock Slack test stack only; remove it from operational config",
@@ -232,35 +272,30 @@ describe("slackEnvWarnings", () => {
     "MOCK_SLACK_API_URL",
     "MOCK_SLACK_OIDC_ISSUER",
   ] as const;
-  // A value that is part of the warning text itself, such as a setting's name,
-  // shows up in a warning without leaking: it would fail the property falsely,
-  // so it is not generated.
-  const WARNING_TEXT = [
-    "Ignored removed settings: SLACK_OIDC_REDIRECT_URI, SLACK_OIDC_CLIENT_ID, SLACK_OIDC_CLIENT_SECRET, SLACK_API_URL, SLACK_OIDC_ISSUER",
-    "Mock Slack override in use: MOCK_SLACK_API_URL, MOCK_SLACK_OIDC_ISSUER. It is for the mock Slack test stack only; remove it from operational config",
-  ].join("\n");
-  // A value's whole text, and each run of letters and digits in it that the
-  // warning text does not hold anyway: a warning that showed only part of a
-  // value (a URL's host or password, one of its lines) fails as well.
-  const partsOf = (set: string) =>
-    [set, ...(set.match(/[A-Za-z0-9]+/g) ?? [])].filter(
-      (part) => !WARNING_TEXT.includes(part),
-    );
+  const warningsOf = (
+    env: Partial<Record<(typeof SETTINGS)[number], string>>,
+  ) => [
+    ...slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN, ...env, ...TEST_PROFILE }),
+    ...slackApiUrlWarnings({ ...env, ...TEST_PROFILE }),
+  ];
+  // A value can be part of the fixed warning text ("L." in "MOCK_SLACK_API_URL.
+  // It"), so the text is not searched for the value. The warnings are compared
+  // with those of the same settings holding a placeholder: they differ only if
+  // a value, or any part of one, reached the text.
+  const PLACEHOLDER = "\u0001placeholder\u0001";
   const word = fc.stringMatching(/^[a-z0-9-]{1,12}$/);
-  const value = fc
-    .oneof(
-      fc.webUrl({ withQueryParameters: true, withFragments: true }),
-      fc
-        .tuple(word, word, fc.domain())
-        .map(
-          ([user, password, host]) => `https://${user}:${password}@${host}/api`,
-        ),
-      fc
-        .array(fc.string({ minLength: 1 }), { minLength: 2, maxLength: 3 })
-        .map((lines) => lines.join("\n")),
-      fc.string({ minLength: 1 }),
-    )
-    .filter((text) => !WARNING_TEXT.includes(text));
+  const value = fc.oneof(
+    fc.webUrl({ withQueryParameters: true, withFragments: true }),
+    fc
+      .tuple(word, word, fc.domain())
+      .map(
+        ([user, password, host]) => `https://${user}:${password}@${host}/api`,
+      ),
+    fc
+      .array(fc.string({ minLength: 1 }), { minLength: 2, maxLength: 3 })
+      .map((lines) => lines.join("\n")),
+    fc.string({ minLength: 1 }),
+  );
 
   test("no warning carries a value, whatever the settings hold", () => {
     assertProperty(
@@ -273,19 +308,24 @@ describe("slackEnvWarnings", () => {
           { requiredKeys: [] },
         ),
         (env: Partial<Record<(typeof SETTINGS)[number], string>>) => {
-          const text = [
-            ...slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN, ...env }),
-            ...slackApiUrlWarnings(env),
-          ].join("\n");
-          for (const set of Object.values(env)) {
-            for (const part of partsOf(set)) {
-              expect(text).not.toContain(part);
-            }
-          }
+          const placeholders = Object.fromEntries(
+            Object.keys(env).map((name) => [name, PLACEHOLDER]),
+          );
+          expect(warningsOf(env)).toEqual(warningsOf(placeholders));
         },
       ),
       {
         examples: [
+          // Found by the daily run (seed 701582428): "L." is in the fixed text
+          // "MOCK_SLACK_API_URL. It is"; "R." is in "MOCK_SLACK_OIDC_ISSUER. It".
+          [
+            {
+              SLACK_OIDC_CLIENT_SECRET: "L.",
+              MOCK_SLACK_API_URL: "https://a.aa/api",
+            },
+          ],
+          [{ MOCK_SLACK_API_URL: "L." }],
+          [{ MOCK_SLACK_OIDC_ISSUER: "R." }],
           [
             {
               SLACK_OIDC_REDIRECT_URI: "https://old.example/canary-redirect",
@@ -308,14 +348,37 @@ describe("slackApiUrlFrom", () => {
   test("defaults to Slack and takes a local mock over plain http", () => {
     expect(slackApiUrlFrom({})).toBe("https://slack.com/api");
     expect(
-      slackApiUrlFrom({ MOCK_SLACK_API_URL: "http://mock-slack:4020/api/" }),
+      slackApiUrlFrom({
+        MOCK_SLACK_API_URL: "http://mock-slack:4020/api/",
+        INSTALLATION_PROFILE: "test",
+      }),
     ).toBe("http://mock-slack:4020/api");
   });
 
   test("plain http elsewhere would send tokens in clear text", () => {
     expect(() =>
-      slackApiUrlFrom({ MOCK_SLACK_API_URL: "http://slack.example/api" }),
+      slackApiUrlFrom({
+        MOCK_SLACK_API_URL: "http://slack.example/api",
+        INSTALLATION_PROFILE: "test",
+      }),
     ).toThrow("MOCK_SLACK_API_URL must be https (http only for a local mock)");
+  });
+
+  test("a production installation refuses the override for every reader, naming it without the value", () => {
+    for (const profile of [{}, { INSTALLATION_PROFILE: "production" }]) {
+      let message = "";
+      try {
+        slackApiUrlFrom({
+          ...profile,
+          MOCK_SLACK_API_URL: "https://slack-proxy.example/api",
+        });
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toBe(
+        "MOCK_SLACK_API_URL is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+    }
   });
 });
 

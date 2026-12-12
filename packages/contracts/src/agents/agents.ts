@@ -180,9 +180,9 @@ export type McpStart = z.infer<typeof mcpStartSchema>;
 
 /**
  * How many workspace servers a reader older than SESSION_WORKSPACE_MCP_SERVERS_MAX
- * takes from a snapshot or a claim. Agents are no longer held to it.
+ * takes from a snapshot or a claim. Agents are not held to it.
  */
-export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
+export const LEGACY_WORKER_MCP_SERVERS = 8;
 
 /**
  * How many workspace servers a reader older than SESSION_EXTENSIONS_BYTES
@@ -190,7 +190,7 @@ export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
  * read a larger snapshot as no servers, and its worker refuses a claim with
  * more, so a claim that holds more (or names servers left out) goes only to
  * a worker that announced `workspace_mcp_ordered`. A claim of more than
- * AGENT_WORKSPACE_MCP_SERVERS_MAX still also needs `workspace_mcp_wide`.
+ * LEGACY_WORKER_MCP_SERVERS still also needs `workspace_mcp_wide`.
  */
 export const SESSION_WORKSPACE_MCP_SERVERS_MAX = 64;
 
