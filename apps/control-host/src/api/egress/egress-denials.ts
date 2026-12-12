@@ -1,8 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import { z } from "zod";
+import { listenerProblem } from "../listener-problem.ts";
 
 /**
  * Where the egress proxy reports a destination its forward port refused,
@@ -44,19 +46,17 @@ export type EgressDenialRecorder = (report: {
   port: number;
 }) => Promise<{ outcome: string }>;
 
-function problem(status: number, code: string, message: string): Response {
-  return Response.json({ error: { code, message } }, { status });
-}
-
 export function createEgressDenialHandler(deps: {
   record: EgressDenialRecorder;
   logger: StructuredLogger;
   token: string;
 }): (request: Request) => Promise<Response> {
   const expected = hashToken(`Bearer ${deps.token}`);
+  const problem = (status: number, code: ApiErrorCode, message: string) =>
+    listenerProblem(deps.logger, status, code, message);
   return async (request) => {
     if (request.method !== "POST") {
-      return problem(405, "METHOD_NOT_ALLOWED", "POST only");
+      return problem(405, "BAD_REQUEST", "POST only");
     }
     // Compared as digests, as the authorizer does.
     if (
@@ -79,11 +79,11 @@ export function createEgressDenialHandler(deps: {
     try {
       body = JSON.parse(text);
     } catch {
-      return problem(400, "VALIDATION_ERROR", "Body is not JSON");
+      return problem(400, "BAD_REQUEST", "Body is not JSON");
     }
     const parsed = reportSchema.safeParse(body);
     if (!parsed.success) {
-      return problem(400, "VALIDATION_ERROR", "Not an egress denial report");
+      return problem(400, "BAD_REQUEST", "Not an egress denial report");
     }
     const { token, host, port } = parsed.data;
     try {
@@ -99,7 +99,7 @@ export function createEgressDenialHandler(deps: {
       deps.logger.warn("Egress denial not recorded", {
         error: error instanceof Error ? error.message : String(error),
       });
-      return problem(503, "STORAGE_UNAVAILABLE", "Denial not recorded");
+      return problem(503, "BACKEND_UNAVAILABLE", "Denial not recorded");
     }
     // Whatever became of it: the proxy has nothing to do with the answer.
     return new Response(null, { status: 204 });
