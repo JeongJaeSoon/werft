@@ -697,6 +697,7 @@ const NOTICE_FOR: Record<
   self_approval: "noRight",
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
+  cleaned_up: "outOfShare",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   last_admin: "noRight",
