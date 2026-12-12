@@ -78,7 +78,7 @@ PR이 어느 domain을 돌리는지도 같은 파일이 정한다(`integration-j
 - `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
 - `workspace-quota`가 돌리는 시험 파일 두 개는 바뀌면 제품 입력으로 본다. 그 시험의 quota 갈래는 이 job에서만 돈다.
 - 다음 경로가 바뀌면 모든 domain과 `e2e`, `quickstart`가 돈다: `.github/` 아래, lockfile, `scripts/bun-install.sh`, `package.json`, 루트의 문서 아닌 파일, `packages/contracts/`, `packages/db/migrations/`, 어느 목록도 분류하지 않은 디렉터리.
-- `policy`는 저장소의 소스와 문서를 경로로 읽는 정책 시험, 생성물 일치(`docs/openapi.json`, `packages/client/src/schema.gen.ts`), 번들 예산 시험을 맡는다. 서비스 없이 돌고, 문서가 아닌 변경이면 늘 돈다. web console만 바꾼 변경에서는 `check (<묶음>)`이 이 시험들을 돈다.
+- `policy`는 저장소의 소스와 문서를 경로로 읽는 정책 시험, 생성물 일치(`docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`), 번들 예산 시험을 맡는다. 서비스 없이 돌고, 문서가 아닌 변경이면 늘 돈다. web console만 바꾼 변경에서는 `check (<묶음>)`이 이 시험들을 돈다.
 - `worker`는 workflow·스크립트를 읽는 도구 시험을 맡아서, 지금은 문서가 아닌 변경이면 늘 돈다.
 
 | domain | job 수 | 서비스 |

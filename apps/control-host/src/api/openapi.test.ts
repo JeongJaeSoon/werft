@@ -12,7 +12,9 @@ import {
   API_REFERENCE_OUTPUT_PATH,
   generatedOutputs,
   OPENAPI_OUTPUT_PATH,
+  RESPONSE_SCHEMAS_OUTPUT_PATH,
   renderApiReferenceDocument,
+  renderResponseSchemas,
   renderScalarAsset,
   SCALAR_ASSET_OUTPUT_PATH,
 } from "../../scripts/generate-openapi.ts";
@@ -200,11 +202,12 @@ describe("OpenAPI document", () => {
     expect(scalarAsset).not.toContain("./chunks/");
   });
 
-  test("the generator covers JSON, HTML and Scalar, and --check passes on a fresh tree", () => {
+  test("the generator covers JSON, HTML, Scalar and the core response table, and --check passes on a fresh tree", () => {
     expect(generatedOutputs().map((output) => output.path)).toEqual([
       OPENAPI_OUTPUT_PATH,
       API_REFERENCE_OUTPUT_PATH,
       SCALAR_ASSET_OUTPUT_PATH,
+      RESPONSE_SCHEMAS_OUTPUT_PATH,
     ]);
     const check = Bun.spawnSync(
       [process.execPath, "scripts/generate-openapi.ts", "--check"],
@@ -212,6 +215,61 @@ describe("OpenAPI document", () => {
     );
     expect(check.stderr.toString()).toBe("");
     expect(check.exitCode).toBe(0);
+  });
+
+  test("the core response table refuses a component that is no contracts export", () => {
+    const paths = {
+      "/v1/fake": {
+        get: {
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/FakeResponse" },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    expect(() =>
+      renderResponseSchemas(paths, { FakeResponse: { fake: true } }),
+    ).toThrow(
+      "GET /v1/fake answers with component FakeResponse, which is no export of @werft-ai/contracts or @werft-ai/contracts/execution-queue",
+    );
+  });
+
+  test("the core response table holds every 2xx JSON operation of the document, each as its component's schema", async () => {
+    type Body = { content?: Record<string, { schema?: { $ref?: string } }> };
+    const components: Record<string, unknown> = OPENAPI_COMPONENT_SCHEMAS;
+    const table = (
+      (await import(RESPONSE_SCHEMAS_OUTPUT_PATH)) as {
+        responseSchemas: Record<string, unknown>;
+      }
+    ).responseSchemas;
+    const expected = new Map<string, unknown>();
+    for (const [key, { responses }] of operations()) {
+      const [method, path] = key.split(" ");
+      const operation = `${method?.toUpperCase()} ${path}`;
+      if (operation === "GET /v1/openapi.json") continue;
+      const success = Object.entries(responses).find(([status]) =>
+        status.startsWith("2"),
+      )?.[1] as Body | undefined;
+      const schema = success?.content?.["application/json"]?.schema;
+      if (!schema) continue;
+      expect(schema.$ref, `${operation} answers with an inline schema`).toMatch(
+        /^#\/components\/schemas\//,
+      );
+      expected.set(
+        operation,
+        components[(schema.$ref ?? "").replace("#/components/schemas/", "")],
+      );
+    }
+    expect(Object.keys(table).sort()).toEqual([...expected.keys()].sort());
+    for (const [operation, schema] of expected) {
+      expect(table[operation], operation).toBe(schema);
+    }
   });
 
   test("groups every operation under exactly one declared tag", () => {
