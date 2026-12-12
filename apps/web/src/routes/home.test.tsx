@@ -1401,8 +1401,8 @@ describe("홈 요약", () => {
     );
   });
 
-  test("2분 넘게 답을 기다리는 부른 글이 있으면 설치 관리자의 홈에 그 수와 가장 오래된 글을 받은 때를 알린다", async () => {
-    renderAt("/", {
+  const mentionsWaitingAt = (count: number) =>
+    ({
       ...homeRoutes(),
       "GET /v1/limits": () =>
         json(200, {
@@ -1410,19 +1410,31 @@ describe("홈 요약", () => {
           usage: {
             ...limits.usage,
             mentions_waiting: {
-              count: 2,
+              count,
               oldest_received_at: new Date(
                 Date.now() - 10 * 60_000,
               ).toISOString(),
             },
           },
         }),
-    });
+    }) as const;
+
+  test("2분이 지나도록 답을 기다리는 부른 글이 있으면 설치 관리자의 홈에 그 수와 가장 오래된 글을 받은 때를 알리고, 차례를 기다리는 중일 수도 런타임이 멈췄을 수도 있다고 말한다", async () => {
+    renderAt("/", mentionsWaitingAt(2));
     const title = await screen.findByText("부른 글이 답을 기다리고 있습니다");
     // The page's minute is rounded, so ten minutes may read as nine.
     expect(title.parentElement?.textContent).toMatch(
-      /Slack에서 에이전트를 부른 글 2개가 2분 넘게 답을 기다리고 있습니다\. 가장 오래된 글은 (9|10)분 전에 받았습니다\. 대화 런타임이 돌고 있는지 확인하세요\.$/,
+      /Slack에서 에이전트를 부른 글 2개가 받은 지 2분이 지나도록 답을 기다리고 있습니다\. 가장 오래된 글은 (9|10)분 전에 받았습니다\. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요\.$/,
     );
+  });
+
+  test("기다리는 부른 글이 하나면 가장 오래된 글이라 하지 않고 그 글을 받은 때를 알린다", async () => {
+    renderAt("/", mentionsWaitingAt(1));
+    const title = await screen.findByText("부른 글이 답을 기다리고 있습니다");
+    expect(title.parentElement?.textContent).toMatch(
+      /Slack에서 에이전트를 부른 글 1개가 받은 지 2분이 지나도록 답을 기다리고 있습니다\. (9|10)분 전에 받았습니다\. /,
+    );
+    expect(title.parentElement?.textContent).not.toContain("가장 오래된");
   });
 
   for (const [when, mentions] of [
