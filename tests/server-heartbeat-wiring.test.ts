@@ -154,6 +154,77 @@ function databasesFailures(text: string): string[] {
   return failures;
 }
 
+/** What the 503 warning line reads its counts from, in apiDatabases. */
+const PRESSURE_SOURCES = {
+  pool_waiting: "pool.waitingCount",
+  pool_total: "pool.totalCount",
+  pool_idle: "pool.idleCount",
+  heartbeat_waiting: "beats.waiting()",
+} as const;
+
+function pressureSourceFailures(text: string): string[] {
+  const source = parse(text);
+  const [fn] = all(source, ts.isFunctionDeclaration).filter(
+    (declaration) => declaration.name?.text === "apiDatabases",
+  );
+  if (!fn) return ["no apiDatabases"];
+  const [declaration] = all(fn, ts.isVariableDeclaration).filter(
+    (candidate) => candidate.name.getText() === "storagePressure",
+  );
+  const [literal] = declaration?.initializer
+    ? all(declaration.initializer, ts.isObjectLiteralExpression)
+    : [];
+  if (!literal) return ["no storagePressure counts"];
+  return Object.entries(PRESSURE_SOURCES).flatMap(([key, expected]) =>
+    propertyText(literal, key) === expected
+      ? []
+      : [`${key} not read from ${expected}`],
+  );
+}
+
+/** What is wrong with how server.ts hands the 503 line its counts. */
+function pressureWiringFailures(text: string): string[] {
+  const server = parse(text);
+  const failures: string[] = [];
+  const named = declarations(server);
+  const pressure = named.filter(({ name }) => name === "storagePressure");
+  if (
+    pressure.length !== 1 ||
+    pressure[0]?.from !== "databases.storagePressure"
+  ) {
+    failures.push("storagePressure not the one apiDatabases returns");
+  }
+  const handsOn = (arg: ts.Node | undefined, listener: boolean) =>
+    !!arg &&
+    ts.isObjectLiteralExpression(arg) &&
+    (propertyText(arg, "storagePressure") === "storagePressure" ||
+      (listener &&
+        arg.properties.some(
+          (property) =>
+            ts.isSpreadAssignment(property) &&
+            property.expression.getText() === "listener",
+        )));
+  const shared = all(server, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "listener",
+  )?.initializer;
+  if (!handsOn(shared, false))
+    failures.push("listener without storagePressure");
+  for (const name of ["createApiApp", "createInternalApiApp"]) {
+    const calls = callsOf(server, name);
+    if (calls.length !== 1 || !handsOn(calls[0]?.arguments[0], true)) {
+      failures.push(`${name} not given storagePressure`);
+    }
+  }
+  const authorizers = callsOf(server, "createEgressAuthorizer");
+  if (
+    authorizers.length !== 1 ||
+    !handsOn(authorizers[0]?.arguments[0], false)
+  ) {
+    failures.push("createEgressAuthorizer not given storagePressure");
+  }
+  return failures;
+}
+
 /** The file with one piece of it swapped; fails if the piece is not there. */
 function swapped(text: string, from: string, to: string): string {
   expect(text).toContain(from);
@@ -189,6 +260,65 @@ describe("the api's heartbeat connections", () => {
         ),
       ),
     ).toEqual(["beats not the lane apiDatabases returns"]);
+  });
+
+  test("the 503 line's counts come from the api pool and the heartbeat lane", () => {
+    expect(pressureSourceFailures(read("databases.ts"))).toEqual([]);
+  });
+
+  test("the 503 line's counts reach the api, the internal api and the egress authorizer", () => {
+    expect(pressureWiringFailures(read("server.ts"))).toEqual([]);
+  });
+
+  test("counts read from the wrong pool or lane are refused", () => {
+    const databases = read("databases.ts");
+    expect(
+      pressureSourceFailures(
+        swapped(
+          swapped(
+            databases,
+            "pool_waiting: pool.waitingCount",
+            "pool_waiting: pool.idleCount",
+          ),
+          "pool_idle: pool.idleCount",
+          "pool_idle: pool.waitingCount",
+        ),
+      ),
+    ).toEqual([
+      "pool_waiting not read from pool.waitingCount",
+      "pool_idle not read from pool.idleCount",
+    ]);
+    expect(
+      pressureSourceFailures(
+        swapped(
+          databases,
+          "heartbeat_waiting: beats.waiting()",
+          "heartbeat_waiting: 0",
+        ),
+      ),
+    ).toEqual(["heartbeat_waiting not read from beats.waiting()"]);
+  });
+
+  test("a listener or egress authorizer without the counts is refused", () => {
+    const server = read("server.ts");
+    expect(
+      pressureWiringFailures(
+        swapped(
+          server,
+          "const listener = { logger, tracer, storagePressure };",
+          "const listener = { logger, tracer };",
+        ),
+      ),
+    ).toEqual(["listener without storagePressure"]);
+    expect(
+      pressureWiringFailures(
+        swapped(
+          server,
+          "                  logger,\n                  storagePressure,\n",
+          "                  logger,\n",
+        ),
+      ),
+    ).toEqual(["createEgressAuthorizer not given storagePressure"]);
   });
 
   test("a lane over the api pool, or a beat pool that is the api's, is refused", () => {
