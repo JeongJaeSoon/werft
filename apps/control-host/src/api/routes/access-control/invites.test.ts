@@ -26,6 +26,7 @@ import { hashPassword, hashWebSessionToken } from "../../auth.ts";
 import { MemoryAuthAttemptStore } from "../../auth-attempts.ts";
 import { PasswordChecks } from "../../password-checks.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerInviteRoutes, registerPublicInviteRoutes } from "./invites.ts";
 
 const createApiApp = recordRouteErrors("routes/access-control/invites.test.ts");
@@ -156,7 +157,6 @@ function app(
         };
   const lines = options.logLines;
   return createApiApp({
-    authMode: "none",
     ...(lines
       ? {
           logger: createLogger({
@@ -193,7 +193,7 @@ function app(
   });
 }
 
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 
 function send(
   api: ReturnType<typeof app>,

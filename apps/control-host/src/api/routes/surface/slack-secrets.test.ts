@@ -75,7 +75,6 @@ const responses: string[] = [];
 
 function appWith(enabled: boolean) {
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),

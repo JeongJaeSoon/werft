@@ -75,3 +75,29 @@ test("the claim says when its launch was reserved", async () => {
     .where(eq(workerLaunches.executionId, executionId));
   expect(claimed.launched_at).toBe(launch?.createdAt.toISOString());
 });
+
+for (const skewMs of [-60_000, 60_000]) {
+  test(`the wait is measured on the database clock with the API's ${skewMs} ms off`, async () => {
+    const worker = await claimedSession(db, gateway, OWNER);
+    const skewed = testWorkerGateway(db, CATALOG, {
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 60_000,
+        sleep: async () => {},
+        now: () => new Date(Date.now() + skewMs),
+      },
+    });
+    const { input } = await skewed.nextInput(worker.principal, worker.scope);
+
+    const [row] = await db
+      .select({ startedAt: turns.deliveryStartedAt })
+      .from(turns)
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)));
+    expect(input?.delivery_started_at).toBe(row?.startedAt?.toISOString());
+    const waitMs =
+      Date.parse(input?.delivery_started_at ?? "") -
+      Date.parse(input?.queued_at ?? "");
+    expect(waitMs).toBeGreaterThanOrEqual(0);
+    expect(waitMs).toBeLessThan(10_000);
+  });
+}

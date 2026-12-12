@@ -7,7 +7,6 @@ import {
   catalogMcpSkippedEventDataSchema,
   checkpointBlockReasonSchema,
   ENDED_ATTEMPT_STATES,
-  type EnvRefusal,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
@@ -27,7 +26,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   budgetExceeded,
-  CHECKPOINT_ROOT_PARENT,
+  type CheckpointChanges,
   type CheckpointPointer,
   type CheckpointStateInput,
   type CheckpointStateResult,
@@ -106,11 +105,6 @@ import {
 } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
-  envStartRefusal,
-  plainEnvOf,
-  recordEnvRefusal,
-} from "../access-control/env-variables.ts";
-import {
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
   enqueueCheckpointUnrestoredNotices,
@@ -145,7 +139,6 @@ import {
   catalogMismatchCause,
   modelRemovedCause,
   quarantineLaunch,
-  variablesRefusedCause,
 } from "../scheduler/launch-quarantine.ts";
 import {
   achievementJudgments,
@@ -180,6 +173,11 @@ import {
   endedAtBoundary,
   recordYieldResumed,
 } from "./boundary-stop.ts";
+import {
+  checkpointChangeColumns,
+  insertCheckpointFileChanges,
+  parentRevisionOf,
+} from "./checkpoint-changes.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
   type ControlResultEvent,
@@ -707,26 +705,6 @@ async function restoreRef(
  * The first commit since start_fresh that takes the transcript past the
  * warning threshold says so on the event stream, once.
  */
-/**
- * What the committing attempt's state was built on: the fallback's revision
- * when the row records one for this very attempt, the pointer otherwise.
- * Another attempt's fallback says nothing about what this one restored. A
- * base at or below the revision a start_fresh decision retired is
- * no base at all: the engine session started empty, and a fallback past this
- * checkpoint must not restore the history the operator gave up.
- */
-function parentRevisionOf(session: SessionRow, attemptId: string) {
-  const base =
-    (session.checkpointRestoreAttemptId === attemptId
-      ? session.checkpointFallbackRevision
-      : null) ?? session.checkpointRevision;
-  return base !== null &&
-    session.contextResetCheckpointRevision !== null &&
-    base <= session.contextResetCheckpointRevision
-    ? CHECKPOINT_ROOT_PARENT
-    : base;
-}
-
 const OUTPUT_ROWS_PER_INSERT = 5_000;
 
 /**
@@ -788,6 +766,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
+    changes?: CheckpointChanges | undefined;
   },
 ): Promise<
   | { outcome: "committed"; revision: number }
@@ -811,6 +790,8 @@ export async function advanceCheckpointPointer(
     versionsHeld: input.versionsHeld,
     parentRevision,
     turnId: input.turnRowId,
+    attemptId: input.fence.attemptId,
+    ...checkpointChangeColumns(input.changes, parentRevision),
     committedAt: input.now,
     // The runtime fingerprint in the manifest was computed from the model
     // this attempt claimed, which the session may have moved from since.
@@ -839,6 +820,8 @@ export async function advanceCheckpointPointer(
         })),
     );
   }
+  const row = { sessionId: input.fence.sessionId, revision: next };
+  await insertCheckpointFileChanges(tx, row, input.changes, parentRevision);
   if (
     input.outputs !== undefined &&
     (await outputsAreEvidence(
@@ -886,10 +869,9 @@ export async function advanceCheckpointPointer(
  * approval-wait checkpoint taken there still holds. Every condition below has
  * to hold, or the turn stays for the caller to record unknown as before:
  *
- * - the session takes work, or is pausing for the platform's own park of
- *   this wait (which then completes), and the turn is its only one in
- *   flight, asked by an attempt the session still names, with no interrupt
- *   waiting on it;
+ * - the session takes work, or is pausing for the platform's own park of this
+ *   wait (which then completes), and the turn is its only one in flight, asked
+ *   by an attempt the session still names, with no interrupt waiting on it;
  * - (i) the turn has open requests, (ii) every one of them is bound to the
  *   same checkpoint and none has expired;
  * - (iii) no answer reached the worker past the one it had applied when it
@@ -1582,34 +1564,6 @@ async function giveUpOnCatalogMismatch(
 }
 
 /**
- * Fails a session whose variable snapshot the claim refuses, in the claim's
- * transaction: one receipt that names the cause, the launch counted as given
- * up, the session failed and its execution asked to go.
- */
-async function refuseSessionVariables(
-  tx: Database,
-  launch: { executionId: string; generation: number },
-  session: { id: string; ownerId: string },
-  reason: EnvRefusal,
-): Promise<void> {
-  const cause = variablesRefusedCause(reason);
-  await recordEnvRefusal(tx, {
-    ownerId: session.ownerId,
-    actor: null,
-    requestId: null,
-    reason,
-    target: { sessionId: session.id },
-  });
-  await countLaunchGiveUp(tx, launch.executionId, cause.detail);
-  await quarantineLaunch(
-    tx,
-    { executionId: launch.executionId, generation: launch.generation },
-    session.id,
-    cause,
-  );
-}
-
-/**
  * As `recordLaunchFailure` gives a launch up: counted, the credential
  * revoked, nothing left to rebuild.
  */
@@ -1722,11 +1676,6 @@ async function refuseWorkerImage(
 
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
-// The binding's `env`, or nothing: a session without variables binds as before.
-function envOf(session: SessionRow): { env?: Record<string, string> } {
-  const env = plainEnvOf(session.envStart);
-  return env === undefined ? {} : { env };
-}
 
 // The first claim that leaves a retired catalog server out says so in the
 // session's events; the notice row keeps a claim again from saying it twice.
@@ -1792,7 +1741,6 @@ async function bindingOf(
     ...(await releaseRunOf(tx, session)),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
     platformPrompt: session.platformPrompt,
-    ...envOf(session),
     ...(await claimedExtensionsOfSession(tx, session)),
     grants: await unspentGrants(tx, session.id, attempt.id),
   };
@@ -1851,7 +1799,7 @@ function pinsQualifiedName(session: Pick<SessionRow, "extensions">): boolean {
  * What the session holds that this worker did not announce it can carry, as
  * the claim's answer; null when it can carry all of it. A new claim and a
  * retry of one are judged alike. Each of these needs an announcement of its
- * own: the session's variables; its workspace servers, and more of them than
+ * own: its workspace servers, and more of them than
  * an older worker's claim schema takes; a repository skill's
  * `<source>:<name>`, which that schema refuses; and two pinned sources whose
  * plugin names the engine would show alike, which an older worker hands over
@@ -1861,7 +1809,6 @@ async function workerCannotCarry(
   tx: Database,
   input: Pick<
     ClaimInput,
-    | "userEnv"
     | "workspaceMcp"
     | "workspaceMcpWide"
     | "workspaceMcpOrdered"
@@ -1870,9 +1817,6 @@ async function workerCannotCarry(
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
-  if (input.userEnv !== true && plainEnvOf(session.envStart) !== undefined) {
-    return { outcome: "user_env_unsupported" };
-  }
   const servers = await sessionWorkspaceMcpOf(tx, session);
   const mcp = workspaceMcpUncarried(input, session, servers);
   if (mcp !== null) return mcp;
@@ -2400,45 +2344,9 @@ export function createPostgresWorkerUnitOfWork(
           }
           // Before anything below writes: a binding an older replica gave a
           // session no engine here runs is handed back by no replica of this
-          // build, and refusing its variables would fail it for nothing.
+          // build.
           if (!runtimeRunsHere(bound.session, runnable, input.engines)) {
             return { outcome: "connection_unavailable" };
-          }
-          // The retry is judged like a new claim: a replica whose reserved
-          // names grew since the first answer was lost must not hand the same
-          // binding back.
-          const replayRefusal = envStartRefusal(
-            bound.session.envStart,
-            await dbNow(tx),
-          );
-          if (replayRefusal !== null) {
-            // The first answer may have reached a worker: its token, fence
-            // and epoch die with the refusal, like a release. pod/execution
-            // stay until the backend confirms the execution gone.
-            await tx
-              .update(attempts)
-              .set({
-                state: "exited",
-                endedAt: input.now,
-                endReason: "variables_refused",
-              })
-              .where(eq(attempts.id, bound.attempt.id));
-            await revokeCredentials(tx, bound.attempt.id, input.now);
-            await tx
-              .update(sessions)
-              .set({
-                leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-                authRevision: sql`${sessions.authRevision} + 1`,
-                updatedAt: input.now,
-              })
-              .where(eq(sessions.id, bound.session.id));
-            await refuseSessionVariables(
-              tx,
-              launch,
-              bound.session,
-              replayRefusal,
-            );
-            return { outcome: "variables_refused" };
           }
           // Before anything rotates: a worker that cannot carry what the
           // session holds changes nothing and is told so.
@@ -2575,15 +2483,6 @@ export function createPostgresWorkerUnitOfWork(
           return { outcome: "context_gap" };
         }
 
-        // The snapshot the session took at accept is judged again under the
-        // names the platform reserves now. A refusal fails the session here, in
-        // this transaction, as a catalog give-up does; the next input signals it
-        // again and meets the same refusal until the variables are fixed.
-        const envRefusal = envStartRefusal(locked.envStart, await dbNow(tx));
-        if (envRefusal !== null) {
-          await refuseSessionVariables(tx, launch, locked, envRefusal);
-          return { outcome: "variables_refused" };
-        }
         // Nothing is bound or written, so another worker claims the session
         // later; it never runs without what it was accepted with.
         const uncarried = await workerCannotCarry(tx, input, locked);
@@ -2925,7 +2824,7 @@ export function createPostgresWorkerUnitOfWork(
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
-        const deliveryStartedAt = turn.deliveryStartedAt ?? now;
+        let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
           await tx
@@ -2936,16 +2835,18 @@ export function createPostgresWorkerUnitOfWork(
               visibleAt: now,
             })
             .where(eq(queueMessages.id, message.id));
-          await tx
+          const [started] = await tx
             .update(turns)
             .set({
               status: "running",
               attemptId: fence.attemptId,
               startedAt: now,
-              deliveryStartedAt,
+              deliveryStartedAt: DB_NOW,
               ...(memoryAccess === null ? {} : { memoryAccess }),
             })
-            .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")));
+            .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")))
+            .returning({ at: turns.deliveryStartedAt });
+          deliveryStartedAt = started?.at ?? deliveryStartedAt;
           const [continued] = await tx
             .select({ parkedTurnId: turnContinuations.parkedTurnId })
             .from(turnContinuations)
@@ -3369,6 +3270,7 @@ export function createPostgresWorkerUnitOfWork(
             ...(input.checkpointRuntime === undefined
               ? {}
               : { runtime: input.checkpointRuntime }),
+            changes: input.checkpointChanges,
           });
           if (advanced.outcome === "not_next") {
             // An interrupt has no second capture to wait for: its checkpoint
@@ -3663,6 +3565,7 @@ export function createPostgresWorkerUnitOfWork(
           ...(input.checkpointRuntime === undefined
             ? {}
             : { runtime: input.checkpointRuntime }),
+          changes: input.checkpointChanges,
         });
         if (advanced.outcome === "not_next") {
           return {
@@ -4187,13 +4090,12 @@ export async function recordProviderUsageIn(
     .limit(1)
     .for("update");
   if (!pair) return { outcome: "unknown_attempt" };
-  // What the call's open reserved for, while its row is still there:
-  // the settlement below deletes it.
-  const reserved = await reservedCallOf(tx, input);
-  const priced = input.priceFor({
-    unmetered: pair.unmetered,
-    requestModel: reserved?.requestModel ?? null,
-  });
+  // What the call's open reserved for, read before the settlement deletes it.
+  const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(
+    tx,
+    input,
+  );
+  const priced = input.priceFor({ unmetered: pair.unmetered, ...reserved });
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4222,9 +4124,10 @@ export async function recordProviderUsageIn(
       ...call,
       costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
       pricedBy: priced.pricedBy,
-      requestModel: reserved?.requestModel ?? null,
+      requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
+      adminZeroed: pair.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })
@@ -4284,7 +4187,6 @@ export async function recordProviderUsageIn(
       tokens: reservationTokens(input.usage),
     },
   });
-  const reservedWith = reserved?.priceVersion ?? null;
   return {
     outcome: "recorded",
     costUsd: inserted.costUsd,

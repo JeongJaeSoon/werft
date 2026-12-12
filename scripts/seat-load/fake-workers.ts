@@ -194,7 +194,7 @@ const WORKER_PROCS = Number(
 const HEARTBEAT_MS = 2_000;
 const POLL_MS = 1_000;
 // apps/worker/src/worker-host.ts CLAIM_RETRY_MS, GATEWAY_RETRY_MS, and the
-// claim's WORKER_CLAIM_TIMEOUT_SEC default in apps/worker/src/config.ts.
+// claim timeout (WORKER_TIMEOUTS.claimTimeoutMs) in apps/worker/src/config.ts.
 const CLAIM_RETRY_MS = 1_000;
 const GATEWAY_RETRY_MS = 500;
 const CLAIM_TIMEOUT_MS = 60_000;
@@ -1057,7 +1057,6 @@ try {
     },
   });
   const app = createApiApp({
-    authMode: "api-key",
     logger: silent,
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
   });

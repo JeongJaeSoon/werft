@@ -38,7 +38,6 @@ integration("decision audit over HTTP on PostgreSQL", () => {
       scopes: ["sessions:read"],
     });
     app = createApiApp({
-      authMode: "api-key",
       keyStore: new DatabaseApiKeyStore(db),
       authorization: createAuthorizationPolicy({
         decisions: createPostgresDecisionLog(db),

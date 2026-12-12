@@ -45,6 +45,16 @@ export type SessionCollection =
   | { reason: string; status: "skipped" };
 
 /**
+ * A session's archived events live under `<this><session id>/`: outside the
+ * prefix a worker's object route is confined to, and outside what a
+ * collection lists.
+ */
+export const SESSION_ARCHIVE_PREFIX = "session-archive/";
+
+// A revision is a 32-bit integer where it is stored; none reaches its end.
+const REVISION_END = 2 ** 31 - 1;
+
+/**
  * Releases and deletes the checkpoint objects no restore can reach and no
  * finalize can still commit: attempt directories under
  * `<session>/checkpoints/<revision>/<attempt>/` and transcript parts under
@@ -221,7 +231,7 @@ export function createCheckpointCollector(
       if (collected !== null) {
         await store.markCollected(sessionId, collected);
       }
-      await inBatches(doomed, 32, (entry) => collector.purge(entry));
+      await release(doomed);
       if (collected !== null) {
         await store.markPurged(sessionId, collected);
       }
@@ -229,8 +239,47 @@ export function createCheckpointCollector(
     return { status: "collected", kept, purged: doomed.length };
   }
 
+  // The one place a hold is lifted (hold-release-paths.test.ts).
+  function release(doomed: StoredObjectVersion[]) {
+    return inBatches(doomed, 32, (entry) => collector.purge(entry));
+  }
+
+  /**
+   * Lets go of every object of a session being purged: all under its prefix,
+   * and its archived events. Nothing of it is restored again, so nothing is
+   * kept and no manifest is read. Its checkpoint rows are marked as a
+   * collection marks them, before the objects go, so a backup that meets
+   * them skips them. The counts are of versions deleted by this call; one
+   * that finds an earlier call's work done counts none. Null where nothing
+   * is held: such a store names no versions to delete.
+   */
+  async function purgeSession(
+    sessionId: string,
+  ): Promise<{ archiveObjects: number; objects: number } | null> {
+    if (deps.objectProtection !== "locked") return null;
+    // Not the pointer: once a purge deleted the row it names, reading it
+    // refuses, and a purge taken over comes through here again.
+    const [newest] = await store.listCheckpoints(sessionId, {
+      belowRevision: REVISION_END,
+      limit: 1,
+    });
+    const all =
+      newest === undefined
+        ? null
+        : { keep: [], throughRevision: newest.revision };
+    if (all !== null) await store.markCollected(sessionId, all);
+    const owned = await collector.listVersions(sessionObjectPrefix(sessionId));
+    const archived = await collector.listVersions(
+      `${SESSION_ARCHIVE_PREFIX}${sessionId}/`,
+    );
+    await release([...owned, ...archived]);
+    if (all !== null) await store.markPurged(sessionId, all);
+    return { archiveObjects: archived.length, objects: owned.length };
+  }
+
   return {
     collectSession,
+    purgeSession,
 
     /**
      * Every session not settled, `batchSize` at a time. A session that fails

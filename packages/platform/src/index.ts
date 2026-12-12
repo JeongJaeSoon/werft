@@ -40,6 +40,7 @@ export * from "./access-control/agent-identity-service.ts";
 export * from "./access-control/api-key-service.ts";
 export * from "./access-control/credential-binding-service.ts";
 export * from "./access-control/env-variable-service.ts";
+export * from "./access-control/if-match.ts";
 export * from "./github/service/github-app-service.ts";
 export * from "./github/service/github-packages-service.ts";
 export * from "./github/service/github-repository-service.ts";
@@ -55,6 +56,7 @@ export * from "./access-control/password-sign-in.ts";
 export * from "./access-control/policy.ts";
 export * from "./access-control/require-permitted.ts";
 export * from "./access-control/sign-in-admin.ts";
+export * from "./sessions/session-cleanup-admin.ts";
 export * from "./sessions/session-share-service.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
@@ -164,6 +166,7 @@ export * from "./secrets/ports/secret-store.ts";
 export * from "./action/ports/commit-attributions.ts";
 export * from "./action/ports/session-attribution.ts";
 export * from "./sessions/ports/session-control.ts";
+export * from "./sessions/ports/session-fleet.ts";
 export * from "./sessions/ports/origin-wording.ts";
 export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
@@ -184,6 +187,7 @@ export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";
 export * from "./sessions/ports/timeline-store.ts";
 export * from "./sessions/ports/session-cleanup.ts";
+export * from "./sessions/ports/session-cleanup-admin.ts";
 export * from "./sessions/ports/session-purge.ts";
 export * from "./sessions/ports/task-closes.ts";
 export * from "./limits/ports/budget-ledger.ts";
@@ -235,6 +239,7 @@ export * from "./sessions/repository-attachment-service.ts";
 export * from "./action/github/github-work-service.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-service.ts";
+export * from "./sessions/session-purge.ts";
 export * from "./sessions/session-stop.ts";
 export * from "./sessions/egress-denial-read.ts";
 export * from "./sessions/timeline-service.ts";
@@ -255,7 +260,6 @@ export {
   type PushActor,
   type PushSource,
   pushReceiptActor,
-  requireVerified,
 } from "./action/change-request/push-decision.ts";
 export * from "./action/change-request/push-request-service.ts";
 export * from "./sessions/session-outcome-service.ts";
@@ -263,6 +267,7 @@ export * from "./sessions/session-repository.ts";
 export * from "./sessions/public-status.ts";
 export * from "./sessions/receipt-agent-refs.ts";
 export * from "./sessions/session-service.ts";
+export * from "./sessions/session-viewer.ts";
 export * from "./sessions/settings-document.ts";
 export * from "./sessions/settings-console-service.ts";
 export * from "./sessions/model-discovery.ts";

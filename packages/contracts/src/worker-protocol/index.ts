@@ -470,10 +470,9 @@ export const runtimeConfigSchema = z
     // Absent for a session created without it (revision 0), so its claims
     // and fingerprints stay what they were.
     platform_prompt: platformPromptSchema.optional(),
-    // The user variables the session's engine process starts with. Only sent
-    // to a worker that announced `user_env`, and absent when there are none,
-    // so a session without variables claims exactly as before. Not part of
-    // any fingerprint: changing a value must not break a running session.
+    // Retired user variables: this server never sends it. Kept so a worker
+    // takes an older server's claim that still carries it, and drops it
+    // unread. Remove in the next release.
     env: runtimeEnvSchema.optional(),
     // In the strict claim config, so a worker that does not know the field
     // refuses the claim instead of running without a required bundle.
@@ -503,10 +502,10 @@ export const specDigestSchema = z
 // deadline as the database clock names it, for logs; no worker judges by it.
 export const leaseRemainingMsSchema = z.number().int().nonnegative();
 
-// The worker's lease clock when the launcher sets neither
-// WORKER_HEARTBEAT_INTERVAL_SEC nor WORKER_LEASE_SAFETY_MARGIN_SEC, which no
-// launcher does. The API refuses a HEARTBEAT_TTL_SEC that cannot cover both:
-// with less, every attempt gives its lease up at or near its first beat.
+// The worker's lease clock: how often it beats, and how long before the lease
+// runs out it gives the lease up. The API refuses a HEARTBEAT_TTL_SEC that
+// cannot cover both: with less, every attempt gives its lease up at or near
+// its first beat.
 // A beat that cannot renew — its session row held by another transaction —
 // costs the next one a whole interval, so the default lease's 20s budget
 // rides out a stall of that budget less one interval: 18s here. A database

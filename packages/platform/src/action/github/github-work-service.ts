@@ -30,11 +30,7 @@ import {
 } from "../../github/ports/github-gate.ts";
 import { delay } from "../../polling.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
-import {
-  type PushActor,
-  receiptBy,
-  requireVerified,
-} from "../change-request/push-decision.ts";
+import { type PushActor, receiptBy } from "../change-request/push-decision.ts";
 import type {
   PullRequestReadable,
   Reviewable,
@@ -171,7 +167,6 @@ export function createGitHubWorkService(deps: {
     action: "session.read" | "session.submit",
     work: Omit<GitHubWork, "sessionId" | "actor">,
   ): Promise<WorkGrant> {
-    requireVerified(actor);
     const sessionId = rawSessionId.toLowerCase();
     await requirePermitted(authorization, actor.caller, action, {
       kind: "session",
