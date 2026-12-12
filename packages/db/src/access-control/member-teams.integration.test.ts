@@ -205,6 +205,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
         ),
       );
     expect(written).toHaveLength(1);
+    expect(written[0]?.status).toBe("succeeded");
     expect(written[0]?.targetRef).toEqual({
       user_id: idOf(joiner),
       workspace_id: workspaceId,
@@ -223,6 +224,22 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     expect(await member(owner, team.id, joiner, false)).toMatchObject({
       outcome: "unchanged",
     });
+    const left = await db
+      .select()
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, workspaceId),
+          eq(receipts.operation, "remove_team_member"),
+        ),
+      );
+    expect(left).toHaveLength(1);
+    expect(left[0]?.status).toBe("succeeded");
+    expect(left[0]?.targetRef).toEqual({
+      user_id: idOf(joiner),
+      workspace_id: workspaceId,
+    });
+    expect(left[0]?.actor).toMatchObject({ actor_user_id: idOf(owner) });
     // Rejoining is a new row; the old one stays as history.
     await member(owner, team.id, joiner);
     expect(
