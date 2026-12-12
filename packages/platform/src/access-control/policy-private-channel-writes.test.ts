@@ -90,6 +90,7 @@ function sessionsSeen(): SessionAccess {
     async privateChannels(_ownerId, sessionId) {
       return sessionId === PRIVATE_SESSION ? [PLACE] : [];
     },
+    cleanedUp: async () => null,
   };
 }
 
