@@ -14,7 +14,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { actorOf, mapped, requireParams, requireQuery } from "../errors.ts";
+import { actorOf, requireParams, requireQuery } from "../errors.ts";
 
 export function registerPullRequestRoutes(
   router: ApiRouter,
@@ -27,13 +27,11 @@ export function registerPullRequestRoutes(
     // Without the query a push that has not finished is still refused with
     // `409 not_pushed`, as before; the schedule is opt-in.
     if (query.schedule === "true") {
-      const answered = await mapped(() =>
-        service.schedule(
-          actorOf(context),
-          params.id,
-          { pushRequestId: params.push_request_id },
-          { readBody },
-        ),
+      const answered = await service.schedule(
+        actorOf(context),
+        params.id,
+        { pushRequestId: params.push_request_id },
+        { readBody },
       );
       if ("status" in answered) {
         return jsonWithSchema(
@@ -50,10 +48,11 @@ export function registerPullRequestRoutes(
         answered.created ? 201 : 200,
       );
     }
-    const opened = await mapped(() =>
-      service.open(actorOf(context), params.id, params.push_request_id, {
-        readBody,
-      }),
+    const opened = await service.open(
+      actorOf(context),
+      params.id,
+      params.push_request_id,
+      { readBody },
     );
     return jsonWithSchema(
       context,
@@ -65,10 +64,13 @@ export function registerPullRequestRoutes(
 
   apiRoute(router, "commentPullRequest", async (context) => {
     const params = requireParams(context, pushRequestParamsSchema);
-    const commented = await mapped(() =>
-      service.comment(actorOf(context), params.id, params.push_request_id, {
+    const commented = await service.comment(
+      actorOf(context),
+      params.id,
+      params.push_request_id,
+      {
         readBody: () => parseJsonBody(context, commentPullRequestRequestSchema),
-      }),
+      },
     );
     return jsonWithSchema(
       context,
