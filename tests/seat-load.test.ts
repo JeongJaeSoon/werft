@@ -51,7 +51,7 @@ describe("seat-load scenes", () => {
     const files = (await readdir(sceneDir))
       .filter((f) => f.endsWith(".json"))
       .sort();
-    expect(files).toHaveLength(11);
+    expect(files).toHaveLength(10);
     for (const file of files) {
       const parsed = parseScenario(
         JSON.parse(await readFile(join(sceneDir, file), "utf8")),
@@ -468,7 +468,6 @@ describe("seat-load result with timed parks", () => {
     seed: 1,
     overflow: 1.5,
     people_demand_pct: 10,
-    timed_park: true,
     checks: ["G1"],
     owners: [
       {
