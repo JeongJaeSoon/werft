@@ -176,6 +176,7 @@
 | `turns` | `sessions` | Kiel |
 | `unassigned_sessions` | `sessions` | Kiel |
 | `worker_credentials` | `sessions` | Kiel |
+| `worker_image_packages` | `sessions` | Kiel. worker 이미지가 claim 때 digest로 알린 패키지 목록. digest마다 처음 받은 한 행만 둔다(`sessions/image-packages.ts`) |
 | `worker_image_refusals` | `sessions` | Kiel |
 | `worker_launches` | `sessions` | Kiel |
 | `workers` | `sessions` | Kiel |

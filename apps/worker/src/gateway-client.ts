@@ -21,8 +21,12 @@ import {
   type HeartbeatRequest,
   type HeartbeatResponse,
   heartbeatResponseSchema,
+  type ImagePackagesDigest,
+  type ImagePackagesRequest,
+  type ImagePackagesResponse,
   type InvalidateApprovalCheckpointRequest,
   type InvalidateApprovalCheckpointResponse,
+  imagePackagesResponseSchema,
   invalidateApprovalCheckpointResponseSchema,
   type MemoryFilesRequest,
   type MemoryFilesResponse,
@@ -114,6 +118,8 @@ export type HttpWorkerGatewayClientOptions = {
   egressBind?: (token: string) => Promise<EgressBindOutcome>;
   /** Where a bind that failed is told. */
   warn?: EgressBindWarn;
+  /** The image's package list digest, announced with every claim. */
+  imagePackagesDigest?: ImagePackagesDigest;
 };
 
 /**
@@ -133,6 +139,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     | ((token: string) => Promise<EgressBindOutcome>)
     | undefined;
   private readonly warn: EgressBindWarn;
+  private readonly imagePackagesDigest: ImagePackagesDigest | undefined;
 
   constructor(options: HttpWorkerGatewayClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
@@ -142,6 +149,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     this.requestTimeoutMs = options.requestTimeoutMs;
     this.egressBind = options.egressBind;
     this.warn = options.warn ?? (() => {});
+    this.imagePackagesDigest = options.imagePackagesDigest;
   }
 
   private currentTraceparent: (() => string | undefined) | undefined;
@@ -163,7 +171,11 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
   async bootstrapClaim(
     request: BootstrapClaimRequest,
   ): Promise<BootstrapClaimResponse> {
-    const claim = await this.withCapabilityFallback(request, (body) =>
+    const announced =
+      this.imagePackagesDigest === undefined
+        ? request
+        : { ...request, image_packages: { digest: this.imagePackagesDigest } };
+    const claim = await this.withCapabilityFallback(announced, (body) =>
       this.post("/bootstrap-claim", body, bootstrapClaimResponseSchema),
     );
     // A server that refused the key issued the token for the first question
@@ -294,6 +306,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     request: RepositoryPinsRequest,
   ): Promise<RepositoryPinsResponse> {
     return this.post("/repository-pins", request, repositoryPinsResponseSchema);
+  }
+
+  imagePackages(request: ImagePackagesRequest): Promise<ImagePackagesResponse> {
+    return this.post("/image-packages", request, imagePackagesResponseSchema);
   }
 
   memoryFiles(request: MemoryFilesRequest): Promise<MemoryFilesResponse> {
