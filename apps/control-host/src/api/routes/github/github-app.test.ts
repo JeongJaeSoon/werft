@@ -597,6 +597,8 @@ describe("the GitHub App API", () => {
     expect(code(refused.json).details).toEqual({
       reason_code: "github_unreachable",
     });
+    // Nothing was written before GitHub was asked: the same PUT may succeed.
+    expect(code(refused.json).retryable).toBe(true);
     expect(memory.held()).toBeNull();
 
     await call("PUT", {
