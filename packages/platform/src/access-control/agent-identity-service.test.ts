@@ -334,8 +334,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     agent_identity: IDENTITY,
     receipt_id,
   });
-  // A kind outside every result type, and a name every object inherits.
-  const ODD = ["mystery", "toString"];
+  // A kind outside every result type, and names every object inherits.
+  const ODD = ["mystery", "toString", "constructor", "__proto__"];
 
   const ROWS: ["link" | "revoke", Record<string, unknown>, unknown][] = [
     [

@@ -220,8 +220,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     403,
   );
   const LINKED = { linked_account: LINK, receipt_id: RECEIPT };
-  // A kind outside every result type, and a name every object inherits.
-  const ODD = ["mystery", "toString"];
+  // A kind outside every result type, and names every object inherits.
+  const ODD = ["mystery", "toString", "constructor", "__proto__"];
 
   type Row = ["slack" | "github", Record<string, unknown>, unknown];
   const ROWS: Row[] = [
