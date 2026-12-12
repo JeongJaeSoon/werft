@@ -15,7 +15,10 @@ import { NO_TURN_SPANS, SpanEmitter } from "./turn-spans.ts";
 
 export type EnabledTelemetry = Extract<ClaimTelemetry, { enabled: true }>;
 
-export type SpanSource = Pick<SpanEmitter, "noteEngineStart" | "beginTurn">;
+export type SpanSource = Pick<
+  SpanEmitter,
+  "noteEngineStart" | "noteLaunch" | "beginTurn"
+>;
 
 export interface TelemetrySession {
   readonly emitter: SpanSource;
@@ -38,11 +41,21 @@ export type TelemetryFactory = (input: TelemetryInput) => TelemetrySession;
  * spans, never a turn, an answer or the release.
  */
 export function protectSession(
-  build: () => TelemetrySession,
+  build: TelemetryFactory,
+  input: TelemetryInput,
 ): TelemetrySession | undefined {
   let session: TelemetrySession;
   try {
-    session = build();
+    session = build(input);
+    // Both ends from the database: the claim response's way back is left out.
+    const { launched_at: launchedAt, claimed_at: claimedAt } = input.claim;
+    if (launchedAt !== undefined && claimedAt !== undefined) {
+      session.emitter.noteLaunch({
+        start: Date.parse(launchedAt),
+        end: Date.parse(claimedAt),
+        executionId: input.execution.id,
+      });
+    }
   } catch {
     return undefined;
   }
@@ -51,6 +64,11 @@ export function protectSession(
       noteEngineStart(start, end) {
         try {
           session.emitter.noteEngineStart(start, end);
+        } catch {}
+      },
+      noteLaunch(launch) {
+        try {
+          session.emitter.noteLaunch(launch);
         } catch {}
       },
       beginTurn(start, policy) {

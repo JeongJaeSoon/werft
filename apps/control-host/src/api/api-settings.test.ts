@@ -586,20 +586,6 @@ describe("apiSettingsFromEnv", () => {
     });
   });
 
-  test("AUTH_MODE=none is refused where workers can reach the API", () => {
-    expect(() =>
-      apiSettingsFromEnv({ AUTH_MODE: "none", EGRESS_AUTHORIZER_PORT: "3100" }),
-    ).toThrow("AUTH_MODE=none cannot run with the egress authorizer on");
-    // Without the authorizer no worker reaches a provider, so none do run.
-    expect(apiSettingsFromEnv({ AUTH_MODE: "none" }).leaseTtlMs).toBe(30_000);
-    expect(
-      apiSettingsFromEnv({
-        AUTH_MODE: "api-key",
-        EGRESS_AUTHORIZER_PORT: "3100",
-      }).leaseTtlMs,
-    ).toBe(30_000);
-  });
-
   test("names every problem at once", () => {
     const environment = {
       SSE_REPLAY_MAX_BYTES: "25O",

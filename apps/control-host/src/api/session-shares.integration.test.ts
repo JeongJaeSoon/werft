@@ -156,7 +156,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     notifier = new PostgresSessionNotifier(database.url, logger);
     await notifier.start();
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,

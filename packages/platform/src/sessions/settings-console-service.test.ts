@@ -83,6 +83,7 @@ async function refusal(promise: Promise<unknown>) {
         code: error.code,
         details: error.details,
         message: error.message,
+        ...(error.retry === undefined ? {} : { retry: error.retry }),
       };
     }
     throw error;
@@ -956,7 +957,13 @@ describe("reading a connection's models from its provider", () => {
       expect([
         refused.code,
         (refused.details as { reason_code?: string } | undefined)?.reason_code,
-      ]).toEqual([item.code, item.reason]);
+        // Only the credential a replica has not read yet comes right by waiting.
+        refused.retry !== undefined,
+      ]).toEqual([
+        item.code,
+        item.reason,
+        item.reason === "credential_unresolved",
+      ]);
       expect(sent).toEqual([]);
     }
   });

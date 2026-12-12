@@ -83,8 +83,8 @@ export type ChatItem =
       /**
        * A line written into the session: background work the worker stopped,
        * a turn that parked or whose requests lapsed unanswered, a request
-       * refused because no one may answer it, or a destination the egress
-       * proxy refused.
+       * refused because no one may answer it, a destination the egress
+       * proxy refused, or a pause for heavy token use.
        */
       readonly kind: "notice";
       readonly id: string;
@@ -97,7 +97,8 @@ export type ChatItem =
  * The session as a chat: each turn's instruction as the person's message,
  * the agent's replies and errors as its messages, and each tool call as one
  * folded line holding its result. Status, thinking and engine bookkeeping
- * are left out; the head's status label says where the session stands.
+ * are left out; the head's status label says where the session stands. A
+ * pause for heavy token use is the one status said, as a notice line.
  * A turn whose instruction was deleted in Slack shows a placeholder for its
  * instruction and one for its replies, and its tool calls by name alone,
  * whatever text an event streamed before the turn was read so.
@@ -272,6 +273,18 @@ export function chatItems(
           });
         }
       }
+      continue;
+    }
+    if (
+      payload.event === "status" &&
+      payload.data.pause_reason === "heavy_token_use"
+    ) {
+      items.push({
+        kind: "notice",
+        id: frame.id,
+        at: frame.occurredAt,
+        text: formatMessage({ key: "session.event.heavyTokenUsePaused" }),
+      });
       continue;
     }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;

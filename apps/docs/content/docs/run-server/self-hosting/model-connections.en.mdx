@@ -87,7 +87,7 @@ Identify API_CONTAINER from this installation's status and project label. On Kub
 <a id="과금-없는-연결-billing-none" />
 ### Unmetered connections (`billing: none`)
 
-Self-hosted models (Ollama, private-network LiteLLM, etc.) have no per-token charge. Left unchanged, a name neither the price tables nor the LiteLLM price snapshot lists has an unknown price, and calls to it are refused ([Configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). A name the snapshot does list is priced at those rates and counts toward the session cost limit. Declare such a connection with `billing: none`.
+Self-hosted models (Ollama, private-network LiteLLM, etc.) have no per-token charge. On a private-network connection (one whose endpoint was judged private when it was registered; an older connection with no judgment stored is read by the same host rule as `none` below), a call to a model neither the price tables nor the LiteLLM price snapshot lists costs 0 and is recorded with `priced_by=unmetered`; only its tokens count. If either the requested name or the answered name is in a table, the call is priced at that rate, and at the dearer when both are, so a relay that names a paid model by an alias (`fast` and the like) does not make it free. On a public endpoint, a model in no table still has an unknown price, and calls to it are refused before they are made ([Configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). Declare `billing: none` only on a connection whose every model, priced ones included, should cost 0.
 
 ```yaml
 kind: litellm
@@ -100,7 +100,7 @@ models:
   - qwen3-coder
 ```
 
-- If omitted, it is `per_token`, priced from the price tables and the LiteLLM price snapshot; a model in none of them is recorded as of unknown price, with no amount.
+- If omitted, it is `per_token`, priced from the price tables and the LiteLLM price snapshot. A model in none of them is recorded at a cost of 0 on a private-network connection, and as of unknown price, with no amount, on a public one.
 - Provider calls from a session released on a `none` connection record cost 0 and ledger `priced_by=unmetered`, regardless of the model name in the response. Tokens are still recorded. Session cost does not grow, so none of the four cost-limit checks (egress authorization, `nextInput`, message acceptance, engine) stops it.
 - The claim's `remaining_budget_usd` is `null`, and the worker passes no `maxBudgetUsd` to the SDK, because the SDK prices an unknown model at its own estimate and cuts the turn on that budget. With no budget to hold, the worker does not drain when the SDK's cost tally restarts (for example after `/clear`).
 - `GET /v1/sessions/{id}/usage` answers `cost.kind: "unmetered"` with `amount_usd` `"0.000000"`. No cost limit applies to the session, so `cost_limit_usd` is `null`, and the limit notice (`attention.reason`) names no dollar limit. `budget_exceeded` becomes `true` only on the token limit.

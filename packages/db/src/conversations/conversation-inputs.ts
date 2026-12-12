@@ -27,6 +27,7 @@ import {
 } from "../surface/index.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
 import { inputTexts } from "./input-texts.ts";
+import { noteProposalReply } from "./task-proposals.ts";
 
 /**
  * The inputs taken into a Slack thread's topic, for a query that names the
@@ -467,6 +468,7 @@ export function createPostgresConversationInputStore(
       );
       if (row === undefined)
         throw new Error("input row is missing after its insert");
+      await noteProposalReply(tx, { topicId, ts: null });
       // The Slack role mirrors it into the topic's thread.
       if (row.slack_mirror === "pending") await wakeSlack(tx, "outbox");
       return { outcome: "taken", receipt: receiptOf(row) };

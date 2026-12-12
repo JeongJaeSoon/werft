@@ -126,7 +126,6 @@ describe("content and ingest keys", () => {
       ["TRACE_INGEST_MAX_REQUEST_BYTES", "-4"],
       ["TRACE_INGEST_MAX_BYTES_PER_MIN", "0"],
       ["TRACE_MAX_BYTES_PER_TRACE", "-1"],
-      ["TRACE_FENCED_GRACE_SEC", "-300"],
       ["TRACE_INGEST_URL", "ftp://api:4319"],
       ["TRACE_INGEST_URL", "not a url"],
     ];

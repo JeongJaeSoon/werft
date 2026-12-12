@@ -9,6 +9,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerConversationTurnRoutes } from "./conversation-turns.ts";
 
 const createApiApp = recordRouteErrors(
@@ -17,7 +18,7 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f2";
 const AGENT = "019a0000-0000-7000-8000-0000000000b2";
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/agents/${AGENT}/conversation-turns`;
 
 const PAGE = listConversationTurnsResponseSchema.parse({
@@ -58,7 +59,6 @@ const unused: Read = async () => {
 
 function app(listConversationTurns: List, readConversationTurn = unused) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerConversationTurnRoutes(router, {
         listConversationTurns,

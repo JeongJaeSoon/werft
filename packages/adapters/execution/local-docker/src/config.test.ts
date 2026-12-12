@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { localDockerConfigFromEnv } from "./config.ts";
+import {
+  DOCKER_STOP_TIMEOUT_SECONDS,
+  localDockerConfigFromEnv,
+  MIN_STOP_GRACE_SECONDS,
+} from "./config.ts";
 
 const base = {
   AWS_REGION: "ap-northeast-1",
@@ -25,7 +29,6 @@ describe("localDockerConfigFromEnv", () => {
       },
       requestTimeoutMs: 30_000,
       idleTimeoutSeconds: 1800,
-      maxTurnToolCalls: 500,
       stopTimeoutSeconds: 120,
       tmpfsSizeBytes: 256 * 1024 * 1024,
       user: "1000:1000",
@@ -399,43 +402,25 @@ describe("localDockerConfigFromEnv", () => {
     ).toThrow("EXECUTION_INSTALLATION_ID");
   });
 
-  test("the Docker request deadline is configured in seconds", () => {
+  test("the removed Docker request and stop timeouts are ignored", () => {
     expect(
-      localDockerConfigFromEnv({
-        ...base,
-        EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC: "5",
-      }).requestTimeoutMs,
-    ).toBe(5_000);
-    expect(() =>
       localDockerConfigFromEnv({
         ...base,
         EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC: "0",
-      }),
-    ).toThrow("EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC");
-  });
-
-  test("refuses a stop grace too short for a worker to drain in", () => {
-    expect(() =>
-      localDockerConfigFromEnv({
-        ...base,
         EXECUTION_DOCKER_STOP_TIMEOUT_SEC: "10",
       }),
-    ).toThrow("at least 30");
-    expect(
-      localDockerConfigFromEnv({
-        ...base,
-        EXECUTION_DOCKER_STOP_TIMEOUT_SEC: "30",
-      }).stopTimeoutSeconds,
-    ).toBe(30);
+    ).toMatchObject({ requestTimeoutMs: 30_000, stopTimeoutSeconds: 120 });
+  });
+
+  test("the stop grace leaves a worker room to drain", () => {
+    expect(DOCKER_STOP_TIMEOUT_SECONDS).toBe(120);
+    expect(MIN_STOP_GRACE_SECONDS).toBe(30);
+    expect(DOCKER_STOP_TIMEOUT_SECONDS).toBeGreaterThanOrEqual(
+      MIN_STOP_GRACE_SECONDS,
+    );
   });
 
   test("numeric settings must be positive integers", () => {
-    expect(() =>
-      localDockerConfigFromEnv({
-        ...base,
-        EXECUTION_DOCKER_STOP_TIMEOUT_SEC: "0",
-      }),
-    ).toThrow("EXECUTION_DOCKER_STOP_TIMEOUT_SEC");
     expect(() =>
       localDockerConfigFromEnv({
         ...base,
