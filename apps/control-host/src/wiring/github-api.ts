@@ -14,7 +14,6 @@ import {
 } from "./forge-github.ts";
 
 export interface GitHubRegistryDeps {
-  /** The registered GitHub App store. */
   appStore: NonNullable<
     Parameters<typeof createRegisteredGitHubConnections>[0]["store"]
   >;
