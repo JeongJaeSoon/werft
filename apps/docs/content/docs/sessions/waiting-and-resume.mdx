@@ -28,7 +28,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
-SDK에는 요청을 handler에 맡기는 도구도 있다. `waitForTurn`의 `onRequest`는 turn을 기다리는 동안 생긴 요청을, `answerPending(werft, sessionId, handlers)`는 지금 열린 요청을 오래된 것부터 한 번씩 handler에 넘긴다. handler의 답은 클라이언트의 key로 가므로 workspace의 key(개인·에이전트)면 403 `FORBIDDEN`(`reason_code: role`)이다. handler로 답할 수 있는 것은 workspace 밖의 호출자(개발용 서버의 운영자 key, `AUTH_MODE=none`)뿐이다([TypeScript SDK](/sdk)).
+SDK에는 요청을 handler에 맡기는 도구도 있다. `waitForTurn`의 `onRequest`는 turn을 기다리는 동안 생긴 요청을, `answerPending(werft, sessionId, handlers)`는 지금 열린 요청을 오래된 것부터 한 번씩 handler에 넘긴다. handler의 답은 클라이언트의 key로 가므로 workspace의 key(개인·에이전트)면 403 `FORBIDDEN`(`reason_code: role`)이다. handler로 답할 수 있는 것은 workspace 밖의 호출자(개발용 서버의 운영자 key)뿐이다([TypeScript SDK](/sdk)).
 
 </Tab>
 <Tab>

@@ -352,6 +352,7 @@ domains:
       - tests/verify-slack-event-args.
       - tests/release-auto.
       - tests/release-versions.
+      - tests/regen-only-check.
       - tests/schema-subset.
       - tests/sdk-release.
       - tests/stack-cleanup.

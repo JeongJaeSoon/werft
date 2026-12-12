@@ -327,12 +327,10 @@ services:
       # is on one. Same defaults as the egress-proxy service.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
       EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
-      # api-key, not none: in `none` mode /v1 takes any X-Owner-Id as the
-      # caller's identity, so anything that reaches this port could act as
-      # any owner. Issue a key with
-      # `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
+      # /v1 takes API keys only; readiness fails on any other value. Issue one
+      # with `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
       # --scopes sessions:read,sessions:write`.
-      # /internal routes carry their own worker authentication either way.
+      # /internal routes carry their own worker authentication.
       AUTH_MODE: ${AUTH_MODE:-api-key}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime

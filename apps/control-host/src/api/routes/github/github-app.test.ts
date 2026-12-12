@@ -314,7 +314,6 @@ let changes = 0;
 
 function appWith(options: { enabled?: boolean; apiBase?: string } = {}) {
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),

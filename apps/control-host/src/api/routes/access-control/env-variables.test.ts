@@ -47,7 +47,6 @@ const unreached = (): never => {
 
 function appWith(service: Partial<EnvVariableService> = {}) {
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     registerRoutes: (router) => {
@@ -165,7 +164,6 @@ describe("the two deletes still clear a value", () => {
   test("each hands the name, the agent and the If-Match it was sent to the service, and answers its counts", async () => {
     const asked: unknown[] = [];
     const app = createApiApp({
-      authMode: "api-key",
       identity,
       keyStore,
       registerRoutes: (router) =>

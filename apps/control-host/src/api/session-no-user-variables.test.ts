@@ -27,6 +27,7 @@ import {
 } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
+import { bearerFor, storedKeys } from "./test-support/bearer.ts";
 
 // A session runs without user variables. A release whose card still names
 // `capabilities.env`, with a variable registered under that name, starts a
@@ -106,7 +107,7 @@ beforeAll(async () => {
   });
   const service = startingInWorkspace(built, built);
   app = createApiApp({
-    authMode: "none",
+    keyStore: storedKeys(db),
     registerRoutes: (router) => registerSessionRoutes(router, service),
   });
 }, 60_000);
@@ -120,7 +121,7 @@ test("a session whose release card names a registered variable is accepted and t
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Owner-Id": workspaceId,
+      Authorization: bearerFor(workspaceId),
       "Idempotency-Key": randomUUID(),
     },
     body: JSON.stringify({

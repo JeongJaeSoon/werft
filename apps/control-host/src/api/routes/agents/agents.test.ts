@@ -38,6 +38,7 @@ import {
   testCatalog,
 } from "../../../testing/catalog.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { refuseDeletedAgents, registerAgentRoutes } from "./agents.ts";
 
 const createApiApp = recordRouteErrors("routes/agents/agents.test.ts");
@@ -272,7 +273,6 @@ function app(
             service.activateAgent(asPerson(caller), id, body),
         };
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) => {
       if (options.deleted) refuseDeletedAgents(router, options.deleted);
       registerAgentRoutes(router, routed);
@@ -280,7 +280,7 @@ function app(
   });
 }
 
-const owner = { "X-Owner-Id": "owner-a" };
+const owner = { Authorization: bearerFor("owner-a") };
 
 function send(
   api: ReturnType<typeof app>,

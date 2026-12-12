@@ -259,7 +259,6 @@ export {
   type PushActor,
   type PushSource,
   pushReceiptActor,
-  requireVerified,
 } from "./action/change-request/push-decision.ts";
 export * from "./action/change-request/push-request-service.ts";
 export * from "./sessions/session-outcome-service.ts";
