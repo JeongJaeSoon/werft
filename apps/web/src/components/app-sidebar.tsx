@@ -44,6 +44,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { EgressRequestMarker } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { SkillPendingMarker } from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
@@ -530,6 +531,7 @@ function NavSection({
             <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
             {item.to === "/sessions" ? <WaitingBadge /> : null}
             {item.to === "/settings/workspace" ? <SkillPendingMarker /> : null}
+            {item.to === "/settings/workspace" ? <EgressRequestMarker /> : null}
           </Link>
         ))}
       </div>

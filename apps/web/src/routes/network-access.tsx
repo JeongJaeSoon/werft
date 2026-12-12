@@ -47,6 +47,7 @@ import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { AddressRequests } from "./network-access-requests.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 const LIST = "/v1/workspace/egress-destinations";
@@ -164,6 +165,9 @@ function NetworkAccess() {
           <TabsTrigger value="allowed">
             {t("networkAccess.tab.allowed")}
           </TabsTrigger>
+          <TabsTrigger value="requests">
+            {t("networkAccess.tab.requests")}
+          </TabsTrigger>
           <TabsTrigger value="denied">
             {t("networkAccess.tab.denied")}
           </TabsTrigger>
@@ -221,6 +225,9 @@ function NetworkAccess() {
               </>
             )}
           </div>
+        </TabsContent>
+        <TabsContent value="requests">
+          <AddressRequests names={names} />
         </TabsContent>
       </Tabs>
       <AddDestination

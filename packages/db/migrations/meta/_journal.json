@@ -2878,6 +2878,13 @@
       "when": 1797087871789,
       "tag": "0505_egress_destination_source",
       "breakpoints": true
+    },
+    {
+      "idx": 506,
+      "version": "7",
+      "when": 1797095694298,
+      "tag": "0506_egress_allow_requests",
+      "breakpoints": true
     }
   ]
 }

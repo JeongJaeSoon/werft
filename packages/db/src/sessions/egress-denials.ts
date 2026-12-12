@@ -240,6 +240,7 @@ async function summaries(
   input: {
     workspaceId: string;
     agentId?: string;
+    address?: { host: string; port: number };
     cursor?: string;
     limit: number;
   },
@@ -269,6 +270,7 @@ async function summaries(
           FROM ${egressDenials} d
           JOIN ${sessions} ON ${sessions.id} = d.session_id
           WHERE ${sessions.workspaceId} = ${workspaceId}::uuid
+          ${input.address === undefined ? sql`` : sql`AND d.host = ${input.address.host} AND d.port = ${input.address.port}`}
         ) r
         ${agentId === undefined ? sql`` : sql`WHERE r.agent_id = ${agentId}::uuid`}
         GROUP BY r.agent_id, r.host, r.port
