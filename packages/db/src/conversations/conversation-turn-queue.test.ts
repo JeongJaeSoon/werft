@@ -974,6 +974,25 @@ describe("M1 back from a 429 wait asks for its thread again", () => {
     expect((await again(13_000)).map((each) => each.id)).toEqual([second.id]);
   }, 60_000);
 
+  test("with ten turns of other topics out, more than the eight cells that once held judgments back, M1 claims a thread's reply at once", async () => {
+    const s = await scene(fixed);
+    const { input } = await s.repliedThread();
+    const out = await s.turnsOut(10, 1_000);
+
+    const claimed = await s.store.claimReplies({ now: s.at(2_000) });
+
+    expect(out).toHaveLength(10);
+    expect(claimed).toHaveLength(1);
+    expect(
+      (
+        await s.client.query(
+          "SELECT claimed_at IS NOT NULL AS claimed FROM conversation_judgments WHERE input_id = $1",
+          [input],
+        )
+      ).rows,
+    ).toEqual([{ claimed: true }]);
+  }, 60_000);
+
   /** M1's judge over the scene: `limited` 429s, then `answer`, on a clock of its own. */
   function judging(
     s: Awaited<ReturnType<typeof scene>>,
