@@ -995,6 +995,22 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
   });
 
+  test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {
+    const { api, migrate } = layeredServices<ComposeService>(LOCAL_LAYERS);
+    for (const key of [
+      "OTEL_TRACES_EXPORTER",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    ]) {
+      expect(migrate?.environment?.[key]).toBeDefined();
+      expect(migrate?.environment?.[key]).toBe(api?.environment?.[key]);
+    }
+    expect(migrate?.environment).not.toHaveProperty("TRACE_INGEST_URL");
+    expect(migrate?.environment).not.toHaveProperty(
+      "TRACE_TENANT_HEADERS_FILE",
+    );
+  });
+
   // After a host restart only services with a restart policy come back.
   // postgres, the API and LocalStack had none, so a rebooted single server
   // stayed down until `test-ops.sh start`. The API restarts in every stack,

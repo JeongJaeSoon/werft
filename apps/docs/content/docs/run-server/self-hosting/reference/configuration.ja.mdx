@@ -197,7 +197,7 @@ egress-proxy と API の authorizer listener は次の値を読みます。一�
 | `EGRESS_BODY_ROOM_MODEL_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | モデル呼び出し本文の枠（MiB）。正の整数でなければ proxy 起動拒否。32 未満なら起動し警告ログ |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | それ以外の credential route（MCP、リポジトリ、パッケージ、judgment）本文の枠（MiB）。正の整数でなければ proxy 起動拒否。32 未満なら起動し警告ログ |
 | `LOG_LEVEL` | `info` | `config.logLevel` | ログレベル。API と同じ形式 |
-| `EGRESS_ALLOWLIST` | 空一覧 | `config.egress.allowlist` | forward public 宛先のカンマ区切り `host:port`。credential・redirect 一覧との重複禁止 |
+| `EGRESS_ALLOWLIST` | 空一覧 | `config.egress.allowlist` | forward public 宛先のカンマ区切り `host:port`。credential・redirect 一覧との重複禁止。migrate が一度だけ全ワークスペースの許可アドレスへ移します。次のリリースで proxy が読まなくなるため、それまでに消します([移すリリース](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)) |
 | `EGRESS_PRIVATE_ALLOWLIST` | Compose：`api:3200,host.docker.internal:3200`。chart：API internal Service（`<fullname>-api-internal`）の 3200 | `config.egress.privateAllowlist`（空なら API internal Service） | forward private 宛先。link-local・reserved アドレスは許可しません。両 forward 一覧が空なら proxy 起動拒否 |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | Compose（core・local）：`api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443`。単一サーバー（test-ops）：既定値なし、必須。chart：core・local と同じ既定値 | `config.egress.credentialAllowlist` | API・proxy の credential public 宛先。test-ops は未設定なら Compose が失敗します。既定値全体を置き換えるため、GitHub・checkpoint bucket host を追加する際は必要な全項目を再記入します。ワークスペース MCP サーバーの登録には必須ではありません（以前の proxy と混在すると呼び出しで読まれます） |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart・Compose core proxy：空一覧。Compose core API・local proxy layer：`fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566` | `config.egress.credentialPrivateAllowlist` | proxy 拒否、API のコンソール警告と既存の行を private へ移すのに使う private 宛先。test-ops LocalStack 経路には `localstack:4566` が必須で、例もこの値だけを使います。local-model overlay は API・proxy とも `fake-git:3000,localstack:4566,ollama.internal:11434,litellm:4000`。運用環境では試験 host を使いません |
@@ -447,7 +447,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 - **Compose.** 上の値を compose を起動するシェルか `.env` に置くと、同じ名前で api コンテナに渡ります。worker が ingest に向かう経路も egress proxy を通るため、`EGRESS_PRIVATE_ALLOWLIST` の既定値 `api:3200,host.docker.internal:3200` に `api:<TRACE_INGEST_PORT>` を加えます。
 - **Kubernetes.** キーは `api.extraEnv` に渡します。ポートは Service と NetworkPolicy も知る必要があるため、`config.tracing.ingestPort`（既定 `4319`）でだけ変え、`TRACE_INGEST_PORT` は渡しません。`TRACE_INGEST_URL` は `http://<api Service 名>:4319` で、`config.egress.privateAllowlist` を `<api Service 名>-internal:3200,<api Service 名>:4319` に指定します。
-- worker は collector に直接接続しません。collector の host を `EGRESS_PRIVATE_ALLOWLIST` や `EGRESS_ALLOWLIST` に入れると、api が起動時に警告を残します。`OTEL_*` キーは worker とエンジンに渡りません。
+- worker は collector に直接接続しません。collector の host を `EGRESS_PRIVATE_ALLOWLIST` や `EGRESS_ALLOWLIST` に入れると、api が起動時に警告を残します。許可アドレスに collector の host を追加すると、ポートに関係なく 400 `trace_collector_host` で拒否します。`OTEL_*` キーは worker とエンジンに渡りません。
 
 **collector 側の条件.**
 

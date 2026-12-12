@@ -1,6 +1,7 @@
 import type {
   EgressDestinationId,
   EgressDestinationNetwork,
+  EgressDestinationSource,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { InstallationHostsCause } from "../../extensions/index.ts";
@@ -13,6 +14,7 @@ export type EgressDestinationRecord = {
   host: string;
   port: number;
   network: EgressDestinationNetwork;
+  source: EgressDestinationSource;
   createdBy: { userId: string; displayName: string } | null;
   createdAt: Date;
 };

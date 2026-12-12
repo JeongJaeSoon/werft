@@ -50,6 +50,12 @@ export type EgressDestinationServiceDeps = {
   credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
   /** A name's addresses as it answers now. */
   resolve: (host: string) => Promise<string[]>;
+  /**
+   * The trace collector's host as a host key, null with tracing off.
+   * Workers send spans through the ingest listener; a direct route would
+   * hand a compromised worker the collector, on any port.
+   */
+  collectorHost?: string | null;
   newId?: () => string;
 };
 
@@ -95,6 +101,7 @@ const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
   host: record.host,
   port: record.port,
   network: record.network,
+  source: record.source,
   created_by:
     record.createdBy === null
       ? null
@@ -244,6 +251,12 @@ export function createEgressDestinationService(
         );
       }
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
+      if (host === deps.collectorHost) {
+        throw refused(
+          "trace_collector_host",
+          "This is the trace collector's host. Agents send spans through the installation, never to the collector directly, so it cannot be an allowed address",
+        );
+      }
       // An address written out is held to the credential hosts' answers as
       // well as to their names: the proxy would never open it.
       if (

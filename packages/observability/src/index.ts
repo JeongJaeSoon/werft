@@ -14,6 +14,7 @@ export {
   type ContentMode,
   parseTracingSettings,
   type TracingSettings,
+  traceCollectorEndpoint,
 } from "./tracing/config.ts";
 export { isContentAttribute } from "./tracing/content-attributes.ts";
 export type {

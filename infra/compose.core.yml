@@ -164,6 +164,14 @@ services:
       SESSION_ARCHIVE_DRY_RUN: ${SESSION_ARCHIVE_DRY_RUN:-}
       EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
       EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
+      # Carried once into every workspace's allowed addresses. The proxy
+      # still reads it below in this release.
+      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
+      # The trace collector's address, as the API reads it: its host is no
+      # allowed address, so the carry leaves it out.
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
     volumes:
       # From the checkout, over the image's own copy: an upgrade applies this
       # file first and the images role by role, so the role step must run in

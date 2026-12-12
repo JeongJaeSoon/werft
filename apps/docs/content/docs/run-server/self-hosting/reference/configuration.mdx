@@ -192,7 +192,7 @@ egress-proxy와 API의 authorizer listener는 아래 값을 읽는다. 목록 �
 | `EGRESS_BODY_ROOM_MODEL_MIB` | 컨테이너 메모리에서 계산([격리 설명](/run-server/self-hosting/explanation/isolation)) | 별도 키 없음(`egressProxy.extraEnv`) | 모델 호출 본문 칸(MiB). 양의 정수가 아니면 proxy 기동 거부. 32 아래면 기동하되 경고 로그 |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | 컨테이너 메모리에서 계산([격리 설명](/run-server/self-hosting/explanation/isolation)) | 별도 키 없음(`egressProxy.extraEnv`) | 그 밖의 credential route(MCP, 저장소, 패키지, judgment) 본문 칸(MiB). 양의 정수가 아니면 proxy 기동 거부. 32 아래면 기동하되 경고 로그 |
 | `LOG_LEVEL` | `info` | `config.logLevel` | 로그 수준. API와 같은 형식 |
-| `EGRESS_ALLOWLIST` | 빈 목록 | `config.egress.allowlist` | forward public 목적지의 쉼표 구분 `host:port`. credential·redirect 목록과 중복 금지 |
+| `EGRESS_ALLOWLIST` | 빈 목록 | `config.egress.allowlist` | forward public 목적지의 쉼표 구분 `host:port`. credential·redirect 목록과 중복 금지. migrate가 한 번 모든 워크스페이스의 허용 주소로 옮긴다. 다음 릴리스에서 proxy가 읽지 않으므로 그 전에 지운다([옮기는 릴리스](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)) |
 | `EGRESS_PRIVATE_ALLOWLIST` | Compose: `api:3200,host.docker.internal:3200`. chart: API internal Service(`<fullname>-api-internal`)의 3200 | `config.egress.privateAllowlist`(비면 API internal Service) | forward private 목적지. link-local·reserved 주소는 허용하지 않음. 두 forward 목록이 모두 비면 proxy 기동 거부 |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | Compose(core·local): `api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443`. 단일 서버(test-ops): 기본값 없음, 필수. chart: core·local과 같은 기본값 | `config.egress.credentialAllowlist` | API·proxy의 credential public 목적지. test-ops는 값이 없으면 Compose가 실패함. 값이 기본값을 통째로 대체하므로 GitHub·checkpoint bucket host를 넣을 때 필요한 항목을 모두 다시 적음. 워크스페이스 MCP 서버 등록에는 필수가 아님(옛 proxy와 섞이면 호출에서 읽힘) |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart·Compose core proxy: 빈 목록. Compose core API·local proxy 레이어: `fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566` | `config.egress.credentialPrivateAllowlist` | proxy 거절, API의 콘솔 경고와 기존 행을 사설로 옮기는 데 쓰는 private 목적지. test-ops LocalStack 경로는 `localstack:4566`이 필수이며 예시도 이 값만 사용. local-model 오버레이는 API와 proxy 모두 `fake-git:3000,localstack:4566,ollama.internal:11434,litellm:4000`. 운영 설치는 시험 host를 사용하지 않음 |
@@ -435,7 +435,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 - **Compose.** 위 값을 compose를 띄우는 셸이나 `.env`에 두면 api 컨테이너에 같은 이름으로 넘어간다. worker가 ingest로 가는 길도 egress proxy를 지나므로 `EGRESS_PRIVATE_ALLOWLIST`의 기본값 `api:3200,host.docker.internal:3200`에 `api:<TRACE_INGEST_PORT>`를 더한다.
 - **Kubernetes.** 키는 `api.extraEnv`에 준다. 포트는 Service와 NetworkPolicy도 알아야 하므로 `config.tracing.ingestPort`(기본 `4319`)로만 바꾸고 `TRACE_INGEST_PORT`는 주지 않는다. `TRACE_INGEST_URL`은 `http://<api Service 이름>:4319`이고, `config.egress.privateAllowlist`를 `<api Service 이름>-internal:3200,<api Service 이름>:4319`로 지정한다.
-- worker는 수집기로 직접 가지 않는다. 수집기 host를 `EGRESS_PRIVATE_ALLOWLIST`나 `EGRESS_ALLOWLIST`에 넣으면 api가 기동할 때 경고를 남긴다. `OTEL_*` 키는 worker와 엔진에 넘어가지 않는다.
+- worker는 수집기로 직접 가지 않는다. 수집기 host를 `EGRESS_PRIVATE_ALLOWLIST`나 `EGRESS_ALLOWLIST`에 넣으면 api가 기동할 때 경고를 남긴다. 허용 주소에 수집기 host를 더하면 포트와 상관없이 400 `trace_collector_host`로 거절한다. `OTEL_*` 키는 worker와 엔진에 넘어가지 않는다.
 
 **수집기 쪽 조건.**
 
