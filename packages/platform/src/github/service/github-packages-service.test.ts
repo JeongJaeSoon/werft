@@ -137,7 +137,8 @@ describe("the GitHub Packages token verifier", () => {
     const waits = (verified.failure.retryAt?.getTime() ?? 0) - now.getTime();
     expect(waits).toBeGreaterThanOrEqual(59_000);
     expect(waits).toBeLessThanOrEqual(61_000);
-    const answered = githubUnavailable(verified.failure, "m", now);
+    // Asked after the verifier read its own clock: never past its 60 seconds.
+    const answered = githubUnavailable(verified.failure, "m", new Date());
     expect(answered.code).toBe("BACKEND_UNAVAILABLE");
     expect(answered.retry?.afterSeconds).toBeGreaterThanOrEqual(59);
     expect(answered.retry?.afterSeconds).toBeLessThanOrEqual(60);

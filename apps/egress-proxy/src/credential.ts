@@ -85,12 +85,15 @@ import {
   lineWait,
   PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
+  RECEIPT_ID,
+  receiptOf,
   refusalBody,
   refusalOf,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
   UNREACHABLE,
   type Undecided,
+  unanswerableOf,
   undecidedMessage,
   undecidedOf,
   waitingHeaders,
@@ -1443,22 +1446,12 @@ type Refused = {
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
   unreachable?: { reasonCode: string; retryAfterSeconds?: number };
+  unanswerable?: string;
 };
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
   | Refused
   | Undecided;
-
-const RECEIPT_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-function receiptOf(body: unknown): string | null {
-  if (typeof body !== "object" || body === null) return null;
-  const { receipt_id } = body as { receipt_id?: unknown };
-  return typeof receipt_id === "string" && RECEIPT_ID.test(receipt_id)
-    ? receipt_id
-    : null;
-}
 
 type PackagesOff = { agentId: string | null; cause: string | null };
 
@@ -1737,6 +1730,8 @@ export function startCredentialProxy(
         });
         return undecided;
       }
+      const unanswerable = unanswerableOf(response.status, refusal);
+      if (unanswerable) return { kind: "refused", status: 503, unanswerable };
       const status = [401, 403, 409].includes(response.status)
         ? response.status
         : 503;
@@ -3702,8 +3697,9 @@ export function startCredentialProxy(
             }
             return undecidedReply(route.purpose, answer);
           }
-          const { unreachable } = answer;
+          const { unreachable, unanswerable } = answer;
           if (unreachable) return undecidedReply(route.purpose, unreachable);
+          if (unanswerable) return reply(503, unanswerable, route.purpose);
           if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
           }
