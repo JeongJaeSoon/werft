@@ -178,6 +178,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   emergencyStop: "관리자가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
     "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
+  // Paused for heavy token use: a person's mention carries it on, unless its
+  // spend is past the session's limits; then whoever mentioned it first in
+  // that pause is told why, alone.
+  workPausedHeavyTokenUse: "토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요",
+  workPausedOverBudget:
+    "관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.",
   taskRepository:
     "고른 저장소는 이 에이전트가 쓸 수 없어서 작업을 시작하지 않았어요",
   // A message a conversation turn hands to an open task. The two
@@ -418,6 +424,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     emergencyStop: "管理者がこのエージェントを停止しました",
     workPausedEmergencyStop:
       "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
+    workPausedHeavyTokenUse:
+      "トークンを多く使いました。続けるには一言残してください。",
+    workPausedOverBudget:
+      "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
     taskRepository:
       "選ばれたリポジトリはこのエージェントでは使えないため、作業を始めませんでした",
     routeConnect:
@@ -613,6 +623,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     emergencyStop: "An admin stopped this agent",
     workPausedEmergencyStop:
       "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
+    workPausedHeavyTokenUse:
+      "This work has used a lot of tokens. Reply here to keep going.",
+    workPausedOverBudget:
+      "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
     taskRepository:
       "The chosen repository isn't one this agent can use, so the task wasn't started",
     routeConnect:
