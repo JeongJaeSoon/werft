@@ -1018,7 +1018,12 @@ test("how long a mention has waited is read by the database's clock, for the lat
   const dialect = new PgDialect();
   const rendered = asked.map((query) => dialect.sqlToQuery(query as SQL));
   expect(rendered).toHaveLength(2);
-  for (const { sql: text, params } of rendered) {
+  // The console's count, as its default statement is built.
+  const counting = db
+    .select(mentionsWaitingLate())
+    .from(sql`(SELECT 1) AS one`)
+    .toSQL();
+  for (const { sql: text, params } of [...rendered, counting]) {
     expect(text).toContain("now()");
     expect(
       params.filter(
