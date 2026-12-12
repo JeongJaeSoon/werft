@@ -30,7 +30,7 @@ import { sessionPinFromRelease } from "./session-spec-pin.ts";
  */
 
 const OWNER = testCaller(randomUUID());
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const OTHER_MODEL = "claude-opus-5";
 const PROMPT: PlatformPrompt = {
   prompt_revision: 6,

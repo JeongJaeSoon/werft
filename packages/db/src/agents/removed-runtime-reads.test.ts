@@ -131,7 +131,7 @@ test("a session whose stored spec runs a removed runtime reads in the list and a
     agentReleaseId: await fixtureRelease(db),
     model: TEST_MODEL,
     message: "turn 1",
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
   });
   if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
   const sessionId = accepted.response.session_id;
@@ -159,7 +159,6 @@ test("a session whose stored spec runs a removed runtime reads in the list and a
       },
     }),
     limits: {
-      queuedInputLimitPerSession: 1_000,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,

@@ -466,6 +466,7 @@ export const settleDeadUnknownBudget = (
 ) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
 
 export * from "./agents/dm-enabled.ts";
+export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
@@ -493,6 +494,7 @@ export {
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
+export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-scope.ts";
 export * from "./surface/conversation-proposals.ts";

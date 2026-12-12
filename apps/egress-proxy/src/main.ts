@@ -44,7 +44,9 @@ export async function main(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const config = egressProxyConfigFromEnv(environment);
-  const logger = createProxyLogger(config.logLevel);
+  const logger = createProxyLogger(config.logLevel, undefined, {
+    version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
+  });
   if (config.gateway === null) {
     logger.warn(
       "No worker gateway named (WORKER_GATEWAY_URL unset, or https); workers' calls to the control API stand in line with all other work",
