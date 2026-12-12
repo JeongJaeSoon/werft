@@ -2836,6 +2836,13 @@
       "when": 1797055258761,
       "tag": "0499_task_proposal_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 500,
+      "version": "7",
+      "when": 1797059024858,
+      "tag": "0500_token_pause",
+      "breakpoints": true
     }
   ]
 }
