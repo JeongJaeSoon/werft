@@ -189,6 +189,7 @@ describe("slack-install against a mock Slack", () => {
   test("exit codes for a missing token, a refused token, another app and an unreachable Slack", async () => {
     const env = {
       MOCK_SLACK_API_URL: apiUrl,
+      INSTALLATION_PROFILE: "test",
       DATABASE_URL: "postgres://unused",
     };
     const argv = (appId: string) => [
@@ -255,10 +256,30 @@ describe("slack-install against a mock Slack", () => {
     }
   });
 
+  test("a production installation refuses the override before it sends the token or opens the database", async () => {
+    const run = capture({
+      SLACK_BOT_TOKEN: `t-${crypto.randomUUID()}`,
+      MOCK_SLACK_API_URL: apiUrl,
+      DATABASE_URL: "postgres://unused",
+    });
+    expect(
+      await runSlackInstall(
+        ["register", "--workspace", WORKSPACE, "--app-id", "A0MOCK"],
+        run.io,
+      ),
+    ).toBe(SLACK_INSTALL_EXIT.unexpected);
+    expect(run.text()).toContain(
+      "MOCK_SLACK_API_URL is for test stacks only and this installation is production",
+    );
+    expect(run.text()).not.toContain(apiUrl);
+    expect(run.opened()).toBe(0);
+  });
+
   test("an unexpected error is exit 1 and is scrubbed of the token", async () => {
     const run = capture({
       SLACK_BOT_TOKEN: TOKEN,
       MOCK_SLACK_API_URL: apiUrl,
+      INSTALLATION_PROFILE: "test",
       DATABASE_URL: "postgres://unused",
     });
     run.io.openDatabase = async () => {

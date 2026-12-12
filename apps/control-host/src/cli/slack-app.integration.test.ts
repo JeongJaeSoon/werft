@@ -76,6 +76,7 @@ integration("slack-app create on PostgreSQL against a fake Slack", () => {
         DATABASE_URL: "postgres://handled-by-openDatabase",
         CONSOLE_ORIGIN: CONSOLE,
         MOCK_SLACK_API_URL: apiUrl,
+        INSTALLATION_PROFILE: "test",
         ...extraEnv,
       },
       out: (line) => out.push(line),

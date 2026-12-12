@@ -267,6 +267,36 @@ describe("control host executable", () => {
   );
 
   test(
+    "on a production installation the api refuses to start on a test-only override, before it waits for the database, without the value",
+    async () => {
+      const cases = [
+        ["MOCK_SLACK_API_URL", "https://slack-proxy.example/api"],
+        ["MOCK_SLACK_OIDC_ISSUER", "https://slack-issuer.example"],
+        ["MOCK_GITHUB_API_URL", "https://github-proxy.example/api"],
+      ] as const;
+      for (const [name, value] of cases) {
+        // Nothing answers on the database address: a start that reached the
+        // wait for it would sit there for its whole budget.
+        const api = await run(["api"], {
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          PLATFORM_SECRET_KEY: "ab".repeat(32),
+          CHECKPOINT_OBJECT_STORE: "disabled",
+          [name]: value,
+        });
+        expect(api.exitCode, name).not.toBe(0);
+        expect(api.stderr, name).toContain(
+          `${name} is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`,
+        );
+        expect(`${api.stdout}${api.stderr}`, name).not.toContain(
+          "Waiting for the database",
+        );
+        expect(`${api.stdout}${api.stderr}`, name).not.toContain(".example");
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
     "the slack loop listens for its wake on its own channel",
     async () => {
       // Nothing answers on the address: the listener says it reconnects.

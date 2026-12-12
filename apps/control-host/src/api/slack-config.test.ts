@@ -348,14 +348,37 @@ describe("slackApiUrlFrom", () => {
   test("defaults to Slack and takes a local mock over plain http", () => {
     expect(slackApiUrlFrom({})).toBe("https://slack.com/api");
     expect(
-      slackApiUrlFrom({ MOCK_SLACK_API_URL: "http://mock-slack:4020/api/" }),
+      slackApiUrlFrom({
+        MOCK_SLACK_API_URL: "http://mock-slack:4020/api/",
+        INSTALLATION_PROFILE: "test",
+      }),
     ).toBe("http://mock-slack:4020/api");
   });
 
   test("plain http elsewhere would send tokens in clear text", () => {
     expect(() =>
-      slackApiUrlFrom({ MOCK_SLACK_API_URL: "http://slack.example/api" }),
+      slackApiUrlFrom({
+        MOCK_SLACK_API_URL: "http://slack.example/api",
+        INSTALLATION_PROFILE: "test",
+      }),
     ).toThrow("MOCK_SLACK_API_URL must be https (http only for a local mock)");
+  });
+
+  test("a production installation refuses the override for every reader, naming it without the value", () => {
+    for (const profile of [{}, { INSTALLATION_PROFILE: "production" }]) {
+      let message = "";
+      try {
+        slackApiUrlFrom({
+          ...profile,
+          MOCK_SLACK_API_URL: "https://slack-proxy.example/api",
+        });
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toBe(
+        "MOCK_SLACK_API_URL is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+    }
   });
 });
 

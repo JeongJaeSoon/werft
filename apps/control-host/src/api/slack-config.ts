@@ -21,6 +21,10 @@ type Env = Record<string, string | undefined>;
  * stack points this anywhere else.
  */
 export function slackApiUrlFrom(env: Env): string {
+  // Every reader, the CLIs included, sends bot tokens to this address.
+  if (env.MOCK_SLACK_API_URL) {
+    refuseTestOnlyInProduction(env, ["MOCK_SLACK_API_URL"]);
+  }
   const value = (env.MOCK_SLACK_API_URL || SLACK_API_URL).replace(/\/+$/, "");
   let url: URL;
   try {

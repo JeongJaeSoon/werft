@@ -169,11 +169,11 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 <a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
 ### 試験専用の設定を運用インストールで拒否するリリース
 
-このリリースから、運用インストール(`INSTALLATION_PROFILE` が `production` か空)は、試験スタック専用の設定四つのうち一つでも値があると起動しません。api が読む `MOCK_SLACK_API_URL`・`MOCK_SLACK_OIDC_ISSUER`・`MOCK_GITHUB_API_URL`、slack が読む `MOCK_SLACK_API_URL`、scheduler が読む `EXECUTION_TEST_SHARED_NETWORK` です。エラーは名前だけを書き、値は書きません: `<名前> is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`。
+このリリースから、運用インストール(`INSTALLATION_PROFILE` が `production` か空)は、試験スタック専用の設定四つのうち一つでも値があると起動しません。api が読む `MOCK_SLACK_API_URL`・`MOCK_SLACK_OIDC_ISSUER`・`MOCK_GITHUB_API_URL`、slack が読む `MOCK_SLACK_API_URL`、scheduler が読む `EXECUTION_TEST_SHARED_NETWORK` です。エラーは名前だけを書き、値は書きません: `<名前> is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`。設定が二つ以上同時にあると複数形になります: `<名前>, <名前> are for test stacks only and this installation is production (INSTALLATION_PROFILE): remove them from its configuration`。運用者 CLI(`slack-install`、`slack-app`)も `MOCK_SLACK_API_URL` を読むときに同じ拒否を出します。
 
 - **運用設定に四つのどれかがあれば、上げる前に削除します。** release の compose ファイルと chart は四つとも入れません。
 - 試験スタックは同じサービスに `INSTALLATION_PROFILE=test` を渡します。リポジトリの `infra/compose.mock-slack.yml` と `tests/e2e/compose.yml` はすでに渡しています。`test` では以前どおり起動時に警告を一行出すだけです。
-- chart は区分(`config.installation.profile`)を api にだけ渡します。slack pod に `MOCK_SLACK_API_URL` を入れると、chart の区分が `test` でも slack pod は起動しません。
+- chart は区分(`config.installation.profile`)を api にだけ渡します。slack pod に `MOCK_SLACK_API_URL` を入れると、chart の区分が `test` でも slack pod は起動しません。chart で試験スタックを立てるときは、slack pod にも `slack.extraEnv` で `INSTALLATION_PROFILE=test` を渡します。
 
 <a id="한-턴의-도구-호출-수-상한을-지운-릴리스" />
 ### 1 ターンのツール呼び出し数の上限を削除したリリース

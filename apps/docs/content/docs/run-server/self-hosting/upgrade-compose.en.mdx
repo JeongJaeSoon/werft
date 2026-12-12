@@ -169,11 +169,11 @@ An installation upgrading to `v0.6.12` reads its to-dos in the `v0.6.12` section
 <a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
 ### Release that refuses test-only settings on a production installation
 
-From this release a production installation (`INSTALLATION_PROFILE` is `production` or empty) does not start while any of four test-stack settings has a value: `MOCK_SLACK_API_URL`, `MOCK_SLACK_OIDC_ISSUER` and `MOCK_GITHUB_API_URL`, read by the api; `MOCK_SLACK_API_URL`, read by slack; and `EXECUTION_TEST_SHARED_NETWORK`, read by the scheduler. The error names the setting and never its value: `<name> is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`.
+From this release a production installation (`INSTALLATION_PROFILE` is `production` or empty) does not start while any of four test-stack settings has a value: `MOCK_SLACK_API_URL`, `MOCK_SLACK_OIDC_ISSUER` and `MOCK_GITHUB_API_URL`, read by the api; `MOCK_SLACK_API_URL`, read by slack; and `EXECUTION_TEST_SHARED_NETWORK`, read by the scheduler. The error names the setting and never its value: `<name> is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`. When two or more of them are set, the plural form appears: `<name>, <name> are for test stacks only and this installation is production (INSTALLATION_PROFILE): remove them from its configuration`. The operator CLIs (`slack-install`, `slack-app`) refuse the same way when they read `MOCK_SLACK_API_URL`.
 
 - **Remove any of the four from your operational config before you upgrade.** The release's compose files and chart set none of them.
 - A test stack gives the same services `INSTALLATION_PROFILE=test`. The repository's `infra/compose.mock-slack.yml` and `tests/e2e/compose.yml` already do. On `test`, startup logs the one warning as before.
-- The chart passes the profile (`config.installation.profile`) to the api only. With `MOCK_SLACK_API_URL` in the slack pod, the slack pod does not start even when the chart's profile is `test`.
+- The chart passes the profile (`config.installation.profile`) to the api only. With `MOCK_SLACK_API_URL` in the slack pod, the slack pod does not start even when the chart's profile is `test`. When you bring up a test stack with the chart, give the slack pod `INSTALLATION_PROFILE=test` too, through `slack.extraEnv`.
 
 <a id="한-턴의-도구-호출-수-상한을-지운-릴리스" />
 ### Release that removes the per-turn tool call limit

@@ -154,11 +154,11 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 ### 시험 전용 설정을 운영 설치에서 거절하는 릴리스
 
-이 릴리스부터 운영 설치(`INSTALLATION_PROFILE`이 `production`이거나 비어 있음)는 시험 스택 전용 설정 넷 가운데 하나라도 값이 있으면 시작하지 않는다. api가 읽는 `MOCK_SLACK_API_URL`·`MOCK_SLACK_OIDC_ISSUER`·`MOCK_GITHUB_API_URL`, slack이 읽는 `MOCK_SLACK_API_URL`, scheduler가 읽는 `EXECUTION_TEST_SHARED_NETWORK`다. 오류 글은 이름만 적고 값은 적지 않는다: `<이름> is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`.
+이 릴리스부터 운영 설치(`INSTALLATION_PROFILE`이 `production`이거나 비어 있음)는 시험 스택 전용 설정 넷 가운데 하나라도 값이 있으면 시작하지 않는다. api가 읽는 `MOCK_SLACK_API_URL`·`MOCK_SLACK_OIDC_ISSUER`·`MOCK_GITHUB_API_URL`, slack이 읽는 `MOCK_SLACK_API_URL`, scheduler가 읽는 `EXECUTION_TEST_SHARED_NETWORK`다. 오류 글은 이름만 적고 값은 적지 않는다: `<이름> is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`. 설정이 둘 이상 함께 있으면 복수형 `<이름>, <이름> are for test stacks only and this installation is production (INSTALLATION_PROFILE): remove them from its configuration`으로 나온다. 운영자 CLI(`slack-install`, `slack-app`)도 `MOCK_SLACK_API_URL`을 읽을 때 같은 거절을 낸다.
 
 - **운영 설정에 넷 가운데 하나가 있으면 올리기 전에 지운다.** release의 compose 파일과 chart는 넷을 넣지 않는다.
 - 시험 스택은 같은 서비스에 `INSTALLATION_PROFILE=test`를 준다. 저장소의 `infra/compose.mock-slack.yml`과 `tests/e2e/compose.yml`은 이미 준다. `test`에서는 전처럼 시작 때 경고 한 줄만 남긴다.
-- chart는 등급(`config.installation.profile`)을 api에만 넘긴다. slack pod에 `MOCK_SLACK_API_URL`을 넣으면 chart의 등급이 `test`여도 slack pod는 시작하지 않는다.
+- chart는 등급(`config.installation.profile`)을 api에만 넘긴다. slack pod에 `MOCK_SLACK_API_URL`을 넣으면 chart의 등급이 `test`여도 slack pod는 시작하지 않는다. chart로 시험 스택을 띄울 때는 slack pod에도 `slack.extraEnv`로 `INSTALLATION_PROFILE=test`를 준다.
 
 ### 한 턴의 도구 호출 수 상한을 지운 릴리스
 
