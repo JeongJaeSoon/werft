@@ -41,6 +41,19 @@ export function resolveProxyLogLevel(value: string | undefined): ProxyLogLevel {
   return normalized as ProxyLogLevel;
 }
 
+/** An Error as the record's `error`; the stack only when debug is asked for. */
+function errorRecord(error: Error, withStack: boolean) {
+  const code = (error as { code?: unknown }).code;
+  return {
+    kind: sanitizeText(error.name),
+    message: sanitizeText(error.message),
+    ...(withStack && error.stack !== undefined
+      ? { stack: sanitizeText(error.stack) }
+      : {}),
+    ...(typeof code === "string" ? { code: sanitizeText(code) } : {}),
+  };
+}
+
 export function createProxyLogger(
   level: ProxyLogLevel = "info",
   write: (line: string) => void = (line) => {
@@ -51,8 +64,11 @@ export function createProxyLogger(
   const emit =
     (at: ProxyLogLevel) => (message: string, fields?: ProxyLogFields) => {
       if (rank[at] < rank[level]) return;
+      const { error: raised, ...others } = fields ?? {};
+      const lifted = raised instanceof Error ? raised : undefined;
+      const given = lifted === undefined ? fields : others;
       const kept: Record<string, unknown> | undefined =
-        fields === undefined ? undefined : { ...sanitizeFields(fields) };
+        given === undefined ? undefined : { ...sanitizeFields(given) };
       const event = typeof kept?.event === "string" ? kept.event : undefined;
       if (event !== undefined) delete kept?.event;
       write(
@@ -63,6 +79,10 @@ export function createProxyLogger(
           version: identity.version,
           event,
           message: sanitizeText(message),
+          error:
+            lifted === undefined
+              ? undefined
+              : errorRecord(lifted, level === "debug"),
           fields: kept,
         }),
       );

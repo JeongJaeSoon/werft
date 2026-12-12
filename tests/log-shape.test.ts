@@ -83,6 +83,40 @@ describe("one log record shape for every process", () => {
     }
   });
 
+  test("an Error becomes the same error key between the identity keys and fields", () => {
+    const failure = () => Object.assign(new Error("boom"), { code: "E_BOOM" });
+    let worker: Record<string, unknown> = {};
+    createConsoleLogger({
+      write: (line) => {
+        worker = JSON.parse(line);
+      },
+    }).error("worker.failed", { error: failure(), session_id: "ses_1", n: 1 });
+    let proxy: Record<string, unknown> = {};
+    createProxyLogger("info", (line) => {
+      proxy = JSON.parse(line);
+    }).error("worker.failed", { error: failure(), n: 1 });
+
+    const expected = { kind: "Error", message: "boom", code: "E_BOOM" };
+    expect(worker.error).toEqual(expected);
+    expect(proxy.error).toEqual(expected);
+    expect(Object.keys(worker)).toEqual([
+      "timestamp",
+      "level",
+      "event",
+      "message",
+      "session_id",
+      "error",
+      "fields",
+    ]);
+    expect(Object.keys(proxy)).toEqual([
+      "timestamp",
+      "level",
+      "message",
+      "error",
+      "fields",
+    ]);
+  });
+
   test("the image's version, and a local build's", () => {
     expect(imageVersion({ WERFT_VERSION: " v0.9.0 " })).toBe("v0.9.0");
     expect(imageVersion({ WERFT_VERSION: "" })).toBe("0.0.0-unknown");

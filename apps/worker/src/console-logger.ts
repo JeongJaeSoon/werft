@@ -26,12 +26,25 @@ const TOP_LEVEL_FIELDS = [
   "workspace_id",
 ] as const;
 
+/** An Error as the record's `error`; the stack only when debug is asked for. */
+function errorRecord(error: Error, withStack: boolean) {
+  const code = (error as { code?: unknown }).code;
+  return {
+    kind: sanitizeText(error.name),
+    message: sanitizeText(error.message),
+    ...(withStack && error.stack !== undefined
+      ? { stack: sanitizeText(error.stack) }
+      : {}),
+    ...(typeof code === "string" ? { code: sanitizeText(code) } : {}),
+  };
+}
+
 /**
  * One JSON object per line, in the platform logger's shape: `timestamp`,
- * `level`, `service`, `version`, `event`, `message`, the identity keys, then
- * everything else under `fields`, masked by the platform's log rules. Keys
- * that name a message body are kept: the worker logs no bodies, and the rule
- * would drop `input_id`.
+ * `level`, `service`, `version`, `event`, `message`, the identity keys, the
+ * `error` of an Error given as the `error` field, then everything else under
+ * `fields`, masked by the platform's log rules. Keys that name a message body
+ * are kept: the worker logs no bodies, and the rule would drop `input_id`.
  */
 export function createConsoleLogger(
   options: {
@@ -42,15 +55,18 @@ export function createConsoleLogger(
     write?: (line: string) => void;
   } = {},
 ): WorkerLogger & { debug: WorkerLogger["info"] } {
-  const threshold = LOG_LEVELS.indexOf(resolveLogLevel(options.level));
+  const configured = resolveLogLevel(options.level);
+  const threshold = LOG_LEVELS.indexOf(configured);
   const now = options.now ?? (() => new Date());
   const write = options.write ?? ((line: string) => console.log(line));
   const emit =
     (level: LogLevel) =>
     (event: string, fields?: Record<string, unknown>): void => {
       if (LOG_LEVELS.indexOf(level) < threshold) return;
+      const { error: raised, ...others } = fields ?? {};
+      const lifted = raised instanceof Error ? raised : undefined;
       const { event: _event, ...rest }: Record<string, unknown> =
-        sanitizeFields(fields ?? {}, true);
+        sanitizeFields(lifted === undefined ? (fields ?? {}) : others, true);
       const message = rest.message;
       if (typeof message === "string") delete rest.message;
       const top: Record<string, unknown> = {};
@@ -71,6 +87,10 @@ export function createConsoleLogger(
           event: name,
           message: typeof message === "string" ? message : name,
           ...top,
+          error:
+            lifted === undefined
+              ? undefined
+              : errorRecord(lifted, configured === "debug"),
           fields: Object.keys(rest).length > 0 ? rest : undefined,
         }),
       );
