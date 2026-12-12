@@ -103,3 +103,11 @@ export async function issueApiKey(
   });
   return { keyId, plaintext };
 }
+
+// Run as a command, this path must fail: exiting 0 would read as a key issued.
+if (import.meta.main) {
+  console.error(
+    "keys moved to apps/control-host/src/cli/keys.ts; run it there",
+  );
+  process.exit(1);
+}
