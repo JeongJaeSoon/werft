@@ -291,6 +291,57 @@ describe("a session pinned to another release at a turn boundary", () => {
   });
 });
 
+describe("the config a pin reads from the row", () => {
+  test("a repository session whose spec reads the project settings keeps them in the config it ran", async () => {
+    const { first } = await releases({
+      spec: { project_settings: { claude_md: true } },
+    });
+    const sessionId = await queuedSession(first);
+    const launch = await launchSession(db, { sessionId });
+    const { runtime_config: ran } = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: launch.executionId,
+        execution_generation: launch.generation,
+        credential: { kind: "launch_nonce", nonce: launch.nonce },
+      },
+    );
+    expect(ran.project_settings).toEqual({ claude_md: true });
+
+    const [stored] = (await earlierConfigs(db, sessionId)) as Parameters<
+      typeof withToken
+    >[0][];
+    if (stored === undefined) throw new Error("nothing kept");
+    expect(stored.project_settings).toEqual({ claude_md: true });
+    expect(withToken(stored, ran)).toEqual(ran);
+  });
+
+  test("a spec that no longer parses keeps what the row held", async () => {
+    const { first } = await releases();
+    const sessionId = await queuedSession(first);
+    await setSession(sessionId, {
+      specSource: {},
+      legacyRuntimeConfigs: [{ model: "claude-held" }],
+    });
+    expect(await earlierConfigs(db, sessionId)).toEqual([
+      { model: "claude-held" },
+    ]);
+
+    await setSession(sessionId, { legacyRuntimeConfigs: null });
+    expect(await earlierConfigs(db, sessionId)).toBeNull();
+  });
+
+  test("pinned again to the config it already keeps, a session holds that config once", async () => {
+    const { first } = await releases();
+    const sessionId = await queuedSession(first);
+    const once = (await earlierConfigs(db, sessionId)) as unknown[];
+    expect(once).toHaveLength(1);
+
+    await setSession(sessionId, { legacyRuntimeConfigs: once });
+    expect(await earlierConfigs(db, sessionId)).toEqual(once);
+  });
+});
+
 describe("the configs kept", () => {
   test("hold at most 16, the one the session ran first and the oldest dropped", async () => {
     const { first } = await releases();
