@@ -69,6 +69,22 @@ describe("the proxy's log", () => {
     expect(JSON.stringify(debug)).not.toContain("abc123");
   });
 
+  test("masks an Error's kind and code by the log rules", () => {
+    const lines: string[] = [];
+    createProxyLogger("info", (line) => lines.push(line)).error("proxy.probe", {
+      error: Object.assign(new Error("refused"), {
+        name: "UpstreamError Bearer abc123",
+        code: "E_UPSTREAM Bearer abc123",
+      }),
+    });
+
+    expect(JSON.parse(lines[0] ?? "{}").error).toMatchObject({
+      kind: "UpstreamError Bearer [REDACTED]",
+      code: "E_UPSTREAM Bearer [REDACTED]",
+    });
+    expect(lines.join("\n")).not.toContain("abc123");
+  });
+
   test("a string error stays under fields", () => {
     const lines: string[] = [];
     createProxyLogger("info", (line) => lines.push(line)).warn("proxy.probe", {

@@ -43,14 +43,18 @@ describe("the worker's console log", () => {
 
     logger.warn("worker.probe", {
       message: "pushed with Bearer abc123",
-      session_id: "ses_1",
+      session_id: "https://agent:tok123@fake-git:3000/a.git",
+      turn_id: 7,
     });
 
     expect(lines[0]).toMatchObject({
       message: "pushed with Bearer [REDACTED]",
-      session_id: "ses_1",
+      session_id: "https://[REDACTED]@fake-git:3000/a.git",
+      turn_id: "7",
     });
-    expect(JSON.stringify(lines)).not.toContain("abc123");
+    const text = JSON.stringify(lines);
+    expect(text).not.toContain("abc123");
+    expect(text).not.toContain("tok123");
   });
 
   test("scrubs the values the process holds: egress token, nonce, catalog key", () => {
@@ -161,6 +165,53 @@ describe("the worker's console log", () => {
         error: { kind: "Error", message: "refused [REDACTED]" },
       });
       expect(JSON.stringify(lines)).not.toContain("wep_egress-token-one");
+    });
+
+    describe("through the scrubbing wrapper at debug", () => {
+      const held = ["wep_egress-token-one", "wln_nonce-one"];
+      function wrapped() {
+        const lines: Array<Record<string, unknown>> = [];
+        const logger = createConsoleLogger({
+          level: "debug",
+          write: (line) => lines.push(JSON.parse(line)),
+        });
+        return {
+          lines,
+          scrubbed: scrubbingLogger(logger, () => new SecretScrubber(held)),
+        };
+      }
+
+      test("the stack carries no held value: it starts with the message", () => {
+        const { lines, scrubbed } = wrapped();
+
+        scrubbed.error("worker.failed", {
+          error: new Error(`refused ${held[0]} for ${held[1]}`),
+        });
+
+        const { stack } = lines[0]?.error as { stack: string };
+        expect(stack).toStartWith("Error: refused [REDACTED] for [REDACTED]");
+        const text = JSON.stringify(lines);
+        for (const value of held) expect(text).not.toContain(value);
+      });
+
+      test("the code carries no held value, and the code and kind are masked by the log rules", () => {
+        const { lines, scrubbed } = wrapped();
+
+        scrubbed.error("worker.failed", {
+          error: Object.assign(new Error("push refused"), {
+            name: "PushError Bearer abc123",
+            code: `E_${held[0]} Bearer abc123`,
+          }),
+        });
+
+        expect(lines[0]?.error).toMatchObject({
+          kind: "PushError Bearer [REDACTED]",
+          code: "E_[REDACTED] Bearer [REDACTED]",
+        });
+        const text = JSON.stringify(lines);
+        expect(text).not.toContain(held[0] as string);
+        expect(text).not.toContain("abc123");
+      });
     });
 
     test("a string error stays under fields", () => {
