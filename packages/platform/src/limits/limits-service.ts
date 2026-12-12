@@ -127,6 +127,11 @@ export function createLimitsService(deps: {
           sessions_in_line: usage.sessionsInLine,
           sessions_waiting_after_slot_return: usage.sessionsAfterSlotReturn,
           queued_input_count: usage.queuedInputCount,
+          mentions_waiting: {
+            count: usage.mentionsWaiting,
+            oldest_received_at:
+              usage.mentionsWaitingSince?.toISOString() ?? null,
+          },
           storage: {
             used_bytes: usage.storageUsedBytes,
             accounted_content: [...STORAGE_ACCOUNTED_CONTENT],

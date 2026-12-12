@@ -147,6 +147,8 @@ function service(
         sessionsInLine: 0,
         sessionsAfterSlotReturn: 0,
         queuedInputCount: 0,
+        mentionsWaiting: 2,
+        mentionsWaitingSince: readAt,
         storageUsedBytes: 0,
         storageUpdatedAt: null,
         outputsUsedBytes: 0,
@@ -415,6 +417,10 @@ describe("usage service", () => {
     expect(body.usage.archived_events).toEqual({
       used_bytes: 2048,
       updated_at: readAt.toISOString(),
+    });
+    expect(body.usage.mentions_waiting).toEqual({
+      count: 2,
+      oldest_received_at: readAt.toISOString(),
     });
   });
 
