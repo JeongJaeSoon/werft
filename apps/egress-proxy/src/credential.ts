@@ -3372,12 +3372,12 @@ export function startCredentialProxy(
       (response.status === 401 || response.status === 403)
     ) {
       const excerpt = text?.slice(0, REFUSAL_EXCERPT_CHARS) ?? "";
-      // Said here rather than left to the logger, which would replace a
-      // secret-shaped excerpt with a bare [REDACTED] and no reason.
+      // Said here rather than left to the logger, which would replace what
+      // is secret-shaped in the excerpt with [REDACTED] and no reason.
+      const masked = sanitizeText(excerpt).includes(REDACTED);
       const withheld = conversationCall
         ? "conversation_call"
-        : (unsafe ??
-          (sanitizeText(excerpt) === REDACTED ? "redacted_pattern" : null));
+        : (unsafe ?? (masked ? "redacted_pattern" : null));
       logger.warn("Provider upstream refused the credential route", {
         ...fields,
         status: response.status,

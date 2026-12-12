@@ -61,7 +61,6 @@ const actor = {
   caller: testCaller("owner-a"),
   principal: human,
   ownerId: "owner-a",
-  verified: true,
 };
 
 const features = (merge: boolean): AgentGitHubFeatures => ({

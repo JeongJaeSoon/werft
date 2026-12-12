@@ -2710,6 +2710,65 @@ async function inFixture<T>(
 
 const manifestOf = (name: string) => JSON.stringify({ name });
 
+/** Where masking rules may be written: the one file and the proxy's copy of it. */
+const maskingRuleFiles = new Set([
+  "packages/system/src/redaction.ts",
+  "apps/egress-proxy/src/redaction.ts",
+]);
+// A regular expression that names a credential shape is a masking rule.
+const credentialShape =
+  /gh\[pousr\]|github_pat|xox|xapp|AKIA|PRIVATE KEY|eyJ|(?:\\b|[^A-Za-z])sk-|\[a-z\]\{2,4\}_/;
+const otherMarker = /<redacted>|\[redacted\]/;
+
+/**
+ * Masking written outside the one file, in the product code of every
+ * package but testkit: a regular expression that names a credential shape,
+ * or a placeholder other than [REDACTED].
+ */
+export async function maskingRuleViolations(repo: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (maskingRuleFiles.has(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        const at = `${path}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+        if (
+          node.kind === ts.SyntaxKind.RegularExpressionLiteral &&
+          credentialShape.test(node.getText())
+        )
+          found.push(`${at} masking rule`);
+        else if (ts.isStringLiteralLike(node) && otherMarker.test(node.text))
+          found.push(`${at} placeholder`);
+      });
+    }
+  }
+  return found.sort();
+}
+
+/** The names `file` imports from `specifier`. */
+async function namesImported(
+  file: string,
+  specifier: string,
+): Promise<string[]> {
+  const names: string[] = [];
+  for (const statement of (await parse(file)).statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== specifier
+    )
+      continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamedImports(bindings))
+      for (const element of bindings.elements)
+        names.push((element.propertyName ?? element.name).text);
+  }
+  return names;
+}
+
 /** Lines of a file, the way `wc -l` counts them. */
 function lineCount(text: string): number {
   return text.split("\n").length - 1;
@@ -3462,7 +3521,7 @@ describe("architecture", () => {
   test("the worker imports runtime-core, the runtime registry, contracts, storage, system and observability only", async () => {
     const allowed = new Set([
       "@werft-ai/contracts",
-      // The log format and masking rules; it imports nothing itself.
+      // The log format; its masking rules come from system.
       "@werft-ai/observability",
       "@werft-ai/runtime-core",
       "@werft-ai/runtime-registry",
@@ -4894,6 +4953,64 @@ describe("architecture", () => {
       "api/bad.ts async": 2,
       "api/bad.ts handler": 3,
     });
+  });
+
+  test("masking rules live in one file, and [REDACTED] is the one placeholder", async () => {
+    expect(await maskingRuleViolations(root)).toEqual([]);
+  });
+
+  test("the masking check catches a credential shape or another placeholder outside the one file, but not in tests or testkit", async () => {
+    const leak = [
+      "const slack = /\\bxox[a-z]-\\w/;",
+      'const marker = "<redacted>";',
+      "const scheduler = `[redacted]`;",
+      "const header = /^Bearer (.+)$/;",
+      "const model = /\\bsk-[a-z]/;",
+      "const platform = /\\b[a-z]{2,4}_x/;",
+    ].join("\n");
+    expect(
+      await inFixture(
+        {
+          "package.json": JSON.stringify({
+            workspaces: ["apps/*", "packages/*"],
+          }),
+          "packages/system/package.json": manifestOf("@werft-ai/system"),
+          "packages/system/src/redaction.ts": leak,
+          "apps/egress-proxy/package.json": manifestOf(
+            "@werft-ai/egress-proxy",
+          ),
+          "apps/egress-proxy/src/redaction.ts": leak,
+          "packages/platform/package.json": manifestOf("@werft-ai/platform"),
+          "packages/platform/src/leak.ts": leak,
+          "packages/platform/src/leak.test.ts": leak,
+          "packages/testkit/package.json": manifestOf("@werft-ai/testkit"),
+          "packages/testkit/src/fakes.ts": leak,
+        },
+        maskingRuleViolations,
+      ),
+    ).toEqual([
+      "packages/platform/src/leak.ts:1 masking rule",
+      "packages/platform/src/leak.ts:2 placeholder",
+      "packages/platform/src/leak.ts:3 placeholder",
+      "packages/platform/src/leak.ts:5 masking rule",
+      "packages/platform/src/leak.ts:6 masking rule",
+    ]);
+  });
+
+  test("the log and the session events mask with the same code from system", async () => {
+    const system = "@werft-ai/system";
+    expect(
+      await namesImported(
+        join(root, "packages/observability/src/index.ts"),
+        system,
+      ),
+    ).toEqual(expect.arrayContaining(["sanitizeFields", "sanitizeText"]));
+    expect(
+      await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
+    ).toEqual(["redactValue"]);
+    expect(
+      await namesImported(join(root, platform, "src/text-checks.ts"), system),
+    ).toEqual(expect.arrayContaining(["maskSecretShapes"]));
   });
 
   test("R2: forge and chat adapters import no other adapter, db or app", async () => {

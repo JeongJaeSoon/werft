@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerEnvVariableRoutes } from "./env-variables.ts";
 
 const createApiApp = recordRouteErrors(
@@ -21,7 +22,10 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const workspacePath = "/v1/workspace/variables";
 const agentPath = `/v1/agents/${AGENT}/variables`;
 
@@ -35,7 +39,6 @@ const fail = (code: ConstructorParameters<typeof SessionServiceError>[0]) => {
 
 function app(service: Partial<EnvVariableService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerEnvVariableRoutes(router, service as EnvVariableService),
   });

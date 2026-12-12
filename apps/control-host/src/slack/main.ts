@@ -339,7 +339,6 @@ function slackSessionServices(deps: {
     appStore: createPostgresSlackAppStore(db, deps.secretKey),
     secrets: () => createPostgresSecretStore(db, deps.secretKey),
     logger,
-    identity: true,
   });
   const agentStore = createPostgresAgentStore(db);
   const sessions = createSessionService({

@@ -56,7 +56,6 @@ function app(
     state?: PullRequestSource["state"];
     binding?: string;
     failing?: "lookup" | "comment";
-    authMode?: "none";
     release?: GitHubSessionContext["release"];
     policy?: GitHubSessionContext["policy"];
     schedule?: ScheduleOutcome;
@@ -265,7 +264,6 @@ function app(
     },
   });
   const api = createApiApp({
-    authMode: options.authMode ?? "api-key",
     keyStore: {
       async find(hash) {
         const key = Object.keys(KEYS).find((candidate) =>
@@ -537,7 +535,7 @@ describe("pull request routes", () => {
     });
   });
 
-  test("a read-only key, an unverified caller and a bad body are refused", async () => {
+  test("a read-only key and a bad body are refused", async () => {
     for (const path of ["", "/comments"]) {
       const reader = app();
       expect(
@@ -548,23 +546,6 @@ describe("pull request routes", () => {
         details: { refusal: "missing_scope" },
       });
       expect(reader.receipts).toHaveLength(1);
-      const open = app({ authMode: "none" });
-      expect(
-        (
-          await open.api.request(
-            `/v1/sessions/${SESSION}/push-requests/${PUSH}/pull-request${path}`,
-            {
-              method: "POST",
-              headers: {
-                "X-Owner-Id": "owner-a",
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ body: "x" }),
-            },
-          )
-        ).status,
-      ).toBe(403);
-      expect(open.receipts).toEqual([]);
       expect(
         await errorOf(post(app(), path, { body: "x", head: "main" })),
       ).toMatchObject({ status: 400, code: "BAD_REQUEST" });
