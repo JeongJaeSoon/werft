@@ -15,17 +15,21 @@ import type {
   ProviderUsage,
 } from "@werft-ai/platform";
 import {
+  type CallNetwork,
+  chargedOn,
+  connectionNetworkOf,
   PRICE_VERSION,
   priceReservation,
   reservationCostUsd,
   reservationTokens,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
   budgetReservations,
+  providerConnections,
   providerExchanges,
   providerUsage,
   sessions,
@@ -81,34 +85,79 @@ export async function lockProviderExchange(
 /**
  * What the report's own exchange row says of the call's open, read under
  * the exchange's lock before the report prices: the model the request asked
- * for, and the price data the reserve was priced with. Null without a row of
- * the reporter's: an open that never landed, a row the reconciler took after
- * an older API's report, or one another owner holds. A release's mark keeps
- * the reserve it was sent, so a report after it still finds the model.
+ * for, and the price data the reserve was priced with, both null without a
+ * row of the reporter's: an open that never landed, a row the reconciler took
+ * after an older API's report, or one another owner holds. A release's mark
+ * keeps the reserve it was sent, so a report after it still finds the model.
+ * With them, the network of the session's connection.
  */
 export async function reservedCallOf(
   tx: Database,
   input: { exchangeId: string; sessionId: string; attemptId: string },
-): Promise<{ requestModel: string; priceVersion: string | null } | null> {
+): Promise<{
+  requestModel: string | null;
+  priceVersion: string | null;
+  network: CallNetwork;
+}> {
   const [row] = await tx
     .select({
       requestModel: sql<
         string | null
       >`${providerExchanges.reserve} ->> 'model'`,
       priceVersion: providerExchanges.priceVersion,
+      ...sessionConnectionNetwork(),
     })
-    .from(providerExchanges)
-    .where(
+    .from(sessions)
+    .leftJoin(
+      providerExchanges,
       and(
         eq(providerExchanges.exchangeId, input.exchangeId),
-        eq(providerExchanges.sessionId, input.sessionId),
+        eq(providerExchanges.sessionId, sessions.id),
         eq(providerExchanges.attemptId, input.attemptId),
       ),
     )
+    .where(eq(sessions.id, input.sessionId))
     .limit(1);
-  return row === undefined || row.requestModel === null
-    ? null
-    : { requestModel: row.requestModel, priceVersion: row.priceVersion };
+  const requestModel = row?.requestModel ?? null;
+  return {
+    requestModel,
+    priceVersion: requestModel === null ? null : (row?.priceVersion ?? null),
+    network: row === undefined ? "public" : networkOf(row),
+  };
+}
+
+/**
+ * What connectionNetworkOf reads of the connection `id` names, from its
+ * stored row, which never changes what it points at: the same answer on
+ * every replica, whatever catalog each holds. Both null when no row holds it.
+ */
+export function connectionNetworkColumns(id: SQL) {
+  const of = (column: SQL) =>
+    sql<
+      string | null
+    >`(SELECT ${column} FROM ${providerConnections} WHERE ${providerConnections.id} = ${id})`;
+  return {
+    connectionNetwork: of(sql`${providerConnections.network}`),
+    connectionEndpoint: of(
+      sql`${providerConnections.definition} ->> 'endpoint'`,
+    ),
+  };
+}
+
+/** connectionNetworkColumns for the connection a session runs on. */
+export const sessionConnectionNetwork = () =>
+  connectionNetworkColumns(
+    sql`${sessions.runtimeSpec} -> 'connection' ->> 'id'`,
+  );
+
+export function networkOf(row: {
+  connectionNetwork: string | null;
+  connectionEndpoint: string | null;
+}): CallNetwork {
+  return connectionNetworkOf({
+    network: row.connectionNetwork,
+    endpoint: row.connectionEndpoint,
+  });
 }
 
 /**
@@ -355,6 +404,7 @@ export function createProviderExchangeLedger(
             providerTokens: sessions.providerTokens,
             unmetered: sessions.unmetered,
             workspaceId: sessions.workspaceId,
+            ...sessionConnectionNetwork(),
             // The session's settled calls marked as of unknown price, counted
             // whatever tokens they reported: one that reported none refuses
             // the next call too.
@@ -373,11 +423,13 @@ export function createProviderExchangeLedger(
           .where(eq(sessions.id, input.sessionId));
         if (!held) return { outcome: "unknown_attempt" };
         if ("error" in admission) throw admission.error;
+        const network = networkOf(held);
         const admitted = admission.admits({
           costUsd: held.costUsd,
           providerTokens: held.providerTokens,
           unknownPriceCalls: held.unknownPriceCalls,
           unmetered: held.unmetered,
+          network,
           reserves: [...held.reserves, input.reserve],
         });
         if (admitted !== true) {
@@ -436,9 +488,10 @@ export function createProviderExchangeLedger(
           reserve: input.reserve,
           leaseExpiresAt: fromDbNow(PROVIDER_EXCHANGE_LEASE_MS),
           ...budget,
-          pricedBy: held.unmetered
-            ? "unmetered"
-            : priceReservation(input.reserve).pricedBy,
+          pricedBy: chargedOn(priceReservation(input.reserve), {
+            unmetered: held.unmetered,
+            network,
+          }).pricedBy,
           priceVersion: PRICE_VERSION,
         });
         return { outcome: "created" };
