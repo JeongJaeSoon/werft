@@ -961,8 +961,6 @@ describe("OpenAPI document", () => {
     >;
     const retired = ROUTES.filter((route) => "never" in route.success);
     expect(retired.map((route) => route.operationId).sort()).toEqual([
-      "deleteAgentVariable",
-      "deleteWorkspaceVariable",
       "listAgentVariables",
       "listWorkspaceVariables",
       "putAgentPullRequestSettings",
@@ -977,6 +975,23 @@ describe("OpenAPI document", () => {
       const codes = Object.keys(operation?.responses ?? {});
       expect(codes).toContain("410");
       expect(codes.filter((code) => code.startsWith("2"))).toEqual([]);
+    }
+  });
+
+  test("the two variable deletes are still documented with their 200 answer and no 410", () => {
+    const paths = buildOpenApiDocument().paths as Record<
+      string,
+      Record<string, { responses: Record<string, unknown> }>
+    >;
+    for (const path of [
+      "/v1/workspace/variables/{name}",
+      "/v1/agents/{id}/variables/{name}",
+    ]) {
+      const codes = Object.keys(paths[path]?.delete?.responses ?? {});
+      expect(codes).toContain("200");
+      expect(codes).toContain("412");
+      expect(codes).toContain("428");
+      expect(codes).not.toContain("410");
     }
   });
 
