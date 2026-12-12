@@ -97,6 +97,16 @@ describe("pathShape", () => {
     expect(shape("https://h.example/k/token=abc")).toBe("/k/{}");
   });
 
+  test("a lowercase segment over 40 characters becomes {}; one of 40 stays", () => {
+    // `z` is not a hex digit, so only the length decides.
+    expect(shape(`https://h.example/oauth/${"z".repeat(41)}`)).toBe(
+      "/oauth/{}",
+    );
+    expect(shape(`https://h.example/oauth/${"z".repeat(40)}`)).toBe(
+      `/oauth/${"z".repeat(40)}`,
+    );
+  });
+
   test("lowercase owner and repo names stay, and so does an uppercase one's {}", () => {
     expect(shape("https://api.github.com/repos/acme/widgets/pulls")).toBe(
       "/repos/acme/widgets/pulls",
@@ -115,7 +125,10 @@ describe("pathShape", () => {
     ).toBe("/api/conversations.members");
     expect(shape("https://h.example/users/john.Doe")).toBe("/users/{}");
     expect(shape("https://h.example/api/chat.postMessage")).toBe("/api/{}");
-    expect(shape("https://slack.com/api/oauth.v2.access")).toBe("/api/{}");
+    expect(shape("https://slack.com/api/oauth.v2.access")).toBe(
+      "/api/oauth.v2.access",
+    );
+    expect(shape("https://h.example/api/oauth.v2.access")).toBe("/api/{}");
     expect(shape("https://slack.com/api/files/F0123ABC")).toBe("/api/files/{}");
   });
 });

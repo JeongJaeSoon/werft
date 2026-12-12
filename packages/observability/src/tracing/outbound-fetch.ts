@@ -20,7 +20,7 @@ const METHODS = new Set([
 const ONE_THING = /[0-9A-Z]|^.{41,}$|^[0-9a-f]{8,}$/;
 // `chat.postMessage`: on Slack's host only, where `/api/<method>` names the
 // call. Elsewhere a dotted segment may be a person (`john.Doe`).
-const SLACK_METHOD = /^[a-z]+(\.[a-zA-Z]+)+$/;
+const SLACK_METHOD = /^[a-z]+(\.[a-zA-Z0-9]+)+$/;
 
 function slackMethod(url: URL, segments: readonly string[]): boolean {
   const host = url.hostname;
