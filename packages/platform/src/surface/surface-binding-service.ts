@@ -17,9 +17,12 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
+  ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
   MANAGEMENT_ROLES,
+  NOT_FOUND,
+  OUTRANKED,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
@@ -49,6 +52,31 @@ const bindingError = (
   new SessionServiceError(code, SLACK_BINDING_MESSAGES[key], undefined, {
     reason_code: SLACK_BINDING_REASON_CODES[key],
   });
+
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  agent_not_found: NOT_FOUND,
+  not_installed: () => bindingError("SLACK_NOT_INSTALLED", "notInstalled"),
+  conflict: () => bindingError("REVISION_CONFLICT", "conflict"),
+  pending_home: () => bindingError("BAD_REQUEST", "pendingHome"),
+  reason_required: () => bindingError("BAD_REQUEST", "reasonRequired"),
+  not_channel: () => bindingError("BAD_REQUEST", "notChannel"),
+  already_stopped: () => bindingError("REVISION_CONFLICT", "alreadyStopped"),
+  outranked: OUTRANKED,
+  actor_inactive: ACTOR_INACTIVE,
+} satisfies Record<string, () => SessionServiceError>;
+type Refusal = keyof typeof REFUSALS;
+
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])();
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 export function surfaceBindingView(
   record: SurfaceBindingRecord,
@@ -161,45 +189,30 @@ export function createSurfaceBindingService(deps: {
     decision: "approve" | "reject",
   ): Promise<ResolveSlackBindingResponse> {
     await permitted(caller, agentId, APPROVE_ACTION);
-    const result = await store[decision]({
-      principal: caller,
-      workspaceId: caller.ownerId,
-      agentId,
-      bindingId,
-      revision: request.revision,
-    });
-    switch (result.outcome) {
-      case "resolved":
-        return {
-          slack_binding: surfaceBindingView(
-            decision === "approve"
-              ? await joined(result.binding)
-              : result.binding,
-          ),
-          receipt_id: result.receiptId,
-        };
-      case "replayed":
-        return {
-          slack_binding: surfaceBindingView(result.binding),
-          receipt_id: null,
-        };
-      case "not_found":
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
-      case "conflict":
-        throw bindingError("REVISION_CONFLICT", "notPending");
-      case "outranked":
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "The caller no longer holds this right",
-          undefined,
-          { reason_code: "role" },
-        );
-      default:
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "This principal is no longer a member of the workspace",
-        );
+    const result = accepted(
+      await store[decision]({
+        principal: caller,
+        workspaceId: caller.ownerId,
+        agentId,
+        bindingId,
+        revision: request.revision,
+      }),
+      { conflict: () => bindingError("REVISION_CONFLICT", "notPending") },
+    );
+    if (result.outcome === "replayed") {
+      return {
+        slack_binding: surfaceBindingView(result.binding),
+        receipt_id: null,
+      };
     }
+    // An outcome the store does not name is taken as a lost membership.
+    if (result.outcome !== "resolved") throw ACTOR_INACTIVE();
+    return {
+      slack_binding: surfaceBindingView(
+        decision === "approve" ? await joined(result.binding) : result.binding,
+      ),
+      receipt_id: result.receiptId,
+    };
   }
 
   return {
@@ -231,56 +244,35 @@ export function createSurfaceBindingService(deps: {
       if (externalShared && request.listen === "free") {
         throw bindingError("BAD_REQUEST", "externalShared");
       }
-      const result = await store.set({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        agentId,
-        channelId: request.channel_id,
-        channelKind,
-        mode: request.mode,
-        ...(request.listen === undefined ? {} : { listen: request.listen }),
-        ...(externalShared ? { newListen: "mention" as const } : {}),
-        ...(request.m1_judgments_per_hour === undefined
-          ? {}
-          : { m1JudgmentsPerHour: request.m1_judgments_per_hour }),
-        ...(request.report_mode === undefined
-          ? {}
-          : { reportMode: request.report_mode }),
-        home: request.home,
-        ceiling: request.ceiling ?? DEFAULT_SURFACE_CEILING,
-        managerRoles: MANAGERS,
-        ...(request.reason === undefined ? {} : { reason: request.reason }),
-      });
-      switch (result.outcome) {
-        case "set":
-          return {
-            slack_binding: surfaceBindingView(await joined(result.binding)),
-            receipt_id: result.receiptId,
-            dropped_buffered: result.droppedBuffered,
-          };
-        case "agent_not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
-        case "not_installed":
-          throw bindingError("SLACK_NOT_INSTALLED", "notInstalled");
-        case "conflict":
-          throw bindingError("REVISION_CONFLICT", "conflict");
-        case "pending_home":
-          throw bindingError("BAD_REQUEST", "pendingHome");
-        case "reason_required":
-          throw bindingError("BAD_REQUEST", "reasonRequired");
-        case "outranked":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "The caller no longer holds this right",
-            undefined,
-            { reason_code: "role" },
-          );
-        default:
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "This principal is no longer a member of the workspace",
-          );
-      }
+      const result = accepted(
+        await store.set({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          channelId: request.channel_id,
+          channelKind,
+          mode: request.mode,
+          ...(request.listen === undefined ? {} : { listen: request.listen }),
+          ...(externalShared ? { newListen: "mention" as const } : {}),
+          ...(request.m1_judgments_per_hour === undefined
+            ? {}
+            : { m1JudgmentsPerHour: request.m1_judgments_per_hour }),
+          ...(request.report_mode === undefined
+            ? {}
+            : { reportMode: request.report_mode }),
+          home: request.home,
+          ceiling: request.ceiling ?? DEFAULT_SURFACE_CEILING,
+          managerRoles: MANAGERS,
+          ...(request.reason === undefined ? {} : { reason: request.reason }),
+        }),
+      );
+      // An outcome the store does not name is taken as a lost membership.
+      if (result.outcome !== "set") throw ACTOR_INACTIVE();
+      return {
+        slack_binding: surfaceBindingView(await joined(result.binding)),
+        receipt_id: result.receiptId,
+        dropped_buffered: result.droppedBuffered,
+      };
     },
 
     /**
@@ -294,40 +286,23 @@ export function createSurfaceBindingService(deps: {
       request: EmergencyStopSlackBindingRequest,
     ): Promise<EmergencyStopSlackBindingResponse> {
       await permitted(caller, agentId);
-      const result = await store.emergencyStop({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        agentId,
-        bindingId,
-        reason: request.reason,
-        managerRoles: MANAGERS,
-      });
-      switch (result.outcome) {
-        case "stopped":
-          return {
-            slack_binding: surfaceBindingView(result.binding),
-            stopped: result.stopped,
-            receipt_id: result.receiptId,
-          };
-        case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
-        case "not_channel":
-          throw bindingError("BAD_REQUEST", "notChannel");
-        case "already_stopped":
-          throw bindingError("REVISION_CONFLICT", "alreadyStopped");
-        case "outranked":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "The caller no longer holds this right",
-            undefined,
-            { reason_code: "role" },
-          );
-        default:
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "This principal is no longer a member of the workspace",
-          );
-      }
+      const result = accepted(
+        await store.emergencyStop({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          bindingId,
+          reason: request.reason,
+          managerRoles: MANAGERS,
+        }),
+      );
+      // An outcome the store does not name is taken as a lost membership.
+      if (result.outcome !== "stopped") throw ACTOR_INACTIVE();
+      return {
+        slack_binding: surfaceBindingView(result.binding),
+        stopped: result.stopped,
+        receipt_id: result.receiptId,
+      };
     },
 
     /**
@@ -346,30 +321,25 @@ export function createSurfaceBindingService(deps: {
         kind: "surface_binding",
         id: bindingId,
       });
-      const result = await store.endEmergencyStop({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        agentId,
-        bindingId,
-        reason: request.reason,
-        // Any role: the right was the channel's, decided above.
-        managerRoles: WORKSPACE_ROLE_VALUES,
-      });
-      switch (result.outcome) {
-        case "ended":
-        case "not_stopped":
-          return {
-            surface_binding_id: result.bindingId,
-            receipt_id: result.outcome === "ended" ? result.receiptId : null,
-          };
-        case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
-        default:
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "This principal is no longer a member of the workspace",
-          );
+      const result = accepted(
+        await store.endEmergencyStop({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          bindingId,
+          reason: request.reason,
+          // Any role: the right was the channel's, decided above.
+          managerRoles: WORKSPACE_ROLE_VALUES,
+        }),
+      );
+      // An outcome the store does not name is taken as a lost membership.
+      if (result.outcome !== "ended" && result.outcome !== "not_stopped") {
+        throw ACTOR_INACTIVE();
       }
+      return {
+        surface_binding_id: result.bindingId,
+        receipt_id: result.outcome === "ended" ? result.receiptId : null,
+      };
     },
 
     approveSlackBinding: (
