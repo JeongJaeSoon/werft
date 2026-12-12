@@ -4,14 +4,9 @@ import type {
   SetConversationRolloutRequest,
 } from "@werft-ai/contracts";
 import {
-  type Database,
-  managesWorkspace,
-  rolloutOf,
-  setConversationRollout,
-} from "@werft-ai/db";
-import {
   type AuthorizationPolicy,
   type Caller,
+  type ConversationRolloutStore,
   consoleSessionRequired,
   consoleUserOf,
   requirePermitted,
@@ -38,9 +33,9 @@ const refused = (
  * notice approval that once came before it is retired, with its response
  * fields and its approve and revoke routes.
  */
-export function createSlackNoticeService(deps: {
+export function createConversationRolloutAdmin(deps: {
   authorization: AuthorizationPolicy;
-  db: Database;
+  store: ConversationRolloutStore;
 }) {
   async function reader(caller: Caller, agentId: string) {
     await requirePermitted(deps.authorization, caller, "agent.settings_read", {
@@ -64,8 +59,8 @@ export function createSlackNoticeService(deps: {
     userId: string,
   ): Promise<GetSlackNoticeResponse> {
     const [manages, rollout] = await Promise.all([
-      managesWorkspace(deps.db, place.workspaceId, userId),
-      rolloutOf(deps.db, place),
+      deps.store.manages(place.workspaceId, userId),
+      deps.store.rolloutOf(place),
     ]);
     if (rollout === null) throw NOT_FOUND();
     return { rollout, can_approve: manages };
@@ -91,10 +86,10 @@ export function createSlackNoticeService(deps: {
       body: SetConversationRolloutRequest,
     ) {
       const { place, userId } = await reader(caller, agentId);
-      if (!(await managesWorkspace(deps.db, place.workspaceId, userId))) {
+      if (!(await deps.store.manages(place.workspaceId, userId))) {
         throw NOT_ADMIN_ROLLOUT();
       }
-      const result = await setConversationRollout(deps.db, {
+      const result = await deps.store.set({
         ...place,
         rollout: body.rollout,
         by: { userId },
@@ -114,4 +109,6 @@ export function createSlackNoticeService(deps: {
   };
 }
 
-export type SlackNoticeService = ReturnType<typeof createSlackNoticeService>;
+export type ConversationRolloutAdmin = ReturnType<
+  typeof createConversationRolloutAdmin
+>;

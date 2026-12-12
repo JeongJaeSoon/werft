@@ -7,8 +7,8 @@ import {
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import type { SlackNoticeService } from "../../slack-notice-service.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
+import type { ConversationRolloutAdmin } from "./conversation-rollout-admin.ts";
 import { registerSlackNoticeRoutes } from "./slack-notice.ts";
 
 const createApiApp = recordRouteErrors("routes/surface/slack-notice.test.ts");
@@ -22,7 +22,7 @@ const VIEW: GetSlackNoticeResponse = getSlackNoticeResponseSchema.parse({
   can_approve: true,
 });
 
-type Notices = Pick<SlackNoticeService, "read" | "setRollout">;
+type Notices = Pick<ConversationRolloutAdmin, "read" | "setRollout">;
 
 function request(
   notices: Partial<Notices>,

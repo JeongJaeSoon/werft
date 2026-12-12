@@ -218,6 +218,7 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { wireConversationRolloutAdmin } from "../wiring/conversation-rollout-admin.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import {
@@ -494,7 +495,6 @@ import {
   slackIssuerFrom,
 } from "./slack-config.ts";
 import { createSlackOidcTransport, signInWithSlackOff } from "./slack-link.ts";
-import { createSlackNoticeService } from "./slack-notice-service.ts";
 import {
   carryOverSlackSettings,
   createSlackSettingsAdmin,
@@ -1022,7 +1022,7 @@ void slackApps
       error_name: error instanceof Error ? error.name : typeof error,
     }),
   );
-const slackNotices = createSlackNoticeService({ authorization, db });
+const slackNotices = wireConversationRolloutAdmin({ authorization, db });
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,
