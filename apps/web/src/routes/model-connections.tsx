@@ -42,7 +42,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { RowMenu, RowMenuItem } from "../components/row-menu.tsx";
-import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { ModelBillingDialog, zeroedByAdmin } from "./model-billing.tsx";
 import {
   credentialText,
@@ -56,6 +56,14 @@ import {
   useRowActions,
   useSettingsWrite,
 } from "./settings-entries.tsx";
+
+const CONNECTION_BILLING_TEXT: Record<
+  SettingsConnection["billing"],
+  MessageKey
+> = {
+  per_token: "settings.connections.billing.per_token",
+  none: "settings.connections.billing.none",
+};
 
 // id, endpoint, kind, credential, models, state, ⋯, one line each so a row
 // is as tall as the members table's; a phone keeps the id (with the state)
@@ -241,7 +249,7 @@ function ConnectionRow({
   const zeroed = item.model_billing?.filter(zeroedByAdmin).length ?? 0;
   const detail =
     item.model_billing === undefined
-      ? `${item.kind} · ${t(`settings.connections.billing.${item.billing}`)}`
+      ? `${item.kind} · ${t(CONNECTION_BILLING_TEXT[item.billing])}`
       : zeroed === 0
         ? item.kind
         : `${item.kind} · ${t("settings.connections.adminZeroed", { count: zeroed })}`;

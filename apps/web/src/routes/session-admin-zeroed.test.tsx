@@ -49,8 +49,8 @@ const detail = {
   },
 } as SessionDetail;
 
-// Asserted, not annotated: a field the contract drops later (as an open pull
-// request drops `queued_input_limit`) does not break this fixture.
+// Asserted, not annotated: a field the contract adds later does not break the
+// typecheck of this fixture.
 const usage = (admin_zeroed: SessionUsageResponse["admin_zeroed"]) =>
   ({
     session_id: SESSION_ID,
@@ -74,7 +74,6 @@ const usage = (admin_zeroed: SessionUsageResponse["admin_zeroed"]) =>
     ...(admin_zeroed === undefined ? {} : { admin_zeroed }),
     budget_exceeded: false,
     queued_input_count: 0,
-    queued_input_limit: 10,
     opening_turn: null,
   }) as SessionUsageResponse;
 

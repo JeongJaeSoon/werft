@@ -21,10 +21,19 @@ import {
 import { useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import type { Outcome } from "../components/outcome.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog, useSettingsWrite } from "./settings-entries.tsx";
 
 type Billing = SettingsModelBilling["billing"];
+
+const BASIS_TEXT: Record<SettingsModelBilling["basis"], MessageKey> = {
+  table: "settings.billing.basis.table",
+  litellm: "settings.billing.basis.litellm",
+  private_unlisted: "settings.billing.basis.private_unlisted",
+  unpriced: "settings.billing.basis.unpriced",
+  admin: "settings.billing.basis.admin",
+  admin_carried: "settings.billing.basis.admin_carried",
+};
 
 /** A model the operator set to cost nothing, by its own setting or the connection's `billing: none`. */
 export function zeroedByAdmin(entry: SettingsModelBilling): boolean {
@@ -228,7 +237,7 @@ function ModelBillingField({
           <Badge variant="amber">{t("settings.billing.adminZeroed")}</Badge>
         ) : null}
         {locked ? <Badge>{t("settings.billing.unlisted")}</Badge> : null}
-        <span>{t(`settings.billing.basis.${entry.basis}`)}</span>
+        <span>{t(BASIS_TEXT[entry.basis])}</span>
       </FieldDescription>
     </Field>
   );
