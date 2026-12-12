@@ -1,5 +1,6 @@
 import type { SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
+import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
   conversationIsDm,
@@ -39,6 +40,7 @@ import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
+import { noticeSent } from "./surface/action-notice-sent.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
@@ -64,7 +66,10 @@ export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
 export * from "./access-control/credential-bindings.ts";
-export { createPostgresEnvVariableStore } from "./access-control/env-variables.ts";
+export {
+  countUserVariables,
+  createPostgresEnvVariableStore,
+} from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";
@@ -79,7 +84,6 @@ export * from "./access-control/session-shares.ts";
 export * from "./access-control/surface-bindings.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
-export * from "./action/pull-request-drain.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
@@ -447,6 +451,10 @@ export const createPostgresSchedulerStore = (
   db: Database,
   options: Parameters<typeof createSchedulerStoreWith>[2],
 ) => createSchedulerStoreWith(db, workerSources, options);
+
+/** The pull request drain: an opened PR the thread already heard of is updated. */
+export const createPostgresPullRequestDrain = (db: Database) =>
+  createPullRequestDrainWith(db, { noticeSent });
 
 export * from "./agents/dm-enabled.ts";
 export * from "./sessions/repository-attachments.ts";

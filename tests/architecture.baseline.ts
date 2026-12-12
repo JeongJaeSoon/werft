@@ -117,7 +117,6 @@ export const baseline: Baseline = {
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
-    "packages/db/src/action/pull-request-drain.ts -> packages/db/src/surface/schema.ts",
     "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
@@ -156,7 +155,7 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
   lineCap: {
-    "apps/control-host/src/api/server.ts": 2646,
+    "apps/control-host/src/api/server.ts": 2635,
     "apps/egress-proxy/src/credential.ts": 4275,
     "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
@@ -286,22 +285,4 @@ export const pathFixed: readonly string[] = [
   "apps/control-host/src/cli/slack-app.ts",
   "apps/control-host/src/cli/slack-install.ts",
   "apps/control-host/src/cli/upgrade-check.ts",
-  // a command's path before it moved to cli/, which docs and charts of
-  // earlier releases still run; kept until the next release
-  "apps/control-host/src/api/budget-unknown.ts",
-  "apps/control-host/src/api/checkpoint-gc.ts",
-  "apps/control-host/src/api/conversation-records.ts",
-  "apps/control-host/src/api/conversation-turn.ts",
-  "apps/control-host/src/api/forget-lost-checkpoints.ts",
-  "apps/control-host/src/api/grants.ts",
-  "apps/control-host/src/api/keys.ts",
-  "apps/control-host/src/api/login-recovery.ts",
-  "apps/control-host/src/api/private-channel-sessions.ts",
-  "apps/control-host/src/api/session-archive.ts",
-  "apps/control-host/src/api/settings.ts",
-  "apps/control-host/src/api/slack-app.ts",
-  "apps/control-host/src/api/slack-inbound-payloads.ts",
-  "apps/control-host/src/api/slack-install.ts",
-  "apps/control-host/src/api/slack-notice.ts",
-  "apps/control-host/src/api/upgrade-check.ts",
 ];

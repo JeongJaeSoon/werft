@@ -291,16 +291,6 @@ import {
   extensionBundleObjects,
   extensionBundleSource,
 } from "./checkpoints.ts";
-import {
-  createComponentAddressHandler,
-  routeComponentAddresses,
-} from "./component-addresses.ts";
-import {
-  carryOperatorPrivateConnections,
-  carryOperatorPrivateMcpServers,
-  connectionNetworkCheck,
-  privateConnectionOutbound,
-} from "./connection-network.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   assertConversationTurnDispatch,
@@ -310,22 +300,22 @@ import {
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
-import {
-  createDatabaseAddresses,
-  databaseComponent,
-} from "./database-addresses.ts";
 import { apiDatabases } from "./databases.ts";
-import { workerEgressHosts } from "./egress-allowlist.ts";
+import { workerEgressHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
   githubMcpGrantKeyOf,
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
-} from "./egress-authorizer.ts";
-import { egressDenialRoutes } from "./egress-denial-routes.ts";
-import { egressDestinationRoutes } from "./egress-destination-routes.ts";
-import { routeEgressReports } from "./egress-forward.ts";
+} from "./egress/egress-authorizer.ts";
+import { egressDenialRoutes } from "./egress/egress-denial-routes.ts";
+import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
+import { routeEgressReports } from "./egress/egress-forward.ts";
+import {
+  createPackageHoldHandler,
+  routePackageHolds,
+} from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   githubApiEnvWarnings,
@@ -342,28 +332,35 @@ import {
   githubWebhookUrlFrom,
 } from "./github-webhook-settings.ts";
 import {
+  carryOperatorPrivateConnections,
+  carryOperatorPrivateMcpServers,
+  componentHostNames,
+  connectionNetworkCheck,
+  createComponentAddressHandler,
+  createDatabaseAddresses,
+  createInstallationHosts,
+  createInstallationHostsHealth,
+  createInstallationStatusReader,
+  createProxyAddressReader,
+  databaseComponent,
+  INSTALLATION_HOSTS_FIX,
+  inspectedByDeployment,
+  installationHostNames,
+  installationHostsBeat,
+  leftOutReporter,
+  noDiskQuotaFromEnv,
+  noDiskQuotaWarning,
+  privateConnectionOutbound,
+  proxyAddressesDirect,
+  proxyAddressesEndpoint,
+  reportingHostComponents,
+  routeComponentAddresses,
+  settingsSource,
+} from "./installation/index.ts";
+import {
   createInstallationConfigAdmin,
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
-import {
-  componentHostNames,
-  createInstallationHosts,
-  inspectedByDeployment,
-  installationHostNames,
-  proxyAddressesEndpoint,
-  reportingHostComponents,
-} from "./installation-hosts.ts";
-import {
-  createInstallationHostsHealth,
-  INSTALLATION_HOSTS_FIX,
-  installationHostsBeat,
-} from "./installation-hosts-health.ts";
-import { leftOutReporter, settingsSource } from "./installation-settings.ts";
-import {
-  createInstallationStatusReader,
-  noDiskQuotaFromEnv,
-  noDiskQuotaWarning,
-} from "./installation-status.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { internalApiPortFromEnv, serveApiApp } from "./listeners.ts";
 import { createLoginSettingsAdmin } from "./login-settings.ts";
@@ -372,10 +369,6 @@ import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
 import {
-  createPackageHoldHandler,
-  routePackageHolds,
-} from "./package-holds.ts";
-import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysFromEnv,
 } from "./packages-config.ts";
@@ -383,10 +376,6 @@ import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
-import {
-  createProxyAddressReader,
-  proxyAddressesDirect,
-} from "./proxy-addresses.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
