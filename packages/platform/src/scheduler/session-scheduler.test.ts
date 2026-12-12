@@ -6120,7 +6120,10 @@ describe("starts out at the provider at once", () => {
       await missing(h, 3);
       const line = h.store.addUnassigned(2);
       let slow: string | undefined;
-      const starts = holdStarts(h.backend, (id) => (slow ??= id) === id);
+      const starts = holdStarts(h.backend, (id) => {
+        slow ??= id;
+        return slow === id;
+      });
 
       let ended = false;
       const pass = h.run().finally(() => {
@@ -6176,8 +6179,7 @@ describe("starts out at the provider at once", () => {
       expect(
         h.records
           .filter(
-            (r) =>
-              r.message === "Reconciling execution failed; row left as is",
+            (r) => r.message === "Reconciling execution failed; row left as is",
           )
           .map((r) => r.fields?.error),
       ).toEqual([
