@@ -1896,7 +1896,7 @@ runtime 하나는 주제가 다른 턴을 제 메모리가 담는 엔진 수만�
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
 | `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "each value held, value asked and caller goes as the table says…"의 칸 `off → on by admin`, `off → on by operator_cli` |
-| 워크스페이스 admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "each value held, value asked and caller goes as the table says…"의 칸 `… by member` 9개, `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
+| 워크스페이스 admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "each value held, value asked and caller goes as the table says…"의 칸 `… by member` 9개, `apps/control-host/src/api/routes/surface/conversation-rollout-admin.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
 
 `rollout_on_unavailable`은 계약에 deprecated로 남지만 더는 보내지 않는다. 스위치를 `off`로 저절로 내리는 전이는 없다.
 

@@ -8,7 +8,11 @@ import {
   SLACK_NOTICE_MESSAGES,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { asWerftNotice } from "@werft-ai/platform";
+import {
+  asWerftNotice,
+  type ConversationRolloutChange,
+  type ConversationRolloutStore,
+} from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
@@ -82,23 +86,15 @@ export async function managesWorkspace(
   return isWorkspaceManager(row?.role);
 }
 
-export type ConversationRolloutChange =
-  | {
-      /** `unchanged`: the switch already held the value; nothing is written. */
-      outcome: "changed" | "unchanged";
-      before: ConversationRollout;
-      after: ConversationRollout;
-      /** Buffered messages a change to `off` removed. */
-      bufferedDropped: number;
-      /** Slack turns not started yet that a change from `on` cancelled. */
-      cancelledTurns: number;
-      /** Open links given the report mode they had, as the default moved. */
-      reportModesKept: number;
-      /** Threads of cancelled turns whose line could not be queued. */
-      untoldThreads: number;
-    }
-  /** `on_requires_shadow`: `on` asked of a switch at `off`. */
-  | { outcome: "not_found" | "not_admin" | "on_requires_shadow" };
+export function createPostgresConversationRolloutStore(
+  db: Database,
+): ConversationRolloutStore {
+  return {
+    manages: (workspaceId, userId) => managesWorkspace(db, workspaceId, userId),
+    rolloutOf: (place) => rolloutOf(db, place),
+    set: (input) => setConversationRollout(db, input),
+  };
+}
 
 /** Why a change from `on` cancelled what it did, on its turns and receipt. */
 export const ROLLOUT_LOWERED = "rollout_lowered";

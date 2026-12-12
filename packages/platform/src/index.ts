@@ -183,6 +183,7 @@ export * from "./surface/ports/surface-install-store.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./surface/ports/bot-turn-store.ts";
 export * from "./surface/ports/surface-binding-store.ts";
+export * from "./surface/ports/conversation-rollout-store.ts";
 export * from "./access-control/ports/team-store.ts";
 export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";

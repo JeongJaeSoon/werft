@@ -6,6 +6,7 @@ import {
   agentIdentities,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
+  createPostgresConversationRolloutStore,
   memberships,
   receipts,
   slackInstallations,
@@ -28,7 +29,7 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createSlackNoticeService } from "./slack-notice-service.ts";
+import { createConversationRolloutAdmin } from "./conversation-rollout-admin.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -63,12 +64,12 @@ integration("Slack notice service on PostgreSQL", () => {
   });
 
   const service = () =>
-    createSlackNoticeService({
+    createConversationRolloutAdmin({
       authorization: createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
       }),
-      db,
+      store: createPostgresConversationRolloutStore(db),
     });
 
   async function person(
