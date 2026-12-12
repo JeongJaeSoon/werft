@@ -108,8 +108,8 @@ export interface TurnStart {
   readonly traceContext?: string | undefined;
   readonly checkpointRevision?: number | null | undefined;
   /**
-   * Epoch milliseconds, both on the database clock: when the input was
-   * queued and when it was first handed out. Absent from an older control
+   * Epoch milliseconds, both stamped by the database's clock: when the input
+   * was queued and when it was first handed out. Absent from an older control
    * host and on a redelivery; then no queue wait is drawn.
    */
   readonly queued?: { readonly at: number; readonly until: number };
