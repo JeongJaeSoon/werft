@@ -112,12 +112,16 @@ async function seed(
   workspaceBundle?: GitBundleFixture,
   profileSha256 = "0".repeat(64),
   outputFiles: readonly { path: string; text: string }[] = [],
+  at: { sessionId: string; revision: number } = {
+    sessionId: randomUUID(),
+    revision: 0,
+  },
 ): Promise<Seeded> {
-  const sessionId = randomUUID();
+  const { sessionId, revision } = at;
   const attemptId = `attempt-${randomUUID().slice(0, 8)}`;
   const engineSession = `sdk-${sessionId.slice(0, 8)}`;
   const mirror = new ClaudeSessionStore({
-    generation: 1,
+    generation: revision + 1,
     objects,
     prefix: `sessions/${sessionId}/mirror`,
   });
@@ -138,7 +142,12 @@ async function seed(
     ...revision,
     parts: await Promise.all(revision.parts.map(withVersion)),
   });
-  const manifestRef = manifestRefFor(sessionId, 0, attemptId, publishId());
+  const manifestRef = manifestRefFor(
+    sessionId,
+    revision,
+    attemptId,
+    publishId(),
+  );
   const prefix = manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1);
   const bundle =
     workspaceBundle ?? (await createGitBundle({ message: sessionId }));
@@ -186,7 +195,7 @@ async function seed(
     cwd: "/workspace",
     engine: "claude",
     resume: engineSession,
-    revision: 0,
+    revision,
     runtime: { ...CLAUDE_RUNTIME_FINGERPRINT, profileSha256 },
     ...(outputs.length === 0 ? {} : { outputs }),
     sessionId,
@@ -225,7 +234,7 @@ async function seed(
       manifestRef,
       manifestSha256: sealed.sha256,
       manifestVersion: put.version,
-      revision: 0,
+      revision,
       sessionId,
     },
   };
@@ -2134,18 +2143,40 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
    * (deleted, within its restore days) and `due`, which `cleanup` puts past
    * them or into the purge. pg_dump saw every row; the purge then took `due`'s
    * objects before the object copy, so the backup holds none of them.
+   * With `withFallback`, `live` also keeps an earlier checkpoint (revision 0)
+   * under its pointer (revision 1): the row a restore may fall back to.
    */
-  async function scenario(dir: string, cleanup: Cleanup | null) {
+  async function scenario(
+    dir: string,
+    cleanup: Cleanup | null,
+    withFallback = false,
+  ) {
     const purged = cleanup !== null;
     const source = createMemoryCheckpointObjectStore({ versioned: true });
     const profile = imageClaimFingerprint(
       sessionClaim(claimedSessionOf(pinnedRow(randomUUID())), catalog),
     ).profileSha256;
+    const liveSession = randomUUID();
+    const earlier = withFallback
+      ? await seed(
+          source,
+          [{ path: "e.txt", text: "e" }],
+          undefined,
+          profile,
+          [],
+          {
+            sessionId: liveSession,
+            revision: 0,
+          },
+        )
+      : undefined;
     const live = await seed(
       source,
       [{ path: "a.txt", text: "a" }],
       undefined,
       profile,
+      [],
+      { sessionId: liveSession, revision: withFallback ? 1 : 0 },
     );
     const kept = await seed(
       source,
@@ -2187,6 +2218,19 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       );
       if (cleanedAs !== null) await cleanedUp(pg, row.sessionId, cleanedAs);
     }
+    if (earlier !== undefined) {
+      await pg.query(
+        `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256, manifest_version)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          earlier.row.sessionId,
+          earlier.row.revision,
+          earlier.row.manifestRef,
+          earlier.row.manifestSha256,
+          earlier.row.manifestVersion,
+        ],
+      );
+    }
     for (const archive of [keptArchive, dueArchive]) {
       await pg.query(
         `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
@@ -2209,7 +2253,10 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       codecs,
       objects: source,
       objectsDir: dir,
-      rows: purged ? [live.row, kept.row] : [live.row, kept.row, due.row],
+      rows: [
+        ...(earlier === undefined ? [] : [earlier.row]),
+        ...(purged ? [live.row, kept.row] : [live.row, kept.row, due.row]),
+      ],
     });
     await captureArchiveObjects({
       objects: source,
@@ -2220,7 +2267,11 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     await syncUp(
       dir,
       objects,
-      new Set([live, kept, due].map((seeded) => seeded.row.manifestRef)),
+      new Set(
+        [...(earlier === undefined ? [] : [earlier]), live, kept, due].map(
+          (seeded) => seeded.row.manifestRef,
+        ),
+      ),
     );
     return {
       pg,
@@ -2290,16 +2341,17 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
   });
 
   /** repin, then verify-restore.sh --image's plans with --record, on the same restored bucket. */
-  async function restoredAndChecked(cleanup: Cleanup) {
+  async function restoredAndChecked(cleanup: Cleanup, withFallback = false) {
     let checked:
       | {
           run: Awaited<ReturnType<typeof runCli>>;
           w: Awaited<ReturnType<typeof scenario>>;
           recorded: string[];
+          checks: string[];
         }
       | undefined;
     await withDir(async (dir) => {
-      const w = await scenario(dir, cleanup);
+      const w = await scenario(dir, cleanup, withFallback);
       try {
         const repinned = await runCli(["repin", dir], w);
         expect(repinned.exitCode).toBe(0);
@@ -2309,7 +2361,18 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         const recorded = await w.pg.query<{ session_id: string }>(
           "SELECT DISTINCT session_id FROM checkpoint_restore_check ORDER BY 1",
         );
-        checked = { run, w, recorded: recorded.rows.map((r) => r.session_id) };
+        const checks = await w.pg.query<{
+          session_id: string;
+          revision: number;
+        }>(
+          "SELECT session_id, revision FROM checkpoint_restore_check ORDER BY 1, 2",
+        );
+        checked = {
+          run,
+          w,
+          recorded: recorded.rows.map((r) => r.session_id),
+          checks: checks.rows.map((r) => `${r.session_id}@${r.revision}`),
+        };
       } finally {
         await w.pg.close();
       }
@@ -2342,6 +2405,22 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       `PASS archive ${w.kept}@1: read back and held`,
     );
     expect(recorded).toEqual([w.live, w.kept].sort());
+    expect(run.exitCode).toBe(0);
+  });
+
+  test("plans reads and records the fallback checkpoint a session no restore skips keeps under its pointer", async () => {
+    const { run, w, recorded, checks } = await restoredAndChecked("due", true);
+    expect(run.stdout).toContain(
+      `PASS ${w.live}@0 fallback: sealed under a digest the image offers`,
+    );
+    expect(
+      run.stdout.filter((line) => line.startsWith(`PASS ${w.live}@1 plan`)),
+    ).toHaveLength(1);
+    expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([]);
+    expect(run.stdout.filter((line) => line.includes(w.due))).toEqual([]);
+    expect(checks).toContain(`${w.live}@0`);
+    expect(checks).toContain(`${w.live}@1`);
+    expect(recorded).not.toContain(w.due);
     expect(run.exitCode).toBe(0);
   });
 });
