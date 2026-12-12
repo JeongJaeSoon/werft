@@ -74,7 +74,7 @@ describe("carryInstallationConfig", () => {
     });
   });
 
-  test("every limit the roles read from env is carried in, as each read it", async () => {
+  test("every limit the roles read from env is carried in, as each read it; a removed key's variable is not", async () => {
     const memory = memoryStore();
     await carryInstallationConfig(
       {
@@ -91,7 +91,6 @@ describe("carryInstallationConfig", () => {
       memory.store,
     );
     expect(memory.saved).toEqual({
-      queued_input_limit_per_session: 5,
       storage_limit_bytes: 2048,
       session_cost_limit_usd: 0.5,
       session_token_limit: 0,
@@ -264,7 +263,6 @@ describe("createInstallationConfigSource", () => {
       blocked: false,
     });
     expect(await source.sessionLimits()).toEqual({
-      queuedInputLimitPerSession: 20,
       storageLimitBytes: 1_073_741_824,
       sessionCostLimitUsd: 25,
       sessionTokenLimit: null,
@@ -436,21 +434,39 @@ describe("createInstallationConfigSource", () => {
       "provider_max_retries",
     );
     // The session limits read nothing of it.
-    expect((await source.sessionLimits()).queuedInputLimitPerSession).toBe(20);
+    expect((await source.sessionLimits()).storageLimitBytes).toBe(
+      1_073_741_824,
+    );
   });
 
-  test("a queued-input value its rule refuses blocks no session limit: it echoes the default", async () => {
-    const memory = memoryStore({
+  // Rows are never deleted, so an installation that saved either key keeps
+  // its row, a valid value or one migrate could not carry in.
+  for (const left of [
+    { queued_input_limit_per_session: 5, judgment_buffer_limit_per_channel: 2 },
+    {
       queued_input_limit_per_session: { refused_env: "QUEUED_INPUT_LIMIT" },
+      judgment_buffer_limit_per_channel: 0,
+    },
+  ]) {
+    test(`rows the queued-input and buffer keys left (${JSON.stringify(left)}) are read past: not shown, blocking nothing`, async () => {
+      const { source } = sourceOver(memoryStore(left));
+      expect(await source.sessionLimits()).toEqual({
+        storageLimitBytes: 1_073_741_824,
+        sessionCostLimitUsd: 25,
+        sessionTokenLimit: null,
+      });
+      const view = await source.view();
+      expect(Object.keys(view)).not.toContain("queued_input_limit_per_session");
+      expect(Object.keys(view)).not.toContain(
+        "judgment_buffer_limit_per_channel",
+      );
+      expect(
+        Object.entries(view)
+          .filter(([, entry]) => entry.blocked)
+          .map(([key]) => key),
+      ).toEqual([]);
     });
-    const { source } = sourceOver(memory);
-    expect(await source.sessionLimits()).toEqual({
-      queuedInputLimitPerSession: 20,
-      storageLimitBytes: 1_073_741_824,
-      sessionCostLimitUsd: 25,
-      sessionTokenLimit: null,
-    });
-  });
+  }
 
   test("the workspace TTLs come from one read in milliseconds, and either blocked refuses both", async () => {
     const memory = memoryStore({ workspace_stopped_ttl_sec: 0 });

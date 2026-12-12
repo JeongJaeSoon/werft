@@ -1,7 +1,6 @@
-import {
-  INSTALLATION_CONFIG,
-  type InstallationLimitsResponse,
-  type MemberLimitsResponse,
+import type {
+  InstallationLimitsResponse,
+  MemberLimitsResponse,
 } from "@werft-ai/contracts";
 import {
   EXECUTION_QUEUE_HISTORY_MINUTE_SEC,
@@ -37,14 +36,6 @@ export function decimalUsd(value: number): string {
   const [, lead, fraction = "", power] = exponent;
   return `0.${"0".repeat(Number(power) - 1)}${lead}${fraction}`;
 }
-
-/**
- * The saved setting, echoed in the fields old clients still read; it
- * enforces nothing.
- */
-export const queuedInputEcho = (limits: SessionLimits) =>
-  limits.queuedInputLimitPerSession ??
-  INSTALLATION_CONFIG.queued_input_limit_per_session.default;
 
 export function requireInstallationReader(
   authorization: AuthorizationPolicy,
@@ -86,7 +77,6 @@ export function createLimitsService(deps: {
         scope: "me",
         refreshed_at: new Date().toISOString(),
         limits: {
-          queued_input_limit_per_session: queuedInputEcho(limits),
           max_turn_seconds: limits.maxTurnSeconds,
           session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
           session_token_limit: limits.sessionTokenLimit,
@@ -126,7 +116,6 @@ export function createLimitsService(deps: {
         limits: {
           execution_slot_limit: limits.executionSeats.seats,
           execution_seats_basis: limits.executionSeats.basis,
-          queued_input_limit_per_session: queuedInputEcho(limits),
           storage_limit_bytes: limits.storageLimitBytes,
           max_turn_seconds: limits.maxTurnSeconds,
           session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
