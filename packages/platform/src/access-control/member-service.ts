@@ -14,7 +14,60 @@ import type {
   MemberStore,
 } from "./ports/member-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
-import { EMERGENCY_ADMIN, SessionServiceError } from "./service-errors.ts";
+import {
+  ACTOR_INACTIVE,
+  EMERGENCY_ADMIN,
+  NOT_FOUND,
+  SessionServiceError,
+} from "./service-errors.ts";
+
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  last_admin: () =>
+    new SessionServiceError(
+      "LAST_ADMIN",
+      "The workspace must keep at least one live admin",
+    ),
+  emergency_admin: EMERGENCY_ADMIN,
+  elsewhere: () =>
+    new SessionServiceError(
+      "FORBIDDEN",
+      "The account also belongs to a workspace this principal does not manage",
+    ),
+  self_protected: () =>
+    new SessionServiceError(
+      "SELF_PROTECTED",
+      "A manager cannot change their own access",
+    ),
+  account_disabled: () =>
+    new SessionServiceError(
+      "ACCOUNT_DISABLED",
+      "The account is suspended; lift the suspension instead",
+    ),
+  actor_inactive: () =>
+    new SessionServiceError(
+      "FORBIDDEN",
+      "This principal no longer manages the workspace's members",
+    ),
+  not_awaiting: () =>
+    new SessionServiceError(
+      "REQUEST_STALE",
+      "Session is not awaiting a takeover",
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])();
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 /** `receiptId` and `effects` are null when the state was already as asked. */
 export type AccessChange = {
@@ -64,49 +117,14 @@ export function createMemberService(deps: {
       reason: input.reason,
       receiptId,
     });
-    switch (result.outcome) {
-      case "not_found":
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
-      case "last_admin":
-        throw new SessionServiceError(
-          "LAST_ADMIN",
-          "The workspace must keep at least one live admin",
-        );
-      case "emergency_admin":
-        throw EMERGENCY_ADMIN();
-      case "elsewhere":
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "The account also belongs to a workspace this principal does not manage",
-        );
-      case "self_protected":
-        throw new SessionServiceError(
-          "SELF_PROTECTED",
-          "A manager cannot change their own access",
-        );
-      case "account_disabled":
-        throw new SessionServiceError(
-          "ACCOUNT_DISABLED",
-          "The account is suspended; lift the suspension instead",
-        );
-      case "actor_inactive":
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "This principal no longer manages the workspace's members",
-        );
-      case "unchanged":
-        return {
-          member: memberView(result.member),
-          receiptId: null,
-          effects: null,
+    const done = accepted(result);
+    return done.outcome === "unchanged"
+      ? { member: memberView(done.member), receiptId: null, effects: null }
+      : {
+          member: memberView(done.member),
+          receiptId: done.receiptId,
+          effects: done.effects,
         };
-      default:
-        return {
-          member: memberView(result.member),
-          receiptId: result.receiptId,
-          effects: result.effects,
-        };
-    }
   }
 
   const access =
@@ -177,22 +195,10 @@ export function createMemberService(deps: {
         newRequesterId: personOf(caller),
         justification: inChannel ? null : justification,
       });
-      switch (result.outcome) {
-        case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
-        case "not_awaiting":
-          throw new SessionServiceError(
-            "REQUEST_STALE",
-            "Session is not awaiting a takeover",
-          );
-        case "actor_inactive":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "This principal is no longer a member of the workspace",
-          );
-        default:
-          return { receipt_id: result.receiptId, receipt_status: "succeeded" };
-      }
+      const { receiptId } = accepted(result, {
+        actor_inactive: ACTOR_INACTIVE,
+      });
+      return { receipt_id: receiptId, receipt_status: "succeeded" };
     },
   };
 }
