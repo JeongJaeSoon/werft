@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationJudgmentId,
   type ConversationTopicId,
@@ -39,6 +38,7 @@ import { memberTeams } from "../schema.ts";
 import {
   createPostgresJudgmentAnswers,
   createPostgresM1JudgmentStore,
+  recordProposalStart,
 } from "../surface/m1-judgments.ts";
 import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
@@ -474,6 +474,56 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     expect(String(error)).toContain(
       "conversation_judgments_task_reply_kind_check",
     );
+  });
+
+  test("start is a speak of a reply in a thread the agent took part in (m1_engaged) alone, and what came of it is written once", async () => {
+    const at = await place();
+    const refused = async (sql: string, id: string, check: string) => {
+      let error: unknown;
+      try {
+        await client.query(sql, [id]);
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(String(error)).toContain(check);
+    };
+    const ofTask = await spoke(at, "100.000002", ["100.000002"], "m1_to_task");
+    await refused(
+      "UPDATE conversation_judgments SET task_reply_kind = 'start' WHERE id = $1",
+      ofTask,
+      "conversation_judgments_task_reply_kind_check",
+    );
+    const engaged = await spoke(at, "100.000003", ["100.000003"], "m1_engaged");
+    await refused(
+      "UPDATE conversation_judgments SET task_reply_kind = 'btw' WHERE id = $1",
+      engaged,
+      "conversation_judgments_task_reply_kind_check",
+    );
+    // What came of it is a start's alone.
+    await recordProposalStart(db, engaged, "started");
+    await refused(
+      "UPDATE conversation_judgments SET start_result = 'started' WHERE id = $1",
+      engaged,
+      "conversation_judgments_start_result_check",
+    );
+    await client.query(
+      "UPDATE conversation_judgments SET task_reply_kind = 'start' WHERE id = $1",
+      [engaged],
+    );
+    await recordProposalStart(db, engaged, "already_started");
+    await recordProposalStart(db, engaged, "started");
+    await refused(
+      "UPDATE conversation_judgments SET start_result = 'declined' WHERE id = $1",
+      engaged,
+      "conversation_judgments_start_result_check",
+    );
+    const { rows } = await client.query(
+      "SELECT task_reply_kind, start_result FROM conversation_judgments WHERE id = $1",
+      [engaged],
+    );
+    expect(rows).toEqual([
+      { task_reply_kind: "start", start_result: "already_started" },
+    ]);
   });
 
   for (const [name, admission] of [
@@ -1700,7 +1750,6 @@ describe("an unasked turn its topic's place was refused, tried again", () => {
         runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        cells: CONVERSATION_CELLS_DEFAULT,
       });
 
     expect(await lease()).toBeNull();

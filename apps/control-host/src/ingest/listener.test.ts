@@ -11,9 +11,11 @@ import {
   TURN_TRACE,
   turnsOf,
 } from "../testing/ingest.ts";
+import { expectRefusal, recordingLogger } from "../testing/listener-refusal.ts";
 import { valueMasker } from "./adapters.ts";
 import { ForwardQueue } from "./forward-queue.ts";
 import { createIngestHandler, type IngestLimits } from "./listener.ts";
+import type { TurnTraceDirectory } from "./ports.ts";
 
 const LIMITS: IngestLimits = {
   maxRequestBytes: 4 * 1024 * 1024,
@@ -28,23 +30,157 @@ function setup(
     limits?: Partial<IngestLimits>;
     attempts?: Parameters<typeof authenticatorOf>[0];
     now?: () => number;
+    turns?: TurnTraceDirectory;
   } = {},
 ) {
   const sink = new RecordingSink();
   const drops = new CountingDrops();
+  const { logger, records } = recordingLogger();
   const handler = createIngestHandler({
     authenticator: authenticatorOf(options.attempts ?? { tok: attemptOf() }),
-    turns: turnsOf([TURN_TRACE]),
+    turns: options.turns ?? turnsOf([TURN_TRACE]),
     queue: new ForwardQueue(sink, drops),
     masker: valueMasker,
     drops,
     contentMode: () => "full",
     limits: { ...LIMITS, ...options.limits },
+    logger,
     ...(options.now === undefined ? {} : { clock: { now: options.now } }),
   });
   const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
-  return { handler, sink, drops, flush };
+  return { handler, sink, drops, flush, records };
 }
+
+describe("refusals", () => {
+  const now = 10_000_000;
+  const body = batch({});
+  const slow = () =>
+    new Request("http://ingest.test/v1/traces", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer tok",
+        "content-type": "application/json",
+      },
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("{"));
+        },
+      }),
+      duplex: "half",
+    } as RequestInit);
+  type Handler = (request: Request) => Promise<Response>;
+  // Each status is the one this listener answered before the `/v1` shape.
+  const cases: ReadonlyArray<{
+    status: number;
+    code: string;
+    options?: Parameters<typeof setup>[0];
+    send: (handler: Handler) => Promise<Response>;
+  }> = [
+    {
+      status: 404,
+      code: "NOT_FOUND",
+      send: (h) =>
+        h(new Request("http://ingest.test/v1/logs", { method: "POST" })),
+    },
+    {
+      status: 405,
+      code: "BAD_REQUEST",
+      send: (h) => h(new Request("http://ingest.test/v1/traces")),
+    },
+    {
+      status: 415,
+      code: "BAD_REQUEST",
+      send: (h) =>
+        h(post(body, "tok", { "content-type": "application/x-protobuf" })),
+    },
+    {
+      status: 415,
+      code: "BAD_REQUEST",
+      send: (h) => h(post(body, "tok", { "content-encoding": "gzip" })),
+    },
+    {
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      options: { limits: { maxConcurrent: 0 } },
+      send: (h) => h(post(body)),
+    },
+    {
+      status: 401,
+      code: "UNAUTHORIZED",
+      send: (h) =>
+        h(
+          new Request("http://ingest.test/v1/traces", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body,
+          }),
+        ),
+    },
+    {
+      status: 401,
+      code: "UNAUTHORIZED",
+      send: (h) => h(post(body, "other-session-token")),
+    },
+    {
+      status: 409,
+      code: "REQUEST_STALE",
+      options: {
+        now: () => now,
+        attempts: {
+          tok: attemptOf({
+            fence: { state: "lost", lostAt: new Date(now - 301_000) },
+          }),
+        },
+      },
+      send: (h) => h(post(body)),
+    },
+    {
+      status: 413,
+      code: "PAYLOAD_TOO_LARGE",
+      options: { limits: { maxRequestBytes: 16 } },
+      send: (h) => h(post(body)),
+    },
+    {
+      status: 408,
+      code: "REQUEST_TIMEOUT",
+      options: { limits: { bodyTimeoutMs: 50 } },
+      send: (h) => h(slow()),
+    },
+    {
+      status: 429,
+      code: "RATE_LIMITED",
+      options: { now: () => now, limits: { maxBytesPerMinute: body.length } },
+      send: async (h) => {
+        await h(post(body));
+        return h(post(body));
+      },
+    },
+    {
+      status: 400,
+      code: "BAD_REQUEST",
+      send: (h) => h(post("not json")),
+    },
+    {
+      status: 500,
+      code: "INTERNAL_ERROR",
+      options: {
+        turns: {
+          traceIdsOf: async () => {
+            throw new Error("the directory is gone");
+          },
+        },
+      },
+      send: (h) => h(post(body)),
+    },
+  ];
+
+  test("each refusal keeps its status, in the /v1 shape, and its log line names the same request id", async () => {
+    for (const { status, code, options, send } of cases) {
+      const { handler, records } = setup(options);
+      await expectRefusal(await send(handler), records, status, code);
+    }
+  });
+});
 
 describe("authentication and fence", () => {
   test("another session's credential, a missing one and a wrong one are refused", async () => {
@@ -192,6 +328,7 @@ describe("limits", () => {
       drops,
       contentMode: () => "full",
       limits: LIMITS,
+      logger: recordingLogger().logger,
     });
     for (let i = 0; i < 5; i += 1) await handler(post(batch({})));
     expect(drops.counts.queue_full).toBeGreaterThan(0);
@@ -216,6 +353,7 @@ describe("review findings", () => {
       contentMode: () => "full",
       limits: LIMITS,
       clock: { now: () => now },
+      logger: recordingLogger().logger,
     });
     expect((await handler(post(batch({})))).status).toBe(409);
     expect(sink.sent).toHaveLength(0);

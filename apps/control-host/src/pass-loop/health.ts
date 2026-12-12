@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import {
-  healthStaleSecFromEnv,
   type PassLoopEnvironment,
   type PassLoopRole,
   type PassStatus,
@@ -73,7 +72,7 @@ export async function checkHealth(
   role: PassLoopRole,
   now = new Date(),
 ): Promise<{ healthy: boolean; reason: string }> {
-  const staleMs = healthStaleSecFromEnv(environment, role) * 1000;
+  const staleMs = role.healthStaleSec * 1000;
   const status = await readStatus(statusFileFromEnv(environment, role));
   return judgeHealth(status, now, staleMs);
 }

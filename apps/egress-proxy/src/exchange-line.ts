@@ -9,11 +9,12 @@ import type { LineGrade } from "./provider-line-hold.ts";
  * nothing of yet stands with the first, so a call a person waits on is never
  * put behind work known to be no one's.
  *
- * A model call waits as long as it is held for its turn in its provider's
- * line, counted from its arrival: the two waits are one span, inside what
- * an engine waits for an answer's first bytes. Any other exchange waits
- * `waitMs`. One still waiting then is told to come again, and its place is
- * kept: the same token's next request stands where this one stood.
+ * An exchange waits as long as a model call of its token is held for its
+ * turn in its provider's line, counted from its arrival: the two waits are
+ * one span, inside what an engine waits for an answer's first bytes, and the
+ * wait for its body's room (request-bodies.ts) falls in the same span. One
+ * still waiting then is told to come again, and its place is kept: the same
+ * token's next request stands where this one stood.
  *
  * Nothing is asked of the authorizer before a slot, so a grade is what it
  * last said of the token, kept under the token's hash and never the token.
@@ -39,7 +40,6 @@ const GRADE_KEPT_MS = 10 * 60_000;
 
 export type Place = {
   readonly key: string;
-  readonly modelCall: boolean;
   /** Never in the line: see CALLER_WAITS_TOKEN_PREFIX. */
   readonly callerWaits: boolean;
   readonly arrivedAt: number;
@@ -56,19 +56,15 @@ type Waiter = {
 };
 
 /** Whether `one` stands behind `other`. */
-function behind(one: Place, other: Place): boolean {
+export function behind(one: Place, other: Place): boolean {
   const back = (place: Place) => (place.grade === "second" ? 1 : 0);
   return back(one) === back(other)
     ? one.since > other.since
     : back(one) > back(other);
 }
 
-export function createExchangeLine(options: {
-  slots: number;
-  holdMs: HoldMs;
-  waitMs: number;
-}) {
-  const { slots, waitMs } = options;
+export function createExchangeLine(options: { slots: number; holdMs: HoldMs }) {
+  const { slots } = options;
   let open = 0;
   const waiting: Waiter[] = [];
   // Both in the order written, so the oldest is the first.
@@ -112,18 +108,23 @@ export function createExchangeLine(options: {
     kept.set(place.key, { since: place.since, at: performance.now() });
   }
 
+  /** When the place's wait ends: its hold, the shorter grade's if unknown. */
+  function waitEndsAt(place: Place): number {
+    return place.arrivedAt + holdMs(place)[place.grade ?? "second"];
+  }
+
   return {
     holdMs,
     keep,
+    waitEndsAt,
     /** Where a request arriving now stands. */
-    place(token: string, modelCall: boolean): Place {
+    place(token: string): Place {
       forget(said, GRADE_KEPT_MS);
       forget(kept, PLACE_KEPT_MS);
       const key = new Bun.CryptoHasher("sha256").update(token).digest("base64");
       const arrivedAt = performance.now();
       return {
         key,
-        modelCall,
         callerWaits: token.startsWith(CALLER_WAITS_TOKEN_PREFIX),
         arrivedAt,
         since: kept.get(key)?.since ?? arrivedAt,
@@ -155,9 +156,6 @@ export function createExchangeLine(options: {
         kept.delete(place.key);
         return Promise.resolve(take());
       }
-      const forMs = place.modelCall
-        ? holdMs(place)[place.grade ?? "second"]
-        : waitMs;
       return new Promise((resolve) => {
         const leave = (release: (() => void) | null) => {
           clearTimeout(timer);
@@ -168,13 +166,10 @@ export function createExchangeLine(options: {
           resolve(release);
         };
         const waiter: Waiter = { place, settle: leave };
-        const timer = setTimeout(
-          () => {
-            keep(place);
-            leave(null);
-          },
-          place.arrivedAt + forMs - performance.now(),
-        );
+        const timer = setTimeout(() => {
+          keep(place);
+          leave(null);
+        }, waitEndsAt(place) - performance.now());
         const hungUp = () => leave(null);
         gone.addEventListener("abort", hungUp, { once: true });
         const at = waiting.findIndex((other) => behind(other.place, place));

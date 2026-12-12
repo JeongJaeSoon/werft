@@ -47,7 +47,6 @@ type NumberKey = Exclude<
   | "workspace_enforce"
   | "session_archive_after_days"
   | "session_archive_dry_run"
-  | "timed_park_enabled"
   | "turn_yield_enabled"
 >;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
@@ -79,7 +78,6 @@ export type NumberLimit = {
     | "share"
     | "hold"
     | "longTurn"
-    | "conversationCells"
     | "storage"
     | "checkpoint"
     | "stopped"
@@ -178,15 +176,6 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     whole: true,
   },
   {
-    key: "conversation_cells",
-    name: "conversationCells",
-    env: undefined,
-    min: 2,
-    aboveMin: false,
-    max: 1024,
-    whole: true,
-  },
-  {
     key: "storage_limit_bytes",
     name: "storage",
     env: "STORAGE_LIMIT_BYTES",
@@ -258,7 +247,7 @@ export function limitValueOf(limit: NumberLimit, text: string): number | null {
   return aboveMin && value <= limit.max ? value : null;
 }
 
-/** Settings > Workspace > Execution limits: the installation admins'. */
+/** Settings > Workspace > Execution settings: the installation admins'. */
 export function ExecutionLimitsScreen() {
   const { t } = useI18n();
   const owns = useHasPermission(PERMISSION);
@@ -530,13 +519,6 @@ function Limits({
               limit={limit}
               entry={config[limit.key]}
               typed={drafts[limit.key] ?? `${config[limit.key].value}`}
-              {...(limit.key === "conversation_cells"
-                ? {
-                    turnsAtOnce: config.conversation_turns_at_once ?? null,
-                    turnsReportedAt:
-                      config.conversation_turns_reported_at ?? null,
-                  }
-                : {})}
               error={errors[limit.name]}
               controlRef={controlOf(limit.name)}
               onChange={(text) => change({ [limit.key]: text } as Drafts)}
@@ -551,6 +533,12 @@ function Limits({
                 error={errors.yield}
                 controlRef={controlOf("yield")}
                 onChange={(value) => change({ turn_yield_enabled: value })}
+              />
+            ) : null}
+            {limit.name === "longTurn" ? (
+              <TurnsRow
+                turns={config.conversation_turns_at_once ?? null}
+                reportedAt={config.conversation_turns_reported_at ?? null}
               />
             ) : null}
           </Fragment>
@@ -612,8 +600,6 @@ function NumberRow({
   limit,
   entry,
   typed,
-  turnsAtOnce,
-  turnsReportedAt,
   error,
   controlRef,
   onChange,
@@ -621,10 +607,6 @@ function NumberRow({
   readonly limit: NumberLimit;
   readonly entry: InstallationConfig[NumberKey];
   readonly typed: string;
-  /** The conversation cells' row only: null while the runtime has not said. */
-  readonly turnsAtOnce?: number | null;
-  /** When the runtime last said it; null when it never asked. */
-  readonly turnsReportedAt?: string | null;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLInputElement>;
   readonly onChange: (text: string) => void;
@@ -640,25 +622,6 @@ function NumberRow({
             maximumFractionDigits: 20,
           }).format(value),
         });
-  // Slots past what the runtime runs at once go to judgments alone.
-  const turnsLines = (turns: number | null, slots: number) =>
-    turns === null
-      ? [t("limits.conversationCells.turnsUnknown")]
-      : [
-          t(
-            slots > turns
-              ? "limits.conversationCells.turnsOver"
-              : "limits.conversationCells.turns",
-            { turns: new Intl.NumberFormat(locale).format(turns) },
-          ),
-          ...(turnsReportedAt == null
-            ? []
-            : [
-                t("limits.conversationCells.turnsReportedAt", {
-                  at: formatTimestamp(turnsReportedAt, locale),
-                }),
-              ]),
-        ];
 
   return (
     <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
@@ -708,12 +671,6 @@ function NumberRow({
         id={`${id}-notes`}
         lines={[
           t(`limits.${name}.detail`),
-          ...(turnsAtOnce === undefined
-            ? []
-            : turnsLines(
-                turnsAtOnce,
-                limitValueOf(limit, typed) ?? entry.value,
-              )),
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"
@@ -788,6 +745,46 @@ function YieldRow({
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
+  );
+}
+
+/** How many turns the conversation runtime runs at once; nothing to change. */
+function TurnsRow({
+  turns,
+  reportedAt,
+}: {
+  /** Null while the runtime has not said, or the API is older than it. */
+  readonly turns: number | null;
+  /** When the runtime last said it; null when it never asked. */
+  readonly reportedAt: string | null;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  return (
+    <FormRow
+      label={t("limits.conversationTurns.title")}
+      hint={t("limits.conversationTurns.hint")}
+    >
+      <Notes
+        id={`${id}-notes`}
+        lines={
+          turns === null
+            ? [t("limits.conversationTurns.unknown")]
+            : [
+                t("limits.conversationTurns.value", {
+                  turns: new Intl.NumberFormat(locale).format(turns),
+                }),
+                ...(reportedAt === null
+                  ? []
+                  : [
+                      t("limits.conversationTurns.reportedAt", {
+                        at: formatTimestamp(reportedAt, locale),
+                      }),
+                    ]),
+              ]
+        }
+      />
     </FormRow>
   );
 }

@@ -370,6 +370,8 @@ const NOT_SETTINGS: Record<string, string> = {
     "reports the local backend's validated quota mode",
   WORKER_WORKSPACE_ENFORCED_BY_STORAGE:
     "derived from the Kubernetes backend's operator declaration",
+  WERFT_VERSION:
+    "baked into each image by its Dockerfile from the release build, not set by an operator",
   K8S_BACKEND_TEST: "tests only",
   K8S_BACKEND_TEST_IMAGE: "tests only",
   K8S_BACKEND_TEST_KEEP: "tests only",
@@ -383,7 +385,7 @@ const NOT_SETTINGS: Record<string, string> = {
   DISABLE_COMPACT: "written into the engine's environment, not read",
   NEXT_PUBLIC_BASE_PATH: "inlined into the docs site by its next.config.mjs",
   DEMO_FIXTURES:
-    "inlined into the console demo build by apps/web/vite.config.ts",
+    "read by the console demo mode of the Vite dev server (apps/web/vite.config.ts)",
   DEMO_ACCOUNTS_PASSWORD:
     "a local stack's own demo password in place of the public one (scripts/local.sh)",
   CHOKIDAR_USEPOLLING: "the Vite dev server's file watcher",

@@ -1,12 +1,12 @@
 /**
- * Settings > Workspace > Execution limits: the installation admin's limits,
+ * Settings > Workspace > Execution settings: the installation admin's limits,
  * once environment variables of the control host.
  */
 export const executionLimitsKo = {
-  "limits.nav": "실행 한도",
-  "limits.title": "실행 한도",
+  "limits.nav": "실행 설정",
+  "limits.title": "실행 설정",
   "limits.description":
-    "이 설치의 모든 워크스페이스에 적용되는 실행 한도입니다. 전에는 서버 환경 변수로 정하던 값입니다.",
+    "이 설치의 모든 워크스페이스에 적용되는 실행 설정입니다. 전에는 서버 환경 변수로 정하던 값입니다.",
   "limits.defaultApplies": "저장한 값이 없어 기본값({value})을 씁니다.",
   "limits.defaultIs": "기본값은 {value}입니다.",
   "limits.blocked":
@@ -125,7 +125,7 @@ export const executionLimitsKo = {
     "실행 자리가 모두 찼을 때, 자리를 받은 세션이 턴이 끝나도 그 자리를 지키는 가장 긴 시간입니다. 0이면 턴이 끝날 때마다 기다리는 다른 일과 차례를 다시 겨룹니다.",
   "limits.hold.detail":
     "이 시간이 지난 뒤 턴이 끝났을 때 차례가 앞서는 일이 기다리면, 작업자를 내리고 자리를 넘깁니다. 넘긴 세션의 다음 턴은 차례를 기다렸다가 저장한 곳에서 이어 갑니다. 도는 턴은 끊지 않습니다.",
-  "limits.hold.label": "자리 지키는 시간 상한 (초)",
+  "limits.hold.label": "자리 지키는 시간 (초)",
   "limits.hold.unit": "초",
   "limits.hold.value": "{value}초",
   "limits.hold.refused": "작업자에게 새 턴을 넘기지 않습니다.",
@@ -159,27 +159,14 @@ export const executionLimitsKo = {
   "limits.yield.applies":
     "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
   "limits.yield.saved": "턴 양보 설정을 저장했습니다.",
-  "limits.conversationCells.title": "대화 칸",
-  "limits.conversationCells.hint":
-    "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
-  "limits.conversationCells.detail":
-    "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 끝을 모르는 호출도 정산되거나 풀릴 때까지 칸 하나를 차지합니다.",
-  "limits.conversationCells.label": "대화 칸 (개)",
-  "limits.conversationCells.unit": "칸",
-  "limits.conversationCells.value": "{value}칸",
-  "limits.conversationCells.refused":
-    "대화 턴을 내주지 않고 새 판단을 하지 않습니다.",
-  "limits.conversationCells.applies":
-    "저장하면 10초 안에 다음에 칸을 내줄 때부터 적용됩니다. 도는 턴과 판단은 끊지 않습니다.",
-  "limits.conversationCells.invalid": "2부터 {max}까지의 정수를 적으세요.",
-  "limits.conversationCells.saved": "대화 칸을 저장했습니다.",
-  "limits.conversationCells.turns":
-    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다.",
-  "limits.conversationCells.turnsOver":
-    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
-  "limits.conversationCells.turnsUnknown":
+  "limits.conversationTurns.title": "대화 턴",
+  "limits.conversationTurns.hint":
+    "대화 런타임이 한꺼번에 돌리는 대화 턴 수입니다. 런타임이 제 메모리에 맞춰 정하고, 여기서는 바꾸지 않습니다. 판단은 이 수를 쓰지 않습니다.",
+  "limits.conversationTurns.value":
+    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
+  "limits.conversationTurns.unknown":
     "대화 런타임이 대화 턴을 몇 개 함께 돌리는지 아직 모릅니다. 런타임이 턴을 받아 가기 시작하면 보입니다.",
-  "limits.conversationCells.turnsReportedAt":
+  "limits.conversationTurns.reportedAt":
     "런타임이 {at}에 턴을 받으러 오며 마지막으로 알린 값입니다.",
   "limits.storage.title": "입력 보관",
   "limits.storage.hint": "이 설치 전체에 보관하는 입력 메시지의 합입니다.",
@@ -275,10 +262,10 @@ export const executionLimitsKo = {
 
 export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "Execution limits",
-    "limits.title": "Execution limits",
+    "limits.nav": "Execution settings",
+    "limits.title": "Execution settings",
     "limits.description":
-      "These limits apply to every workspace of this installation. They used to be set with server environment variables.",
+      "These settings apply to every workspace of this installation. They used to be set with server environment variables.",
     "limits.defaultApplies":
       "Nothing is saved, so the default of {value} applies.",
     "limits.defaultIs": "The default is {value}.",
@@ -399,7 +386,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "While every execution slot is taken, the longest a session keeps the slot it was given after a turn ends. At 0 it competes for the slot again at the end of every turn.",
     "limits.hold.detail":
       "Past it, when a turn ends and work ahead of the session waits, its worker stops and the slot is handed on. The session's next turn waits its place and goes on from what was saved. A running turn is not cut.",
-    "limits.hold.label": "Longest slot hold time (seconds)",
+    "limits.hold.label": "Slot hold time (seconds)",
     "limits.hold.unit": "seconds",
     "limits.hold.value": "{value} seconds",
     "limits.hold.refused": "no new turn is handed to a worker.",
@@ -434,27 +421,14 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "A save applies within 10 seconds. No worker is restarted.",
     "limits.yield.saved": "Saved the turn yield setting.",
-    "limits.conversationCells.title": "Conversation cells",
-    "limits.conversationCells.hint":
-      "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free cell; while they run short, a turn a person called by a mention or a DM takes the next one first.",
-    "limits.conversationCells.detail":
-      "While every cell is taken, new turns and judgments wait for one. A call of unknown end takes a cell too, until it is settled or resolved.",
-    "limits.conversationCells.label": "Conversation cells",
-    "limits.conversationCells.unit": "cells",
-    "limits.conversationCells.value": "{value} cells",
-    "limits.conversationCells.refused":
-      "no conversation turn is handed out and no new judgment is made.",
-    "limits.conversationCells.applies":
-      "A save applies within 10 seconds, from the next time a cell is given out. A running turn or judgment is not cut.",
-    "limits.conversationCells.invalid": "Enter a whole number from 2 to {max}.",
-    "limits.conversationCells.saved": "Saved the conversation cells.",
-    "limits.conversationCells.turns":
-      "The conversation runtime runs {turns} conversation turns at once, as its memory allows.",
-    "limits.conversationCells.turnsOver":
-      "The conversation runtime runs {turns} conversation turns at once, as its memory allows. Cells past that are used by judgments alone. To run more turns, give the runtime more memory.",
-    "limits.conversationCells.turnsUnknown":
+    "limits.conversationTurns.title": "Conversation turns",
+    "limits.conversationTurns.hint":
+      "How many conversation turns the conversation runtime runs at once. The runtime sets it by its memory; it is not changed here. Judgments do not use it.",
+    "limits.conversationTurns.value":
+      "The conversation runtime runs {turns} conversation turns at once, as its memory allows. To run more turns, give the runtime more memory.",
+    "limits.conversationTurns.unknown":
       "How many conversation turns the conversation runtime runs at once is not known yet. It shows once the runtime starts taking turns.",
-    "limits.conversationCells.turnsReportedAt":
+    "limits.conversationTurns.reportedAt":
       "As the runtime last said when it came for a turn at {at}.",
     "limits.storage.title": "Kept input",
     "limits.storage.hint": "All the input messages this installation keeps.",
@@ -550,10 +524,10 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
 
 export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "実行の上限",
-    "limits.title": "実行の上限",
+    "limits.nav": "実行の設定",
+    "limits.title": "実行の設定",
     "limits.description":
-      "このインストールのすべてのワークスペースに適用される実行の上限です。以前は control host の環境変数で決めていた値です。",
+      "このインストールのすべてのワークスペースに適用される実行の設定です。以前は control host の環境変数で決めていた値です。",
     "limits.defaultApplies":
       "保存した値がないため、既定 ({value}) を使います。",
     "limits.defaultIs": "既定は {value} です。",
@@ -676,7 +650,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "実行枠がすべて埋まっているとき、枠を受け取ったセッションがターンの終わった後もその枠を保つ最長の時間です。0 にすると、ターンが終わるたびに待っている他の仕事と順番を争います。",
     "limits.hold.detail":
       "この時間を過ぎてターンが終わったとき、順番が先の仕事が待っていれば、worker を止めて枠を渡します。渡したセッションの次のターンは順番を待ち、保存したところから続けます。動いているターンは止めません。",
-    "limits.hold.label": "枠を保つ時間の上限 (秒)",
+    "limits.hold.label": "枠を保つ時間 (秒)",
     "limits.hold.unit": "秒",
     "limits.hold.value": "{value} 秒",
     "limits.hold.refused": "worker に新しいターンを渡しません。",
@@ -711,28 +685,14 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
     "limits.yield.saved": "ターンの譲りの設定を保存しました。",
-    "limits.conversationCells.title": "会話の枠",
-    "limits.conversationCells.hint":
-      "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",
-    "limits.conversationCells.detail":
-      "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。終わりのわからない呼び出しも、精算されるか解消されるまで枠を 1 つ取ります。",
-    "limits.conversationCells.label": "会話の枠",
-    "limits.conversationCells.unit": "枠",
-    "limits.conversationCells.value": "{value} 枠",
-    "limits.conversationCells.refused":
-      "会話のターンを渡さず、新しい判断をしません。",
-    "limits.conversationCells.applies":
-      "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンと判断は止めません。",
-    "limits.conversationCells.invalid":
-      "2 から {max} までの整数を入力してください。",
-    "limits.conversationCells.saved": "会話の枠を保存しました。",
-    "limits.conversationCells.turns":
-      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。",
-    "limits.conversationCells.turnsOver":
-      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。それを超える枠は判断だけが使います。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
-    "limits.conversationCells.turnsUnknown":
+    "limits.conversationTurns.title": "会話のターン",
+    "limits.conversationTurns.hint":
+      "会話ランタイムが同時に動かす会話のターンの数です。ランタイムが自分のメモリに合わせて決め、ここでは変えません。判断はこの数を使いません。",
+    "limits.conversationTurns.value":
+      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
+    "limits.conversationTurns.unknown":
       "会話ランタイムが会話のターンを同時に何件動かすかは、まだわかりません。ランタイムがターンを受け取り始めると表示されます。",
-    "limits.conversationCells.turnsReportedAt":
+    "limits.conversationTurns.reportedAt":
       "ランタイムが {at} にターンを受け取りに来たときに最後に伝えた値です。",
     "limits.storage.title": "入力の保管",
     "limits.storage.hint":

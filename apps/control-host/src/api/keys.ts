@@ -104,9 +104,10 @@ export async function issueApiKey(
   return { keyId, plaintext };
 }
 
-// The keys command ran from this path before it moved to cli/keys.ts. Docs
-// and charts from earlier releases still run it here, until the next release.
+// Run as a command, this path must fail: exiting 0 would read as a key issued.
 if (import.meta.main) {
-  const { runCommand } = await import("../cli/keys.ts");
-  await runCommand();
+  console.error(
+    "keys moved to apps/control-host/src/cli/keys.ts; run it there",
+  );
+  process.exit(1);
 }

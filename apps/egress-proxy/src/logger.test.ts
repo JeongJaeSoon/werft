@@ -8,7 +8,7 @@ describe("the proxy's log", () => {
   test("runs the platform's masking rules, copied byte for byte", () => {
     const copy = readFileSync(join(import.meta.dir, "redaction.ts"), "utf8");
     const platform = readFileSync(
-      join(import.meta.dir, "../../../packages/observability/src/redaction.ts"),
+      join(import.meta.dir, "../../../packages/system/src/redaction.ts"),
       "utf8",
     );
     expect(copy).toBe(platform);
@@ -34,10 +34,66 @@ describe("the proxy's log", () => {
       fields: {
         authorization: "[REDACTED]",
         url: "https://[REDACTED]@fake-git:3000/a.git",
-        error: "[REDACTED]",
+        error: "upstream said: Bearer [REDACTED]",
         host: "fake-git",
       },
     });
+  });
+
+  test("writes an Error given as the error field as the record's masked error", () => {
+    const failure = () =>
+      Object.assign(new TypeError("connect refused for Bearer abc123"), {
+        code: "ECONNREFUSED",
+      });
+    const lineAt = (level: "info" | "debug") => {
+      const lines: string[] = [];
+      createProxyLogger(level, (line) => lines.push(line)).error(
+        "proxy.probe",
+        { error: failure(), host: "fake-git" },
+      );
+      return lines;
+    };
+
+    const info = lineAt("info");
+    const record = JSON.parse(info[0] ?? "{}");
+    expect(record.error).toEqual({
+      kind: "TypeError",
+      message: "connect refused for Bearer [REDACTED]",
+      code: "ECONNREFUSED",
+    });
+    expect(record.fields).toEqual({ host: "fake-git" });
+    expect(info.join("\n")).not.toContain("abc123");
+
+    const debug = JSON.parse(lineAt("debug")[0] ?? "{}");
+    expect(debug.error.stack).toContain("TypeError");
+    expect(JSON.stringify(debug)).not.toContain("abc123");
+  });
+
+  test("masks an Error's kind and code by the log rules", () => {
+    const lines: string[] = [];
+    createProxyLogger("info", (line) => lines.push(line)).error("proxy.probe", {
+      error: Object.assign(new Error("refused"), {
+        name: "UpstreamError Bearer abc123",
+        code: "E_UPSTREAM Bearer abc123",
+      }),
+    });
+
+    expect(JSON.parse(lines[0] ?? "{}").error).toMatchObject({
+      kind: "UpstreamError Bearer [REDACTED]",
+      code: "E_UPSTREAM Bearer [REDACTED]",
+    });
+    expect(lines.join("\n")).not.toContain("abc123");
+  });
+
+  test("a string error stays under fields", () => {
+    const lines: string[] = [];
+    createProxyLogger("info", (line) => lines.push(line)).warn("proxy.probe", {
+      error: "refused",
+    });
+
+    const record = JSON.parse(lines[0] ?? "{}");
+    expect(record.fields).toEqual({ error: "refused" });
+    expect(record).not.toHaveProperty("error");
   });
 
   test("still leaves out what is below its level", () => {

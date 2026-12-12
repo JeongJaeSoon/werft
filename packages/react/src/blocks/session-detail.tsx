@@ -75,7 +75,7 @@ import {
   SessionComposer,
   SessionControls,
 } from "./session-actions.tsx";
-import { SessionChat } from "./session-chat.tsx";
+import { SessionChat, StreamRestMark } from "./session-chat.tsx";
 import {
   blockedReason,
   SessionInputNeeded,
@@ -356,6 +356,8 @@ export function SessionDetail({
             state={events.state}
             failedAttempts={events.failedAttempts}
             onReconnect={events.reconnect}
+            rest={events.rest}
+            onWake={events.wake}
             lostTurnAction={(turnId) => continueTurn(turnId)}
             {...(noApproverAction === undefined
               ? {}
@@ -485,11 +487,14 @@ export function SessionDetail({
               ) : null}
             </span>
           </h1>
-          <SessionControls
-            session={detail}
-            unavailable={unavailable}
-            refusal={refusal}
-          />
+          <div className="flex min-h-[var(--werft-control-height-sm)] flex-wrap items-center gap-x-4 gap-y-2">
+            <StreamRestMark rest={events.rest} onWake={events.wake} />
+            <SessionControls
+              session={detail}
+              unavailable={unavailable}
+              refusal={refusal}
+            />
+          </div>
         </div>
         <SessionMeta
           session={detail}
@@ -994,7 +999,9 @@ function Cost({ usage }: { readonly usage: SessionUsageResponse }) {
   // Counted from an estimate, not from what the answer said; an API from
   // before the field answers without it.
   const estimatedCalls = cost.estimated_call_count ?? 0;
-  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  const { usd, count, tokens } = OPERATIONS_MESSAGES[locale].format;
+  // Calls an admin set to cost nothing; an older API leaves it out.
+  const zeroed = usage.admin_zeroed;
   return (
     <span className="flex min-w-0 flex-col">
       <span className="tabular-nums">
@@ -1012,6 +1019,18 @@ function Cost({ usage }: { readonly usage: SessionUsageResponse }) {
       {unknownCalls > 0 ? (
         <span className="text-caption text-muted-foreground">
           {t("session.usage.unknownPriceNote")}
+        </span>
+      ) : null}
+      {zeroed !== undefined && zeroed.call_count > 0 ? (
+        <span
+          data-slot="session-usage-admin-zeroed"
+          className="text-caption text-muted-foreground"
+        >
+          {t("session.usage.adminZeroed", {
+            models: zeroed.models.map((row) => row.model).join(", "),
+            count: count(zeroed.call_count),
+            tokens: tokens(zeroed.token_count),
+          })}
         </span>
       ) : null}
       {estimatedCalls > 0 && cost.kind !== "unmetered" ? (

@@ -82,6 +82,7 @@ import {
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
 import { SESSION_FILTERS } from "./sessions.tsx";
+import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
 
 const DAY_MS = 86_400_000;
 const USAGE_STALE_MS = 60_000;
@@ -654,6 +655,11 @@ export function OperationsUsageScreen() {
                   )}
                 </Section>
               </div>
+              <UsageAdminZeroed
+                scope={filters.scope}
+                since={since}
+                until={until}
+              />
             </>
           )}
         </div>

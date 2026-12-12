@@ -11,7 +11,6 @@
 # API signs their object store requests for gate-s3, and the
 #   egress proxy allows nothing else of ours, so every write a worker makes
 #   passes the fault injector — and cannot go around it;
-# - the scheduler loops faster, which only shortens waits;
 # - stack-cleanup (scripts/stack-cleanup/compose.yml) removes the scheduler's
 #   workers, networks and workspace volumes when the stack is taken down.
 services:
@@ -60,7 +59,6 @@ services:
   scheduler:
     environment:
       WORKER_GATEWAY_URL: http://gate-gateway:3000
-      SCHEDULER_INTERVAL_SEC: "2"
     depends_on:
       stack-cleanup:
         condition: service_healthy

@@ -77,6 +77,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "session.rename": { sharedScope: "sessions:write" },
   "session.audit_read": { roles: MANAGERS, outOfShare: true },
   "session.admin_list": { roles: MANAGERS },
+  "session.cleanup_restore": { roles: MANAGERS },
   // Each judged on its own, so seeing a conversation never lets anyone write
   // to it. No role or scope grants them, so they stay out of the console's
   // permission list.
@@ -89,6 +90,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "judgment.read": { roles: MANAGERS, agentAdmin: true },
   "conversation_turn.read": { roles: MANAGERS, agentAdmin: true },
   "egress_denial.read": { roles: MANAGERS, agentAdmin: true },
+  "egress_destination.read": { roles: MANAGERS, agentAdmin: true },
+  "egress_request.create": { roles: MANAGERS, agentAdmin: true },
   "installation.settings.manage": { roles: MANAGERS },
   "achievement_rule.manage": { roles: MANAGERS },
   "achievement.review": { roles: MANAGERS, agentAdmin: true },

@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type ConversationReadTools,
+  type ConversationRuntimeTurns,
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
   type WorkerGateway,
@@ -72,7 +73,6 @@ function harness() {
     },
   } as unknown as WorkerGateway;
   const app = createApiApp({
-    authMode: "api-key",
     registerInternalRoutes: (router) => {
       registerConversationRuntimeRoutes(router, {
         turns,
@@ -527,5 +527,52 @@ describe("the conversation runtime's routes", () => {
       403,
     );
     expect(h.authenticated).toEqual([WORKER]);
+  });
+
+  test("a waiting poll is stopped when its caller leaves, as when the API stops", async () => {
+    for (const by of ["caller", "api"] as const) {
+      const stops: AbortSignal[] = [];
+      const turns = {
+        async nextTurn(input: { stop?: AbortSignal }) {
+          const stop = input.stop;
+          if (stop === undefined) throw new Error("no stop");
+          stops.push(stop);
+          await new Promise((resolve) =>
+            stop.addEventListener("abort", resolve, { once: true }),
+          );
+          return null;
+        },
+      } as unknown as ConversationRuntimeTurns;
+      const api = new AbortController();
+      const app = createApiApp({
+        registerInternalRoutes: (router) =>
+          registerConversationRuntimeRoutes(router, {
+            turns,
+            readTools: {
+              call: async () => ({ outcome: "read", text: "{}" }),
+              decide: async () => ({ outcome: "accepted" }),
+            },
+            isRuntimeBearer: conversationRuntimeBearer([CURRENT]),
+            stop: api.signal,
+          }),
+      });
+      const caller = new AbortController();
+      const answered = Promise.resolve(
+        app.request("/internal/conversation-runtime/next-turn", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${CURRENT}`,
+          },
+          body: JSON.stringify({ runtime_id: runtimeId, wait_ms: 20_000 }),
+          signal: caller.signal,
+        }),
+      ).catch(() => null);
+      while (stops.length === 0) await Bun.sleep(1);
+      expect(stops[0]?.aborted).toBe(false);
+      (by === "caller" ? caller : api).abort();
+      await Promise.race([answered, Bun.sleep(1_000)]);
+      expect({ by, stopped: stops[0]?.aborted }).toEqual({ by, stopped: true });
+    }
   });
 });

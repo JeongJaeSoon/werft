@@ -88,7 +88,6 @@ integration("who may disable a member or suspend an account", () => {
       decisions: createPostgresDecisionLog(db),
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,

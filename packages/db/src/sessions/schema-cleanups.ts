@@ -1,3 +1,4 @@
+import { SESSION_CLEANUP_DEFERRED_REASON_VALUES } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -61,6 +62,13 @@ export const sessionCleanups = pgTable(
     purgedAt: timestamp("purged_at", { withTimezone: true }),
     restoredAt: timestamp("restored_at", { withTimezone: true }),
     restoredByUserId: uuid("restored_by_user_id"),
+    // Set when the cleanup put it back itself, its restore days out with a
+    // decision still open; cleared when it is told again.
+    deferredAt: timestamp("deferred_at", { withTimezone: true }),
+    deferredReason:
+      text("deferred_reason").$type<
+        (typeof SESSION_CLEANUP_DEFERRED_REASON_VALUES)[number]
+      >(),
   },
   (table) => [
     // The notices whose days may have run out.
@@ -88,6 +96,13 @@ export const sessionCleanups = pgTable(
         AND (${table.state} <> 'purging' OR ${table.purgeClaimedAt} IS NOT NULL)
         AND (${table.state} <> 'purged' OR ${table.purgedAt} IS NOT NULL)
         AND (${table.state} <> 'restored' OR ${table.restoredAt} IS NOT NULL)`,
+    ),
+    check(
+      "session_cleanups_deferred_check",
+      sql`(${table.deferredAt} IS NULL) = (${table.deferredReason} IS NULL)
+        AND (${table.deferredAt} IS NULL OR ${table.state} = 'restored')
+        AND (${table.deferredReason} IS NULL
+          OR ${table.deferredReason} IN (${sql.raw(sqlList(SESSION_CLEANUP_DEFERRED_REASON_VALUES))}))`,
     ),
   ],
 );

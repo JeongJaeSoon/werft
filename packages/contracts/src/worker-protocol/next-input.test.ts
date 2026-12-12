@@ -51,6 +51,27 @@ describe("nextInputResponseSchema trace_context", () => {
   });
 });
 
+describe("nextInputResponseSchema queued_at", () => {
+  test("an answer without the field still parses, as older control hosts send it", () => {
+    expect(
+      nextInputResponseSchema.parse(response()).input?.queued_at,
+    ).toBeUndefined();
+  });
+
+  test("carries a timestamp through and refuses anything else", () => {
+    const at = "2026-11-09T23:59:00.000Z";
+    expect(
+      nextInputResponseSchema.parse(response({ queued_at: at })).input
+        ?.queued_at,
+    ).toBe(at);
+    for (const bad of ["", "yesterday", 1_700_000_000_000]) {
+      expect(() =>
+        nextInputResponseSchema.parse(response({ queued_at: bad })),
+      ).toThrow();
+    }
+  });
+});
+
 describe("nextInputResponseSchema memory_access", () => {
   test("an answer without the field still parses, as older control hosts send it", () => {
     expect(

@@ -104,7 +104,6 @@ integration("account recovery on PostgreSQL", () => {
         logger,
       };
       const app = createApiApp({
-        authMode: "api-key",
         logger,
         identity,
         registerPublicRoutes: (router) =>
@@ -117,7 +116,6 @@ integration("account recovery on PostgreSQL", () => {
             createSessionService({
               place: { observe: async () => {} },
               limits: {
-                queuedInputLimitPerSession: 1,
                 storageLimitBytes: 1,
                 sessionCostLimitUsd: 1,
                 sessionTokenLimit: null,

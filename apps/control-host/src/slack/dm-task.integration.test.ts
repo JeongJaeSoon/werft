@@ -21,7 +21,6 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationDecision,
   type ConversationTurnId,
@@ -105,7 +104,6 @@ const BOT_CREDENTIAL = "fake-bot-credential";
 const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
-  QUEUED_INPUT_LIMIT_PER_SESSION: "20",
   SESSION_COST_LIMIT_USD: "25",
   STORAGE_LIMIT_BYTES: "1073741824",
 };
@@ -544,7 +542,6 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       runtimeId: RUNTIME,
       now: new Date(),
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      cells: CONVERSATION_CELLS_DEFAULT,
     });
     if (turn === null) throw new Error("no turn was queued");
     return turn;

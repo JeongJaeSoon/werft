@@ -6,6 +6,8 @@ import {
   BUDGET_OWNER_KIND_VALUES,
   SESSION_REFUSED_LIMIT_VALUES,
 } from "../domain/budget.ts";
+import { conversationIdSchema } from "../domain/conversation.ts";
+import { costUsdSchema } from "../domain/cost.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
 import {
   agentIdSchema,
@@ -32,6 +34,7 @@ import {
   RUNTIME_SUBAGENT_TOOL,
   runtimeKindSchema,
 } from "../shared/runtime-kind.ts";
+import { ANSWERABLE_PENDING_REQUESTS_MAX } from "./pending.ts";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
   additionalRepositoryIdUsable,
@@ -407,6 +410,7 @@ export const sessionAttachedRepositorySchema = z.object({
 export const PAUSE_REASON_VALUES = [
   "awaiting_input",
   "emergency_stopped",
+  "heavy_token_use",
 ] as const;
 export const pauseReasonSchema = z.enum(PAUSE_REASON_VALUES);
 /** Why a session's queued input has not started yet. */
@@ -620,6 +624,14 @@ export const sessionSummarySchema = z.object({
     description:
       "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
+  parent_conversation_id: conversationIdSchema.nullable().optional().meta({
+    description:
+      "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+  }),
+  cost_usd: costUsdSchema.optional().meta({
+    description:
+      "What the session has cost so far. Absent from a server older than the field.",
+  }),
   last_event_at: timestampSchema.nullable(),
   created_at: timestampSchema,
   updated_at: timestampSchema,
@@ -712,7 +724,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
-      "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again). Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
+      "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
   }),
   emergency_stop_binding_id: surfaceBindingIdSchema.nullable().optional().meta({
     description:
@@ -818,7 +830,7 @@ export const createSessionRequestSchema = z
     }),
     permission_wait: permissionWaitRequestSchema.optional().meta({
       description:
-        "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is 400 `PERMISSION_WAIT_ABOVE_LIMIT`. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
+        "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
     }),
   })
   .strict();
@@ -874,6 +886,8 @@ export const listSessionsResponseSchema = pageSchema(
   sessionSummarySchema,
 ).extend({ private_channels_pending: privateChannelsPendingSchema });
 export const countSessionsQuerySchema = sessionFilterQuerySchema;
+/** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
+export const FLEET_COST_DAYS = 30;
 const sessionCountSchema = z.number().int().nonnegative();
 export const countSessionsResponseSchema = z.object({
   counts: z
@@ -895,6 +909,18 @@ export const countSessionsResponseSchema = z.object({
         "For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page.",
     }),
   total: sessionCountSchema,
+  cost_usd: costUsdSchema.optional().meta({
+    description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
+  }),
+  awaiting_me: sessionCountSchema.optional().meta({
+    description: `The open question and permission requests of the counted sessions the caller may answer, judged over the oldest ${ANSWERABLE_PENDING_REQUESTS_MAX}. Absent from a server older than the field.`,
+  }),
+  awaiting_me_more: z
+    .boolean()
+    .optional()
+    .meta({
+      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open, so \`awaiting_me\` counts only the oldest.`,
+    }),
   private_channels_pending: privateChannelsPendingSchema,
 });
 export const getSessionResponseSchema = sessionDetailSchema;

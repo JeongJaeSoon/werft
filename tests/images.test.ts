@@ -7,10 +7,13 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { IMAGE_PACKAGES_FILE, imagePackagesSchema } from "@werft-ai/contracts";
+import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
   CONNECTION_ENDPOINT_DEFAULTS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
@@ -34,6 +37,7 @@ import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
 } from "../apps/egress-proxy/src/request-bodies.ts";
+import { commandsOn, debianPackages } from "../scripts/image-packages.ts";
 import {
   GH_VERSION,
   GIT_LFS_COMPRESS,
@@ -246,6 +250,66 @@ describe("app Dockerfiles", () => {
       expect(shipped.slice(write)).not.toMatch(/^(RUN|COPY|ADD) /m);
     },
   );
+
+  // The package list the worker announces is read from the shipped stage
+  // itself, once nothing more installs and the engine is on PATH, at the
+  // path the worker reads it from.
+  test("the worker writes IMAGE_PACKAGES.json after its last apt-get and the engine check", () => {
+    const shipped = shippedStage(basePins.worker.source);
+    const write = shipped.indexOf(
+      "bun /tmp/image-packages.ts >IMAGE_PACKAGES.json",
+    );
+    // Comments name apt-get too; only a step runs it.
+    const installs = [...shipped.matchAll(/^[^#\n]*\bapt-get\b/gm)];
+    expect(installs.length).toBeGreaterThan(0);
+    expect(write).toBeGreaterThan(installs.at(-1)?.index ?? Infinity);
+    expect(write).toBeGreaterThan(
+      shipped.lastIndexOf("@werft-ai/runtime-registry image:verify"),
+    );
+    expect(write).toBeLessThan(shipped.indexOf("\nUSER "));
+    expect(shipped.slice(0, write)).toMatch(/\nWORKDIR \/app\n/);
+    expect(IMAGE_PACKAGES_FILE).toBe("/app/IMAGE_PACKAGES.json");
+    // The script imports the dpkg parser beside it.
+    const step = shipped.slice(shipped.lastIndexOf("\nRUN ", write), write);
+    expect(step).toContain(
+      "source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts",
+    );
+  });
+
+  test("the package list names each installed Debian package and each command on PATH once", () => {
+    const status = [
+      "Package: git\nStatus: install ok installed\nVersion: 1:2.47.3-0+deb13u1",
+      "Package: gone\nStatus: deinstall ok config-files\nVersion: 1.0",
+      "Package: gpg\nStatus: install ok installed\nSource: gnupg2\nVersion: 2.4.7-21",
+    ].join("\n\n");
+    const system = debianPackages(status);
+    expect(system).toEqual({ git: "1:2.47.3-0+deb13u1", gpg: "2.4.7-21" });
+
+    const root = mkdtempSync(join(tmpdir(), "image-packages-"));
+    try {
+      const first = join(root, "first");
+      const second = join(root, "second");
+      mkdirSync(first);
+      mkdirSync(second);
+      writeFileSync(join(first, "pdftotext"), "", { mode: 0o755 });
+      writeFileSync(join(second, "pdftotext"), "", { mode: 0o755 });
+      writeFileSync(join(second, "awk"), "", { mode: 0o755 });
+      writeFileSync(join(second, "README"), "", { mode: 0o644 });
+      mkdirSync(join(second, "subdir"));
+      symlinkSync(join(root, "missing"), join(second, "dangling"));
+      const commands = commandsOn(`${first}:${second}::${join(root, "none")}`);
+      expect(commands).toEqual(["awk", "pdftotext"]);
+      expect(
+        imagePackagesSchema.safeParse({
+          python: { pypdf: "6.1.3" },
+          system,
+          commands,
+        }).success,
+      ).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   // Every Python package is a wheel pinned by sha256, installed in a stage of
   // its own: pip never reaches the runtime stage, and Debian's builds of the
@@ -575,16 +639,12 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ]);
       // Unhealthy alone never restarts a container; the loop exits instead.
       expect(service?.restart).toBe("unless-stopped");
-      // Compose's defaults are the loop's own, so neither drifts alone.
-      for (const [suffix, value] of [
-        ["INTERVAL_SEC", loop.intervalSec],
-        ["PASS_TIMEOUT_SEC", loop.passTimeoutSec],
-        ["MAX_CONSECUTIVE_FAILURES", loop.maxConsecutiveFailures],
-        ["HEALTH_STALE_SEC", loop.healthStaleSec],
-      ] as const) {
-        const name = `${loop.prefix}_${suffix}`;
-        expect(service?.environment?.[name]).toBe(`$` + `{${name}:-${value}}`);
-      }
+      // The loop's timers are code values: compose passes none of them.
+      expect(
+        REMOVED_TIMER_SETTINGS.filter(
+          (name) => service?.environment?.[name] !== undefined,
+        ),
+      ).toEqual([]);
       // Docker waits for the pass in flight to stop before killing the loop.
       const graceSeconds = Number(
         String(service?.stop_grace_period).match(/^(\d+)s$/)?.[1],
@@ -891,11 +951,13 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const script = maintenance?.command?.join(" ") ?? "";
     expect(script).toContain("apps/control-host/src/cli/checkpoint-gc.ts");
     expect(script).toContain("apps/control-host/src/cli/session-archive.ts");
-    // A restart keeps the weekly slot instead of starting a fresh week.
-    expect(script).toMatch(/% \$\$\{MAINTENANCE_INTERVAL_SEC\}/);
-    expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toEndWith(
-      ":-604800}",
+    // After both: the purge lets go of objects the other two may still list.
+    expect(script).toEndWith(
+      "bun run apps/control-host/src/cli/session-purge.ts; done",
     );
+    // A restart keeps the weekly slot instead of starting a fresh week.
+    expect(script).toContain("$$(( 604800 - $$(date +%s) % 604800 ))");
+    expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toBeUndefined();
     // The archive's days and dry run are the console's; migrate carries a
     // value set the old way in, and a blank one is unset.
     for (const key of [
@@ -931,6 +993,22 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       expect(scheduler?.environment).not.toHaveProperty(key);
       expect(migrate?.environment?.[key]).toBe(`\${${key}:-}`);
     }
+  });
+
+  test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {
+    const { api, migrate } = layeredServices<ComposeService>(LOCAL_LAYERS);
+    for (const key of [
+      "OTEL_TRACES_EXPORTER",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    ]) {
+      expect(migrate?.environment?.[key]).toBeDefined();
+      expect(migrate?.environment?.[key]).toBe(api?.environment?.[key]);
+    }
+    expect(migrate?.environment).not.toHaveProperty("TRACE_INGEST_URL");
+    expect(migrate?.environment).not.toHaveProperty(
+      "TRACE_TENANT_HEADERS_FILE",
+    );
   });
 
   // After a host restart only services with a restart policy come back.
@@ -3103,8 +3181,6 @@ esac
     expect(compose).toContain(
       '- "127.0.0.1:$' + '{TEST_OPS_API_PORT:-3000}:3000"',
     );
-    // `none` would let anything that reaches the port pick any owner with
-    // X-Owner-Id.
     expect(compose).toContain("AUTH_MODE: $" + "{AUTH_MODE:-api-key}");
     // `up` runs migrate, so no service may take an ambient DATABASE_URL.
     for (const file of [

@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { parseSessionId } from "@werft-ai/contracts";
+import { parseSessionId, type SessionId } from "@werft-ai/contracts";
 import {
+  type QueueOwnerKey,
   queueOwnerKeySchema,
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   type OwnerFacts,
+  type PlannedLaunch,
+  planLaunches,
   SEAT_RULES,
   type WaitingSession,
 } from "./launch-order.ts";
@@ -13,6 +17,7 @@ import {
   type RunningTurn,
   yieldsWanted as verdictOf,
   type YieldFacts,
+  type YieldVerdict,
 } from "./yield.ts";
 
 /** Who is asked and who is let off; who takes the slots is read apart. */
@@ -542,6 +547,116 @@ describe("yieldsWanted", () => {
     ).toEqual(NOTHING);
   });
 
+  test("a turn of an owner turned down before another turn was chosen is asked once the owners' counts moved", () => {
+    // Session ids only order: ids[n] is the n-th smallest of twenty, so the
+    // ties between turns break as they did in the pass this was read from.
+    const ids = Array.from({ length: 20 }, () => crypto.randomUUID())
+      .sort()
+      .map((id) => parseSessionId(id));
+    const id = (rank: number) => {
+      const found = ids[rank];
+      if (found === undefined) throw new Error("no session id");
+      return found;
+    };
+    const NOW = Date.parse("2026-12-12T00:00:00Z");
+    const clock = (secondsBefore: number) =>
+      new Date(NOW - secondsBefore * 1_000);
+    const running = (
+      rank: number,
+      who: string,
+      ranMs: number,
+      asked: boolean,
+      requestedBefore: number,
+      yieldedRecently: boolean,
+    ): RunningTurn => ({
+      sessionId: id(rank),
+      owner: owner(who),
+      source: CHAT,
+      ranMs,
+      asked,
+      requestedAt: clock(requestedBefore),
+      yieldedRecently,
+    });
+    const queued = (
+      rank: number,
+      who: string,
+      sinceBefore: number,
+      releasedBefore: number | null,
+      waitedMs: number,
+      over: Partial<WaitingSession> = {},
+    ): WaitingSession => ({
+      sessionId: id(rank),
+      owner: owner(who),
+      source: CHAT,
+      since: clock(sinceBefore),
+      releasedAt: releasedBefore === null ? null : clock(releasedBefore),
+      waitedMs,
+      long: false,
+      ...over,
+    });
+    const own = (who: string, count: number): OwnerFacts => ({
+      owner: owner(who),
+      running: count,
+      releasedAt: null,
+      lastSource: null,
+    });
+
+    const facts: YieldFacts = {
+      enabled: true,
+      afterMs: 0,
+      askAfterWaitMs: 10_000,
+      holdMs: 0,
+      slotLimit: 36,
+      ownerSharePercent: 70,
+      free: 0,
+      returning: 1,
+      owners: [own("agent:o0", 5), own("agent:o1", 3), own("agent:o2", 4)],
+      waiting: [
+        queued(16, "agent:o2", 0, null, 144_227),
+        queued(10, "agent:o2", 120, null, 413_584, {
+          long: true,
+          carriesYield: true,
+        }),
+        queued(9, "agent:o1", 0, null, 454_627),
+        queued(0, "agent:o0", 0, null, 496_421),
+        queued(19, "agent:o0", 180, null, 136_927, { long: true }),
+        queued(6, "agent:o0", 180, 40, 6_405),
+        queued(17, "agent:o1", 120, null, 470_446),
+        queued(11, "agent:o1", 180, 10, 283_626),
+        queued(13, "agent:o0", 0, null, 394_661, {
+          carriesYield: true,
+          gaveSlotByYield: true,
+        }),
+        queued(8, "agent:o0", 60, 20, 366_353),
+      ],
+      turns: [
+        running(12, "agent:o2", 437_959, false, 180, false),
+        running(1, "agent:o1", 229_314, false, 180, true),
+        running(15, "agent:o1", 0, false, 180, false),
+        running(5, "agent:o1", 462_696, false, 120, true),
+        running(16, "agent:o2", 141_954, false, 120, false),
+        running(4, "agent:o1", 340_540, false, 0, false),
+        running(3, "agent:o1", 270_413, true, 120, false),
+        running(2, "agent:o1", 584_477, true, 120, true),
+        running(7, "agent:o0", 543_214, false, 180, false),
+        running(18, "agent:o1", 209_366, false, 180, false),
+        running(14, "agent:o1", 321_789, false, 0, false),
+        running(10, "agent:o1", 268_877, false, 0, false),
+      ],
+      now: new Date(NOW),
+    };
+    const verdict = verdictOf(facts);
+    const seen = { lateAccepts: 0 };
+    expect(sortingYieldsWanted(facts, seen)).toEqual(verdict);
+    expect(seen.lateAccepts).toBeGreaterThan(0);
+
+    // Read from a pass whose turned-down table, kept past a choice, answered
+    // one ask and two takers instead of these two and three.
+    expect(verdict.ask).toEqual([id(7), id(4)]);
+    expect(verdict.withdraw).toEqual([id(3), id(2)]);
+    expect(verdict.takers).toEqual([id(17), id(11), id(8)]);
+  });
+
   test("yieldsWanted answers every cell of the table and asks in one", () => {
     // waiting owner (another running fewer, another running as many, the
     // turn's own) × ran (past, under) × room (none, a slot coming) ×
@@ -595,5 +710,397 @@ describe("yieldsWanted", () => {
     // Another owner running fewer waits with no slot coming, the turn ran
     // long enough and the rule is on: for short work alone.
     expect(asks).toBe(1);
+  });
+});
+
+/**
+ * `yieldsWanted` as it was when each pass of its loop sorted every turn left
+ * and asked `planLaunches` for each one in turn: what the faster one is held
+ * to.
+ */
+function sortingYieldsWanted(
+  facts: YieldFacts,
+  seen?: { lateAccepts: number },
+): YieldVerdict {
+  const { slotLimit, ownerSharePercent, now } = facts;
+  const asked = facts.turns.filter((turn) => turn.asked);
+  const none = (takers: SessionId[] = []): YieldVerdict => ({
+    ask: [],
+    withdraw: asked.map((turn) => turn.sessionId),
+    takers,
+  });
+  if (!facts.enabled || slotLimit === 0) return none();
+  const { launches: ahead } = planLaunches({
+    seats: facts.free + facts.returning,
+    slotLimit,
+    ownerSharePercent,
+    owners: facts.owners,
+    waiting: facts.waiting,
+    now,
+  });
+  const served = new Set<string>(ahead.map((launch) => launch.sessionId));
+  let left = facts.waiting.filter(
+    (waits) =>
+      !served.has(waits.sessionId) &&
+      !waits.long &&
+      waits.carriesYield !== true &&
+      !waits.returnedForRoom &&
+      waits.waitedMs > facts.askAfterWaitMs,
+  );
+  const takers = ahead.map((launch) => launch.sessionId);
+  if (left.length === 0) return none(takers);
+  const owners = new Map(facts.owners.map((o) => [o.owner, { ...o }]));
+  const ownerOf = (key: QueueOwnerKey) => {
+    let found = owners.get(key);
+    if (found === undefined) {
+      found = { owner: key, running: 0, releasedAt: null, lastSource: null };
+      owners.set(key, found);
+    }
+    return found;
+  };
+  const takes = (launch: PlannedLaunch) => {
+    const taker = ownerOf(launch.owner);
+    taker.running += 1;
+    taker.lastSource = launch.source;
+  };
+  for (const launch of ahead) takes(launch);
+
+  let candidates = facts.turns.filter(
+    (turn) => turn.ranMs > facts.afterMs && turn.ranMs >= facts.holdMs,
+  );
+  const chosen: RunningTurn[] = [];
+  // Owner and source of turns turned down since the last choice, and before it.
+  const downNow = new Set<string>();
+  const downBefore = new Set<string>();
+  while (left.length > 0 && candidates.length > 0) {
+    const [next] = [...candidates].sort(
+      (a, b) =>
+        Number(b.asked) - Number(a.asked) ||
+        ownerOf(b.owner).running - ownerOf(a.owner).running ||
+        Number(a.yieldedRecently) - Number(b.yieldedRecently) ||
+        b.requestedAt.getTime() - a.requestedAt.getTime() ||
+        (a.sessionId < b.sessionId ? -1 : 1),
+    );
+    if (next === undefined) break;
+    candidates = candidates.filter((turn) => turn !== next);
+    const {
+      launches: [picked],
+    } = planLaunches({
+      seats: 1,
+      slotLimit,
+      ownerSharePercent,
+      owners: [...owners.values()],
+      waiting: left,
+      vacate: {
+        sessionId: next.sessionId,
+        owner: next.owner,
+        source: next.source,
+        long: false,
+        at: now,
+        holdMs: facts.holdMs,
+      },
+    });
+    const waitsToo = left.some((waits) => waits.sessionId === next.sessionId);
+    const kind = `${next.owner} ${next.source}`;
+    if (
+      picked === undefined ||
+      picked.sessionId === next.sessionId ||
+      picked.owner === next.owner
+    ) {
+      if (!waitsToo) downNow.add(kind);
+      continue;
+    }
+    // A turn of an owner and source turned down before an earlier choice is
+    // chosen now: a turned-down table kept past that choice would hide it.
+    if (seen !== undefined && !waitsToo && downBefore.has(kind)) {
+      seen.lateAccepts += 1;
+    }
+    for (const key of downNow) downBefore.add(key);
+    downNow.clear();
+    chosen.push(next);
+    const gives = ownerOf(next.owner);
+    gives.running = Math.max(0, gives.running - 1);
+    gives.releasedAt = now;
+    takes(picked);
+    takers.push(picked.sessionId);
+    left = left.filter((waits) => waits.sessionId !== picked.sessionId);
+  }
+  return {
+    ask: chosen.filter((turn) => !turn.asked).map((turn) => turn.sessionId),
+    withdraw: asked
+      .filter((turn) => !chosen.includes(turn))
+      .map((turn) => turn.sessionId),
+    takers,
+  };
+}
+
+describe("yieldsWanted against the loop that sorted every pass", () => {
+  // Session ids only order and tell turns apart; a turn and a waiting session
+  // may share one, as a session with a turn running can queue another.
+  const IDS = Array.from({ length: 24 }, () =>
+    parseSessionId(crypto.randomUUID()),
+  );
+  const OWNERS = ["agent:a", "agent:b", "agent:c", "user:d"].map(owner);
+  const SOURCES = ["chat", "routine:nightly"].map((key) =>
+    queueSourceKeySchema.parse(key),
+  );
+  const idAt = (index: number) => {
+    const found = IDS[index % IDS.length];
+    if (found === undefined) throw new Error("no session id");
+    return found;
+  };
+
+  const ownerArb = fc.constantFrom(...OWNERS);
+  const sourceArb = fc.constantFrom(...SOURCES);
+  const secondsArb = fc.integer({ min: 0, max: 3 });
+
+  const turnArb = (index: number) =>
+    fc
+      .record({
+        owner: ownerArb,
+        source: sourceArb,
+        ranMs: fc.constantFrom(
+          0,
+          HOLD_MS - 1,
+          HOLD_MS,
+          AFTER_MS,
+          AFTER_MS + 1,
+          AFTER_MS + 1,
+          AFTER_MS + 1,
+          AFTER_MS + HOLD_MS,
+          AFTER_MS + HOLD_MS,
+          AFTER_MS + HOLD_MS,
+        ),
+        asked: fc.constantFrom(false, false, false, true),
+        requestedS: secondsArb,
+        yieldedRecently: fc.boolean(),
+      })
+      .map(
+        (turn): RunningTurn => ({
+          sessionId: idAt(index),
+          owner: turn.owner,
+          source: turn.source,
+          ranMs: turn.ranMs,
+          asked: turn.asked,
+          requestedAt: at(NOW_S - turn.requestedS),
+          yieldedRecently: turn.yieldedRecently,
+        }),
+      );
+
+  const waitingArb = (index: number) =>
+    fc
+      .record({
+        owner: ownerArb,
+        source: sourceArb,
+        sinceS: fc.integer({ min: 0, max: 60 }),
+        releasedS: fc.option(fc.integer({ min: 0, max: 60 }), { nil: null }),
+        waitedMs: fc.constantFrom(
+          0,
+          SEAT_RULES.yieldAskAfterWaitMs,
+          SEAT_RULES.yieldAskAfterWaitMs + 1,
+          60_000,
+          60_000,
+          60_000,
+        ),
+        long: fc.constantFrom(false, false, false, false, false, true),
+        returnedForRoom: fc.constantFrom(
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+        ),
+        carriesYield: fc.constantFrom(false, false, false, false, false, true),
+      })
+      .map(
+        (wait): WaitingSession => ({
+          sessionId: idAt(index + 6),
+          owner: wait.owner,
+          source: wait.source,
+          since: at(NOW_S - wait.sinceS),
+          releasedAt:
+            wait.releasedS === null ? null : at(NOW_S - wait.releasedS),
+          waitedMs: wait.waitedMs,
+          long: wait.long && !wait.carriesYield,
+          returnedForRoom: wait.returnedForRoom,
+          carriesYield: wait.carriesYield,
+        }),
+      );
+
+  const factsArb = fc
+    .record({
+      enabled: fc.constantFrom(true, true, true, false),
+      slotLimit: fc.constantFrom(0, 4, 10, 10, 10, 20),
+      free: fc.constantFrom(0, 0, 0, 1, 2),
+      returning: fc.constantFrom(0, 0, 0, 1, 2),
+      running: fc.array(fc.constantFrom(0, 0, 1, 3, 6, 9), {
+        minLength: OWNERS.length,
+        maxLength: OWNERS.length,
+      }),
+      turnCount: fc.integer({ min: 1, max: 12 }),
+      waitingCount: fc.integer({ min: 1, max: 12 }),
+    })
+    .chain((shape) =>
+      fc
+        .tuple(
+          fc.tuple(
+            ...Array.from({ length: shape.turnCount }, (_, i) => turnArb(i)),
+          ),
+          fc.tuple(
+            ...Array.from({ length: shape.waitingCount }, (_, i) =>
+              waitingArb(i),
+            ),
+          ),
+        )
+        .map(
+          ([turns, waiting]): YieldFacts => ({
+            ...pass({}),
+            enabled: shape.enabled,
+            slotLimit: shape.slotLimit,
+            free: shape.free,
+            returning: shape.returning,
+            owners: OWNERS.slice(0, 3).map((key, i) => ({
+              owner: key,
+              running: shape.running[i] ?? 0,
+              releasedAt: null,
+              lastSource: null,
+            })),
+            turns,
+            waiting,
+          }),
+        ),
+    );
+
+  test("it gives the verdict the loop that sorted every pass gave, in the same order", () => {
+    let asking = 0;
+    let several = 0;
+    let sharing = 0;
+    assertProperty(
+      fc.property(factsArb, (facts) => {
+        const verdict = verdictOf(facts);
+        expect(verdict).toEqual(sortingYieldsWanted(facts));
+        if (verdict.ask.length > 0) asking += 1;
+        if (verdict.ask.length > 1) several += 1;
+        const waitingIds = new Set<string>(
+          facts.waiting.map((w) => w.sessionId),
+        );
+        if (facts.turns.some((t) => waitingIds.has(t.sessionId))) sharing += 1;
+      }),
+      { runs: 500 },
+    );
+    // The values must reach the cases the order and the turns turned down
+    // are about, not only empty passes.
+    expect(asking).toBeGreaterThan(30);
+    expect(several).toBeGreaterThan(5);
+    expect(sharing).toBeGreaterThan(30);
+  });
+
+  // Owners close in their run counts, every session short and waiting long
+  // enough, every turn past the yield time: the passes where a turn is turned
+  // down first and asked only after another turn was chosen.
+  const runningArb = fc.constantFrom(3, 4, 5);
+  const crowdedArb = fc
+    .record({
+      running: fc.tuple(runningArb, runningArb, runningArb),
+      askedTurns: fc.integer({ min: 1, max: 2 }),
+      turns: fc.tuple(
+        fc.integer({ min: 1, max: 4 }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.integer({ min: 0, max: 2 }),
+      ),
+      waiting: fc.tuple(
+        fc.integer({ min: 1, max: 4 }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.integer({ min: 1, max: 3 }),
+      ),
+      turnBits: fc.array(
+        fc.record({ requestedS: secondsArb, yieldedRecently: fc.boolean() }),
+        { minLength: 12, maxLength: 12 },
+      ),
+      waitBits: fc.array(
+        fc.record({
+          sinceS: fc.integer({ min: 0, max: 60 }),
+          releasedS: fc.option(fc.integer({ min: 0, max: 60 }), { nil: null }),
+        }),
+        { minLength: 10, maxLength: 10 },
+      ),
+    })
+    .map((shape): YieldFacts => {
+      const [a, b, c] = OWNERS;
+      const [plainOfB, ofA, ofC] = shape.turns;
+      const [waitsOfA, waitsOfB, waitsOfC] = shape.waiting;
+      const keys = (counts: [QueueOwnerKey | undefined, number][]) =>
+        counts.flatMap(([key, count]) =>
+          key === undefined ? [] : Array.from({ length: count }, () => key),
+        );
+      return {
+        ...pass({}),
+        enabled: true,
+        slotLimit: 36,
+        ownerSharePercent: 70,
+        free: 0,
+        returning: 1,
+        owners: [a, b, c].flatMap((key, i) =>
+          key === undefined
+            ? []
+            : [
+                {
+                  owner: key,
+                  running: shape.running[i] ?? 0,
+                  releasedAt: null,
+                  lastSource: null,
+                },
+              ],
+        ),
+        turns: [
+          ...keys([[b, shape.askedTurns]]).map((key) => ({ key, asked: true })),
+          ...keys([
+            [b, plainOfB],
+            [a, ofA],
+            [c, ofC],
+          ]).map((key) => ({ key, asked: false })),
+        ].map(
+          ({ key, asked }, i): RunningTurn => ({
+            sessionId: idAt(i),
+            owner: key,
+            source: CHAT,
+            ranMs: AFTER_MS + HOLD_MS,
+            asked,
+            requestedAt: at(NOW_S - (shape.turnBits[i]?.requestedS ?? 0)),
+            yieldedRecently: shape.turnBits[i]?.yieldedRecently ?? false,
+          }),
+        ),
+        waiting: keys([
+          [a, waitsOfA],
+          [b, waitsOfB],
+          [c, waitsOfC],
+        ]).map((key, i): WaitingSession => {
+          const bits = shape.waitBits[i];
+          return {
+            sessionId: idAt(i + 6),
+            owner: key,
+            source: CHAT,
+            since: at(NOW_S - (bits?.sinceS ?? 0)),
+            releasedAt:
+              bits?.releasedS == null ? null : at(NOW_S - bits.releasedS),
+            waitedMs: 60_000,
+            long: false,
+          };
+        }),
+      };
+    });
+
+  test("it gives the same verdict when turns are turned down and asked after another turn was chosen", () => {
+    const seen = { lateAccepts: 0 };
+    assertProperty(
+      fc.property(crowdedArb, (facts) => {
+        expect(verdictOf(facts)).toEqual(sortingYieldsWanted(facts, seen));
+      }),
+      { runs: 500 },
+    );
+    // A turn of an owner and source turned down before another turn was
+    // chosen is chosen itself afterwards.
+    expect(seen.lateAccepts).toBeGreaterThan(0);
   });
 });

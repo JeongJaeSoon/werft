@@ -7,6 +7,11 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import {
+  NOTICE_LOCALE_CASES,
+  seedCardRelease,
+  seedRequester,
+} from "../testing/notice-locale-cases.ts";
 import { createPostgresConversationTasks } from "./conversation-tasks.ts";
 
 let client: PGlite;
@@ -112,6 +117,136 @@ test("a task's share scope is its DM's person's, a private channel's members', a
     scopes.push(task === null ? "no task" : task.shareScope);
   }
   expect(scopes).toEqual(["private", "private_channel", null]);
+});
+
+test("a mention's task opened in a thread withdraws the agent's open proposal there; one refused leaves it open", async () => {
+  const tasks = createPostgresConversationTasks(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const proposalIn = async (turnId: string) => {
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+         topic_id, turn_id, source_ts, draft, state, expires_at)
+       SELECT $1, workspace_id, agent_id, conversation_id, topic_id,
+         gen_random_uuid(), '100.000002', '{}'::jsonb, 'open',
+         now() + interval '1 day'
+       FROM conversation_turns WHERE id = $2`,
+      [id, turnId],
+    );
+    return id;
+  };
+  const stateOf = async (id: string) =>
+    (
+      await client.query(
+        "SELECT state, withdrawn_reason FROM task_proposals WHERE id = $1",
+        [id],
+      )
+    ).rows[0];
+  const refusedTurn = await mentionTurn({
+    dm: false,
+    channelId: "C1",
+    kind: "public_channel",
+  });
+  const kept = await proposalIn(refusedTurn);
+  const refused = await tasks.pending(refusedTurn);
+  if (refused === null) throw new Error("no task");
+  await tasks.settle(refused, { effect: "refused" }, null);
+  expect(await stateOf(kept)).toEqual({
+    state: "open",
+    withdrawn_reason: null,
+  });
+
+  const openedTurn = await mentionTurn({
+    dm: false,
+    channelId: "C2",
+    kind: "public_channel",
+  });
+  const taken = await proposalIn(openedTurn);
+  const task = await tasks.pending(openedTurn);
+  if (task === null) throw new Error("no task");
+  expect(
+    await tasks.settle(
+      task,
+      { effect: "opened", sessionId: randomUUID() as never },
+      null,
+    ),
+  ).toBe(true);
+  expect(await stateOf(taken)).toEqual({
+    state: "withdrawn",
+    withdrawn_reason: "thread_work",
+  });
+  expect(await stateOf(kept)).toEqual({
+    state: "open",
+    withdrawn_reason: null,
+  });
+});
+
+test("a task reads its mention turn's trace context; a turn written with none reads null", async () => {
+  const tasks = createPostgresConversationTasks(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const traced = await mentionTurn({
+    dm: false,
+    channelId: "C1",
+    kind: "public_channel",
+  });
+  const traceparent = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+  await client.query(
+    "UPDATE conversation_turns SET trace_context = $1 WHERE id = $2",
+    [traceparent, traced],
+  );
+  const untraced = await mentionTurn({
+    dm: false,
+    channelId: "C2",
+    kind: "public_channel",
+  });
+  expect((await tasks.pending(traced))?.traceContext).toBe(traceparent);
+  expect((await tasks.pending(untraced))?.traceContext).toBeNull();
+});
+
+test("a task's line is written in the thread's notice language: the card's, else the requester's, else English", async () => {
+  const tasks = createPostgresConversationTasks(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status)
+     VALUES ($1, $2, 'A0TASKS', $3, 'pending')`,
+    [INSTALLATION, WORKSPACE, TEAM],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, agent_id, app_id, client_id, kind,
+       state, redirect_url)
+     VALUES ($1, $2, $3, 'A0TASKS', '1.2', 'agent', 'created',
+       'https://console.example/r')`,
+    [randomUUID(), WORKSPACE, AGENT],
+  );
+  const said: string[] = [];
+  for (const [at, one] of NOTICE_LOCALE_CASES.entries()) {
+    await seedCardRelease(client, {
+      releaseId: "rel-1",
+      agentId: AGENT,
+      card: one.card,
+    });
+    await seedRequester(client, { userId: PERSON, locale: one.requester });
+    const turnId = await mentionTurn({
+      dm: false,
+      channelId: `C${at}`,
+      kind: "public_channel",
+    });
+    const task = await tasks.pending(turnId);
+    if (task === null) throw new Error("no task");
+    await tasks.settle(task, { effect: "refused" }, { message: "taskNoRight" });
+    const { rows } = await client.query<{ body: { locale: string } }>(
+      "SELECT body FROM slack_outbox WHERE conversation_turn_id = $1",
+      [turnId],
+    );
+    said.push(rows[0]?.body.locale ?? "no row");
+  }
+  expect(said).toEqual(NOTICE_LOCALE_CASES.map((one) => one.expected));
 });
 
 test("a task's line goes out as the agent's app on the turn's install", async () => {

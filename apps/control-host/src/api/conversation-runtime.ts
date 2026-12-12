@@ -409,6 +409,9 @@ export function createMentionConversationTurns(deps: {
       ...(tried.retryOf === undefined && request.carried !== undefined
         ? { carried: request.carried }
         : {}),
+      ...(tried.retryOf === undefined && request.traceContext !== undefined
+        ? { traceContext: request.traceContext }
+        : {}),
       ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
       releaseId: release.id,
       connectionId: release.connection_id,

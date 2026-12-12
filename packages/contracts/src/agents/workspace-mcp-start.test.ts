@@ -5,7 +5,7 @@ import {
   workerCapabilitiesSchema,
 } from "../worker-protocol/index.ts";
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
+  LEGACY_WORKER_MCP_SERVERS,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "./agents.ts";
 import { workspaceMcpStartSchema } from "./session-extensions.ts";
@@ -31,7 +31,7 @@ const claimServers = (count: number) =>
   }));
 
 describe("more workspace servers than a reader before the size guard takes", () => {
-  const over = AGENT_WORKSPACE_MCP_SERVERS_MAX + 1;
+  const over = LEGACY_WORKER_MCP_SERVERS + 1;
 
   test("a session snapshot of them reads whole: servers are not counted", () => {
     expect(workspaceMcpStartSchema.parse(snapshot(over)).servers).toHaveLength(

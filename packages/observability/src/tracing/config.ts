@@ -257,6 +257,16 @@ function readTenantHeadersFile(path: string): Map<string, HeaderMap> {
 }
 
 /**
+ * The collector's traces URL alone, undefined unless OTEL_TRACES_EXPORTER is
+ * `otlp`: for a process that is told where spans go and nothing else, so the
+ * settings only the API gets never stop it.
+ */
+export function traceCollectorEndpoint(env: Env): string | undefined {
+  if (blankToUndefined(env.OTEL_TRACES_EXPORTER) !== "otlp") return undefined;
+  return parseEndpoint(env);
+}
+
+/**
  * Returns undefined when tracing is off (OTEL_TRACES_EXPORTER unset or `none`),
  * so the caller keeps `noopTracer` and no exporter is ever built. A bad value
  * throws with the key's name, so the process stops at startup.
@@ -322,7 +332,7 @@ export function parseTracingSettings(env: Env): TracingSettings | undefined {
         "TRACE_MAX_BYTES_PER_TRACE",
         20 * 1024 * 1024,
       ),
-      fencedGraceSec: parseLimit(env, "TRACE_FENCED_GRACE_SEC", 300),
+      fencedGraceSec: 300,
     },
     endpoint,
     headers,

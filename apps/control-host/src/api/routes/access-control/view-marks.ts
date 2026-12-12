@@ -10,23 +10,12 @@ import {
   ApiHttpError,
   type ApiRouter,
   apiRoute,
-  isStorageUnavailable,
   jsonWithSchema,
   parseJsonBody,
-  storageUnavailableError,
 } from "../../app.ts";
-import { requireParams } from "../errors.ts";
+import { requireParams, storageMapped } from "../errors.ts";
 
 type ViewMarkStore = Pick<IdentityStore, "readViewMark" | "markViewSeen">;
-
-async function storageMapped<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (isStorageUnavailable(error)) throw storageUnavailableError();
-    throw error;
-  }
-}
 
 /**
  * When a person last saw a console view, kept for the person and not for the
