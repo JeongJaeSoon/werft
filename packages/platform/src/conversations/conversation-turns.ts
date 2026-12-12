@@ -1405,7 +1405,11 @@ export function createConversationRuntimeTurns(deps: {
       waitMs: number;
       /** What the runtime says it runs at once; an older runtime says nothing. */
       turnsAtOnce?: number;
-      /** Ends the wait early, with no turn. */
+      /**
+       * Ends the wait early, with no turn. Once it is aborted nothing more is
+       * leased: a runtime that left would never report a turn handed to it,
+       * and the queue never takes a lease back.
+       */
       stop?: AbortSignal;
     }): Promise<ConversationRuntimeTurn | null> {
       await deps.queue.reportRuntime({
@@ -1414,6 +1418,7 @@ export function createConversationRuntimeTurns(deps: {
       });
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
+        if (input.stop?.aborted === true) return null;
         const at = now();
         lastPollAt = at;
         const change = watch("next", input.stop);
@@ -1443,8 +1448,7 @@ export function createConversationRuntimeTurns(deps: {
             await deps.leased?.(carried);
             return carried;
           }
-          const left = deadline - now().getTime();
-          if (left <= 0 || input.stop?.aborted === true) return null;
+          if (deadline - now().getTime() <= 0) return null;
           await change.wait(deadline);
         } finally {
           change.done();
