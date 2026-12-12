@@ -28,7 +28,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
-SDK にはリクエストを handler に任せる道具もある。`waitForTurn` の `onRequest` はターンを待つ間に生じたリクエストを、`answerPending(werft, sessionId, handlers)` は現在開いているリクエストを古いものから 1 回ずつ handler に渡す。handler の回答はクライアントのキーで送られるので、workspace のキー(個人・エージェント)なら 403 `FORBIDDEN`(`reason_code: role`)になる。handler で応答できるのは workspace の外の呼び出し元(開発用サーバーの運用者キー、`AUTH_MODE=none`)だけである([TypeScript SDK](/sdk))。
+SDK にはリクエストを handler に任せる道具もある。`waitForTurn` の `onRequest` はターンを待つ間に生じたリクエストを、`answerPending(werft, sessionId, handlers)` は現在開いているリクエストを古いものから 1 回ずつ handler に渡す。handler の回答はクライアントのキーで送られるので、workspace のキー(個人・エージェント)なら 403 `FORBIDDEN`(`reason_code: role`)になる。handler で応答できるのは workspace の外の呼び出し元(開発用サーバーの運用者キー)だけである([TypeScript SDK](/sdk))。
 
 </Tab>
 <Tab>

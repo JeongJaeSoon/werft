@@ -10,7 +10,6 @@ const { sessions, cookieFor, identity, keyStore, key } =
 // the cookie path assembles carries it; a key's caller carries none.
 function app() {
   return createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     registerRoutes: (router) => {

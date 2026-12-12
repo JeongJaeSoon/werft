@@ -93,7 +93,6 @@ beforeEach(async () => {
     },
   });
   app = createApiApp({
-    authMode: "api-key",
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
   });
 });
@@ -198,7 +197,6 @@ describe("/internal/worker", () => {
     // answering that it is still starting up.
     const work = createPostgresWorkerUnitOfWork(db);
     const starting = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -246,7 +244,6 @@ describe("/internal/worker", () => {
       const { binding } = await claimed((await seedSession()).session_id);
       const work = createPostgresWorkerUnitOfWork(db);
       const conflicted = createApiApp({
-        authMode: "api-key",
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(
             router,
@@ -865,7 +862,6 @@ describe("/internal/worker", () => {
     const token = binding.session_credential;
     const protocolCalls: unknown[] = [];
     const withProtocol = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -1136,7 +1132,6 @@ describe("/internal/worker bundles", () => {
     });
     const traced = (using: typeof tracer) =>
       createApiApp({
-        authMode: "api-key",
         tracer: using,
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(router, gateway, new RequestTracing(using)),
@@ -1204,7 +1199,6 @@ describe("/internal/worker bundles", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       tracer,
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(router, gateway, new RequestTracing(tracer)),

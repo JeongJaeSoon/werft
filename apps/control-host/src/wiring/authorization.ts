@@ -33,8 +33,6 @@ export function wireAuthorization(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   logger: StructuredLogger;
-  /** False when the API takes every caller as signed in (AUTH_MODE=none). */
-  identity: boolean;
 }): {
   authorization: ReturnType<typeof createAuthorizationPolicy>;
   channelMembers: SlackChannelMembers;
@@ -50,7 +48,7 @@ export function wireAuthorization(deps: {
     logger,
   });
   const authorization = createAuthorizationPolicy({
-    ...(deps.identity ? { identity: createDatabaseIdentityReader(db) } : {}),
+    identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
     credentials: createPostgresCredentialBindingStore(db),
     slackGuests: createPostgresSlackGuestSetting(db),

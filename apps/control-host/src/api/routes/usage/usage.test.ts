@@ -5,12 +5,12 @@ import {
   createUsageService,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerUsageRoutes } from "./usage.ts";
 
 const createApiApp = recordRouteErrors("routes/usage/usage.test.ts");
 
 const app = createApiApp({
-  authMode: "none",
   registerRoutes: (router) =>
     registerUsageRoutes(
       router,
@@ -86,28 +86,19 @@ const app = createApiApp({
     ),
 });
 
-const headers = { "X-Owner-Id": "owner-a" };
+const headers = { Authorization: bearerFor("owner-a") };
 
-// AUTH_MODE=none lets anyone name an owner, so nobody is the installation's
-// owner and nobody started a session of their own.
-test("refuses installation figures and a summary of one's own sessions under AUTH_MODE=none", async () => {
+test("refuses installation figures to a key that is not the installation's owner", async () => {
   for (const path of [
     "/v1/limits",
     "/v1/execution-queue",
     "/v1/usage/summary?scope=installation&since=2026-10-01",
-    "/v1/usage/summary?scope=me&since=2026-10-01",
     "/v1/usage/series?scope=installation&since=2026-10-01",
-    "/v1/usage/series?scope=me&since=2026-10-01",
     "/v1/usage/breakdown?scope=installation&since=2026-10-01&by=model",
-    "/v1/usage/breakdown?scope=me&since=2026-10-01&by=agent",
     "/v1/usage/tools?scope=installation&since=2026-10-01",
-    "/v1/usage/tools?scope=me&since=2026-10-01",
     "/v1/usage/tools/Bash/calls?scope=installation&since=2026-10-01",
-    "/v1/usage/tools/Bash/calls?scope=me&since=2026-10-01",
     "/v1/usage/outcomes?scope=installation&since=2026-10-01",
-    "/v1/usage/outcomes?scope=me&since=2026-10-01",
     "/v1/usage/achievements?scope=installation&since=2026-10-01",
-    "/v1/usage/achievements?scope=me&since=2026-10-01",
     "/v1/usage/people?since=2026-10-01",
   ]) {
     const response = await app.request(path, { headers });

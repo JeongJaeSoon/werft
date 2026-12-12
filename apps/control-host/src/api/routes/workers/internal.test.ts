@@ -35,7 +35,6 @@ const turns = new Proxy(
 ) as ConversationRuntimeTurns;
 
 const app = createApiApp({
-  authMode: "api-key",
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers: gateway,

@@ -148,7 +148,6 @@ function memoryStore() {
 function appWith(options: { secretsOn?: boolean } = {}) {
   const memory = memoryStore();
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     registerRoutes: (router) =>

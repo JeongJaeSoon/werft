@@ -167,6 +167,28 @@ export function isPrivateEndpointHost(hostname: string): boolean {
   );
 }
 
+/**
+ * Which network a connection's calls are charged as on: the one it was
+ * registered on, or, for a row from before that was stored, the one its
+ * host's name says. A connection no row holds any more is public. Takes a
+ * catalog connection, or a stored row's endpoint beside its network.
+ */
+export function connectionNetworkOf(connection: {
+  network?: string | null | undefined;
+  endpoint?: unknown;
+  provider?: { endpoint?: unknown };
+}): ConnectionNetwork {
+  if (connection.network === "private" || connection.network === "public") {
+    return connection.network;
+  }
+  const endpoint = connection.endpoint ?? connection.provider?.endpoint;
+  return typeof endpoint === "string" &&
+    isWebUrl(endpoint) &&
+    isPrivateEndpointHost(new URL(endpoint).hostname)
+    ? "private"
+    : "public";
+}
+
 export const BILLING_NONE_ENDPOINT_MESSAGE =
   "billing none needs an endpoint on a private address or a name public DNS does not serve";
 
