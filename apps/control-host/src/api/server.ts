@@ -536,8 +536,6 @@ const checkpointGitMemoryBytes = checkpointGitMemoryBytesFromEnv(process.env);
 const internalRouteOrigin = internalRouteOriginFromEnv(process.env);
 const installationProfile = installationProfileFromEnv(process.env);
 const noDiskQuota = noDiskQuotaFromEnv(process.env);
-// Test-only overrides are refused here, before the object store and the
-// database are waited for: the check needs neither.
 for (const warning of slackEnvWarnings(process.env)) logger.warn(warning, {});
 for (const warning of githubApiEnvWarnings(process.env)) {
   logger.warn(warning, {});
