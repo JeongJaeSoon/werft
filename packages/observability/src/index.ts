@@ -21,6 +21,7 @@ export type {
   IngestAttributeValue,
   IngestSpan,
 } from "./tracing/ingest-span.ts";
+export { SPAN_NAMES } from "./tracing/names.ts";
 export { createTelemetryPolicy } from "./tracing/telemetry-policy.ts";
 export { turnTraceId } from "./tracing/trace-id.ts";
 export {

@@ -16518,7 +16518,7 @@ export interface components {
                 proposal?: {
                     effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread") | null;
                     state: ("open" | "started" | "expired" | "withdrawn") | null;
-                    result: ("started" | "expired" | "completed" | "failed") | null;
+                    result: ("started" | "ignored" | "expired" | "completed" | "failed") | null;
                 } | null;
                 /** Format: date-time */
                 judged_at: string;
@@ -16527,7 +16527,7 @@ export interface components {
                 count: number;
                 results: {
                     /** @enum {string} */
-                    result: "started" | "expired" | "completed" | "failed";
+                    result: "started" | "ignored" | "expired" | "completed" | "failed";
                     count: number;
                 }[];
             };
@@ -16679,7 +16679,7 @@ export interface components {
             proposal?: {
                 effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread") | null;
                 state: ("open" | "started" | "expired" | "withdrawn") | null;
-                result: ("started" | "expired" | "completed" | "failed") | null;
+                result: ("started" | "ignored" | "expired" | "completed" | "failed") | null;
             } | null;
         };
         ListDmTopicsResponse: {

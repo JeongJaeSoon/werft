@@ -407,6 +407,7 @@ describe("/internal/worker", () => {
     // The seeded session's owner rides the claim as the checkpoint principal.
     expect(binding.principal).toEqual({ owner_scope: TEST_OWNER });
 
+    const sent = Date.now();
     const next = nextInputResponseSchema.parse(
       await (await post("next-input", token, scope(binding))).json(),
     );
@@ -416,7 +417,12 @@ describe("/internal/worker", () => {
       .select({ deliveryStartedAt: turns.deliveryStartedAt })
       .from(turns)
       .where(eq(turns.sessionId, seeded.session_id));
-    expect(turn?.deliveryStartedAt?.toISOString()).toBe(clock.toISOString());
+    // Stamped by the database, as the turn's created_at is, not by the API's
+    // clock: the queue wait runs from one to the other.
+    expect(turn?.deliveryStartedAt?.toISOString()).toBe(
+      next.input?.delivery_started_at,
+    );
+    expect(turn?.deliveryStartedAt?.getTime()).toBeGreaterThanOrEqual(sent);
 
     clock = new Date(clock.getTime() + 400);
     // PGlite runs in this process, so its clock is Date.now().
