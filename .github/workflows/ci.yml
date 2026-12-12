@@ -619,6 +619,27 @@ jobs:
           sudo journalctl -u docker -u containerd --since "$DOCKER_EVENTS_SINCE" --no-pager -o short-iso-precise >"$RUNNER_TEMP/docker-daemon.log" || true
           sudo sh -c "cp /var/run/docker/goroutine-stacks-*.log '$RUNNER_TEMP/' 2>/dev/null" || true
           sudo chmod a+r "$RUNNER_TEMP"/docker-* "$RUNNER_TEMP"/goroutine-stacks-*.log 2>/dev/null || true
+      # The same for containerd, which the dockerd stacks only point at, and for
+      # what the host was waiting on: the pressure files hold a five-minute
+      # average, so a stall inside the run still shows after it. Process names
+      # only (no arguments, no environment). This step must not change the job's
+      # result.
+      - if: failure() && matrix.docker
+        continue-on-error: true
+        name: Keep containerd's stacks and the host's pressure of a failed run
+        run: |
+          sudo kill -USR1 "$(pidof -s containerd)" || true
+          sleep 2
+          sudo sh -c "cp /tmp/containerd.*.stacks.log '$RUNNER_TEMP/' 2>/dev/null" || true
+          sudo journalctl -u containerd --since "2 minutes ago" --no-pager -o short-iso-precise >"$RUNNER_TEMP/docker-containerd-tail.log" || true
+          {
+            ps -eo pid,ppid,stat,wchan:32,etime,comm || true
+            for file in /proc/loadavg /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory; do
+              echo "== $file"
+              cat "$file" || true
+            done
+          } >"$RUNNER_TEMP/docker-host.txt" 2>&1 || true
+          sudo chmod a+r "$RUNNER_TEMP"/containerd.*.stacks.log 2>/dev/null || true
       - if: failure() && matrix.docker
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -626,7 +647,10 @@ jobs:
           path: |
             ${{ runner.temp }}/docker-events.jsonl
             ${{ runner.temp }}/docker-daemon.log
+            ${{ runner.temp }}/docker-host.txt
+            ${{ runner.temp }}/docker-containerd-tail.log
             ${{ runner.temp }}/goroutine-stacks-*.log
+            ${{ runner.temp }}/containerd.*.stacks.log
           if-no-files-found: ignore
           retention-days: 14
       - if: always()

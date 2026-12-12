@@ -207,9 +207,6 @@ export function createWorkerHost(
         eventCodecFor,
       }),
     timeouts: config.timeouts,
-    ...(config.maxTurnToolCalls === undefined
-      ? {}
-      : { maxTurnToolCalls: config.maxTurnToolCalls }),
     workspace,
     ...(overrides.workspaceQuota === undefined
       ? {}

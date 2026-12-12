@@ -3370,190 +3370,149 @@ describe("Slack management", () => {
     ).toBeNull();
     expect(document.body.textContent).not.toContain("internal description");
   });
-  test("names the missing secret store as the workspace Slack screen does", async () => {
-    renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${PATH}/slack/app`]: () =>
-        apiError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          "secret store off",
-          false,
-          STORE_OFF,
-        ),
-    });
-    expect(
-      await screen.findByText(
-        "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
-      ),
-    ).toBeDefined();
-    expect(document.body.textContent).not.toContain("서버가 응답하지 않습니다");
-  });
-  test("names the missing secret store in English too", async () => {
-    renderAt(
-      DETAIL,
-      {
-        ...routes(),
-        [`GET ${PATH}/slack/app`]: () =>
-          apiError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "secret store off",
-            false,
-            STORE_OFF,
-          ),
-      },
-      "en",
-    );
-    expect(
-      await screen.findByText(
-        "The secret store is unavailable. Ask an administrator to check its configuration.",
-      ),
-    ).toBeDefined();
-  });
-  test("names Slack's refusal, not the secret store, when Slack refused the call", async () => {
-    renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${PATH}/slack/app`]: () =>
-        apiError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          "Slack refused apps.manifest.create: invalid_manifest",
-          false,
-          { reason_code: "slack_refused", slack_error: "invalid_manifest" },
-        ),
-    });
-    expect(
-      await screen.findByText(
-        "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 관리자에게 알려 주세요.",
-      ),
-    ).toBeDefined();
-    expect(document.body.textContent).not.toContain("비밀 저장소");
-  });
-  test("names the unset console address in English", async () => {
-    renderAt(
-      DETAIL,
-      {
-        ...routes(),
-        [`GET ${PATH}/slack/app`]: () =>
-          apiError(503, "BACKEND_UNAVAILABLE", "not configured", false, {
-            reason_code: "console_origin_unset",
-          }),
-      },
-      "en",
-    );
-    expect(
-      await screen.findByText(
-        "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
-      ),
-    ).toBeDefined();
-  });
-  test("names the unset events address and both settings that fix it", async () => {
-    renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${PATH}/slack/app`]: () =>
-        apiError(503, "BACKEND_UNAVAILABLE", "no events address", false, {
-          reason_code: "events_url_unset",
-        }),
-    });
-    expect(
-      await screen.findByText(
-        "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연동 > Slack의 이벤트 입구 주소를 적으세요.",
-      ),
-    ).toBeDefined();
-  });
-  test("shows the code of an unknown reason instead of try-again or the secret store", async () => {
-    renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${PATH}/slack/app`]: () =>
-        apiError(503, "BACKEND_UNAVAILABLE", "new cause", false, {
-          reason_code: "something_new",
-        }),
-    });
-    expect(
-      await screen.findByText(
-        "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 관리자에게 알려 주세요.",
-      ),
-    ).toBeDefined();
-    expect(document.body.textContent).not.toContain("비밀 저장소");
-    expect(document.body.textContent).not.toContain("잠시 뒤 다시 시도");
-  });
-  test("tells to start the install again when Slack did not answer the install", async () => {
-    renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${PATH}/slack/app`]: () =>
-        apiError(503, "BACKEND_UNAVAILABLE", "Slack did not answer", false, {
+  const REFUSED_APP_READS: {
+    name: string;
+    error: Parameters<typeof apiError>;
+    lang?: "en" | "ja";
+    text: string;
+    absent: string[];
+  }[] = [
+    {
+      name: "names the missing secret store as the workspace Slack screen does",
+      error: [503, "BACKEND_UNAVAILABLE", "secret store off", false, STORE_OFF],
+      text: "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+      absent: ["서버가 응답하지 않습니다"],
+    },
+    {
+      name: "names the missing secret store in English too",
+      error: [503, "BACKEND_UNAVAILABLE", "secret store off", false, STORE_OFF],
+      lang: "en",
+      text: "The secret store is unavailable. Ask an administrator to check its configuration.",
+      absent: [],
+    },
+    {
+      name: "names Slack's refusal, not the secret store, when Slack refused the call",
+      error: [
+        503,
+        "BACKEND_UNAVAILABLE",
+        "Slack refused apps.manifest.create: invalid_manifest",
+        false,
+        { reason_code: "slack_refused", slack_error: "invalid_manifest" },
+      ],
+      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 관리자에게 알려 주세요.",
+      absent: ["비밀 저장소"],
+    },
+    {
+      name: "names the unset console address in English",
+      error: [
+        503,
+        "BACKEND_UNAVAILABLE",
+        "not configured",
+        false,
+        { reason_code: "console_origin_unset" },
+      ],
+      lang: "en",
+      text: "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
+      absent: [],
+    },
+    {
+      name: "names the unset events address and both settings that fix it",
+      error: [
+        503,
+        "BACKEND_UNAVAILABLE",
+        "no events address",
+        false,
+        { reason_code: "events_url_unset" },
+      ],
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+      absent: [],
+    },
+    {
+      name: "shows the code of an unknown reason instead of try-again or the secret store",
+      error: [
+        503,
+        "BACKEND_UNAVAILABLE",
+        "new cause",
+        false,
+        { reason_code: "something_new" },
+      ],
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 관리자에게 알려 주세요.",
+      absent: ["비밀 저장소", "잠시 뒤 다시 시도"],
+    },
+    {
+      name: "tells to start the install again when Slack did not answer the install",
+      error: [
+        503,
+        "BACKEND_UNAVAILABLE",
+        "Slack did not answer",
+        false,
+        {
           reason_code: "slack_no_answer",
           slack_method: "oauth.v2.access",
           failure: "timeout",
-        }),
-    });
-    expect(
-      await screen.findByText(
-        "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
-      ),
-    ).toBeDefined();
-    expect(document.body.textContent).not.toContain("코드:");
+        },
+      ],
+      text: "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
+      absent: ["코드:"],
+    },
+    {
+      name: "keeps the try-again text for a retryable 503 even when it names an unknown reason",
+      error: [
+        503,
+        "BACKEND_UNAVAILABLE",
+        "busy",
+        true,
+        { reason_code: "something_new" },
+      ],
+      text: "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
+      absent: ["something_new"],
+    },
+    {
+      name: "shows the error code when a non-retryable 503 names no reason",
+      error: [503, "BACKEND_UNAVAILABLE", "unavailable"],
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 관리자에게 알려 주세요.",
+      absent: ["비밀 저장소"],
+    },
+    {
+      name: "names the unset events address in Japanese",
+      error: [
+        503,
+        "BACKEND_UNAVAILABLE",
+        "no events address",
+        false,
+        { reason_code: "events_url_unset" },
+      ],
+      lang: "ja",
+      text: "Slack がイベントを送る https アドレスが分かりません。管理者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はアドミンが 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
+      absent: [],
+    },
+    {
+      name: "keeps the try-again text for a 503 a retry can clear",
+      error: [503, "BACKEND_UNAVAILABLE", "busy", true],
+      text: "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
+      absent: ["비밀 저장소"],
+    },
+  ];
+  test("the refused app reads are eleven rows", () => {
+    expect(REFUSED_APP_READS).toHaveLength(11);
   });
-  test("keeps the try-again text for a retryable 503 even when it names an unknown reason", async () => {
-    renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${PATH}/slack/app`]: () =>
-        apiError(503, "BACKEND_UNAVAILABLE", "busy", true, {
-          reason_code: "something_new",
-        }),
-    });
-    expect(
-      await screen.findByText(
-        "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
-      ),
-    ).toBeDefined();
-    expect(document.body.textContent).not.toContain("something_new");
-  });
-  test("shows the error code when a non-retryable 503 names no reason", async () => {
-    renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${PATH}/slack/app`]: () =>
-        apiError(503, "BACKEND_UNAVAILABLE", "unavailable"),
-    });
-    expect(
-      await screen.findByText(
-        "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 관리자에게 알려 주세요.",
-      ),
-    ).toBeDefined();
-    expect(document.body.textContent).not.toContain("비밀 저장소");
-  });
-  test("names the unset events address in Japanese", async () => {
-    renderAt(
-      DETAIL,
-      {
-        ...routes(),
-        [`GET ${PATH}/slack/app`]: () =>
-          apiError(503, "BACKEND_UNAVAILABLE", "no events address", false, {
-            reason_code: "events_url_unset",
-          }),
-      },
-      "ja",
-    );
-    expect(
-      await screen.findByText(
-        "Slack がイベントを送る https アドレスが分かりません。管理者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はアドミンが 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
-      ),
-    ).toBeDefined();
-  });
-  test("keeps the try-again text for a 503 a retry can clear", async () => {
-    renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${PATH}/slack/app`]: () =>
-        apiError(503, "BACKEND_UNAVAILABLE", "busy", true),
-    });
-    expect(
-      await screen.findByText(
-        "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
-      ),
-    ).toBeDefined();
-    expect(document.body.textContent).not.toContain("비밀 저장소");
-  });
+  test.each(REFUSED_APP_READS)(
+    "$name",
+    async ({ error, lang, text, absent }) => {
+      renderAt(
+        DETAIL,
+        {
+          ...routes(),
+          [`GET ${PATH}/slack/app`]: () => apiError(...error),
+        },
+        lang,
+      );
+      expect(await screen.findByText(text)).toBeDefined();
+      for (const gone of absent) {
+        expect(document.body.textContent).not.toContain(gone);
+      }
+    },
+  );
   test("keeps the saved ceiling and home when switching a channel off with the keyboard", async () => {
     let row = BINDING;
     const { api } = renderAt(DETAIL, {
