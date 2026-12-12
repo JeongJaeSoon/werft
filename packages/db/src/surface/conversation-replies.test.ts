@@ -165,6 +165,36 @@ describe("a conversation turn's reply decision", () => {
     });
   });
 
+  test("its AI line reads the thread's notice language: the agent card's, else the requester's", async () => {
+    const cardLanguage = async (language: "en" | "ja" | null) => {
+      const releaseId = `rel-${crypto.randomUUID()}`;
+      await client.query(
+        `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+           connection_id, runtime_config_snapshot, effective_tools, runtime_spec,
+           spec_source, spec_source_digest, spec_digest)
+         VALUES ($1, $2, gen_random_uuid(), 'c1', 'c1', $3::jsonb, '[]'::jsonb,
+           '{}'::jsonb, '{}'::jsonb, 'c1', 'c1')`,
+        [releaseId, AGENT, JSON.stringify(language === null ? {} : { language })],
+      );
+      await client.query(
+        "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+        [AGENT, releaseId],
+      );
+    };
+    const localeOf = async () => {
+      const turnId = await turnOf({ threadTs: nextTs() });
+      await replies().post(turnId);
+      return (await rowsOfTurn(turnId))[0]?.body.locale;
+    };
+    // PERSON's Werft language is ko.
+    await cardLanguage("en");
+    expect(await localeOf()).toBe("en");
+    await cardLanguage("ja");
+    expect(await localeOf()).toBe("ja");
+    await cardLanguage(null);
+    expect(await localeOf()).toBe("ko");
+  });
+
   test("goes to the turn's thread whatever channel the answer names (G3)", async () => {
     const threadTs = nextTs();
     const turnId = await turnOf({
