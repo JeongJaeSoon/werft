@@ -156,7 +156,7 @@ describe("werft.worker_launch", () => {
     });
   });
 
-  // The start is on the database clock and the end on the worker's: a skew
+  // The start is on the scheduler's clock and the end on the worker's: a skew
   // that puts the end first draws nothing rather than a bar of negative length.
   test("is not drawn when the end comes before the start, or a time does not parse", async () => {
     for (const bad of [

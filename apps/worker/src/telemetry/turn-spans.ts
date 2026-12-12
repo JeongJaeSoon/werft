@@ -131,8 +131,8 @@ export interface SpanEmitterOptions {
 
 /**
  * From when the scheduler reserved the launch to when this worker's claim was
- * answered: epoch milliseconds, the start on the database clock and the end on
- * this host's, so a skew between them can put the end first.
+ * answered: epoch milliseconds, the start on the scheduler's clock and the
+ * end on this host's, so a skew between them can put the end first.
  */
 export interface Launch {
   readonly start: number;
