@@ -5388,6 +5388,8 @@ describe("architecture", () => {
       await inFixture(
         {
           [`${surface}/slack/schema.ts`]: 'import { z } from "zod";',
+          [`${surface}/slackish/x.ts`]: 'import { z } from "zod";',
+          [`${surface}/s-view.ts`]: 'import { z } from "zod";',
           [`${surface}/view/model.ts`]: 'import { z } from "zod";',
           [`${surface}/top.ts`]: "export const t = new Date();",
           "packages/contracts/src/shared/present-action.ts":
@@ -5396,6 +5398,8 @@ describe("architecture", () => {
         surfaceImpurities,
       ),
     ).toEqual([
+      `${surface}/s-view.ts -> import zod`,
+      `${surface}/slackish/x.ts -> import zod`,
       `${surface}/top.ts -> Date`,
       `${surface}/view/model.ts -> import zod`,
     ]);
