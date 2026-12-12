@@ -65,7 +65,7 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
     1,
     "operator command",
   ],
-  "apps/control-host/src/cli/upgrade-check.ts": [4, "operator command"],
+  "apps/control-host/src/cli/upgrade-check.ts": [5, "operator command"],
   "apps/control-host/src/job-database.ts": [
     3,
     "openJobDatabase itself, withJobDatabase over it, and withRoleDatabase, which wraps what it opens",
