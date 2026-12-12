@@ -1,0 +1,405 @@
+#!/usr/bin/env bun
+// Observation of selecting integration test files by what each reaches, in
+// place of selecting whole domains. Nothing here selects: the domains a pull
+// request runs stay what ci-plan.sh plans. After the run's integration and e2e
+// jobs, this lists the files the new rule would run, and counts the failed
+// files it would have left out.
+//
+// usage:
+//   select-observe.ts observe --paths <code paths, NUL-separated> --domains <JSON array>
+//                             --junit <dir> --e2e <dir> --out <json>
+//   select-observe.ts report [--days 3] [--repo owner/name]   what the runs of the last days recorded
+
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, normalize } from "node:path";
+import {
+  assign,
+  readJobs,
+  runAllReason,
+  selectDomains,
+} from "./integration-jobs.ts";
+import { reach } from "./reach.ts";
+import { suiteFiles } from "./test-files.ts";
+
+export type NewList = { files: string[]; reason: string; deleted: string[] };
+
+/**
+ * The test files a change would run when each file is chosen by what it
+ * reaches. Everything runs for a path runAllReason names (contracts aside,
+ * which reach covers) and for one the bunfig preload reaches; the policy
+ * domain reads the whole tree by path, so any change runs it. A path the tree
+ * no longer has cannot be followed: it runs the files of the domains the
+ * declared rules give it.
+ */
+export function newList(input: {
+  domains: Map<string, string[]>;
+  changed: string[];
+  exists: (path: string) => boolean;
+  reachOf: (file: string) => string[];
+  preload: string[];
+  declaration: string;
+}): NewList {
+  const { domains, changed, exists, reachOf, preload, declaration } = input;
+  const every = [...domains.values()].flat().sort();
+  const deleted = changed.filter((path) => !exists(path));
+  const present = changed.filter(exists);
+  for (const path of changed) {
+    const reason = runAllReason(path);
+    if (reason && reason !== "contracts") {
+      return { files: every, reason: `${path}: ${reason}`, deleted };
+    }
+  }
+  const touches = (reached: string[]) => {
+    const paths = new Set(reached);
+    const dirs = reached.filter((path) => path.endsWith("/"));
+    return present.some(
+      (path) => paths.has(path) || dirs.some((dir) => path.startsWith(dir)),
+    );
+  };
+  if (touches(preload)) {
+    return { files: every, reason: "a path the preload reaches", deleted };
+  }
+  const hit = new Set(domains.get("policy") ?? []);
+  for (const path of deleted) {
+    for (const domain of selectDomains(declaration, [path]).domains) {
+      for (const file of domains.get(domain) ?? []) hit.add(file);
+    }
+  }
+  for (const file of every) {
+    if (!hit.has(file) && touches(reachOf(file))) hit.add(file);
+  }
+  return {
+    files: [...hit].sort(),
+    reason: "what the changed paths reach",
+    deleted,
+  };
+}
+
+/** The files with a failed or errored test case in a bun junit report. */
+export function failedFiles(xml: string): string[] {
+  const files = new Set<string>();
+  for (const match of xml.matchAll(
+    /<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g,
+  )) {
+    if (!/<(?:failure|error)\b/.test(match[2] ?? "")) continue;
+    const file = /\sfile="([^"]*)"/.exec(match[1] ?? "")?.[1];
+    if (file !== undefined) files.add(file.replaceAll("&amp;", "&"));
+  }
+  return [...files];
+}
+
+/** One attempt of one integration job and the files it failed. */
+export type JobRun = { job: string; attempt: number; failed: string[] };
+
+/**
+ * The failed files outside the new list. A job's last attempt decides: a file
+ * that failed in an earlier attempt and not in the last one is a flake, and
+ * counts apart.
+ */
+export function countFailures(list: ReadonlySet<string>, runs: JobRun[]) {
+  const byJob = new Map<string, JobRun[]>();
+  for (const run of runs)
+    byJob.set(run.job, [...(byJob.get(run.job) ?? []), run]);
+  const failed = new Set<string>();
+  const earlier = new Set<string>();
+  for (const attempts of byJob.values()) {
+    attempts.sort((a, b) => a.attempt - b.attempt);
+    const last = attempts.pop();
+    if (!last) continue;
+    for (const file of last.failed) failed.add(file);
+    for (const run of attempts) {
+      for (const file of run.failed) {
+        if (!last.failed.includes(file)) earlier.add(file);
+      }
+    }
+  }
+  const flaky = [...earlier].filter((file) => !failed.has(file));
+  return {
+    failed: [...failed].sort(),
+    outside: [...failed].filter((file) => !list.has(file)).sort(),
+    flakyOutside: flaky.filter((file) => !list.has(file)).sort(),
+  };
+}
+
+export type Observation = {
+  run_id: number;
+  attempt: number;
+  pr: number | null;
+  sha: string;
+  reason: string;
+  old_domains: string[];
+  new: number;
+  old: number;
+  reduced: number;
+  new_only: number;
+  failed: number;
+  outside: number;
+  flaky_outside: number;
+  e2e_failed: number;
+  deleted_paths: number;
+  outside_files: string[];
+  flaky_outside_files: string[];
+};
+
+/** The one line a run's log and summary carry, for grep. */
+export const summaryLine = (o: Observation) =>
+  `select-observe: new=${o.new} old=${o.old} reduced=${o.reduced} new_only=${o.new_only} failed=${o.failed} outside=${o.outside} flaky_outside=${o.flaky_outside} e2e_failed=${o.e2e_failed} deleted_paths=${o.deleted_paths}`;
+
+function markdown(o: Observation) {
+  const files = (title: string, list: string[]) =>
+    list.length === 0
+      ? []
+      : ["", `${title}:`, ...list.map((file) => `- \`${file}\``)];
+  return [
+    "### Test file selection, observed (nothing is selected by it)",
+    "",
+    "| | files |",
+    "|---|---|",
+    `| the new rule would run | ${o.new} |`,
+    `| this run's domains run (${o.old_domains.join(", ") || "none"}) | ${o.old} |`,
+    `| fewer than this run | ${o.reduced} |`,
+    `| only in the new rule | ${o.new_only} |`,
+    `| failed in integration | ${o.failed} |`,
+    `| **failed and not in the new rule** | **${o.outside}** |`,
+    `| failed in an earlier attempt only, not in the new rule | ${o.flaky_outside} |`,
+    `| failed in e2e (not chosen by file) | ${o.e2e_failed} |`,
+    `| changed paths the tree no longer has | ${o.deleted_paths} |`,
+    "",
+    `The new rule runs: ${o.reason}.`,
+    ...files("Failed and not in the new rule", o.outside_files),
+    ...files("Flaked and not in the new rule", o.flaky_outside_files),
+    "",
+    `\`${summaryLine(o)}\``,
+  ].join("\n");
+}
+
+/** Every `*.xml` one level under the artifact directories whose name matches. */
+function artifactReports(dir: string, name: RegExp) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const match = entry.isDirectory() ? name.exec(entry.name) : null;
+    if (!match) return [];
+    const root = join(dir, entry.name);
+    return readdirSync(root)
+      .filter((file) => file.endsWith(".xml"))
+      .map((file) => ({ match, xml: readFileSync(join(root, file), "utf8") }));
+  });
+}
+
+function observe(args: Record<string, string>) {
+  const cwd = join(import.meta.dir, "..", "..");
+  const declaration = readFileSync(
+    join(cwd, ".github/integration-domains.yml"),
+    "utf8",
+  );
+  const domains = assign(suiteFiles(cwd), readJobs(declaration));
+  const planned = JSON.parse(args.domains ?? "[]") as string[];
+  const { paths = "", out = "" } = args;
+  if (out === "") throw new Error("--out is required");
+  const changed = existsSync(paths)
+    ? readFileSync(paths, "utf8").split("\0").filter(Boolean)
+    : [];
+  const options = { rootStrings: true, precision: "file" } as const;
+  const preload = (
+    Bun.TOML.parse(readFileSync(join(cwd, "bunfig.toml"), "utf8")) as {
+      test: { preload: string[] };
+    }
+  ).test.preload.map((path) => normalize(path));
+  const every = [...domains.values()].flat();
+  const list =
+    changed.length === 0
+      ? { files: every, reason: "no changed paths were read", deleted: [] }
+      : newList({
+          domains,
+          changed,
+          exists: (path) => existsSync(join(cwd, path)),
+          reachOf: (file) => reach([file], options),
+          preload: reach(preload, options),
+          declaration,
+        });
+  const old = new Set(planned.flatMap((domain) => domains.get(domain) ?? []));
+  const chosen = new Set(list.files);
+  const runs: JobRun[] = artifactReports(
+    args.junit ?? "",
+    /^junit-(.+-\d+)-(\d+)$/,
+  ).map(({ match, xml }) => ({
+    job: match[1] ?? "",
+    attempt: Number(match[2]),
+    failed: failedFiles(xml),
+  }));
+  const counted = countFailures(chosen, runs);
+  const e2e = new Set(
+    artifactReports(args.e2e ?? "", /^e2e-record-\d+$/).flatMap(({ xml }) =>
+      failedFiles(xml),
+    ),
+  );
+  const observation: Observation = {
+    run_id: Number(process.env.GITHUB_RUN_ID ?? 0),
+    attempt: Number(process.env.GITHUB_RUN_ATTEMPT ?? 1),
+    pr: process.env.PR_NUMBER ? Number(process.env.PR_NUMBER) : null,
+    sha: process.env.HEAD_SHA ?? "",
+    reason: list.reason,
+    old_domains: planned,
+    new: chosen.size,
+    old: old.size,
+    reduced: [...old].filter((file) => !chosen.has(file)).length,
+    new_only: [...chosen].filter((file) => !old.has(file)).length,
+    failed: counted.failed.length,
+    outside: counted.outside.length,
+    flaky_outside: counted.flakyOutside.length,
+    e2e_failed: e2e.size,
+    deleted_paths: list.deleted.length,
+    outside_files: counted.outside,
+    flaky_outside_files: counted.flakyOutside,
+  };
+  writeFileSync(out, `${JSON.stringify(observation, null, 2)}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `${markdown(observation)}\n`,
+    );
+  }
+  console.log(summaryLine(observation));
+}
+
+/** What a set of runs' observations add up to; a run's latest attempt counts. */
+export function summarize(
+  found: Observation[],
+  runsWithoutRecord: number,
+  since: string,
+) {
+  const latest = new Map<number, Observation>();
+  for (const o of found) {
+    const seen = latest.get(o.run_id);
+    if (!seen || seen.attempt < o.attempt) latest.set(o.run_id, o);
+  }
+  const all = [...latest.values()];
+  const sum = (list: Observation[], key: keyof Observation) =>
+    list.reduce((n, o) => n + (o[key] as number), 0);
+  const gone = all.filter((o) => o.deleted_paths > 0);
+  const kept = all.filter((o) => o.deleted_paths === 0);
+  const bad = all.filter((o) => o.outside > 0);
+  return [
+    `select-observe report since ${since}`,
+    `runs with a record: ${all.length} (${new Set(all.map((o) => o.pr)).size} pull requests), without: ${runsWithoutRecord}`,
+    `failed and not in the new rule (flakes left out): ${sum(all, "outside")} in ${bad.length} runs`,
+    `  of which in runs with deleted paths: ${sum(gone, "outside")} (${gone.length} runs); in the others: ${sum(kept, "outside")} (${kept.length} runs)`,
+    `flaked and not in the new rule: ${sum(all, "flaky_outside")}`,
+    `failed in e2e: ${sum(all, "e2e_failed")}`,
+    `files a run would skip against its domains, in all: ${sum(all, "reduced")}; files only the new rule runs: ${sum(all, "new_only")}`,
+    ...bad.map(
+      (o) =>
+        `  run ${o.run_id} pr ${o.pr ?? "-"} ${o.sha.slice(0, 8)}: ${o.outside_files.join(" ")}`,
+    ),
+  ].join("\n");
+}
+
+async function report(args: Record<string, string>) {
+  const repo = args.repo ?? "JeongJaeSoon/werft";
+  const since = new Date(Date.now() - Number(args.days ?? 3) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const gh = async (...argv: string[]) => {
+    const child = Bun.spawn(["gh", ...argv], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      child.exited,
+    ]);
+    return { out, code };
+  };
+  const listed = await gh(
+    "run",
+    "list",
+    "--repo",
+    repo,
+    "--workflow",
+    "ci.yml",
+    "--event",
+    "pull_request",
+    "--created",
+    `>=${since}`,
+    "--limit",
+    "1000",
+    "--json",
+    "databaseId",
+  );
+  if (listed.code !== 0) throw new Error("gh run list failed");
+  const ids = (JSON.parse(listed.out) as { databaseId: number }[]).map(
+    (run) => run.databaseId,
+  );
+  const scratch = join(tmpdir(), `select-observe-${process.pid}`);
+  mkdirSync(scratch, { recursive: true });
+  const found: Observation[] = [];
+  let without = 0;
+  for (let from = 0; from < ids.length; from += 8) {
+    await Promise.all(
+      ids.slice(from, from + 8).map(async (id) => {
+        const dir = join(scratch, String(id));
+        const { code } = await gh(
+          "run",
+          "download",
+          String(id),
+          "--repo",
+          repo,
+          "--pattern",
+          "select-observe-*",
+          "--dir",
+          dir,
+        );
+        // Whether gh puts one artifact under its own folder or not.
+        const records =
+          code === 0 && existsSync(dir)
+            ? readdirSync(dir, { recursive: true }).filter((path) =>
+                String(path).endsWith("select-observe.json"),
+              )
+            : [];
+        if (records.length === 0) without++;
+        for (const path of records) {
+          found.push(JSON.parse(readFileSync(join(dir, String(path)), "utf8")));
+        }
+      }),
+    );
+  }
+  console.log(summarize(found, without, since));
+}
+
+function main(argv: string[]) {
+  const [command, ...rest] = argv;
+  const args: Record<string, string> = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    args[(rest[i] ?? "").replace(/^--/, "")] = rest[i + 1] ?? "";
+  }
+  if (command === "observe") {
+    // Observation only: whatever goes wrong must not fail the run.
+    try {
+      observe(args);
+    } catch (error) {
+      console.log(`::warning::select-observe: ${(error as Error).message}`);
+    }
+    return;
+  }
+  if (command === "report") {
+    report(args).catch((error) => {
+      console.error((error as Error).message);
+      process.exit(1);
+    });
+    return;
+  }
+  console.error(
+    "usage: select-observe.ts observe --paths <file> --domains <json> --junit <dir> --e2e <dir> --out <json> | report [--days 3] [--repo owner/name]",
+  );
+  process.exit(2);
+}
+
+if (import.meta.main) main(process.argv.slice(2));
