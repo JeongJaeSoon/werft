@@ -5,6 +5,7 @@ import type {
   CheckpointRef,
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
+  ImagePackagesDigest,
   MemoryAccess,
   ModelCutCause,
   PauseBlockedReason,
@@ -164,6 +165,8 @@ export type ClaimInput = {
    * launch was reserved under; absent from a worker that predates it.
    */
   imageRuntime?: ImageRuntime;
+  /** The package list digest the worker's image announced, kept on the attempt. */
+  imagePackagesDigest?: ImagePackagesDigest;
   /**
    * The engines this build installs. A worker of another, by what it
    * reports or else by its launch, is bound to nothing, and neither is a

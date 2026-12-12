@@ -5,6 +5,7 @@ import {
   ENDED_ATTEMPT_STATES,
   EXECUTION_SEATS_BASIS_VALUES,
   type ExecutionSeatsBasis,
+  type ImagePackages,
   SESSION_SHARE_SCOPE_VALUES,
 } from "@werft-ai/contracts";
 import type {
@@ -327,6 +328,9 @@ export const attempts = pgTable(
     // empty one too. Null for an attempt handed none: its turns hand nothing
     // in.
     memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
+    // The package list digest this attempt's claim announced: the only list
+    // its worker may hand in. Null when the image announced none.
+    imagePackagesDigest: text("image_packages_digest"),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -622,6 +626,16 @@ export const workerImageRefusals = pgTable(
     }),
   ],
 );
+
+// What a worker image can run, as the image wrote it, keyed by the digest of
+// that file. The first list kept under a digest stays.
+export const workerImagePackages = pgTable("worker_image_packages", {
+  digest: text().primaryKey(),
+  packages: jsonb().$type<ImagePackages>().notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the

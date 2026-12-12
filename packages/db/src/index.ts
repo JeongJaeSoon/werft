@@ -466,6 +466,7 @@ export const settleDeadUnknownBudget = (
 ) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
 
 export * from "./agents/dm-enabled.ts";
+export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
