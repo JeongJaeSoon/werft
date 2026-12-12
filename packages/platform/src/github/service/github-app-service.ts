@@ -867,7 +867,7 @@ export function createGitHubAppService(deps: {
       throw new SessionServiceError(
         "BACKEND_UNAVAILABLE",
         "GitHub could not be reached to check the App",
-        undefined,
+        { afterSeconds: 5 },
         { reason_code: "github_unreachable" },
       );
     }
