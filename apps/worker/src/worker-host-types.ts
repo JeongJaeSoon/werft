@@ -1,0 +1,598 @@
+import { createHash } from "node:crypto";
+import type {
+  BootstrapClaimResponse,
+  CheckpointRef,
+  ClaimPrincipal,
+  MemoryAccess,
+  MemoryDropped,
+  MemoryFilesRequest,
+  MemoryHarvestRequest,
+  RuntimeConfig,
+  SessionRuntime,
+  TerminalTurnStatus,
+  TurnContextReport,
+  WorkspaceDescriptor,
+} from "@werft-ai/contracts";
+import { TURN_BUDGET_EXCEEDED_REASON } from "@werft-ai/contracts";
+import {
+  type AgentRun,
+  type CheckpointLease,
+  type EventCodec,
+  type GitEnvironment,
+  type ImageRuntime,
+  type ParkedApproval,
+  type RuntimeEvent,
+  type ToolDecisionObserver,
+  type TurnEnded,
+  type WorkerGatewayClient,
+  WorkerGatewayRequestError,
+} from "@werft-ai/runtime-core";
+import type { BoundaryStopAsk } from "./boundary-stop.ts";
+import type {
+  CaptureRefusal,
+  RuntimeResumePlan,
+  WorkerCheckpointPort,
+} from "./checkpoint.ts";
+import type { WorkerTimeouts } from "./config.ts";
+import type { WorkerLogger } from "./console-logger.ts";
+import type { EngineExitWatch } from "./engine-processes.ts";
+import type { MemoryHarvested } from "./memory-folder.ts";
+import { messageOf as describe } from "./message-of.ts";
+import type { TelemetryFactory } from "./telemetry/session.ts";
+import type { TurnSpans } from "./telemetry/turn-spans.ts";
+import type { TurnLimit } from "./turn-limits.ts";
+import type { TurnPhases } from "./turn-phases.ts";
+import type { StallWatch } from "./turn-stall.ts";
+import type { WorkspacePreparer } from "./workspace.ts";
+import type { WorkspaceObserver } from "./workspace-observer.ts";
+import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
+
+/** Where the claim's object store token goes. */
+export type ObjectStoreAccess = { useToken(token: string): void };
+
+/** The gateway client plus the one thing a claim changes about it. */
+export interface WorkerGatewaySession extends WorkerGatewayClient {
+  /** Swaps the launch nonce for the credential bootstrapClaim issued. */
+  useCredential(credential: string): void;
+  useTraceparent?(current: () => string | undefined): void;
+  /**
+   * Every call but the heartbeat waits on the promise `unconfirmed` returns
+   * before it is sent, and is not sent at all once that rejects (see
+   * `Heartbeat.unconfirmed`).
+   */
+  holdWhile?(unconfirmed: () => Promise<void> | undefined): void;
+}
+
+/**
+ * `runtimeConfig` is the claim's: the server resolved it from the session's
+ * spec. `principal` is the claim's too — the session's owner partition,
+ * which the runtime hashes into every checkpoint fingerprint. It
+ * is never defaulted here: a worker that made one up would let two
+ * partitions on one provider resume each other's checkpoints.
+ */
+export type RuntimeLaunch = RuntimeResumePlan & {
+  /** The workspace's, read only when the run config lets the file in. */
+  committedInstructions: () => string | null;
+  correlationId: string;
+  /** The claim's git settings for the engine (git-trailers.ts gitEnvironmentFor). */
+  gitEnvironment?: GitEnvironment;
+  /** The claim's `egress_report` token for the engine's proxy variables. */
+  egressReportToken?: string;
+  /**
+   * The claim's remaining_budget_usd: this run counts its spend from zero.
+   * Absent for a session that is not billed, whose engine runs with no budget.
+   */
+  maxBudgetUsd?: number;
+  /** Where the agent's memory folder was laid out; absent, the engine keeps none. */
+  memoryDirectory?: string;
+  principal: ClaimPrincipal;
+  runtimeConfig: RuntimeConfig;
+  toolDecisions?: ToolDecisionObserver;
+  /** The claim's; absent is a session with a repository. */
+  workspace?: WorkspaceDescriptor;
+};
+
+export type RuntimeLauncher = {
+  start(launch: RuntimeLaunch): AgentRun;
+};
+
+export interface RuntimeRegistry {
+  /** Throws when this worker cannot run what the session was created with. */
+  launcherFor(runtime: SessionRuntime): RuntimeLauncher;
+}
+
+/** A worker never cancels a turn; cancellation is the control plane's call. */
+export type WorkerTerminalStatus = Exclude<TerminalTurnStatus, "cancelled">;
+
+export type TurnOutcome = {
+  turnId: string;
+  status: WorkerTerminalStatus;
+  reason: string | null;
+};
+
+export type WorkerRunSummary = {
+  outcome:
+    | "unclaimed"
+    | "idle"
+    | "drained"
+    | "paused"
+    | "lease_lost"
+    | "failed";
+  reason: string;
+  turns: TurnOutcome[];
+};
+
+export type WorkerHostOptions = {
+  checkpoints: WorkerCheckpointPort;
+  execution: { bootstrapNonce: string; generation: number; id: string };
+  gateway: WorkerGatewaySession;
+  runtimes: RuntimeRegistry;
+  timeouts: WorkerTimeouts;
+  workspace: WorkspacePreparer;
+  workspaceQuota?: {
+    observer: Pick<
+      WorkspaceObserver,
+      "measureNow" | "watch" | "nudge" | "onClassified"
+    >;
+    limits: WorkspaceQuotaLimits;
+    /** Takes the place of the claim's `workspace_enforce`. */
+    enforce?: "fail";
+  };
+  logger?: WorkerLogger;
+  now?: () => Date;
+  sleep?: (ms: number) => Promise<void>;
+  /** Absent for engines that spawn no process, like the fake. */
+  engines?: EngineExitWatch;
+  /** Overrides of OUTSIDE_TURN_CHECKPOINT, for tests that cannot wait minutes. */
+  outsideTurnCheckpoint?: Partial<OutsideTurnCheckpoint>;
+  /** Absent when the checkpoint port is a fake that needs no token. */
+  objectStoreAccess?: ObjectStoreAccess;
+  /**
+   * More values for the `SecretScrubber` to keep out of events and logs, on
+   * top of the nonce and what the claim brings. The composition root passes
+   * none; for tests.
+   */
+  secrets?: readonly string[];
+  /**
+   * The codec of the runtime kind a session runs, when its adapter has one;
+   * the stall clock reads its neutral fields to tell a tool's progress beat.
+   */
+  eventCodecFor?: (kind: string) => EventCodec | undefined;
+  /** Overrides APPROVAL_CHECKPOINT_MS; for tests. */
+  approvalCheckpointMs?: number;
+  telemetry?: TelemetryFactory;
+  /** Hands the claim's commit author and trailers to the image's git config and hook. */
+  gitTrailers?: (claim: BootstrapClaimResponse) => Promise<void>;
+  /**
+   * Leaves the platform's instructions in the workspace once it is ready,
+   * before the engine starts; the answer is what happened, for the log.
+   */
+  placeInstructions?: (
+    claim: BootstrapClaimResponse,
+    signal: AbortSignal,
+  ) => Promise<string>;
+  /**
+   * Publishes the claim's extension bundles read-only under the image's HOME
+   * before the engine starts. Required whenever a claim carries any; a throw
+   * fails the start.
+   */
+  extensionBundles?: (
+    claim: BootstrapClaimResponse,
+    signal: AbortSignal,
+  ) => Promise<unknown>;
+  /**
+   * The agent's memory folder, on a claim that carries `agent_memory`.
+   * `mount` lays it out before the engine starts and answers the directory
+   * the engine keeps its memory in; `turnStarts` opens it to a turn that may
+   * write it; `harvest` hands in what such a turn changed and leaves the
+   * folder as the server took it; `turnEnded` puts it back as it last stood,
+   * whatever the turn left, and answers the paths the turn changed that were
+   * not handed in; `folderNotice` is a line for a turn's input on an index
+   * file too long or files deferred for room, told once `noticeSent` says
+   * the input went; `earlierDropped` is what mount answered of files the
+   * session's earlier attempts could not tell. Absent, no engine keeps memory.
+   */
+  memory?: {
+    mount(scope: MemoryFilesRequest): Promise<string>;
+    earlierDropped(): MemoryDropped | undefined;
+    turnStarts(access: MemoryAccess | undefined): void;
+    harvest(
+      scope: Omit<MemoryHarvestRequest, "files" | "unread">,
+    ): Promise<MemoryHarvested>;
+    turnEnded(): readonly string[];
+    folderNotice(): string | undefined;
+    noticeSent(): void;
+  };
+  /** The git settings the claim's engine runs every git under. */
+  gitEnvironment?: (
+    claim: BootstrapClaimResponse,
+  ) => GitEnvironment | undefined;
+  /**
+   * Sends the engine's own fetches of the session's repositories through
+   * their route; true when routes were written.
+   */
+  repositoryRoutes?: (workspace: WorkspaceDescriptor) => Promise<boolean>;
+  /** Points the engine's package managers at the claim's packages route. */
+  packageManagers?: (
+    token: string,
+    github?: { npm: string[]; rubygems: string[] },
+    /** Go module paths fetched through the repository route (`GOPRIVATE`). */
+    privateModules?: readonly string[],
+  ) => Promise<void>;
+  /** What this image runs, sent with the claim so a misconfigured image is refused. */
+  imageRuntime?: ImageRuntime;
+};
+
+/**
+ * `failed` winds down like a drain; only the reported outcome differs.
+ * `paused` comes after the release that committed a pause, so the shutdown
+ * that follows has nothing left to release.
+ */
+export type Stop = {
+  kind: "drain" | "failed" | "idle" | "lost" | "paused";
+  reason: string;
+  /** What the gateway answered the heartbeat that lost the lease with. */
+  heartbeat?: { status: number; code: string | null };
+  /**
+   * A drain asked of this process from outside (`drain`), unlike the ones
+   * it decides itself: a mirror error can end a startup as surely as a
+   * failure does.
+   */
+  requested?: true;
+};
+
+export type Settlement = {
+  /** What the model's context held at the end; absent when the engine said nothing. */
+  context?: TurnContextReport | null;
+  /** What the engine says the turn cost; absent when it said nothing. */
+  costUsd?: number;
+  reason: string | null;
+  result: unknown;
+  status: WorkerTerminalStatus;
+  /**
+   * Decided here rather than reported by the engine: there is no engine
+   * terminal a checkpoint could be consistent with, so none is taken.
+   */
+  synthetic?: true;
+  usage: unknown;
+};
+
+export type Turn = {
+  /** Past its terminal: what the engine emits now belongs to no turn. */
+  closed: boolean;
+  /** Timed parks this turn declined `not_now`; past the cap it declines for good. */
+  parkNotNow?: number;
+  /** Its settlement is decided and its stream cut; later ones are ignored. */
+  cut: boolean;
+  /**
+   * A frame named this turn's input: before one does, what the engine
+   * emits may still be the previous turn's and belongs to no turn.
+   */
+  entered: boolean;
+  /** An interrupt intent for this turn has been taken. */
+  interrupting: boolean;
+  /** The intent that interrupted the turn, named by its engine_stopped event. */
+  controlId?: string;
+  /**
+   * The engine ended the turn on a provider refusal and the turn's control is
+   * being asked for: an interrupt of it taken now is what ended it.
+   */
+  askingForStop?: boolean;
+  /**
+   * How the engine answered the interrupt sent for this turn, if one was.
+   * The SDK ends every abort alike, so only an acknowledged interrupt makes
+   * an aborted terminal an interrupted turn.
+   */
+  interruptReceipt?: "pending" | "acknowledged" | "refused";
+  /** Settles once interruptReceipt is no longer pending. */
+  interruptAnswered?: Promise<void>;
+  /**
+   * When the interrupt's grace runs out (performance.now()): it bounds the
+   * whole way to the engine's terminal, not each step. The checkpoint capture
+   * after it has a budget of its own.
+   */
+  interruptDeadline?: number;
+  /** Monotonic origin for every stage of this interrupt's diagnostic timeline. */
+  interruptStartedAt?: number;
+  /**
+   * The turn is being cut where it waits on a person: what it waited on,
+   * kept for the checkpoint, and the park control that asked, if one did.
+   */
+  parking?: { approvals: ParkedApproval[]; controlId?: string };
+  /** The turn was asked to stop before its next tool, or ran long. */
+  boundaryStop?: BoundaryStopAsk | undefined;
+  /** The input went to the engine: an interrupt can only reach it from here. */
+  sent: boolean;
+  /**
+   * The input check found the engine holding no such input. While `sent` is
+   * still false, nothing of this turn ran anywhere.
+   */
+  fresh: boolean;
+  settled: Promise<Settlement>;
+  settle: (settlement: Settlement | Promise<Settlement>) => void;
+  /** The deadline fired: whatever terminal comes now is the timeout's. */
+  timedOut: boolean;
+  /** A limit the worker keeps ended the turn: its terminal fails with this. */
+  limit?: TurnLimit;
+  /** From the input; none from a control host that predates it. */
+  stallAfterSec?: number | undefined;
+  stall?: StallWatch;
+  timers: ReturnType<typeof setTimeout>[];
+  turnId: string;
+  uuid: string;
+  spans: TurnSpans;
+  phases: TurnPhases;
+};
+
+export const TELEMETRY_SHUTDOWN_MS = 1_500;
+export const CLAIM_RETRY_MS = 1_000;
+export const GATEWAY_RETRY_MS = 500;
+// How long a turn's memory harvest is waited for. The turn is finalized by
+// then; past this the folder is put back and the next input is asked for.
+export const MEMORY_HARVEST_BUDGET_MS = 30_000;
+// A session asks for few; the oldest goes first, and is only asked again.
+export const SESSION_ALLOWS_HELD = 100;
+/**
+ * A session allow the gateway could not check (its store unreadable) is
+ * asked about again on the egress hold's schedule, so a short outage does
+ * not put the call back to a person; past the cap it is put to them.
+ */
+export const SESSION_ALLOW_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000];
+export const SESSION_ALLOW_UNDECIDED_HOLD_MS = 20_000;
+
+/** What a held allow's check says of one call. */
+export type AllowVerdict =
+  | { kind: "allowed" }
+  | { kind: "ask" }
+  | { kind: "limited"; message: string };
+export const ASK: AllowVerdict = { kind: "ask" };
+
+/** What is left of a lease, counted from when the request it answered went out. */
+export type ClaimedLease = { remainingMs: number; sentAt: number };
+export const CHECKPOINT_PROCESS_GRACE_MS = 1_000;
+export const CHECKPOINT_PROCESS_POLL_MS = 20;
+/**
+ * Everything a checkpoint outside a turn's end is timed by, and what an idle
+ * exit does with background work still running, in one place so either can
+ * change alone.
+ */
+export const OUTSIDE_TURN_CHECKPOINT = {
+  /**
+   * How long past the idle timeout background work may still end by itself.
+   * Five minutes: with the default 30 minute idle timeout the slot is held
+   * at most a sixth longer, and an installation that set a short timeout
+   * still lets a build or a test run started at the turn's end finish.
+   */
+  idleBackgroundGraceMs: 5 * 60_000,
+  /**
+   * What the end of that grace does. `stop` ends the run's descendant
+   * processes, captures and exits; `wait` puts the exit off until they end.
+   */
+  afterIdleGrace: "stop" as "stop" | "wait",
+  /** From SIGTERM to SIGKILL, and again from SIGKILL to giving up. */
+  stopSignalWaitMs: 10_000,
+  /**
+   * How long the run gets to go quiet once its background work was stopped:
+   * the engine is told its task ended and answers on its own, and the
+   * capture waits for that answer.
+   */
+  settleWaitMs: 60_000,
+  /**
+   * A publish the gateway or the object store failed is tried again on this
+   * schedule, the last step repeating, and no next input is asked for
+   * meanwhile.
+   */
+  retryBackoffMs: [1_000, 2_000, 4_000, 8_000, 15_000] as readonly number[],
+  /**
+   * No retry starts later than this after the first failure; then the
+   * session shows publish_failed and takes its next turn, and the checkpoint
+   * is tried again before the idle exit. One turn's debt holds once: a
+   * failure after its hold has been left does not start the time over.
+   */
+  retryHoldMs: 120_000,
+  /** How long one commit keeps answering 5xx before it counts as failed. */
+  commitRetryMs: 30_000,
+};
+export type OutsideTurnCheckpoint = typeof OUTSIDE_TURN_CHECKPOINT;
+
+/**
+ * The checkpoint the last finalized turn went without. `hold`: the publish
+ * infrastructure failed, and input stays queued while it is retried.
+ * `quiet`: taken once the run has gone quiet. `deferred`: the capture itself
+ * refused, or the hold ran out; tried once more before a pause, and at every
+ * idle timeout, whose exit waits for it.
+ */
+export type OwedCheckpoint = {
+  turnId: string;
+  mode: "hold" | "quiet" | "deferred";
+  /** When this debt first held input back; set once. */
+  heldSince?: number;
+  failures: number;
+  holdSpent: boolean;
+};
+
+/** Undefined for a refusal no later capture of this run can get past. */
+export function owedModeOf(
+  refusal: CaptureRefusal,
+): OwedCheckpoint["mode"] | undefined {
+  switch (refusal.reason) {
+    case "mirror_error":
+    case "transcript_too_large":
+    case "transcript_part_too_large":
+      return undefined;
+    case "publish_failed":
+      return refusal.infrastructure ? "hold" : "deferred";
+    // Kept on, so the session is not left to a recovery decision; a capture
+    // fits again once large files are removed (or a commit of one undone).
+    case "workspace_too_large":
+      return "deferred";
+    default:
+      return "quiet";
+  }
+}
+/** How long an interrupted engine gets to produce its terminal frame. */
+export const INTERRUPT_GRACE_MS = 5_000;
+/** How long a closed engine gets to exit, and a killed one after that. */
+export const ENGINE_EXIT_GRACE_MS = 5_000;
+/** Kept back from the stop grace for the release call. */
+export const RELEASE_RESERVE_MS = 2_000;
+/** The default for `timeouts.toolUseFrameWaitMs`. */
+export const TOOL_USE_FRAME_WAIT_MS = 10_000;
+// A park blocked by something that passes (a tool still running) is asked
+// again a minute later, this many times; then the turn waits live.
+export const PARK_NOT_NOW_MAX = 5;
+/**
+ * The most an approval-wait checkpoint may take, lease to upload. Past it
+ * the request is registered without one, and a crash leaves the turn unknown
+ * as before.
+ */
+export const APPROVAL_CHECKPOINT_MS = 10_000;
+
+export type Captured = {
+  lease: CheckpointLease | null;
+  ref: CheckpointRef | null;
+  /** Why there is no ref, when the port named it. */
+  refusal?: CaptureRefusal;
+  /** The capture threw or ran past its budget: still owed, quietly. */
+  failed?: true;
+};
+
+/**
+ * A stable UUID for one delivered input. Derived rather than random so the
+ * same queue row always reaches the engine under the same identity.
+ */
+export function inputUuid(
+  sessionId: string,
+  turnId: string,
+  inputId: string,
+): string {
+  const digest = createHash("sha256")
+    .update(`${sessionId}:${turnId}:${inputId}`)
+    .digest();
+  const bytes = Uint8Array.from(digest.subarray(0, 16));
+  // Shaped like a name-based UUID so anything that validates the field accepts
+  // it; the namespace is this function, not RFC 4122's.
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = [...bytes]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export type RuntimeWarning = Extract<RuntimeEvent, { type: "runtime.warning" }>;
+
+/**
+ * The turn an event is stored under, and whether the engine has shown it
+ * took the turn's input up. `inputs` are the ones the event's engine message
+ * is for: an engine names an input from the moment it queues one, so an
+ * event naming none says nothing of its own. An event for another input
+ * belongs to no turn, before this one's input is named and after, and so
+ * does one past the terminal.
+ */
+export function frameTurn(
+  inputs: readonly string[],
+  turn: { closed: boolean; entered: boolean; turnId: string; uuid: string },
+): { entered: boolean; turnId: string | null } {
+  const entered = turn.entered || (!turn.closed && inputs.includes(turn.uuid));
+  const ours =
+    !turn.closed &&
+    entered &&
+    (inputs.length === 0 || inputs.includes(turn.uuid));
+  return { entered, turnId: ours ? turn.turnId : null };
+}
+
+/**
+ * `interruptAcknowledged` is the worker's own fact that the engine took its
+ * interrupt for this turn. An aborted terminal without it is some other
+ * abort, and a turn that finished before the interrupt landed keeps the
+ * outcome it reached.
+ */
+export function terminalOf(
+  ended: TurnEnded,
+  interruptAcknowledged: boolean,
+): Settlement {
+  const interrupted = interruptAcknowledged && ended.abortedByStop;
+  const status: WorkerTerminalStatus = interrupted
+    ? "interrupted"
+    : ended.isError
+      ? "failed"
+      : "completed";
+  return {
+    status,
+    reason: status === "completed" ? null : failureReason(ended),
+    result: ended.engineResult,
+    usage: ended.usage ?? null,
+    context: ended.context ?? null,
+  };
+}
+
+export function failureReason(ended: TurnEnded): string {
+  // The engine's budget is the session's remaining one, so this is the same
+  // limit the gateway enforces between turns, reached inside one.
+  if (ended.budgetExceeded) return TURN_BUDGET_EXCEEDED_REASON;
+  // The proxy's refusal of a spent session stays the engine's own reason:
+  // finalize judges it against the session's spend, which no wording of
+  // the refusal can get wrong.
+  return ended.failure?.reason ?? "error";
+}
+
+export function clearTurnTimers(turn: Turn): void {
+  for (const timer of turn.timers.splice(0)) clearTimeout(timer);
+  turn.stall?.stop();
+}
+
+/**
+ * A terminal this worker decided because the engine gave none it can
+ * trust; `ended` keeps what the engine did report.
+ */
+export function unknownOutcome(
+  reason: string,
+  ended: Pick<Settlement, "costUsd" | "result" | "usage"> = {
+    result: null,
+    usage: null,
+  },
+): Settlement {
+  return { ...ended, reason, status: "outcome_unknown", synthetic: true };
+}
+
+/** What `promise` settles to within `ms`; undefined if it takes longer. */
+export async function within<T>(
+  promise: Promise<T>,
+  ms: number,
+): Promise<T | undefined> {
+  // Settled late or not at all, it is no one's to hear.
+  promise.catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), Math.max(0, ms));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The gateway could not check the allow: asked again, never read as one. */
+export function undecidedAllow(error: unknown): boolean {
+  return (
+    error instanceof WorkerGatewayRequestError &&
+    error.status === 503 &&
+    error.code === "BACKEND_UNAVAILABLE"
+  );
+}
+
+export function releaseReason(error: unknown): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "INCOMPATIBLE_CHECKPOINT"
+  ) {
+    return "incompatible_checkpoint";
+  }
+  return describe(error);
+}
