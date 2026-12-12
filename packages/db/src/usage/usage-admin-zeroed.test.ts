@@ -6,8 +6,8 @@ import {
   conversationCallKeySchema,
   conversationIdSchema,
   conversationTurnIdSchema,
+  parseSessionId,
   scopesForRole,
-  sessionIdSchema,
   sessionUsageResponseSchema,
   usageSummaryQuerySchema,
   usageSummaryResponseSchema,
@@ -29,7 +29,10 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { recordOpenedSession } from "../conversations/index.ts";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  createProviderExchangeLedger,
+} from "../index.ts";
 import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -213,6 +216,27 @@ describe("usage gives the tokens of the calls the operator set to nothing apart 
     expect(await summaryFigures()).toEqual(ONE_SONNET_CALL);
   });
 
+  test("a call answered under another name counts under the model its request named", async () => {
+    const who = await session({ network: "private", billing: "none" });
+    const exchangeId = randomUUID();
+    expect(
+      await createProviderExchangeLedger(db, {
+        admits: async () => () => true,
+      }).open({ exchangeId, ...who, reserve: callU("claude-sonnet-5") }),
+    ).toMatchObject({ outcome: "created" });
+    const answered = callU("sonnet-internal-build7");
+    expect(
+      await createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
+        exchangeId,
+        ...who,
+        usage: answered,
+        priceFor: (call) => chargeSettledUsage(answered, call),
+        priceVersion: PRICE_VERSION,
+      }),
+    ).toMatchObject({ outcome: "recorded", pricedBy: "unmetered" });
+    expect(await sessionFigures(who.sessionId)).toEqual(ONE_SONNET_CALL);
+  });
+
   test("a call of a model nothing prices inside the operator's network costs nothing but is not counted", async () => {
     const who = await session({ network: "private" });
     expect(await reported(who, callU(UNLISTED))).toMatchObject({
@@ -340,11 +364,7 @@ describe("usage gives the tokens of the calls the operator set to nothing apart 
       .update(conversationCalls)
       .set({ conversationTurnId: turnId })
       .where(eq(conversationCalls.conversationId, conversationId));
-    await recordOpenedSession(
-      db,
-      turnId,
-      sessionIdSchema.parse(opened.sessionId),
-    );
+    await recordOpenedSession(db, turnId, parseSessionId(opened.sessionId));
     expect(await sessionFigures(opened.sessionId)).toEqual(ONE_SONNET_CALL);
   });
 });
