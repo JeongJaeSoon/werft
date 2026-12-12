@@ -1366,7 +1366,6 @@ describe("tools/call", () => {
         caller: testCaller("owner-a"),
         principal: testCaller("owner-a").subject.principal as never,
         ownerId: "owner-a",
-        verified: true,
       },
       SESSION,
       { workflow: "ci.yml", ref: "main", inputs: { target: "x" } },
@@ -1861,7 +1860,7 @@ describe("attach_repository", () => {
 });
 
 describe("get_workflow_run", () => {
-  // Reading a run is the workflow-edit switch's (94S-2406).
+  // Reading a run is the workflow-edit switch's.
   const actionsOn = () =>
     harness({ github: github({ workflows: true }) as never });
 

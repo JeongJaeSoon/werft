@@ -257,8 +257,8 @@ describe("팀 화면", () => {
     expect(teamDetailSchema.safeParse(teamServer().team).success).toBe(true);
   });
 
-  // Console v4 navWs: 구성원 is the workspace managers' item; a member's
-  // teams still open by address.
+  // 구성원 is the workspace managers' item; a member's teams still open by
+  // address.
   test("팀은 구성원 메뉴 아래에 있고 팀 메뉴는 따로 없다. 구성원 메뉴는 어드민에게만 보인다", async () => {
     for (const [who, shows] of [
       [me(), true],
@@ -345,7 +345,7 @@ describe("팀 화면", () => {
     expect(row.textContent).toContain("결제팀");
     expect(row.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     expect(link.querySelector("svg")).toBeNull();
-    // The tab no longer carries a form of its own.
+    // The tab carries no form of its own.
     expect(screen.queryByLabelText("팀 이름")).toBeNull();
     expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
     const user = await setupUser();

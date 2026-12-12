@@ -409,7 +409,7 @@ describe("a person's post in a proposal's thread", () => {
     });
   });
 
-  test("a proposal keeps a reply's time alone: no text, no poster, no ts", async () => {
+  test("a reply leaves its time alone on the proposal: no text, no poster, no ts", async () => {
     const topicId = await thread();
     const id = await propose(topicId);
     const replyMs = Date.now() + 2 * SEC;
@@ -435,6 +435,10 @@ describe("a person's post in a proposal's thread", () => {
       "started_session_id",
       "ended_at",
       "sources_overflow",
+      "withdrawn_reason",
+      // A reply that started it, and only that: a reply that did not leaves
+      // it empty.
+      "start_reply_ts",
       "first_reply_at",
       "replies_recorded",
     ]);

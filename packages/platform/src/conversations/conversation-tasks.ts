@@ -23,7 +23,7 @@ import type {
 } from "../surface/ports/session-link-store.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
-import type { ThreadSessionRouter } from "./thread-sessions.ts";
+import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
 /**
  * A spawn_task decision's goal, end and repository, as the turn records them:
@@ -335,39 +335,85 @@ export async function spawnConversationTask(
   }
 
   const caller = callerOf(subject.subject, task, requestId);
-  let sessionId: string;
-  try {
-    sessionId = await deps.threads.open(caller, link, {
-      message: requestText,
-      ...(task.draft.repository === null
-        ? {}
-        : { repositoryId: task.draft.repository }),
-      shareScope: task.shareScope ?? undefined,
-      parent: { conversationId: task.conversationId },
-      origin: messageOrigin(
-        {
-          team_id: thread.teamId,
-          channel_id: thread.channelId,
-          ts: thread.messageTs,
-          thread_ts:
-            thread.threadTs === thread.messageTs ? null : thread.threadTs,
-          permalink: null,
-        },
-        {
-          topic: { topicId: task.topicId, engagement: "mention" },
-          sources: task.sources,
-        },
-      ),
-      task: {
-        requestText,
-        interpretation: {
-          goal: task.draft.goal,
-          doneWhen: task.draft.doneWhen,
-          limits: { ...TASK_LIMITS_DEFAULT },
-        },
-        closing: TASK_CLOSING_DEFAULT,
+  const opened = await openThreadTask(deps, caller, link, {
+    message: requestText,
+    ...(task.draft.repository === null
+      ? {}
+      : { repositoryId: task.draft.repository }),
+    shareScope: task.shareScope ?? undefined,
+    parent: { conversationId: task.conversationId },
+    origin: messageOrigin(
+      {
+        team_id: thread.teamId,
+        channel_id: thread.channelId,
+        ts: thread.messageTs,
+        thread_ts:
+          thread.threadTs === thread.messageTs ? null : thread.threadTs,
+        permalink: null,
       },
-    });
+      {
+        topic: { topicId: task.topicId, engagement: "mention" },
+        sources: task.sources,
+      },
+    ),
+    task: taskTerms(requestText, task.draft),
+  });
+  if (!("sessionId" in opened)) {
+    return told(opened.effect, opened.line, opened.reason);
+  }
+  await deps.store.settle(
+    task,
+    { effect: "opened", sessionId: opened.sessionId },
+    null,
+  );
+  deps.logger.info("Conversation task started", {
+    ...ids,
+    session_id: opened.sessionId,
+  });
+  return "opened";
+}
+
+/** A task session's terms: its request, the draft read of it, the defaults. */
+export function taskTerms(
+  requestText: string,
+  draft: ConversationTaskDraft,
+): NonNullable<ThreadOpening["task"]> {
+  return {
+    requestText,
+    interpretation: {
+      goal: draft.goal,
+      doneWhen: draft.doneWhen,
+      limits: { ...TASK_LIMITS_DEFAULT },
+    },
+    closing: TASK_CLOSING_DEFAULT,
+  };
+}
+
+/** A task's session that did not open, and the server's line for it. */
+export type UnopenedThreadTask = {
+  effect: "refused" | "voided" | "failed";
+  line: SlackNoticeMessage | null;
+  reason: string;
+};
+
+/**
+ * Opens a task's session on the thread's link this task reserved. A
+ * session refusal that waiting may clear is thrown; any other takes the link
+ * back, so no session holds the thread, and says what came of it.
+ */
+export async function openThreadTask(
+  deps: {
+    threads: Pick<ThreadSessionRouter, "open">;
+    store: Pick<ConversationTaskStore, "dropUnopenedLink">;
+  },
+  caller: Caller,
+  link: SessionLinkRecord,
+  opening: ThreadOpening,
+): Promise<{ sessionId: SessionId } | UnopenedThreadTask> {
+  try {
+    return {
+      sessionId: parseSessionId(await deps.threads.open(caller, link, opening)),
+    };
   } catch (error) {
     if (
       !(error instanceof SessionServiceError) ||
@@ -375,27 +421,24 @@ export async function spawnConversationTask(
     ) {
       throw error;
     }
-    // No session holds the thread: it is left as it was.
     await deps.store.dropUnopenedLink(link);
     const reason = reasonCodeOf(error.details);
     if (error.code === "GITHUB_REFUSED") {
-      return told("refused", "taskRepository", reason ?? error.code);
+      return {
+        effect: "refused",
+        line: "taskRepository",
+        reason: reason ?? error.code,
+      };
     }
     if (error.code === "SOURCE_DELETED") {
-      return told("voided", null, "source_deleted");
+      return { effect: "voided", line: null, reason: "source_deleted" };
     }
-    return told("failed", "taskFailed", reason ?? error.code);
+    return {
+      effect: "failed",
+      line: "taskFailed",
+      reason: reason ?? error.code,
+    };
   }
-  await deps.store.settle(
-    task,
-    { effect: "opened", sessionId: parseSessionId(sessionId) },
-    null,
-  );
-  deps.logger.info("Conversation task started", {
-    ...ids,
-    session_id: sessionId,
-  });
-  return "opened";
 }
 
 // The Slack caller the message was judged as: its installation, for the

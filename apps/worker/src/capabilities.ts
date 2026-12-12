@@ -9,8 +9,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   approval_remember: true,
   platform_tool_trust: true,
   permission_rules: true,
-  // runtimeStart hands `runtime_config.env` to the engine's environment
-  // (composition.ts), so the server may send it.
+  // Announced only so an older server does not hold back a session that
+  // holds a copied value; runtimeStart drops any `runtime_config.env`
+  // (composition.ts). Stop announcing it in the next release.
   user_env: true,
   // composition.ts hands `runtime_config.response_language` to the runtime,
   // and the Claude adapter appends its instruction.
@@ -56,4 +57,8 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts judges a `boundary_stop` before each tool of the turn it
   // names (boundary-stop.ts), and declines it on a later poll.
   boundary_stop: true,
+  // The gateway client binds the claim's `egress_report` token through the
+  // egress proxy before the claim reaches the host, and hands the host a
+  // claim without the token when that fails (egress-bind.ts).
+  egress_start_bind: true,
 };

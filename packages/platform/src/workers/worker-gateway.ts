@@ -3,12 +3,10 @@ import type {
   AdditionalWorkspaceRepository,
   AllowCheckRequest,
   AllowCheckResponse,
-  ApiErrorCode,
   AppendEventsRequest,
   AppendEventsResponse,
   ApprovalPlace,
   AttemptId,
-  AttemptState,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointCommitRequest,
@@ -22,8 +20,6 @@ import type {
   FinalizeResponse,
   GitHubMcpTool,
   GitHubPackagesRegistry,
-  HeartbeatRequest,
-  HeartbeatResponse,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -98,6 +94,7 @@ import {
   type ConnectionNetwork,
   claimCatalogOf,
   connectionModels,
+  connectionNetworkOf,
   connectionOf,
   type EgressUpstream,
   type InstalledEngine,
@@ -121,6 +118,7 @@ import {
 } from "../checkpoints/index.ts";
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 import type {
+  CheckpointChanges,
   CheckpointOutputObject,
   CheckpointVerifier,
 } from "../checkpoints/ports/checkpoint-verifier.ts";
@@ -145,6 +143,8 @@ import type { GitHubMcpStore } from "../github/ports/github-mcp.ts";
 import type { GitHubPackagesStore } from "../github/ports/github-packages.ts";
 import {
   budgetExceeded,
+  chargedOn,
+  chargeSettledUsage,
   type MeteredCallRefused,
   type MeteredCalls,
   meteredCallReserve,
@@ -152,7 +152,6 @@ import {
   type PricedBy,
   type ProviderUsage,
   priceJudgmentUsage,
-  priceSettledUsage,
   readSetting,
   type SessionBudget,
   type Setting,
@@ -219,12 +218,12 @@ import type {
   EgressBindings,
   EgressIssue,
   EgressPurpose,
-  FenceRejection,
   FinalizeResult,
   ProviderUsageInput,
   ResolvedCredential,
   WorkerBinding,
   WorkerFence,
+  WorkerTokenHash,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
@@ -241,39 +240,23 @@ import {
 } from "./private-upstream.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
+import {
+  fenceOf,
+  heartbeatCall,
+  rejected,
+  tokenRefused,
+  WorkerGatewayError,
+} from "./worker-gateway-heartbeat.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
-export type WorkerGatewayStatus = 400 | 401 | 403 | 404 | 409 | 503;
-
-// A heartbeat says the attempt is alive. "allocated" would walk the attempt
-// back to the state a claim leaves behind, which reopens the one-shot
-// bootstrap replay; the terminal states belong to release and to the
-// backend's own observation, not to a self-report.
-export const HEARTBEAT_STATES = new Set<AttemptState>([
-  "starting",
-  "running",
-  "draining",
-]);
-
-export class WorkerGatewayError extends Error {
-  constructor(
-    readonly status: WorkerGatewayStatus,
-    readonly code: ApiErrorCode,
-    message: string,
-    readonly retryable = false,
-    readonly receiptId?: string,
-    readonly reasonCode?: string,
-    // Sent as Retry-After.
-    readonly retryAfterSeconds?: number,
-    // More of the refusal for the proxy, beside the reason code.
-    readonly details?: Readonly<Record<string, string | null>>,
-  ) {
-    super(message);
-  }
-}
+export {
+  HEARTBEAT_STATES,
+  WorkerGatewayError,
+  type WorkerGatewayStatus,
+} from "./worker-gateway-heartbeat.ts";
 
 /** The public registries switch of a session's agent, as it stands. */
 export type PackagesSwitch = {
@@ -389,6 +372,9 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
 };
 
 export const DEFAULT_LEASE_TTL_MS = 30_000;
+
+export const workerTokenHash = (token: string): WorkerTokenHash =>
+  hashWorkerToken(token) as WorkerTokenHash;
 const DEFAULT_SESSION_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 export const DEFAULT_NONCE_TTL_MS = 10 * 60 * 1000;
 export const DEFAULT_PENDING_TTL_MS = 30 * 60 * 1000;
@@ -603,16 +589,6 @@ export function earlierGitHubServers(
     });
 }
 
-function fenceOf(scope: WorkerScope): WorkerFence {
-  return {
-    sessionId: scope.session_id,
-    attemptId: scope.attempt_id,
-    leaseEpoch: scope.lease_epoch,
-    executionGeneration: scope.execution_generation,
-    authRevision: scope.auth_revision,
-  };
-}
-
 /**
  * The answer as the polling worker can parse it. A permission answer's
  * `remember` goes only to an image that keeps it bound to its giver
@@ -633,21 +609,6 @@ function withoutUnparsedRemember(
   }
   const { remember: _remember, ...plain } = answer;
   return plain;
-}
-
-function rejected(rejection: FenceRejection): never {
-  if (rejection.outcome === "lease_expired") {
-    throw new WorkerGatewayError(
-      409,
-      "LEASE_EXPIRED",
-      "Lease expired; the attempt must stop writing",
-    );
-  }
-  throw new WorkerGatewayError(
-    409,
-    "STALE_EPOCH",
-    "Another epoch owns this session",
-  );
 }
 
 /**
@@ -822,10 +783,9 @@ function fallbackOnWire(fallback: RestoreFallback) {
 export function createWorkerGateway(deps: {
   work: WorkerUnitOfWork;
   catalog: SessionCatalog;
-  // The engines this build installs: a worker of another (an older image)
-  // is bound to nothing, and so is a session of a runtime none of them
-  // runs; a token an older replica gave one is handed no input. Absent, any
-  // engine is.
+  // The engines this build installs: a worker of another (an older image) is
+  // bound to nothing, and so is a session of a runtime none of them runs; a
+  // token an older replica gave one is handed no input. Absent, any engine is.
   engines?: readonly InstalledEngine[];
   checkpoints: CheckpointVerifier;
   // Absent when no object store is configured; see CheckpointProtocol.
@@ -1914,13 +1874,12 @@ export function createWorkerGateway(deps: {
         );
   }
 
-  // A metered call's token, bound to the exchange that first presents it;
-  // null for any other token, and for one that is unknown, expired, used up
-  // or bound to another exchange, which the session route then refuses as
-  // any token it does not know. The gate of the token's prefix holds the
-  // call's account, as it issued the token or as it grants the call; here
-  // is judged the token and, before the bind, the upstream its connection
-  // goes out on.
+  // A metered call's token, bound to the exchange that first presents it; null
+  // for any other token, and for one that is unknown, expired, used up or bound
+  // to another exchange, which the session route then refuses as any token it
+  // does not know. The gate of the token's prefix holds the call's account, as
+  // it issued the token or as it grants the call; here is judged the token and,
+  // before the bind, the upstream its connection goes out on.
   async function authorizedMeteredEgress(
     token: string,
     exchangeId: string | undefined,
@@ -1969,11 +1928,12 @@ export function createWorkerGateway(deps: {
           return null;
         }
         const unmetered = connection.provider.billing === "none";
+        const network = connectionNetworkOf(connection);
         const reserve = meteredCallReserve(permit);
         return {
           reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
           unmetered,
-          pricedBy: unmetered ? "unmetered" : reserve.pricedBy,
+          pricedBy: chargedOn(reserve, { unmetered, network }).pricedBy,
         };
       },
     });
@@ -2053,50 +2013,41 @@ export function createWorkerGateway(deps: {
   // body against it closes the race where a holder of a token that is about
   // to be revoked sends the next revision's numbers ahead of time and has
   // them accepted once the rotation lands.
+  // The heartbeat's batch statement judges the same, in the same order.
   function requireScope(principal: WorkerPrincipal, scope: WorkerScope) {
-    if (principal.kind !== "session") {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "Bootstrap credentials may only call bootstrapClaim",
-      );
-    }
+    if (principal.kind !== "session") tokenRefused("bootstrap");
     const fence = fenceOf(scope);
     if (
       principal.sessionId !== fence.sessionId ||
       principal.attemptId !== fence.attemptId
     ) {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "Token does not match the requested binding",
-      );
+      tokenRefused("other_binding");
     }
-    const behind =
+    if (
       fence.leaseEpoch < principal.leaseEpoch ||
       fence.executionGeneration < principal.executionGeneration ||
-      fence.authRevision < principal.authRevision;
-    const ahead =
+      fence.authRevision < principal.authRevision
+    ) {
+      tokenRefused("behind");
+    }
+    if (
       fence.leaseEpoch > principal.leaseEpoch ||
       fence.executionGeneration > principal.executionGeneration ||
-      fence.authRevision > principal.authRevision;
-    if (behind) {
-      throw new WorkerGatewayError(
-        409,
-        "STALE_EPOCH",
-        "The request carries an epoch older than the token's binding",
-      );
-    }
-    if (ahead) {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "The request claims an epoch the token was not issued for",
-      );
+      fence.authRevision > principal.authRevision
+    ) {
+      tokenRefused("ahead");
     }
     // The token's own view can still be stale against the row; the fenced
     // SQL below is what decides that.
     return fence;
+  }
+
+  async function authenticate(token: string | null): Promise<WorkerPrincipal> {
+    const principal = token
+      ? await work.resolveCredential(hashWorkerToken(token))
+      : null;
+    if (!principal) tokenRefused("unauthorized");
+    return principal;
   }
 
   function requirePending(): WorkerPendingStore {
@@ -2186,22 +2137,18 @@ export function createWorkerGateway(deps: {
   }
 
   return {
-    async authenticate(
-      token: string | null,
-      lane?: "heartbeat",
-    ): Promise<WorkerPrincipal> {
-      const principal = token
-        ? await work.resolveCredential(hashWorkerToken(token), lane)
-        : null;
-      if (!principal) {
-        throw new WorkerGatewayError(
-          401,
-          "UNAUTHORIZED",
-          "Worker token is missing, expired or revoked",
-        );
-      }
-      return principal;
-    },
+    authenticate,
+
+    heartbeat: heartbeatCall({
+      work,
+      hashToken: workerTokenHash,
+      admit: async (token, request) => {
+        requireScope(await authenticate(token), request);
+      },
+      now,
+      leaseTtlMs,
+      credentialTtlMs: sessionTokenTtlMs,
+    }),
 
     async bootstrapClaim(
       principal: WorkerPrincipal,
@@ -2307,7 +2254,6 @@ export function createWorkerGateway(deps: {
             "CATALOG_MISMATCH",
             "The session this launch was reserved for runs on a connection, model or repository this host's catalog no longer holds; the session was failed",
           );
-        case "user_env_unsupported":
         case "workspace_mcp_unsupported":
         case "workspace_mcp_wide_unsupported":
         case "workspace_mcp_ordered_unsupported":
@@ -2318,13 +2264,6 @@ export function createWorkerGateway(deps: {
             "BACKEND_UNAVAILABLE",
             UNCARRIED_CLAIMS[result.outcome],
             true,
-          );
-        // Not retryable, as above: the session was failed and the launch given up.
-        case "variables_refused":
-          throw new WorkerGatewayError(
-            409,
-            "VARIABLE_UNRESOLVED",
-            "A variable the session took when it was accepted is refused; the session was failed",
           );
         // Not retryable: this worker will never be the image it was launched
         // as. The session waits for a launch on a correctly configured one.
@@ -2372,10 +2311,7 @@ export function createWorkerGateway(deps: {
                   withMcp(run.runtime_config, mcp, mcpToken),
                   extensions,
                 ),
-                // Only for a worker that announced `user_env` (the claim
-                // refused otherwise), and absent when there are none.
-                ...(binding.env === undefined ? {} : { env: binding.env }),
-                // Likewise only for one that announced `workspace_mcp_ordered`.
+                // Only for a worker that announced `workspace_mcp_ordered`.
                 ...(binding.workspaceMcpLeftOut === undefined
                   ? {}
                   : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
@@ -2480,11 +2416,10 @@ export function createWorkerGateway(deps: {
             principal: { owner_scope: binding.ownerScope },
             egress_report: { kind: "egress_token", token: reportToken },
             restore: binding.restore,
-            // A replay can bind a session that has since spent its budget;
-            // its engine gets nothing to spend, and nextInput hands it no turn.
-            // An unmetered session gets no budget at all: the engine would
-            // price a model it does not know at a guessed rate and cut the
-            // turn on it.
+            // A replay can bind a session that has since spent its budget; its
+            // engine gets nothing to spend, and nextInput hands it no turn. An
+            // unmetered session gets no budget at all: the engine would price a
+            // model it does not know at a guessed rate and cut the turn on it.
             remaining_budget_usd: binding.unmetered
               ? null
               : Math.max(0, budget.costUsd - binding.costUsd),
@@ -2848,10 +2783,9 @@ export function createWorkerGateway(deps: {
         upstream,
       });
       if (request.purpose === "provider") {
-        // What a session has spent is metered here, a tool's direct calls
-        // with the engine's token included; a session past its
-        // limit gets no new provider exchange, and the proxy's regrant cuts
-        // an open one.
+        // What a session has spent is metered here, a tool's direct calls with
+        // the engine's token included; a session past its limit gets no new
+        // provider exchange, and the proxy's regrant cuts an open one.
         if (budgetExceeded(result, await budgetNow())) {
           throw new WorkerGatewayError(
             403,
@@ -2868,9 +2802,8 @@ export function createWorkerGateway(deps: {
         // attempt finishes the turn it holds, and is handed no other.
         if (connection === undefined || result.model === null) {
           if (result.model !== null) {
-            // Told to the session. The cut happens either way; a failed
-            // note must not turn it into a 500 the proxy would read as an
-            // outage.
+            // Told to the session. The cut happens either way; a failed note
+            // must not turn it into a 500 the proxy would read as an outage.
             await work
               .recordModelCutAtomic({
                 sessionId: result.sessionId,
@@ -3053,10 +2986,7 @@ export function createWorkerGateway(deps: {
       // may differ mid-rollout).
       const result = await work.recordProviderUsageAtomic({
         ...report,
-        priceFor: (session) =>
-          session.unmetered
-            ? { costUsd: 0, pricedBy: "unmetered" }
-            : priceSettledUsage(report.usage, session.requestModel),
+        priceFor: (session) => chargeSettledUsage(report.usage, session),
         priceVersion: PRICE_VERSION,
       });
       if (result.outcome === "unknown_attempt") {
@@ -3114,15 +3044,12 @@ export function createWorkerGateway(deps: {
       // answered, as a session's call settles. A replayed report prices
       // nothing: what its first settlement charged stands, and so does what
       // it stored as settling it (from the two models on a call an older
-      // image settled, which stored nothing).
+      // image settled, which stored nothing, as on a public network).
       const result = await deps.meteredCalls.settle({
         callId: report.callId,
         exchangeId: report.exchangeId,
         usage: report.usage,
-        priceFor: (call) =>
-          call.unmetered
-            ? { costUsd: 0, pricedBy: "unmetered" }
-            : priceSettledUsage(report.usage, call.model),
+        priceFor: (call) => chargeSettledUsage(report.usage, call),
       });
       switch (result.outcome) {
         case "unknown_call":
@@ -3138,9 +3065,11 @@ export function createWorkerGateway(deps: {
             costUsd: result.costUsd,
             pricedBy:
               result.pricedBy ??
-              (result.unmetered
-                ? "unmetered"
-                : priceSettledUsage(report.usage, result.model).pricedBy),
+              chargeSettledUsage(report.usage, {
+                unmetered: result.unmetered,
+                network: "public",
+                requestModel: result.model,
+              }).pricedBy,
           };
       }
     },
@@ -3250,45 +3179,6 @@ export function createWorkerGateway(deps: {
           waiting.abort();
         }
       }
-    },
-
-    async heartbeat(
-      principal: WorkerPrincipal,
-      request: HeartbeatRequest,
-    ): Promise<HeartbeatResponse> {
-      const fence = requireScope(principal, request);
-      if (!HEARTBEAT_STATES.has(request.attempt_state)) {
-        throw new WorkerGatewayError(
-          400,
-          "BAD_REQUEST",
-          `attempt_state ${request.attempt_state} cannot be reported by a heartbeat`,
-        );
-      }
-      const at = now();
-      const result = await work.heartbeatAtomic({
-        credentialTtlMs: sessionTokenTtlMs,
-        fence,
-        now: at,
-        leaseTtlMs,
-        attemptState: request.attempt_state,
-        ...(request.transcript === undefined
-          ? {}
-          : {
-              transcript: {
-                persistedAt:
-                  request.transcript.persisted_at === null
-                    ? null
-                    : new Date(request.transcript.persisted_at),
-                mirrorError: request.transcript.mirror_error,
-              },
-            }),
-      });
-      if (result.outcome !== "ok") rejected(result);
-      return {
-        lease_expires_at: result.leaseExpiresAt.toISOString(),
-        lease_remaining_ms: result.leaseRemainingMs,
-        control_pending: result.controlPending,
-      };
     },
 
     async appendEvents(
@@ -3595,6 +3485,7 @@ export function createWorkerGateway(deps: {
       let checkpointOutputs: readonly CheckpointOutputObject[] | undefined;
       let checkpointOutputsDigest: string | null | undefined;
       let checkpointRuntime: RuntimeFingerprint | undefined;
+      let checkpointChanges: CheckpointChanges | undefined;
       if (request.checkpoint) {
         const checkpoint = request.checkpoint;
         const verdict = await checkpointInfrastructure(() =>
@@ -3628,6 +3519,7 @@ export function createWorkerGateway(deps: {
         checkpointOutputs = verdict.outputs;
         checkpointOutputsDigest = verdict.outputsDigest;
         checkpointRuntime = verdict.runtime;
+        checkpointChanges = verdict.changes;
       }
       // Verification is a network call that can outlast the lease, so the
       // fence is judged against the clock at commit time, not the one this
@@ -3644,6 +3536,7 @@ export function createWorkerGateway(deps: {
           ? {}
           : { checkpointOutputsDigest }),
         ...(checkpointRuntime === undefined ? {} : { checkpointRuntime }),
+        checkpointChanges,
         now: now(),
       });
       // Not awaited: naming the session must never hold up its turn.
@@ -3753,6 +3646,7 @@ export function createWorkerGateway(deps: {
           ...(verdict.runtime === undefined
             ? {}
             : { checkpointRuntime: verdict.runtime }),
+          checkpointChanges: verdict.changes,
         }),
       );
     },

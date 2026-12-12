@@ -6,6 +6,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   conversationInputIdSchema,
+  parseSessionId,
   type TaskProposalId,
   type UserId,
 } from "@werft-ai/contracts";
@@ -17,6 +18,7 @@ import {
   taskProposalSkip,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -25,7 +27,10 @@ import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
-import { createPostgresTaskProposalStore } from "./task-proposals.ts";
+import {
+  createPostgresTaskProposalStore,
+  withdrawForThreadWork,
+} from "./task-proposals.ts";
 
 const TEAM = "T0PROPOSE";
 const CHANNEL = "C0PROPOSE";
@@ -721,5 +726,313 @@ describe("task proposals", () => {
         [id],
       ),
     ).rejects.toThrow(/task_proposals_state_check/);
+  });
+
+  const reasonOf = async (id: TaskProposalId) =>
+    (
+      await client.query<{ state: string; withdrawn_reason: string | null }>(
+        "SELECT state, withdrawn_reason FROM task_proposals WHERE id = $1",
+        [id],
+      )
+    ).rows[0];
+
+  test("a withdrawal says why: a source deleted, or work opened in the thread", async () => {
+    const deleted = await opened({ sourceTs: "1700000000.000800" });
+    await store().withdrawOfSource({
+      workspaceId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      ts: "1700000000.000800",
+    });
+    expect(await reasonOf(deleted)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "source_deleted",
+    });
+    const taken = await opened();
+    await withdrawForThreadWork(db, { agentId, topicId });
+    expect(await reasonOf(taken)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "thread_work",
+    });
+  });
+
+  test("work opened in a thread withdraws the agent's open proposal there alone", async () => {
+    const other = await newTopic("1700000000.000900");
+    const elsewhere = await opened({
+      topicId: other,
+      turnId: await turn({ topic: other }),
+    });
+    const started = await opened();
+    await store().startAtomic({
+      proposalId: started,
+      agentId,
+      starter: await newUser(),
+    });
+    const open = await opened();
+    await withdrawForThreadWork(db, { agentId: randomUUID(), topicId });
+    expect((await reasonOf(open))?.state).toBe("open");
+    await withdrawForThreadWork(db, { agentId, topicId });
+    expect(await reasonOf(open)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "thread_work",
+    });
+    expect((await reasonOf(started))?.state).toBe("started");
+    expect((await reasonOf(elsewhere))?.state).toBe("open");
+  });
+
+  test("the table refuses a reason on a proposal not withdrawn, or one it does not know; an older image's withdrawal with none stands", async () => {
+    const id = await opened();
+    await expect(
+      client.query(
+        "UPDATE task_proposals SET withdrawn_reason = 'thread_work' WHERE id = $1",
+        [id],
+      ),
+    ).rejects.toThrow(/task_proposals_withdrawn_check/);
+    await expect(
+      client.query(
+        "UPDATE task_proposals SET state = 'withdrawn', ended_at = now(), withdrawn_reason = 'declined' WHERE id = $1",
+        [id],
+      ),
+    ).rejects.toThrow(/task_proposals_withdrawn_check/);
+    await client.query(
+      "UPDATE task_proposals SET state = 'withdrawn', ended_at = now() WHERE id = $1",
+      [id],
+    );
+    expect(await reasonOf(id)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: null,
+    });
+  });
+
+  describe("what a press of [Start] reads and writes", () => {
+    const INSTALL = randomUUID();
+    const SOURCE = "1700000000.000200";
+
+    /** The turn's Slack install and the channel's ready binding of `kind`. */
+    async function slackPlace(
+      turnId: ConversationTurnId,
+      kind: "public_channel" | "private_channel" | null,
+    ): Promise<string | null> {
+      // The rows those name are not what is under test.
+      await client.exec("SET session_replication_role = replica");
+      await client.query(
+        "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0APP', $3) ON CONFLICT DO NOTHING",
+        [INSTALL, workspaceId, TEAM],
+      );
+      await client.query(
+        "UPDATE conversation_turns SET slack_installation_id = $1 WHERE id = $2",
+        [INSTALL, turnId],
+      );
+      if (kind === null) return null;
+      const binding = randomUUID();
+      await client.query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id,
+           external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status)
+         VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on', '{}', 'full', 'ready')`,
+        [binding, workspaceId, agentId, INSTALL, CHANNEL, kind],
+      );
+      return binding;
+    }
+
+    test("startable reads the proposal, its thread, its turn's sources and the channel's binding, in any state", async () => {
+      const sources = {
+        direct: [slackKey(SOURCE)],
+        inherited: [],
+      } satisfies StoredSourceSet;
+      const turnId = await turn({ sources });
+      const binding = await slackPlace(turnId, "private_channel");
+      const id = await opened({ turnId });
+      const release = randomUUID();
+      await client.query(
+        "UPDATE conversation_turns SET release_id = $1 WHERE id = $2",
+        [release, turnId],
+      );
+      expect(await store().startable({ proposalId: id, agentId })).toEqual({
+        proposalId: id,
+        workspaceId,
+        agentId,
+        conversationId,
+        topicId,
+        turnId,
+        draft,
+        state: "open",
+        startedByUserId: null,
+        startedSessionId: null,
+        startReplyTs: null,
+        sourceTs: SOURCE,
+        sources,
+        sourcesOverflow: false,
+        releaseId: release,
+        thread: {
+          installationId: INSTALL,
+          surfaceBindingId: binding,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          threadTs: THREAD,
+        },
+        shareScope: "private_channel",
+      });
+      const starter = await newUser();
+      await store().startAtomic({ proposalId: id, agentId, starter });
+      expect(
+        await store().startable({ proposalId: id, agentId }),
+      ).toMatchObject({
+        state: "started",
+        startedByUserId: starter,
+        startReplyTs: null,
+      });
+    });
+
+    test("a start by a reply keeps the reply's place alone, no text; the table refuses a place on a proposal not started", async () => {
+      const turnId = await turn();
+      await slackPlace(turnId, "public_channel");
+      const id = await opened({ turnId });
+      const REPLY = "1700000000.000300";
+      await expect(
+        client.query(
+          "UPDATE task_proposals SET start_reply_ts = $1 WHERE id = $2",
+          [REPLY, id],
+        ),
+      ).rejects.toThrow(/task_proposals_start_reply_check/);
+      const starter = await newUser();
+      await store().startAtomic({
+        proposalId: id,
+        agentId,
+        starter,
+        replyTs: REPLY,
+      });
+      expect(
+        await store().startable({ proposalId: id, agentId }),
+      ).toMatchObject({ state: "started", startReplyTs: REPLY });
+      await expect(
+        client.query(
+          "UPDATE task_proposals SET start_reply_ts = 'not a ts' WHERE id = $1",
+          [id],
+        ),
+      ).rejects.toThrow(/task_proposals_start_reply_check/);
+    });
+
+    test("startable takes the agent's active release when the turn has none, and a public channel shares nothing", async () => {
+      const turnId = await turn();
+      await slackPlace(turnId, "public_channel");
+      const id = await opened({ turnId });
+      const active = randomUUID();
+      await client.query(
+        "UPDATE agents SET active_release_id = $1, activation_revision = 1 WHERE id = $2",
+        [active, agentId],
+      );
+      expect(
+        await store().startable({ proposalId: id, agentId }),
+      ).toMatchObject({ releaseId: active, shareScope: null });
+    });
+
+    test("startable is null for another agent's proposal, an unknown one, or a turn with no Slack install; with no binding it names none", async () => {
+      const bare = await opened({ turnId: await turn() });
+      expect(await store().startable({ proposalId: bare, agentId })).toBeNull();
+      const turnId = await turn();
+      await slackPlace(turnId, null);
+      const id = await opened({ turnId, sourceTs: "1700000000.000300" });
+      expect(
+        await store().startable({ proposalId: id, agentId: randomUUID() }),
+      ).toBeNull();
+      expect(
+        await store().startable({
+          proposalId: randomUUID() as TaskProposalId,
+          agentId,
+        }),
+      ).toBeNull();
+      expect(
+        (await store().startable({ proposalId: id, agentId }))?.thread
+          .surfaceBindingId,
+      ).toBeNull();
+    });
+
+    test("expireOnPress moves an open proposal to expired once, and leaves a started one", async () => {
+      const id = await opened();
+      expect(await store().expireOnPress({ proposalId: id, agentId })).toBe(
+        true,
+      );
+      expect(await store().expireOnPress({ proposalId: id, agentId })).toBe(
+        false,
+      );
+      const started = await opened({ sourceTs: "1700000000.000500" });
+      await store().startAtomic({
+        proposalId: started,
+        agentId,
+        starter: await newUser(),
+      });
+      expect(
+        await store().expireOnPress({ proposalId: started, agentId }),
+      ).toBe(false);
+      const states = await client.query<{ id: string; state: string }>(
+        "SELECT id, state FROM task_proposals WHERE id IN ($1, $2) ORDER BY state",
+        [id, started],
+      );
+      expect(states.rows).toEqual([
+        { id, state: "expired" },
+        { id: started, state: "started" },
+      ]);
+    });
+
+    test("recordSession writes a started proposal's session once, and none on an open proposal", async () => {
+      const { sessionId } = await newPartitionedSession(db, "proposal");
+      const parsed = parseSessionId(sessionId);
+      const open = await opened();
+      expect(
+        await store().recordSession({
+          proposalId: open,
+          agentId,
+          sessionId: parsed,
+        }),
+      ).toBe(false);
+      const id = await opened({ sourceTs: "1700000000.000700" });
+      await store().startAtomic({
+        proposalId: id,
+        agentId,
+        starter: await newUser(),
+      });
+      expect(
+        await store().recordSession({
+          proposalId: id,
+          agentId,
+          sessionId: parsed,
+        }),
+      ).toBe(true);
+      const other = (await newPartitionedSession(db, "other")).sessionId;
+      expect(
+        await store().recordSession({
+          proposalId: id,
+          agentId,
+          sessionId: parseSessionId(other),
+        }),
+      ).toBe(false);
+      const row = await client.query<{ started_session_id: string | null }>(
+        "SELECT started_session_id FROM task_proposals WHERE id = $1",
+        [id],
+      );
+      expect(row.rows).toEqual([{ started_session_id: sessionId }]);
+    });
+
+    test("a press read on the database's clock at exactly the expiry is expired; a millisecond before it starts", async () => {
+      const starter = await newUser();
+      const at = await opened();
+      const before = await opened({ sourceTs: "1700000000.000900" });
+      // One transaction: its now() is one instant for the update and the press.
+      const pressAt = (id: TaskProposalId, offset: string) =>
+        db.transaction(async (tx) => {
+          await tx.execute(
+            sql`UPDATE task_proposals SET opened_at = now() - interval '1 day', expires_at = now() + ${offset}::interval WHERE id = ${id}::uuid`,
+          );
+          return createPostgresTaskProposalStore(tx).startAtomic({
+            proposalId: id,
+            agentId,
+            starter,
+          });
+        });
+      expect(await pressAt(at, "0 milliseconds")).toEqual({
+        outcome: "expired",
+      });
+      expect((await pressAt(before, "1 millisecond")).outcome).toBe("started");
+    });
   });
 });

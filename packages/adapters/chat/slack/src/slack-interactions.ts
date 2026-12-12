@@ -141,6 +141,9 @@ export type TaskProposalStarter = {
   start(input: {
     agentId: string;
     workspaceId: string;
+    /** The agent's Slack app as Werft keeps it, and its id at Slack. */
+    slackAppId: string;
+    appId: string;
     teamId: string;
     slackUserId: string;
     channelId: string;
@@ -150,14 +153,16 @@ export type TaskProposalStarter = {
   }): Promise<TaskProposalStartResult>;
 };
 
-// What the presser alone is told when [Start] started nothing.
-const PROPOSAL_NOTICES: Record<
+// What the presser alone is told when [Start] started nothing. A refused
+// presser was told why by the starter, as a refused task request is.
+export const PROPOSAL_NOTICES: Record<
   TaskProposalStartResult,
   SlackNoticeMessage | null
 > = {
   started: null,
   expired: "proposalExpired",
   already_started: "proposalAlreadyStarted",
+  refused: null,
   unavailable: "proposalUnavailable",
 };
 
@@ -825,6 +830,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
             : await deps.proposals.start({
                 agentId,
                 workspaceId: app.workspaceId,
+                slackAppId: app.slackAppId,
+                appId: app.appId,
                 teamId: input.teamId,
                 slackUserId: input.userId,
                 channelId: input.channelId,

@@ -5,28 +5,20 @@ import { receiptOperationSchema } from "../api/receipt.ts";
 import { sessionAttentionSchema } from "../api/session.ts";
 import { apiErrorCodeSchema, canonicalJson } from "../shared/index.ts";
 import {
+  bootstrapClaimRequestSchema,
   runtimeConfigSchema,
   workerCapabilitiesSchema,
 } from "../worker-protocol/index.ts";
 import { type AgentCard, agentCardSchema } from "./agents.ts";
 import {
-  agentEnvVariablesSchema,
   ENV_RESERVED_NAMES,
   ENV_RESERVED_PREFIXES,
   ENV_VARIABLE_VALUE_MAX_BYTES,
   type EnvNameProblem,
   envNameProblem,
-  envStartSchema,
   envValueProblem,
-  envVariableListSchema,
-  putEnvVariableGrantsRequestSchema,
-  putEnvVariableRequestSchema,
   runtimeEnvSchema,
 } from "./env-variables.ts";
-
-const AGENT = "019a0000-0000-7000-8000-0000000000a1";
-const AGENT_2 = "019a0000-0000-7000-8000-0000000000a2";
-const AT = "2026-11-08T01:00:00Z";
 
 const card = {
   role: "재무 분석가",
@@ -165,7 +157,7 @@ describe("a card's env declaration", () => {
     expect(cardHash(named)).not.toBe(cardHash(agentCardSchema.parse(card)));
   });
 
-  test("a reserved name parses: the save and the activation judge it, with their own error code", () => {
+  test("a reserved name parses: the names do nothing, so none is refused", () => {
     expect(withEnv([{ name: "PATH" }]).success).toBe(true);
     expect(withEnv([{ name: "GITHUB_TOKEN" }]).success).toBe(true);
   });
@@ -239,188 +231,36 @@ describe("runtime_config.env", () => {
       workerCapabilitiesSchema.safeParse({ user_env: false }).success,
     ).toBe(false);
   });
-});
 
-describe("variable API schemas", () => {
-  const variable = {
-    name: "API_URL",
-    kind: "plain",
-    value: "https://example.test",
-    version: 7,
-    grant_all: false,
-    grant_version: 8,
-    granted_agents: [AGENT],
-    engine_delivery: false,
-    updated_by: "019a0000-0000-7000-8000-0000000000b1",
-    updated_at: AT,
-  };
-
-  test("a list item round-trips, and a secret shows last4 instead of a value", () => {
-    const secret = {
-      ...variable,
-      name: "TOKEN_X",
-      kind: "secret",
-      value: undefined,
-      last4: "abcd",
-      engine_delivery: true,
-    };
-    const parsed = envVariableListSchema.parse({ items: [variable, secret] });
-    expect(parsed.items[1]).toMatchObject({ kind: "secret", last4: "abcd" });
+  // Both keys go the release after workers stop announcing user_env.
+  test("a claim that announces user_env still parses, so a server takes this release's workers", () => {
     expect(
-      envVariableListSchema.safeParse({
-        items: [{ ...variable, extra: true }],
-      }).success,
-    ).toBe(false);
-  });
-
-  test("a PUT body names a kind and a value, and nothing more", () => {
-    expect(
-      putEnvVariableRequestSchema.parse({
-        kind: "secret",
-        value: "12345678",
-        engine_delivery: true,
-        acknowledge_engine_exposure: true,
-      }),
-    ).toMatchObject({ kind: "secret" });
-    for (const body of [
-      { value: "x" },
-      { kind: "other", value: "x" },
-      { kind: "plain" },
-      { kind: "plain", value: "x", name: "A" },
-    ]) {
-      expect(putEnvVariableRequestSchema.safeParse(body).success).toBe(false);
-    }
-  });
-
-  test("a PUT body is judged by its kind: bytes, NUL, and a secret's length", () => {
-    const put = (kind: string, value: string) =>
-      putEnvVariableRequestSchema.safeParse({ kind, value }).success;
-    expect(put("plain", "ok")).toBe(true);
-    expect(put("plain", "a\0b")).toBe(false);
-    expect(put("plain", "a\ud800b")).toBe(false);
-    expect(put("plain", "a".repeat(ENV_VARIABLE_VALUE_MAX_BYTES + 1))).toBe(
-      false,
-    );
-    expect(put("secret", "1")).toBe(false);
-    expect(put("secret", "12345678")).toBe(true);
-  });
-
-  test("no shape that is read back may hold a secret's value", () => {
-    const secret = { ...variable, kind: "secret", value: "example-value" };
-    expect(envVariableListSchema.safeParse({ items: [secret] }).success).toBe(
-      false,
-    );
-    expect(
-      agentEnvVariablesSchema.safeParse({
-        effective: [],
-        items: [],
-        granted_workspace_values: [
-          { name: "TOKEN_X", kind: "secret", value: "example-value" },
-        ],
-      }).success,
-    ).toBe(false);
-    expect(
-      envStartSchema.safeParse({
-        entries: [
-          {
-            name: "TOKEN_X",
-            scope: "agent",
-            kind: "secret",
-            version: 1,
-            value: "example-value",
-          },
-        ],
-        skipped: [],
-      }).success,
-    ).toBe(false);
-  });
-
-  test("grants replace the whole set, once per agent", () => {
-    expect(
-      putEnvVariableGrantsRequestSchema.parse({
-        grant_all: false,
-        agents: [{ id: AGENT, allow_automation: true }, { id: AGENT_2 }],
-      }).agents,
-    ).toHaveLength(2);
-    expect(
-      putEnvVariableGrantsRequestSchema.safeParse({
-        grant_all: false,
-        agents: [{ id: AGENT }, { id: AGENT }],
-      }).success,
-    ).toBe(false);
-    expect(
-      putEnvVariableGrantsRequestSchema.safeParse({
-        grant_all: false,
-        agents: [{ id: "not-a-uuid" }],
-      }).success,
-    ).toBe(false);
-  });
-
-  test("an agent's variables say where each name came from, and never hold a secret value", () => {
-    const parsed = agentEnvVariablesSchema.parse({
-      effective: [
-        {
-          name: "API_URL",
-          kind: "plain",
-          source: "agent",
-          shadows_workspace: true,
-          workspace_value_ungranted: false,
-        },
-      ],
-      items: [variable],
-      granted_workspace_values: [{ name: "REGION", kind: "plain", value: "x" }],
-    });
-    expect(parsed.effective[0]?.source).toBe("agent");
-    expect(
-      agentEnvVariablesSchema.safeParse({
-        effective: [],
-        items: [],
-        granted_workspace_values: [{ name: "REGION", kind: "plain", extra: 1 }],
-      }).success,
-    ).toBe(false);
-  });
-});
-
-describe("env_start", () => {
-  test("a plain entry holds its value, a secret entry does not need one", () => {
-    const parsed = envStartSchema.parse({
-      entries: [
-        {
-          name: "A",
-          scope: "workspace",
-          kind: "plain",
-          version: 1,
-          value: "x",
-        },
-        { name: "B", scope: "agent", kind: "secret", version: 2 },
-      ],
-      skipped: ["C"],
-    });
-    expect(parsed.entries[1]).not.toHaveProperty("value");
-  });
-
-  test("a later field does not make an older image refuse the snapshot", () => {
-    expect(
-      envStartSchema.safeParse({ entries: [], skipped: [], later: 1 }).success,
-    ).toBe(true);
+      bootstrapClaimRequestSchema.parse({
+        capabilities: { user_env: true },
+        execution_id: "exec_1",
+        execution_generation: 2,
+        credential: { kind: "launch_nonce", nonce: "one-time" },
+      }).capabilities,
+    ).toEqual({ user_env: true });
   });
 });
 
 describe("codes", () => {
-  test("every error code the variable routes answer with exists", () => {
+  test("the code stored receipts hold stays; the ones only the retired routes answered are gone", () => {
+    expect(apiErrorCodeSchema.safeParse("VARIABLE_UNRESOLVED").success).toBe(
+      true,
+    );
     for (const code of [
       "VARIABLE_NAME_INVALID",
       "VARIABLE_NAME_RESERVED",
       "VARIABLE_VALUE_INVALID",
       "VARIABLE_VALUE_TOO_LARGE",
-      "VARIABLE_UNRESOLVED",
+      "VARIABLE_QUOTA_EXCEEDED",
       "SECRET_ACK_REQUIRED",
       "SECRET_GRANT_ALL_FORBIDDEN",
       "SECRET_ENV_UNSUPPORTED",
-      "VERSION_MISMATCH",
-      "PRECONDITION_REQUIRED",
     ]) {
-      expect(apiErrorCodeSchema.safeParse(code).success).toBe(true);
+      expect(apiErrorCodeSchema.safeParse(code).success).toBe(false);
     }
   });
 

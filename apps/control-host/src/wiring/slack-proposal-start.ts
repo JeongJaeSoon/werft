@@ -1,0 +1,268 @@
+import {
+  DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
+import {
+  createPostgresConversationStore,
+  createPostgresJudgmentBufferStore,
+  createPostgresSessionLinkStore,
+  createPostgresTaskProposalStore,
+  type Database,
+  dropUnopenedSessionLink,
+  findAgentSlackApp,
+  recordProposalStart,
+} from "@werft-ai/db";
+import type { StructuredLogger } from "@werft-ai/observability";
+import {
+  type AgentIdentityStore,
+  type AuthorizationPolicy,
+  createThreadSessionRouter,
+  lifecycleStopOf,
+  type M1ProposalStarter,
+  type ProposalStarterWords,
+  type SecretStore,
+  type SessionService,
+  type SurfaceBindingStore,
+  startTaskProposal,
+} from "@werft-ai/platform";
+import {
+  authorizeSlackInput,
+  type createSlackBotApi,
+  type createSlackInteractionService,
+  PROPOSAL_NOTICES,
+  readOwnReply,
+  slackBotToken,
+  slackWerftNoticeEphemeral,
+  type TaskProposalStarter,
+} from "./chat-slack.ts";
+import { type Param, slackConnectUrl } from "./slack-shared.ts";
+
+type InteractionDeps = Param<typeof createSlackInteractionService>;
+type Pressed = Parameters<TaskProposalStarter["start"]>[0];
+
+export type SlackProposalStartDeps = {
+  db: Database;
+  secrets: () => SecretStore;
+  botApi: Pick<
+    ReturnType<typeof createSlackBotApi>,
+    "userInfo" | "postEphemeral" | "threadReplies"
+  >;
+  authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
+  agents: AgentIdentityStore;
+  links: InteractionDeps["links"];
+  bindings: SurfaceBindingStore;
+  sessions: Pick<SessionService, "createSession" | "appendMessage">;
+  outbox: InteractionDeps["outbox"];
+  consoleOrigin: string | null;
+  logger: StructuredLogger;
+};
+
+/**
+ * What a press of a proposal's [Start] starts: the presser judged as their
+ * mention in the channel would be, then as the requester of the proposal's
+ * task, the task opened as a mention's is, through the API role's session
+ * service. A refusal is told to the presser alone, as a task's is.
+ */
+export function slackTaskProposalStarter(
+  deps: SlackProposalStartDeps,
+): TaskProposalStarter & {
+  /** A press with a starting reply's words, its line told as a press's. */
+  startWith(
+    pressed: Pressed,
+    words: ProposalStarterWords,
+  ): ReturnType<TaskProposalStarter["start"]>;
+} {
+  const { db } = deps;
+  const connectUrl = slackConnectUrl(deps.consoleOrigin);
+  const links = createPostgresSessionLinkStore(db);
+  const buffer = createPostgresJudgmentBufferStore(db);
+  const threads = createThreadSessionRouter({
+    links,
+    sessions: deps.sessions,
+    conversations: createPostgresConversationStore(db),
+  });
+  const token = (pressed: Pressed) =>
+    slackBotToken(deps.secrets(), pressed.workspaceId, pressed.slackAppId);
+  const tellPresser = async (
+    pressed: Pressed,
+    press: Pick<
+      Pressed,
+      "proposalId" | "workspaceId" | "teamId" | "slackUserId" | "channelId"
+    > & { threadTs: string },
+    notice: Parameters<
+      Parameters<typeof startTaskProposal>[0]["tellPresser"]
+    >[1],
+  ) => {
+    try {
+      const botToken = await token(pressed);
+      if (botToken === null) return;
+      const locale =
+        (await deps.outbox.readerLocale({
+          workspaceId: press.workspaceId,
+          teamId: press.teamId,
+          surfaceUserId: press.slackUserId,
+        })) ?? DEFAULT_USER_LOCALE;
+      const { message, ...link } = notice;
+      await deps.botApi.postEphemeral(botToken, {
+        channelId: press.channelId,
+        userId: press.slackUserId,
+        threadTs: press.threadTs,
+        ...slackWerftNoticeEphemeral(
+          { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
+          press.channelId,
+        ),
+      });
+    } catch (error) {
+      deps.logger.warn("Task proposal line not sent to its presser", {
+        proposal_id: press.proposalId,
+        error: error instanceof Error ? error.name : "error",
+      });
+    }
+  };
+  const start = (pressed: Pressed, words?: ProposalStarterWords) =>
+    startTaskProposal(
+      {
+        store: createPostgresTaskProposalStore(db),
+        links,
+        threads,
+        tasks: {
+          dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
+        },
+        authorization: deps.authorization,
+        connectUrl,
+        logger: deps.logger,
+        async readStarterReply(press, ts) {
+          try {
+            const bot = await token(pressed);
+            if (bot === null) return null;
+            return await readOwnReply(deps.botApi, bot, {
+              channelId: press.channelId,
+              threadTs: press.threadTs,
+              ts,
+              slackUserId: press.slackUserId,
+            });
+          } catch (error) {
+            deps.logger.warn("Proposal's starting reply not read again", {
+              proposal_id: press.proposalId,
+              error: error instanceof Error ? error.name : "error",
+            });
+            return null;
+          }
+        },
+        async placeOf(proposal) {
+          const live = await deps.bindings.findLiveSlackChannel(
+            proposal.thread.installationId,
+            proposal.thread.channelId,
+          );
+          if (live === null) return null;
+          const place = await buffer.place({
+            kind: "channel",
+            workspaceId: proposal.workspaceId,
+            agentId: proposal.agentId,
+            teamId: proposal.thread.teamId,
+            channelId: proposal.thread.channelId,
+          });
+          return {
+            rollout: place.rollout,
+            mode: live.mode,
+            listen: live.listen,
+            lifecycleStop: lifecycleStopOf(place, live),
+          };
+        },
+        async judgePresser(press, proposal) {
+          const botToken = await token(pressed);
+          if (botToken === null) return { status: "dropped" };
+          const decision = await authorizeSlackInput(deps, {
+            event: {
+              appId: pressed.appId,
+              teamId: press.teamId,
+              agentId: press.agentId,
+            },
+            user: await deps.botApi.userInfo(botToken, press.slackUserId),
+            action: "session.submit",
+            channel: {
+              id: press.channelId,
+              dm: press.channelId.startsWith("D"),
+            },
+            resource:
+              proposal.releaseId === null
+                ? { kind: "surface_binding" }
+                : { kind: "surface_binding", releaseId: proposal.releaseId },
+            requestId: crypto.randomUUID(),
+            connectUrl,
+          });
+          if (decision.status === "dropped") return { status: "dropped" };
+          return decision.decision.outcome === "allow"
+            ? { status: "allowed", subject: decision.subject }
+            : { status: "refused", reason: decision.decision.reason_code };
+        },
+        tellPresser: (press, notice) => tellPresser(pressed, press, notice),
+      },
+      pressed,
+      words,
+    );
+  return {
+    start: (pressed) => start(pressed),
+    async startWith(pressed, words) {
+      const result = await start(pressed, words);
+      const line = PROPOSAL_NOTICES[result];
+      if (line !== null) {
+        await tellPresser(pressed, pressed, { message: line });
+      }
+      return result;
+    },
+  };
+}
+
+/**
+ * What a reply read as telling the agent to go ahead starts: its thread's
+ * proposal, as its replier's press of [Start] would, the reply's text after
+ * the draft. The replier alone is told what started nothing, as a presser is.
+ */
+export function slackReplyProposalStarter(
+  deps: SlackProposalStartDeps,
+): M1ProposalStarter {
+  const { db } = deps;
+  const starter = slackTaskProposalStarter(deps);
+  const proposals = createPostgresTaskProposalStore(db);
+  return {
+    async start(reply) {
+      const proposal = await proposals.startable({
+        proposalId: reply.proposalId,
+        agentId: reply.agentId,
+      });
+      // Only the reply's own thread's proposal: no line, as no app is known.
+      const app =
+        proposal === null || proposal.topicId !== reply.topicId
+          ? null
+          : await findAgentSlackApp(db, {
+              installationId: proposal.thread.installationId,
+              agentId: reply.agentId,
+            });
+      if (proposal === null || app === null) {
+        deps.logger.info("Task proposal not started", {
+          proposal_id: reply.proposalId,
+          agent_id: reply.agentId,
+          reason: "unknown_proposal",
+        });
+        return "unavailable";
+      }
+      return starter.startWith(
+        {
+          agentId: reply.agentId,
+          workspaceId: reply.workspaceId,
+          ...app,
+          teamId: reply.teamId,
+          slackUserId: reply.slackUserId,
+          channelId: reply.channelId,
+          threadTs: proposal.thread.threadTs,
+          messageTs: reply.reply.ts,
+          proposalId: reply.proposalId,
+        },
+        { text: reply.reply.body, ts: reply.reply.ts },
+      );
+    },
+    recordStart: (judgmentId, result) =>
+      recordProposalStart(db, judgmentId, result),
+  };
+}

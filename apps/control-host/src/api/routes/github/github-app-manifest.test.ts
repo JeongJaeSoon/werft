@@ -195,7 +195,6 @@ function appWith(
   const origin = options.origin === undefined ? ORIGIN : options.origin;
   const logger = new StructuredLogger({ sinks: [logs], level: "debug" });
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     logger,

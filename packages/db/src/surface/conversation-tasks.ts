@@ -22,6 +22,7 @@ import {
   lockedDeletedSource,
   recordOpenedSession,
   releaseKeptTurnRequest,
+  withdrawForThreadWork,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
@@ -177,6 +178,7 @@ export function createPostgresConversationTasks(
         if (written.length === 0) return false;
         if (settled.effect === "opened") {
           await recordOpenedSession(tx, task.turnId, settled.sessionId);
+          await withdrawForThreadWork(tx, task);
         }
         if (line === null || task.thread.appId === null) return true;
         const { message, count: _count, ...link } = line;
@@ -210,11 +212,17 @@ export function createPostgresConversationTasks(
       });
     },
 
-    async dropUnopenedLink(link) {
-      await db.execute(sql`
-        DELETE FROM session_links
-        WHERE id = ${link.id}::uuid AND session_id IS NULL
-          AND opened_by_ts = ${link.openedByTs}`);
-    },
+    dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
   };
+}
+
+/** Takes back a thread's link a task reserved that never got its session. */
+export async function dropUnopenedSessionLink(
+  db: Database,
+  link: { id: string; openedByTs: string },
+): Promise<void> {
+  await db.execute(sql`
+    DELETE FROM session_links
+    WHERE id = ${link.id}::uuid AND session_id IS NULL
+      AND opened_by_ts = ${link.openedByTs}`);
 }

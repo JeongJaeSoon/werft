@@ -115,10 +115,7 @@ export type Caller = Principal & {
   requestId: string;
 };
 
-/**
- * `storedKey` is set only when authentication found the key's row: the
- * AUTH_MODE=none principal is an api_key named after its owner, with no row.
- */
+/** `storedKey` is set only when authentication found the key's row. */
 export function callerFor(
   principal: AuthenticatedPrincipal,
   surface: AuthorizationSurface,
@@ -289,7 +286,10 @@ export const slackGuestsDisabled: SlackGuestSetting = {
 };
 
 /** Who made a session and whom it is shared with, read for every decision. */
-export type SessionAccess = Pick<SessionShareStore, "visibleTo" | "originOf"> &
+export type SessionAccess = Pick<
+  SessionShareStore,
+  "visibleTo" | "originOf" | "cleanedUp"
+> &
   Partial<Pick<SessionShareStore, "privateChannels" | "requestPlace">>;
 
 // Member checks run at once per decision; more would spend the Slack
@@ -304,6 +304,9 @@ export const workspaceWideSessions: SessionAccess = {
   },
   async originOf() {
     throw new Error("no session share store");
+  },
+  async cleanedUp() {
+    return null;
   },
 };
 
@@ -451,6 +454,8 @@ type Judgement = [
   AuthorizationReason,
   SessionScope[],
   redact?: true | undefined,
+  // With cleaned_up, for one who could have seen the session.
+  cleanedUpAt?: Date,
 ];
 
 // Web and api add no ceiling of their own. On Slack the person acts through
@@ -549,7 +554,7 @@ export function createAuthorizationPolicy(
     approve: boolean,
   ): Promise<"ok" | "role" | "self_approval"> {
     // A caller from before workspaces (an operator's key CLI key, a legacy
-    // key, AUTH_MODE=none) has no members beside it to answer for, nor
+    // key) has no members beside it to answer for, nor
     // another key to approve instead: the quickstart runs on one such key.
     if (reading.principal.workspace_id === null) return "ok";
     const viewer = viewerOf(reading);
@@ -592,8 +597,8 @@ export function createAuthorizationPolicy(
   // A tool permission or question card, by the approver table. Only a
   // signed-in person answers one: a key, personal or an agent's, never does,
   // and the key that made the session is told so with its own reason. A
-  // caller from before workspaces (an operator's key CLI key, a legacy key,
-  // AUTH_MODE=none) is the installation's operator rather than a person of
+  // caller from before workspaces (an operator's key CLI key, a legacy key)
+  // is the installation's operator rather than a person of
   // the workspace, and answers as before.
   async function mayApprove(
     reading: Extract<IdentityReading, { status: "ok" }>,
@@ -999,6 +1004,18 @@ export function createAuthorizationPolicy(
         principal.kind === "api_key" && places.length > 0
           ? "private_channel_key"
           : "not_found";
+      // The cleanup of unused sessions hides one from every action, a
+      // manager's outside its share too: an admin brings it back from the
+      // cleanup's own list. Only one who could have seen it hears when.
+      const cleanedUpAt = await sessions.cleanedUp(
+        resource.owner_scope,
+        resource.id,
+      );
+      if (cleanedUpAt !== null) {
+        return visible
+          ? ["cleaned_up", [], undefined, cleanedUpAt]
+          : [hidden, []];
+      }
       if (action === "session.share") {
         // Behind a private channel's door its share is changed only by
         // someone who passes it: its creator gone from the channel is not.
@@ -1263,8 +1280,9 @@ export function createAuthorizationPolicy(
       let reason: AuthorizationReason;
       let effective_scopes: SessionScope[];
       let redact: true | undefined;
+      let cleanedUpAt: Date | undefined;
       try {
-        [reason, effective_scopes, redact] = await decide(request);
+        [reason, effective_scopes, redact, cleanedUpAt] = await decide(request);
       } catch (error) {
         if (deps.storageUnavailable?.(error)) {
           deps.logger?.warn("Authorization undecided: storage unavailable", {
@@ -1294,6 +1312,7 @@ export function createAuthorizationPolicy(
             effective_scopes,
             policy_version: POLICY_VERSION,
             decision_id,
+            ...(cleanedUpAt && { cleaned_up_at: cleanedUpAt.toISOString() }),
           };
       const parsed = authorizationRequestSchema.safeParse(request);
       if (

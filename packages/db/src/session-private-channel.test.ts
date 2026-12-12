@@ -30,10 +30,10 @@ import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { createPostgresUsageReader } from "./usage/usage-reader.ts";
 
-// sessionVisibleTo on a private channel's sessions (94S-1999): the channel
+// sessionVisibleTo on a private channel's sessions: the channel
 // the policy found the viewer a member of goes before who made the session,
-// and no key sees one, whatever channels it is handed. Since 94S-2052 the
-// door is the parent channel's, whatever the share (decision 26).
+// and no key sees one, whatever channels it is handed. The
+// door is the parent channel's, whatever the share.
 describe("private_channel sessions on the reads", () => {
   let client: PGlite;
   let db: Database;
@@ -47,8 +47,8 @@ describe("private_channel sessions on the reads", () => {
   const member = randomUUID();
   const ids = {
     privateOne: randomUUID(),
-    // No share row: behind the channel's door all the same (94S-2052),
-    // before 94S-2001 moves it.
+    // No share row: behind the channel's door all the same,
+    // before the operator command moves it.
     privateOld: randomUUID(),
     // Its creator's alone, from a private channel: creator and member both.
     privateMine: randomUUID(),
@@ -213,8 +213,8 @@ describe("private_channel sessions on the reads", () => {
     ).toEqual(sorted(ids.publicOne, ids.publicMine));
   });
 
-  // 94S-2052: a private session from a private channel goes through the door
-  // first, then its own rule. `before` is what main answered until then.
+  // A private session from a private channel goes through the door
+  // first, then its own rule. `_before` is what the read answered without the door.
   test.each([
     ["its creator, a member", requester, [privateChannel], true, true],
     ["its creator, gone from the channel", requester, [], true, false],
@@ -302,7 +302,6 @@ describe("private_channel sessions on the reads", () => {
     expect(await shares.privateChannels(ws, ids.privateOne)).toEqual([place]);
     expect(await shares.privateChannels(ws, ids.publicOne)).toEqual([]);
     expect(await shares.privateChannels(ws, ids.publicMine)).toEqual([]);
-    // Before 94S-2052 both read [].
     expect(await shares.privateChannels(ws, ids.privateOld)).toEqual([place]);
     expect(await shares.privateChannels(ws, ids.privateMine)).toEqual([place]);
     expect(await shares.privateChannels(ws, ids.unboundOne)).toEqual([unbound]);
@@ -352,7 +351,7 @@ describe("private_channel sessions on the reads", () => {
     });
   });
 
-  // Architect: a personal key's totals are its creator's own spending and
+  // A personal key's totals are its creator's own spending and
   // keep a private channel's sessions, as amounts nothing labels.
   test("a creator's totals, a personal key's included, count it with no label naming it", async () => {
     await db
@@ -448,7 +447,7 @@ describe("private_channel sessions on the reads", () => {
     );
   });
 
-  // Architect (94S-2052): widening one is left as it was, since the door
+  // Widening one is left as it was, since the door
   // still stands before the wider share.
   test("a private session from a private channel widened to the workspace stays behind the door", async () => {
     const widened = randomUUID();
@@ -524,7 +523,7 @@ describe("private_channel sessions on the reads", () => {
     );
   });
 
-  // Codex (94S-2052): the channel's kind is read from every binding of it in
+  // The channel's kind is read from every binding of it in
   // the workspace, so another agent's live private binding is not hidden by
   // this agent's revoked public one.
   test("another agent's live private binding holds the channel private", async () => {
@@ -608,7 +607,7 @@ describe("private_channel sessions on the reads", () => {
     ]);
   });
 
-  // Codex (94S-2052): a live binding that knows no kind does not hide a
+  // A live binding that knows no kind does not hide a
   // live public one.
   test.each([
     ["live", null, "C0MIXED"],
@@ -719,7 +718,7 @@ describe("private_channel sessions on the reads", () => {
     expect(await sees(requester, [])).toBe(false);
   });
 
-  // Architect: the admin list is how an audit read finds one, so it keeps
+  // The admin list is how an audit read finds one, so it keeps
   // the row, as metadata alone.
   test("the admin list keeps it as metadata, with nothing that names its channel or thread", async () => {
     const rows = await createPostgresSessionShareStore(db).listForAdmin(
@@ -746,7 +745,7 @@ describe("private_channel sessions on the reads", () => {
   });
 });
 
-// 94S-2270: the workspace-wide read walks the owner's distinct parent
+// The workspace-wide read walks the owner's distinct parent
 // conversations instead of every session. It answers what every session's
 // own read answers together, in conversation id order.
 describe("privateChannels for the whole owner", () => {

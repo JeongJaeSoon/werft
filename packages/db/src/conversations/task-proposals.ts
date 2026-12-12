@@ -2,6 +2,7 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  SurfaceChannelKind,
   TaskProposalId,
   TaskProposalState,
 } from "@werft-ai/contracts";
@@ -80,6 +81,26 @@ const closed = (row: ProposalRow): ClosedTaskProposal => ({
   topicId: row.topic_id,
   turnId: row.turn_id,
 });
+
+/**
+ * Withdraws the agent's proposal open in a topic once work opened in its
+ * thread another way: no [Start] could open its task there any more.
+ */
+export async function withdrawForThreadWork(
+  tx: Database,
+  input: { agentId: string; topicId: string },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'thread_work'
+    WHERE topic_id = ${input.topicId}::uuid
+      AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
+}
+
+/** The state of the proposal a turn made, as a SQL value; null for none. */
+export const taskProposalStateOfTurn = (turnId: SQL) =>
+  sql<TaskProposalState | null>`(
+    SELECT p.state FROM task_proposals p WHERE p.turn_id = ${turnId})`;
 
 export function createPostgresTaskProposalStore(
   db: Database,
@@ -225,7 +246,7 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'started', started_by_user_id = ${input.starter}::uuid,
-              started_at = now()
+              started_at = now(), start_reply_ts = ${input.replyTs ?? null}
             WHERE id = ${input.proposalId}::uuid
               AND agent_id = ${input.agentId}::uuid
               AND state = 'open' AND expires_at > now()
@@ -287,7 +308,8 @@ export function createPostgresTaskProposalStore(
     withdrawOfSource: async (input) => {
       const rows = rowsOf<ProposalRow>(
         await db.execute(sql`
-          UPDATE task_proposals SET state = 'withdrawn', ended_at = now()
+          UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+            withdrawn_reason = 'source_deleted'
           WHERE state = 'open' AND id IN (
             SELECT proposal_id FROM task_proposal_sources
             WHERE (workspace_id, team_id, channel_id, ts) =
@@ -296,6 +318,104 @@ export function createPostgresTaskProposalStore(
           RETURNING *`),
       );
       return { withdrawn: rows.map(closed) };
+    },
+
+    async startable(input) {
+      const [row] = rowsOf<
+        ProposalRow & {
+          started_by_user_id: string | null;
+          started_session_id: string | null;
+          start_reply_ts: string | null;
+          sources_overflow: boolean;
+          sources: StoredSourceSet | null;
+          release_id: string | null;
+          installation_id: string | null;
+          team_id: string | null;
+          channel_id: string | null;
+          thread_ts: string | null;
+          binding_id: string | null;
+          surface_kind: SurfaceChannelKind | null;
+        }
+      >(
+        await db.execute(sql`
+          SELECT p.*, t.sources,
+            coalesce(t.release_id, (SELECT a.active_release_id FROM agents a
+              WHERE a.id = p.agent_id)) AS release_id,
+            t.slack_installation_id AS installation_id,
+            tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
+            tp.slack_thread_ts AS thread_ts,
+            b.id AS binding_id, b.surface_kind
+          FROM task_proposals p
+          JOIN conversation_turns t ON t.id = p.turn_id
+          JOIN conversation_topics tp ON tp.id = p.topic_id
+          LEFT JOIN LATERAL (
+            SELECT sb.id, sb.surface_kind FROM surface_bindings sb
+            WHERE sb.installation_id = t.slack_installation_id
+              AND sb.agent_id = p.agent_id AND sb.status = 'ready'
+              AND sb.external_surface_id = tp.slack_channel_id
+            ORDER BY sb.created_at DESC LIMIT 1) b ON true
+          WHERE p.id = ${input.proposalId}::uuid
+            AND p.agent_id = ${input.agentId}::uuid`),
+      );
+      if (
+        row === undefined ||
+        row.installation_id === null ||
+        row.team_id === null ||
+        row.channel_id === null ||
+        !row.thread_ts
+      ) {
+        return null;
+      }
+      return {
+        proposalId: row.id,
+        workspaceId: row.workspace_id,
+        agentId: row.agent_id,
+        conversationId: row.conversation_id,
+        topicId: row.topic_id,
+        turnId: row.turn_id,
+        draft: row.draft,
+        state: row.state,
+        startedByUserId: row.started_by_user_id,
+        startedSessionId: row.started_session_id,
+        startReplyTs: row.start_reply_ts,
+        sourceTs: row.source_ts,
+        sources: row.sources,
+        sourcesOverflow: row.sources_overflow,
+        releaseId: row.release_id,
+        thread: {
+          installationId: row.installation_id,
+          surfaceBindingId: row.binding_id,
+          teamId: row.team_id,
+          channelId: row.channel_id,
+          threadTs: row.thread_ts,
+        },
+        shareScope:
+          row.surface_kind === "private_channel" ? "private_channel" : null,
+      };
+    },
+
+    async expireOnPress(input) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE task_proposals SET state = 'expired', ended_at = now()
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid AND state = 'open'
+          RETURNING id`),
+      );
+      return rows.length > 0;
+    },
+
+    async recordSession(input) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE task_proposals
+          SET started_session_id = ${input.sessionId}::uuid
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid AND state = 'started'
+            AND started_session_id IS NULL
+          RETURNING id`),
+      );
+      return rows.length > 0;
     },
   };
 }

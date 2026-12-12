@@ -98,7 +98,7 @@ describe("action notices", () => {
   });
 
   // Slack notices speak 해요체; tests/korean-copy.test.ts (합니다체) covers
-  // the console's screens, not the thread (94S-2453).
+  // the console's screens, not the thread.
   test("every Korean thread notice is in 해요체", () => {
     const reasons = [
       ...WORKFLOWS_PUSH_REASON_VALUES,

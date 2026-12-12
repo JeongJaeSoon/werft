@@ -28,6 +28,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createApiApp } from "./app.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
+import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
 
 const TEAM = "T0SHADOW";
 
@@ -382,7 +383,7 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
 
     const server = (who: keyof typeof ids, role: WorkspaceRole) =>
       createApiApp({
-        authMode: "none",
+        keyStore: testKeyStore,
         registerRoutes: (router) =>
           registerSlackJudgmentRoutes(router, {
             getSlackJudgments: (_caller, id, query) =>
@@ -390,7 +391,7 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
           }),
       });
     const path = `/v1/agents/${agentId}/slack/judgments`;
-    const headers = { "X-Owner-Id": workspaceId };
+    const headers = { Authorization: bearerFor(workspaceId) };
     const response = await server("agentAdmin", "member").request(path, {
       headers,
     });

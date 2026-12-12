@@ -18,7 +18,7 @@ import {
 } from "../testing/spec-pins.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
-// The breakdown's calls of unknown price under each row (94S-2581): the
+// The breakdown's calls of unknown price under each row: the
 // rows and totals carry them, a session outside the period does not count.
 describe("calls of unknown price on the usage breakdown", () => {
   let client: PGlite;

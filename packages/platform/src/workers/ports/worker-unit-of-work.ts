@@ -26,8 +26,12 @@ import type {
   SessionWorkspaceMcp,
 } from "../../catalog/index.ts";
 import type { CheckpointPointer } from "../../checkpoints/ports/checkpoint-store.ts";
-import type { CheckpointOutputObject } from "../../checkpoints/ports/checkpoint-verifier.ts";
 import type {
+  CheckpointChanges,
+  CheckpointOutputObject,
+} from "../../checkpoints/ports/checkpoint-verifier.ts";
+import type {
+  CallNetwork,
   PricedBy,
   ProviderUsage,
   SessionBudget,
@@ -47,6 +51,23 @@ export type WorkerFence = {
 export type FenceRejection = {
   outcome: "stale_epoch" | "lease_expired";
 };
+
+/** The digest of a worker's bearer token, the only form storage sees. */
+export type WorkerTokenHash = Uint8Array & {
+  readonly __brand: "WorkerTokenHash";
+};
+
+/**
+ * Why a token may not act for the binding a request names, in the order
+ * they are judged: no live gateway token, a launch nonce, a token of another
+ * binding, a fence behind the token's or ahead of it.
+ */
+export type TokenRefusal =
+  | "unauthorized"
+  | "bootstrap"
+  | "other_binding"
+  | "behind"
+  | "ahead";
 
 export type WorkerBinding = {
   sessionId: string;
@@ -110,9 +131,6 @@ export type WorkerBinding = {
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
   launchRuntime?: ImageRuntime;
-  // The plain values the session took when it was accepted, by name. Absent
-  // when it took none, so a session without variables binds as before.
-  env?: Readonly<Record<string, string>>;
 };
 
 export type ClaimInput = {
@@ -159,11 +177,8 @@ export type ClaimInput = {
   credentialTtlMs: number;
   leaseTtlMs: number;
   now: Date;
-  // The worker announced `user_env`. A session that holds variables is not
-  // bound to one that did not: its claim could not carry them.
-  userEnv?: true;
   // The worker announced `workspace_mcp`. A session with workspace servers
-  // is not bound to one that did not, as with `userEnv`.
+  // is not bound to one that did not: its claim could not carry them.
   workspaceMcp?: true;
   // The worker announced `workspace_mcp_wide`. A session whose claim would
   // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
@@ -182,6 +197,9 @@ export type ClaimInput = {
   // sources give the engine one plugin name is not bound to one that did not:
   // that worker would hand the engine both under it.
   renamedExtensionPlugins?: true;
+  // The worker announced `egress_start_bind`: its `egress_report` token waits
+  // for the worker's own bind, and no `/forward` question binds it.
+  egressStartBind?: true;
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
@@ -249,14 +267,19 @@ export type EgressAuthorization =
 // asked with the session row locked, since whether the session is billed
 // decides the price. `requestModel` is the model the call's open reserved
 // for, read from its exchange row; null when the report finds no row of its
-// own. A call priced by `unknown` has no amount (`costUsd` 0): it is marked,
-// and a metered session calls no model after it.
+// own. `network` is the session's connection's, from its stored row. A call
+// priced by `unknown` has no amount (`costUsd` 0): it is marked, and the
+// session calls no model of unknown price after it.
 export type ProviderUsageInput = {
   exchangeId: string;
   sessionId: string;
   attemptId: string;
   usage: ProviderUsage;
-  priceFor(session: { unmetered: boolean; requestModel: string | null }): {
+  priceFor(session: {
+    unmetered: boolean;
+    requestModel: string | null;
+    network: CallNetwork;
+  }): {
     costUsd: number;
     pricedBy: PricedBy;
   };
@@ -304,16 +327,9 @@ export type ClaimResult =
   // in the same transaction: the session is `failed` with CATALOG_MISMATCH
   // and the launch is asked to go.
   | { outcome: "catalog_mismatch" }
-  // The session's variable snapshot is refused under the names the platform
-  // reserves now. The session is `failed` and its launch given up in the same
-  // transaction, one `reject_session_env` receipt written; nothing was bound.
-  | { outcome: "variables_refused" }
-  // The session holds variables and this worker did not announce `user_env`.
-  // Nothing was bound and nothing changed: another worker, or this one after
-  // an update, claims it later.
-  | { outcome: "user_env_unsupported" }
   // The session has workspace servers and this worker did not announce
-  // `workspace_mcp`. Nothing was bound and nothing changed, as above.
+  // `workspace_mcp`. Nothing was bound and nothing changed: another worker,
+  // or this one after an update, claims it later.
   | { outcome: "workspace_mcp_unsupported" }
   // The session has more workspace servers than this worker announced it
   // takes (`workspace_mcp_wide`). Nothing was bound and no token rotated.
@@ -421,6 +437,9 @@ export type HeartbeatInput = {
   // lifetime follows the lease instead of cutting a healthy attempt off at a
   // fixed horizon. Both are lifetimes measured on the storage clock.
   credentialTtlMs: number;
+  // Judged in the statement that writes the beat, so a token revoked before
+  // the write cannot renew the lease.
+  tokenHash: WorkerTokenHash;
   fence: WorkerFence;
   now: Date;
   leaseTtlMs: number;
@@ -441,6 +460,7 @@ export type HeartbeatResult =
       // pendingControl poll, or its session is draining.
       controlPending: boolean;
     }
+  | { outcome: "token_refused"; refusal: TokenRefusal }
   | FenceRejection;
 
 export type ToolAuditOutcome = {
@@ -495,6 +515,7 @@ export type FinalizeInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointRuntime?: RuntimeFingerprint;
+  checkpointChanges?: CheckpointChanges | undefined;
 };
 export type FinalizeOutcome = {
   turnId: string;
@@ -537,6 +558,7 @@ export type CommitCheckpointInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointRuntime?: RuntimeFingerprint;
+  checkpointChanges?: CheckpointChanges | undefined;
 };
 export type CheckpointCommitted = {
   outcome: "committed" | "replayed";
@@ -741,13 +763,8 @@ export type ConfirmExecutionGoneResult = {
 
 export interface WorkerUnitOfWork {
   claimAtomic(input: ClaimInput): Promise<ClaimResult>;
-  // Expiry is judged on the storage clock, so no caller time is taken. A
-  // heartbeat's token is read on the connections heartbeats have to
-  // themselves.
-  resolveCredential(
-    tokenHash: Uint8Array,
-    lane?: "heartbeat",
-  ): Promise<ResolvedCredential>;
+  // Expiry is judged on the storage clock, so no caller time is taken.
+  resolveCredential(tokenHash: Uint8Array): Promise<ResolvedCredential>;
   // The egress proxy's check, on every request: the token is live for this
   // purpose and its attempt holds the lease under the session's current
   // fence. The first one also closes the claim replay, like any other
@@ -778,7 +795,12 @@ export interface WorkerUnitOfWork {
   // not the session may be given it yet. A head another attempt was handed
   // and has not finished is false; only its settling changes the answer.
   nextInputPending(input: NextInputPendingInput): Promise<boolean>;
-  heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult>;
+  // `gone` aborts once nobody waits for the answer: a beat no statement has
+  // taken yet is dropped.
+  heartbeatAtomic(
+    input: HeartbeatInput,
+    gone?: AbortSignal,
+  ): Promise<HeartbeatResult>;
   commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult>;
   // The same question finalizeAtomic answers, without committing anything:
   // it lets a caller settle a replay before doing work that can fail.

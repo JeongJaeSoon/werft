@@ -8,6 +8,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import type { SlackNoticeService } from "../../slack-notice-service.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSlackNoticeRoutes } from "./slack-notice.ts";
 
 const createApiApp = recordRouteErrors("routes/surface/slack-notice.test.ts");
@@ -30,12 +31,14 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSlackNoticeRoutes(router, notices as Notices),
   }).request(path, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }

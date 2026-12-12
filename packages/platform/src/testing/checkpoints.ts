@@ -10,6 +10,7 @@ import {
 import type { CheckpointService } from "../checkpoints/checkpoint-service.ts";
 import type { CheckpointFence } from "../checkpoints/ports/checkpoint-store.ts";
 import {
+  type CheckpointChanges,
   type CheckpointOutputObject,
   type CheckpointVerifier,
   checkpointOutputObjects,
@@ -82,6 +83,8 @@ export type CommitCheckpointInput = {
   outputsDigest?: string | null;
   /** The verified manifest's runtime fingerprint, recorded on its row. */
   runtime?: RuntimeFingerprint;
+  /** What git counted the revision changed, recorded beside its row. */
+  changes?: CheckpointChanges | undefined;
 };
 
 export type CommitCheckpointResult =

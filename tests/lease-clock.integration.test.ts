@@ -36,6 +36,10 @@ import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
+import {
+  bearerFor,
+  storedKeys,
+} from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   allowingPolicy,
@@ -157,7 +161,7 @@ integration("worker lease on the monotonic clock end to end", () => {
         },
       });
       const app = createApiApp({
-        authMode: "none",
+        keyStore: storedKeys(db),
         logger,
         registerRoutes: (router) => registerSessionRoutes(router, sessions),
         registerInternalRoutes: (router) =>
@@ -202,7 +206,7 @@ integration("worker lease on the monotonic clock end to end", () => {
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
       },
       body: JSON.stringify({
         agent_release_id: releaseId,
@@ -468,27 +472,22 @@ integration("worker lease on the monotonic clock end to end", () => {
       await until(() => hold !== undefined, "a beat behind the lock", 15_000);
       const releasedAt = await (await (hold as NonNullable<typeof hold>))
         .released;
+      // A beat sent behind the lock stands in line, skipped by each batch
+      // while the row is held, and is written by the first one after.
       await until(
         () =>
           worker.beats.some(
             (b) =>
-              b.sentAt >= releasedAt - 2_000 &&
+              b.sentAt < releasedAt &&
               b.status === 200 &&
               b.answeredAt >= releasedAt,
           ),
-        "a renewal once the row is free",
+        "a beat from behind the lock renewed once the row is free",
         15_000,
       );
 
       expect(worker.seen.lostReason).toBeUndefined();
-      const refused = worker.beats.filter((b) => b.status !== 200);
-      // Each beat behind the lock was answered retryably and soon, not after
-      // the whole wait.
-      expect(refused.length).toBeGreaterThan(0);
-      for (const beat of refused) {
-        expect(beat.status).toBe(503);
-        expect(beat.answeredAt - beat.sentAt).toBeLessThan(5_000);
-      }
+      expect(worker.beats.filter((b) => b.status !== 200)).toEqual([]);
       // Nothing for the reconciler to fence: the lease runs well past now.
       expect(await leaseOf(id)).toBeGreaterThan((await dbNowMs()) + 15_000);
       const [attempt] = await db

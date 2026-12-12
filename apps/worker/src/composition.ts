@@ -22,6 +22,7 @@ import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
+import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
 import { EngineProcesses } from "./engine-processes.ts";
 import {
   extensionBundlePath,
@@ -97,6 +98,8 @@ export function createWorkerHost(
       baseUrl: config.gatewayUrl,
       credential: config.bootstrapNonce,
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
+      egressBind: createEgressBind({ proxy: egressProxyOf(process.env) }),
+      warn: (message, fields) => logger.warn(message, fields),
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
@@ -314,11 +317,8 @@ export function runtimeStart(
       ...(launch.egressReportToken === undefined
         ? {}
         : { egressReportToken: launch.egressReportToken }),
-      // Not in runtimeProfile: the fingerprint must not move with a
-      // variable's value, and a resumed run reads them from its claim again.
-      ...(launch.runtimeConfig.env === undefined
-        ? {}
-        : { userEnvironment: launch.runtimeConfig.env }),
+      // `launch.runtimeConfig.env`, which only an older server sends, is
+      // dropped unread: user variables are retired.
     },
     bindings: {
       ...profile.bindings,

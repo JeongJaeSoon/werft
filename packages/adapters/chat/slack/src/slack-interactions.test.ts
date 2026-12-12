@@ -248,6 +248,7 @@ function deps(): SlackInteractionDeps {
     sessions: {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
+      cleanedUp: async () => null,
       // Every request was asked by the person pressing, in a public channel.
       requestPlace: async () => ({
         workspaceId: WORKSPACE,
@@ -1548,6 +1549,8 @@ describe("the [Start] button on a task the agent proposed", () => {
       {
         agentId: AGENT,
         workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
         teamId: TEAM,
         slackUserId: LINKED,
         channelId: CHANNEL,
@@ -1604,6 +1607,13 @@ describe("the [Start] button on a task the agent proposed", () => {
       expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
     },
   );
+
+  test("a press the starter answers refused adds no line: the starter told the presser why", async () => {
+    proposalStart = "refused";
+    const outcome = await send(press("proposal.start", { p: proposal() }));
+    expect((outcome as { result: string }).result).toBe("proposal:refused");
+    expect(called("ephemeral")).toEqual([]);
+  });
 
   test("a starter that throws reads as cannot start now, told to the presser", async () => {
     proposalStart = new Error("store down");

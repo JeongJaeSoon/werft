@@ -7,7 +7,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// v1-b/G1 (A3): a claimed row carries the scope of the conversation its
+// A claimed row carries the scope of the conversation its
 // session belongs to, read by the server, not by the text.
 
 let client: PGlite;
@@ -141,7 +141,7 @@ describe("claiming an outbox row", () => {
   });
 });
 
-// v1-b/G1b (94S-2213): a card is drawn, and redrawn, in the same scope.
+// A card is drawn, and redrawn, in the same scope.
 describe("a card's conversation scope", () => {
   const room = (channelId: string) =>
     ({ kind: "channel", teamId: "T0ACME", channelId }) as const;

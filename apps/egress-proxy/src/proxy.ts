@@ -1,9 +1,10 @@
 import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { createAdmission } from "./admission.ts";
+import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
+import { createEgressBind } from "./egress-bind.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
@@ -29,7 +30,7 @@ import {
 } from "./proxy-sockets.ts";
 import type { ClientState, Lane, UpstreamAttempt } from "./proxy-state.ts";
 import { resendable } from "./proxy-state.ts";
-import { describe, loggedHost, nameable, reasonPhrase } from "./proxy-words.ts";
+import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import { MAX_CLIENT_HELLO_BYTES, parseClientHelloSni } from "./tls.ts";
@@ -124,10 +125,15 @@ export type EgressProxyOptions = {
    */
   maxConnections?: number;
   /**
-   * From one client, in each line. With as many again waiting, this is
-   * what keeps one worker from holding the proxy's file descriptors.
+   * From one client, in each line: one worker cannot take every slot. Those
+   * past it wait, counted in the wait room.
    */
   maxConnectionsPerClient?: number;
+  /**
+   * Both lines' wait room, `maxConnections` in size unless given; main gives
+   * the one the credential routes wait in too (open-files.ts).
+   */
+  waitRoom?: WaitRoom;
   /**
    * Bytes all connections' queues together may hold. Past it nothing is
    * refused: a peer's bytes that cannot be written at once are queued and
@@ -189,6 +195,7 @@ export async function startEgressProxy(
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
   const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
+  const bindToken = createEgressBind(options.forwardAllow);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
@@ -243,11 +250,19 @@ export async function startEgressProxy(
   // One worker must not be able to spend the global budget on its own, and
   // no work at all may stand between a worker and the control API. Neither
   // line sets a wait: a connection stands until a slot frees or it hangs up.
+  // A waiting connection holds a descriptor, so the two lines together let
+  // as many wait as the work line may open.
+  const waitRoom = options.waitRoom ?? createWaitRoom(maxConnections);
   const lines: Record<Lane, ReturnType<typeof createAdmission>> = {
-    work: createAdmission({ total: maxConnections, perClient: maxPerClient }),
+    work: createAdmission({
+      total: maxConnections,
+      perClient: maxPerClient,
+      waitRoom,
+    }),
     control: createAdmission({
       total: Number.POSITIVE_INFINITY,
       perClient: maxPerClient,
+      waitRoom,
     }),
   };
   const stood: Record<Lane, { connections: number; longestMs: number }> = {
@@ -403,25 +418,13 @@ export async function startEgressProxy(
   }
 
   /**
-   * Answers a connection past the counts that protect the file descriptors,
-   * in the words it always had: as many of its client's already wait as may
-   * be open, or as many in all.
+   * Answers a connection past the waiting that protects the file
+   * descriptors: as many already wait in all as may be open.
    */
   function refuse(socket: Socket<ClientState>): void {
-    const state = socket.data;
-    const line = lines[state.lane];
-    // Every slot taken is the proxy's own limit, said first as it always was.
-    if (!line.taken() && line.full(state.remote)) {
-      logger.warn("Refusing connection over this client's cap", {
-        client: state.remote,
-        lane: state.lane,
-        max_per_client: maxPerClient,
-      });
-      reply(socket, 503, "too many connections from this client");
-      return;
-    }
     logger.warn("Refusing connection over the concurrency cap", {
       max_connections: maxConnections,
+      lane: socket.data.lane,
     });
     reply(socket, 503, "proxy is at its connection limit");
   }
@@ -653,6 +656,11 @@ export async function startEgressProxy(
     const closed = (): boolean => socket.data.phase === "closed";
     if (request.kind === "health") {
       reply(socket, 200, health);
+      return;
+    }
+    if (request.kind === "bind") {
+      const answer = await bindToken(request.proxyAuthorization, state.remote);
+      if (!closed()) reply(socket, answer.status, answer.message, answer.head);
       return;
     }
     if (request.kind === "invalid") {
@@ -1453,17 +1461,9 @@ export async function startEgressProxy(
     message: string,
     head = "",
   ): void {
-    const body = `${message}\n`;
     socket.data.phase = "closed";
     clearHeadTimer(socket.data);
-    socket.end(
-      `HTTP/1.1 ${status} ${reasonPhrase(status)}\r\n` +
-        "content-type: text/plain; charset=utf-8\r\n" +
-        head +
-        `content-length: ${new TextEncoder().encode(body).byteLength}\r\n` +
-        "connection: close\r\n\r\n" +
-        body,
-    );
+    socket.end(plainReply(status, message, head));
   }
 
   logger.info("Egress proxy listening", {

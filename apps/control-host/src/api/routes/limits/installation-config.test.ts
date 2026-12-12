@@ -8,6 +8,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import type { InstallationConfigAdmin } from "../../installation-config.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerInstallationConfigRoutes } from "./installation-config.ts";
 
 const createApiApp = recordRouteErrors(
@@ -65,6 +66,8 @@ const CONFIG: InstallationConfig = {
   turn_yield_enabled: unsaved(true),
   turn_yield_after_sec: unsaved(900),
   conversation_cells: unsaved(16),
+  task_proposal_open_sec: unsaved(86_400),
+  task_proposals_closed_per_pass: unsaved(50),
   session_archive: { available: false, reason: "unversioned" },
 };
 
@@ -74,7 +77,6 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerInstallationConfigRoutes(
         router,
@@ -82,7 +84,10 @@ function request(
       ),
   }).request(PATH, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }

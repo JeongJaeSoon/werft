@@ -519,6 +519,7 @@ describe("PendingRequestRegistry", () => {
           repository_instructions: true,
           agent_memory: true,
           boundary_stop: true,
+          egress_start_bind: true,
         });
       }
     });
