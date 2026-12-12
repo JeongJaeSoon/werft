@@ -7,6 +7,7 @@ import {
   type SessionControl,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerCloseRoutes } from "./close.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/close.test.ts");
@@ -55,14 +56,13 @@ function close(
     },
   });
   const app = createApiApp({
-    authMode: "none",
     registerRoutes: (router) => registerCloseRoutes(router, service),
   });
   return app.request(at, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Owner-Id": "owner-a",
+      Authorization: bearerFor("owner-a"),
       "Idempotency-Key": "key-1",
       ...headers,
     },

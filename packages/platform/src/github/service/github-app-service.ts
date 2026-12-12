@@ -53,6 +53,7 @@ import {
   githubUnavailableOf,
   type PutGitHubAppResult,
 } from "../ports/github-app-store.ts";
+import { githubFailureOf, githubUnavailable } from "./github-failure.ts";
 
 const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
@@ -864,11 +865,11 @@ export function createGitHubAppService(deps: {
           "GitHub did not accept this private key for app_id",
         );
       }
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
+      throw githubUnavailable(
+        githubFailureOf(error),
         "GitHub could not be reached to check the App",
-        undefined,
-        { reason_code: "github_unreachable" },
+        new Date(),
+        "github_unreachable",
       );
     }
     if (profile.appId !== body.app_id) {

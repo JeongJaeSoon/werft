@@ -272,35 +272,30 @@ describe("slackEnvWarnings", () => {
     "MOCK_SLACK_API_URL",
     "MOCK_SLACK_OIDC_ISSUER",
   ] as const;
-  // A value that is part of the warning text itself, such as a setting's name,
-  // shows up in a warning without leaking: it would fail the property falsely,
-  // so it is not generated.
-  const WARNING_TEXT = [
-    "Ignored removed settings: SLACK_OIDC_REDIRECT_URI, SLACK_OIDC_CLIENT_ID, SLACK_OIDC_CLIENT_SECRET, SLACK_API_URL, SLACK_OIDC_ISSUER",
-    "Mock Slack override in use: MOCK_SLACK_API_URL, MOCK_SLACK_OIDC_ISSUER. It is for the mock Slack test stack only; remove it from operational config",
-  ].join("\n");
-  // A value's whole text, and each run of letters and digits in it that the
-  // warning text does not hold anyway: a warning that showed only part of a
-  // value (a URL's host or password, one of its lines) fails as well.
-  const partsOf = (set: string) =>
-    [set, ...(set.match(/[A-Za-z0-9]+/g) ?? [])].filter(
-      (part) => !WARNING_TEXT.includes(part),
-    );
+  const warningsOf = (
+    env: Partial<Record<(typeof SETTINGS)[number], string>>,
+  ) => [
+    ...slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN, ...env, ...TEST_PROFILE }),
+    ...slackApiUrlWarnings({ ...env, ...TEST_PROFILE }),
+  ];
+  // A value can be part of the fixed warning text ("L." in "MOCK_SLACK_API_URL.
+  // It"), so the text is not searched for the value. The warnings are compared
+  // with those of the same settings holding a placeholder: they differ only if
+  // a value, or any part of one, reached the text.
+  const PLACEHOLDER = "\u0001placeholder\u0001";
   const word = fc.stringMatching(/^[a-z0-9-]{1,12}$/);
-  const value = fc
-    .oneof(
-      fc.webUrl({ withQueryParameters: true, withFragments: true }),
-      fc
-        .tuple(word, word, fc.domain())
-        .map(
-          ([user, password, host]) => `https://${user}:${password}@${host}/api`,
-        ),
-      fc
-        .array(fc.string({ minLength: 1 }), { minLength: 2, maxLength: 3 })
-        .map((lines) => lines.join("\n")),
-      fc.string({ minLength: 1 }),
-    )
-    .filter((text) => !WARNING_TEXT.includes(text));
+  const value = fc.oneof(
+    fc.webUrl({ withQueryParameters: true, withFragments: true }),
+    fc
+      .tuple(word, word, fc.domain())
+      .map(
+        ([user, password, host]) => `https://${user}:${password}@${host}/api`,
+      ),
+    fc
+      .array(fc.string({ minLength: 1 }), { minLength: 2, maxLength: 3 })
+      .map((lines) => lines.join("\n")),
+    fc.string({ minLength: 1 }),
+  );
 
   test("no warning carries a value, whatever the settings hold", () => {
     assertProperty(
@@ -313,23 +308,24 @@ describe("slackEnvWarnings", () => {
           { requiredKeys: [] },
         ),
         (env: Partial<Record<(typeof SETTINGS)[number], string>>) => {
-          const text = [
-            ...slackEnvWarnings({
-              CONSOLE_ORIGIN: ORIGIN,
-              ...env,
-              ...TEST_PROFILE,
-            }),
-            ...slackApiUrlWarnings({ ...env, ...TEST_PROFILE }),
-          ].join("\n");
-          for (const set of Object.values(env)) {
-            for (const part of partsOf(set)) {
-              expect(text).not.toContain(part);
-            }
-          }
+          const placeholders = Object.fromEntries(
+            Object.keys(env).map((name) => [name, PLACEHOLDER]),
+          );
+          expect(warningsOf(env)).toEqual(warningsOf(placeholders));
         },
       ),
       {
         examples: [
+          // Found by the daily run (seed 701582428): "L." is in the fixed text
+          // "MOCK_SLACK_API_URL. It is"; "R." is in "MOCK_SLACK_OIDC_ISSUER. It".
+          [
+            {
+              SLACK_OIDC_CLIENT_SECRET: "L.",
+              MOCK_SLACK_API_URL: "https://a.aa/api",
+            },
+          ],
+          [{ MOCK_SLACK_API_URL: "L." }],
+          [{ MOCK_SLACK_OIDC_ISSUER: "R." }],
           [
             {
               SLACK_OIDC_REDIRECT_URI: "https://old.example/canary-redirect",

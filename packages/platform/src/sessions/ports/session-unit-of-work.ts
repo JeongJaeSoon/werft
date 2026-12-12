@@ -7,7 +7,6 @@ import type {
   CountSessionsQuery,
   CountSessionsResponse,
   CreateSessionResponse,
-  EnvRefusal,
   GitHubPolicySource,
   InputOrigin,
   ListSessionsQuery,
@@ -31,6 +30,7 @@ import type {
   CallerLimitDimension,
   Principal,
 } from "../../access-control/index.ts";
+import type { SessionBudget } from "../../limits/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 import type { SessionTitleSource } from "./session-title-store.ts";
 
@@ -40,6 +40,8 @@ export type InputLimits = {
   /** Read by nothing: a session queues every input it is given. */
   queuedInputLimitPerSession?: number;
   storageLimitBytes: number;
+  /** Left out, a person's input does not wake a heavy token use pause. */
+  budget?: SessionBudget;
 };
 
 // A function is asked only for a new input and throws while the limits
@@ -133,11 +135,6 @@ export type AcceptSessionInput = {
   // only a replay of an earlier acceptance goes through, and the check runs
   // before the unbound one.
   notRunnableReason?: "agent_inactive" | "release_unapproved";
-  // The variable names the release's card declares. The accept resolves them
-  // against the agent's and the workspace's variables and keeps the values
-  // with the session. Left out or empty, the session takes none and nothing
-  // about its acceptance changes.
-  envNames?: readonly string[];
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
@@ -174,8 +171,6 @@ export type AcceptSessionResult =
       reason: "agent_inactive" | "release_unapproved";
     }
   | { outcome: "credential_unbound"; receiptId: string }
-  /** A declared name has no value for this agent; no session was created. */
-  | { outcome: "variables_refused"; reason: EnvRefusal; receiptId: string }
   /** A source the input came from was deleted; no session was created. */
   | { outcome: "source_deleted" }
   /** An admin emergency-stopped the agent where the input came from. */
@@ -267,7 +262,7 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   spec: SpecSource | null;
   // What the session has spent; the service turns it into `attention`
   // against the current limit, so a changed limit applies at once.
-  cost_usd: number;
+  spent_usd: number;
   provider_tokens: number;
   // What the claim matches against the catalog, so the service can say the
   // catalog no longer allows it. Never exposed: the URL may embed

@@ -24,7 +24,6 @@ import {
   type PushSource,
   pushReceiptActor,
   refused,
-  requireVerified,
   settled,
 } from "./push-decision.ts";
 
@@ -120,7 +119,6 @@ export function createPushRequestService(deps: {
         pullRequest?: unknown;
       },
     ) {
-      requireVerified(actor);
       const sessionId = rawSessionId.toLowerCase();
       await requireSession(actor, "session.submit", sessionId);
       const judged = await judgeTarget(actor.ownerId, sessionId, input.body);
@@ -269,7 +267,6 @@ export function createPushRequestService(deps: {
       rawSessionId: string,
       input: { idempotencyKey: string; body?: CreatePushRequestRequest },
     ): Promise<PushRequest> {
-      requireVerified(actor);
       const sessionId = rawSessionId.toLowerCase();
       const body = input.body ?? {};
       await requireSession(actor, "session.submit", sessionId);
@@ -373,7 +370,6 @@ export function createPushRequestService(deps: {
       actor: PushActor,
       sessionId: string,
     ): Promise<ListPushRequestsResponse> {
-      requireVerified(actor);
       await requireSession(actor, "session.read", sessionId);
       const items = await store.list(actor.ownerId, sessionId);
       if (items === null) {
@@ -387,7 +383,6 @@ export function createPushRequestService(deps: {
       sessionId: string,
       pushRequestId: string,
     ): Promise<PushRequest> {
-      requireVerified(actor);
       await requireSession(actor, "session.read", sessionId);
       const request = await store.get(actor.ownerId, sessionId, pushRequestId);
       if (request === null) {
@@ -402,7 +397,6 @@ export function createPushRequestService(deps: {
       sessionId: string,
       ref: { pushRequestId: string } | { pushIntentId: string },
     ): Promise<PushRequestSnapshot> {
-      requireVerified(actor);
       await requireSession(actor, "session.read", sessionId);
       const snapshot = await store.snapshot(actor.ownerId, sessionId, ref);
       if (snapshot === null) {

@@ -17,11 +17,16 @@ import {
 } from "@werft-ai/contracts";
 import {
   connectionModels,
+  connectionNetworkOf,
   connectionOf,
   type SessionCatalog,
   SMALL_CALL_PATH,
 } from "../catalog/index.ts";
-import { type BudgetRoot, meteredCallReserve } from "../limits/index.ts";
+import {
+  type BudgetRoot,
+  chargedOn,
+  meteredCallReserve,
+} from "../limits/index.ts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import { hashToken } from "../token-hash.ts";
 import type { ConversationTurnSurfaceSubject } from "./conversation-tasks.ts";
@@ -261,7 +266,10 @@ export function createConversationCalls(deps: {
       path: CONVERSATION_CALL_PATH,
       reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
       unmetered,
-      pricedBy: unmetered ? "unmetered" : reserve.pricedBy,
+      pricedBy: chargedOn(reserve, {
+        unmetered,
+        network: connectionNetworkOf(connection),
+      }).pricedBy,
       ttlMs,
     });
     if (issued.outcome !== "issued") return issued;
@@ -363,6 +371,7 @@ export function createConversationCalls(deps: {
       surfaceSubject: ConversationTurnSurfaceSubject | null;
       /** The mention's earlier try this turn tries again. */
       retryOf?: ConversationTurnId;
+      traceContext?: string;
       carried?: {
         posts: readonly string[];
         mentions: readonly string[];

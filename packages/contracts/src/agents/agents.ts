@@ -1,5 +1,5 @@
 import { z } from "zod";
-
+import { costUsdSchema } from "../domain/cost.ts";
 import {
   AGENT_GITHUB_ACTIONS_ALLOW_MAX,
   AGENT_GITHUB_REF_MAX_LENGTH,
@@ -29,6 +29,7 @@ import {
   paginationQuerySchema,
   privateChannelsPendingSchema,
   receiptIdSchema,
+  sessionIdSchema,
   sha256HexSchema,
   timestampSchema,
   userIdSchema,
@@ -1188,6 +1189,20 @@ export const agentSummarySchema = z
      * the clock parked that no one has answered yet.
      */
     parked_wait_count: z.number().int().nonnegative(),
+    // Absent from a server older than them. The cost sums the visible sessions
+    // created in the FLEET_COST_DAYS before today's 00:00 UTC; the task is the
+    // newest running or needing input; the count, requests the caller may answer.
+    cost_usd: costUsdSchema.optional(),
+    current_task: z
+      .object({ session_id: sessionIdSchema, title: z.string().nullable() })
+      .strict()
+      .nullable()
+      .optional(),
+    awaiting_me_count: z.number().int().nonnegative().optional(),
+    awaiting_me_more: z.boolean().optional().meta({
+      description:
+        "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
+    }),
     /**
      * The first thing the agent's Slack tab asks a person to do, or null
      * when it asks nothing (no app, or one that is set up). Not installed:

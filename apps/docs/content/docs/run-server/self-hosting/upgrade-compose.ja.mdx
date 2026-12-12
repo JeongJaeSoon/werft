@@ -175,6 +175,16 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - 試験スタックは同じサービスに `INSTALLATION_PROFILE=test` を渡します。リポジトリの `infra/compose.mock-slack.yml` と `tests/e2e/compose.yml` はすでに渡しています。`test` では以前どおり起動時に警告を一行出すだけです。
 - chart は区分(`config.installation.profile`)を api にだけ渡します。slack pod に `MOCK_SLACK_API_URL` を入れると、chart の区分が `test` でも slack pod は起動しません。
 
+<a id="한-턴의-도구-호출-수-상한을-지운-릴리스" />
+### 1 ターンのツール呼び出し数の上限を削除したリリース
+
+このリリースから、worker はセッション turn のツール呼び出し数を数えません。500 回を超える呼び出しで turn を `failed(tool_call_limit)` として打ち切ることはなくなり、scheduler は `WORKER_MAX_TURN_TOOL_CALLS` を読まず、worker にも渡しません。長い turn は turn 時間(`WORKER_MAX_TURN_SEC`)が過ぎると次のツールの前で止まり、次の turn に続きます。出力なしで止まった turn は `turn_stall_after_sec` が終わらせ、費用は `session_cost_limit_usd` が抑えます。migration はありません。
+
+- Compose は `infra/compose.core.yml` がこの値をもう渡さないので、インストールの env ファイルから行を消すだけです。残しても scheduler には届かず、警告も出ません。自分の override ファイルで scheduler の `environment` に直接入れていた場合は、その行も消します。残っていると、scheduler は起動時に `Ignored removed settings: WORKER_MAX_TURN_TOOL_CALLS` の警告を一度だけ出します。値は出力せず、動作にも使わず、範囲外の値でも起動は止まりません。
+- Kubernetes は values の `worker.maxTurnToolCalls` を chart が読まないので削除します。残してもレンダーに影響はありません。`scheduler.extraEnv` にこの名前を入れていた場合は削除します。残っていると、上と同じ警告を一度だけ出します。
+- アップグレードの間、以前の worker イメージですでに動いている worker は、起動時に受け取った値(既定 500)で数え続けます。新しく起動する worker からは数えません。
+- **ロールバック。** 以前の release ファイルで `upgrade` をもう一度呼びます。戻した scheduler は、値がなければ既定の 500 で再び数えます。すでに `tool_call_limit` で打ち切られた turn は、どのリリースでも同じように読めて表示されます。
+
 <a id="egress-proxy의-메모리-상한이-늘어난-릴리스" />
 ### egress proxy のメモリ上限が増えたリリース
 

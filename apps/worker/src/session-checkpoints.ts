@@ -113,7 +113,7 @@ const PART_READ_BYTES = 1024 * 1024;
 const DOWNLOAD_CONCURRENCY = 8;
 /**
  * An object-store operation needed at startup is redone after 1s, doubling to
- * 30s, until the startup budget (`WORKER_STARTUP_TIMEOUT_SEC`) stops it.
+ * 30s, until the startup budget (`WORKER_TIMEOUTS.startupTimeoutMs`) stops it.
  */
 const STORE_RETRY_FIRST_MS = 1_000;
 const LONGEST_RETRY_WAIT_MS = 30_000;

@@ -19,8 +19,8 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { startAddressReports } from "./address-reports.ts";
-import { connectionNetworkCheck } from "./connection-network.ts";
-import { createInstallationHosts } from "./installation-hosts.ts";
+import { connectionNetworkCheck } from "./installation/connection-network.ts";
+import { createInstallationHosts } from "./installation/installation-hosts.ts";
 
 // The second window of the recheck, on the rows themselves: a reconciler
 // replica at 172.30.0.13 goes, and a container that reports nothing comes
