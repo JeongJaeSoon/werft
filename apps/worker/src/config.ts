@@ -312,8 +312,8 @@ function required(value: string | undefined, name: string): string {
 function url(value: string, name: string): string {
   try {
     return new URL(value).toString().replace(/\/$/, "");
-  } catch {
-    throw new Error(`${name} ${value} is not a URL`);
+  } catch (error) {
+    throw new Error(`${name} ${value} is not a URL`, { cause: error });
   }
 }
 

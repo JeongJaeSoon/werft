@@ -37,8 +37,8 @@ export function parseImageRuntime(text: string): ImageRuntime {
   let value: unknown;
   try {
     value = JSON.parse(text);
-  } catch {
-    throw new Error("image runtime is not JSON");
+  } catch (error) {
+    throw new Error("image runtime is not JSON", { cause: error });
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("image runtime must be a JSON object");

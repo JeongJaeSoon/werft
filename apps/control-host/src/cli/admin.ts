@@ -154,6 +154,7 @@ export async function bootstrapOwner(
   } catch (error) {
     throw new Error(
       `--out ${path}: ${messageOf(error)} (the file must not exist yet)`,
+      { cause: error },
     );
   }
   let issued: Awaited<ReturnType<typeof issueSetupToken>> = null;

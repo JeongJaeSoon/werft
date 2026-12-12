@@ -304,8 +304,8 @@ function jsonSetting(
   if (raw === null) return fallback;
   try {
     return JSON.parse(raw);
-  } catch {
-    throw new Error(`${name} is not valid JSON`);
+  } catch (error) {
+    throw new Error(`${name} is not valid JSON`, { cause: error });
   }
 }
 

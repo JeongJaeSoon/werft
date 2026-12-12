@@ -3,8 +3,8 @@ import { isIP } from "node:net";
 export function checkGatewayUrl(raw: string): void {
   try {
     new URL(raw);
-  } catch {
-    throw new Error(`WORKER_GATEWAY_URL ${raw} is not a URL`);
+  } catch (error) {
+    throw new Error(`WORKER_GATEWAY_URL ${raw} is not a URL`, { cause: error });
   }
 }
 

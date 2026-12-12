@@ -1148,16 +1148,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       });
     } catch (error) {
       if (isOwnershipLost(error)) throw error;
-      if (preparation.reason === "mirror_error") {
-        throw new Error(
-          `The transcript mirror failed and the gateway did not record it: ${describe(error)}`,
-        );
-      }
-      // It holds new turns back too, so it has to land as well.
-      if (isTranscriptLimit(preparation.reason)) {
-        throw new Error(
-          `The transcript is past its limits and the gateway did not record it: ${describe(error)}`,
-        );
+      const unrecorded =
+        preparation.reason === "mirror_error"
+          ? "The transcript mirror failed"
+          : isTranscriptLimit(preparation.reason)
+            ? "The transcript is past its limits"
+            : null;
+      // A transcript limit holds new turns back too, so it has to land as well.
+      if (unrecorded !== null) {
+        const told = `${unrecorded} and the gateway did not record it`;
+        throw new Error(`${told}: ${describe(error)}`, { cause: error });
       }
       log.warn("worker.checkpoint.report_failed", {
         reason: describe(error),

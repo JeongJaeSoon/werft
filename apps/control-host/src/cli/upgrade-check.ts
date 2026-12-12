@@ -316,6 +316,7 @@ function deployedImages(
     } catch (error) {
       throw new Error(
         `UPGRADE_DEPLOYED_WORKER_IMAGES: ${(error as Error).message}`,
+        { cause: error },
       );
     }
   }
@@ -357,8 +358,8 @@ function approvedSessions(text: string): string[] {
   let value: unknown;
   try {
     value = JSON.parse(text);
-  } catch {
-    throw new Error("UPGRADE_APPROVED_SESSIONS is not JSON");
+  } catch (error) {
+    throw new Error("UPGRADE_APPROVED_SESSIONS is not JSON", { cause: error });
   }
   if (
     !Array.isArray(value) ||

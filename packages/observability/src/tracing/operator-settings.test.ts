@@ -250,6 +250,31 @@ describe("tenant headers file", () => {
       settings({ TRACE_TENANT_HEADERS_FILE: "/nonexistent/secret-dir/h.json" }),
     ).toThrow("TRACE_TENANT_HEADERS_FILE cannot be read");
   });
+
+  // Bun prints a cause's own fields: a JSON SyntaxError quotes the word it
+  // stopped at, and a file system error keeps the path.
+  test.each([
+    [
+      "is not valid JSON",
+      () => headersFile('{"w": {"Authorization": FAKE_SECRET_JSON}}'),
+    ],
+    ["cannot be read", () => "/nonexistent/FAKE_SECRET_DIR/h.json"],
+  ])(
+    "a file that %s is kept out of the error, its cause and its printout",
+    (refusal, file) => {
+      let thrown: unknown;
+      try {
+        settings({ TRACE_TENANT_HEADERS_FILE: file() });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      const error = thrown as Error;
+      expect(error.message).toBe(`TRACE_TENANT_HEADERS_FILE ${refusal}`);
+      for (const shown of [Bun.inspect(error.cause), Bun.inspect(error)])
+        expect(shown).not.toContain("FAKE_SECRET");
+    },
+  );
 });
 
 describe("secrets never reach a log line", () => {

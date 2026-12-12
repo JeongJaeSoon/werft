@@ -113,8 +113,8 @@ export function workerImageListFromEnv(
   let value: unknown;
   try {
     value = JSON.parse(text);
-  } catch {
-    throw new Error("WORKER_IMAGES is not JSON");
+  } catch (error) {
+    throw new Error("WORKER_IMAGES is not JSON", { cause: error });
   }
   if (!Array.isArray(value) || value.length === 0) {
     throw new Error("WORKER_IMAGES must be a non-empty JSON array");
@@ -264,7 +264,7 @@ export function readRuntime(name: string, value: string): ImageRuntime {
   try {
     return parseImageRuntime(value);
   } catch (error) {
-    throw new Error(`${name}: ${(error as Error).message}`);
+    throw new Error(`${name}: ${(error as Error).message}`, { cause: error });
   }
 }
 

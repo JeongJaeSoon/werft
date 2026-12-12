@@ -107,8 +107,10 @@ function parseHeaderList(
     let value: string;
     try {
       value = decodeURIComponent(pair.slice(at + 1).trim());
-    } catch {
-      throw new Error(`${key} has an undecodable value for ${name}`);
+    } catch (error) {
+      throw new Error(`${key} has an undecodable value for ${name}`, {
+        cause: error,
+      });
     }
     if (!validHeaderValue(value)) {
       throw new Error(`${key} has an invalid value for ${name}`);

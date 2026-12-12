@@ -1896,6 +1896,49 @@ export async function errorMessageSearches(repo: string): Promise<Counts> {
   return tally(found);
 }
 
+/**
+ * E4: a catch that throws a new Error without `{ cause }`, per product file
+ * from the repository root. The baseline is the catches whose cause would
+ * carry a value they keep out on purpose (a URL that may hold a credential, a
+ * secrets file).
+ */
+export async function rethrowsWithoutCause(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  const inCatch = (node: ts.Node) => {
+    for (let at = node.parent; at; at = at.parent) {
+      if (ts.isCatchClause(at)) return true;
+      if (ts.isFunctionLike(at)) return false;
+    }
+    return false;
+  };
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          !ts.isNewExpression(node) ||
+          !ts.isThrowStatement(node.parent) ||
+          node.expression.getText(source) !== "Error" ||
+          !inCatch(node)
+        )
+          return;
+        const options = node.arguments?.[1];
+        const passed =
+          options !== undefined &&
+          (!ts.isObjectLiteralExpression(options) ||
+            options.properties.some(
+              (property) => property.name?.getText(source) === "cause",
+            ));
+        if (!passed) found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
 const TOOL_HANDLERS_FILE =
   "packages/platform/src/action/tools/github-handlers.ts";
 
@@ -5109,6 +5152,45 @@ describe("architecture", () => {
           "packages/testkit/src/kit.ts": 'if (error.message.includes("x")) {}',
         },
         errorMessageSearches,
+      ),
+    ).toEqual({ "packages/a/src/bad.ts": 4 });
+  });
+
+  test("E4: no catch drops the error it throws over beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E4",
+        await rethrowsWithoutCause(root),
+        baselineCounts("rethrowsWithoutCause"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E4 counts a catch's new Error without a cause, and not one with it, one outside a catch, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    const bare = 'try {} catch { throw new Error("bad"); }';
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            bare,
+            'try {} catch (error) { throw new Error("bad"); }',
+            'try {} catch (error) { throw new Error("bad", { retry: 1 }); }',
+            'try {} catch (e) { if (e) { throw new Error("bad"); } }',
+            'try {} catch (error) { throw new Error("ok", { cause: error }); }',
+            'try {} catch (cause) { throw new Error("ok", { cause }); }',
+            'try {} catch (error) { throw new OtherError("ok"); }',
+            'try {} catch { const f = () => { throw new Error("ok"); }; }',
+            'throw new Error("ok");',
+          ].join("\n"),
+          "packages/a/src/bad.test.ts": bare,
+          "packages/a/src/testing/fake.ts": bare,
+          "packages/testkit/package.json": manifestOf("testkit"),
+          "packages/testkit/src/kit.ts": bare,
+        },
+        rethrowsWithoutCause,
       ),
     ).toEqual({ "packages/a/src/bad.ts": 4 });
   });
