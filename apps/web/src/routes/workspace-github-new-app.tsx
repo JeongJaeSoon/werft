@@ -303,6 +303,8 @@ const FAILURES = {
   author_app_changed: "github.newApp.changed",
   store_failed: "github.newApp.storeFailed",
   github_unreachable: "github.saveUnreachable",
+  github_refused: "github.saveRefused",
+  github_api_base: "github.saveApiBase",
 } as const;
 
 export const failureText = (t: Translate, error: ApiError, role?: string) =>

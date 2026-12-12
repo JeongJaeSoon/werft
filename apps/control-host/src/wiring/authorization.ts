@@ -19,6 +19,7 @@ import { isStorageUnavailable } from "../api/app.ts";
 import type { SlackChannelMembers } from "./chat-slack.ts";
 import {
   type SecretStoreSource,
+  slackApiOptions,
   wireSlackChannelMembers,
 } from "./slack-api.ts";
 
@@ -30,11 +31,10 @@ import {
 export function wireAuthorization(deps: {
   db: Database;
   apiUrl: string;
+  fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   logger: StructuredLogger;
-  /** False when the API takes every caller as signed in (AUTH_MODE=none). */
-  identity: boolean;
 }): {
   authorization: ReturnType<typeof createAuthorizationPolicy>;
   channelMembers: SlackChannelMembers;
@@ -42,7 +42,7 @@ export function wireAuthorization(deps: {
   const { db, logger } = deps;
   const members = createPostgresChannelMemberStore(db);
   const channelMembers = wireSlackChannelMembers({
-    apiUrl: deps.apiUrl,
+    ...slackApiOptions(deps),
     appStore: deps.appStore,
     secrets: deps.secrets,
     store: members,
@@ -50,7 +50,7 @@ export function wireAuthorization(deps: {
     logger,
   });
   const authorization = createAuthorizationPolicy({
-    ...(deps.identity ? { identity: createDatabaseIdentityReader(db) } : {}),
+    identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
     credentials: createPostgresCredentialBindingStore(db),
     slackGuests: createPostgresSlackGuestSetting(db),

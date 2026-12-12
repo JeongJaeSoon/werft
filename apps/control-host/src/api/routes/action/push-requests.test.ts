@@ -155,7 +155,6 @@ function app(
   options: {
     store?: Partial<PushRequestStore>;
     source?: PushSourceResult;
-    authMode?: "none";
     startedBy?: string | null;
   } = {},
 ) {
@@ -192,6 +191,7 @@ function app(
           creatorUserId: options.startedBy ? null : ISSUER,
           creatorApiKeyId: options.startedBy ?? null,
         }),
+        cleanedUp: async () => null,
       },
     }),
     store,
@@ -205,7 +205,6 @@ function app(
     },
   });
   const api = createApiApp({
-    authMode: options.authMode ?? "api-key",
     keyStore: {
       async find(hash) {
         const token = [...Object.keys(KEYS), PERSONAL].find((candidate) =>
@@ -569,28 +568,6 @@ describe("push request routes", () => {
         git_commit: COMMIT,
       });
       expect(response.status).toBe(404);
-    }
-    expect(target.seen).toEqual({ created: [], refusals: [] });
-  });
-
-  test("an unverified caller (AUTH_MODE=none) requests nothing and writes nothing", async () => {
-    const target = app({ authMode: "none" });
-    for (const response of [
-      target.api.request(`/v1/sessions/${SESSION}/push-requests`, {
-        method: "POST",
-        headers: {
-          "X-Owner-Id": "owner-a",
-          "Idempotency-Key": "key-1",
-          "Content-Type": "application/json",
-        },
-        body: "{}",
-      }),
-    ]) {
-      expect(await errorOf(response)).toEqual({
-        status: 403,
-        code: "FORBIDDEN",
-        details: { refusal: "unverified_principal" },
-      });
     }
     expect(target.seen).toEqual({ created: [], refusals: [] });
   });

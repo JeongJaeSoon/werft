@@ -20,8 +20,6 @@ import {
   EmptyState,
   formatRelativeTime,
   Link,
-  NativeSelect,
-  NativeSelectOption,
   Page,
   Section,
   Skeleton,
@@ -40,6 +38,7 @@ import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
+import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { ACHIEVEMENT_STATE_BADGE } from "./session-achievements.tsx";
 
@@ -166,7 +165,7 @@ export function AchievementsScreen() {
     >
       <PrivateChannelsPending pending={privateChannelsPending(figures.data)} />
       <div className="flex flex-wrap gap-2">
-        <Filter
+        <SelectFilter
           label={t("achievements.filter.period")}
           value={period}
           onChange={(next) => setPeriod(next as AchievementPeriod)}
@@ -177,7 +176,7 @@ export function AchievementsScreen() {
               : t("achievements.filter.days", { days: choice }),
           ])}
         />
-        <Filter
+        <SelectFilter
           label={t("achievements.filter.agent")}
           value={agentId}
           onChange={setAgentId}
@@ -188,7 +187,7 @@ export function AchievementsScreen() {
             ),
           ]}
         />
-        <Filter
+        <SelectFilter
           label={t("achievements.filter.type")}
           value={typeId}
           onChange={setTypeId}
@@ -199,7 +198,7 @@ export function AchievementsScreen() {
             ),
           ]}
         />
-        <Filter
+        <SelectFilter
           label={t("achievements.filter.category")}
           value={categoryId}
           onChange={setCategoryId}
@@ -541,32 +540,4 @@ function FileChanges({
 function pullRequestName(link: string): string {
   const [, owner, repo, , number] = new URL(link).pathname.split("/");
   return `${owner}/${repo}#${number}`;
-}
-
-function Filter({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  readonly label: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-  readonly options: readonly (readonly [string, string])[];
-}) {
-  return (
-    <div className="min-w-35 max-w-85 *:w-full max-md:min-w-0 max-md:flex-[1_1_140px]">
-      <NativeSelect
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map(([option, text]) => (
-          <NativeSelectOption key={option} value={option}>
-            {text}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </div>
-  );
 }

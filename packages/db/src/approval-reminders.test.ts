@@ -40,9 +40,12 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { cleanupKeepOf } from "./sessions/cleanup-keep.ts";
+import { closeWithoutSurface } from "./sessions/close-participation.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
+import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -666,6 +669,32 @@ describe("the agent's summary for the admin home", () => {
       .where(eq(pendingRequests.sessionId, w.sessionId));
     expect(await count()).toBe(0);
   });
+
+  test("does not count a session the cleanup of unused sessions hid, and counts it again once restored", async () => {
+    const w = await world({ channel: "web", thread: false });
+    const count = async () =>
+      (
+        await agentSummaries(db, w.workspaceId, [w.agentId], {
+          userId: w.admin,
+          apiKeyId: null,
+        })
+      ).get(w.agentId)?.parked_wait_count;
+    expect(await count()).toBe(1);
+    for (const state of ["deleted", "purging", "purged"] as const) {
+      await seedSessionCleanup(db, {
+        sessionId: w.sessionId,
+        workspaceId: w.workspaceId,
+        state,
+      });
+      expect(await count(), state).toBe(0);
+    }
+    await seedSessionCleanup(db, {
+      sessionId: w.sessionId,
+      workspaceId: w.workspaceId,
+      state: "restored",
+    });
+    expect(await count()).toBe(1);
+  });
 });
 
 describe("who sees the admin home's parked count", () => {
@@ -892,6 +921,39 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
       "carry_on",
       "carry_on",
     ]);
+  });
+
+  test("a request held past its expiry keeps no session from the cleanup, so the open lists leave it out while the cleanup hides its session", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(pendingRequests.sessionId, w.sessionId));
+    await asked(w.sessionId);
+    const owner = w.workspaceId;
+    const store = createPostgresPendingRequests(db);
+    const listed = async () => [
+      ((await store.listOpen(owner, w.sessionId)) ?? []).length,
+      (await store.listOpenAcross(owner, 10)).length,
+    ];
+    expect(await listed()).toEqual([2, 2]);
+    expect(await cleanupKeepOf(db, w.sessionId, closeWithoutSurface)).toBe(
+      "none",
+    );
+    for (const state of ["deleted", "purging", "purged"] as const) {
+      await seedSessionCleanup(db, {
+        sessionId: w.sessionId,
+        workspaceId: owner,
+        state,
+      });
+      expect(await listed(), state).toEqual([0, 0]);
+    }
+    await seedSessionCleanup(db, {
+      sessionId: w.sessionId,
+      workspaceId: owner,
+      state: "restored",
+    });
+    expect(await listed()).toEqual([2, 2]);
   });
 });
 

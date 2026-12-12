@@ -3,6 +3,7 @@ import {
   NOT_FOUND,
   SessionServiceError,
 } from "../../access-control/index.ts";
+import { installationHostsRetry } from "../ports/installation-hosts.ts";
 import { WorkspaceMcpRemoteError } from "./remote.ts";
 
 export const refused = (reasonCode: string, message: string) =>
@@ -13,10 +14,14 @@ export const refused = (reasonCode: string, message: string) =>
 /** A refusal from the remote server, by what the admin can do about it. */
 function remoteRefusal(error: WorkspaceMcpRemoteError): SessionServiceError {
   if (error.reason === "installation_hosts_pending") {
+    // The outbound refusal names no cause. Most often a component is still
+    // starting and a second mends it, but a refused database function or a
+    // deployment whose proxy addresses are not wired lands here too, and
+    // asking again changes nothing there.
     return new SessionServiceError(
       "BACKEND_UNAVAILABLE",
       error.message,
-      undefined,
+      installationHostsRetry(undefined),
       { reason_code: error.reason },
     );
   }

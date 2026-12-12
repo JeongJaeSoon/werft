@@ -17,6 +17,7 @@ import { reconcileNetworks, terminateOrphans } from "./orphans.ts";
 import {
   messageOf,
   type PassContext,
+  PassStarts,
   refOf,
   storedSpecOf,
 } from "./pass-context.ts";
@@ -292,6 +293,7 @@ async function pass(
     now,
     options,
     replacementLimit: options.replacementLimit ?? DEFAULT_REPLACEMENT_LIMIT,
+    starts: new PassStarts(),
     stopDeadlineMs: options.stopDeadlineMs ?? DEFAULT_STOP_DEADLINE_MS,
     store,
     summary,
@@ -299,39 +301,49 @@ async function pass(
     workerLimitsUnread: limits.unread,
   };
 
-  // 1. Reconcile rows against the provider: a missing resource is re-ensured
-  // from the stored intent, an exited one is recorded and reclaimed, and one
-  // with a kill intent is torn down.
-  await reconcileRows(ctx);
-  // Every kill intent had its chance this pass; what is still unconfirmed
-  // past the deadline is reported to its caller as unknown, not as pending.
-  summary.terminationsOverdue = await store.markOverdueTerminations({
-    now: now(),
-    deadlineMs: TERMINATE_DEADLINE_MS,
-  });
-
-  // 2. Resources nobody owns: provider resources without a matching row are
-  // logged and terminated, then isolation resources whose execution is gone
-  // are removed and the ones that lost their attachments repaired. Before
-  // admission, so a launch never waits on an address pool held by a leak.
-  await terminateOrphans(ctx);
-  await reconcileNetworks(options, summary);
-
-  // 3. Fill free slots: reserve (commit) then ensure, never inside the
-  // transaction. Limits that cannot be read stop only the launches; what is
-  // running is still stopped and reclaimed.
-  if (limits.unread) {
-    logger.warn("Launches skipped: the worker limits cannot be read", {
-      setting: limits.key,
+  try {
+    // 1. Reconcile rows against the provider: a missing resource is
+    // re-ensured from the stored intent, an exited one is recorded and
+    // reclaimed, and one with a kill intent is torn down. A rebuild's start
+    // may still be out through steps 2 and 3.
+    await reconcileRows(ctx);
+    // Every kill intent had its chance this pass; what is still unconfirmed
+    // past the deadline is reported to its caller as unknown, not as pending.
+    summary.terminationsOverdue = await store.markOverdueTerminations({
+      now: now(),
+      deadlineMs: TERMINATE_DEADLINE_MS,
     });
-  } else {
-    await fillSlots(ctx).catch((error: unknown) => {
-      if (!(error instanceof InstallationConfigUnavailableError)) throw error;
-      logger.warn("Launches skipped: the session limits cannot be read", {
-        setting: error.key,
+
+    // 2. Resources nobody owns: provider resources without a matching row
+    // are logged and terminated, then isolation resources whose execution is
+    // gone are removed and the ones that lost their attachments repaired.
+    // Before admission, so a launch never waits on an address pool held by a
+    // leak.
+    await terminateOrphans(ctx);
+    await reconcileNetworks(options, summary);
+
+    // 3. Fill free slots: reserve (commit) then ensure, never inside the
+    // transaction. Limits that cannot be read stop only the launches; what
+    // is running is still stopped and reclaimed.
+    if (limits.unread) {
+      logger.warn("Launches skipped: the worker limits cannot be read", {
+        setting: limits.key,
       });
-    });
+    } else {
+      await fillSlots(ctx).catch((error: unknown) => {
+        if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+        logger.warn("Launches skipped: the session limits cannot be read", {
+          setting: error.key,
+        });
+      });
+    }
+  } finally {
+    // However the steps ended, every start out answers before the pass goes
+    // on or lets its lock go: none writes after the pass is over.
+    await ctx.starts.settled();
   }
+  // A rebuild that threw for the lock did so where no step saw it.
+  if (ctx.starts.stopped) lock.throwIfAborted();
 
   // 4. Workspaces of sessions nothing will come back to are reclaimed. Last,
   // so a slow daemon listing never delays a launch.
