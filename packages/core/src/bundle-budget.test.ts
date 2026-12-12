@@ -128,9 +128,11 @@ async function measureBase(): Promise<Sizes | undefined> {
 }
 
 let base: Promise<Sizes | undefined> | undefined;
+const checkedEntries: string[] = [];
 
 for (const [entry, file] of Object.entries(packageJson.exports)) {
   test(`${entry} grows at most ${PR_GROWTH_BYTES} bytes gzip over main`, async () => {
+    checkedEntries.push(entry);
     const bytes = await gzipBytes(coreDir, file);
     base ??= measureBase();
     const sizes = await base;
@@ -204,3 +206,56 @@ test("an entry at its release total passes and one byte over fails", () => {
 test("an entry with no release total counts from zero", () => {
   expect(overTotal({ "./new": 1 })).toEqual(["./new"]);
 });
+
+// The release script, run as the release gate runs it but with totals handed
+// in: far above any size, or one entry's down to a single byte.
+const releaseScript = join(repoRoot, ".github", "scripts", "bundle-size.ts");
+const { exports: exportMap } = (await Bun.file(
+  join(coreDir, "package.json"),
+).json()) as { exports: Record<string, string> };
+const exportedEntries = Object.keys(exportMap).sort();
+const roomy = Object.fromEntries(
+  exportedEntries.map((entry) => [entry, 1_000_000_000]),
+);
+
+async function releaseScriptRun(totals: Record<string, number>) {
+  const result = await run(
+    [process.execPath, releaseScript, JSON.stringify(totals)],
+    repoRoot,
+  );
+  const measured = [...result.out.matchAll(/^bundle total (\S+):/gm)]
+    .map((match) => match[1] ?? "")
+    .sort();
+  return { ...result, measured };
+}
+
+let roomyRun: ReturnType<typeof releaseScriptRun> | undefined;
+
+test("the release script exits 0 when every entry is within its total", async () => {
+  roomyRun ??= releaseScriptRun(roomy);
+  const result = await roomyRun;
+  expect(result.err).not.toContain("::error::");
+  expect(result.code).toBe(0);
+}, 600_000);
+
+test("the release script exits 1 and names every entry that is over its total", async () => {
+  const result = await releaseScriptRun(
+    Object.fromEntries(exportedEntries.map((entry) => [entry, 1])),
+  );
+  const error = result.err
+    .split("\n")
+    .find((line) =>
+      line.startsWith("::error::core bundle over its release total: "),
+    );
+  const named = [...(error ?? "").matchAll(/(\S+) \d+ > 1(?:,|$)/g)]
+    .map((match) => match[1])
+    .sort();
+  expect(named).toEqual(exportedEntries);
+  expect(result.code).toBe(1);
+}, 600_000);
+
+test("the pull request check and the release script measure every export entry of core", async () => {
+  roomyRun ??= releaseScriptRun(roomy);
+  expect(checkedEntries.sort()).toEqual(exportedEntries);
+  expect((await roomyRun).measured).toEqual(exportedEntries);
+}, 600_000);

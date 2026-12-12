@@ -5,7 +5,7 @@ import {
   type EgressDestinationNetworkCheck,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../app.ts";
-import { freshLookup } from "../installation-hosts.ts";
+import { freshLookup } from "../installation/installation-hosts.ts";
 import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 import { registerEgressDestinationRoutes } from "../routes/workers/egress-destinations.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
