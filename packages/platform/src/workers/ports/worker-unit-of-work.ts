@@ -132,7 +132,7 @@ export type WorkerBinding = {
   // The combination the launch was reserved under; absent when it assumed
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
-  launchRuntime?: ImageRuntime;
+  launchRuntime?: ImageRuntime | undefined;
 };
 
 export type ClaimInput = {

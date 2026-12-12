@@ -1626,8 +1626,7 @@ function withLaunchRuntime(
   launch: typeof workerLaunches.$inferSelect,
 ): WorkerBinding {
   const launchRuntime = launchRuntimeOf(launch);
-  const launched = { ...binding, launchedAt: launch.createdAt };
-  return launchRuntime ? { ...launched, launchRuntime } : launched;
+  return { ...binding, launchedAt: launch.createdAt, launchRuntime };
 }
 
 /**
