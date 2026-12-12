@@ -143,8 +143,11 @@ integration("the M1 judgment runner on PostgreSQL", () => {
   const reply = async () =>
     hold(await channel(), `${2000 + ++replySeq}.000001`, "m1_engaged");
 
-  /** A judge taking `delayMs` a call, counting the calls running by grade. */
-  function slowJudge(delayMs: number) {
+  /**
+   * A judge taking `hold` a call (milliseconds, or until a promise settles),
+   * counting the calls running by grade.
+   */
+  function slowJudge(hold: number | Promise<void>) {
     const started = Date.now();
     const running = { batch: 0, reply: 0 };
     const most = { all: 0, reply: 0 };
@@ -161,7 +164,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
           atMs: Date.now() - started,
         });
         try {
-          await sleep(delayMs);
+          await (typeof hold === "number" ? sleep(hold) : hold);
           return {
             record: {
               verdict: {
@@ -185,7 +188,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
         }
       },
     } as unknown as M1Judge;
-    return { judge, most, calls };
+    return { judge, most, running, calls };
   }
 
   const runnerOf = (judge: M1Judge) =>
@@ -198,8 +201,25 @@ integration("the M1 judgment runner on PostgreSQL", () => {
 
   test("with no batch waiting, replies are judged as many at once as the egress proxy runs exchanges for one client", async () => {
     for (let n = 0; n < EGRESS_EXCHANGES_AT_ONCE + 2; n += 1) await reply();
-    const { judge, most, calls } = slowJudge(300);
-    const { replies } = await runnerOf(judge).runOnce();
+    // Every judgment waits open on the gate, so no time decides how many run at once.
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { judge, most, running, calls } = slowJudge(gate);
+    const pass = runnerOf(judge).runOnce();
+    try {
+      const until = Date.now() + 20_000;
+      while (running.reply < EGRESS_EXCHANGES_AT_ONCE && Date.now() < until) {
+        await sleep(10);
+      }
+      // The runner has no place left: give it time to start more than it may.
+      await sleep(200);
+      expect(running.reply).toBe(EGRESS_EXCHANGES_AT_ONCE);
+    } finally {
+      open();
+    }
+    const { replies } = await pass;
     expect(replies.judged).toBe(EGRESS_EXCHANGES_AT_ONCE + 2);
     expect(calls.every((call) => call.grade === "m1_engaged")).toBe(true);
     expect(most.reply).toBe(EGRESS_EXCHANGES_AT_ONCE);
