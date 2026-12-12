@@ -2857,6 +2857,34 @@
       "when": 1797073827229,
       "tag": "0502_attempt_release",
       "breakpoints": true
+    },
+    {
+      "idx": 503,
+      "version": "7",
+      "when": 1797075080799,
+      "tag": "0503_connection_model_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 504,
+      "version": "7",
+      "when": 1797079195080,
+      "tag": "0504_worker_image_packages",
+      "breakpoints": true
+    },
+    {
+      "idx": 505,
+      "version": "7",
+      "when": 1797087871789,
+      "tag": "0505_egress_destination_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 506,
+      "version": "7",
+      "when": 1797095694298,
+      "tag": "0506_egress_allow_requests",
+      "breakpoints": true
     }
   ]
 }

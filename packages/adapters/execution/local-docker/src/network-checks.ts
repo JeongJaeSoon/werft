@@ -139,3 +139,14 @@ export function strangersIn(
     .map(([, name]) => name)
     .sort();
 }
+
+/** `"1.48"` against `[1, 48]`; anything unparsable is not at least. */
+export function apiAtLeast(
+  version: string,
+  [major, minor]: readonly [number, number],
+): boolean {
+  const match = /^(\d+)\.(\d+)$/.exec(version ?? "");
+  if (match === null) return false;
+  const found = [Number(match[1]), Number(match[2])] as const;
+  return found[0] > major || (found[0] === major && found[1] >= minor);
+}

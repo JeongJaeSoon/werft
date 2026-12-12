@@ -1,0 +1,480 @@
+import { describe, expect, test } from "bun:test";
+import type { EgressDestination } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentServer } from "../test-support/fake-agents.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+} from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const PAGE = "/settings/workspace/network-access";
+const LIST = "/v1/workspace/egress-destinations";
+const AT = "2026-12-01T09:00:00.000Z";
+const AGENT = crypto.randomUUID();
+
+function destination(over: Partial<EgressDestination>): EgressDestination {
+  return {
+    id: crypto.randomUUID(),
+    agent_id: null,
+    host: "api.example.com",
+    port: 443,
+    network: "public",
+    created_by: { user_id: USER_ID, display_name: "Owner" },
+    created_at: AT,
+    ...over,
+  };
+}
+
+const PUBLIC = destination({});
+const PRIVATE = destination({
+  agent_id: AGENT,
+  host: "10.0.0.5",
+  port: 8443,
+  network: "private",
+});
+
+const routes = (
+  items: readonly EgressDestination[],
+  signedIn = me(),
+): Record<string, () => Response> => ({
+  "GET /v1/auth/me": () => json(200, signedIn),
+  [`GET ${LIST}`]: () => json(200, { items }),
+  "GET /v1/agents": () =>
+    json(200, {
+      items: [
+        { ...agentServer().detail().agent, id: AGENT, name: "backend-fixer" },
+      ],
+      next_cursor: null,
+    }),
+});
+
+type Call = { readonly method: string; readonly path: string };
+const posts = <C extends Call>(calls: readonly C[]) =>
+  calls.filter((call) => call.method === "POST" && call.path === LIST);
+const listReads = (calls: readonly Call[]) =>
+  calls.filter((call) => call.method === "GET" && call.path === LIST).length;
+
+const list = async () => screen.findByRole("list", { name: "허용 주소" });
+
+async function openForm() {
+  const user = await setupUser();
+  await user.click(await screen.findByRole("button", { name: "주소 더하기" }));
+  const dialog = await screen.findByRole("dialog", { name: "주소 더하기" });
+  return { user, dialog };
+}
+
+describe("허용 주소 화면", () => {
+  test("목록: 두 줄의 주소, 범위 글 둘, 사설 표시 하나", async () => {
+    renderAt(PAGE, routes([PUBLIC, PRIVATE]));
+    const rows = within(await list()).getAllByRole("listitem");
+    await waitFor(() =>
+      expect(rows[1]?.textContent).toContain("에이전트: backend-fixer"),
+    );
+    expect(rows.length).toBe(2);
+    expect(rows[0]?.textContent).toContain("api.example.com:443");
+    expect(rows[0]?.textContent).toContain("워크스페이스 전체");
+    expect(rows[1]?.textContent).toContain("10.0.0.5:8443");
+    expect(screen.getAllByText("사설 주소").length).toBe(1);
+    expect(within(rows[0] as HTMLElement).queryByText("사설 주소")).toBe(null);
+  });
+
+  for (const [status, code] of [
+    [403, "FORBIDDEN"],
+    [500, "INTERNAL"],
+  ] as const) {
+    test(`목록 읽기가 ${status}로 실패하면 빈 목록이 아니라 실패 알림과 다시 시도가 뜨고 더하기 버튼은 그대로다`, async () => {
+      renderAt(PAGE, {
+        ...routes([PUBLIC]),
+        [`GET ${LIST}`]: () => apiError(status, code, "failed"),
+      });
+      const alert = await screen.findByRole("alert");
+      expect(
+        within(alert).getByRole("button", { name: "다시 시도" }),
+      ).toBeDefined();
+      expect(screen.queryByText("허용한 주소가 없습니다.")).toBe(null);
+      expect(screen.queryByRole("list", { name: "허용 주소" })).toBe(null);
+      expect(screen.getByRole("button", { name: "주소 더하기" })).toBeDefined();
+    });
+  }
+
+  test("주소로 찾기는 맞는 줄만 남긴다", async () => {
+    renderAt(PAGE, routes([PUBLIC, PRIVATE]));
+    await list();
+    const user = await setupUser();
+    await user.type(screen.getByLabelText("주소로 찾기"), "10.0");
+    await waitFor(async () =>
+      expect(within(await list()).getAllByRole("listitem").length).toBe(1),
+    );
+    expect((await list()).textContent).toContain("10.0.0.5:8443");
+  });
+
+  test("더하기: 포트를 비우면 body는 host와 443뿐이고, 201 뒤 목록을 한 번 다시 읽는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}`]: () => json(201, PUBLIC),
+    });
+    await screen.findByText("허용한 주소가 없습니다.");
+    const before = listReads(api.calls);
+    const { user, dialog } = await openForm();
+    await user.type(within(dialog).getByLabelText("주소"), "api.example.com");
+    await user.clear(within(dialog).getByLabelText("포트"));
+    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    expect(
+      await screen.findByText(
+        "api.example.com:443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+      ),
+    ).toBeDefined();
+    expect(posts(api.calls).map((call) => call.body)).toEqual([
+      { host: "api.example.com", port: 443 },
+    ]);
+    await waitFor(() => expect(listReads(api.calls)).toBe(before + 1));
+  });
+
+  test("에이전트를 고르면 body에 그 agent_id가 실린다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}`]: () =>
+        json(201, destination({ agent_id: AGENT, port: 8443 })),
+    });
+    const { user, dialog } = await openForm();
+    const scope = within(dialog).getByLabelText("적용 범위");
+    await within(scope).findByRole("option", { name: "backend-fixer" });
+    await user.type(within(dialog).getByLabelText("주소"), "api.example.com");
+    const port = within(dialog).getByLabelText("포트");
+    await user.clear(port);
+    await user.type(port, "8443");
+    await user.selectOptions(scope, AGENT);
+    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
+    expect(posts(api.calls).map((call) => call.body)).toEqual([
+      { host: "api.example.com", port: 8443, agent_id: AGENT },
+    ]);
+  });
+
+  test("[보안] 서버가 사설이라고 답하면 둘째 확인 뒤에만 acknowledge_private: true가 실린다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}`]: (request: Request) =>
+        request
+          .clone()
+          .json()
+          .then((body: { acknowledge_private?: boolean }) =>
+            body.acknowledge_private === true
+              ? json(201, PRIVATE)
+              : apiError(400, "BAD_REQUEST", "refused", false, {
+                  reason_code: "private_address_unacknowledged",
+                }),
+          ),
+    } as never);
+    const { user, dialog } = await openForm();
+    await user.type(within(dialog).getByLabelText("주소"), "10.0.0.5");
+    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    const ask = await screen.findByRole("dialog", {
+      name: "사설 주소를 허용할까요?",
+    });
+    expect(ask.textContent).toContain(
+      "이 주소는 사설 네트워크 주소입니다. 허용하면 이 에이전트가 내부 망에 있는 이 주소에 접속할 수 있습니다.",
+    );
+    expect(ask.textContent).toContain("10.0.0.5:443");
+    // The first ask carried no acknowledgement, and nothing went again yet.
+    expect(posts(api.calls).map((call) => call.body)).toEqual([
+      { host: "10.0.0.5", port: 443 },
+    ]);
+    await user.click(
+      within(ask).getByRole("button", { name: "사설 주소 허용" }),
+    );
+    expect(
+      await screen.findByText(
+        "10.0.0.5:8443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+      ),
+    ).toBeDefined();
+    expect(posts(api.calls).map((call) => call.body)).toEqual([
+      { host: "10.0.0.5", port: 443 },
+      { host: "10.0.0.5", port: 443, acknowledge_private: true },
+    ]);
+  });
+
+  test("[보안] 사설 확인을 취소하면 아무것도 다시 보내지 않고 더하기 창은 그대로다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}`]: () =>
+        apiError(400, "BAD_REQUEST", "refused", false, {
+          reason_code: "private_address_unacknowledged",
+        }),
+    });
+    const { user, dialog } = await openForm();
+    await user.type(within(dialog).getByLabelText("주소"), "10.0.0.5");
+    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    const ask = await screen.findByRole("dialog", {
+      name: "사설 주소를 허용할까요?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "취소" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "사설 주소를 허용할까요?" }),
+      ).toBe(null),
+    );
+    expect(screen.getByRole("dialog", { name: "주소 더하기" })).toBeDefined();
+    expect(posts(api.calls).length).toBe(1);
+    expect(JSON.stringify(api.calls.map((call) => call.body))).not.toContain(
+      "acknowledge_private",
+    );
+  });
+
+  const REFUSED: readonly (readonly [number, string, string, string])[] = [
+    [
+      400,
+      "BAD_REQUEST",
+      "credential_route_host",
+      "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, MCP 서버, 패키지 레지스트리, 운영자의 자격 증명 목록). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
+    ],
+    [
+      400,
+      "BAD_REQUEST",
+      "address_not_allowed",
+      "이 주소는 metadata, loopback, link-local 같은 열 수 없는 주소나 이 설치 자신의 주소로 풀립니다. 허용할 수 없습니다.",
+    ],
+    [
+      400,
+      "BAD_REQUEST",
+      "host_invalid",
+      "주소는 정확한 이름이나 IP 주소 하나입니다. 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
+    ],
+    [
+      503,
+      "BACKEND_UNAVAILABLE",
+      "unreachable",
+      "이름이 풀리지 않았습니다. 아무것도 저장하지 않았습니다.",
+    ],
+    [
+      503,
+      "BACKEND_UNAVAILABLE",
+      "installation_hosts_pending",
+      "이 설치 자신의 주소를 아직 확인하는 중입니다. 잠시 뒤 다시 시도하세요. 아무것도 저장하지 않았습니다.",
+    ],
+    [
+      503,
+      "BACKEND_UNAVAILABLE",
+      "installation_hosts_unavailable",
+      "이 설치 자신의 주소를 읽지 못해 판정할 수 없습니다. 아무것도 저장하지 않았습니다.",
+    ],
+    [
+      404,
+      "NOT_FOUND",
+      "agent_not_found",
+      "이 워크스페이스에 그 에이전트가 없습니다.",
+    ],
+    [
+      403,
+      "FORBIDDEN",
+      "web_session_required",
+      "허용 주소는 콘솔에 로그인한 세션에서만 바꿀 수 있습니다.",
+    ],
+  ];
+  for (const [status, code, reason, words] of REFUSED) {
+    test(`거절 ${status} ${reason}: 제 문구가 뜨고 목록 줄 수는 그대로다`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes([PUBLIC]),
+        [`POST ${LIST}`]: () =>
+          apiError(status, code, "refused", false, { reason_code: reason }),
+      });
+      await list();
+      const { user, dialog } = await openForm();
+      await user.type(within(dialog).getByLabelText("주소"), "api.example.com");
+      await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+      expect(await within(dialog).findByText(words)).toBeDefined();
+      expect(
+        screen.queryByRole("dialog", { name: "사설 주소를 허용할까요?" }),
+      ).toBe(null);
+      expect(posts(api.calls).length).toBe(1);
+      // The page behind the open dialog is hidden from the accessibility tree.
+      const rows = screen.getByRole("list", {
+        name: "허용 주소",
+        hidden: true,
+      });
+      expect(
+        within(rows).getAllByRole("listitem", { hidden: true }).length,
+      ).toBe(1);
+    });
+  }
+
+  test("빼기: 취소하면 DELETE 0회, 확인하면 DELETE 1회", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([PUBLIC]),
+      [`DELETE ${LIST}/${PUBLIC.id}`]: () =>
+        json(200, { id: PUBLIC.id, deleted: true }),
+    });
+    await list();
+    const user = await setupUser();
+    const deletes = () =>
+      api.calls.filter((call) => call.method === "DELETE").map((c) => c.path);
+    const remove = screen.getByRole("button", {
+      name: "api.example.com:443 빼기",
+    });
+    await user.click(remove);
+    let confirm = await screen.findByRole("dialog", {
+      name: "이 주소를 뺄까요?",
+    });
+    await user.click(within(confirm).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
+    expect(deletes()).toEqual([]);
+    await user.click(remove);
+    confirm = await screen.findByRole("dialog", { name: "이 주소를 뺄까요?" });
+    await user.click(within(confirm).getByRole("button", { name: "빼기" }));
+    expect(
+      await screen.findByText(
+        "api.example.com:443을(를) 뺐습니다. 다음 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
+      ),
+    ).toBeDefined();
+    expect(deletes()).toEqual([`${LIST}/${PUBLIC.id}`]);
+  });
+
+  test("[보안] workspace.manage가 없는 member: 메뉴에 없고, 주소로 열면 거절 화면이고, 쓰기 버튼과 목록 읽기가 없다", async () => {
+    const { api } = renderAt(PAGE, routes([PUBLIC], memberMe()));
+    expect(
+      await screen.findByText("이 화면을 볼 권한이 없습니다"),
+    ).toBeDefined();
+    expect(screen.queryByRole("link", { name: "허용 주소" })).toBe(null);
+    expect(screen.queryByRole("button", { name: "주소 더하기" })).toBe(null);
+    expect(screen.queryByRole("button", { name: /빼기/ })).toBe(null);
+    expect(listReads(api.calls)).toBe(0);
+  });
+
+  test("평문 포트 경고는 80에서만 보이고 443에서는 보이지 않는다", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, dialog } = await openForm();
+    const warning =
+      "이 포트는 암호화되지 않은 연결에 자주 쓰입니다. 주고받는 내용이 보호되지 않을 수 있습니다.";
+    const port = within(dialog).getByLabelText("포트") as HTMLInputElement;
+    expect(port.value).toBe("443");
+    expect(within(dialog).queryByText(warning)).toBe(null);
+    await user.clear(port);
+    await user.type(port, "80");
+    expect(within(dialog).getByText(warning)).toBeDefined();
+    await user.clear(port);
+    await user.type(port, "443");
+    expect(within(dialog).queryByText(warning)).toBe(null);
+  });
+
+  test("평문 포트 경고는 21, 23, 25, 80, 110, 143, 8080 일곱 곳에서 모두 보이고 그 밖에서는 보이지 않는다", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, dialog } = await openForm();
+    const warning =
+      "이 포트는 암호화되지 않은 연결에 자주 쓰입니다. 주고받는 내용이 보호되지 않을 수 있습니다.";
+    const port = within(dialog).getByLabelText("포트") as HTMLInputElement;
+    for (const plain of ["21", "23", "25", "80", "110", "143", "8080"]) {
+      await user.clear(port);
+      await user.type(port, plain);
+      expect(within(dialog).queryByText(warning)).not.toBe(null);
+    }
+    for (const other of ["22", "443", "993", "8443"]) {
+      await user.clear(port);
+      await user.type(port, other);
+      expect(within(dialog).queryByText(warning)).toBe(null);
+    }
+  });
+
+  test("더하기 창을 취소로 닫으면 연 버튼으로 초점이 돌아온다", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, dialog } = await openForm();
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
+    const opener = screen.getByRole("button", { name: "주소 더하기" });
+    await waitFor(() => expect(document.activeElement === opener).toBe(true));
+  });
+
+  test("빼기 확인 창을 Esc로 닫으면 그 줄의 빼기 버튼으로 초점이 돌아온다", async () => {
+    renderAt(PAGE, routes([PUBLIC]));
+    await list();
+    const user = await setupUser();
+    const opener = screen.getByRole("button", {
+      name: "api.example.com:443 빼기",
+    });
+    opener.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "이 주소를 뺄까요?" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
+    await waitFor(() => expect(document.activeElement === opener).toBe(true));
+  });
+});
+
+describe("막힌 주소 탭", () => {
+  const DENIALS = "/v1/workspace/egress-denials";
+  const line = (
+    agentId: string | null,
+    host: string,
+    port: number,
+    turns: number,
+  ) => ({
+    agent_id: agentId,
+    host,
+    port,
+    first_denied_at: AT,
+    last_denied_at: "2026-12-02T09:00:00.000Z",
+    denied_turns: turns,
+  });
+  const denialReads = <C extends Call>(calls: readonly C[]) =>
+    calls.filter((call) => call.method === "GET" && call.path === DENIALS);
+
+  test("에이전트와 주소마다 한 줄: 에이전트 이름, 막힌 turn 수, 다음 쪽은 더 보기로 읽는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([PUBLIC]),
+      [`GET ${DENIALS}`]: (request: Request) =>
+        new URL(request.url).searchParams.get("cursor") === "next"
+          ? json(200, {
+              items: [line(null, "loose.example.com", 443, 1)],
+              next_cursor: null,
+            })
+          : json(200, {
+              items: [line(AGENT, "fd00::15", 8443, 3)],
+              next_cursor: "next",
+            }),
+    });
+    await list();
+    expect(denialReads(api.calls)).toEqual([]);
+    const user = await setupUser();
+    await user.click(screen.getByRole("tab", { name: "막힌 주소" }));
+    const rows = await screen.findByRole("list", { name: "막힌 주소" });
+    await waitFor(() =>
+      expect(rows.textContent).toContain("에이전트: backend-fixer"),
+    );
+    expect(rows.textContent).toContain("[fd00::15]:8443");
+    expect(rows.textContent).toContain("turn 3개에서 막힘");
+    await user.click(screen.getByRole("button", { name: "더 보기" }));
+    expect(
+      await within(rows).findByText("loose.example.com:443"),
+    ).toBeDefined();
+    expect(rows.textContent).toContain("에이전트 없는 세션");
+    expect(denialReads(api.calls).map((call) => call.search)).toEqual([
+      "",
+      "?cursor=next",
+    ]);
+  });
+
+  test("막힌 주소가 없으면 그렇다고 쓴다", async () => {
+    renderAt(PAGE, {
+      ...routes([PUBLIC]),
+      [`GET ${DENIALS}`]: () => json(200, { items: [], next_cursor: null }),
+    });
+    await list();
+    const user = await setupUser();
+    await user.click(screen.getByRole("tab", { name: "막힌 주소" }));
+    expect(await screen.findByText("막힌 주소가 없습니다.")).toBeDefined();
+  });
+
+  test("[보안] workspace.manage가 없는 member는 막힌 주소도 읽지 않는다", async () => {
+    const { api } = renderAt(PAGE, routes([PUBLIC], memberMe()));
+    expect(
+      await screen.findByText("이 화면을 볼 권한이 없습니다"),
+    ).toBeDefined();
+    expect(screen.queryByRole("tab", { name: "막힌 주소" })).toBe(null);
+    expect(denialReads(api.calls)).toEqual([]);
+  });
+});

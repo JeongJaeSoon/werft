@@ -182,7 +182,6 @@ function harness(
   const service = createSessionService({
     place: { observe: async () => {} },
     limits: {
-      queuedInputLimitPerSession: 1_000,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,
@@ -455,7 +454,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -607,7 +605,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -668,7 +665,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -740,7 +736,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -833,7 +828,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -903,7 +897,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -979,7 +972,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -1064,7 +1056,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -1163,7 +1154,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,

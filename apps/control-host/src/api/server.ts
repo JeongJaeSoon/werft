@@ -41,6 +41,7 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
+  createPostgresImagePackages,
   createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
@@ -302,7 +303,7 @@ import {
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { workerEgressHosts } from "./egress/egress-allowlist.ts";
+import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -501,7 +502,6 @@ import {
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
 const databaseUrl = requiredDatabaseUrl(process.env);
-
 const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup. The SDK
 // adapter is only loaded when tracing is on.
@@ -1769,7 +1769,6 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        cells: () => installationConfig.get("conversation_cells"),
         proposals: {
           secrets: slackSecretStore,
           botApi: slackBotApi,
@@ -1835,7 +1834,7 @@ const skillReader = wireGitHubSkillReader({ logger });
 const skillGate = {
   runner: skillGateProcess(),
   secrets: gitleaksScanner(),
-  allowedHosts: () => workerEgressHosts(process.env),
+  allowedHosts: skillGateHosts(db, process.env),
 };
 const skillBundles =
   skillObjects === undefined
@@ -1955,7 +1954,6 @@ const conversationTurns = createConversationRuntimeTurns({
       until: new Date(turn.lease_expires_at),
     }),
   topicSessions: topicSessionChecks,
-  cells: () => installationConfig.get("conversation_cells"),
 });
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({
@@ -1998,6 +1996,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
+  imagePackages: { store: createPostgresImagePackages(db), logger },
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,
@@ -2210,7 +2209,6 @@ if (authorizerListener === undefined) {
 } else {
   logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
-
 const identity = new DatabaseIdentityStore(db);
 // Every replica counts in the same table under the same derived key.
 const passwords = new PasswordChecks({

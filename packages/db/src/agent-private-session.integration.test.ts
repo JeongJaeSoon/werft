@@ -47,7 +47,7 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const HOLD = "hold-locks";
-const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const SCOPES: SessionScope[] = [
   "sessions:read",
   "sessions:write",

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type { CanonicalBundleFile } from "../bundles/bundle-validator.ts";
 import type {
   SecretFinding,
@@ -20,6 +21,9 @@ const file = (
     path,
     mode: 0o644,
     bytes: typeof content === "string" ? text(content) : content,
+    sha256: createHash("sha256")
+      .update(typeof content === "string" ? text(content) : content)
+      .digest("hex"),
   }) as CanonicalBundleFile;
 const SKILL = `---\nname: pdf\ndescription: Reads PDFs\n---\nRead it.\n`;
 
@@ -28,10 +32,12 @@ function setup(
     run?: SkillGateRun;
     scan?: SecretScanResult;
     findings?: SecretFinding[];
+    allowed?: (workspaceId: string) => Promise<ReadonlySet<string>>;
   } = {},
 ) {
   const scanned: string[][] = [];
   const hosts: ReadonlySet<string>[] = [];
+  const asked: string[] = [];
   const gate: RepositorySkillGate = {
     runner: {
       async run(input) {
@@ -45,26 +51,76 @@ function setup(
         return over.scan ?? { kind: "scanned", findings: over.findings ?? [] };
       },
     },
-    allowedHosts: () => new Set(["example.com"]),
+    allowedHosts: async (workspaceId) => {
+      asked.push(workspaceId);
+      return over.allowed === undefined
+        ? new Set(["example.com"])
+        : over.allowed(workspaceId);
+    },
   };
-  const judge = (after: CanonicalBundleFile[]) =>
+  const judge = (after: CanonicalBundleFile[], workspaceId = WORKSPACE) =>
     judgeRepositoryVersion(gate, {
+      workspaceId,
       before: null,
       after,
       repositoryRootFiles: ["LICENSE"],
     });
-  return { judge, scanned, hosts };
+  return { judge, scanned, hosts, asked };
 }
+
+const WORKSPACE = "11111111-1111-4111-8111-111111111111";
 
 describe("judging a repository skill's version", () => {
   test("passes what the rules and the scanner both let through, with the rules' warnings", async () => {
-    const { judge, scanned, hosts } = setup();
+    const { judge, scanned, hosts, asked } = setup();
     const result = await judge([file("skills/pdf/SKILL.md", SKILL)]);
     if (result.kind !== "passed") throw new Error(result.kind);
     expect(result.warnings.map((one) => one.rule)).toEqual(["license_missing"]);
     expect(scanned).toEqual([["skills/pdf/SKILL.md"]]);
-    // The installation's allowlist, read for the run.
+    // The skill's workspace's allowed hosts, read for the run.
+    expect(asked).toEqual([WORKSPACE]);
     expect(hosts).toEqual([new Set(["example.com"])]);
+  });
+
+  test("a script's host is allowlisted only by its own workspace's hosts", async () => {
+    const other = "22222222-2222-4222-8222-222222222222";
+    const { judge } = setup({
+      allowed: async (workspaceId) =>
+        new Set(workspaceId === other ? ["data.example.org"] : []),
+    });
+    const skill = [
+      file("skills/pdf/SKILL.md", SKILL),
+      file(
+        "skills/pdf/scripts/fetch.js",
+        'const url = "https://data.example.org/x";\n',
+      ),
+    ];
+    const hostWarnings = (result: Awaited<ReturnType<typeof judge>>) =>
+      result.kind === "passed"
+        ? result.warnings.filter((one) => one.rule === "host_not_allowlisted")
+        : [];
+    expect(hostWarnings(await judge(skill, other))).toEqual([]);
+    expect(hostWarnings(await judge(skill))).toEqual([
+      {
+        rule: "host_not_allowlisted",
+        paths: ["skills/pdf/scripts/fetch.js"],
+        samples: ["data.example.org"],
+      },
+    ]);
+  });
+
+  test("a list that cannot be read is no pass, and the gate is not run", async () => {
+    const { judge, hosts, scanned } = setup({
+      allowed: async () => {
+        throw new Error("connection refused");
+      },
+    });
+    expect(await judge([file("skills/pdf/SKILL.md", SKILL)])).toEqual({
+      kind: "unavailable",
+      detail: "allowed hosts unreadable",
+    });
+    expect(hosts).toEqual([]);
+    expect(scanned).toEqual([]);
   });
 
   test("a file type the rules refuse blocks without the scanner being given it", async () => {

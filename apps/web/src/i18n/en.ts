@@ -32,6 +32,7 @@ import { loginSessionsEn } from "./login-sessions.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
+import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
 import { sessionListEn } from "./session-list.ts";
@@ -264,6 +265,7 @@ export const slackEn = {
     "Turn on quiet listening; judgments appear once messages arrive in channels that listen to all messages.",
   "slack.judgments.byChannel": "Judgments by channel",
   "slack.judgments.count": "Judgments",
+  "slack.judgments.deferred": "Deferred",
   "slack.judgments.speakRate": "Speak rate",
   "slack.judgments.speakOf": "{percent}% ({speak})",
   "slack.judgments.reasons": "Reason codes",
@@ -347,7 +349,7 @@ export const slackEn = {
   "slack.mentionOnly": "Respond only when mentioned",
   "slack.bots": "Bots to answer",
   "slack.botsHint":
-    "Answers when a chosen bot @mentions this agent directly. In a thread, it stops after bots trade 5 turns with no person, and counts again once a person writes. Conversations a bot opens use no personal connections.",
+    "Answers when a chosen bot @mentions this agent directly. Turns a bot starts wait for an execution slot behind turns people send. Conversations a bot opens use no personal connections.",
   "slack.botsNone": "None",
   "slack.botsCount": "{count}",
   "slack.botsEdit": "Change",
@@ -477,6 +479,7 @@ export const en: Record<MessageKey, string> = {
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,
+  ...networkAccessEn,
   ...skillLibraryEn,
   ...skillRepositoriesEn,
   ...skillRepositoryEn,

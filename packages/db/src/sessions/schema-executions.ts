@@ -5,13 +5,14 @@ import {
   ENDED_ATTEMPT_STATES,
   EXECUTION_SEATS_BASIS_VALUES,
   type ExecutionSeatsBasis,
+  type ImagePackages,
   SESSION_SHARE_SCOPE_VALUES,
 } from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { PricedBy } from "@werft-ai/platform";
+import type { PricedBy, StoredModelBilling } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -327,6 +328,9 @@ export const attempts = pgTable(
     // empty one too. Null for an attempt handed none: its turns hand nothing
     // in.
     memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
+    // The package list digest this attempt's claim announced: the only list
+    // its worker may hand in. Null when the image announced none.
+    imagePackagesDigest: text("image_packages_digest"),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -623,6 +627,16 @@ export const workerImageRefusals = pgTable(
   ],
 );
 
+// What a worker image can run, as the image wrote it, keyed by the digest of
+// that file. The first list kept under a digest stays.
+export const workerImagePackages = pgTable("worker_image_packages", {
+  digest: text().primaryKey(),
+  packages: jsonb().$type<ImagePackages>().notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
 // worker's own calls, each egress purpose its egress proxy route (`mcp` only
@@ -714,12 +728,21 @@ export const workspaceEgressDestinations = pgTable(
     host: text().notNull(),
     port: integer().notNull(),
     network: text().$type<"public" | "private">().notNull(),
+    /** env_import: migrate carried it from the installation's EGRESS_ALLOWLIST. */
+    source: text()
+      .$type<"console" | "env_import">()
+      .notNull()
+      .default("console"),
     createdByUserId: uuid("created_by_user_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
+    check(
+      "workspace_egress_destinations_source_check",
+      sql`${table.source} IN ('console', 'env_import')`,
+    ),
     unique("workspace_egress_destinations_scope_host_key")
       .on(table.workspaceId, table.agentId, table.host, table.port)
       .nullsNotDistinct(),
@@ -731,6 +754,88 @@ export const workspaceEgressDestinations = pgTable(
     check(
       "workspace_egress_destinations_value_check",
       sql`${table.port} BETWEEN 1 AND 65535 AND ${table.network} IN ('public', 'private') AND ${table.host} <> '' AND ${table.host} = lower(${table.host}) AND ${table.host} !~ '[*/ ]'`,
+    ),
+  ],
+);
+
+// A request to allow a host:port the workspace's agents were refused: one
+// open request per address, whichever agents ask. Closed ones stay as the
+// record of what was allowed or returned, and why.
+export const egressAllowRequests = pgTable(
+  "egress_allow_requests",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    host: text().notNull(),
+    port: integer().notNull(),
+    state: text().$type<"open" | "allowed" | "returned">().notNull(),
+    decidedByUserId: uuid("decided_by_user_id"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /** Where an allowed request's addresses went. */
+    scope: text().$type<"workspace" | "agent">(),
+    /** Why it was returned. */
+    reason: text(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("egress_allow_requests_open_key")
+      .on(table.workspaceId, table.host, table.port)
+      .where(sql`${table.state} = 'open'`),
+    index("egress_allow_requests_address_idx").on(
+      table.workspaceId,
+      table.host,
+      table.port,
+    ),
+    index("egress_allow_requests_workspace_idx").on(
+      table.workspaceId,
+      table.createdAt,
+    ),
+    check(
+      "egress_allow_requests_value_check",
+      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.host} <> '' AND ${table.state} IN ('open', 'allowed', 'returned') AND (${table.state} = 'open') = (${table.decidedAt} IS NULL) AND (${table.state} = 'allowed') = (${table.scope} IS NOT NULL) AND (${table.scope} IS NULL OR ${table.scope} IN ('workspace', 'agent')) AND (${table.reason} IS NULL OR ${table.state} = 'returned')`,
+    ),
+  ],
+);
+
+// One agent's ask on a request, with its refusals as recorded when it asked
+// (copied: the refusals go with audit retention, the request stays).
+export const egressAllowRequestAgents = pgTable(
+  "egress_allow_request_agents",
+  {
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => egressAllowRequests.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    requestedByUserId: uuid("requested_by_user_id"),
+    note: text(),
+    firstDeniedAt: timestamp("first_denied_at", {
+      withTimezone: true,
+    }).notNull(),
+    lastDeniedAt: timestamp("last_denied_at", { withTimezone: true }).notNull(),
+    recordedDeniedTurns: integer("recorded_denied_turns").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.requestId, table.agentId] }),
+    index("egress_allow_request_agents_agent_idx").on(
+      table.workspaceId,
+      table.agentId,
+    ),
+    foreignKey({
+      name: "egress_allow_request_agents_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    check(
+      "egress_allow_request_agents_value_check",
+      sql`${table.recordedDeniedTurns} >= 1 AND ${table.firstDeniedAt} <= ${table.lastDeniedAt}`,
     ),
   ],
 );
@@ -874,6 +979,15 @@ export const providerConnections = pgTable(
      * then decide, as they did. Set once, like the definition.
      */
     network: text().$type<"public" | "private">(),
+    /**
+     * What the operator set a model's charge to, by model name, apart from
+     * the definition, as `models` is: a model absent here is charged as the
+     * definition and the price tables say. Older images never read it.
+     */
+    billingOverrides: jsonb("billing_overrides")
+      .$type<Record<string, StoredModelBilling>>()
+      .notNull()
+      .default({}),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

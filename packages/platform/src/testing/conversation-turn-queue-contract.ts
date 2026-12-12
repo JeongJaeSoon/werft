@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationInputId,
   type ConversationRuntimeTurn,
@@ -18,7 +17,7 @@ import {
 import { PERSON_TURN_TAKE_MS } from "../conversations/mention-turn-retry-store.ts";
 import {
   type LeaseCandidate,
-  leaseChoices,
+  leaseOrder,
   leaseRequester,
 } from "../conversations/turn-lease-order.ts";
 import type {
@@ -40,14 +39,10 @@ const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 const done: ConversationTurnResult = { outcome: "completed", text: "answer" };
 
 /** The runtime's side over the subject's queue, on a clock the test moves. */
-function harness(
-  subject: ConversationTurnQueueSubject,
-  cells = CONVERSATION_CELLS_DEFAULT,
-) {
+function harness(subject: ConversationTurnQueueSubject) {
   let clock = START.getTime();
   const turns = createConversationRuntimeTurns({
     queue: subject.queue,
-    cells,
     now: () => new Date(clock),
     // A waiting poll moves the clock instead of the test's time.
     sleep: async (ms) => {
@@ -351,8 +346,8 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(turn.turn_id);
     });
 
-    test("with every cell taken a called turn waits past its take time, not ended, and goes ahead of an engaged one queued before it once a turn ends", async () => {
-      const h = harness(subject, 2);
+    test("while the runtime has no room to ask, a called turn waits past its take time, not ended, and goes ahead of an engaged one queued before it at the runtime's next ask", async () => {
+      const h = harness(subject);
       const out = [
         await h.enqueue({ requester: { kind: "user", id: "U0OUT1" } }),
         await h.enqueue({ requester: { kind: "user", id: "U0OUT2" } }),
@@ -382,18 +377,14 @@ export function conversationTurnQueueContract(
       await h.report(taken[0] as ConversationRuntimeTurn);
 
       expect((await h.take()).turn_id).toBe(called.turn_id);
-      // The engaged one has no cell of its own yet: both are taken again.
-      expect(
-        await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
-      ).toBeNull();
       await h.report(taken[1] as ConversationRuntimeTurn);
       expect((await h.take()).turn_id).toBe(engaged.turn_id);
     });
 
-    test("a turn no person called waits for its cell as a called one does, and runs once one is free", async () => {
-      const h = harness(subject, 3);
+    test("a turn no person called waits while the runtime has no room to ask, as a called one does, and runs at its next ask", async () => {
+      const h = harness(subject);
       const agent = { kind: "agent", id: "agent-uncalled" } as const;
-      // Every cell: three turns no person called.
+      // The runtime's room: three turns no person called.
       for (let i = 0; i < 3; i += 1) {
         await h.enqueue({ priorityClass: "engaged", requester: agent });
       }
@@ -452,7 +443,7 @@ export function conversationTurnQueueContract(
     });
 
     test("a runtime that reports held its turn till then: a waiting turn's take time starts again from the report", async () => {
-      const h = harness(subject, 2);
+      const h = harness(subject);
       await h.enqueue({ requester: { kind: "user", id: "U0OUT1" } });
       await h.enqueue({ requester: { kind: "user", id: "U0OUT2" } });
       const taken = [await h.take(), await h.take()];
@@ -562,31 +553,8 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(fewFirst.turn_id);
     });
 
-    test("with every cell taken no turn is handed out, a called one neither, until a turn ends", async () => {
-      const h = harness(subject, 4);
-      const queued = [];
-      for (let i = 0; i < 5; i += 1) {
-        queued.push(
-          await h.enqueue({ requester: { kind: "user", id: `U0CELL${i}` } }),
-        );
-      }
-
-      const taken = [];
-      for (let i = 0; i < 4; i += 1) taken.push(await h.take());
-      const whileFull = await h.turns.nextTurn({
-        runtimeId: runtimeA,
-        waitMs: 0,
-      });
-      await h.report(taken[0] as ConversationRuntimeTurn);
-
-      expect(whileFull).toBeNull();
-      expect<string | undefined>((await h.take()).turn_id).toBe(
-        queued[4]?.turn_id,
-      );
-    });
-
-    test("with no called turn waiting, turns no person called are handed every cell", async () => {
-      const h = harness(subject, 4);
+    test("with no called turn waiting, turns no person called are handed at every ask", async () => {
+      const h = harness(subject);
       const agent = { kind: "agent", id: "agent-fill" } as const;
       const queued = [];
       for (const priorityClass of [
@@ -600,22 +568,17 @@ export function conversationTurnQueueContract(
       }
 
       const taken = [];
-      for (let i = 0; i < 4; i += 1) taken.push((await h.take()).turn_id);
-      const whileFull = await h.turns.nextTurn({
-        runtimeId: runtimeA,
-        waitMs: 0,
-      });
+      for (let i = 0; i < 5; i += 1) taken.push((await h.take()).turn_id);
 
       // Engaged turns before overheard ones, each class in the order queued.
-      const byClass = [queued[0], queued[2], queued[4], queued[1]];
+      const byClass = [queued[0], queued[2], queued[4], queued[1], queued[3]];
       expect<(string | undefined)[]>(taken).toEqual(
         byClass.map((turn) => turn?.turn_id),
       );
-      expect(whileFull).toBeNull();
     });
 
-    test("with every cell taken while turns of each class wait, a called turn queued last is handed the next free cell", async () => {
-      const h = harness(subject, 4);
+    test("while turns of each class wait, a called turn queued last is handed at the runtime's next ask", async () => {
+      const h = harness(subject);
       const agent = { kind: "agent", id: "agent-full" } as const;
       for (let i = 0; i < 4; i += 1) {
         await h.enqueue({ priorityClass: "engaged", requester: agent });
@@ -636,17 +599,12 @@ export function conversationTurnQueueContract(
         requester: { kind: "user", id: "U0LAST" },
       });
 
-      const whileFull = await h.turns.nextTurn({
-        runtimeId: runtimeA,
-        waitMs: 0,
-      });
       await h.report(out[0] as ConversationRuntimeTurn);
 
-      expect(whileFull).toBeNull();
       expect((await h.take()).turn_id).toBe(called.turn_id);
     });
 
-    test("one person mentions in five threads at once: with cells free all five are handed out, the fifth too", async () => {
+    test("one person mentions in five threads at once: all five are handed out, the fifth too", async () => {
       const h = harness(subject);
       const one = { kind: "user", id: "U0FIVE" } as const;
       const topics = [];
@@ -660,8 +618,8 @@ export function conversationTurnQueueContract(
       expect(taken).toEqual(topics.map((turn) => turn.turn_id));
     });
 
-    test("with too few cells one person's next turn waits behind another person's who has run fewer, and goes once a turn ends", async () => {
-      const h = harness(subject, 4);
+    test("a runtime with room for four: one person's next turn goes behind another person's who has run fewer, and at the ask after a turn ends", async () => {
+      const h = harness(subject);
       const one = { kind: "user", id: "U0FIVE" } as const;
       const topics = [];
       for (let i = 0; i < 5; i += 1) {
@@ -671,12 +629,9 @@ export function conversationTurnQueueContract(
         requester: { kind: "user", id: "U0OTHER" },
       });
 
+      // The runtime asks four times, its room, and again once a turn ends.
       const taken = [];
       for (let i = 0; i < 4; i += 1) taken.push(await h.take());
-      const whileFull = await h.turns.nextTurn({
-        runtimeId: runtimeA,
-        waitMs: 0,
-      });
       await h.report(taken[0] as ConversationRuntimeTurn);
 
       expect<(string | undefined)[]>(taken.map((turn) => turn.turn_id)).toEqual(
@@ -687,7 +642,6 @@ export function conversationTurnQueueContract(
           topics[2]?.turn_id,
         ],
       );
-      expect(whileFull).toBeNull();
       expect<string | undefined>((await h.take()).turn_id).toBe(
         topics[3]?.turn_id,
       );
@@ -735,15 +689,7 @@ export function conversationTurnQueueContract(
             const requester = entry.requester ?? "";
             counts.set(requester, (counts.get(requester) ?? 0) + 1);
           }
-          const inUse = { total: out().length };
-          return (
-            leaseChoices(
-              [...heads.values()],
-              counts,
-              inUse,
-              CONVERSATION_CELLS_DEFAULT,
-            )[0] ?? null
-          );
+          return leaseOrder([...heads.values()], counts)[0] ?? null;
         };
         const lease = async (step: string) => {
           const expected = next();
@@ -884,10 +830,10 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(soon.turn_id);
     });
 
-    test("with every cell taken an overheard turn past its leaseBy is dropped before it gets a cell, while an engaged turn beside it waits on and runs", async () => {
-      const h = harness(subject, 4);
+    test("while the runtime has no room to ask, an overheard turn past its leaseBy is dropped before it is handed out, while an engaged turn beside it waits on and runs", async () => {
+      const h = harness(subject);
       const agent = { kind: "agent", id: "agent-fresh" } as const;
-      // The three cells turns no person called may fill.
+      // The runtime's room, taken by three turns no person called.
       for (let i = 0; i < 3; i += 1) {
         await h.enqueue({ priorityClass: "engaged", requester: agent });
       }
@@ -919,7 +865,7 @@ export function conversationTurnQueueContract(
       await h.report(taken[1] as ConversationRuntimeTurn);
 
       expect((await h.take()).turn_id).toBe(engaged.turn_id);
-      // The dropped one is never handed out, though a cell is free for it.
+      // The dropped one is never handed out, though the runtime asks again.
       expect(
         await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
       ).toBeNull();

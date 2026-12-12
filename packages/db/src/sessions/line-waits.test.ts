@@ -391,3 +391,74 @@ describe("a person's own message in a session that ran long", () => {
     expect(await placeOf(old.sessionId)).toEqual({ place: 2, counted: 50 });
   });
 });
+
+describe("a turn another app's bot started", () => {
+  /**
+   * A session that never ran, whose first input waits in line for `owner`
+   * since `ago` seconds back, asked for by a requester of `kind`.
+   */
+  async function queuedBy(
+    kind: string | null,
+    owner: string,
+    ago: number,
+    sentByPerson = false,
+  ) {
+    const session = await waiting(owner, ago);
+    await db
+      .update(turns)
+      .set({ requesterKind: kind, sentByPerson })
+      .where(eq(turns.sessionId, session.sessionId));
+    return session;
+  }
+
+  const placeOf = async (session: { sessionId: string }) =>
+    (await linePlace(db, session.sessionId, ANY_SPEND, SEATS)).place;
+
+  const longOf = async (session: { sessionId: string }) =>
+    (
+      await readLineFacts(db, {
+        limit: 10,
+        excluding: [],
+        eligible: awaitingLaunch(db, ANY_SPEND),
+      })
+    ).waiting.find((w) => w.sessionId === session.sessionId)?.long;
+
+  test("waits behind a person's turn, though it stood in line 400 seconds and the person's one", async () => {
+    const bot = await queuedBy("slack_bot", "agent:a", 400);
+    const person = await queuedBy("user", "user:p1", 1, true);
+
+    expect(await placeOf(person)).toBe(1);
+    expect(await placeOf(bot)).toBe(2);
+  });
+
+  test("waits behind a key's turn that came after it", async () => {
+    const bot = await queuedBy("slack_bot", "agent:a", 400);
+    const key = await queuedBy("api_key", "agent:b", 1);
+
+    expect(await placeOf(key)).toBe(1);
+    expect(await placeOf(bot)).toBe(2);
+  });
+
+  test("two of them go in the order they came", async () => {
+    const later = await queuedBy("slack_bot", "agent:a", 100);
+    const earlier = await queuedBy("slack_bot", "agent:b", 400);
+
+    expect(await placeOf(earlier)).toBe(1);
+    expect(await placeOf(later)).toBe(2);
+  });
+
+  test("alone in line it is first: no slot is kept from it", async () => {
+    const bot = await queuedBy("slack_bot", "agent:a", 1);
+
+    expect(await placeOf(bot)).toBe(1);
+  });
+
+  test("only a bot's requester kind makes a session that never ran long work", async () => {
+    const bot = await queuedBy("slack_bot", "agent:a", 60);
+    expect(await longOf(bot)).toBe(true);
+    for (const kind of [null, "user", "api_key", "agent"]) {
+      const other = await queuedBy(kind, "agent:b", 60);
+      expect(await longOf(other)).toBe(false);
+    }
+  });
+});

@@ -169,7 +169,6 @@ const service = () =>
     reader: createPostgresUsageReader(db),
     limits: {
       executionSeats: { seats: 0, basis: "configured" },
-      queuedInputLimitPerSession: 3,
       storageLimitBytes: Number.MAX_SAFE_INTEGER,
       maxTurnSeconds: 60,
       sessionCostLimitUsd: 25,

@@ -1,11 +1,9 @@
 import {
   type ConversationRouteEffect,
-  DEFAULT_USER_LOCALE,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMessageUrl,
-  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   ConversationRouteStore,
@@ -48,6 +46,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -506,11 +505,7 @@ export function createPostgresConversationRoutes(
         } else {
           return true;
         }
-        const [requester] = rowsOf<{ locale: UserLocale | null }>(
-          await tx.execute(sql`
-            SELECT locale FROM users WHERE id::text = ${route.requesterUserId}`),
-        );
-        const locale = requester?.locale ?? DEFAULT_USER_LOCALE;
+        const locale = await conversationTurnLocale(tx, route.turnId);
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: route.workspaceId,
           agentId: route.agentId,

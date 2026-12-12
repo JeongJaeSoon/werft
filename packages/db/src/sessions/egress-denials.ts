@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { EgressDenialReadStore } from "@werft-ai/platform";
 import { and, asc, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { pastAuditRetention } from "../access-control/index.ts";
-import { agentIdOfRelease } from "../agents/index.ts";
+import { agentIdOfRelease, unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
+  decodeEgressDenialSummaryCursor,
   encodeCreatedAtCursor,
+  encodeEgressDenialSummaryCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
@@ -211,6 +213,98 @@ export function createPostgresEgressDenialRead(
             : null,
       };
     },
+
+    summaries: (input) => summaries(db, input),
+  };
+}
+
+type SummaryRow = {
+  agent_id: string | null;
+  host: string;
+  port: number;
+  first_at: Date | string;
+  last_at: Date | string;
+  cursor_at: string;
+  denied_turns: number | string;
+};
+
+const iso = (value: Date | string) => new Date(value).toISOString();
+
+/**
+ * A workspace's refusals folded into one line per agent, host and port,
+ * read off the rows themselves (no table of their own), so a line goes when
+ * audit retention takes its last row.
+ */
+async function summaries(
+  db: Database,
+  input: {
+    workspaceId: string;
+    agentId?: string;
+    address?: { host: string; port: number };
+    cursor?: string;
+    limit: number;
+  },
+) {
+  const workspaceId = input.workspaceId.toLowerCase();
+  const agentId = input.agentId?.toLowerCase();
+  if (
+    agentId !== undefined &&
+    !(await unarchivedAgents(db, workspaceId, [agentId])).has(agentId)
+  ) {
+    return null;
+  }
+  const cursor = input.cursor
+    ? decodeEgressDenialSummaryCursor(input.cursor)
+    : null;
+  const rows = rowsOf<SummaryRow>(
+    await db
+      .execute(
+        sql`
+        SELECT r.agent_id, r.host, r.port,
+          min(r.created_at) AS first_at, max(r.created_at) AS last_at,
+          max(r.created_at)::text AS cursor_at,
+          count(*)::int AS denied_turns
+        FROM (
+          SELECT ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id,
+            d.host, d.port, d.created_at
+          FROM ${egressDenials} d
+          JOIN ${sessions} ON ${sessions.id} = d.session_id
+          WHERE ${sessions.workspaceId} = ${workspaceId}::uuid
+          ${input.address === undefined ? sql`` : sql`AND d.host = ${input.address.host} AND d.port = ${input.address.port}`}
+        ) r
+        ${agentId === undefined ? sql`` : sql`WHERE r.agent_id = ${agentId}::uuid`}
+        GROUP BY r.agent_id, r.host, r.port
+        ${
+          cursor === null
+            ? sql``
+            : sql`HAVING (max(r.created_at), coalesce(r.agent_id::text, ''), r.host, r.port) < (${cursor.last_at}::timestamptz, ${cursor.agent}, ${cursor.host}, ${cursor.port})`
+        }
+        ORDER BY max(r.created_at) DESC, coalesce(r.agent_id::text, '') DESC,
+          r.host DESC, r.port DESC
+        LIMIT ${input.limit + 1}`,
+      )
+      .catch(rethrowCursorCastError),
+  );
+  const page = rows.slice(0, input.limit);
+  const last = page.at(-1);
+  return {
+    items: page.map((row) => ({
+      agent_id: row.agent_id,
+      host: row.host,
+      port: Number(row.port),
+      first_denied_at: iso(row.first_at),
+      last_denied_at: iso(row.last_at),
+      denied_turns: Number(row.denied_turns),
+    })),
+    nextCursor:
+      rows.length > input.limit && last
+        ? encodeEgressDenialSummaryCursor({
+            last_at: last.cursor_at,
+            agent: last.agent_id ?? "",
+            host: last.host,
+            port: Number(last.port),
+          })
+        : null,
   };
 }
 

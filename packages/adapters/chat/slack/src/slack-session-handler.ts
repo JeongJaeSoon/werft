@@ -4,7 +4,6 @@ import {
   type EngagementKind,
   formatSurfaceRef,
   messageTextSchema,
-  SLACK_BOT_TURN_LIMIT,
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
@@ -15,7 +14,6 @@ import {
 import type {
   AgentIdentityStore,
   AgentStore,
-  BotTurnStore,
   BoundReplyStore,
   BufferedInputReceipt,
   CarriedPost,
@@ -63,6 +61,7 @@ import {
   type SlackAudience,
   type SlackChannelQuestion,
 } from "./slack-audience.ts";
+import { type BotTalkDeps, botTalkWaits } from "./slack-bot-talk.ts";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -78,7 +77,6 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
-  SLACK_PERSON_RESET_SUBTYPES,
   SlackInboundDeferred,
   SlackInboundDropped,
   type SlackInboundHandler,
@@ -99,6 +97,7 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import {
+  closedNotice,
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
@@ -150,17 +149,6 @@ class SlackLeaseLost extends Error {
   }
 }
 
-/**
- * A task closed by a stop before its first turn: the first cancelled input
- * is the task's request, the rest waited behind it.
- */
-function closedNotice(cancelled: number) {
-  const waiting = cancelled - 1;
-  return waiting > 0
-    ? { message: "taskStoppedBeforeStartQueued" as const, count: waiting }
-    : { message: "taskStoppedBeforeStart" as const };
-}
-
 /** How long a reply of work going on waits for its judgment. */
 export const SLACK_TASK_REPLY_WAIT_MS = 30_000;
 /** How soon a reply waiting for its judgment is looked at again. */
@@ -172,7 +160,7 @@ export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
  */
 export const SLACK_CLOSED_WORK_MENTION_RECHECK_MS = 5_000;
 
-export type SlackSessionHandlerDeps = {
+export type SlackSessionHandlerDeps = BotTalkDeps & {
   inbox: Pick<SurfaceInboundEventStore, "renew" | "followers">;
   /** The lease each effect is held under, renewed just before it. */
   leaseMs: number;
@@ -184,8 +172,6 @@ export type SlackSessionHandlerDeps = {
     Pick<SurfaceExternalShares, "unconfirmExternalShared">;
   /** Whether the agent waits for a mention in every channel in use. */
   settings: Pick<SurfaceAppLookup, "getSettings">;
-  /** Bot-started turns in a row per thread, across the workspace's agents. */
-  botTurns: BotTurnStore;
   /** A turn's record and the thread's closed work, as Slack names them. */
   sessionLinks: Pick<SessionLinkStore, "closedSessions" | "slackTurn">;
   /**
@@ -301,16 +287,8 @@ export function createSlackSessionHandler(
     }
     const event = parsed.data;
     const ids = { id: claim.id, event_id: claim.eventId };
-    // A person's file or /me line only starts the bots' count over (below);
-    // neither is a turn.
-    const resetOnly =
-      event.subtype !== undefined &&
-      SLACK_PERSON_RESET_SUBTYPES.has(event.subtype);
-    if (
-      event.subtype !== undefined &&
-      event.subtype !== "thread_broadcast" &&
-      !resetOnly
-    ) {
+    // A person's file or /me line the door let in is no turn either.
+    if (event.subtype !== undefined && event.subtype !== "thread_broadcast") {
       return;
     }
     // Another app's bot: only a direct mention from a bot the agent allows
@@ -363,12 +341,6 @@ export function createSlackSessionHandler(
         threadIfRefused: true,
       });
       if (addressed !== undefined) addressed.told = true;
-    };
-    const thread = {
-      workspaceId: agent.workspaceId,
-      teamId: claim.teamId,
-      channelId: event.channel,
-      threadTs,
     };
     /**
      * What becomes of an unmentioned post by the handling table: `current_path`
@@ -2033,12 +2005,6 @@ export function createSlackSessionHandler(
       return held;
     };
 
-    // A person wrote in the thread, whatever becomes of it: the bots there
-    // may go on again.
-    if (!fromBot && event.thread_ts !== undefined) {
-      await deps.botTurns.reset(thread, event.ts);
-    }
-    if (resetOnly) return;
     const mentioned =
       event.type === "app_mention" || mentionsBot(event.text, agent.botUserId);
     // A DM calls the agent as a mention does; the text alone decides, so a
@@ -2717,12 +2683,14 @@ export function createSlackSessionHandler(
       await waitOutClosedWork(found, sessionId);
     }
     // Work stopped or paused: no turn, and a line enqueued, unless this
-    // mention resumes it and goes on to ask for its turn.
+    // mention resumes it and goes on to ask for its turn. A bot's mention
+    // waits for a person where the bot talk loops or makes no progress.
     if (
       found !== null &&
       sessionId !== null &&
       found.openedByTs !== event.ts &&
-      (await stoppedWorkEnds(caller, found, sessionId))
+      ((await stoppedWorkEnds(caller, found, sessionId)) ||
+        (fromBot && (await botTalkWaits(deps, claim, found, sessionId))))
     ) {
       return;
     }
@@ -2749,63 +2717,25 @@ export function createSlackSessionHandler(
     // A leave that lands after this read still finds the turn in flight.
     await stopIfLeft();
 
-    // Last before the turn, so only a turn about to run is counted.
-    const botTurn = { messageTs: event.ts, agentId: agent.agentId };
-    if (fromBot) {
-      const counted = await deps.botTurns.claim(
-        thread,
-        botTurn,
-        SLACK_BOT_TURN_LIMIT,
-      );
-      if (counted.outcome === "limit") {
-        deps.logger.info("Slack thread reached its bot-turn limit", {
-          ...ids,
-          first: counted.first,
-        });
-        // Every stopped mention asks for the one line; its key keeps it one,
-        // and a later mention posts it if the first one's write was lost.
-        await deps.notices.recordInThread({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
-          sessionId: found?.sessionId ?? null,
-          sessionLinkId: found?.id ?? null,
-          notice: { message: "botTurnLimit" },
-          onceKey: `${claim.teamId}:${surfaceRef}:bot_turn_limit:${counted.stop}`,
-        });
-        return;
-      }
-    }
-
     let link: SessionLinkRecord;
     if (found !== null) {
       link = found;
     } else {
       if (binding === null || release === null) {
-        if (fromBot) await deps.botTurns.release(thread, botTurn);
         throw new Error("The channel's binding is gone since the decision");
       }
-      link = await deps.threadSessions
-        .reserveLink({
-          workspaceId: agent.workspaceId,
-          installationId: agent.installationId,
-          surfaceBindingId: binding.id,
-          surfaceRef,
-          channelId: event.channel,
-          threadId: threadTs,
-          openedByTs: event.ts,
-          agentId: agent.agentId,
-          releaseId: release.id,
-          createdBy: decision.actorUserId,
-        })
-        .catch(async (error: unknown) => {
-          if (fromBot) await deps.botTurns.release(thread, botTurn);
-          throw error;
-        });
+      link = await deps.threadSessions.reserveLink({
+        workspaceId: agent.workspaceId,
+        installationId: agent.installationId,
+        surfaceBindingId: binding.id,
+        surfaceRef,
+        channelId: event.channel,
+        threadId: threadTs,
+        openedByTs: event.ts,
+        agentId: agent.agentId,
+        releaseId: release.id,
+        createdBy: decision.actorUserId,
+      });
     }
     const place = {
       dm,
@@ -2818,8 +2748,6 @@ export function createSlackSessionHandler(
       lookup ??= deps.threadSessions.conversationOf(place, claim.teamId, agent);
       return lookup;
     };
-    // Once the session took the turn it counts, whatever fails after.
-    let accepted = false;
     // The replies a stop left unheard that the turn asked for carries.
     let attached: string[] = [];
     try {
@@ -2842,33 +2770,26 @@ export function createSlackSessionHandler(
       const joined = joinedSession(link, event.ts);
       if (joined === null) {
         const parent = await conversation();
-        await deps.threadSessions.open(
-          caller,
-          link,
-          {
-            message,
-            // The channel's kind as the binding read it from Slack (its
-            // events say channel_type "C" too).
-            shareScope: shareScopeOf({
-              dm,
-              channelKind: allowedOn?.channelKind,
-            }),
-            parent:
-              parent === null
-                ? null
-                : {
-                    conversationId: parent.id,
-                    placeObserved: [slackMessage.channel_id],
-                  },
-            origin: messageOrigin(slackMessage, {
-              topic: { topicId, engagement: openedAs },
-            }),
-            ...slackTraceOf(claim),
-          },
-          () => {
-            accepted = true;
-          },
-        );
+        await deps.threadSessions.open(caller, link, {
+          message,
+          // The channel's kind as the binding read it from Slack (its
+          // events say channel_type "C" too).
+          shareScope: shareScopeOf({
+            dm,
+            channelKind: allowedOn?.channelKind,
+          }),
+          parent:
+            parent === null
+              ? null
+              : {
+                  conversationId: parent.id,
+                  placeObserved: [slackMessage.channel_id],
+                },
+          origin: messageOrigin(slackMessage, {
+            topic: { topicId, engagement: openedAs },
+          }),
+          ...slackTraceOf(claim),
+        });
       } else {
         // Read for the session this thread was found with: none for another.
         const held = joined === sessionId ? unheard : [];
@@ -2927,10 +2848,6 @@ export function createSlackSessionHandler(
       // The turn's insert marks the thread's status due; the outbox pass
       // that follows this one sends it.
     } catch (error) {
-      // No turn was taken, so the bot did not take one. A retry claims the
-      // same turn again; one taken before a later step failed stays counted,
-      // and its retry finds it so.
-      if (fromBot && !accepted) await deps.botTurns.release(thread, botTurn);
       if (
         !(error instanceof SessionServiceError) ||
         RETRYABLE_SESSION_CODES.has(error.code)

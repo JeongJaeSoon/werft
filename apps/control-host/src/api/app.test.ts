@@ -718,9 +718,7 @@ describe("API validation and errors", () => {
     const app = createApiApp({
       registerRoutes(router) {
         router.get("/blocked", () => {
-          throw new InstallationConfigUnavailableError(
-            "queued_input_limit_per_session",
-          );
+          throw new InstallationConfigUnavailableError("storage_limit_bytes");
         });
         router.get("/stale", () => {
           throw new InstallationConfigUnavailableError(null);
@@ -736,7 +734,7 @@ describe("API validation and errors", () => {
       code: "BACKEND_UNAVAILABLE",
       retryable: true,
     });
-    expect(error.message).toContain("queued_input_limit_per_session");
+    expect(error.message).toContain("storage_limit_bytes");
     const stale = await app.request("/v1/stale", {
       headers: { Authorization: bearerFor("local-owner") },
     });

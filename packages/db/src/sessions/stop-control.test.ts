@@ -224,7 +224,7 @@ test("a stop leaves active, as decision 35 has it, a session that is no task and
     .set({ status: "completed", startedAt: new Date(), endedAt: new Date() })
     .where(eq(turns.sessionId, ran.sessionId));
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: ran.ownerId },
     sessionId: ran.sessionId,
     idempotencyKey: crypto.randomUUID(),
