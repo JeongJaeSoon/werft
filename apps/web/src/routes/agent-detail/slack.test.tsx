@@ -4654,6 +4654,37 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     });
   }
 
+  for (const [reason, line] of [
+    [
+      "github_refused",
+      "GitHub가 저장소 읽기 요청을 거절해 더 새 지침이 있는지 모릅니다. 다시 해도 낫지 않습니다. GitHub App의 권한, 저장소 상태, GitHub의 IP allow list 등을 확인하세요.",
+    ],
+    [
+      "github_api_base",
+      "GitHub가 저장소를 찾지 못해 더 새 지침이 있는지 모릅니다. 설치의 GitHub API 주소와 GitHub App의 저장소 접근 권한을 확인하세요.",
+    ],
+  ] as const) {
+    test(`a ${reason} read says where to fix it, and no "shortly"`, async () => {
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
+        [`GET ${PATH}/slack/instructions-head`]: () =>
+          json(503, {
+            error: {
+              code: "BACKEND_UNAVAILABLE",
+              message: "GitHub could not be read",
+              retryable: false,
+              details: { reason_code: reason },
+            },
+          }),
+        ...withRelease(TEXT),
+      });
+      expect(await screen.findByText(line)).toBeDefined();
+      expect(line).not.toContain("잠시 뒤");
+      expect(screen.queryByText(NEWER)).toBeNull();
+    });
+  }
+
   test("hides the notice when a later read fails, and a Slack refresh does not read GitHub", async () => {
     let head = () =>
       json(200, { state: "read", commit: "f".repeat(40), newer: true });
