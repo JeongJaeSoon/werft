@@ -714,12 +714,21 @@ export const workspaceEgressDestinations = pgTable(
     host: text().notNull(),
     port: integer().notNull(),
     network: text().$type<"public" | "private">().notNull(),
+    /** env_import: migrate carried it from the installation's EGRESS_ALLOWLIST. */
+    source: text()
+      .$type<"console" | "env_import">()
+      .notNull()
+      .default("console"),
     createdByUserId: uuid("created_by_user_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
+    check(
+      "workspace_egress_destinations_source_check",
+      sql`${table.source} IN ('console', 'env_import')`,
+    ),
     unique("workspace_egress_destinations_scope_host_key")
       .on(table.workspaceId, table.agentId, table.host, table.port)
       .nullsNotDistinct(),

@@ -5,6 +5,7 @@ import {
   carryInstallationConfig,
   createInstallationConfigSource,
 } from "./installation-config.ts";
+import { carryEgressAllowlist } from "./installation-config-carry.ts";
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
@@ -252,6 +253,108 @@ function sourceOver(memory: ReturnType<typeof memoryStore>) {
     },
   };
 }
+
+describe("carryEgressAllowlist", () => {
+  function carrier(
+    outcome: Awaited<
+      ReturnType<
+        Parameters<typeof carryEgressAllowlist>[1]["carryEnvAllowlist"]
+      >
+    > = { outcome: "carried", workspaces: 2, added: 4 },
+  ) {
+    const given: { host: string; port: number }[][] = [];
+    return {
+      given,
+      store: {
+        async carryEnvAllowlist(
+          entries: readonly { host: string; port: number }[],
+        ) {
+          given.push([...entries]);
+          return outcome;
+        },
+      },
+    };
+  }
+
+  test("unset or blank carries nothing and says nothing", async () => {
+    for (const value of [undefined, "", " , "]) {
+      const { given, store } = carrier();
+      expect(
+        await carryEgressAllowlist({ EGRESS_ALLOWLIST: value }, store),
+      ).toEqual([]);
+      expect(given).toEqual([]);
+    }
+  });
+
+  test("each entry as the proxy keeps it, once, and the notes name no host", async () => {
+    const { given, store } = carrier();
+    const notes = await carryEgressAllowlist(
+      {
+        EGRESS_ALLOWLIST:
+          " API.Example.com.:443,b.example.com:8443,api.example.com:443,[2001:DB8::1]:443",
+      },
+      store,
+    );
+    expect(given).toEqual([
+      [
+        { host: "api.example.com", port: 443 },
+        { host: "b.example.com", port: 8443 },
+        { host: "2001:db8::1", port: 443 },
+      ],
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (4 added); the egress proxy still reads it in this release, remove it before the next",
+    ]);
+    expect(notes.join(" ")).not.toContain("example");
+  });
+
+  test("an entry that is no exact host:port is left out and named by its place", async () => {
+    const { given, store } = carrier();
+    const notes = await carryEgressAllowlist(
+      {
+        EGRESS_ALLOWLIST:
+          "*.example.com:443,ok.example.com:443,nohost,bad.example.com:0",
+      },
+      store,
+    );
+    expect(given).toEqual([[{ host: "ok.example.com", port: 443 }]]);
+    expect(notes[0]).toStartWith(
+      "EGRESS_ALLOWLIST entries 1, 3, 4 are no exact host:port",
+    );
+    expect(notes.join(" ")).not.toContain("example");
+  });
+
+  test("with no entry left, the store is not asked, so a later fix still carries", async () => {
+    const { given, store } = carrier();
+    const notes = await carryEgressAllowlist(
+      { EGRESS_ALLOWLIST: "*.example.com:443" },
+      store,
+    );
+    expect(given).toEqual([]);
+    expect(notes).toHaveLength(1);
+  });
+
+  test("carried before, or no workspace yet, each says so", async () => {
+    const before = carrier({ outcome: "already_carried" });
+    expect(
+      await carryEgressAllowlist(
+        { EGRESS_ALLOWLIST: "a.example.com:443" },
+        before.store,
+      ),
+    ).toEqual([
+      "EGRESS_ALLOWLIST was carried into the allowed addresses before and is not carried again; the egress proxy still reads it in this release, remove it before the next",
+    ]);
+    const empty = carrier({ outcome: "no_workspace" });
+    expect(
+      await carryEgressAllowlist(
+        { EGRESS_ALLOWLIST: "a.example.com:443" },
+        empty.store,
+      ),
+    ).toEqual([
+      "EGRESS_ALLOWLIST is carried into the allowed addresses by the first migrate after a workspace exists; until the next release the egress proxy reads it",
+    ]);
+  });
+});
 
 describe("createInstallationConfigSource", () => {
   test("nothing saved is the default", async () => {

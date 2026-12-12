@@ -166,6 +166,22 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 `v0.6.12` へ上げるインストールは、変更履歴の `v0.6.12` の節で作業を読みます。[2. control-host → egress proxy → worker の順序](#2-control-host--egress-proxy--worker-순서)のとおり、control-host（api）を先に上げ、次に egress proxy と会話ランタイム、最後に worker を上げます。これまでの節と違い、この版は egress proxy を先に上げません。新しい egress proxy は判定呼び出しを送る前に api の呼び出し台帳を開こうとし、以前の api はそれを拒否します。そのため proxy を先に上げると、api を上げるまで判定呼び出しが `503` で止まり、判定は 1 分、5 分、30 分後に再試行されます。検証用の環境では、api を上げてから 4 分 9 秒後に回復しました。約 36 分以内に api が上がらないと、その判定は失敗します。新しい会話ランタイムも、以前の api が要求を `400` で拒否するためターンを受け取れず、終了と再起動を繰り返すので、api を上げた後に起動します。新しい worker イメージは、新しい api と egress proxy を上げた後に上げます。以前の egress proxy は新しい worker の `POST /egress-bind` に `400` で答え、その attempt は許可アドレスなしで始まります。api は web コンソールより先に、または一緒に上げます。Bun が 1.3.14 から 1.4.5 に上がるので、checkout で構築したインストールは host の Bun を 1.4.5 に替えて `bun install --frozen-lockfile` をもう一度実行します。運用者 CLI のパスが `apps/control-host/src/api/` から `apps/control-host/src/cli/` に変わるので、スクリプトや cron のパスを替えます。`JUDGMENT_BUFFER_DISK_MB` を api と reconciler に同じ値で渡し（既定は 1024）、Slack アプリは管理者がもう一度承認します（`im:write`）。egress proxy を NodePort や LoadBalancer で worker に公開している場合は、`externalTrafficPolicy: Local` のときだけ使います。migration は `0481` から `0493` までの 13 個で、表を書き直しません。`lock_timeout`（30 秒）を置いた migration はロックを取れないと失敗するので、そのときは migrate をもう一度実行します。`0489` は `workspaces` と `agents` に外部キーを付ける間 `lock_timeout` がなくロックを待つので、書き込みの多い時間帯を避けて上げます。`0485` は使わない表二つを行ごと削除するので、その行が必要なら上げる前にバックアップします。セッション整理はこの版では無効で、`0492` が作る表は空のままです。戻すときは前の release ファイルで `upgrade` をもう一度呼びます。以前のイメージは新しい表と列を読まないので、消すものはありません。`0493` の後で以前のイメージに戻すのは、送っていない `task_proposal` の Slack 投稿がないときだけです。
 
+<a id="egress_allowlist를-허용-주소로-옮기는-릴리스" />
+### `EGRESS_ALLOWLIST` を許可アドレスへ移すリリース
+
+このリリースから、worker が資格なしで届く公開宛先はコンソールの許可アドレスが受け持ちます。migrate が `EGRESS_ALLOWLIST` を一度読み、その時点のすべてのワークスペースに「ワークスペース全体」の許可アドレスとして入れます。入れた行は `source` が `env_import`、`network` が `public` で、作成者はいません。行ごとに `allow_egress_destination` の receipt が `by: env_import` で残ります。移した印をインストール設定に残すので、次の migrate は入れ直さず、管理者が外した行は戻りません。egress proxy はこのリリースでも `EGRESS_ALLOWLIST` を読むため、開くアドレスは更新前と同じです。migration は `0504` の一つで、`workspace_egress_destinations` に定数の既定値を持つ列を足し、表を書き直しません。
+
+- **更新時に特別な作業はありません。** release の compose ファイルが migrate に `EGRESS_ALLOWLIST` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` に `EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}` を足します。抜けていると migrate は空の値を見て何も移さず、印も残しません。行を足して migrate をもう一度回せば、そのとき移します。Kubernetes では chart が `config.egress.allowlist` を migrate Job に渡します。
+- 更新後、migrate ログの `note:` 行で結果を見ます。`EGRESS_ALLOWLIST was carried into the allowed addresses of N workspaces (M added)` なら移されています。この行には host も値も出ません。
+- まだワークスペースがないインストールは何も移さず、`by the first migrate after a workspace exists` を残します。最初のワークスペースを作ったあとの migrate が移し、それまでは proxy が env を読みます。
+- 正確な `host:port` でない項目(`*.example.com` のようなワイルドカード、パス)は移さず、一覧の中の順番だけを書きます(`entries 1, 3 are no exact host:port`)。そのアドレスが必要なら、次のリリースまでにコンソールか `POST /v1/workspace/egress-destinations` で足します。
+- 移したあとに作ったワークスペースは空の許可アドレスから始まります。このリリースの間は env がそのワークスペースにも開きます。
+- `env_import` の行をコンソールや API で外しても、env に残っている間は開いています。閉じるには env からも外します。
+- スキルの関門の「許可リストにない host」警告は、そのスキルのワークスペースの許可アドレス(ワークスペース全体の行)と `EGRESS_PRIVATE_ALLOWLIST` で判定するようになります。エージェント一つだけに許可したアドレスは許可として扱いません。
+- 許可アドレスに trace collector の host を足すと、ポートに関係なく `400 trace_collector_host` で拒否します。
+- **次のリリースで egress proxy は `EGRESS_ALLOWLIST` を読まなくなります。** それまでに、移されなかった項目をコンソールで足すか `EGRESS_PRIVATE_ALLOWLIST` へ移し、`EGRESS_ALLOWLIST`(Compose の env、Helm の `config.egress.allowlist`)を消します。`EGRESS_PRIVATE_ALLOWLIST` はこのリリースで変わりません。
+- **戻すとき。** 前の release ファイルで `upgrade` をもう一度呼びます。前のイメージは `source` 列を読まず、移した行は普通の許可アドレスとして残ります。env もそのままなので、開くアドレスは同じです。印が残るので、もう一度更新しても二重には移しません。
+
 <a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
 ### 試験専用の設定を運用インストールで拒否するリリース
 

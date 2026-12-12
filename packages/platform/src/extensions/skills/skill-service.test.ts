@@ -71,7 +71,7 @@ const BEFORE_THE_GATE: RepositorySkillGate = {
       return { kind: "scanned", findings: [] };
     },
   },
-  allowedHosts: () => new Set(),
+  allowedHosts: async () => new Set(),
 };
 
 function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {

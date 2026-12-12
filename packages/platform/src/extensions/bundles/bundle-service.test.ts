@@ -389,7 +389,7 @@ describe("a version of a registered repository's skill", () => {
             return { kind: "scanned", findings: state.findings };
           },
         },
-        allowedHosts: () => new Set(),
+        allowedHosts: async () => new Set(),
       },
     });
     const check = (

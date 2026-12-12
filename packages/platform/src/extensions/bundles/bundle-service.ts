@@ -177,6 +177,7 @@ export function createExtensionBundleService(deps: {
   const newId = deps.newId ?? randomUUID;
 
   function judge(
+    workspaceId: string,
     before: readonly CanonicalBundleFile[] | null,
     after: readonly CanonicalBundleFile[],
     repositoryRootFiles: readonly string[],
@@ -187,7 +188,7 @@ export function createExtensionBundleService(deps: {
     }
     return judgeRepositoryVersion(
       deps.gate,
-      { before, after, repositoryRootFiles },
+      { workspaceId, before, after, repositoryRootFiles },
       scheduled,
     );
   }
@@ -197,9 +198,10 @@ export function createExtensionBundleService(deps: {
    * it has no baseline and no repository root, so only blocks count here.
    */
   async function judgeUpload(
+    workspaceId: string,
     files: readonly CanonicalBundleFile[],
   ): Promise<GateRefusal | null> {
-    return refusalOf(await judge(null, files, []));
+    return refusalOf(await judge(workspaceId, null, files, []));
   }
 
   const service = {
@@ -268,7 +270,7 @@ export function createExtensionBundleService(deps: {
           managerRoles: EXTENSION_MANAGER_ROLES,
         });
         if (may !== "ok") return { outcome: may };
-        const refusal = await judgeUpload(bundle.files);
+        const refusal = await judgeUpload(workspaceId, bundle.files);
         if (refusal !== null) {
           if (refusal.outcome === "blocked") {
             await store.recordRefusal({
@@ -323,6 +325,7 @@ export function createExtensionBundleService(deps: {
           // whose own deadline passes first is run again by the next.
           const { kind } = repository.trigger;
           const judgment = await judge(
+            workspaceId,
             previous,
             bundle.files,
             rootFiles,
@@ -468,7 +471,7 @@ export function createExtensionBundleService(deps: {
       ) {
         const tree = await service.read(workspaceId, bundle.digest);
         if (tree !== null) {
-          const refusal = await judgeUpload(tree.files);
+          const refusal = await judgeUpload(workspaceId, tree.files);
           if (refusal !== null) {
             if (refusal.outcome === "blocked") {
               await store.recordRefusal({

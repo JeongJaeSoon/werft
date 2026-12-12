@@ -247,6 +247,7 @@ describe("adding an allowed address", () => {
       host: "api.example.com",
       port: 443,
       network: "public",
+      source: "console",
       created_by: { user_id: people.admin, display_name: "admin" },
     });
   });
@@ -415,6 +416,23 @@ describe("what is never an allowed address", () => {
       (await service.add(admin(), { host: "github.com", port: 8443 }))
         .destination.port,
     ).toBe(8443);
+  });
+
+  test("the trace collector's host, on any port", async () => {
+    const traced = createEgressDestinationService({
+      ...deps,
+      collectorHost: "docs.example.com",
+    });
+    for (const port of [443, 4318]) {
+      expect(
+        await refusal(traced.add(admin(), { host: "Docs.Example.com.", port })),
+      ).toEqual({ code: "BAD_REQUEST", reason: "trace_collector_host" });
+    }
+    expect(await rowCount()).toBe(0);
+    expect(await receipts(ws.a)).toEqual([]);
+    // Another host is added as before.
+    await traced.add(admin(), { host: "api.example.com" });
+    expect(await rowCount()).toBe(1);
   });
 
   test("an IP address a credential host answers at the same port", async () => {
@@ -663,5 +681,148 @@ describe("removing an allowed address", () => {
     expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
       "allow_egress_destination",
     ]);
+  });
+});
+
+describe("carrying the installation's EGRESS_ALLOWLIST", () => {
+  const ENTRIES = [
+    { host: "a.example.com", port: 443 },
+    { host: "b.example.com", port: 8443 },
+  ];
+
+  async function rows() {
+    const { rows } = await pool.query<{
+      workspace_id: string;
+      agent_id: string | null;
+      host: string;
+      port: number;
+      network: string;
+      source: string;
+      created_by_user_id: string | null;
+    }>(
+      "SELECT workspace_id, agent_id, host, port, network, source, created_by_user_id FROM workspace_egress_destinations ORDER BY workspace_id, host, port",
+    );
+    return rows;
+  }
+
+  test("every workspace gets exactly the entries, public, for all its agents, by nobody", async () => {
+    expect(await store.carryEnvAllowlist(ENTRIES)).toEqual({
+      outcome: "carried",
+      workspaces: 2,
+      added: 4,
+    });
+    const expected = [ws.a, ws.b].sort().flatMap((workspaceId) =>
+      ENTRIES.map((entry) => ({
+        workspace_id: workspaceId,
+        agent_id: null,
+        ...entry,
+        network: "public",
+        source: "env_import",
+        created_by_user_id: null,
+      })),
+    );
+    expect(await rows()).toEqual(expected);
+    expect((await service.list(admin())).items).toMatchObject(
+      ENTRIES.map((entry) => ({
+        ...entry,
+        agent_id: null,
+        source: "env_import",
+        created_by: null,
+      })),
+    );
+    for (const workspaceId of [ws.a, ws.b]) {
+      expect(
+        // Written in one transaction: one time, so no order between them.
+        (await receipts(workspaceId))
+          .map((receipt) => [
+            receipt.operation,
+            (receipt.result as { by?: string }).by,
+            (receipt.result as { host?: string }).host,
+          ])
+          .sort((x, y) => String(x[2]).localeCompare(String(y[2]))),
+      ).toEqual([
+        ["allow_egress_destination", "env_import", "a.example.com"],
+        ["allow_egress_destination", "env_import", "b.example.com"],
+      ]);
+    }
+  });
+
+  test("a second carry adds nothing, so a row an admin took away stays away", async () => {
+    await store.carryEnvAllowlist(ENTRIES);
+    const [first] = (await service.list(admin())).items;
+    if (first === undefined) throw new Error("nothing carried");
+    await service.remove(admin(), first.id);
+    const before = await rows();
+    expect(await store.carryEnvAllowlist(ENTRIES)).toEqual({
+      outcome: "already_carried",
+    });
+    expect(
+      await store.carryEnvAllowlist([{ host: "c.example.com", port: 443 }]),
+    ).toEqual({
+      outcome: "already_carried",
+    });
+    expect(await rows()).toEqual(before);
+    expect(await rowCount()).toBe(3);
+  });
+
+  test("a row an admin already has stays theirs and gets no second receipt", async () => {
+    await service.add(admin(), { host: "api.example.com" });
+    await store.carryEnvAllowlist([{ host: "api.example.com", port: 443 }]);
+    const ofA = (await rows()).filter((row) => row.workspace_id === ws.a);
+    expect(ofA).toMatchObject([
+      {
+        host: "api.example.com",
+        source: "console",
+        created_by_user_id: people.admin,
+      },
+    ]);
+    expect((await receipts(ws.a)).map((r) => r.operation)).toEqual([
+      "allow_egress_destination",
+    ]);
+    expect(
+      (await rows()).filter((row) => row.workspace_id === ws.b),
+    ).toMatchObject([{ host: "api.example.com", source: "env_import" }]);
+  });
+
+  test("with no workspace yet nothing is marked, and the first migrate after one carries", async () => {
+    const empty = await migratedPGlite();
+    try {
+      const emptyDb = drizzle(empty, { schema }) as unknown as schema.Database;
+      const emptyStore = createPostgresEgressDestinationStore(emptyDb);
+      expect(await emptyStore.carryEnvAllowlist(ENTRIES)).toEqual({
+        outcome: "no_workspace",
+      });
+      const marked = await empty.query(
+        "SELECT key FROM installation_config WHERE key = 'egress_allowlist_carried'",
+      );
+      expect(marked.rows).toEqual([]);
+      const id = crypto.randomUUID();
+      await emptyDb
+        .insert(workspaces)
+        .values({ id, slug: "late", name: "late" });
+      expect(await emptyStore.carryEnvAllowlist(ENTRIES)).toEqual({
+        outcome: "carried",
+        workspaces: 1,
+        added: 2,
+      });
+    } finally {
+      await empty.close();
+    }
+  });
+});
+
+describe("the hosts a skill's gate reads", () => {
+  test("its own workspace's rows for every agent, never another workspace's or one agent's", async () => {
+    await service.add(admin(), { host: "api.example.com" });
+    await service.add(admin(), { host: "api.example.com", port: 8443 });
+    await service.add(admin(), {
+      host: "docs.example.com",
+      agent_id: agentsOf.a,
+    });
+    const otherAdmin = caller(ws.b, people.adminB, "admin");
+    await service.add(otherAdmin, { host: "github.com", port: 8443 });
+    expect(await store.workspaceHosts(ws.a)).toEqual(["api.example.com"]);
+    expect(await store.workspaceHosts(ws.b)).toEqual(["github.com"]);
+    expect(await store.workspaceHosts(crypto.randomUUID())).toEqual([]);
   });
 });

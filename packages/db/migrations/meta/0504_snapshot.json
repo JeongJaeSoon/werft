@@ -1,6 +1,6 @@
 {
-  "id": "b8c14417-782b-4c23-bdd0-ded81c1f1c58",
-  "prevId": "1ab7f04d-724a-4471-82c3-0ee76d87ff7c",
+  "id": "c6ac642c-9cad-41e0-961d-bb2d5297931b",
+  "prevId": "b8c14417-782b-4c23-bdd0-ded81c1f1c58",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22608,6 +22608,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'console'"
+        },
         "created_by_user_id": {
           "name": "created_by_user_id",
           "type": "uuid",
@@ -22653,6 +22660,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "workspace_egress_destinations_source_check": {
+          "name": "workspace_egress_destinations_source_check",
+          "value": "\"workspace_egress_destinations\".\"source\" IN ('console', 'env_import')"
+        },
         "workspace_egress_destinations_value_check": {
           "name": "workspace_egress_destinations_value_check",
           "value": "\"workspace_egress_destinations\".\"port\" BETWEEN 1 AND 65535 AND \"workspace_egress_destinations\".\"network\" IN ('public', 'private') AND \"workspace_egress_destinations\".\"host\" <> '' AND \"workspace_egress_destinations\".\"host\" = lower(\"workspace_egress_destinations\".\"host\") AND \"workspace_egress_destinations\".\"host\" !~ '[*/ ]'"
