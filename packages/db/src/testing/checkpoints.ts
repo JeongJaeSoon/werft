@@ -43,6 +43,7 @@ export function commitCheckpoint(
         ? {}
         : { outputsDigest: input.outputsDigest }),
       ...(input.runtime === undefined ? {} : { runtime: input.runtime }),
+      changes: input.changes,
     });
     return advanced.outcome === "committed"
       ? advanced

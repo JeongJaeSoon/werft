@@ -4,6 +4,7 @@ import {
   StreamableHTTPError,
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   CallToolRequestSchema,
@@ -28,6 +29,41 @@ import {
 
 const CALL_TIMEOUT_MS = 30 * 60_000;
 const MAX_LIST_PAGES = 50;
+
+/**
+ * How long a relay request other than a tool call waits for its answer. The
+ * egress proxy holds an exchange for its turn up to its longest grade hold
+ * (`LINE_HOLD_MS.first` in apps/egress-proxy/src/provider-line-hold.ts, which
+ * this package cannot import) and then answers it itself; on top of that, the
+ * SDK's own 60 s for the server's answer. Under it, a request given up while
+ * it waits would be sent again and stand in the line twice.
+ */
+export const RELAY_REQUEST_WAIT_MS = 240_000 + 60_000;
+
+/**
+ * `ask` on `transport`, given up once the relay wait is out by closing the
+ * transport: that ends the request's fetch, which would otherwise keep its
+ * place in the proxy's line, and sends no cancellation that would stand in
+ * the line after it.
+ */
+async function withinRelayWait<T>(
+  transport: Transport,
+  ask: (options: RequestOptions) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const timer = setTimeout(() => void transport.close(), RELAY_REQUEST_WAIT_MS);
+  try {
+    // Past the close: the SDK's own timeout sends that cancellation.
+    return await ask({
+      timeout: 2 * RELAY_REQUEST_WAIT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type Upstream = { client: Client; transport: Transport };
 
 const listedDescriptions = new WeakMap<McpServer, Map<string, string>>();
 
@@ -88,21 +124,29 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       .filter((name) => name.startsWith(prefix))
       .map((name) => name.slice(prefix.length)),
   );
-  let upstream: Promise<Client> | undefined;
-  const connected = () => {
-    upstream ??= (async () => {
+  let upstream: Promise<Upstream> | undefined;
+  const connected = (): Promise<Upstream> => {
+    if (upstream !== undefined) return upstream;
+    const opening = (async () => {
       const client = new Client({ name: "werft-worker", version: "1" });
       // The SDK's own transport, typed without exactOptionalPropertyTypes.
       const transport = new StreamableHTTPClientTransport(new URL(server.url), {
         requestInit: { headers: { authorization: `Bearer ${server.token}` } },
       }) as Transport;
-      await client.connect(transport);
-      return client;
+      // A transport closed when a wait ran out serves nothing more.
+      client.onclose = () => {
+        if (upstream === opening) upstream = undefined;
+      };
+      await withinRelayWait(transport, (options) =>
+        client.connect(transport, options),
+      );
+      return { client, transport };
     })();
-    upstream.catch(() => {
-      upstream = undefined;
+    upstream = opening;
+    opening.catch(() => {
+      if (upstream === opening) upstream = undefined;
     });
-    return upstream;
+    return opening;
   };
   const platform = server.platform === true;
   // The run lets the engine's resource tools run unasked; they reach only
@@ -120,8 +164,9 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
   );
   relay.server.setRequestHandler(ListToolsRequestSchema, async (_, extra) => {
     let client: Client;
+    let transport: Transport;
     try {
-      client = await connected();
+      ({ client, transport } = await connected());
     } catch (error) {
       // The egress refuses the server for this session, as where its answers
       // land: the engine goes on without its tools instead of failing it.
@@ -133,9 +178,11 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     const tools: Tool[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page++) {
-      const listed = await client.listTools(
-        cursor === undefined ? {} : { cursor },
-        { signal: extra.signal },
+      const listed = await withinRelayWait(
+        transport,
+        (options) =>
+          client.listTools(cursor === undefined ? {} : { cursor }, options),
+        extra.signal,
       );
       tools.push(...listed.tools.filter((tool) => pinned.has(tool.name)));
       cursor = listed.nextCursor;
@@ -159,7 +206,7 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       const { name } = request.params;
       if (!pinned.has(name)) return failed(`Tool ${name} is not allowed`);
       try {
-        const client = await connected();
+        const { client } = await connected();
         return (await client.callTool(request.params, undefined, {
           signal: extra.signal,
           timeout: CALL_TIMEOUT_MS,
@@ -177,10 +224,9 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       InitializeRequestSchema,
       async (request): Promise<InitializeResult> => {
         const asked = request.params.protocolVersion;
-        const client = await withinHandshakeWait(
-          connected,
-          server.handshakeWaitMs,
-        );
+        const client = (
+          await withinHandshakeWait(connected, server.handshakeWaitMs)
+        )?.client;
         const served = client?.getServerCapabilities();
         const instructions = client?.getInstructions();
         return {
@@ -202,40 +248,55 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       },
     );
     // Read-only and the platform's own: passed through as the server answers.
+    const passed = async <T>(
+      ask: (client: Client, options: RequestOptions) => Promise<T>,
+      signal: AbortSignal,
+    ): Promise<T> => {
+      const { client, transport } = await connected();
+      return withinRelayWait(
+        transport,
+        (options) => ask(client, options),
+        signal,
+      );
+    };
     if (resources) {
       relay.server.setRequestHandler(
         ListResourcesRequestSchema,
-        async (request, extra) =>
-          (await connected()).listResources(request.params, {
-            signal: extra.signal,
-          }),
+        (request, extra) =>
+          passed(
+            (client, options) => client.listResources(request.params, options),
+            extra.signal,
+          ),
       );
       relay.server.setRequestHandler(
         ListResourceTemplatesRequestSchema,
-        async (request, extra) =>
-          (await connected()).listResourceTemplates(request.params, {
-            signal: extra.signal,
-          }),
+        (request, extra) =>
+          passed(
+            (client, options) =>
+              client.listResourceTemplates(request.params, options),
+            extra.signal,
+          ),
       );
       relay.server.setRequestHandler(
         ReadResourceRequestSchema,
-        async (request, extra) =>
-          (await connected()).readResource(request.params, {
-            signal: extra.signal,
-          }),
+        (request, extra) =>
+          passed(
+            (client, options) => client.readResource(request.params, options),
+            extra.signal,
+          ),
       );
     }
-    relay.server.setRequestHandler(
-      ListPromptsRequestSchema,
-      async (request, extra) =>
-        (await connected()).listPrompts(request.params, {
-          signal: extra.signal,
-        }),
+    relay.server.setRequestHandler(ListPromptsRequestSchema, (request, extra) =>
+      passed(
+        (client, options) => client.listPrompts(request.params, options),
+        extra.signal,
+      ),
     );
-    relay.server.setRequestHandler(
-      GetPromptRequestSchema,
-      async (request, extra) =>
-        (await connected()).getPrompt(request.params, { signal: extra.signal }),
+    relay.server.setRequestHandler(GetPromptRequestSchema, (request, extra) =>
+      passed(
+        (client, options) => client.getPrompt(request.params, options),
+        extra.signal,
+      ),
     );
   }
   return { type: "sdk", name: server.name, instance: relay };

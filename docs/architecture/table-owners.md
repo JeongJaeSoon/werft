@@ -73,7 +73,7 @@
 | `judgment_channel_tallies` | `conversations` | Wache |
 | `mention_thread_statuses` | `conversations` | Wache |
 | `task_proposal_sources` | `conversations` | Wache. 작업 제안이 나온 Slack 글의 자리(팀, 채널, ts)만 적고 본문은 없다. 글이 지워지면 이 표로 그 글을 출처로 가진 열린 제안을 찾는다 |
-| `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 제안한 turn이 지워지면 같이 지워진다 |
+| `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 그 스레드의 첫 사람 답은 시각(`first_reply_at`)만 적고 본문은 없다. 제안한 turn이 지워지면 같이 지워진다 |
 | `agent_workspace_mcp_server_tools` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers_off` | `extensions` | Takelage |
@@ -129,6 +129,7 @@
 | `approval_checkpoint_voids` | `sessions` | Kiel |
 | `approval_checkpoints` | `sessions` | Kiel |
 | `attempts` | `sessions` | Kiel |
+| `checkpoint_file_changes` | `sessions` | Kiel |
 | `checkpoint_output_objects` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_output_totals` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_outputs` | `sessions` | Kiel |

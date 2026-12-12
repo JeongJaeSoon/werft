@@ -28,6 +28,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createApiApp } from "./app.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
+import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
 
 const TEAM = "T0SHADOW";
 
@@ -286,13 +287,18 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
   test("the route answers each proposing judgment's proposal and result, and the window's counts, to its readers alone", async () => {
     // The proposals' own rows only; their foreign keys are not under test.
     await pool.exec("SET session_replication_role = replica");
+    // The last: opened by a release that records replies, and none came.
     const proposals = [
-      ["1764000000.000600", "open_work", null, null],
-      ["1764000000.000700", "proposed", "open", null],
-      ["1764000000.000800", "proposed", "started", "completed"],
-      ["1764000000.000900", "proposed", "expired", null],
+      ["1764000000.000600", "open_work", null, null, false],
+      ["1764000000.000700", "proposed", "open", null, false],
+      ["1764000000.000800", "proposed", "started", "completed", false],
+      ["1764000000.000900", "proposed", "expired", null, false],
+      ["1764000000.001000", "proposed", "expired", null, true],
     ] as const;
-    for (const [ts, effect, state, closed] of proposals) {
+    for (const [
+      order,
+      [ts, effect, state, closed, recorded],
+    ] of proposals.entries()) {
       const turnId = crypto.randomUUID();
       const conversationId = await conversation("C0PUBLIC");
       const topicId = crypto.randomUUID();
@@ -320,7 +326,8 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
           prompt_version, outcome, decision, reason, judged_at, target_ts,
           answer, turn_id)
          VALUES ($1, $2, $3, $4, 'buffer_m1', $5, 'C0PUBLIC', $6, 1, 'judged',
-          'speak', 'needs_agent', now() - interval '30 minutes', $7,
+          'speak', 'needs_agent',
+          now() - interval '30 minutes' + $9 * interval '1 second', $7,
           'no_reply', $8)`,
         [
           crypto.randomUUID(),
@@ -331,6 +338,9 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
           [ts],
           ts,
           turnId,
+          // A judged time of its own: the database's clock may give two
+          // rows the same one, and the list orders by it.
+          order,
         ],
       );
       if (state === null) continue;
@@ -348,10 +358,10 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
         `INSERT INTO task_proposals (id, workspace_id, agent_id,
           conversation_id, topic_id, turn_id, source_ts, draft, state,
           opened_at, expires_at, started_by_user_id, started_at,
-          started_session_id, ended_at)
+          started_session_id, ended_at, replies_recorded)
          VALUES ($1, $2, $3, $4, $5, $6, $7,
           '{"goal":"g","done_when":"d"}'::jsonb, $8, now() - interval '1 hour',
-          now() + interval '1 day', $9, $10, $11, $12)`,
+          now() + interval '1 day', $9, $10, $11, $12, $13)`,
         [
           crypto.randomUUID(),
           workspaceId,
@@ -365,6 +375,7 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
           started ? new Date() : null,
           sessionId,
           state === "expired" ? new Date() : null,
+          recorded,
         ],
       );
     }
@@ -372,7 +383,7 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
 
     const server = (who: keyof typeof ids, role: WorkspaceRole) =>
       createApiApp({
-        authMode: "none",
+        keyStore: testKeyStore,
         registerRoutes: (router) =>
           registerSlackJudgmentRoutes(router, {
             getSlackJudgments: (_caller, id, query) =>
@@ -380,7 +391,7 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
           }),
       });
     const path = `/v1/agents/${agentId}/slack/judgments`;
-    const headers = { "X-Owner-Id": workspaceId };
+    const headers = { Authorization: bearerFor(workspaceId) };
     const response = await server("agentAdmin", "member").request(path, {
       headers,
     });
@@ -391,6 +402,11 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
         .filter((item) => item.proposal !== null)
         .map((item) => [item.ts, item.answer, item.proposal]),
     ).toEqual([
+      [
+        "1764000000.001000",
+        "no_reply",
+        { effect: "proposed", state: "expired", result: "ignored" },
+      ],
       [
         "1764000000.000900",
         "no_reply",
@@ -416,8 +432,9 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
       body.recent.filter((item) => item.proposal === null).map((i) => i.ts),
     ).toHaveLength(5);
     expect(body.proposals).toEqual({
-      count: 3,
+      count: 4,
       results: [
+        { result: "ignored", count: 1 },
         { result: "expired", count: 1 },
         { result: "completed", count: 1 },
       ],

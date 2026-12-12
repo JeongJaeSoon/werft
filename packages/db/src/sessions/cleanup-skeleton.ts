@@ -168,6 +168,7 @@ export const SESSION_SKELETON = {
   platform_prompt: NULLED,
   cost_usd: "keep",
   provider_tokens: "keep",
+  token_pause_base: "keep",
   input_announced: "keep",
   execution_revoked_at: "keep",
   // Set with its time (sessions_execution_revoked_check), and always an

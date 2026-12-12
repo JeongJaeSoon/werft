@@ -171,40 +171,47 @@ export function CardEditor({
         : undefined;
       const isNew =
         saved !== undefined && !detail.versions.some((v) => v.id === saved.id);
+      // The card keeps the names it declared, and nothing reads them now.
+      const envUnused =
+        (saved?.card.capabilities.env?.length ?? 0) > 0
+          ? ` ${t("agent.save.envUnused")}`
+          : "";
       onOutcome(
         release.status === "failed"
           ? {
               kind: "error",
-              text: saved
-                ? t("agent.save.failedVersion", {
-                    version: saved.version_no,
-                    reason: saveFailureText(t, release.reason),
-                  })
-                : t("agent.save.failed", {
-                    reason: saveFailureText(t, release.reason),
-                  }),
+              text:
+                (saved
+                  ? t("agent.save.failedVersion", {
+                      version: saved.version_no,
+                      reason: saveFailureText(t, release.reason),
+                    })
+                  : t("agent.save.failed", {
+                      reason: saveFailureText(t, release.reason),
+                    })) + envUnused,
             }
           : {
               kind: "notice",
-              text: !submitted.sendsCard
-                ? t("agent.identitySaved")
-                : release.status === "applied"
-                  ? t("agent.save.applied", {
-                      version: saved?.version_no ?? "",
-                    })
-                  : release.status === "saved"
-                    ? t("agent.save.savedOnly", {
+              text:
+                (!submitted.sendsCard
+                  ? t("agent.identitySaved")
+                  : release.status === "applied"
+                    ? t("agent.save.applied", {
                         version: saved?.version_no ?? "",
                       })
-                    : release.status === "superseded"
-                      ? t("agent.save.superseded")
-                      : isNew
-                        ? t("agent.saved", { version: saved.version_no })
-                        : saved && saved.id !== submitted.baseId
-                          ? t("agent.savedExisting", {
-                              version: saved.version_no,
-                            })
-                          : t("agent.savedNoChange"),
+                    : release.status === "saved"
+                      ? t("agent.save.savedOnly", {
+                          version: saved?.version_no ?? "",
+                        })
+                      : release.status === "superseded"
+                        ? t("agent.save.superseded")
+                        : isNew
+                          ? t("agent.saved", { version: saved.version_no })
+                          : saved && saved.id !== submitted.baseId
+                            ? t("agent.savedExisting", {
+                                version: saved.version_no,
+                              })
+                            : t("agent.savedNoChange")) + envUnused,
             },
       );
       if (sameEdit(latestEdit.current, submitted)) onClose(false);

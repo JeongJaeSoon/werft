@@ -1,0 +1,109 @@
+import type { Database } from "@werft-ai/db";
+import { createLogger } from "@werft-ai/observability";
+import { messageOf } from "@werft-ai/platform";
+import { openJobDatabase, withJobDatabase } from "../job-database.ts";
+
+/** What a command that opens its own database is handed; tests hand their own. */
+export type DatabaseCommandIo = {
+  env: Record<string, string | undefined>;
+  out: (line: string) => void;
+  err: (line: string) => void;
+  openDatabase: (
+    databaseUrl: string,
+  ) => Promise<{ db: Database; close(): Promise<void> }>;
+};
+
+/**
+ * A command that reads its arguments, opens the database and prints one line
+ * of JSON. Each line it writes to stderr starts with `name: `; an error other
+ * than `usageError` is named by its class alone. Returns the exit code.
+ */
+export async function runDatabaseCommand<C>(
+  argv: string[],
+  io: DatabaseCommandIo,
+  command: {
+    name: string;
+    exit: { usage: number; unexpected: number };
+    usageError: abstract new (...args: never[]) => Error;
+    parse: (argv: string[]) => C;
+    run: (command: C, db: Database) => Promise<{ exit: number; line: unknown }>;
+  },
+): Promise<number> {
+  const fail = (code: number, message: string) => {
+    io.err(`${command.name}: ${message}`);
+    return code;
+  };
+  try {
+    const parsed = command.parse(argv);
+    const databaseUrl = io.env.DATABASE_URL;
+    if (!databaseUrl) {
+      return fail(command.exit.usage, "DATABASE_URL is required");
+    }
+    const database = await io.openDatabase(databaseUrl);
+    try {
+      const { exit, line } = await command.run(parsed, database.db);
+      io.out(JSON.stringify(line));
+      return exit;
+    } finally {
+      await database.close();
+    }
+  } catch (error) {
+    if (error instanceof command.usageError) {
+      return fail(command.exit.usage, error.message);
+    }
+    return fail(
+      command.exit.unexpected,
+      `unexpected error: ${error instanceof Error ? error.name : typeof error}`,
+    );
+  }
+}
+
+/**
+ * Runs `main` on this process's arguments, environment and console, with a
+ * job pool named `name`, and leaves its result as the exit code.
+ */
+export async function runIoCommand<E extends object = object>(
+  name: string,
+  main: (argv: string[], io: DatabaseCommandIo & E) => Promise<number>,
+  extra?: E,
+): Promise<void> {
+  process.exitCode = await main(Bun.argv.slice(2), {
+    env: process.env,
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+    async openDatabase(databaseUrl) {
+      const { db, close } = openJobDatabase(name, databaseUrl, createLogger());
+      return { db, close };
+    },
+    ...(extra as E),
+  });
+}
+
+/**
+ * Reads this process's arguments with `parse` and runs `work` on a job pool
+ * named `name`. Arguments that do not parse, or no `DATABASE_URL`, are an
+ * operator's typo, not a crash: the message on stderr, exit 1, no stack.
+ */
+export async function runParsedDatabaseCommand<C>(
+  name: string,
+  parse: (argv: string[]) => C,
+  work: (command: C, db: Database) => Promise<void>,
+): Promise<void> {
+  let command: C;
+  try {
+    command = parse(Bun.argv.slice(2));
+  } catch (error) {
+    console.error(messageOf(error));
+    process.exitCode = 1;
+    return;
+  }
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    console.error("DATABASE_URL is required");
+    process.exitCode = 1;
+    return;
+  }
+  await withJobDatabase(name, databaseUrl, createLogger(), ({ db }) =>
+    work(command, db),
+  );
+}

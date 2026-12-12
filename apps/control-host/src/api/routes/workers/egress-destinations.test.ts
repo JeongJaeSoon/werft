@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerEgressDestinationRoutes } from "./egress-destinations.ts";
 
 const createApiApp = recordRouteErrors(
@@ -20,7 +21,10 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = crypto.randomUUID();
 const ID = crypto.randomUUID();
-const headers = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const headers = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const base = "/v1/workspace/egress-destinations";
 
 const ROW: EgressDestination = {
@@ -48,7 +52,6 @@ const send = (
   body?: string,
 ) =>
   createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerEgressDestinationRoutes(
         router,
