@@ -169,7 +169,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 <a id="egress_allowlist를-허용-주소로-옮기는-릴리스" />
 ### `EGRESS_ALLOWLIST` を許可アドレスへ移すリリース
 
-このリリースから、worker が資格なしで届く公開宛先はコンソールの許可アドレスが受け持ちます。migrate が `EGRESS_ALLOWLIST` を一度読み、その時点のすべてのワークスペースに「ワークスペース全体」の許可アドレスとして入れます。入れた行は `source` が `env_import`、`network` が `public` で、作成者はいません。行ごとに `allow_egress_destination` の receipt が `by: env_import` で残ります。移した印をインストール設定に残すので、次の migrate は入れ直さず、管理者が外した行は戻りません。egress proxy はこのリリースでも `EGRESS_ALLOWLIST` を読むため、開くアドレスは更新前と同じです。migration は `0504` の一つで、`workspace_egress_destinations` に定数の既定値を持つ列を足し、表を書き直しません。
+このリリースから、worker が資格なしで届く公開宛先はコンソールの許可アドレスが受け持ちます。migrate が `EGRESS_ALLOWLIST` を一度読み、その時点のすべてのワークスペースに「ワークスペース全体」の許可アドレスとして入れます。入れた行は `source` が `env_import`、`network` が `public` で、作成者はいません。行ごとに `allow_egress_destination` の receipt が `by: env_import` で残ります。移した印をインストール設定に残すので、次の migrate は入れ直さず、管理者が外した行は戻りません。egress proxy はこのリリースでも `EGRESS_ALLOWLIST` を読むため、開くアドレスは更新前と同じです。migration は `0505` の一つで、`workspace_egress_destinations` に定数の既定値を持つ列を足し、表を書き直しません。
 
 - **更新時に特別な作業はありません。** release の compose ファイルが migrate に `EGRESS_ALLOWLIST` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` に `EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}` を足します。抜けていると migrate は空の値を見て何も移さず、印も残しません。行を足して migrate をもう一度回せば、そのとき移します。Kubernetes では chart が `config.egress.allowlist` を migrate Job に渡します。
 - 更新後、migrate ログの `note:` 行で結果を見ます。`EGRESS_ALLOWLIST was carried into the allowed addresses of N workspaces (M added)` なら移されています。この行には host も値も出ません。

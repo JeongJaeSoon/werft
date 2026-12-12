@@ -154,7 +154,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 ### `EGRESS_ALLOWLIST`를 허용 주소로 옮기는 릴리스
 
-이 릴리스부터 worker가 자격 없이 닿는 공개 목적지는 콘솔의 허용 주소가 맡는다. migrate가 `EGRESS_ALLOWLIST`를 한 번 읽어 그때 있는 모든 워크스페이스에 "워크스페이스 전체" 허용 주소로 넣는다. 넣은 행은 `source`가 `env_import`, `network`가 `public`이고 만든 사람이 없다. 행마다 `allow_egress_destination` receipt가 `by: env_import`로 남는다. 옮겼다는 표시를 설치 설정에 남기므로 다음 migrate는 다시 넣지 않고, 관리자가 뺀 행은 돌아오지 않는다. egress proxy는 이 릴리스에서도 `EGRESS_ALLOWLIST`를 읽으므로 열리는 주소는 올리기 전과 같다. migration은 `0504` 하나이고, `workspace_egress_destinations`에 상수 기본값 칸을 더해 표를 다시 쓰지 않는다.
+이 릴리스부터 worker가 자격 없이 닿는 공개 목적지는 콘솔의 허용 주소가 맡는다. migrate가 `EGRESS_ALLOWLIST`를 한 번 읽어 그때 있는 모든 워크스페이스에 "워크스페이스 전체" 허용 주소로 넣는다. 넣은 행은 `source`가 `env_import`, `network`가 `public`이고 만든 사람이 없다. 행마다 `allow_egress_destination` receipt가 `by: env_import`로 남는다. 옮겼다는 표시를 설치 설정에 남기므로 다음 migrate는 다시 넣지 않고, 관리자가 뺀 행은 돌아오지 않는다. egress proxy는 이 릴리스에서도 `EGRESS_ALLOWLIST`를 읽으므로 열리는 주소는 올리기 전과 같다. migration은 `0505` 하나이고, `workspace_egress_destinations`에 상수 기본값 칸을 더해 표를 다시 쓰지 않는다.
 
 - **올릴 때 따로 할 일은 없다.** release의 compose 파일이 migrate에 `EGRESS_ALLOWLIST`를 넘긴다. 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 `EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}`를 더한다. 빠뜨리면 migrate가 빈 값을 보고 아무것도 옮기지 않고 표시도 남기지 않는다. 줄을 더한 뒤 migrate를 다시 돌리면 그때 옮긴다. Kubernetes는 chart가 `config.egress.allowlist`를 migrate Job에 넘긴다.
 - 올린 뒤 migrate 로그의 `note:` 줄로 결과를 본다. `EGRESS_ALLOWLIST was carried into the allowed addresses of N workspaces (M added)`면 옮긴 것이다. 이 줄에는 host도 값도 나오지 않는다.
