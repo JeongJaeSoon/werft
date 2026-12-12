@@ -84,6 +84,7 @@ Kubernetes 設置では compose 用のバックアップツールを使いませ
 - **bucket は DB とともに正本です.** [セッションイベントの保管](/run-server/self-hosting/reference/storage#세션-이벤트-보관)が `session-archive/` に移したイベントは、その object が唯一のコピーです。DB だけを戻して bucket を失うと、そのセッションのイベントは読めません。
 - **lifecycle 規則.** 期限切れの規則は置きません。checkpoint の object を削除するのは chart の checkpoint GC CronJob（`checkpointGc.schedule`、既定 `0 4 * * 0`）だけです。lifecycle は DB を知らないため、hold が掛かる前の object や GC が hold を外した version を先に削除し、finalize や GC を壊します。`session-archive/` には storage class の移動だけを置き、API がすぐ読める class（`STANDARD_IA`、`ONEZONE_IA`、`GLACIER_IR`、archive tier を有効にしていない `INTELLIGENT_TIERING`）にだけ移します。`GLACIER`・`DEEP_ARCHIVE` に移すと、そのセッションのイベントを読めません。
 - **スナップショットと GC.** RDS スナップショットはその時点の pointer を含みます。スナップショットの後に GC が削除した revision をそのスナップショットの pointer が指すことがあるため、スナップショットの保持期間と GC の周期を合わせて決めます。
+- **バックアップとセッションの完全削除.** chart の完全削除 CronJob（`sessionPurge.schedule`、既定 `0 6 * * *`）は、スナップショット・バックアップの予定と重ならないようにします。この job はセッションの object を先に削除し、行を後で削除します。そのため、その間に取ったバックアップには object のない行だけのセッションが入り、object を読むバックアップは失敗します。復元はそうしたセッション（完全削除中、または復元期間を過ぎたセッション）を飛ばして数を知らせ、復元の後に次の job が削除を終えます。
 
 <a id="다음에-읽을-곳" />
 ## 次に読む
