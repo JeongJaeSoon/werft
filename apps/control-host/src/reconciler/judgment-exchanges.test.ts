@@ -16,7 +16,7 @@ describe("runJudgmentExchangeSettle", () => {
     const logged: [string, string, Record<string, unknown>][] = [];
     const asked: { dryRun: boolean; limit: number }[] = [];
     const result = await runJudgmentExchangeSettle({
-      environment: { RECONCILER_BATCH_SIZE: "7", RECONCILER_DRY_RUN: "1" },
+      environment: { RECONCILER_DRY_RUN: "1" },
       logger: {
         info: (message, fields) => logged.push(["info", message, fields ?? {}]),
         warn: (message, fields) => logged.push(["warn", message, fields ?? {}]),
@@ -28,7 +28,7 @@ describe("runJudgmentExchangeSettle", () => {
       },
     });
     expect(result).toEqual({ settled: [line], deleted: 2 });
-    expect(asked).toEqual([{ dryRun: true, limit: 7 }]);
+    expect(asked).toEqual([{ dryRun: true, limit: 100 }]);
     expect(logged).toEqual([
       [
         "warn",

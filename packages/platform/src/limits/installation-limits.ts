@@ -144,6 +144,13 @@ export type SessionSpend = { costUsd: number; providerTokens: number };
 /** The limits a session's spend is held to. */
 export type SessionBudget = { costUsd: number; tokens: number | null };
 
+/**
+ * A session that counts no cost pauses between turns each time its provider
+ * tokens grow by this much past where it last paused for them. A constant,
+ * not a setting: the session's token limit, when one is set, comes first.
+ */
+export const UNMETERED_PAUSE_EVERY_TOKENS = 10_000_000;
+
 export function sessionBudgetOf(
   limits: Pick<SessionLimits, "sessionCostLimitUsd" | "sessionTokenLimit">,
 ): SessionBudget {

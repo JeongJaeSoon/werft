@@ -365,9 +365,11 @@ export type M1Decision = (typeof M1_DECISION_VALUES)[number];
  * asks: `btw` (By The Way), only something the agent answers from what it can
  * read, which a conversation turn answers as it answers a mention; `tell`,
  * something the work is to do or change, which goes to the work. Anything
- * unsure is `tell`.
+ * unsure is `tell`. A reply in a thread the agent took part in (`m1_engaged`)
+ * whose proposal is open is `start` when it tells the agent to go ahead with
+ * it; anything unsure is not.
  */
-export const TASK_REPLY_KIND_VALUES = ["btw", "tell"] as const;
+export const TASK_REPLY_KIND_VALUES = ["btw", "tell", "start"] as const;
 export type TaskReplyKind = (typeof TASK_REPLY_KIND_VALUES)[number];
 
 /** The reasons the model picks one of. */
@@ -502,7 +504,7 @@ export type JudgmentRule =
  * system text changes, so judgments under other rules are never compared
  * as one.
  */
-export const M1_PROMPT_VERSION = 4;
+export const M1_PROMPT_VERSION = 5;
 
 /**
  * What became of the summary line a batch judgment gave: added; not added

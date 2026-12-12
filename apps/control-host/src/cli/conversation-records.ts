@@ -5,9 +5,12 @@ import {
   normalizeEmail,
 } from "@werft-ai/contracts";
 import { type Database, deleteConversationRecords } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
-import { openJobDatabase } from "../job-database.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
+import {
+  type DatabaseCommandIo,
+  runDatabaseCommand,
+  runIoCommand,
+} from "./database-command.ts";
 
 // An admin's delete of one channel conversation's records. There is no route:
 // whoever can run a command in the API container runs it, naming the workspace
@@ -75,14 +78,7 @@ export function parseConversationRecordsCommand(
   };
 }
 
-export type ConversationRecordsIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
-};
+export type ConversationRecordsIo = DatabaseCommandIo;
 
 async function run(
   command: ConversationRecordsCommand,
@@ -122,49 +118,17 @@ export async function runConversationRecords(
   argv: string[],
   io: ConversationRecordsIo,
 ): Promise<number> {
-  const fail = (code: number, message: string) => {
-    io.err(`conversation-records: ${message}`);
-    return code;
-  };
-  try {
-    const command = parseConversationRecordsCommand(argv);
-    const databaseUrl = io.env.DATABASE_URL;
-    if (!databaseUrl) {
-      return fail(CONVERSATION_RECORDS_EXIT.usage, "DATABASE_URL is required");
-    }
-    const database = await io.openDatabase(databaseUrl);
-    try {
-      const { exit, line } = await run(command, database.db);
-      io.out(JSON.stringify(line));
-      return exit;
-    } finally {
-      await database.close();
-    }
-  } catch (error) {
-    if (error instanceof ConversationRecordsUsageError) {
-      return fail(CONVERSATION_RECORDS_EXIT.usage, error.message);
-    }
-    return fail(
-      CONVERSATION_RECORDS_EXIT.unexpected,
-      `unexpected error: ${error instanceof Error ? error.name : typeof error}`,
-    );
-  }
+  return runDatabaseCommand(argv, io, {
+    name: "conversation-records",
+    exit: CONVERSATION_RECORDS_EXIT,
+    usageError: ConversationRecordsUsageError,
+    parse: parseConversationRecordsCommand,
+    run,
+  });
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runConversationRecords(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "conversation-records",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
-  });
+  await runIoCommand("conversation-records", runConversationRecords);
 }
 
 if (import.meta.main) {

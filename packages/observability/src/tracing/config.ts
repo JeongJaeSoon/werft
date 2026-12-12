@@ -322,7 +322,7 @@ export function parseTracingSettings(env: Env): TracingSettings | undefined {
         "TRACE_MAX_BYTES_PER_TRACE",
         20 * 1024 * 1024,
       ),
-      fencedGraceSec: parseLimit(env, "TRACE_FENCED_GRACE_SEC", 300),
+      fencedGraceSec: 300,
     },
     endpoint,
     headers,

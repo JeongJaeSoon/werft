@@ -10,8 +10,11 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
+  proposalPost,
   proposalPressStage,
   proposalRow,
+  settleProposalPost,
+  startLine,
   wiredProposalPresses,
 } from "../testing/proposal-press.ts";
 
@@ -73,5 +76,19 @@ integration("two presses of one proposal's [Start] on PostgreSQL", () => {
         text: SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted,
       },
     ]);
+
+    // Only the start redraws the post, once: its winner named, its session
+    // linked, its [Start] gone.
+    const edits = await settleProposalPost(db, stage);
+    expect(edits).toHaveLength(1);
+    expect(startLine(edits[0]?.blocks ?? [])).toEqual([
+      `:white_check_mark: *Started* · <@${winner?.slackUserId}>`,
+      `<https://console.example/sessions/${row?.started_session_id}|Open on the web>`,
+    ]);
+    expect(await proposalPost(db, stage)).toEqual({
+      settle_state: "settled",
+      settle_rendered: "started",
+    });
+    expect(await settleProposalPost(db, stage)).toEqual([]);
   }, 60_000);
 });

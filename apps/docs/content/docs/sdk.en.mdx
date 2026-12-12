@@ -96,7 +96,7 @@ console.log(turn.status); // "failed" is a value, not an error
 - The handler is a security boundary. Allow only an exactly matching input and deny the rest. A denial needs a `reason` by type.
 - If the handler returns `undefined`, or there is no handler for that kind, the request stays open for a person in the console or Slack.
 - The outcome of an answer (`AnswerOutcome`): `accepted` (stored; the receipt may fail later), `left_open`, `too_late` (`REQUEST_EXPIRED`, `REQUEST_STALE`), `conflict` (another answer was stored first).
-- To answer, the key needs `sessions:approve`. Without it the wait fails with 403. `sessions.requests.answer`, `answerPending` and `onRequest` of `waitForTurn` answer with the client's key. A workspace key (personal or agent) gets 403 `FORBIDDEN` (`reason_code: role`) even with `sessions:approve`; only callers outside a workspace (the development server's operator key, `AUTH_MODE=none`) can answer with them. Otherwise wait without handlers, and a person signed in to the web console or Slack answers.
+- To answer, the key needs `sessions:approve`. Without it the wait fails with 403. `sessions.requests.answer`, `answerPending` and `onRequest` of `waitForTurn` answer with the client's key. A workspace key (personal or agent) gets 403 `FORBIDDEN` (`reason_code: role`) even with `sessions:approve`; only a caller outside a workspace (the development server's operator key) can answer with them. Otherwise wait without handlers, and a person signed in to the web console or Slack answers.
 - The only deadline is `signal`. If you wait with a question left open, you wait until a person answers.
 - Turning on `events` uses one more stream. If the stream fails, polling continues.
 
