@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import packageJson from "../package.json" with { type: "json" };
+import { overTotal, TOTAL_BYTES } from "./bundle-total.ts";
 
 // Minified and gzipped, as a browser downloads each entry on its own. The
 // schemas and forms entries each carry zod and every contracts module their
@@ -11,10 +12,9 @@ import packageJson from "../package.json" with { type: "json" };
 //
 // An entry may grow PR_GROWTH_BYTES over the main this change lands on. Main
 // is built here, on the same Bun and with its own locked dependencies, so the
-// difference is the change itself and no Bun version moves it. The release
-// gate holds an entry to RELEASE_GROWTH_BYTES over the previous tag.
+// difference is the change itself and no Bun version moves it. What those
+// changes add up to is held at release, to TOTAL_BYTES (bundle-total.ts).
 const PR_GROWTH_BYTES = 512;
-const RELEASE_GROWTH_BYTES = 4096;
 
 type Sizes = Record<string, number>;
 
@@ -156,17 +156,15 @@ const grown = (schemas: number, forms = 0): Sizes => ({
   "./forms": (before["./forms"] ?? 0) + forms,
 });
 
-for (const [change, limit, verdict] of [
-  [-4096, PR_GROWTH_BYTES, "passes"],
-  [-1, PR_GROWTH_BYTES, "passes"],
-  [0, PR_GROWTH_BYTES, "passes"],
-  [512, PR_GROWTH_BYTES, "passes"],
-  [513, PR_GROWTH_BYTES, "fails"],
-  [4096, RELEASE_GROWTH_BYTES, "passes"],
-  [4097, RELEASE_GROWTH_BYTES, "fails"],
+for (const [change, verdict] of [
+  [-4096, "passes"],
+  [-1, "passes"],
+  [0, "passes"],
+  [512, "passes"],
+  [513, "fails"],
 ] as const) {
-  test(`${change > 0 ? "+" : ""}${change} bytes against a limit of ${limit} ${verdict}`, () => {
-    expect(grewBeyond(grown(change), before, limit)).toEqual(
+  test(`${change > 0 ? "+" : ""}${change} bytes against a limit of ${PR_GROWTH_BYTES} ${verdict}`, () => {
+    expect(grewBeyond(grown(change), before, PR_GROWTH_BYTES)).toEqual(
       verdict === "passes" ? [] : ["./schemas"],
     );
   });
@@ -176,11 +174,33 @@ test("one entry over its limit fails and names only that entry", () => {
   expect(grewBeyond(grown(10, 513), before, PR_GROWTH_BYTES)).toEqual([
     "./forms",
   ]);
-  expect(grewBeyond(grown(4097, 4096), before, RELEASE_GROWTH_BYTES)).toEqual([
-    "./schemas",
-  ]);
 });
 
 test("an entry with nothing to compare with counts from zero", () => {
   expect(grewBeyond({ "./new": 513 }, {}, PR_GROWTH_BYTES)).toEqual(["./new"]);
+});
+
+test("pull requests that each stay within the limit add up past the release total", () => {
+  const entry = "./schemas";
+  let main: Sizes = { [entry]: (TOTAL_BYTES[entry] ?? 0) - PR_GROWTH_BYTES };
+  const verdicts: string[][] = [];
+  for (let pr = 0; pr < 3; pr++) {
+    const merged = { [entry]: (main[entry] ?? 0) + PR_GROWTH_BYTES };
+    verdicts.push(grewBeyond(merged, main, PR_GROWTH_BYTES));
+    main = merged;
+  }
+  expect(verdicts).toEqual([[], [], []]);
+  expect(overTotal(main)).toEqual([entry]);
+});
+
+test("an entry at its release total passes and one byte over fails", () => {
+  const at = { "./schemas": TOTAL_BYTES["./schemas"] ?? 0 };
+  expect(overTotal(at)).toEqual([]);
+  expect(overTotal({ "./schemas": at["./schemas"] + 1 })).toEqual([
+    "./schemas",
+  ]);
+});
+
+test("an entry with no release total counts from zero", () => {
+  expect(overTotal({ "./new": 1 })).toEqual(["./new"]);
 });
