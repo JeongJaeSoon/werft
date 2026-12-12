@@ -7,6 +7,7 @@ import type {
   GitHubUnavailable,
   ReceiptActor,
 } from "@werft-ai/contracts";
+import { OutsideError } from "@werft-ai/runtime-core";
 import type { RepoRef } from "../../action/ports/forge.ts";
 import type { SecretAudit } from "../../secrets/ports/secret-store.ts";
 
@@ -450,7 +451,7 @@ export const githubUnavailableOf = (error: unknown): GitHubUnavailable =>
     : "github_unavailable";
 
 /** A GitHub answer that says nothing about the request's own values. */
-export class GitHubAppCheckError extends Error {
+export class GitHubAppCheckError extends OutsideError {
   override readonly name = "GitHubAppCheckError";
   constructor(
     readonly reason: GitHubAppCheckFailure,
@@ -459,6 +460,6 @@ export class GitHubAppCheckError extends Error {
     /** GitHub's rate limit answered: when it lets the next request through. */
     readonly retryAt?: Date,
   ) {
-    super(`GitHub App check failed: ${reason}`);
+    super("github", `GitHub App check failed: ${reason}`);
   }
 }

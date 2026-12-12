@@ -1,4 +1,5 @@
 import { isRecord } from "@werft-ai/contracts";
+import { OutsideError } from "@werft-ai/runtime-core";
 import {
   type CatalogProvider,
   CONNECTION_KINDS,
@@ -31,14 +32,14 @@ export type ModelDiscoveryReason =
   | "provider_failed"
   | "credential_reflected";
 
-export class ModelDiscoveryError extends Error {
+export class ModelDiscoveryError extends OutsideError {
   constructor(
     readonly reason: ModelDiscoveryReason,
     message: string,
     /** The provider's HTTP status, when it answered. */
     readonly status: number | null = null,
   ) {
-    super(message);
+    super("model_provider", message);
   }
 }
 

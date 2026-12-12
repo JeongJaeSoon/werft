@@ -1,3 +1,5 @@
+import { OutsideError } from "@werft-ai/runtime-core";
+
 // The repository host behind a catalog repository, as the API talks to it:
 // the credential the egress proxy logs in with, and the host's own API.
 // Repositories authenticate through a GitHub App installation.
@@ -71,7 +73,7 @@ export type ForgeComment = {
  * A forge call that failed. The message names what failed and the status,
  * never a token, JWT, key or the forge's response body.
  */
-export class ForgeCredentialError extends Error {
+export class ForgeCredentialError extends OutsideError {
   override readonly name = "ForgeCredentialError";
 
   /** The gate's failed receipt, when the gate left one. */
@@ -79,7 +81,7 @@ export class ForgeCredentialError extends Error {
     message: string,
     readonly receiptId: string | null = null,
   ) {
-    super(message);
+    super("github", message);
   }
 }
 

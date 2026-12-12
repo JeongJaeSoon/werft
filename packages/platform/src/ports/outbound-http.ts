@@ -1,3 +1,5 @@
+import { OutsideError } from "@werft-ai/runtime-core";
+
 /** One request control-host sends a server itself, under the outbound policy. */
 export type OutboundRequest = {
   url: string;
@@ -20,7 +22,7 @@ export type OutboundHttp = (
   request: OutboundRequest,
 ) => Promise<OutboundResponse>;
 
-export class OutboundRefusedError extends Error {
+export class OutboundRefusedError extends OutsideError {
   constructor(
     readonly reason:
       | "address_not_allowed"
@@ -40,6 +42,6 @@ export class OutboundRefusedError extends Error {
       text?: string;
     } = {},
   ) {
-    super(message);
+    super("http", message);
   }
 }

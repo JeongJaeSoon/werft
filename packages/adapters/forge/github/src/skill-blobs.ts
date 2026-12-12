@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import { OutsideError } from "@werft-ai/platform";
+
+/** GitHub answered other than it promises. */
+export const unexpected = (message: string) =>
+  new OutsideError("github", message);
 
 /** Requests a skill reader sends at once. */
 export const SKILL_BLOB_READS = 4;
@@ -66,7 +71,7 @@ export async function readSkillBlobs(
       typeof answered.node_id !== "string" ||
       answered.node_id === ""
     ) {
-      throw new Error("GitHub answered another repository, or no node");
+      throw unexpected("GitHub answered another repository, or no node");
     }
     return answered.node_id;
   });
@@ -93,7 +98,7 @@ export async function readSkillBlobs(
       node === undefined ||
       node.databaseId !== of.repositoryId
     ) {
-      throw new Error("GitHub answered no blobs of the repository");
+      throw unexpected("GitHub answered no blobs of the repository");
     }
     asked.forEach((sha, n) => {
       const blob = node[`b${n}`] as {
@@ -103,7 +108,7 @@ export async function readSkillBlobs(
       } | null;
       if (blob === null || blob === undefined) return;
       if (blob.oid !== sha) {
-        throw new Error("GitHub answered another blob than asked");
+        throw unexpected("GitHub answered another blob than asked");
       }
       if (blob.isTruncated !== false) {
         whole.push(sha);
@@ -128,11 +133,11 @@ export async function readSkillBlobs(
     });
     if (blob === null) return;
     if (blob.encoding !== "base64" || typeof blob.content !== "string") {
-      throw new Error("GitHub answered a blob that is not base64");
+      throw unexpected("GitHub answered a blob that is not base64");
     }
     const bytes = Buffer.from(blob.content, "base64");
     if (gitBlobSha(bytes) !== sha) {
-      throw new Error("GitHub answered another blob than asked");
+      throw unexpected("GitHub answered another blob than asked");
     }
     read.set(sha, Uint8Array.from(bytes));
   };

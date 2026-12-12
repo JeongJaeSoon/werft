@@ -3,6 +3,7 @@ import {
   egressCredentialUrlOf,
   noProxyValueFor,
 } from "@werft-ai/contracts/execution";
+import { OutsideError } from "@werft-ai/runtime-core";
 import { SecretScrubber } from "@werft-ai/system";
 import { sessionObjectPrefix } from "../checkpoints/index.ts";
 import {
@@ -13,7 +14,7 @@ import {
 } from "./ports/execution-backend.ts";
 
 /** A provider API answered with an error status. */
-export class BackendApiError extends Error {
+export class BackendApiError extends OutsideError {
   constructor(
     api: string,
     readonly status: number,
@@ -21,19 +22,25 @@ export class BackendApiError extends Error {
     readonly path: string,
     readonly body: string,
   ) {
-    super(`${api} API ${method} ${path} failed with ${status}: ${body}`);
+    super(
+      "execution_backend",
+      `${api} API ${method} ${path} failed with ${status}: ${body}`,
+    );
   }
 }
 
 /** A provider API call got no answer in time. */
-export class BackendTimeoutError extends Error {
+export class BackendTimeoutError extends OutsideError {
   constructor(
     api: string,
     readonly method: string,
     readonly path: string,
     readonly timeoutMs: number,
   ) {
-    super(`${api} API ${method} ${path} did not answer within ${timeoutMs}ms`);
+    super(
+      "execution_backend",
+      `${api} API ${method} ${path} did not answer within ${timeoutMs}ms`,
+    );
   }
 }
 

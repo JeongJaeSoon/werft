@@ -8,6 +8,7 @@ import {
   WORKSPACE_MCP_TOOL_DESCRIPTION_MAX,
   WORKSPACE_MCP_UNLISTABLE_TEXT_MAX,
 } from "@werft-ai/contracts";
+import { OutsideError } from "@werft-ai/runtime-core";
 import {
   type ClientAuthMethod,
   type ListedWorkspaceMcpTool,
@@ -44,14 +45,14 @@ export type RemoteReason =
   | "unauthorized"
   | "mcp_failed";
 
-export class WorkspaceMcpRemoteError extends Error {
+export class WorkspaceMcpRemoteError extends OutsideError {
   constructor(
     readonly reason: RemoteReason,
     message: string,
     /** A token endpoint's OAuth `error` code, when it sent one. */
     readonly oauthError: string | null = null,
   ) {
-    super(message);
+    super("mcp_server", message);
   }
 }
 

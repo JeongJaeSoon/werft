@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AppError } from "./app-error.ts";
+import { AppError, OutsideError } from "./app-error.ts";
 
 class StoreGoneError extends AppError {
   constructor(cause: unknown) {
@@ -21,4 +21,17 @@ test("the base alone is named AppError and has no cause", () => {
   const error = new AppError("internal", "broken");
   expect(error.name).toBe("AppError");
   expect("cause" in error).toBe(false);
+});
+
+test("an outside failure says where it came from and is of the outside kind", () => {
+  const cause = new TypeError("socket closed");
+  const error = new OutsideError("git", "git fetch failed (exit 128)", {
+    cause,
+  });
+  expect(error).toBeInstanceOf(AppError);
+  expect(error.name).toBe("OutsideError");
+  expect(error.category).toBe("outside");
+  expect(error.source).toBe("git");
+  expect(error.message).toBe("git fetch failed (exit 128)");
+  expect(error.cause).toBe(cause);
 });

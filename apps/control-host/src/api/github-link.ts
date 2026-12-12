@@ -1,5 +1,5 @@
 import { GITHUB_LOGIN_PATTERN } from "@werft-ai/contracts";
-import type { GitHubOAuthClient } from "@werft-ai/platform";
+import { type GitHubOAuthClient, OutsideError } from "@werft-ai/platform";
 import { providerFetch } from "./provider-fetch.ts";
 
 // Linking a person's GitHub account through the author App's user
@@ -36,9 +36,17 @@ export function githubAuthorizeUrl(
 export type VerifiedGitHubAccount = { id: string; login: string };
 
 /** GitHub refused the code, or named an account that does not check out. */
-export class GitHubOAuthRejectedError extends Error {}
+export class GitHubOAuthRejectedError extends OutsideError {
+  constructor(message: string) {
+    super("github", message);
+  }
+}
 /** GitHub could not be reached or answered with a server error. */
-export class GitHubOAuthUnavailableError extends Error {}
+export class GitHubOAuthUnavailableError extends OutsideError {
+  constructor(message: string) {
+    super("github", message);
+  }
+}
 
 function githubFetch(url: string, init: RequestInit): Promise<Response> {
   return providerFetch(url, init, {

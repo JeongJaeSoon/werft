@@ -1495,6 +1495,48 @@ describe("runGitBytes", () => {
       }
     }, 10_000);
 
+    test("names the file size limit as the words the capture once searched for did", () => {
+      const searched = /SIGXFSZ|signal 25\b|file too large/i;
+      for (const detail of [
+        "SIGXFSZ",
+        "error: pack-objects died of signal 25",
+        "fatal: write error: File too large",
+        "SIGKILL",
+        "SIGXCPU",
+        "error: pack-objects died of signal 9",
+        "error: pack-objects died of signal 24",
+        "fatal: Out of memory, malloc failed (tried to allocate 1 bytes)",
+        "error: died of signal 250",
+        "git ran past its 2000ms deadline",
+      ]) {
+        const error = new GitResourceLimitError(detail);
+        expect([detail, error.limit]).toEqual([
+          detail,
+          searched.test(error.message) ? "file_size" : "other",
+        ]);
+      }
+      expect(new GitResourceLimitError("SIGXFSZ").limit).toBe("file_size");
+      expect(new GitResourceLimitError("SIGKILL").limit).toBe("other");
+    });
+
+    test("git's limit errors keep their names, and are outside failures of git", () => {
+      const resource = new GitResourceLimitError("SIGKILL");
+      const output = new GitOutputLimitError(1024);
+      expect([resource.name, resource.source, resource.category]).toEqual([
+        "GitResourceLimitError",
+        "git",
+        "outside",
+      ]);
+      expect([output.name, output.source, output.limit]).toEqual([
+        "GitOutputLimitError",
+        "git",
+        1024,
+      ]);
+      expect(String(resource)).toBe(
+        "GitResourceLimitError: git ran out of its resource limits: SIGKILL",
+      );
+    });
+
     test("an ordinary failure is still an exit code", async () => {
       const restorePath = await fakeGit(
         'echo "fatal: not a git repository" >&2\nexit 128',

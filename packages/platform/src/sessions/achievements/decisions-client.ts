@@ -1,3 +1,4 @@
+import { OutsideError } from "@werft-ai/runtime-core";
 import { z } from "zod";
 import {
   type OutboundHttp,
@@ -44,12 +45,13 @@ export type DecisionsResponse = z.infer<typeof decisionsResponseSchema>;
 export type DecisionsAnswer = DecisionsResponse["answers"][number];
 
 /** Carries no upstream body: an error body may name the key's last characters. */
-export class DecisionsCallError extends Error {
+export class DecisionsCallError extends OutsideError {
   constructor(
     readonly reason: "timeout" | "unreachable" | "status" | "bad_response",
     readonly status: number | null = null,
   ) {
     super(
+      "model_provider",
       status === null
         ? `decisions call failed: ${reason}`
         : `decisions call answered ${status}`,

@@ -10,6 +10,7 @@ import type {
   ReceiptActor,
   RepositoryCeiling,
 } from "@werft-ai/contracts";
+import { OutsideError } from "@werft-ai/runtime-core";
 import type { GitCredential, RepoRef } from "../../action/ports/forge.ts";
 import type {
   GitHubApi,
@@ -59,7 +60,7 @@ export type GitHubWork = {
  * A failed call to GitHub. Carries GitHub's status and request id only:
  * never its message, which may echo what the request sent (dispatch inputs).
  */
-export class GitHubCallError extends Error {
+export class GitHubCallError extends OutsideError {
   override readonly name = "GitHubCallError";
   constructor(
     readonly what: string,
@@ -68,7 +69,10 @@ export class GitHubCallError extends Error {
     /** What the failed response said of the rate limit, when it said it. */
     readonly rateLimit: GitHubRateLimit | null = null,
   ) {
-    super(`GitHub ${what} failed${status === null ? "" : ` (${status})`}`);
+    super(
+      "github",
+      `GitHub ${what} failed${status === null ? "" : ` (${status})`}`,
+    );
   }
 }
 
@@ -311,8 +315,11 @@ export interface GitHubConnection {
 }
 
 /** GitHub refused to issue a token with the permissions asked (422). */
-export class GitHubPermissionError extends Error {
+export class GitHubPermissionError extends OutsideError {
   override readonly name = "GitHubPermissionError";
+  constructor(message: string) {
+    super("github", message);
+  }
 }
 
 /** A connection registered in the console: a `github_apps` row. */

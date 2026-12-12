@@ -32,6 +32,8 @@ export type Baseline = {
    * client are published alone, so theirs stay here.
    */
   plainErrorClasses: Readonly<Record<string, number>>;
+  /** E5: branches on the words of an error's message, per product file. */
+  errorMessageSearches: Readonly<Record<string, number>>;
   /** R4: platform surface/ <-> action/ imports, as pairs. */
   surfaceActionImports: readonly string[];
   /** R7: `fetch` references (call, typeof, default) per platform file. */
@@ -137,7 +139,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/api-settings.ts": 1,
     "apps/control-host/src/api/catalog-config.ts": 1,
     "apps/control-host/src/api/github-api-config.ts": 1,
-    "apps/control-host/src/api/github-link.ts": 2,
     "apps/control-host/src/api/oidc/errors.ts": 3,
     "apps/control-host/src/api/provider-login.ts": 1,
     "apps/control-host/src/api/slack-config.ts": 1,
@@ -149,7 +150,7 @@ export const baseline: Baseline = {
     "apps/control-host/src/cli/settings.ts": 1,
     "apps/control-host/src/cli/slack-app.ts": 1,
     "apps/control-host/src/cli/slack-inbound-payloads.ts": 1,
-    "apps/control-host/src/cli/slack-install.ts": 2,
+    "apps/control-host/src/cli/slack-install.ts": 1,
     "apps/control-host/src/cli/slack-interaction-sign.ts": 1,
     "apps/control-host/src/cli/slack-notice.ts": 1,
     "apps/control-host/src/ingest/otlp-json.ts": 1,
@@ -158,10 +159,8 @@ export const baseline: Baseline = {
     "apps/worker/src/checkpoint-restore.ts": 1,
     "apps/worker/src/extension-bundles.ts": 1,
     "apps/worker/src/session-checkpoints.ts": 2,
-    "apps/worker/src/workspace.ts": 3,
-    "packages/adapters/chat/slack/src/slack-config-api.ts": 1,
+    "apps/worker/src/workspace.ts": 1,
     "packages/adapters/chat/slack/src/slack-inbox.ts": 2,
-    "packages/adapters/chat/slack/src/slack-oidc.ts": 2,
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 1,
     "packages/adapters/execution/kubernetes/src/backend.ts": 4,
     "packages/adapters/execution/local-docker/src/backend.ts": 8,
@@ -190,23 +189,16 @@ export const baseline: Baseline = {
     "packages/db/src/surface/slack-outbox.ts": 2,
     "packages/platform/src/access-control/ports/identity-store.ts": 3,
     "packages/platform/src/action/change-request/pull-request-template.ts": 1,
-    "packages/platform/src/action/ports/forge.ts": 1,
     "packages/platform/src/agents/release-ids.ts": 1,
     "packages/platform/src/catalog/credentials.ts": 1,
     "packages/platform/src/conversations/conversation-read-tools.ts": 1,
     "packages/platform/src/conversations/ports/conversation-call-store.ts": 2,
     "packages/platform/src/extensions/bundles/bundle-service.ts": 1,
-    "packages/platform/src/extensions/mcp/remote.ts": 1,
-    "packages/platform/src/github/ports/github-app-store.ts": 1,
-    "packages/platform/src/github/ports/github-gate.ts": 4,
+    "packages/platform/src/github/ports/github-gate.ts": 2,
     "packages/platform/src/limits/installation-limits.ts": 2,
-    "packages/platform/src/ports/outbound-http.ts": 1,
-    "packages/platform/src/scheduler/execution-backend-common.ts": 2,
     "packages/platform/src/scheduler/ports/execution-backend.ts": 3,
     "packages/platform/src/secrets/secret-cipher.ts": 2,
     "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
-    "packages/platform/src/sessions/achievements/decisions-client.ts": 1,
-    "packages/platform/src/sessions/model-discovery.ts": 1,
     "packages/platform/src/sessions/ports/session-unit-of-work.ts": 1,
     "packages/platform/src/sessions/settings-document.ts": 1,
     "packages/runtime-core/src/checkpoint-manifest.ts": 1,
@@ -215,8 +207,14 @@ export const baseline: Baseline = {
     "packages/runtime-core/src/transcript-store.ts": 1,
     "packages/runtime-core/src/worker-gateway-client.ts": 1,
     "packages/sdk/src/core/errors.ts": 1,
-    "packages/storage/src/s3.ts": 3,
     "packages/storage/src/scoped-objects.ts": 1,
+  },
+  errorMessageSearches: {
+    "apps/web/src/components/agent-refusal.ts": 2,
+    "packages/adapters/forge/github/src/retry-at.ts": 1,
+    "packages/db/src/pool.ts": 1,
+    "packages/observability/src/tracing/config.ts": 1,
+    "packages/storage/src/s3.ts": 1,
   },
   surfaceActionImports: [],
   directFetch: {},
