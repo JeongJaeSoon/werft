@@ -4089,8 +4089,7 @@ export async function recordProviderUsageIn(
     .limit(1)
     .for("update");
   if (!pair) return { outcome: "unknown_attempt" };
-  // What the call's open reserved for, while its row is still there:
-  // the settlement below deletes it.
+  // What the call's open reserved for, read before the settlement deletes it.
   const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(
     tx,
     input,
@@ -4127,6 +4126,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
+      adminZeroed: pair.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })
