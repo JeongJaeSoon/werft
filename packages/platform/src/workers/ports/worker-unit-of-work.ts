@@ -5,6 +5,7 @@ import type {
   CheckpointRef,
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
+  ImagePackagesDigest,
   MemoryAccess,
   ModelCutCause,
   PauseBlockedReason,
@@ -164,6 +165,8 @@ export type ClaimInput = {
    * launch was reserved under; absent from a worker that predates it.
    */
   imageRuntime?: ImageRuntime;
+  /** The package list digest the worker's image announced, kept on the attempt. */
+  imagePackagesDigest?: ImagePackagesDigest;
   /**
    * The engines this build installs. A worker of another, by what it
    * reports or else by its launch, is bound to nothing, and neither is a
@@ -186,7 +189,7 @@ export type ClaimInput = {
   // is not bound to one that did not: its claim could not carry them.
   workspaceMcp?: true;
   // The worker announced `workspace_mcp_wide`. A session whose claim would
-  // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
+  // hold more than LEGACY_WORKER_MCP_SERVERS workspace servers is not
   // bound to one that did not: that worker's claim schema refuses them.
   workspaceMcpWide?: true;
   // The worker announced `workspace_mcp_ordered`. A session whose claim would

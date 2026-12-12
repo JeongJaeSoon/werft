@@ -25,15 +25,24 @@ const catalog = {
   },
 } as unknown as Pick<SessionCatalog, "connections">;
 
-function issueWith(connectionId: string, model = MODEL) {
+function issueWith(
+  connectionId: string,
+  model = MODEL,
+  held = catalog,
+  unmetered: boolean[] = [],
+) {
   const reached: string[] = [];
   const store = {
-    issueAtomic: async (input: { connectionId: string }) => {
+    issueAtomic: async (input: {
+      connectionId: string;
+      unmetered: boolean;
+    }) => {
       reached.push(input.connectionId);
+      unmetered.push(input.unmetered);
       return { outcome: "issued", expiresAt: new Date() };
     },
   } as unknown as ConversationCallStore;
-  return createConversationCalls({ store, catalog })
+  return createConversationCalls({ store, catalog: held })
     .issue({
       workspaceId: "00000000-0000-4000-8000-0000000000c2",
       agentId: "00000000-0000-4000-8000-0000000000a1",
@@ -89,6 +98,25 @@ describe("a conversation call runs only on a connection the installation holds",
       reason: "model_removed",
       reached: [],
     });
+  });
+
+  test("a call is issued with its own model's word: the one model set to none costs nothing, the connection's others do not", async () => {
+    const zeroed = {
+      connections: {
+        "conn-litellm": {
+          provider: provider("litellm"),
+          models: [MODEL, "claude-sonnet-5"],
+          billingOverrides: { [MODEL]: "none" },
+        },
+      },
+    } as unknown as Pick<SessionCatalog, "connections">;
+    const told: boolean[] = [];
+    for (const model of [MODEL, "claude-sonnet-5"]) {
+      expect(
+        await issueWith("conn-litellm", model, zeroed, told),
+      ).toMatchObject({ outcome: "issued" });
+    }
+    expect(told).toEqual([true, false]);
   });
 });
 

@@ -30,8 +30,6 @@ export type InstallationLimits = {
  * next decision, not one under way.
  */
 export type SessionLimits = {
-  /** Read by nothing: a session queues every input it is given. */
-  queuedInputLimitPerSession?: number;
   /**
    * Retained content the installation may hold, in bytes. What counts is
    * listed at `STORAGE_ACCOUNTED_CONTENT`; the next input past it answers 413.
@@ -69,7 +67,7 @@ export class InstallationConfigUnavailableError extends Error {
     super(
       key === null
         ? "the installation settings could not be read"
-        : `${key} has no value this release accepts; save it in Settings > Workspace > Execution limits`,
+        : `${key} has no value this release accepts; save it in Settings > Workspace > Execution settings`,
     );
   }
 }

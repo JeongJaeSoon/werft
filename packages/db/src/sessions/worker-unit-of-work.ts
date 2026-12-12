@@ -3,7 +3,6 @@ import {
   BEFORE_INPUT_TURN_REASONS,
   type CheckpointBlockReason,
   type CheckpointRef,
-  catalogMcpSkippedEventDataSchema,
   checkpointBlockReasonSchema,
   ENDED_ATTEMPT_STATES,
   MODEL_NOT_ALLOWED_EVENT_CODE,
@@ -154,7 +153,6 @@ import {
   providerUsage,
   queueMessages,
   receipts,
-  retiredCatalogMcpNotices,
   sessions,
   settingsGeneration,
   turnContinuations,
@@ -250,6 +248,7 @@ import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
+import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -1634,39 +1633,6 @@ async function refuseWorkerImage(
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
 
-// The first claim that leaves a retired catalog server out says so in the
-// session's events; the notice row keeps a claim again from saying it twice.
-// The claim holds the session row, as every events writer must.
-async function noteRetiredCatalogMcp(
-  tx: Database,
-  input: {
-    sessionId: string;
-    attemptId: string;
-    server: string | null;
-    now: Date;
-  },
-): Promise<void> {
-  if (input.server === null) return;
-  const [noted] = await tx
-    .insert(retiredCatalogMcpNotices)
-    .values({ sessionId: input.sessionId, server: input.server })
-    .onConflictDoNothing()
-    .returning({ sessionId: retiredCatalogMcpNotices.sessionId });
-  if (noted === undefined) return;
-  await recordEvent(tx, {
-    sessionId: input.sessionId,
-    type: "system",
-    payload: catalogMcpSkippedEventDataSchema.parse({
-      type: "system",
-      subtype: "catalog_mcp_skipped",
-      server: input.server,
-    }),
-    turnRowId: null,
-    attemptId: input.attemptId,
-    now: input.now,
-  });
-}
-
 async function bindingOf(
   tx: Database,
   session: SessionRow,
@@ -2337,15 +2303,15 @@ export function createPostgresWorkerUnitOfWork(
           if (!session) return { outcome: "invalid_credential" };
           const [attempt] = await tx
             .update(attempts)
-            // The attempt has not started, so the replay gets a whole lease:
-            // handing back the expired one would answer "claimed" and then
-            // refuse every call the worker makes with it.
-            // It has run nothing yet either, so it takes the model the
-            // session names now, as the tokens just issued do.
+            // The attempt has run nothing, so the replay takes a whole lease,
+            // not the expired one that refuses every call, and the session's
+            // model and release now, as the tokens just issued do.
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
               model: session.model,
+              agentReleaseId: session.agentReleaseId,
+              imagePackagesDigest: input.imagePackagesDigest ?? null,
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2478,6 +2444,8 @@ export function createPostgresWorkerUnitOfWork(
             leaseExpiresAt,
             startedAt: input.now,
             model: session.model,
+            agentReleaseId: session.agentReleaseId,
+            imagePackagesDigest: input.imagePackagesDigest ?? null,
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");
@@ -4057,7 +4025,7 @@ export async function recordProviderUsageIn(
     tx,
     input,
   );
-  const priced = input.priceFor({ unmetered: pair.unmetered, ...reserved });
+  const priced = input.priceFor(reserved);
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4089,7 +4057,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
-      adminZeroed: pair.unmetered,
+      adminZeroed: reserved.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })

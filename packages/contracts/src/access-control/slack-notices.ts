@@ -93,8 +93,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없어요",
   callerLimitedTool:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
-  botTurnLimit:
-    "사람 없이 봇끼리 5번 주고받아 여기서 멈춰요. 사람이 이어 가야 해요",
   // A stop asked for in the work's thread (handling table row 12); `{count}`
   // is the number of waiting messages it cancelled.
   sessionStopped:
@@ -108,6 +106,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskStoppedBeforeStartQueued:
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
   nothingToStop: "지금 멈출 작업이 없어요.",
+  // A bot's mention in a thread where bot talk repeated itself or made no
+  // progress with no person in it: no turn until a person writes there.
+  botTalkWaitsForPerson:
+    "사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
   stopNotPermitted: "작업을 맡긴 사람만 멈출 수 있어요",
   // The session refused the stop for good. Input queued before the refused
   // interrupt may already be cancelled, so the line does not promise either way.
@@ -148,7 +150,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   sessionLimitUnknownPrice:
     "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 어드민에게 문의해 주세요",
   sessionLimitSpend:
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 실행 한도에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 실행 설정에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start. The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -178,6 +180,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   emergencyStop: "관리자가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
     "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
+  // Paused for heavy token use: a person's mention carries it on, unless its
+  // spend is past the session's limits; then whoever mentioned it first in
+  // that pause is told why, alone.
+  workPausedHeavyTokenUse: "토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요",
+  workPausedOverBudget:
+    "관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.",
   taskRepository:
     "고른 저장소는 이 에이전트가 쓸 수 없어서 작업을 시작하지 않았어요",
   // A message a conversation turn hands to an open task. The two
@@ -202,6 +210,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
+  // Once for a mention still waiting a while after that: no button, it
+  // waits on; and once when it is taken after it.
+  mentionLate: "답이 늦어지고 있어요. 차례가 오면 이 스레드에 이어서 답할게요",
+  mentionResumed: "기다려 주셔서 고마워요. 이제 이어서 답할게요",
   // A mention's turn its writer never queued: ended, with nothing to try
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
@@ -364,8 +376,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントを使う人に設定された制限のため、このセッションのMCPサーバーは使えません",
     callerLimitedTool:
       "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
-    botTurnLimit:
-      "人を挟まずにボット同士で5回やり取りしたため、ここで止まります。続きは人が進めてください",
     sessionStopped:
       "ご依頼どおり作業を止めました。続けるにはこのスレッドにもう一度書いてください。",
     sessionStoppedQueued:
@@ -375,6 +385,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskStoppedBeforeStartQueued:
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
+    botTalkWaitsForPerson:
+      "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
     stopNotPermitted: "作業を依頼した人だけが止められます",
     stopFailed:
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
@@ -399,7 +411,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースのアドミンに問い合わせてください",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのアドミンが「実行の上限」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのアドミンが「実行の設定」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
@@ -418,6 +430,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     emergencyStop: "管理者がこのエージェントを停止しました",
     workPausedEmergencyStop:
       "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
+    workPausedHeavyTokenUse:
+      "トークンを多く使いました。続けるには一言残してください。",
+    workPausedOverBudget:
+      "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
     taskRepository:
       "選ばれたリポジトリはこのエージェントでは使えないため、作業を始めませんでした",
     routeConnect:
@@ -434,6 +450,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionExpired:
       "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
+    mentionLate:
+      "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
+    mentionResumed: "お待たせしました。続けてお答えします",
     mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
@@ -560,8 +579,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A limit set on the people who use this agent doesn't allow this session's MCP server",
     callerLimitedTool:
       "A limit set on the people who use this agent doesn't allow a tool this session uses",
-    botTurnLimit:
-      "Bots went back and forth 5 times with no person in between, so this stops here. A person needs to take it from here",
     sessionStopped:
       "Stopped the task as you asked. Write in this thread again to carry on.",
     sessionStoppedQueued:
@@ -571,6 +588,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskStoppedBeforeStartQueued:
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
+    botTalkWaitsForPerson:
+      "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
     stopNotPermitted: "Only the person who asked for this task can stop it",
     stopFailed:
       "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",
@@ -595,7 +614,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace admin",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution limits",
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution settings",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
@@ -613,6 +632,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     emergencyStop: "An admin stopped this agent",
     workPausedEmergencyStop:
       "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
+    workPausedHeavyTokenUse:
+      "This work has used a lot of tokens. Reply here to keep going.",
+    workPausedOverBudget:
+      "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
     taskRepository:
       "The chosen repository isn't one this agent can use, so the task wasn't started",
     routeConnect:
@@ -629,6 +652,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionExpired:
       "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
+    mentionLate:
+      "My answer is running late. I'll reply in this thread when it's my turn.",
+    mentionResumed: "Thanks for waiting. Picking this up now.",
     mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",

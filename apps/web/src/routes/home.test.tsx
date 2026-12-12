@@ -515,7 +515,6 @@ describe("홈 요약", () => {
     refreshed_at: "2026-10-23T09:00:00.000Z",
     limits: {
       execution_slot_limit: 8,
-      queued_input_limit_per_session: 20,
       storage_limit_bytes: 1073741824,
       max_turn_seconds: 3600,
       session_cost_limit_usd: "20",
@@ -1401,6 +1400,67 @@ describe("홈 요약", () => {
       ).toContainEqual(["성과물 저장", "300 MB 이상"]),
     );
   });
+
+  const mentionsWaitingAt = (count: number) =>
+    ({
+      ...homeRoutes(),
+      "GET /v1/limits": () =>
+        json(200, {
+          ...limits,
+          usage: {
+            ...limits.usage,
+            mentions_waiting: {
+              count,
+              oldest_received_at: new Date(
+                Date.now() - 10 * 60_000,
+              ).toISOString(),
+            },
+          },
+        }),
+    }) as const;
+
+  test("2분이 지나도록 답을 기다리는 부른 글이 있으면 설치 관리자의 홈에 그 수와 가장 오래된 글을 받은 때를 알리고, 차례를 기다리는 중일 수도 런타임이 멈췄을 수도 있다고 말한다", async () => {
+    renderAt("/", mentionsWaitingAt(2));
+    const title = await screen.findByText("부른 글이 답을 기다리고 있습니다");
+    // The page's minute is rounded, so ten minutes may read as nine.
+    expect(title.parentElement?.textContent).toMatch(
+      /Slack에서 에이전트를 부른 글 2개가 받은 지 2분이 지나도록 답을 기다리고 있습니다\. 가장 오래된 글은 (9|10)분 전에 받았습니다\. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요\.$/,
+    );
+  });
+
+  test("기다리는 부른 글이 하나면 가장 오래된 글이라 하지 않고 그 글을 받은 때를 알린다", async () => {
+    renderAt("/", mentionsWaitingAt(1));
+    const title = await screen.findByText("부른 글이 답을 기다리고 있습니다");
+    expect(title.parentElement?.textContent).toMatch(
+      /Slack에서 에이전트를 부른 글 1개가 받은 지 2분이 지나도록 답을 기다리고 있습니다\. (9|10)분 전에 받았습니다\. /,
+    );
+    expect(title.parentElement?.textContent).not.toContain("가장 오래된");
+  });
+
+  for (const [when, mentions] of [
+    [
+      "기다리는 부른 글이 없으면",
+      { mentions_waiting: { count: 0, oldest_received_at: null } },
+    ],
+    ["서버가 그 수를 알리지 않으면", {}],
+  ] as const) {
+    test(`${when} 알림이 없다`, async () => {
+      renderAt("/", {
+        ...homeRoutes(),
+        "GET /v1/limits": () =>
+          json(200, { ...limits, usage: { ...limits.usage, ...mentions } }),
+      });
+      const overview = await screen.findByRole("region", {
+        name: "한눈에 보기",
+      });
+      await waitFor(() =>
+        expect(
+          cards(overview).find((card) => card.title === "전체 사용량")?.rows,
+        ).toContainEqual(["성과물 저장", "300 MB"]),
+      );
+      expect(screen.queryByText("부른 글이 답을 기다리고 있습니다")).toBeNull();
+    });
+  }
 
   test("가장 오래된 요청은 세션의 갱신 시각이 아니라 요청 시각으로 고른다", async () => {
     // Updated first, asked last: updated_at would pick it.

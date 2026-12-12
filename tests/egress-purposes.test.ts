@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { EGRESS_PURPOSE_VALUES } from "@werft-ai/contracts";
+import {
+  EGRESS_EXCHANGES_AT_ONCE,
+  EGRESS_PURPOSE_VALUES,
+} from "@werft-ai/contracts";
+import { EGRESS_EXCHANGES_AT_ONCE as PROXY_EXCHANGES_AT_ONCE } from "../apps/egress-proxy/src/credential.ts";
 import { LINE_HOLD_MS } from "../apps/egress-proxy/src/provider-line-hold.ts";
 import { EGRESS_PURPOSES } from "../apps/egress-proxy/src/purposes.ts";
 import { RELAY_REQUEST_WAIT_MS } from "../packages/adapters/runtimes/claude/src/remote-mcp.ts";
@@ -21,6 +25,12 @@ describe("egress purposes", () => {
     expect([...EGRESS_PURPOSES]).toEqual([
       ...EGRESS_PURPOSE_VALUES,
       "judgment",
+    ]);
+  });
+
+  test("the proxy runs as many provider exchanges at once for one client as the API's M1 judge takes places: 32 on both sides", () => {
+    expect([PROXY_EXCHANGES_AT_ONCE, EGRESS_EXCHANGES_AT_ONCE]).toEqual([
+      32, 32,
     ]);
   });
 

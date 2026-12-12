@@ -11,6 +11,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
+import {
+  NOTICE_LOCALE_CASES,
+  seedCardRelease,
+  seedRequester,
+} from "../testing/notice-locale-cases.ts";
 import { createPostgresConversationProposals } from "./conversation-proposals.ts";
 import {
   conversationReplyDedupeKey,
@@ -163,6 +168,36 @@ describe("a conversation turn's reply decision", () => {
         requested_by: "Ada Lovelace",
       },
     });
+  });
+
+  test("its AI line reads the thread's notice language: the agent card's, else the requester's", async () => {
+    const read: (string | undefined)[] = [];
+    try {
+      for (const one of NOTICE_LOCALE_CASES) {
+        const releaseId = `rel-${crypto.randomUUID()}`;
+        await seedCardRelease(client, {
+          releaseId,
+          agentId: AGENT,
+          card: one.card,
+        });
+        await client.query(
+          "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+          [AGENT, releaseId],
+        );
+        await seedRequester(client, { userId: PERSON, locale: one.requester });
+        const turnId = await turnOf({ threadTs: nextTs() });
+        await replies().post(turnId);
+        read.push((await rowsOfTurn(turnId))[0]?.body.locale);
+      }
+    } finally {
+      await seedRequester(client, { userId: PERSON, locale: "ko" });
+      await client.query(
+        "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
+        [AGENT],
+      );
+    }
+    // None where neither the card nor the person has one: a reader says English.
+    expect(read).toEqual(["en", "ja", "ko", undefined]);
   });
 
   test("goes to the turn's thread whatever channel the answer names (G3)", async () => {

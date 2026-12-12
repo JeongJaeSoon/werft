@@ -50,7 +50,6 @@ import { createUsageService } from "./usage-service.ts";
 const limits: InstallationLimits &
   SessionLimits & { maxTurnSeconds: number; providerMaxRetries: number } = {
   executionSeats: { seats: 0, basis: "configured" },
-  queuedInputLimitPerSession: 3,
   storageLimitBytes: Number.MAX_SAFE_INTEGER,
   maxTurnSeconds: 60,
   sessionCostLimitUsd: 0.0000005,
@@ -148,6 +147,8 @@ function service(
         sessionsInLine: 0,
         sessionsAfterSlotReturn: 0,
         queuedInputCount: 0,
+        mentionsWaiting: 2,
+        mentionsWaitingSince: readAt,
         storageUsedBytes: 0,
         storageUpdatedAt: null,
         outputsUsedBytes: 0,
@@ -417,6 +418,10 @@ describe("usage service", () => {
       used_bytes: 2048,
       updated_at: readAt.toISOString(),
     });
+    expect(body.usage.mentions_waiting).toEqual({
+      count: 2,
+      oldest_received_at: readAt.toISOString(),
+    });
   });
 
   test("an open turn or an unreported one makes the cost incomplete", async () => {
@@ -511,7 +516,6 @@ describe("usage service", () => {
         await service().getMemberLimits(user(role)),
       );
       expect(body.limits).toEqual({
-        queued_input_limit_per_session: 3,
         max_turn_seconds: 60,
         session_cost_limit_usd: "0.0000005",
         session_token_limit: null,

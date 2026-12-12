@@ -11,6 +11,7 @@ import {
   CommitNoticeSender,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
+  createPostgresBotTalkFacts,
   createPostgresBoundReplyStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
@@ -40,7 +41,6 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
-  createPostgresSlackThreadBotTurnStore,
   createPostgresSurfaceBindingStore,
   createPostgresTurnInterrupts,
   type Database,
@@ -267,11 +267,11 @@ export function slackSessionHandler(deps: {
       getSettings: (workspaceId, agentId) =>
         getSlackAppSettings(db, workspaceId, agentId),
     },
-    botTurns: createPostgresSlackThreadBotTurnStore(db),
     sessionLinks: createPostgresSessionLinkStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
+    botTalk: createPostgresBotTalkFacts(db),
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
@@ -547,7 +547,11 @@ export function slackMentionTurnEndings(deps: {
     }),
     catalog: deps.catalog,
   });
-  const retries = createPostgresMentionTurnRetries(db, deps.secretKey);
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    deps.secretKey,
+    deps.now,
+  );
   const mentionTurns = createMentionConversationTurns({
     calls,
     queue,

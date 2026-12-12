@@ -32,6 +32,7 @@ import { loginSessionsJa } from "./login-sessions.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
+import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
 import { sessionListJa } from "./session-list.ts";
@@ -266,6 +267,7 @@ export const slackJa = {
     "静かに聞くをオンにし、聞き取りが「すべてのメッセージ」のチャンネルにメッセージが届くと記録ができます。",
   "slack.judgments.byChannel": "チャンネル別の判断",
   "slack.judgments.count": "判断数",
+  "slack.judgments.deferred": "見送り",
   "slack.judgments.speakRate": "発言の割合",
   "slack.judgments.speakOf": "{percent}%({speak}件)",
   "slack.judgments.reasons": "理由コード",
@@ -347,7 +349,7 @@ export const slackJa = {
   "slack.mentionOnly": "メンション時のみ応答",
   "slack.bots": "応答するボット",
   "slack.botsHint":
-    "選んだボットがこのエージェントを直接 @メンションすると応答します。1 つのスレッドで人を挟まずにボット同士が 5 回やり取りすると止まり、人が書き込むと数え直します。ボットが始めた会話では個人の接続を使いません。",
+    "選んだボットがこのエージェントを直接 @メンションすると応答します。ボットが始めたターンは、人が送ったターンの後に実行枠を受け取ります。ボットが始めた会話では個人の接続を使いません。",
   "slack.botsNone": "なし",
   "slack.botsCount": "{count} 件",
   "slack.botsEdit": "変更",
@@ -479,6 +481,7 @@ export const ja: Record<MessageKey, string> = {
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceMcpJa,
+  ...networkAccessJa,
   ...skillLibraryJa,
   ...skillRepositoriesJa,
   ...skillRepositoryJa,

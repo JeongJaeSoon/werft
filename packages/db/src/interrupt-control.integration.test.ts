@@ -176,7 +176,7 @@ integration("turn interrupts on PostgreSQL", () => {
     const owner = testCaller(crypto.randomUUID());
     const inputs = createPostgresSessionUnitOfWork(db);
     const accepted = await inputs.acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -193,7 +193,7 @@ integration("turn interrupts on PostgreSQL", () => {
     const sessionId = accepted.response.session_id;
     for (let index = 0; index < queued; index += 1) {
       const appended = await inputs.appendInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: owner,
         sessionId,
         idempotencyKey: crypto.randomUUID(),

@@ -91,7 +91,6 @@ export const installationLimitsResponseSchema = z
         execution_slot_limit: countSchema,
         // Absent from an older server.
         execution_seats_basis: z.enum(EXECUTION_SEATS_BASIS_VALUES).optional(),
-        queued_input_limit_per_session: countSchema,
         storage_limit_bytes: countSchema,
         max_turn_seconds: countSchema,
         session_cost_limit_usd: costUsdSchema,
@@ -111,6 +110,17 @@ export const installationLimitsResponseSchema = z
         sessions_in_line: countSchema.optional(),
         sessions_waiting_after_slot_return: countSchema.optional(),
         queued_input_count: countSchema,
+        // Slack mentions and DMs still waiting for a runtime two minutes
+        // after they came in, each thread told its answer runs late, and
+        // when the oldest came in (null with none). Absent from an older
+        // server.
+        mentions_waiting: z
+          .object({
+            count: countSchema,
+            oldest_received_at: timestampSchema.nullable(),
+          })
+          .strict()
+          .optional(),
         storage: z
           .object({
             used_bytes: countSchema,
@@ -158,7 +168,6 @@ export const memberLimitsResponseSchema = z
     refreshed_at: timestampSchema,
     limits: z
       .object({
-        queued_input_limit_per_session: countSchema,
         max_turn_seconds: countSchema,
         session_cost_limit_usd: costUsdSchema,
         session_token_limit: countSchema.nullable(),
@@ -221,7 +230,6 @@ export const sessionUsageResponseSchema = z
     // The cost limit or the token limit reached.
     budget_exceeded: z.boolean(),
     queued_input_count: countSchema,
-    queued_input_limit: countSchema,
     // The conversation turn (a Slack mention or DM) that opened the session:
     // its calls' cost, apart from `cost`; `complete` is false while one of
     // them is not settled. null when no turn opened it.

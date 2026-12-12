@@ -90,6 +90,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "judgment.read": { roles: MANAGERS, agentAdmin: true },
   "conversation_turn.read": { roles: MANAGERS, agentAdmin: true },
   "egress_denial.read": { roles: MANAGERS, agentAdmin: true },
+  "egress_destination.read": { roles: MANAGERS, agentAdmin: true },
+  "egress_request.create": { roles: MANAGERS, agentAdmin: true },
   "installation.settings.manage": { roles: MANAGERS },
   "achievement_rule.manage": { roles: MANAGERS },
   "achievement.review": { roles: MANAGERS, agentAdmin: true },

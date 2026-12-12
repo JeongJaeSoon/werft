@@ -45,6 +45,11 @@ export const homeKo = {
   "home.glance.keyExpires": "{when} 만료",
   "home.glance.attentionFooter": "답은 담당자가, 조치는 관리자가 합니다",
   "home.glance.toWaiting": "대기 세션 보기",
+  "home.mentionsWaiting.title": "부른 글이 답을 기다리고 있습니다",
+  "home.mentionsWaiting.body":
+    "Slack에서 에이전트를 부른 글 {count}개가 받은 지 2분이 지나도록 답을 기다리고 있습니다. 가장 오래된 글은 {since}에 받았습니다. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요.",
+  "home.mentionsWaiting.body.one":
+    "Slack에서 에이전트를 부른 글 1개가 받은 지 2분이 지나도록 답을 기다리고 있습니다. {since}에 받았습니다. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요.",
   "home.glance.mine": "내 사용량",
   "home.glance.mineTitle": "내가 시작한 세션 기준",
   "home.glance.runTime": "실행 시간",
@@ -154,6 +159,11 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.glance.keyExpires": "Expires {when}",
   "home.glance.attentionFooter": "Assignees answer; admins take action",
   "home.glance.toWaiting": "Waiting sessions",
+  "home.mentionsWaiting.title": "Mentions are waiting for an answer",
+  "home.mentionsWaiting.body":
+    "{count} Slack posts that mention an agent have waited 2 minutes or more for an answer. The oldest came in {since}. They may be waiting their turn behind other requests, or the conversation runtime may have stopped; check its status.",
+  "home.mentionsWaiting.body.one":
+    "A Slack post that mentions an agent has waited 2 minutes or more for an answer. It came in {since}. It may be waiting its turn behind other requests, or the conversation runtime may have stopped; check its status.",
   "home.glance.mine": "My usage",
   "home.glance.mineTitle": "Sessions you started",
   "home.glance.runTime": "Run time",
@@ -267,6 +277,11 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.glance.keyExpires": "{when}に期限切れ",
   "home.glance.attentionFooter": "回答は担当者、対応は管理者が行います",
   "home.glance.toWaiting": "待機中のセッション",
+  "home.mentionsWaiting.title": "呼ばれた投稿が回答を待っています",
+  "home.mentionsWaiting.body":
+    "Slack でエージェントを呼んだ投稿 {count} 件が、2 分以上回答を待っています。最も古い投稿は{since}に届きました。他のリクエストの順番を待っているか、会話ランタイムが停止している可能性があります。状態を確認してください。",
+  "home.mentionsWaiting.body.one":
+    "Slack でエージェントを呼んだ投稿 1 件が、2 分以上回答を待っています。{since}に届きました。他のリクエストの順番を待っているか、会話ランタイムが停止している可能性があります。状態を確認してください。",
   "home.glance.mine": "自分の使用量",
   "home.glance.mineTitle": "自分が開始したセッションが対象",
   "home.glance.runTime": "実行時間",

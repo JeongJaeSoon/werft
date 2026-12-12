@@ -356,6 +356,11 @@ export type CatalogConnection = {
   provider: CatalogProvider;
   models: readonly string[];
   network?: ConnectionNetwork | undefined;
+  /**
+   * What the operator set some models' charge to, beside the definition's
+   * `billing`; a model absent here is charged as that says.
+   */
+  billingOverrides?: Readonly<Record<string, "per_token" | "none">> | undefined;
 };
 
 /**
