@@ -9218,8 +9218,8 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     expect(await closeIdle()).toBe(0);
     for (let n = 2; n <= 7; n += 1) await botTurn(n);
     expect(await turnCount()).toBe(8);
-    await daysPass(sessionId, 15);
-    // With no person writing since: still a turn, and still the work's.
+    // No count stops it: the eighth runs as the first did. The clock stays,
+    // as bot talk with no person and no progress for 30 minutes waits.
     await botTurn(8);
     expect(await turnCount()).toBe(9);
     expect(await closeIdle()).toBe(0);
