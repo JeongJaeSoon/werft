@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createMemberService } from "./member-service.ts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { createMemberService, type MemberService } from "./member-service.ts";
 import { callerFor, createAuthorizationPolicy } from "./policy.ts";
 import type { DecisionEntry } from "./ports/decision-log.ts";
 import {
@@ -7,6 +8,7 @@ import {
   type MemberStore,
   type SetAccessResult,
 } from "./ports/member-store.ts";
+import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const ADMIN = "019a0000-0000-7000-8000-0000000000a1";
@@ -212,4 +214,165 @@ describe("member access", () => {
       });
     }
   });
+});
+
+describe("each store outcome keeps its code, words, status and answer byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const RUN = {
+    access: (service: MemberService) =>
+      service.disableMember(asAdmin(), MEMBER),
+    takeover: (service: MemberService) =>
+      service.takeOverSession(asAdmin(), crypto.randomUUID(), "pin"),
+  } as const;
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const VIEW = {
+    user_id: MEMBER,
+    email: "member@example.com",
+    display_name: "Member",
+    role: "member",
+    disabled_at: null,
+    created_at: "2026-10-01T00:00:00.000Z",
+  };
+  const EFFECTS = { disabled: false, sessionsReleased: 2 };
+
+  const ROWS: [keyof typeof RUN, Record<string, unknown>, unknown][] = [
+    [
+      "access",
+      { outcome: "changed", member, receiptId: RECEIPT, effects: EFFECTS },
+      { member: VIEW, receiptId: RECEIPT, effects: EFFECTS },
+    ],
+    [
+      "access",
+      { outcome: "unchanged", member },
+      { member: VIEW, receiptId: null, effects: null },
+    ],
+    ["access", { outcome: "not_found" }, NOT_FOUND],
+    [
+      "access",
+      { outcome: "last_admin" },
+      error(
+        "LAST_ADMIN",
+        "The workspace must keep at least one live admin",
+        409,
+      ),
+    ],
+    [
+      "access",
+      { outcome: "emergency_admin" },
+      error(
+        "REVISION_CONFLICT",
+        "This person is the emergency admin; name another admin first",
+        409,
+        { reason_code: "emergency_admin" },
+      ),
+    ],
+    [
+      "access",
+      { outcome: "elsewhere" },
+      error(
+        "FORBIDDEN",
+        "The account also belongs to a workspace this principal does not manage",
+        403,
+      ),
+    ],
+    [
+      "access",
+      { outcome: "self_protected" },
+      error("SELF_PROTECTED", "A manager cannot change their own access", 403),
+    ],
+    [
+      "access",
+      { outcome: "account_disabled" },
+      error(
+        "ACCOUNT_DISABLED",
+        "The account is suspended; lift the suspension instead",
+        409,
+      ),
+    ],
+    [
+      "access",
+      { outcome: "actor_inactive" },
+      error(
+        "FORBIDDEN",
+        "This principal no longer manages the workspace's members",
+        403,
+      ),
+    ],
+    [
+      "takeover",
+      { outcome: "taken_over", receiptId: RECEIPT },
+      { receipt_id: RECEIPT, receipt_status: "succeeded" },
+    ],
+    ["takeover", { outcome: "not_found" }, NOT_FOUND],
+    [
+      "takeover",
+      { outcome: "not_awaiting" },
+      error("REQUEST_STALE", "Session is not awaiting a takeover", 409),
+    ],
+    [
+      "takeover",
+      { outcome: "actor_inactive" },
+      error(
+        "FORBIDDEN",
+        "This principal is no longer a member of the workspace",
+        403,
+      ),
+    ],
+    // A kind no write answers, or a name every object inherits, is no
+    // refusal: it goes the success way, where an access change has no member.
+    ...(
+      [
+        ["access", { thrown: "TypeError" }],
+        ["takeover", { receipt_id: undefined, receipt_status: "succeeded" }],
+      ] as const
+    ).flatMap(
+      ([method, answer]): [
+        keyof typeof RUN,
+        Record<string, unknown>,
+        unknown,
+      ][] =>
+        ["somewhere_else", "toString", "constructor", "__proto__"].map(
+          (outcome) => [method, { outcome }, answer],
+        ),
+    ),
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}`, async () => {
+      const service = createMemberService({
+        authorization: createAuthorizationPolicy({
+          decisions: { record: async () => {} },
+        }),
+        store: {
+          setAccess: async () => result as never,
+          listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+          takeOver: async () => result as never,
+        },
+        sessions: { privateChannels: async () => [] },
+      });
+      let seen: unknown;
+      try {
+        seen = await RUN[method](service);
+      } catch (thrown) {
+        seen =
+          thrown instanceof SessionServiceError
+            ? {
+                code: thrown.code,
+                message: thrown.message,
+                status: API_ERROR_DEFINITIONS[thrown.code].status,
+                retry: thrown.retry,
+                details: thrown.details,
+              }
+            : { thrown: (thrown as object).constructor.name };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });
