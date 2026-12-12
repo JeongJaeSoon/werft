@@ -26,6 +26,11 @@ import type {
   GitHubPackagesTokenVerifier,
   GitHubPackagesWriteRefusal,
 } from "../ports/github-packages.ts";
+import {
+  githubAnswerFailure,
+  githubFailureOf,
+  githubUnavailable,
+} from "./github-failure.ts";
 
 const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
@@ -126,10 +131,10 @@ export function createGitHubPackagesService(deps: {
       const body = await readBody();
       const verified = await deps.verifier.verify(body.token);
       if (verified.outcome === "unavailable") {
-        throw new SessionServiceError(
-          "BACKEND_UNAVAILABLE",
-          "GitHub could not be asked about the token; try again",
-          { afterSeconds: 5 },
+        throw githubUnavailable(
+          verified.failure,
+          "GitHub could not be asked about the token",
+          new Date(),
         );
       }
       if (verified.outcome === "rejected") {
@@ -233,13 +238,23 @@ export function createGitHubPackagesTokenVerifier(deps: {
           },
           timeoutMs: deps.timeoutMs ?? 10_000,
         });
-      } catch {
-        return { outcome: "unavailable" };
+      } catch (error) {
+        return { outcome: "unavailable", failure: githubFailureOf(error) };
       }
-      if (response.status === 401 || response.status === 403) {
-        return { outcome: "rejected", reason: "invalid", scopes: [] };
+      if (response.status !== 200) {
+        const failure = githubAnswerFailure(
+          response.status,
+          response.headers,
+          new Date(),
+        );
+        if (
+          failure.kind !== "rate_limited" &&
+          (response.status === 401 || response.status === 403)
+        ) {
+          return { outcome: "rejected", reason: "invalid", scopes: [] };
+        }
+        return { outcome: "unavailable", failure };
       }
-      if (response.status !== 200) return { outcome: "unavailable" };
       const scopes = scopesOf(response.headers.get("x-oauth-scopes"));
       const body = jsonOrNull(response.text) as {
         login?: unknown;
@@ -251,7 +266,9 @@ export function createGitHubPackagesTokenVerifier(deps: {
       ) {
         return { outcome: "rejected", reason: "scopes", scopes: scopes ?? [] };
       }
-      if (typeof body?.login !== "string") return { outcome: "unavailable" };
+      if (typeof body?.login !== "string") {
+        return { outcome: "unavailable", failure: { kind: "transient" } };
+      }
       return {
         outcome: "ok",
         facts: {

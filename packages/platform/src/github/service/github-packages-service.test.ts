@@ -65,28 +65,56 @@ describe("the GitHub Packages token verifier", () => {
     });
   });
 
-  test("GitHub refusing the token rejects it; anything else is unavailable", async () => {
+  test("GitHub refusing the token rejects it; anything else is unavailable, by whether it can mend", async () => {
     expect(await verifierAnswering(401, {}).verifier.verify("x")).toMatchObject(
       { outcome: "rejected", reason: "invalid" },
     );
     expect(await verifierAnswering(302, {}).verifier.verify("x")).toEqual({
       outcome: "unavailable",
+      failure: { kind: "permanent", reasonCode: "github_api_base" },
     });
-    for (const error of [
-      new OutboundRefusedError("answered", "Provider answered 502", {
-        status: 502,
-      }),
-      new OutboundRefusedError("address_not_allowed", "not the API host"),
-      new TypeError("network"),
-    ]) {
+    for (const [error, failure] of [
+      [
+        new OutboundRefusedError("answered", "Provider answered 502", {
+          status: 502,
+        }),
+        { kind: "transient" },
+      ],
+      [
+        new OutboundRefusedError("address_not_allowed", "not the API host"),
+        { kind: "permanent", reasonCode: "github_api_base" },
+      ],
+      [new TypeError("network"), { kind: "transient" }],
+    ] as const) {
       const thrown = createGitHubPackagesTokenVerifier({
         apiBase: "http://fake-github.invalid",
         http: async () => {
           throw error;
         },
       });
-      expect(await thrown.verify("x")).toEqual({ outcome: "unavailable" });
+      expect(await thrown.verify("x")).toEqual({
+        outcome: "unavailable",
+        failure,
+      });
     }
+  });
+
+  test("a 403 GitHub's rate limit sent is no invalid token: unavailable until GitHub's reset", async () => {
+    const reset = Math.ceil(Date.now() / 1000) + 600;
+    expect(
+      await verifierAnswering(403, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": String(reset),
+      }).verifier.verify("x"),
+    ).toEqual({
+      outcome: "unavailable",
+      failure: { kind: "rate_limited", retryAt: new Date(reset * 1000) },
+    });
+    expect(
+      await verifierAnswering(403, {
+        "x-ratelimit-remaining": "4999",
+      }).verifier.verify("x"),
+    ).toMatchObject({ outcome: "rejected", reason: "invalid" });
   });
 
   test("scopes and expiry headers are read as GitHub writes them", () => {

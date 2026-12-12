@@ -307,6 +307,10 @@ export const slackJa = {
     "M1の指示: リリース {release}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
   "slack.judgments.instructionsNewer":
     "リポジトリにより新しい指示があります。新しいリリースを作ると反映されます。",
+  "slack.judgments.headRefused":
+    "GitHub がリポジトリの読み取りを拒否したため、より新しい指示があるか分かりません。GitHub App のリポジトリ権限と GitHub の IP allow list を確認してください。",
+  "slack.judgments.headApiBase":
+    "GitHub がリポジトリを見つけられなかったため、より新しい指示があるか分かりません。このインストールの GitHub API アドレスと、GitHub App のリポジトリへのアクセス権限を確認してください。",
   "slack.judgments.reason.not_for_agent": "エージェント宛てではない",
   "slack.judgments.reason.human_conversation": "人どうしの会話",
   "slack.judgments.reason.already_handled": "対応済み",

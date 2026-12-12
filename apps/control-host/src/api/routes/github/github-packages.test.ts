@@ -92,7 +92,9 @@ const verifier: GitHubPackagesTokenVerifier = {
         scopes: ["read:packages", "repo"],
       };
     }
-    if (value === DOWN) return { outcome: "unavailable" };
+    if (value === DOWN) {
+      return { outcome: "unavailable", failure: { kind: "transient" } };
+    }
     return { outcome: "rejected", reason: "invalid", scopes: [] };
   },
 };

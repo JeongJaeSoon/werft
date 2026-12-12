@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { githubRetryAtOf } from "@werft-ai/platform";
 import { githubRetryAt } from "./retry-at.ts";
 
 // 2026-12-09T00:00:00Z.
@@ -55,5 +56,42 @@ describe("when GitHub's rate limit lets a request through again", () => {
         NOW,
       )?.toISOString(),
     ).toBe("2026-12-09T00:10:00.000Z");
+  });
+
+  test("the platform reads the same headers to the same time as this adapter", () => {
+    for (const [status, headers] of [
+      [429, {}],
+      [429, { "retry-after": "30" }],
+      [
+        403,
+        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1796775000" },
+      ],
+      [
+        403,
+        {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": "1796774520",
+          "retry-after": "600",
+        },
+      ],
+      [403, { "x-ratelimit-remaining": "12" }],
+      [403, { "retry-after": "30" }],
+      [404, {}],
+    ] as const) {
+      const adapter = githubRetryAt(
+        { status, response: { headers } },
+        NOW,
+      )?.toISOString();
+      const platform = githubRetryAtOf(
+        status,
+        new Headers(headers),
+        NOW,
+      )?.toISOString();
+      expect({ status, headers, platform }).toEqual({
+        status,
+        headers,
+        platform: adapter,
+      });
+    }
   });
 });
