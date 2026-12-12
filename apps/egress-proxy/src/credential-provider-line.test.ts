@@ -682,6 +682,28 @@ describe("an authorizer's 503: refused for good, or an outage", () => {
     }
   });
 
+  test("retryable false with a reason code no log may carry (upper case, a space, past 64 characters) stays an outage", async () => {
+    for (const reason of [
+      "Judge_unavailable",
+      "judge unavailable",
+      `j${"a".repeat(64)}`,
+    ]) {
+      const up = provider([answered]);
+      const auth = authorizer(
+        answered503({ retryable: false, details: { reason_code: reason } }),
+      );
+      const { logger, lines } = logged();
+      const server = proxy(auth.url, up.port, { logger });
+
+      const response = await messages(server.port);
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).not.toBeNull();
+      expect(await response.text()).toContain("authorizer_unreachable");
+      expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toHaveLength(1);
+    }
+  });
+
   test("an authorizer no connection reaches is an outage: retry, and logged", async () => {
     const up = provider([answered]);
     const gone = Bun.serve({
