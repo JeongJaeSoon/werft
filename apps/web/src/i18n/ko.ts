@@ -271,6 +271,7 @@ export const slackKo = {
     "조용히 듣기를 켜고 듣기가 '모든 글'인 채널에 글이 쌓이면 판단 기록이 생깁니다.",
   "slack.judgments.byChannel": "채널별 판단",
   "slack.judgments.count": "판단 수",
+  "slack.judgments.deferred": "미룸",
   "slack.judgments.speakRate": "끼어들기 비율",
   "slack.judgments.speakOf": "{percent}% ({speak}건)",
   "slack.judgments.reasons": "이유 코드",

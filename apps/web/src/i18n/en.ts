@@ -265,6 +265,7 @@ export const slackEn = {
     "Turn on quiet listening; judgments appear once messages arrive in channels that listen to all messages.",
   "slack.judgments.byChannel": "Judgments by channel",
   "slack.judgments.count": "Judgments",
+  "slack.judgments.deferred": "Deferred",
   "slack.judgments.speakRate": "Speak rate",
   "slack.judgments.speakOf": "{percent}% ({speak})",
   "slack.judgments.reasons": "Reason codes",
