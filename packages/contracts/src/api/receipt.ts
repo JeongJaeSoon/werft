@@ -166,6 +166,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_settings_credential",
   "set_connection_auto_mode",
   "set_connection_models",
+  // One model's charge an operator set: the model, the new value and the
+  // one it replaced.
+  "set_connection_model_billing",
   "disable_connection",
   "enable_connection",
   "disable_mcp_server",

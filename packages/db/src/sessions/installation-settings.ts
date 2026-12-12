@@ -4,9 +4,11 @@ import {
   catalogProviderSchema,
   catalogRepositorySchema,
   type InstallationSettingsStore,
+  type ModelBilling,
   type SecretKey,
   type SecretOwnerRef,
   type StoredOwnerKind,
+  storedModelBillings,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -173,6 +175,7 @@ export function createPostgresInstallationSettingsStore(
             provider: CatalogProviderConfig;
             models: string[];
             network?: "public" | "private";
+            billingOverrides: Record<string, ModelBilling>;
           }> = [];
           for (const row of await tx
             .select()
@@ -208,6 +211,7 @@ export function createPostgresInstallationSettingsStore(
               ...(row.network === "public" || row.network === "private"
                 ? { network: row.network }
                 : {}),
+              billingOverrides: storedModelBillings(row.billingOverrides),
             });
           }
           const repositories: Array<{

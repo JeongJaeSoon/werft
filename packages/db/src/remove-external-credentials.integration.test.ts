@@ -466,6 +466,11 @@ integration(
       });
       folders.push(throughDrop);
       await migrate(drizzle(pool), { migrationsFolder: throughDrop });
+      // The stores of today read a connection's per-model billing, a column
+      // a later migration adds; the rows here stand before it.
+      await pool.query(
+        `ALTER TABLE provider_connections ADD COLUMN billing_overrides jsonb NOT NULL DEFAULT '{}'`,
+      );
     }, 120_000);
 
     afterAll(async () => {

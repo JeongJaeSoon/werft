@@ -1,0 +1,624 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole } from "@werft-ai/contracts";
+import {
+  admitsReservations,
+  type BudgetChoice,
+  callerFor,
+  chargeSettledUsage,
+  PRICE_VERSION,
+  type ProviderUsage,
+  parseSettingsDocument,
+  SecretKey,
+  type SettingsImportAdd,
+  type TeamActor,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresWorkerUnitOfWork,
+  createProviderExchangeLedger,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  attempts,
+  budgetReservations,
+  memberships,
+  providerConnections,
+  providerExchanges,
+  providerUsage,
+  receipts,
+  sessions,
+  users,
+  workspaces,
+} from "../schema.ts";
+import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
+
+// Neither price table nor the LiteLLM snapshot names it.
+const UNLISTED = "werft-test-model-nothing-prices";
+const RELAY = "http://litellm:4000";
+
+let client: PGlite;
+let db: Database;
+let owner: TeamActor;
+let key: SecretKey;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // Sessions and attempts stand alone here: no foreign keys or triggers.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test key");
+  const workspaceId = randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: "acme", name: "acme" });
+  const userId = randomUUID();
+  await db.insert(users).values({
+    id: userId,
+    email: `${userId}@example.invalid`,
+    passwordHash: "argon2id$placeholder",
+    displayName: "owner",
+  });
+  await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+  owner = {
+    principal: callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "web" },
+      randomUUID(),
+    ),
+    workspaceId,
+    userId,
+  };
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const store = () => createPostgresSettingsDocumentStore(db, key);
+
+// Call U: a million input and a hundred thousand output tokens, $3 on
+// claude-sonnet-5.
+const callU = (model: string): ProviderUsage => ({
+  model,
+  inputTokens: 1_000_000,
+  outputTokens: 100_000,
+  cacheCreationInputTokens: 0,
+  cacheCreation1hInputTokens: 0,
+  cacheReadInputTokens: 0,
+  speed: "standard",
+  inferenceGeo: "global",
+  webSearchRequests: 0,
+  webFetchRequests: 0,
+  codeExecutionRequests: 0,
+  estimated: false,
+});
+
+/** A connection the console made, listing `models`. */
+async function made(
+  id: string,
+  connection: {
+    endpoint: string;
+    network: "private" | "public";
+    billing?: "none";
+    models: string[];
+  },
+): Promise<void> {
+  const parsed = parseSettingsDocument({
+    version: 1,
+    connections: {
+      [id]: {
+        kind: "litellm",
+        endpoint: connection.endpoint,
+        auth: { kind: "api_key", stored: true },
+        ...(connection.billing === undefined
+          ? {}
+          : { billing: connection.billing }),
+      },
+    },
+    repositories: {},
+  });
+  const add: SettingsImportAdd = {
+    kind: "connection",
+    id,
+    entry: parsed.connections[id] as never,
+  };
+  expect(
+    await store().create(add, "example-value-1234", owner, {
+      network: connection.network,
+      acknowledgedPrivate: connection.network === "private",
+    }),
+  ).toMatchObject({ outcome: "done" });
+  expect(
+    await store().setConnectionModels(id, { models: connection.models }, owner),
+  ).toMatchObject({ outcome: "done" });
+}
+
+/** A session accepted on `connectionId`, `unmetered` as it was then. */
+async function sessionOn(connectionId: string, unmetered: boolean) {
+  const sessionId = randomUUID();
+  const attemptId = `att-${randomUUID()}`;
+  const digest = createHash("sha256").update(sessionId).digest("hex");
+  await db.insert(sessions).values({
+    id: sessionId,
+    ownerId: owner.workspaceId,
+    workspaceId: owner.workspaceId,
+    repoUrl: "https://github.com/acme/app.git",
+    branch: "main",
+    repositoryId: "app",
+    checkpointRevision: 1,
+    runtimeSpec: { connection: { id: connectionId } },
+    specSource: {},
+    specSourceDigest: digest,
+    specDigest: digest,
+    unmetered,
+  });
+  await db.insert(attempts).values({
+    id: attemptId,
+    sessionId,
+    executionId: `exec-${attemptId}`,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
+    state: "running",
+    leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
+  });
+  return { sessionId, attemptId };
+}
+
+type Who = Awaited<ReturnType<typeof sessionOn>>;
+
+const opened = async (who: Who, model: string) => {
+  const exchangeId = randomUUID();
+  const result = await createProviderExchangeLedger(db, {
+    admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+  }).open({ exchangeId, ...who, reserve: callU(model) });
+  expect(result).toEqual({ outcome: "created" });
+  return exchangeId;
+};
+
+/** The call's report, priced as the gateway prices it. */
+async function reported(who: Who, exchangeId: string, model: string) {
+  const usage = callU(model);
+  const result = await createPostgresWorkerUnitOfWork(
+    db,
+  ).recordProviderUsageAtomic({
+    exchangeId,
+    ...who,
+    usage,
+    priceFor: (call) => chargeSettledUsage(usage, call),
+    priceVersion: PRICE_VERSION,
+  });
+  const [row] = await db
+    .select({ adminZeroed: providerUsage.adminZeroed })
+    .from(providerUsage)
+    .where(eq(providerUsage.exchangeId, exchangeId));
+  return {
+    costUsd: (result as { costUsd?: number }).costUsd,
+    pricedBy: (result as { pricedBy?: string }).pricedBy,
+    adminZeroed: row?.adminZeroed,
+  };
+}
+
+const called = async (who: Who, model: string) =>
+  reported(who, await opened(who, model), model);
+
+const overrides = async (id: string) => {
+  const [row] = await db
+    .select({ overrides: providerConnections.billingOverrides })
+    .from(providerConnections)
+    .where(eq(providerConnections.id, id));
+  return row?.overrides as unknown;
+};
+
+const receiptsOf = async (operation: string) =>
+  (
+    await db
+      .select({ result: receipts.result, actor: receipts.actor })
+      .from(receipts)
+      .where(eq(receipts.operation, operation))
+      .orderBy(receipts.createdAt)
+  ).map((row) => ({
+    result: row.result,
+    by: (row.actor as { actor_user_id?: string } | null)?.actor_user_id,
+  }));
+
+const ZEROED = { costUsd: 0, pricedBy: "unmetered", adminZeroed: true };
+const CHARGED = { costUsd: 3, pricedBy: "table", adminZeroed: false };
+
+describe("an operator sets one model of a connection to cost nothing (T5, T6b)", () => {
+  test("it is kept with who and when, warned of, written in a receipt with the charge it replaced, and the next call costs nothing", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: ["claude-sonnet-5"],
+    });
+    const who = await sessionOn("lite-internal", false);
+    expect(await called(who, "claude-sonnet-5")).toEqual(CHARGED);
+
+    expect(
+      await store().setConnectionModelBilling(
+        "lite-internal",
+        { model: "claude-sonnet-5", billing: "none" },
+        owner,
+      ),
+    ).toEqual({
+      outcome: "done",
+      receiptId: expect.any(String),
+      zeroedModels: ["claude-sonnet-5"],
+    });
+    expect(await overrides("lite-internal")).toEqual({
+      "claude-sonnet-5": {
+        billing: "none",
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
+    expect(await receiptsOf("set_connection_model_billing")).toEqual([
+      {
+        result: {
+          connection_id: "lite-internal",
+          model: "claude-sonnet-5",
+          billing: "none",
+          previous: "per_token",
+          warning: "paid_model_zeroed",
+          zeroed_models: ["claude-sonnet-5"],
+        },
+        by: owner.userId,
+      },
+    ]);
+    expect(await called(who, "claude-sonnet-5")).toEqual(ZEROED);
+
+    // Back to per_token: the definition says so already, so the setting
+    // goes, and the price data decide again.
+    expect(
+      await store().setConnectionModelBilling(
+        "lite-internal",
+        { model: "claude-sonnet-5", billing: "per_token" },
+        owner,
+      ),
+    ).toEqual({
+      outcome: "done",
+      receiptId: expect.any(String),
+      zeroedModels: [],
+    });
+    expect(await overrides("lite-internal")).toEqual({});
+    expect((await receiptsOf("set_connection_model_billing"))[1]).toEqual({
+      result: {
+        connection_id: "lite-internal",
+        model: "claude-sonnet-5",
+        billing: "per_token",
+        previous: "none",
+      },
+      by: owner.userId,
+    });
+    expect(await called(who, "claude-sonnet-5")).toEqual(CHARGED);
+  });
+
+  test("a call open when the setting changes settles as it opened; the next call takes the new one", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: ["claude-sonnet-5"],
+    });
+    const who = await sessionOn("lite-internal", false);
+    const open = await opened(who, "claude-sonnet-5");
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: "claude-sonnet-5", billing: "none" },
+      owner,
+    );
+    expect(await reported(who, open, "claude-sonnet-5")).toEqual(CHARGED);
+    expect(await called(who, "claude-sonnet-5")).toEqual(ZEROED);
+  });
+
+  test("a model the connection does not list takes no setting", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: ["claude-sonnet-5"],
+    });
+    expect(
+      await store().setConnectionModelBilling(
+        "lite-internal",
+        { model: "claude-opus-5", billing: "none" },
+        owner,
+      ),
+    ).toEqual({ outcome: "conflict", reason: "model_not_listed" });
+    expect(await overrides("lite-internal")).toEqual({});
+    expect(await receiptsOf("set_connection_model_billing")).toEqual([]);
+  });
+});
+
+describe("each open call is held by the word its own model opened under", () => {
+  const ledgerUnder = (limitUsd: number) =>
+    createProviderExchangeLedger(db, {
+      admits: async () =>
+        admitsReservations({ costUsd: limitUsd, tokens: null }),
+    });
+  const zeroSonnet = async (models: string[]) => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models,
+    });
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: "claude-sonnet-5", billing: "none" },
+      owner,
+    );
+  };
+
+  test("a budgeted call of a model set to none holds its reservation as free, and the same open again is that open", async () => {
+    await zeroSonnet(["claude-sonnet-5"]);
+    const who = await sessionOn("lite-internal", false);
+    const budget: BudgetChoice = {
+      rootKind: "user",
+      owner: { kind: "user", userId: owner.userId },
+    };
+    const exchangeId = randomUUID();
+    const open = () =>
+      ledgerUnder(25).open({
+        exchangeId,
+        ...who,
+        reserve: callU("claude-sonnet-5"),
+        budget,
+      });
+    expect(await open()).toEqual({ outcome: "created" });
+    const [held] = await db
+      .select({ unmetered: budgetReservations.unmetered })
+      .from(budgetReservations)
+      .where(eq(budgetReservations.callId, exchangeId));
+    expect(held?.unmetered).toBe(true);
+    expect(await open()).toEqual({ outcome: "open" });
+  });
+
+  test("an open call of a model set to none counts nothing toward the session's limit when a priced call opens", async () => {
+    await zeroSonnet(["claude-sonnet-5", "claude-sonnet-5-5"]);
+    const who = await sessionOn("lite-internal", false);
+    for (const model of ["claude-sonnet-5", "claude-sonnet-5-5"]) {
+      expect(
+        await ledgerUnder(7).open({
+          exchangeId: randomUUID(),
+          ...who,
+          reserve: callU(model),
+        }),
+      ).toEqual({ outcome: "created" });
+    }
+  });
+
+  test("an open call an older API wrote with no word counts as the session was accepted, not as the new call's model", async () => {
+    await zeroSonnet(["claude-sonnet-5"]);
+    const who = await sessionOn("lite-internal", false);
+    await db.insert(providerExchanges).values({
+      exchangeId: randomUUID(),
+      ...who,
+      reserve: callU("claude-sonnet-5"),
+      leaseExpiresAt: new Date(Date.now() + 300_000),
+    });
+    expect(
+      await ledgerUnder(4).open({
+        exchangeId: randomUUID(),
+        ...who,
+        reserve: callU("claude-sonnet-5"),
+      }),
+    ).toEqual({
+      outcome: "budget_exceeded",
+      by: "session",
+      limit: "spend",
+      accountId: null,
+      owner: null,
+    });
+  });
+});
+
+describe("a connection made billing: none is read as the operator's own word (T8)", () => {
+  test("its priced model costs nothing as carried, until the operator sets it to per_token, whatever the session was accepted as", async () => {
+    await made("lite-old", {
+      endpoint: RELAY,
+      network: "private",
+      billing: "none",
+      models: ["claude-sonnet-5"],
+    });
+    const who = await sessionOn("lite-old", true);
+    expect(await called(who, "claude-sonnet-5")).toEqual(ZEROED);
+    expect(
+      await store().setConnectionModelBilling(
+        "lite-old",
+        { model: "claude-sonnet-5", billing: "per_token" },
+        owner,
+      ),
+    ).toMatchObject({ outcome: "done", zeroedModels: [] });
+    expect(await overrides("lite-old")).toEqual({
+      "claude-sonnet-5": {
+        billing: "per_token",
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
+    expect(await called(who, "claude-sonnet-5")).toEqual(CHARGED);
+    const [held] = await db
+      .select({ unmetered: sessions.unmetered })
+      .from(sessions)
+      .where(eq(sessions.id, who.sessionId));
+    // What the session shows and pauses on stays as it was accepted.
+    expect(held?.unmetered).toBe(true);
+  });
+});
+
+describe("no write makes a priced model cost nothing without the warning and a receipt naming it", () => {
+  const importOne = (entry: Record<string, unknown>) =>
+    store().importEntries(
+      parseSettingsDocument({
+        version: 1,
+        connections: { imported: entry },
+        repositories: {},
+      }),
+      { dryRun: false, actor: owner },
+    );
+  const importReceipt = async () =>
+    (await receiptsOf("import_connection"))[0]?.result as Record<
+      string,
+      unknown
+    >;
+
+  test("a model's own setting", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: ["claude-sonnet-5"],
+    });
+    expect(
+      await store().setConnectionModelBilling(
+        "lite-internal",
+        { model: "claude-sonnet-5", billing: "none" },
+        owner,
+      ),
+    ).toMatchObject({ zeroedModels: ["claude-sonnet-5"] });
+    expect(
+      (await receiptsOf("set_connection_model_billing"))[0]?.result,
+    ).toMatchObject({ zeroed_models: ["claude-sonnet-5"] });
+  });
+
+  test("a priced model listed on a connection made billing: none", async () => {
+    await made("lite-old", {
+      endpoint: RELAY,
+      network: "private",
+      billing: "none",
+      models: [UNLISTED],
+    });
+    expect(
+      await store().setConnectionModels(
+        "lite-old",
+        { models: [UNLISTED, "claude-sonnet-5"] },
+        owner,
+      ),
+    ).toMatchObject({ outcome: "done", zeroedModels: ["claude-sonnet-5"] });
+    expect((await receiptsOf("set_connection_models")).at(-1)?.result).toEqual({
+      connection_id: "lite-old",
+      models: [UNLISTED, "claude-sonnet-5"],
+      zeroed_models: ["claude-sonnet-5"],
+    });
+  });
+
+  test("an imported connection made billing: none that lists a priced model", async () => {
+    expect(
+      await importOne({
+        kind: "litellm",
+        endpoint: RELAY,
+        auth: { kind: "api_key", stored: true },
+        billing: "none",
+        models: ["claude-sonnet-5", UNLISTED],
+      }),
+    ).toMatchObject({ outcome: "applied" });
+    expect(await importReceipt()).toMatchObject({
+      connection_id: "imported",
+      billing: "none",
+      zeroed_models: ["claude-sonnet-5"],
+    });
+  });
+
+  test("an imported connection whose model_billing sets a priced model to none", async () => {
+    expect(
+      await importOne({
+        kind: "litellm",
+        endpoint: RELAY,
+        auth: { kind: "api_key", stored: true },
+        models: ["claude-sonnet-5"],
+        model_billing: { "claude-sonnet-5": "none" },
+      }),
+    ).toMatchObject({ outcome: "applied" });
+    expect(await importReceipt()).toMatchObject({
+      connection_id: "imported",
+      model_billing: { "claude-sonnet-5": "none" },
+      zeroed_models: ["claude-sonnet-5"],
+    });
+    expect(await overrides("imported")).toEqual({
+      "claude-sonnet-5": {
+        billing: "none",
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
+  });
+
+  test("a model no price data name is set to none as before, with no warning", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: [UNLISTED],
+    });
+    expect(
+      await store().setConnectionModelBilling(
+        "lite-internal",
+        { model: UNLISTED, billing: "none" },
+        owner,
+      ),
+    ).toEqual({
+      outcome: "done",
+      receiptId: expect.any(String),
+      zeroedModels: [],
+    });
+    expect(
+      await importOne({
+        kind: "litellm",
+        endpoint: RELAY,
+        auth: { kind: "api_key", stored: true },
+        billing: "none",
+        models: [UNLISTED],
+      }),
+    ).toMatchObject({ outcome: "applied" });
+    const receipt = await importReceipt();
+    expect(receipt).toMatchObject({ billing: "none" });
+    expect(receipt).not.toHaveProperty("zeroed_models");
+  });
+});
+
+test("an export names a model's setting and an import of it reads back the same", async () => {
+  await made("lite-internal", {
+    endpoint: RELAY,
+    network: "private",
+    models: ["claude-sonnet-5", "claude-opus-5"],
+  });
+  await store().setConnectionModelBilling(
+    "lite-internal",
+    { model: "claude-sonnet-5", billing: "none" },
+    owner,
+  );
+  const { entries } = await store().exportEntries();
+  expect(entries.connection_model_billing).toEqual({
+    "lite-internal": { "claude-sonnet-5": "none" },
+  });
+  // A setting of a model taken off the list stays on the row, unexported.
+  await store().setConnectionModels(
+    "lite-internal",
+    { models: ["claude-opus-5"] },
+    owner,
+  );
+  expect((await store().exportEntries()).entries).not.toHaveProperty(
+    "connection_model_billing",
+  );
+  expect(
+    Object.keys((await overrides("lite-internal")) as Record<string, unknown>),
+  ).toEqual(["claude-sonnet-5"]);
+  const listed = await store().listRows("connection");
+  expect(
+    listed.find((row) => row.id === "lite-internal")?.billingOverrides,
+  ).toMatchObject({ "claude-sonnet-5": { billing: "none" } });
+  expect(
+    await db
+      .select({ id: providerConnections.id })
+      .from(providerConnections)
+      .where(and(eq(providerConnections.id, "lite-internal"))),
+  ).toHaveLength(1);
+});

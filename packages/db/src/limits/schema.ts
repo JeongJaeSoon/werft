@@ -97,6 +97,12 @@ export const providerExchanges = pgTable(
     // open judges every held reserve again from `reserve`, never from these.
     pricedBy: text("priced_by").$type<PricedBy>(),
     priceVersion: text("price_version"),
+    // The operator's word on the model the call asked for when it opened:
+    // true when it costs nothing. The report settles the call by it, as the
+    // budget reservation of the same call holds it, so a charge set while
+    // the call runs reaches the next. Null in a row an older API opened:
+    // the session's `unmetered` stands in.
+    unmetered: boolean(),
   },
   (table) => [
     index("provider_exchanges_lease_idx").on(table.leaseExpiresAt),
