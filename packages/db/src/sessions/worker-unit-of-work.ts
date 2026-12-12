@@ -27,7 +27,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   budgetExceeded,
-  CHECKPOINT_ROOT_PARENT,
+  type CheckpointChanges,
   type CheckpointPointer,
   type CheckpointStateInput,
   type CheckpointStateResult,
@@ -180,6 +180,11 @@ import {
   endedAtBoundary,
   recordYieldResumed,
 } from "./boundary-stop.ts";
+import {
+  checkpointChangeColumns,
+  insertCheckpointFileChanges,
+  parentRevisionOf,
+} from "./checkpoint-changes.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
   type ControlResultEvent,
@@ -707,26 +712,6 @@ async function restoreRef(
  * The first commit since start_fresh that takes the transcript past the
  * warning threshold says so on the event stream, once.
  */
-/**
- * What the committing attempt's state was built on: the fallback's revision
- * when the row records one for this very attempt, the pointer otherwise.
- * Another attempt's fallback says nothing about what this one restored. A
- * base at or below the revision a start_fresh decision retired is
- * no base at all: the engine session started empty, and a fallback past this
- * checkpoint must not restore the history the operator gave up.
- */
-function parentRevisionOf(session: SessionRow, attemptId: string) {
-  const base =
-    (session.checkpointRestoreAttemptId === attemptId
-      ? session.checkpointFallbackRevision
-      : null) ?? session.checkpointRevision;
-  return base !== null &&
-    session.contextResetCheckpointRevision !== null &&
-    base <= session.contextResetCheckpointRevision
-    ? CHECKPOINT_ROOT_PARENT
-    : base;
-}
-
 const OUTPUT_ROWS_PER_INSERT = 5_000;
 
 /**
@@ -788,6 +773,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
+    changes?: CheckpointChanges | undefined;
   },
 ): Promise<
   | { outcome: "committed"; revision: number }
@@ -811,6 +797,8 @@ export async function advanceCheckpointPointer(
     versionsHeld: input.versionsHeld,
     parentRevision,
     turnId: input.turnRowId,
+    attemptId: input.fence.attemptId,
+    ...checkpointChangeColumns(input.changes, parentRevision),
     committedAt: input.now,
     // The runtime fingerprint in the manifest was computed from the model
     // this attempt claimed, which the session may have moved from since.
@@ -839,6 +827,8 @@ export async function advanceCheckpointPointer(
         })),
     );
   }
+  const row = { sessionId: input.fence.sessionId, revision: next };
+  await insertCheckpointFileChanges(tx, row, input.changes, parentRevision);
   if (
     input.outputs !== undefined &&
     (await outputsAreEvidence(
@@ -3369,6 +3359,7 @@ export function createPostgresWorkerUnitOfWork(
             ...(input.checkpointRuntime === undefined
               ? {}
               : { runtime: input.checkpointRuntime }),
+            changes: input.checkpointChanges,
           });
           if (advanced.outcome === "not_next") {
             // An interrupt has no second capture to wait for: its checkpoint
@@ -3663,6 +3654,7 @@ export function createPostgresWorkerUnitOfWork(
           ...(input.checkpointRuntime === undefined
             ? {}
             : { runtime: input.checkpointRuntime }),
+          changes: input.checkpointChanges,
         });
         if (advanced.outcome === "not_next") {
           return {

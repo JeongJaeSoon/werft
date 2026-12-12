@@ -272,7 +272,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     await unknownCall(agent, b);
     const records: { level: string; message: string; fields: unknown }[] = [];
     await runUnknownBudgetReport({
-      environment: { RECONCILER_BATCH_SIZE: "100" },
+      environment: {},
       logger: {
         info: (message, fields) =>
           void records.push({ level: "info", message, fields }),
