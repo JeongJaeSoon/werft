@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationCallKeySchema,
   conversationInputIdSchema,
@@ -779,7 +778,6 @@ describe("what an emergency stop leaves the channel", () => {
       runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      cells: CONVERSATION_CELLS_DEFAULT,
     });
     expect(taken?.turn_id).toBe(turn.turn_id);
     // The channel's install, in the team of the turn's conversation.

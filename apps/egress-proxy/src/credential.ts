@@ -199,7 +199,13 @@ const DEFAULT_REGRANT_INTERVAL_MS = 30_000;
  * the attempt's end does not.
  */
 const DEFAULT_REGRANT_GRACE_MS = 90_000;
-const DEFAULT_MAX_EXCHANGES_PER_CLIENT = 32;
+/**
+ * Provider exchanges one client runs at once; one past it waits here. The
+ * API's M1 judge takes as many places as this: the proxy imports nothing of
+ * the platform, so tests/egress-purposes.test.ts holds this to the
+ * contracts' copy.
+ */
+export const EGRESS_EXCHANGES_AT_ONCE = 32;
 /**
  * The built-in MCP server's restart window: connection-stage failures are
  * dialled again, each time from a fresh lookup, until this budget is spent.
@@ -1499,8 +1505,7 @@ export function startCredentialProxy(
   // away; only the wait room in all is, as the forward proxy's is.
   const clientSlots = createAdmission({
     total: Number.POSITIVE_INFINITY,
-    perClient:
-      options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
+    perClient: options.maxExchangesPerClient ?? EGRESS_EXCHANGES_AT_ONCE,
     waitRoom: options.waitRoom ?? connectionsFor(openFileLimitAtStart()),
   });
   const idleSeconds = options.idleSeconds ?? UNAUTHORIZED_IDLE_SECONDS;

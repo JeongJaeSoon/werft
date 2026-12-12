@@ -1765,7 +1765,6 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        cells: () => installationConfig.get("conversation_cells"),
         proposals: {
           secrets: slackSecretStore,
           botApi: slackBotApi,
@@ -1951,7 +1950,6 @@ const conversationTurns = createConversationRuntimeTurns({
       until: new Date(turn.lease_expires_at),
     }),
   topicSessions: topicSessionChecks,
-  cells: () => installationConfig.get("conversation_cells"),
 });
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({

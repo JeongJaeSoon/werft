@@ -13,13 +13,12 @@ import {
   assertAttempt,
   type ConversationTurnOutcome,
   type ConversationTurnQueue,
-  cellFree,
   derivedSecretKey,
   ENDED_TURN_KEPT_MS,
   JUDGMENT_BATCH_DEADLINE_MS,
   type LeaseCandidate,
-  leaseChoices,
   leaseClassRank,
+  leaseOrder,
   leaseRequester,
   MENTION_TURN_OUTSIDE_REASONS,
   openWithKey,
@@ -48,7 +47,6 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { repliesJudgedOnTopic } from "../surface/index.ts";
-import { cellsInUse, lockCells } from "./conversation-cells.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
   lease_id: true,
@@ -107,13 +105,14 @@ const told = (tx: Database, ...payloads: string[]) =>
   notifyAfterCommit(tx, CONVERSATION_TURN_QUEUE_CHANNEL, ...payloads);
 
 /**
- * Tells a lease waiting on the installation's cells that one freed (a judgment
- * ended, a call of unknown end was settled or resolved), so it looks again
- * then and not at its fallback poll. Sent once `tx` has committed. The
- * payload stays `slot_freed`: during a rolling upgrade an older process
- * listens for that name.
+ * Tells a lease waiting on a topic's one call place that it may have freed (a
+ * judgment of the topic's replies ended or gave it back, a call of unknown
+ * end was settled or resolved), so it looks again then and not at its
+ * fallback poll. Sent once `tx` has committed. The payload stays
+ * `slot_freed`: during a rolling upgrade an older process listens for that
+ * name.
  */
-export async function tellCellFreed(tx: Database): Promise<void> {
+export async function tellPlaceFreed(tx: Database): Promise<void> {
   await told(tx, "slot_freed");
 }
 
@@ -217,8 +216,8 @@ const keptInputAt = (now: Date) => ({
 const OPEN = ["queued", "leased"] as const;
 
 /**
- * A lease's topic pass: a turn, none, or one the cells counted under their
- * lock had no room for after all, when another lease or judgment took it.
+ * A lease's topic pass: a turn, none, or `denied` when it stopped short of a
+ * lower class whose held topic leased nothing, to read the order again.
  */
 type Leased = ConversationRuntimeTurn | null | "denied";
 // Passes a lease makes before it answers none: each "denied" is a race lost.
@@ -468,9 +467,8 @@ export async function withdrawUntakenTurn(
  * topic's lock alone, so a turn is leased to one runtime once and a topic has
  * one turn out at a time across processes, while calls on other topics go
  * on beside it. Every call holds the whole queue's lock shared, which an
- * emergency stop takes alone. A lease counts the installation's cells again
- * under the cells' lock, which judgments take too, once its turn's row is
- * locked and just before it writes the lease. Times are the caller's `now`,
+ * emergency stop takes alone. How many turns are out at once is the
+ * runtime's: it asks only while it has room. Times are the caller's `now`,
  * as in the memory queue.
  */
 export function createPostgresConversationTurnQueue(
@@ -883,7 +881,7 @@ export function createPostgresConversationTurnQueue(
       });
     },
 
-    async lease({ runtimeId, now, leaseMs, cells }) {
+    async lease({ runtimeId, now, leaseMs }) {
       await sweep(now, true);
       const at = sql`${now.toISOString()}::timestamptz`;
       // Each requester's turns out, which the order reads.
@@ -905,12 +903,10 @@ export function createPostgresConversationTurnQueue(
           ),
         );
       // Leases on one topic by `onTopic`, under the topic's lock. First, in
-      // one transaction, the topics in `leaseChoices`' order as counted
-      // without the cells' lock, each only when no other call holds its lock,
-      // and none of a class below a topic held. Then, one at a time, each
-      // topic another call held, its lock waited for. `onTopic` takes the
-      // cells' lock last and waits for nothing after it, so a `denied` ends
-      // its transaction: the order is read again.
+      // one transaction, the topics in `leaseOrder`, each only when no other
+      // call holds its lock, and none of a class below a topic held. Then,
+      // one at a time, each topic another call held, its lock waited for. A
+      // `denied` ends its transaction: the order is read again.
       async function pickTopic(
         onTopic: (
           tx: Database,
@@ -932,7 +928,6 @@ export function createPostgresConversationTurnQueue(
         const held: ConversationTopicId[] = [];
         let stopped = false;
         const first = await inQueue(async (tx) => {
-          const inUse = await cellsInUse(tx, at);
           const out = await turnsOut(tx);
           // Each topic with none out, by its first waiting turn not too late
           // to hand out. Which of a topic's turns goes is read under its
@@ -970,8 +965,8 @@ export function createPostgresConversationTurnQueue(
             }),
           }));
           let heldRank = Number.POSITIVE_INFINITY;
-          for (const candidate of leaseChoices(heads, out, inUse, cells)) {
-            // A class below a topic another call holds would take the cell
+          for (const candidate of leaseOrder(heads, out)) {
+            // A class below a topic another call holds would take the ask
             // that topic's turn goes to first: it waits for it.
             if (leaseClassRank(candidate) > heldRank) {
               stopped = true;
@@ -1016,14 +1011,13 @@ export function createPostgresConversationTurnQueue(
               )}) AS taken`),
         );
         if (place?.taken === true) return null;
-        // In the order queued: the first not too late to hand out goes,
-        // when its class has a cell; else none.
+        // In the order queued: the first not too late to hand out goes.
         for (const row of open) {
           if (row.state !== "queued" || tooLate(row.usableUntil, now)) {
             continue;
           }
           // Only the turn about to be handed out is read sealed, its row
-          // locked before the cells' lock: the lease's write waits on nothing.
+          // locked for the lease's write.
           const [sealed] = await tx
             .select({
               nonce: queue.turnNonce,
@@ -1049,12 +1043,6 @@ export function createPostgresConversationTurnQueue(
             await keepInputAlone(tx, row.turnId);
             continue;
           }
-          // Counted last, under the cells' lock, so two leases at once never
-          // both count the last cell free: one takes it, the other reads the
-          // order again.
-          await lockCells(tx);
-          const inUse = await cellsInUse(tx, at);
-          if (!cellFree({ kind: "turn" }, inUse, cells)) return "denied";
           const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
           const expiresAt = new Date(now.getTime() + leaseMs);
           // However long it waited, its permit lasts to the lease's end:
