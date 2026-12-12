@@ -1243,12 +1243,11 @@ export async function endMentionTurns(deps: {
   const lines = [
     [
       "waiting",
-      () =>
-        deps.retries.waitedPast(MENTION_TURN_WAIT_LINE_MS, deps.limit, now()),
+      () => deps.retries.waitedPast(MENTION_TURN_WAIT_LINE_MS, deps.limit),
     ],
     [
       "late",
-      () => deps.retries.latePast(MENTION_TURN_LATE_LINE_MS, deps.limit, now()),
+      () => deps.retries.latePast(MENTION_TURN_LATE_LINE_MS, deps.limit),
     ],
     ["resumed", () => deps.retries.takenAfterLate(deps.limit)],
   ] as const;

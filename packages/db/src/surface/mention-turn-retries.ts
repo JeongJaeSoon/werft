@@ -83,7 +83,7 @@ async function waitedPastFor(
   keyOf: (inputId: SQL) => SQL,
   waitMs: number,
   limit: number,
-  at: Date,
+  at: SQL,
 ): Promise<ConversationTurnId[]> {
   return rowsOf<{ id: ConversationTurnId }>(
     await db.execute(sql`
@@ -96,8 +96,7 @@ async function waitedPastFor(
       WHERE q.state = 'queued' AND t.origin = 'm2'
         AND t.slack_installation_id IS NOT NULL
         AND ${receivedAt(sql`q.input_id`)}
-          <= ${at.toISOString()}::timestamptz
-            - ${waitMs}::int * interval '1 millisecond'
+          <= ${at} - ${waitMs}::int * interval '1 millisecond'
         AND ${mentionOf(sql`t.id`)}
         -- One such line per mention; none once its thread was told it is
         -- tried again, which says it is on its way.
@@ -118,18 +117,37 @@ async function waitedPastFor(
 }
 
 /**
+ * A turn a runtime holds with nothing of it gone out: no decision or task
+ * effect, no row but a line about the try. Its answer, or what else it
+ * decided, says it is picked up. The pass names a try by it, and `tell` reads
+ * it again as it writes the picked-up line, so what went out since the pass
+ * chose the try stops the line.
+ */
+const heldWithNothingOut = sql`q.state = 'leased'
+  AND t.decision IS NULL AND t.task_effect IS NULL
+  AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+    WHERE o.conversation_turn_id = t.id
+      AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
+        <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})`;
+
+/**
  * A mention turn's tries: where each stands, the lines its thread
  * is told, and the input a next try is written from, an unasked turn's too.
  * Every line goes in the turn's topic thread, with the turn's sources, so a
- * delete stops it.
+ * delete stops it. How long a mention has waited is read by the database's
+ * clock, as the console's count of late mentions is; `now` stands in for it
+ * in a test.
  */
 export function createPostgresMentionTurnRetries(
   db: Database,
   secretKey: SecretKey,
+  now?: () => Date,
 ): MentionTurnRetryStore &
   MentionTurnRetryRequests &
   WebInputTurnRetryRequests &
   UnaskedTurnRetryRequests {
+  const clock = () =>
+    now === undefined ? sql`now()` : sql`${now().toISOString()}::timestamptz`;
   return {
     async attemptOf(turnId): Promise<MentionTurnAttempt | null> {
       const [row] = rowsOf<{
@@ -355,29 +373,52 @@ export function createPostgresMentionTurnRetries(
                               ? "budgetAccountUserAndUnknownPrice"
                               : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
-      const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
-        workspaceId: turn.workspace_id,
-        agentId: turn.agent_id,
-        appId: turn.slack_app_id,
-        installationId: turn.installation_id,
-        kind: "conversation_reply",
-        channelId: turn.channel_id,
-        threadTs: turn.thread_ts,
-        surfaceUserId: null,
-        sessionLinkId: null,
-        sessionId: null,
-        body: asWerftNotice({
-          text: SLACK_NOTICE_MESSAGES[locale][text],
-          locale,
-        }),
-        // The last line is the turn's one line, as its answer would be.
-        dedupeKey:
-          turn.input_id === null || keyOfInput === undefined
-            ? conversationReplyDedupeKey(turnId)
-            : keyOfInput(turn.input_id),
-        sources: turn.sources,
-        conversationTurnId: turnId,
-      });
+      const { slack_app_id, installation_id, channel_id, thread_ts } = turn;
+      const enqueue = (
+        store: ReturnType<typeof createPostgresSlackOutboxStore>,
+      ) =>
+        store.enqueue({
+          workspaceId: turn.workspace_id,
+          agentId: turn.agent_id,
+          appId: slack_app_id,
+          installationId: installation_id,
+          kind: "conversation_reply",
+          channelId: channel_id,
+          threadTs: thread_ts,
+          surfaceUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: asWerftNotice({
+            text: SLACK_NOTICE_MESSAGES[locale][text],
+            locale,
+          }),
+          // The last line is the turn's one line, as its answer would be.
+          dedupeKey:
+            turn.input_id === null || keyOfInput === undefined
+              ? conversationReplyDedupeKey(turnId)
+              : keyOfInput(turn.input_id),
+          sources: turn.sources,
+          conversationTurnId: turnId,
+        });
+      // The picked-up line is read again as it is written, its turn locked
+      // against a decision: the pass chose it before, and its answer may have
+      // gone out since, which says it was picked up.
+      const enqueued =
+        line === "resumed"
+          ? await db.transaction(async (tx) => {
+              const [still] = rowsOf<{ id: string }>(
+                await tx.execute(sql`
+                  SELECT t.id FROM conversation_turns t
+                  JOIN conversation_turn_queue q ON q.turn_id = t.id
+                  WHERE t.id = ${turnId}::uuid AND ${heldWithNothingOut}
+                  FOR SHARE OF t`),
+              );
+              return still === undefined
+                ? "silent"
+                : enqueue(createPostgresSlackOutboxStore(tx));
+            })
+          : await enqueue(createPostgresSlackOutboxStore(db));
+      if (enqueued === "silent") return "silent";
       return enqueued === "enqueued" ? "enqueued" : "duplicate";
     },
 
@@ -444,12 +485,12 @@ export function createPostgresMentionTurnRetries(
       };
     },
 
-    waitedPast(waitMs, limit, at) {
-      return waitedPastFor(db, waitNoticeKeyOf, waitMs, limit, at);
+    waitedPast(waitMs, limit) {
+      return waitedPastFor(db, waitNoticeKeyOf, waitMs, limit, clock());
     },
 
-    latePast(waitMs, limit, at) {
-      return waitedPastFor(db, lateNoticeKeyOf, waitMs, limit, at);
+    latePast(waitMs, limit) {
+      return waitedPastFor(db, lateNoticeKeyOf, waitMs, limit, clock());
     },
 
     async takenAfterLate(limit) {
@@ -457,18 +498,13 @@ export function createPostgresMentionTurnRetries(
         await db.execute(sql`
           SELECT t.id FROM conversation_turns t
           JOIN conversation_turn_queue q ON q.turn_id = t.id
-          WHERE q.state = 'leased' AND t.origin = 'm2'
+          WHERE t.origin = 'm2'
             AND t.slack_installation_id IS NOT NULL AND ${mentionOf(sql`t.id`)}
             AND EXISTS (SELECT 1 FROM slack_outbox o
               WHERE o.dedupe_key = ${lateNoticeKeyOf(sql`q.input_id`)})
             AND NOT EXISTS (SELECT 1 FROM slack_outbox o
               WHERE o.dedupe_key = ${resumedNoticeKeyOf(sql`q.input_id`)})
-            -- Its answer, or what else it decided, says it is picked up.
-            AND t.decision IS NULL AND t.task_effect IS NULL
-            AND NOT EXISTS (SELECT 1 FROM slack_outbox o
-              WHERE o.conversation_turn_id = t.id
-                AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
-                  <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})
+            AND ${heldWithNothingOut}
           ORDER BY t.created_at, t.id
           LIMIT ${limit}`),
       ).map((row) => row.id);

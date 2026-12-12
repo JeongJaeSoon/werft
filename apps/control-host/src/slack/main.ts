@@ -547,7 +547,11 @@ export function slackMentionTurnEndings(deps: {
     }),
     catalog: deps.catalog,
   });
-  const retries = createPostgresMentionTurnRetries(db, deps.secretKey);
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    deps.secretKey,
+    deps.now,
+  );
   const mentionTurns = createMentionConversationTurns({
     calls,
     queue,
