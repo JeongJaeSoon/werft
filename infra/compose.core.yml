@@ -327,12 +327,10 @@ services:
       # is on one. Same defaults as the egress-proxy service.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
       EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
-      # api-key, not none: in `none` mode /v1 takes any X-Owner-Id as the
-      # caller's identity, so anything that reaches this port could act as
-      # any owner. Issue a key with
-      # `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
+      # /v1 takes API keys only; readiness fails on any other value. Issue one
+      # with `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
       # --scopes sessions:read,sessions:write`.
-      # /internal routes carry their own worker authentication either way.
+      # /internal routes carry their own worker authentication.
       AUTH_MODE: ${AUTH_MODE:-api-key}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
@@ -460,7 +458,6 @@ services:
       TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
       TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
       TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
-      TRACE_FENCED_GRACE_SEC: ${TRACE_FENCED_GRACE_SEC:-}
     healthcheck:
       test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/readyz'); if (!r.ok) process.exit(1)"]
       interval: 5s
@@ -548,23 +545,21 @@ services:
 
   # The control host's scheduler role: the same pass loop as the
   # reconciler below (apps/control-host/src/pass-loop), one scheduling pass
-  # per child process every SCHEDULER_INTERVAL_SEC. It gives up after
-  # SCHEDULER_MAX_CONSECUTIVE_FAILURES failed passes so the restart policy
-  # engages, and the healthcheck is unhealthy when the last pass failed, when
-  # a pass runs past its deadline, or once no pass has succeeded for
-  # SCHEDULER_HEALTH_STALE_SEC; a pass skipped because another held the lock
-  # counts as neither. `docker compose exec scheduler cat
+  # per child process every 5s. It gives up after 3 failed passes in a row so
+  # the restart policy engages, and the healthcheck is unhealthy when the last
+  # pass failed, when a pass runs past its deadline, or once no pass has
+  # succeeded for 200s; a pass skipped because another held the lock counts as
+  # neither. The timers are PASS_LOOP_ROLES.scheduler, not settings. `docker compose exec scheduler cat
   # /tmp/scheduler-status.json` shows the last outcomes. A frozen database
   # ends a pass on its own: JOB_POOL_TIMEOUTS (packages/db/src/pool.ts) bound
   # the failing statement to connect 5s + read 20s and the pass-lock unlock
   # to another 20s, and every store call after a lost connection fails at
   # once, so the pass exits 1 about 45s in. Docker calls are
-  # bounded by EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC, except a stop: the daemon
-  # answers it only once the worker has drained, up to
-  # EXECUTION_DOCKER_STOP_TIMEOUT_SEC. A kill asks and does not wait (the next
-  # pass confirms the worker gone), but a pass can still wait out one whole
-  # stop, so SCHEDULER_PASS_TIMEOUT_SEC must exceed stop + request timeout or
-  # the scheduler refuses to start. It is the watchdog for the rest.
+  # bounded by a 30s request timeout, except a stop: the daemon answers it
+  # only once the worker has drained, up to 120s. A kill asks and does not
+  # wait (the next pass confirms the worker gone), but a pass can still wait
+  # out one whole stop, so the 180s pass timeout exceeds stop + request
+  # timeout. It is the watchdog for the rest.
   #
   # Stopping: SIGTERM stops the loop, and the pass in flight stops at its next
   # safe point, before any further reservation; it is killed 30s later
@@ -641,13 +636,6 @@ services:
       # object store route, signed by the API.
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
       S3_BUCKET: ${S3_BUCKET:-claude-sessions}
-      SCHEDULER_INTERVAL_SEC: ${SCHEDULER_INTERVAL_SEC:-5}
-      SCHEDULER_MAX_CONSECUTIVE_FAILURES: ${SCHEDULER_MAX_CONSECUTIVE_FAILURES:-3}
-      # Above SCHEDULER_INTERVAL_SEC + SCHEDULER_PASS_TIMEOUT_SEC, or the
-      # scheduler refuses to start: two successes can be that far apart.
-      SCHEDULER_HEALTH_STALE_SEC: ${SCHEDULER_HEALTH_STALE_SEC:-200}
-      # Above EXECUTION_DOCKER_STOP_TIMEOUT_SEC + the request timeout.
-      SCHEDULER_PASS_TIMEOUT_SEC: ${SCHEDULER_PASS_TIMEOUT_SEC:-180}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
     volumes:
@@ -667,12 +655,11 @@ services:
   # Lease expiry and overdue interrupts and terminations are recovered by
   # nothing else, so this runs by default with the other apps. The control host's reconciler role (`main.ts reconciler`, the
   # pass loop in apps/control-host/src/pass-loop) runs a pass in its child
-  # process every RECONCILER_INTERVAL_SEC, kills a pass that outlives
-  # RECONCILER_PASS_TIMEOUT_SEC, and exits after
-  # RECONCILER_MAX_CONSECUTIVE_FAILURES failed passes in a row so the restart
-  # policy engages. The healthcheck reads the status file the loop writes and
-  # is unhealthy when the last pass failed, when a pass runs past its
-  # deadline, or once no pass has succeeded for RECONCILER_HEALTH_STALE_SEC;
+  # process every 10s, kills a pass that outlives 60s, and exits after 3
+  # failed passes in a row so the restart policy engages
+  # (PASS_LOOP_ROLES.reconciler). The healthcheck reads the status file the
+  # loop writes and is unhealthy when the last pass failed, when a pass runs
+  # past its deadline, or once no pass has succeeded for 90s;
   # `docker compose exec reconciler cat /tmp/reconciler-status.json` shows the
   # last success and failure. Passes are serial here, and every write a pass
   # makes is re-judged under row locks, so an overlapping or restarted pass
@@ -707,11 +694,6 @@ services:
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
       DATABASE_URL: *app-database-url
-      RECONCILER_INTERVAL_SEC: ${RECONCILER_INTERVAL_SEC:-10}
-      RECONCILER_PASS_TIMEOUT_SEC: ${RECONCILER_PASS_TIMEOUT_SEC:-60}
-      RECONCILER_MAX_CONSECUTIVE_FAILURES: ${RECONCILER_MAX_CONSECUTIVE_FAILURES:-3}
-      RECONCILER_HEALTH_STALE_SEC: ${RECONCILER_HEALTH_STALE_SEC:-90}
-      RECONCILER_BATCH_SIZE: ${RECONCILER_BATCH_SIZE:-100}
       # As the api reads it: past half the api catches up, past all of it
       # the reconciler removes.
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
@@ -725,8 +707,8 @@ services:
 
   # The weekly jobs: checkpoint GC, then the session event archive, whose
   # days and dry run are the console's.
-  # It sleeps to the next multiple of the
-  # interval since the Unix epoch, so restarts neither run them at once nor
+  # It sleeps to the next multiple of a
+  # week (604800s) since the Unix epoch, so restarts neither run them at once nor
   # push them back; `docker compose exec maintenance bun run <job>` runs one
   # now. A writer: backup.sh refuses to start while it runs. Its object store
   # endpoint and credentials are the layer's, as for api.
@@ -738,14 +720,13 @@ services:
       - sh
       - -c
       - >-
-        while sleep "$$(( $${MAINTENANCE_INTERVAL_SEC} - $$(date +%s) % $${MAINTENANCE_INTERVAL_SEC} ))"; do
+        while sleep "$$(( 604800 - $$(date +%s) % 604800 ))"; do
         bun run apps/control-host/src/cli/checkpoint-gc.ts;
         bun run apps/control-host/src/cli/session-archive.ts;
         done
     restart: unless-stopped
     environment:
       DATABASE_URL: *app-database-url
-      MAINTENANCE_INTERVAL_SEC: ${MAINTENANCE_INTERVAL_SEC:-604800}
       CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-false}
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
       S3_BUCKET: ${S3_BUCKET:-claude-sessions}
@@ -772,12 +753,6 @@ services:
       start_period: 30s
     environment:
       DATABASE_URL: *app-database-url
-      SLACK_ROLE_INTERVAL_SEC: ${SLACK_ROLE_INTERVAL_SEC:-2}
-      SLACK_ROLE_PASS_TIMEOUT_SEC: ${SLACK_ROLE_PASS_TIMEOUT_SEC:-60}
-      SLACK_ROLE_MAX_CONSECUTIVE_FAILURES: ${SLACK_ROLE_MAX_CONSECUTIVE_FAILURES:-3}
-      SLACK_ROLE_HEALTH_STALE_SEC: ${SLACK_ROLE_HEALTH_STALE_SEC:-90}
-      SLACK_ROLE_BATCH_SIZE: ${SLACK_ROLE_BATCH_SIZE:-10}
-      SLACK_ROLE_LEASE_SEC: ${SLACK_ROLE_LEASE_SEC:-60}
       SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-3600}
       SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-true}
       SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-30}

@@ -130,6 +130,7 @@ describe("database schema", () => {
       "channel_summary_lines",
       "channel_summary_versions",
       "checkpoint_bundle_verdicts",
+      "checkpoint_file_changes",
       "checkpoint_output_objects",
       "checkpoint_output_totals",
       "checkpoint_outputs",

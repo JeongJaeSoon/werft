@@ -181,7 +181,6 @@ function apiApp() {
     passwords: new PasswordChecks(),
   };
   return createApiApp({
-    authMode: "none",
     registerPublicRoutes: (router) => {
       registerPublicAuthRoutes(router, auth);
       registerPublicInviteRoutes(router, {

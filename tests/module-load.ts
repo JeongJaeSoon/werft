@@ -71,9 +71,21 @@ async function loadFailure(file: string): Promise<string[]> {
       (path) => path.startsWith(`${root}/`) && !path.includes("/node_modules/"),
     )
     .map((path) => path.slice(root.length + 1));
+  return loadVerdict(
+    file,
+    loaded,
+    new Set(reach([file], { precision: "file" })),
+  );
+}
+
+/** The failure lines for one entry file, given what its process loaded. */
+export function loadVerdict(
+  file: string,
+  loaded: string[],
+  reached: Set<string>,
+): string[] {
   if (!loaded.includes(file))
     return [`${file}: not among the modules its process lists as loaded`];
-  const reached = new Set(reach([file], { precision: "file" }));
   return loaded
     .filter((path) => !reached.has(path))
     .map(

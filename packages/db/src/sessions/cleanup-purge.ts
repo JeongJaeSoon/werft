@@ -93,6 +93,7 @@ export const PURGED_BY = {
   checkpoints: "checkpoints",
   checkpoint_restore_check: "checkpoints",
   checkpoint_bundle_verdicts: "cascade",
+  checkpoint_file_changes: "cascade",
   worker_credentials: "here",
   worker_launches: "here",
   executions: "session_id",
