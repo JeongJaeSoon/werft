@@ -529,7 +529,9 @@ export function backingOff(ctx: PassContext, execution: ActiveExecution): void {
  * Counts one failed attempt at the launch. The launch then waits out a
  * backoff with its slot held, or — at the limit — is given up on: the
  * store fails its queued input and writes its kill, and the kill is
- * carried out right here so the slot comes back in this same pass.
+ * carried out right here so the slot comes back in this same pass. A step 1
+ * rebuild's give-up may end after step 3 counted its slots: then the next
+ * pass fills it.
  */
 export async function launchFailed(
   ctx: PassContext,

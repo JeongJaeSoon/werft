@@ -4956,24 +4956,45 @@ describe("runScheduler launch failures", () => {
     expect(after.failedLaunches).toEqual([]);
   });
 
-  test("the pass that reaches the limit gives the slot back in that same pass", async () => {
+  test("the slot the limit gives back is filled in that pass or the next, never later", async () => {
     const { backend, run, store } = harness(1);
     const [bad, good] = store.addUnassigned(2);
     if (!bad || !good) throw new Error("no sessions");
     backend.failEnsureFor.add(bad);
-    const quarantinedIn: number[] = [];
-    for (let pass = 1; pass <= DEFAULT_LAUNCH_FAILURE_LIMIT; pass += 1) {
-      const summary = await run();
-      if (summary.launchesQuarantined.length > 0) {
-        quarantinedIn.push(pass);
-        expect(summary.killed).toEqual(summary.launchesQuarantined);
-        expect(summary.launched).toHaveLength(1);
-      } else {
-        expect(summary.launched).toEqual([]);
-      }
+    // The give-up is a step 1 rebuild's, and step 3 counts its slots while
+    // that rebuild is still out: as on a database, the writes that give a
+    // slot back answer only once step 3 is done.
+    const record = store.recordLaunchFailure.bind(store);
+    const gone = store.confirmExecutionGone.bind(store);
+    let step3Done = Promise.withResolvers<void>();
+    store.recordLaunchFailure = async (ref, input) => {
+      if (input.quarantine) await step3Done.promise;
+      return record(ref, input);
+    };
+    store.confirmExecutionGone = async (...args) => {
+      await step3Done.promise;
+      return gone(...args);
+    };
+    const summaries: SchedulerRunSummary[] = [];
+    for (let pass = 0; pass < DEFAULT_LAUNCH_FAILURE_LIMIT + 3; pass += 1) {
+      step3Done = Promise.withResolvers<void>();
+      const running = run();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      step3Done.resolve();
+      summaries.push(await running);
       store.elapse(PAST_ANY_BACKOFF);
     }
-    expect(quarantinedIn).toEqual([DEFAULT_LAUNCH_FAILURE_LIMIT]);
+    const gaveUpIn = summaries.findIndex((s) => s.launchesQuarantined.length);
+    const launchedIn = summaries.findIndex((s) => s.launched.length);
+    expect(gaveUpIn).toBe(DEFAULT_LAUNCH_FAILURE_LIMIT - 1);
+    expect(launchedIn).toBeGreaterThanOrEqual(gaveUpIn);
+    expect(launchedIn).toBeLessThanOrEqual(gaveUpIn + 1);
+    const upTo = summaries.slice(0, launchedIn + 1);
+    expect(upTo.flatMap((s) => s.launchesQuarantined)).toHaveLength(1);
+    expect(upTo.flatMap((s) => s.killed)).toHaveLength(1);
+    expect(
+      summaries.flatMap((s) => s.launched).map((ref) => sessionOf(store, ref)),
+    ).toEqual([good]);
   });
 
   test("a worker that crashes before it claims is retried in place, never cycled into new generations", async () => {
@@ -6181,7 +6202,7 @@ describe("starts out at the provider at once", () => {
           .filter(
             (r) => r.message === "Reconciling execution failed; row left as is",
           )
-          .map((r) => r.fields?.error),
+          .map((r) => (r.fields as { error: string }).error),
       ).toEqual([
         "observation write refused",
         "Another start threw this pass; none more goes out",
