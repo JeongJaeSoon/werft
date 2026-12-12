@@ -223,6 +223,7 @@ domains:
       - infra/
       - scripts/d2-gate/
       - scripts/dev/
+      - scripts/image-packages.
       - scripts/lib/
       - scripts/test-ops.sh
       - scripts/third-party-notices.

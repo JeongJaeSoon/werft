@@ -1,5 +1,4 @@
 import {
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -18,7 +17,6 @@ import {
   conversationTurnLeaseIdSchema,
   type JudgmentAnswer,
 } from "@werft-ai/contracts";
-import { readSetting, type Setting } from "../limits/index.ts";
 import { delayOrAbort } from "../polling.ts";
 import type {
   ConversationRuntimeReport,
@@ -47,7 +45,7 @@ import {
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
 import {
   type LeaseCandidate,
-  leaseChoices,
+  leaseOrder,
   leaseRequester,
 } from "./turn-lease-order.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
@@ -241,22 +239,19 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return "queued";
     },
 
-    async lease({ runtimeId, now, leaseMs, cells }) {
+    async lease({ runtimeId, now, leaseMs }) {
       restartWaits(now, true);
       sweep(now);
       // One turn of a topic at a time: the next waits for the one out to end.
       const busy = new Set<string>();
       // Each requester's turns out now.
       const out = new Map<string, number>();
-      // This queue's turns alone: its judgments, if any, are not in it.
-      const inUse = { total: 0 };
       for (const entry of entries.values()) {
         if (entry.state !== "leased") continue;
         busy.add(entry.turn.scope.topic_id);
         const { requester } = entry.order;
         if (requester !== null)
           out.set(requester, (out.get(requester) ?? 0) + 1);
-        inUse.total += 1;
       }
       // Each free topic's first waiting turn: the sweep ended those too late
       // to hand out. A Map keeps insertion order: a topic's first queued
@@ -271,7 +266,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         if (busy.has(topicId) || heads.has(topicId)) continue;
         heads.set(topicId, { ...entry.order, id });
       }
-      const [first] = leaseChoices([...heads.values()], out, inUse, cells);
+      const [first] = leaseOrder([...heads.values()], out);
       const entry = first === undefined ? undefined : entries.get(first.id);
       if (first === undefined || entry === undefined) return null;
       const lease: Lease = {
@@ -1323,11 +1318,6 @@ export function createConversationRuntimeTurns(deps: {
   memory?: (
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
-  /**
-   * The installation's cells, read at each lease; left out, the setting's
-   * default. A read that fails hands out no turn.
-   */
-  cells?: Setting<number>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1411,23 +1401,11 @@ export function createConversationRuntimeTurns(deps: {
         lastPollAt = at;
         const change = watch("next", input.stop);
         try {
-          const lease = (cells: number) =>
-            deps.queue.lease({
-              runtimeId: input.runtimeId,
-              now: at,
-              leaseMs,
-              cells,
-            });
-          const cells = await readSetting(
-            deps.cells ?? CONVERSATION_CELLS_DEFAULT,
-          ).catch(async (error: unknown) => {
-            // With no cell nothing goes out, but the queue still hears a
-            // runtime ask: its waiting turns wait on, not ended untaken. The
-            // setting's failure is the one answered, whatever this ask meets.
-            await lease(0).catch(() => {});
-            throw error;
+          const turn = await deps.queue.lease({
+            runtimeId: input.runtimeId,
+            now: at,
+            leaseMs,
           });
-          const turn = await lease(cells);
           if (turn !== null) {
             const handed =
               deps.topicSessions === undefined

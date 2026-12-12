@@ -32,6 +32,7 @@ import { loginSessionsEn } from "./login-sessions.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
+import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
 import { sessionListEn } from "./session-list.ts";
@@ -477,6 +478,7 @@ export const en: Record<MessageKey, string> = {
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,
+  ...networkAccessEn,
   ...skillLibraryEn,
   ...skillRepositoriesEn,
   ...skillRepositoryEn,

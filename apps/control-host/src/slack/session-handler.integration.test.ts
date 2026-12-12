@@ -26,7 +26,6 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationCallId,
@@ -163,7 +162,6 @@ const BOT_CREDENTIAL = "fake-bot-credential";
 const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
-  QUEUED_INPUT_LIMIT_PER_SESSION: "20",
   SESSION_COST_LIMIT_USD: "25",
   STORAGE_LIMIT_BYTES: "1073741824",
 };
@@ -3072,7 +3070,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     });
   }
 
-  test("a saved buffer limit is taken and ignored: every held post stays, none is counted", async () => {
+  test("a row left under the removed buffer limit key is ignored: every held post stays, none is counted", async () => {
     const fixture = await agentInSlack("main", { rollout: "shadow" });
     expect(
       await schema
@@ -4154,7 +4152,6 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        cells: CONVERSATION_CELLS_DEFAULT,
       });
       if (turn === null) throw new Error("no turn was queued");
       return turn;
@@ -6413,7 +6410,7 @@ describe.each(ENGINES)(
           idempotencyKey: "late",
           payloadHash: "late",
           message: "and add the risks",
-          limits: { queuedInputLimitPerSession: 10, storageLimitBytes: 1e9 },
+          limits: { storageLimitBytes: 1e9 },
           conversationTurnId: turn.turn_id,
         });
       expect(late).toEqual({ outcome: "conflict" });
@@ -6988,7 +6985,6 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: back,
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        cells: CONVERSATION_CELLS_DEFAULT,
       });
       if (turn === null) throw new Error("the waiting mention was not taken");
       expect(await decide(turn, "Here it is.")).toMatchObject({
@@ -7241,7 +7237,6 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
@@ -7312,7 +7307,6 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       slack.messages.length = 0;
@@ -7467,7 +7461,6 @@ describe.each(ENGINES)(
             runtimeId: RUNTIME,
             now: at,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            cells: CONVERSATION_CELLS_DEFAULT,
           }),
         ).toBeNull();
         expect(await endings(at)).toMatchObject({
@@ -8228,7 +8221,6 @@ describe.each(ENGINES)(
             runtimeId: RUNTIME,
             now: at,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            cells: CONVERSATION_CELLS_DEFAULT,
           }),
         ).toBeNull();
         expect(await endings(at)).toMatchObject({ retried: 0, gaveUp: 0 });
@@ -9342,7 +9334,6 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       // Untaken, it is tried again by time: its input is found gone then.
@@ -10717,7 +10708,6 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       // The next mention takes the current path: its own session.
@@ -11852,7 +11842,6 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        cells: CONVERSATION_CELLS_DEFAULT,
       });
     /** The unasked turn the judgment made, queued as the api queues it. */
     const queueUnaskedTurn = async () => {

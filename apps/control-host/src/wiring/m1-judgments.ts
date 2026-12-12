@@ -40,8 +40,6 @@ type Deps = Omit<ExecutorDeps, "logger"> & {
     Pick<SessionCatalog, "connections">;
   /** The key the turn queue seals what it holds with. */
   secretKey: Parameters<typeof createPostgresConversationTurnQueue>[1];
-  /** The installation's cells, which conversation turns take from too. */
-  cells: NonNullable<Parameters<typeof createM1JudgmentRunner>[0]["cells"]>;
   /** What a reply read as starting its thread's proposal starts it with. */
   proposals: Omit<SlackProposalStartDeps, "db" | "links" | "logger">;
   logger: ExecutorDeps["logger"] &
@@ -137,7 +135,6 @@ export function wireM1JudgmentRunner(deps: Deps) {
       links: createPostgresLinkedAccountStore(deps.db),
       logger: deps.logger,
     }),
-    cells: deps.cells,
     // Read at startup: a value not read stops the api.
     diskBytes: judgmentBufferDiskBytesFromEnv(process.env),
     logger: deps.logger,

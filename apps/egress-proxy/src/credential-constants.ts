@@ -37,7 +37,13 @@ export const DEFAULT_REGRANT_INTERVAL_MS = 30_000;
  * the attempt's end does not.
  */
 export const DEFAULT_REGRANT_GRACE_MS = 90_000;
-export const DEFAULT_MAX_EXCHANGES_PER_CLIENT = 32;
+/**
+ * Provider exchanges one client runs at once; one past it waits here. The
+ * API's M1 judge takes as many places as this: the proxy imports nothing of
+ * the platform, so tests/egress-purposes.test.ts holds this to the
+ * contracts' copy.
+ */
+export const EGRESS_EXCHANGES_AT_ONCE = 32;
 /**
  * The built-in MCP server's restart window: connection-stage failures are
  * dialled again, each time from a fresh lookup, until this budget is spent.

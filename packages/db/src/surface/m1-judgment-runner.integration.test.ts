@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { ConversationTopicId } from "@werft-ai/contracts";
+import {
+  type ConversationTopicId,
+  EGRESS_EXCHANGES_AT_ONCE,
+} from "@werft-ai/contracts";
 import {
   createM1JudgmentRunner,
   type M1Judge,
@@ -193,13 +196,13 @@ integration("the M1 judgment runner on PostgreSQL", () => {
       logger: { info: () => {}, warn: () => {} },
     });
 
-  test("with no batch waiting and no turn out, replies are judged eight at once: every one of the default eight cells", async () => {
-    for (let n = 0; n < 10; n += 1) await reply();
+  test("with no batch waiting, replies are judged as many at once as the egress proxy runs exchanges for one client", async () => {
+    for (let n = 0; n < EGRESS_EXCHANGES_AT_ONCE + 2; n += 1) await reply();
     const { judge, most, calls } = slowJudge(300);
     const { replies } = await runnerOf(judge).runOnce();
-    expect(replies.judged).toBe(10);
+    expect(replies.judged).toBe(EGRESS_EXCHANGES_AT_ONCE + 2);
     expect(calls.every((call) => call.grade === "m1_engaged")).toBe(true);
-    expect(most.reply).toBe(8);
+    expect(most.reply).toBe(EGRESS_EXCHANGES_AT_ONCE);
   }, 60_000);
 
   test("replies coming past the buffer's time faster than they are judged: a due batch is judged within that time", async () => {
@@ -210,7 +213,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
       "UPDATE conversation_inputs SET received_at = now() - interval '20 seconds' WHERE slack_channel_id = $1",
       [batchPlace.channelId],
     );
-    // A backlog eight places alone take past the buffer's time, and more coming.
+    // A backlog, and more coming.
     for (let n = 0; n < 60; n += 1) await reply();
     const expiresInMs = 6_000;
     await pool.query(
@@ -253,7 +256,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
     expect(batchCall?.atMs ?? Number.POSITIVE_INFINITY).toBeLessThan(
       expiresInMs,
     );
-    expect(most.all).toBeLessThanOrEqual(8);
+    expect(most.all).toBeLessThanOrEqual(EGRESS_EXCHANGES_AT_ONCE);
     const { rows } = await pool.query<{ outcome: string }>(
       "SELECT outcome FROM conversation_judgments WHERE slack_channel_id = $1 AND grade = 'buffer_m1'",
       [batchPlace.channelId],
