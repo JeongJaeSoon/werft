@@ -9,6 +9,7 @@ import {
   type SessionCleanupApplied,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { pushRequestUndecided } from "../action/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -174,6 +175,19 @@ const deferReason = sql`CASE
   WHEN s.task_closing IS NULL AND s.admission_state = 'recovery_required'
     THEN 'recovery_required'
   END`;
+
+/**
+ * `deferReason` as plain SQL text over a `sessions` row aliased `s`, for
+ * statements written outside drizzle: a restore re-pins the sessions this
+ * puts back. It carries no bound value, so it reads the same anywhere.
+ */
+export const SESSION_DEFER_REASON_SQL = (() => {
+  const { sql: text, params } = new PgDialect().sqlToQuery(deferReason);
+  if (params.length > 0) {
+    throw new Error("the defer reason must bind no value");
+  }
+  return text;
+})();
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 

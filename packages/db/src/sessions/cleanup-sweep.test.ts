@@ -30,6 +30,7 @@ import {
   createPostgresSessionCleanup,
   DEFER_INACTIVE_SESSION,
   DELETE_INACTIVE_SESSION,
+  SESSION_DEFER_REASON_SQL,
 } from "./cleanup-sweep.ts";
 
 const SECOND = 1_000;
@@ -981,6 +982,58 @@ describe("putting back a deleted session with a decision still open", () => {
     expect((await deferredRowOf(sessionId))?.deferred_reason).toBe(
       "recovery_required",
     );
+    expect((await deferReceiptsOf(sessionId))[0]?.result).toMatchObject({
+      reason: "recovery_required",
+    });
+  });
+
+  test("put back only once its restore days are over: not six days and 23 hours after its delete, but seven days and an hour", async () => {
+    const sessionId = await idleSession(40 * DAY, "paused");
+    await toldAndSent(sessionId, 30);
+    await pass(7 * DAY + HOUR);
+    expect(await run(30)).toMatchObject({ deleted: 1 });
+    await pushRequested(sessionId);
+
+    await pass(6 * DAY + 23 * HOUR);
+    expect(await run(30)).toMatchObject({ deferred: 0 });
+    expect((await deferredRowOf(sessionId))?.state).toBe("deleted");
+
+    await pass(2 * HOUR);
+    expect(await run(30)).toMatchObject({ deferred: 1 });
+    expect((await deferredRowOf(sessionId))?.state).toBe("restored");
+  });
+
+  test("the defer reason as text, which a restore reads, picks the sessions the run puts back, and binds nothing", async () => {
+    expect(SESSION_DEFER_REASON_SQL).not.toContain("$");
+    const ids = {
+      pushRequest: await idleSession(40 * DAY, "paused"),
+      recovery: await idleSession(40 * DAY, "paused"),
+      taskRecovery: await idleSession(40 * DAY, "paused"),
+      nothing: await idleSession(40 * DAY, "paused"),
+    };
+    expect((await run(30))?.notified).toBe(4);
+    await pass(7 * DAY + HOUR);
+    expect(await run(30)).toMatchObject({ deleted: 4 });
+    await pass(7 * DAY + HOUR);
+    await pushRequested(ids.pushRequest);
+    await awaitingRecovery(ids.recovery);
+    await aTask(ids.taskRecovery);
+    await awaitingRecovery(ids.taskRecovery);
+
+    const idsWhere = async (where: SQL) =>
+      rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT c.session_id AS id FROM session_cleanups c
+          JOIN ${sessions} s ON s.id = c.session_id
+          WHERE ${where} ORDER BY 1`),
+      ).map((row) => row.id);
+    const chosen = await idsWhere(
+      sql`c.state = 'deleted' AND c.purge_after <= now()
+        AND (${sql.raw(SESSION_DEFER_REASON_SQL)}) IS NOT NULL`,
+    );
+    expect(await run(30)).toMatchObject({ deferred: 2 });
+    expect(await idsWhere(sql`c.deferred_at IS NOT NULL`)).toEqual(chosen);
+    expect(chosen).toEqual([ids.pushRequest, ids.recovery].sort());
   });
 
   test("a session put back keeps its checkpoints and their output files", async () => {
