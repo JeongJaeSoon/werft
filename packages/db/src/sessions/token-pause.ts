@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
-import type { ReceiptActor, SessionId } from "@werft-ai/contracts";
+import {
+  parseSessionId,
+  type ReceiptActor,
+  type SessionId,
+} from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   budgetExceeded,
+  type InputLimitsSource,
+  inputLimitsOf,
   publicStatus,
   type SessionBudget,
   UNMETERED_PAUSE_EVERY_TOKENS,
@@ -12,6 +18,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
 import { PAUSE } from "./drain.ts";
+import { type ContinuationSources, wakeLapsedPark } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
@@ -65,28 +72,27 @@ export function tokenPauseHeld(
  * it never pauses it again at once. Its worker is handed `pause` by
  * pendingControl and the release settles it `paused`; nothing it ran fails.
  * A session whose checkpoint does not cover its last turn is left to the
- * next turn's end. True when it opened the pause.
+ * next turn's end, said in `logger`, which a poll leaves out so that an idle
+ * worker's every poll does not say it again. True when it opened the pause.
  */
 export async function pauseForTokensIfDue(
   tx: Database,
-  session: SessionRow,
-  input: {
-    budget: SessionBudget;
-    now: Date;
-    logger: StructuredLogger | undefined;
-  },
+  { session }: { session: SessionRow },
+  { budget }: { budget: SessionBudget },
+  now: Date,
+  logger?: StructuredLogger,
 ): Promise<boolean> {
-  if (!tokenPauseDue(session, input.budget)) return false;
+  if (!tokenPauseDue(session, budget)) return false;
   // What the caller read may predate its own checkpoint write.
   const [fresh] = await tx
     .select()
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
-  if (!fresh || !tokenPauseDue(fresh, input.budget)) return false;
+  if (!fresh || !tokenPauseDue(fresh, budget)) return false;
   const blocked = await pauseBlocker(tx, fresh);
   if (blocked !== null) {
-    input.logger?.info("Heavy token use pause left to a later turn end", {
+    logger?.info("Heavy token use pause left to a later turn end", {
       event: "session.token_pause_deferred",
       session_id: fresh.id,
       reason_code: blocked,
@@ -100,7 +106,7 @@ export async function pauseForTokensIfDue(
       admissionState: "pausing",
       pauseReason: HEAVY_TOKEN_USE,
       tokenPauseBase: fresh.providerTokens,
-      updatedAt: input.now,
+      updatedAt: now,
     })
     .where(eq(sessions.id, fresh.id));
   await insertReceipt(
@@ -126,7 +132,7 @@ export async function pauseForTokensIfDue(
     ),
     extra: { admission_state: "pausing", pause_reason: HEAVY_TOKEN_USE },
     turnRowId: null,
-    now: input.now,
+    now,
   });
   return true;
 }
@@ -178,4 +184,28 @@ export async function wakeTokenPause(
     requestId: input.requestId,
   });
   return true;
+}
+
+/**
+ * What a person's input wakes: a park whose requests all lapsed unanswered
+ * (wakeLapsedPark), or a heavy token use pause (wakeTokenPause). A bot's, an
+ * agent key's or the platform's input waits with either.
+ */
+export async function wakeForInput(
+  tx: Database,
+  woke: {
+    sessionId: string;
+    sequence: number;
+    actor: ReceiptActor | null;
+    requestId: string | null;
+  },
+  sources: ContinuationSources,
+  limits: InputLimitsSource,
+): Promise<boolean> {
+  if (await wakeLapsedPark(tx, woke, sources)) return true;
+  return wakeTokenPause(tx, {
+    ...woke,
+    sessionId: parseSessionId(woke.sessionId),
+    budget: inputLimitsOf(limits).budget,
+  });
 }

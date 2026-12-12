@@ -1209,7 +1209,7 @@ export function resumeAtomic(
           payloadHash: input.payloadHash,
           ownerId: input.principal.ownerId,
           now,
-          ...(input.budget === undefined ? {} : { budget: input.budget }),
+          ...(input.limits === undefined ? {} : { limits: input.limits }),
         },
         hold,
       );

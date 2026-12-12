@@ -2778,9 +2778,7 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
-        // Unlogged: an idle worker's every poll would say it again.
-        const between = { budget: input.budget, now, logger: undefined };
-        if (await pauseForTokensIfDue(tx, fenced.session, between)) return none;
+        if (await pauseForTokensIfDue(tx, fenced, input, now)) return none;
         if (!head) return none;
         const { message, turn } = head;
 
@@ -3496,8 +3494,7 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
-        const turnEnd = { budget: input.budget, now, logger: options.logger };
-        await pauseForTokensIfDue(tx, fenced.session, turnEnd);
+        await pauseForTokensIfDue(tx, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {

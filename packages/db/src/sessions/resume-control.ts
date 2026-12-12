@@ -8,9 +8,9 @@ import type {
 } from "@werft-ai/contracts";
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import {
+  type InputLimits,
   publicStatus,
   type ResumeSessionResult,
-  type SessionBudget,
   storedPendingReasonHoldsWork,
 } from "@werft-ai/platform";
 import { and, count, eq, gt, notInArray, sql } from "drizzle-orm";
@@ -251,7 +251,7 @@ type ResumeContext = {
   payloadHash: string;
   ownerId: string;
   now: Date;
-  budget?: () => SessionBudget;
+  limits?: () => InputLimits;
 };
 
 /**
@@ -270,7 +270,7 @@ export async function resumePauseFamily(
 ): Promise<ResumeSessionResult> {
   if (
     session.pauseReason === HEAVY_TOKEN_USE &&
-    tokenPauseHeld(session, context.budget?.())
+    tokenPauseHeld(session, context.limits?.().budget)
   ) {
     return { outcome: "budget_exceeded" };
   }

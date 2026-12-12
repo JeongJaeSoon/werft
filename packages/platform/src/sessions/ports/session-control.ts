@@ -6,7 +6,7 @@ import type {
   ResumeSessionResponse,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
-import type { SessionBudget } from "../../limits/index.ts";
+import type { InputLimits } from "./session-unit-of-work.ts";
 
 export type TerminateSessionInput = {
   principal: Principal;
@@ -145,7 +145,7 @@ export type ResumeSessionInput = {
    * past its limits; throws while the limits cannot be read. Left out, such
    * a session is held as past them.
    */
-  budget?: () => SessionBudget;
+  limits?: () => InputLimits;
 };
 
 export type ResumeSessionResult =

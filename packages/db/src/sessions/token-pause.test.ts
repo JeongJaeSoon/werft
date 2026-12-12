@@ -325,7 +325,7 @@ async function resume(sessionId: string, budget: SessionBudget = NO_LIMIT) {
     now: new Date(),
     sessionId,
     expectedRevision: revision,
-    budget: () => budget,
+    limits: () => ({ storageLimitBytes: 1e15, budget }),
   });
 }
 

@@ -68,7 +68,7 @@ describe("resuming a session paused for heavy token use", () => {
       message:
         "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
     });
-    expect(asked[0]?.budget?.()).toEqual({
+    expect(asked[0]?.limits?.().budget).toEqual({
       costUsd: 25,
       tokens: 5_000_000,
     });

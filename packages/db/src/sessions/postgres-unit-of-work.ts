@@ -17,7 +17,6 @@ import {
   type ListTurnsQuery,
   PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
-  parseSessionId,
   postSessionMessageResponseSchema,
   type Receipt,
   type ReceiptRead,
@@ -70,7 +69,6 @@ import {
   callerLimitRefusal,
   IN_FLIGHT_STATUSES,
   InvalidCursorError,
-  inputLimitsOf,
   projectDurability,
   publicStatus,
   receiptActorOf,
@@ -194,7 +192,7 @@ import {
 } from "./input-participation.ts";
 import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
-import { type ContinuationSources, wakeLapsedPark } from "./parked-group.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -223,7 +221,7 @@ import {
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
-import { wakeTokenPause } from "./token-pause.ts";
+import { wakeForInput } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
@@ -1206,16 +1204,9 @@ export function createPostgresSessionUnitOfWork(
             now: new Date(),
           });
         }
-        // A person's input wakes a park whose requests all lapsed
-        // unanswered; a bot's, a key's or the platform's waits with it.
+        // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
-        const resumed =
-          (await wakeLapsedPark(tx, woke, continued)) ||
-          (await wakeTokenPause(tx, {
-            ...woke,
-            sessionId: parseSessionId(sessionId),
-            budget: inputLimitsOf(input.limits).budget,
-          }));
+        const resumed = await wakeForInput(tx, woke, continued, input.limits);
 
         const receiptId = randomUUID();
         const turnId = String(sequence);
