@@ -49,6 +49,8 @@ const REFUSALS = {
   no_author_app: "github.add.noAuthorApp",
   github_app_rejected: "github.rejected",
   github_unreachable: "github.saveUnreachable",
+  github_refused: "github.saveRefused",
+  github_api_base: "github.saveApiBase",
 } as const;
 
 export function keyRefusal(
