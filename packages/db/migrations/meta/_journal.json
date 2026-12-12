@@ -2829,6 +2829,13 @@
       "when": 1797053902068,
       "tag": "0498_admin_zeroed",
       "breakpoints": true
+    },
+    {
+      "idx": 500,
+      "version": "7",
+      "when": 1797055265332,
+      "tag": "0500_token_pause",
+      "breakpoints": true
     }
   ]
 }
