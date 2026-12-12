@@ -88,7 +88,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   ACCOUNT_DISABLED:
     "계정이 정지된 사람입니다 — 계정 정지를 먼저 풀어야 역할을 바꾸거나 다시 활성화할 수 있습니다.",
   RELEASE_SPEC_UNAVAILABLE:
-    "릴리스의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 쓸 수 있는 연결과 모델로 다시 릴리스하세요.",
+    "릴리스의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 쓸 수 있는 연결과 모델로 다시 릴리스한 뒤 그 release를 활성화하세요.",
   ALREADY_EXISTS: "같은 이름이 이미 있습니다 — 다른 slug를 고르세요.",
   CATALOG_MISMATCH:
     "이 세션의 연결·모델·저장소가 더 이상 카탈로그에 없어 입력이 처리되지 않았습니다 — 운영자가 카탈로그를 되돌린 뒤 다시 보내세요.",
@@ -248,7 +248,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   ACCOUNT_DISABLED:
     "This person's account is suspended — lift the suspension before changing their role or reactivating them.",
   RELEASE_SPEC_UNAVAILABLE:
-    "The release's model connection was disabled or its model left the connection. Release again on a usable connection and model.",
+    "The release's model connection was disabled or its model left the connection. Release again on a usable connection and model, then activate that release.",
   ALREADY_EXISTS: "That name is already taken — pick another slug.",
   CATALOG_MISMATCH:
     "This session's connection, model or repository is no longer in the catalog, so the input wasn't processed — send it again after an operator restores the catalog.",
@@ -426,7 +426,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   ACCOUNT_DISABLED:
     "アカウントが停止されている人です — 先にアカウント停止を解除しないと、ロールの変更や再有効化はできません。",
   RELEASE_SPEC_UNAVAILABLE:
-    "リリースのモデル接続が無効になったか、そのモデルが接続から外れました。使える接続とモデルでリリースし直してください。",
+    "リリースのモデル接続が無効になったか、そのモデルが接続から外れました。使える接続とモデルでリリースし直し、その release を有効化してください。",
   ALREADY_EXISTS: "同じ名前がすでにあります — 別の slug を選んでください。",
   CATALOG_MISMATCH:
     "このセッションの接続・モデル・リポジトリがカタログになくなったため、入力は処理されませんでした — 運用者がカタログを戻してから、もう一度送ってください。",
