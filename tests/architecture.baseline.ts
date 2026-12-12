@@ -197,7 +197,7 @@ export const baseline: Baseline = {
     "apps/control-host/src/cli/slack-notice.ts": 1,
     "apps/control-host/src/ingest/otlp-json.ts": 1,
     "apps/egress-proxy/src/credential.ts": 1,
-    "apps/egress-proxy/src/request-bodies.ts": 3,
+    "apps/egress-proxy/src/request-bodies.ts": 2,
     "packages/adapters/chat/slack/src/slack-oidc.ts": 2,
     "packages/platform/src/conversations/conversation-read-tools.ts": 1,
     "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
