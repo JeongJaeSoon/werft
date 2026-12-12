@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
-  LOST_WORKER_TURN_REASONS,
+  CUT_OFF_TURN_REASONS,
   type RecoveryDecisionResult as RecoveryDecisionReceiptResult,
   type RecoveryDecisionRequest,
   type ResumeReceiptResult,
@@ -685,7 +685,7 @@ export async function startFreshAvailable(
  * takes no decision. The plan refuses more than this reads (a workspace
  * being reclaimed, a live execution, pins, the session's admission).
  */
-export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ${distinctFromEach(sql`ran.terminal_reason`, LOST_WORKER_TURN_REASONS)}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
+export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ${distinctFromEach(sql`ran.terminal_reason`, CUT_OFF_TURN_REASONS)}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
 
 /**
  * An unknown turn start_fresh runs again: it ends cancelled and its input

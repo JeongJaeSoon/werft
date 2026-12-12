@@ -372,6 +372,9 @@ export const sessionsKo = {
     "자리가 없어 다시 시작하지 못했습니다. 세션은 일시 정지 상태로 두었습니다.",
   "session.event.workerOwnershipLost":
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.",
+  "session.event.workerGone": "하던 턴이 끊겼습니다.",
+  "session.event.workerGoneNote":
+    "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
   "session.event.emergencyStopped":
     "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
@@ -821,6 +824,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "There was no room to resume. The session stays paused.",
   "session.event.workerOwnershipLost":
     "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
+  "session.event.workerGone": "The turn was cut off.",
+  "session.event.workerGoneNote":
+    "Work done after the last save may still be there.",
   "session.event.emergencyStopped":
     "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
   "session.status.ownershipLost": "Cut off",
@@ -1261,6 +1267,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "空きがなく再開できませんでした。セッションは一時停止のままです。",
   "session.event.workerOwnershipLost":
     "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
+  "session.event.workerGone": "作業中のターンが途切れました。",
+  "session.event.workerGoneNote":
+    "最後の保存の後に行った作業は残っている場合があります。",
   "session.event.emergencyStopped":
     "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
   "session.status.ownershipLost": "中断",

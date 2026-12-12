@@ -3928,7 +3928,7 @@ export function confirmExecutionGone(
         now,
       });
       const lost = await failLostWorkerTurns(tx, {
-        sessionId: session.id,
+        session,
         now,
         ownership,
         controlResults,
