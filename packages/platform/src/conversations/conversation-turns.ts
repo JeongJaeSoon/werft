@@ -394,6 +394,7 @@ export type MentionTurnRequest = {
     mentions: readonly string[];
     inboundEventIds: readonly string[];
   };
+  traceContext?: string;
 };
 
 export type MentionTurnStart =
