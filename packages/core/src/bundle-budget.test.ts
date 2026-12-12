@@ -27,9 +27,13 @@ const BUDGET_BYTES: Record<string, number> = {
   // 105,218 (258 over) on tree 65a20886, so ./schemas takes 256 bytes more
   // and ./forms 384. The admin's list and restore of the unused-session
   // cleanup put ./schemas at 108,489 (201 over) and ./forms at 105,493 (149
-  // over) on tree 14065865, so each takes 256 bytes more.
-  "./schemas": 106 * 1024,
-  "./forms": 103 * 1024 + 128,
+  // over) on tree 14065865, so each takes 256 bytes more. The session
+  // checkpoint list and the files each checkpoint changed put ./schemas at
+  // 108,686 (142 over) and ./forms at 105,681 (81 over) on tree
+  // a38fe626e4338c349b5591327d7290315250431c, so ./schemas takes 256 bytes
+  // more and ./forms 128.
+  "./schemas": 106 * 1024 + 256,
+  "./forms": 103 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {

@@ -1909,6 +1909,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{id}/checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The session's checkpoints and what each changed
+         * @description Lists the session's committed checkpoints newest first, `limit` per page (default 20, at most 50); pass `next_cursor` back as `cursor` for the next page. Each names the revision it was built on (`parent_revision`, null for the first of a history: the session's first, or the first after start_fresh), the turn and attempt that committed it (null on checkpoints from before attempts were recorded), and whether it is the session's `current` one, `retired` by a start_fresh, or `collected` (its stored objects removed; it can no longer be restored). `changes` is what the checkpoint's workspace changed against its parent, or against the commit the branch shares with its upstream for the first of a history, as git counted it when the control plane verified the checkpoint: `files_changed`, `additions` and `deletions` count every file, `files` names up to 200 of them and `more_files` says how many it leaves out. A binary file has null counts. A file git does not track counts as added with null counts (`untracked: true`) and adds nothing to the line totals. A rename is one file with `previous_path`. Paths longer than 512 characters are cut. `changes` is null when nothing was counted: a session without a repository, a count that failed or ran out of time, a base that could not be read, or a checkpoint from before counting began. Reading changes nothing.
+         *
+         *     **Scope:** `sessions:read` (API key or cookie session).
+         */
+        get: operations["listSessionCheckpoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{id}/messages": {
         parameters: {
             query?: never;
@@ -6601,6 +6623,11 @@ export interface components {
         ListTurnsQuery: {
             cursor?: string;
             /** @default 50 */
+            limit: number;
+        };
+        ListSessionCheckpointsQuery: {
+            cursor?: string;
+            /** @default 20 */
             limit: number;
         };
         SearchSlackChannelsQuery: {
@@ -12331,6 +12358,38 @@ export interface components {
                 sha256: string | null;
                 omitted: "too_large" | null;
             }[];
+        };
+        ListSessionCheckpointsResponse: {
+            /** Format: uuid */
+            session_id: string;
+            current_revision: number | null;
+            items: {
+                revision: number;
+                parent_revision: number | null;
+                turn_id: string | null;
+                attempt_id: string | null;
+                /** Format: date-time */
+                committed_at: string;
+                model: string | null;
+                current: boolean;
+                retired: boolean;
+                collected: boolean;
+                changes: {
+                    files_changed: number;
+                    additions: number;
+                    deletions: number;
+                    files: {
+                        path: string;
+                        previous_path: string | null;
+                        additions: number | null;
+                        deletions: number | null;
+                        binary: boolean;
+                        untracked: boolean;
+                    }[];
+                    more_files: number;
+                } | null;
+            }[];
+            next_cursor: string | null;
         };
         ListTurnToolCallsResponse: {
             /** Format: uuid */
@@ -30703,6 +30762,164 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "CHECKPOINT_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSessionCheckpoints: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the session's checkpoints. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *       "current_revision": 3,
+                     *       "items": [
+                     *         {
+                     *           "revision": 3,
+                     *           "parent_revision": 2,
+                     *           "turn_id": "4",
+                     *           "attempt_id": "att_01",
+                     *           "committed_at": "2026-10-11T08:20:00Z",
+                     *           "model": "claude-sonnet-5-5",
+                     *           "current": true,
+                     *           "retired": false,
+                     *           "collected": false,
+                     *           "changes": {
+                     *             "files_changed": 3,
+                     *             "additions": 42,
+                     *             "deletions": 7,
+                     *             "files": [
+                     *               {
+                     *                 "path": "src/api.ts",
+                     *                 "previous_path": null,
+                     *                 "additions": 40,
+                     *                 "deletions": 7,
+                     *                 "binary": false,
+                     *                 "untracked": false
+                     *               },
+                     *               {
+                     *                 "path": "docs/logo.png",
+                     *                 "previous_path": null,
+                     *                 "additions": null,
+                     *                 "deletions": null,
+                     *                 "binary": true,
+                     *                 "untracked": false
+                     *               },
+                     *               {
+                     *                 "path": "src/routes.ts",
+                     *                 "previous_path": "src/router.ts",
+                     *                 "additions": 2,
+                     *                 "deletions": 0,
+                     *                 "binary": false,
+                     *                 "untracked": false
+                     *               }
+                     *             ],
+                     *             "more_files": 0
+                     *           }
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListSessionCheckpointsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
                         };
                     };
                 };

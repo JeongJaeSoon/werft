@@ -454,6 +454,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/achievements",
         "/v1/sessions/{id}/answers",
         "/v1/sessions/{id}/audit-read",
+        "/v1/sessions/{id}/checkpoints",
         "/v1/sessions/{id}/close",
         "/v1/sessions/{id}/egress-denials",
         "/v1/sessions/{id}/events",

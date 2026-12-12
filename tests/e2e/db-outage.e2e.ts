@@ -18,6 +18,13 @@ import { docker } from "./docker.ts";
  * apart, so the stop comes late in that interval, the worst case: with 5 s
  * beats an outage of 15 s that began there outlasted the lease and lost the
  * turn (`worker_ownership_lost`).
+ *
+ * The slack loop passes every 2 s, so it fails three passes in a row in the
+ * outage and exits; it comes back as the product's would, through its
+ * restart policy (tests/e2e/compose.yml). Until it is back its name answers
+ * nothing, and the API keeps granting egress against the addresses that name
+ * answered with in the last five minutes. Its restart count and log are read
+ * the way postgres is stopped.
  */
 const api = new Api(await e2eStack());
 const TIMEOUT = 600_000;
@@ -42,24 +49,45 @@ async function must(...args: string[]): Promise<string> {
   return done.stdout;
 }
 
-/** This stack's postgres container, and no other stack's. */
-async function postgres(): Promise<string> {
+/** This stack's container of `service`, running or not, and no other stack's. */
+async function container(service: string): Promise<string> {
   const ids = (
     await must(
       "ps",
-      "-q",
+      "-aq",
       "--filter",
       `label=com.docker.compose.project=${project}`,
       "--filter",
-      "label=com.docker.compose.service=postgres",
+      `label=com.docker.compose.service=${service}`,
     )
   )
     .split("\n")
     .filter((id) => id !== "");
   if (ids.length !== 1) {
-    throw new Error(`${project} has ${ids.length} postgres containers`);
+    throw new Error(`${project} has ${ids.length} ${service} containers`);
   }
   return ids[0] as string;
+}
+
+async function restartCount(id: string): Promise<number> {
+  return Number((await must("inspect", "-f", "{{.RestartCount}}", id)).trim());
+}
+
+/** The slack loop restarted after `before` restarts and finished a pass since. */
+function slackBack(id: string, before: number): Promise<number> {
+  return poll("the slack loop to come back and pass", 120_000, async () => {
+    const restarts = await restartCount(id);
+    if (restarts <= before) return null;
+    const started = (
+      await must("inspect", "-f", "{{.State.StartedAt}}", id)
+    ).trim();
+    const logs = await docker("logs", "--since", started, id);
+    return `${logs.stdout}${logs.stderr}`.includes(
+      '"message":"Slack pass completed"',
+    )
+      ? restarts
+      : null;
+  });
 }
 
 /** Seconds since the session's running attempt last had a heartbeat taken. */
@@ -123,24 +151,31 @@ async function throughOutage(attempt: number): Promise<boolean> {
   );
   await api.modelCallSeen(spec("long"), 2);
 
-  const container = await postgres();
+  const postgres = await container("postgres");
+  const slack = await container("slack");
+  const slackRestarts = await restartCount(slack);
   await poll(
     "a heartbeat late in its interval",
     30_000,
     async () => {
-      const age = await heartbeatAge(container, sessionId);
+      const age = await heartbeatAge(postgres, sessionId);
       return age >= LATE_BEAT_S.from && age < LATE_BEAT_S.to ? true : null;
     },
     100,
   );
-  await must("stop", "-t", "10", container);
+  await must("stop", "-t", "10", postgres);
   try {
     await Bun.sleep(OUTAGE_MS);
   } finally {
-    await must("start", container);
+    await must("start", postgres);
   }
 
   await apiBack(sessionId);
+  const restarted = Date.now();
+  expect(await slackBack(slack, slackRestarts)).toBeGreaterThan(slackRestarts);
+  console.log(
+    `db outage: slack loop back and passing ${Date.now() - restarted} ms after the API answered`,
+  );
   const turn = await api.settledTurn(sessionId, long.turn_id);
   const calls = await api.modelCalls(spec("long"));
   const completed = turn.status === "completed";
