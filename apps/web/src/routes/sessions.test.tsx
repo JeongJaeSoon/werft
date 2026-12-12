@@ -2259,7 +2259,7 @@ describe("session detail", () => {
         mark.getAttribute("aria-describedby") ?? "",
       );
       expect(note?.textContent).toBe(
-        "오래 안 본 탭이라 실시간 연결을 쉬고 있어요. 이 탭을 보면 저절로 이어져요.",
+        "오래 안 본 탭이라 실시간 연결을 쉬고 있습니다. 이 탭을 보면 저절로 이어집니다.",
       );
       // Nothing to press and nothing raised: the conversation stays as it was.
       expect(screen.queryByRole("alert")).toBeNull();

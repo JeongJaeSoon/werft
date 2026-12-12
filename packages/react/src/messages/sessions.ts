@@ -328,7 +328,7 @@ export const sessionsKo = {
   "session.events.reconnect": "다시 연결",
   "session.events.resting": "실시간 쉬는 중",
   "session.events.restingHint":
-    "오래 안 본 탭이라 실시간 연결을 쉬고 있어요. 이 탭을 보면 저절로 이어져요.",
+    "오래 안 본 탭이라 실시간 연결을 쉬고 있습니다. 이 탭을 보면 저절로 이어집니다.",
   "session.events.resuming": "이어 받는 중",
   "session.events.prompt": "지시",
   "session.events.more": "더 보기",
