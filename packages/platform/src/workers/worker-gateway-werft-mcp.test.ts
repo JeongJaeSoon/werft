@@ -359,15 +359,29 @@ describe("the built-in werft server's egress route", () => {
     }
   });
 
-  test("a gateway with no key for its grants answers 503, retryable", async () => {
+  test("a gateway with no key for its grants answers 503, not retryable", async () => {
     const { gateway, asked } = routed(false);
     await expect(
       gateway.authorizeMcpEgress(ask("tools/list")),
     ).rejects.toMatchObject({
       status: 503,
       code: "BACKEND_UNAVAILABLE",
-      retryable: true,
+      retryable: false,
     });
     expect(asked).toEqual([]);
+  });
+
+  test("a gateway that serves no MCP route at all answers 503, not retryable", async () => {
+    const gateway = gatewayWith({
+      authorizeEgressAtomic: async () => authorized,
+    });
+    await expect(
+      gateway.authorizeMcpEgress({ ...ask("tools/list"), server: "elsewhere" }),
+    ).rejects.toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      message: "This gateway does not serve the MCP route",
+      retryable: false,
+    });
   });
 });
