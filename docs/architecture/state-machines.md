@@ -275,13 +275,13 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 | active | pausing (`pause_reason = heavy_token_use`) | 과금 없음 세션이고, `provider_tokens - token_pause_base ≥ 10,000,000`이고, 세션 한도(`session_token_limit`, 비용 한도)에 닿지 않았고, 열린 turn이 없고 committed checkpoint가 마지막 turn을 덮는다(`pauseBlocker`가 null). `token_pause_base`를 그때의 `provider_tokens`로 적고, 사람 없는 PAUSE receipt(accepted)를 연다 | worker(finalize, nextInput) |
 | active | 그대로 | checkpoint가 마지막 turn을 덮지 못한다. 그 turn 끝은 넘기고 log 한 줄(`session.token_pause_deferred`)을 남긴 뒤 다음 판정 자리에서 다시 본다 | worker(finalize) |
 | pausing (`heavy_token_use`) | paused | worker가 release했고 실행이 사라졌다. PAUSE receipt가 `succeeded`가 된다 | worker(release), scheduler(실행 종료 확인) |
-| paused (`heavy_token_use`) | resuming, 그다음 active | 사람의 새 입력(`sent_by_person` 참)이 왔고 세션 한도 아래다. 응답에 `resumed: true`가 붙고 입력은 turn으로 돈다(`wakeTokenPause`) | 입력을 보낸 사람(API, 웹, Slack) |
+| paused (`heavy_token_use`) | resuming, 그다음 active | 사람의 새 입력(`sent_by_person` 참: 웹, Slack, 그 사람의 개인 key)이 왔고 세션 한도 아래다. 응답에 `resumed: true`가 붙고 입력은 turn으로 돈다(`wakeTokenPause`) | 입력을 보낸 사람(API, 웹, Slack) |
 | paused·pausing (`heavy_token_use`) | resuming(paused에서), active(pausing에서) | 사람의 resume이고 세션 한도 아래다 | resume한 사람(API, 웹) |
 
 막을 전이:
 
 - 세션 한도가 먼저 닿은 세션이 일시 정지하는 일. 한도가 먼저면 지금처럼 새 turn을 받지 않고(`BUDGET_EXCEEDED`) `active`로 남는다. 시험: `packages/db/src/sessions/token-pause.test.ts`의 `T12: a session token limit reached first stops it as ever, BUDGET_EXCEEDED, with no pause`.
-- 봇·API 키·넘겨받은 대화 turn의 입력이 멈춤을 푸는 일. 그 입력은 queued로 받아 두기만 한다(202, `resumed` 없음). 사람이 없는 세션은 resume API로 푼다. 시험: 같은 파일의 `T11: a bot's or a key's input does not wake it: taken as accepted, no resumed, still paused, its turn queued`.
+- 봇·에이전트 key·넘겨받은 대화 turn의 입력이 멈춤을 푸는 일. 그 입력은 queued로 받아 두기만 한다(202, `resumed` 없음). 사람이 없는 세션은 resume API로 푼다. 사람의 개인 key는 `sent_by_person`이 참이라 사람의 입력으로 센다. 시험: 같은 파일의 `T11: a bot's or a key's input does not wake it: taken as accepted, no resumed, still paused, its turn queued`.
 - 세션 한도 위에서 멈춘 세션이 사람의 입력이나 resume으로 `resuming`이 되는 일. 입력은 받아 두고 `paused`로 남는다. resume은 403 `BUDGET_EXCEEDED`이고 resume receipt도 줄 신호도 남기지 않는다. 판정은 두 자리가 `tokenPauseHeld` 하나로 한다. 시험: 같은 파일의 `T12: paused with its spend past the session token limit, a person's input does not wake it`, `T12: paused with its spend past the session token limit, a resume is refused BUDGET_EXCEEDED and it stays paused; within the limit the same resume goes on`.
 - 유료 세션이 토큰 수로 멈추는 일. 시험: 같은 파일의 `T13: at ten million tokens it stays active, held to the 25 USD cost limit`.
 
