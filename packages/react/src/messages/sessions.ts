@@ -328,7 +328,8 @@ export const sessionsKo = {
   "session.events.reconnect": "다시 연결",
   "session.events.resting": "실시간 쉬는 중",
   "session.events.restingHint":
-    "오래 안 본 탭이라 실시간 연결을 쉬고 있습니다. 이 탭을 보면 저절로 이어집니다.",
+    "열린 탭이 많아, 한동안 새 소식이 없던 이 탭의 실시간 연결을 쉬고 있습니다. 이어 받기를 누르거나 이 탭에 입력하면 다시 이어집니다.",
+  "session.events.catchUp": "이어 받기",
   "session.events.resuming": "이어 받는 중",
   "session.events.prompt": "지시",
   "session.events.more": "더 보기",
@@ -774,7 +775,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.events.reconnect": "Reconnect",
   "session.events.resting": "Live paused",
   "session.events.restingHint":
-    "This tab went unseen the longest, so its live connection is resting. Look at this tab and it picks up again by itself.",
+    "You have many tabs open, so this tab's live connection is resting because nothing new arrived here for a while. Press Catch up or type in this tab to continue.",
+  "session.events.catchUp": "Catch up",
   "session.events.resuming": "Catching up",
   "session.events.prompt": "Instruction",
   "session.events.more": "Show more",
@@ -1219,7 +1221,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.events.reconnect": "再接続",
   "session.events.resting": "リアルタイム休止中",
   "session.events.restingHint":
-    "長く見ていないタブなので、リアルタイム接続を休止しています。このタブを見ると自動でつながります。",
+    "開いているタブが多いため、しばらく新しい更新がなかったこのタブのリアルタイム接続を休止しています。「続きを受信」を押すか、このタブで入力すると再開します。",
+  "session.events.catchUp": "続きを受信",
   "session.events.resuming": "続きを受信中",
   "session.events.prompt": "指示",
 

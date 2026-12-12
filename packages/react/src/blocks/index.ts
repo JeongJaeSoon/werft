@@ -9,6 +9,7 @@ export {
   chatItems,
   SessionChat,
   type SessionChatProps,
+  StreamRestMark,
 } from "./session-chat.tsx";
 export {
   SessionDetail,

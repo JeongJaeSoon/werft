@@ -18,9 +18,6 @@ import {
   TabsList,
   TabsTrigger,
   Text,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@werft-ai/ui";
 import {
   ArrowDown,
@@ -57,7 +54,6 @@ import { useKeptFailure } from "../kept-failure.ts";
 import { useWerft } from "../provider.tsx";
 import {
   EVENT_WINDOW,
-  type EventStreamRest,
   useAgentOpenable,
   usePendingRequests,
   useRecheckSessionReads,
@@ -79,7 +75,7 @@ import {
   SessionComposer,
   SessionControls,
 } from "./session-actions.tsx";
-import { SessionChat } from "./session-chat.tsx";
+import { SessionChat, StreamRestMark } from "./session-chat.tsx";
 import {
   blockedReason,
   SessionInputNeeded,
@@ -492,7 +488,7 @@ export function SessionDetail({
             </span>
           </h1>
           <div className="flex min-h-[var(--werft-control-height-sm)] flex-wrap items-center gap-x-4 gap-y-2">
-            <StreamRestMark rest={events.rest} />
+            <StreamRestMark rest={events.rest} onWake={events.wake} />
             <SessionControls
               session={detail}
               unavailable={unavailable}
@@ -629,52 +625,6 @@ const CHANNEL_ICON: Record<
     <KeyRound className={className} strokeWidth={1.5} aria-hidden="true" />
   ),
 };
-
-/**
- * Grey and quiet, nothing to press: a resting tab looks as it did, and is
- * caught up by itself once it is looked at.
- */
-function StreamRestMark({ rest }: { readonly rest: EventStreamRest }) {
-  const { t } = useBlockText();
-  if (rest === "awake") return null;
-  const dot = (
-    <span
-      aria-hidden={true}
-      className="size-2 shrink-0 rounded-full bg-current"
-    />
-  );
-  if (rest === "resuming") {
-    return (
-      <Text
-        as="span"
-        variant="meta"
-        role="status"
-        className="inline-flex items-center gap-1.5"
-      >
-        {dot}
-        {t("session.events.resuming")}
-      </Text>
-    );
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild={true}>
-        <Text
-          as="span"
-          variant="meta"
-          role="status"
-          // Keyboard users reach the note only through focus.
-          tabIndex={0}
-          className="inline-flex items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
-        >
-          {dot}
-          {t("session.events.resting")}
-        </Text>
-      </TooltipTrigger>
-      <TooltipContent>{t("session.events.restingHint")}</TooltipContent>
-    </Tooltip>
-  );
-}
 
 /** Where the session was started from, with that surface's mark. */
 /**
