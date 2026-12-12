@@ -350,6 +350,44 @@ describe("API authentication", () => {
     expect(await keyed.json()).toEqual({ status: "ok", owner_id: "owner-a" });
   });
 
+  test("AUTH_MODE=none with only X-Owner-Id reads and writes nothing of that owner", async () => {
+    const previous = process.env.AUTH_MODE;
+    process.env.AUTH_MODE = "none";
+    try {
+      const reached: string[] = [];
+      const app = createApiApp({
+        registerRoutes(router) {
+          router.get("/sessions", (context) => {
+            reached.push("read");
+            return context.json({ ok: true });
+          });
+          router.post("/sessions/:id/echo", (context) => {
+            reached.push("write");
+            return context.json({ ok: true });
+          });
+        },
+      });
+      const headers = { "X-Owner-Id": "owner-b" };
+      const read = await app.request("/v1/sessions", { headers });
+      const write = await app.request("/v1/sessions/s-1/echo", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(read.status).toBe(401);
+      expect(write.status).toBe(401);
+      expect(await read.text()).not.toContain("owner-b");
+      expect(await write.text()).not.toContain("owner-b");
+      expect(reached).toEqual([]);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.AUTH_MODE;
+      } else {
+        process.env.AUTH_MODE = previous;
+      }
+    }
+  });
+
   test("accepts one bearer key and passes its owner to the handler", async () => {
     const plaintext = "csp_test_key";
     const expectedHash = hashApiKey(plaintext);
