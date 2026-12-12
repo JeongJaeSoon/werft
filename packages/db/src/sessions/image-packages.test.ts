@@ -247,4 +247,54 @@ describe("image package lists", () => {
       "digest_mismatch",
     ]);
   });
+
+  test("a text that hashes to its digest but is not a package list is refused and not kept", async () => {
+    const texts = [
+      "not json\n",
+      "[]\n",
+      `${JSON.stringify({ python: {}, system: {} })}\n`,
+      `${JSON.stringify({ python: {}, system: {}, commands: [], extra: 1 })}\n`,
+      `${JSON.stringify({ python: { pypdf: 6 }, system: {}, commands: [] })}\n`,
+    ];
+    for (const text of texts) {
+      const digest = imagePackagesDigestSchema.parse(
+        createHash("sha256").update(text).digest("hex"),
+      );
+      const { worker } = await claimed(digest);
+      await expect(handIn(worker, { text, digest })).rejects.toMatchObject({
+        status: 400,
+        code: "BAD_REQUEST",
+      });
+    }
+    expect(await keptRows()).toEqual([]);
+    expect(warnings.map(({ fields }) => fields.reason)).toEqual(
+      texts.map(() => "unreadable"),
+    );
+  });
+
+  test("a list handed in under a lapsed lease or another epoch is refused and not kept", async () => {
+    const list = listFile();
+    const { worker } = await claimed(list.digest);
+
+    await db
+      .update(schema.attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(schema.attempts.id, worker.scope.attempt_id));
+    await expect(handIn(worker, list)).rejects.toMatchObject({
+      status: 409,
+      code: "LEASE_EXPIRED",
+    });
+    expect(await keptRows()).toEqual([]);
+
+    await db
+      .update(schema.sessions)
+      .set({ leaseEpoch: worker.scope.lease_epoch + 1 })
+      .where(eq(schema.sessions.id, worker.scope.session_id));
+    await expect(handIn(worker, list)).rejects.toMatchObject({
+      status: 409,
+      code: "STALE_EPOCH",
+    });
+    expect(await keptRows()).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
 });
