@@ -409,6 +409,10 @@ export const providerUsage = pgTable(
     // says `unknown`): a metered session on a public endpoint calls no model
     // after it. False in every row from before.
     priceUnknown: boolean("price_unknown").notNull().default(false),
+    // Charged nothing because the operator set the call's model to cost
+    // nothing (a connection that declared `billing: none`), not because the
+    // model has no list price. False in every row from before.
+    adminZeroed: boolean("admin_zeroed").notNull().default(false),
     // The answer's head, in ms from its request's going; null before it.
     firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
