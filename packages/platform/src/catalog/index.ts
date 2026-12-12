@@ -29,6 +29,7 @@ export {
   type ConnectionNetwork,
   type CredentialRef,
   catalogConnectionsSchema,
+  connectionNetworkOf,
   describeConfigError,
   GITHUB_API_BASE,
   isRegisteredGitHubApp,

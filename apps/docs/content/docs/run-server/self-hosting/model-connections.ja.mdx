@@ -87,7 +87,7 @@ API_CONTAINER はこの設置の status と project label で確認します。K
 <a id="과금-없는-연결-billing-none" />
 ### 課金のない接続（`billing: none`）
 
-セルフホストしたモデル（Ollama、プライベートネットワークの LiteLLM など）にはトークンごとの請求がありません。そのままにすると、価格表にも LiteLLM の単価 snapshot にもない名前は単価不明となり、そのモデルの呼び出しは拒否されます（[設定リファレンス](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。snapshot に同じ名前があればその単価で計算され、セッションの費用上限にかかります。このような接続は `billing: none` と宣言します。
+セルフホストしたモデル（Ollama、プライベートネットワークの LiteLLM など）にはトークンごとの請求がありません。プライベートネットワークの接続（登録時にプライベートアドレスと判定された接続。判定が記録されていない古い接続は、下の `none` と同じホストの規則で判断します）では、価格表にも LiteLLM の単価 snapshot にもないモデルの呼び出しは費用 0、ledger の `priced_by=unmetered` として記録され、トークンだけを数えます。リクエストの名前と応答の名前のどちらかが表にあればその単価で数え、両方にあれば高い方で数えます。そのため、中継が有料モデルを別名（`fast` など）で呼んでも 0 円にはなりません。公開アドレスの接続では、表にないモデルはこれまでどおり単価不明となり、呼び出し前に拒否されます（[設定リファレンス](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。表にあるモデルも含めてすべて 0 円にする接続だけを `billing: none` と宣言します。
 
 ```yaml
 kind: litellm
@@ -100,7 +100,7 @@ models:
   - qwen3-coder
 ```
 
-- 省略時は `per_token` で、価格表と LiteLLM の単価 snapshot で計算します。どこにもないモデルは金額なしで単価不明と記します。
+- 省略時は `per_token` で、価格表と LiteLLM の単価 snapshot で計算します。どこにもないモデルは、プライベートネットワークの接続なら費用 0 で、公開アドレスの接続なら金額なしで単価不明と記します。
 - `none` の接続でリリースしたセッションの provider 呼び出しは、応答の model 名によらず費用 0、ledger の `priced_by=unmetered` として記録されます。トークンはそのまま記録されます。セッションの費用が増えないので、費用上限の判定 4 か所（egress 認可、`nextInput`、メッセージ受付、エンジン）にかかりません。
 - claim の `remaining_budget_usd` は `null` で、worker は SDK に `maxBudgetUsd` を渡しません。SDK は知らない model を独自の推定単価で計算し、予算で turn を切るためです。縛る予算がないので、`/clear` などで SDK の費用集計がやり直されても worker は drain しません。
 - `GET /v1/sessions/{id}/usage` は `cost.kind: "unmetered"` で答え、`amount_usd` は `"0.000000"` です。このセッションには費用上限がかからないので `cost_limit_usd` は `null` で、上限到達の案内（`attention.reason`）にもドルの上限は出ません。`budget_exceeded` はトークン上限に達したときだけ `true` になります。

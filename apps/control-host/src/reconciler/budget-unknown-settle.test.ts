@@ -25,6 +25,7 @@ import {
   reconcileProviderExchanges,
   saveBudgetLimit,
   settleDeadUnknownBudget,
+  settleDeadUnknownBudgetWith,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
 import { withAdminTeam } from "@werft-ai/db/testing/fixture-agent";
@@ -37,7 +38,8 @@ import {
   type ProviderUsage,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   runDeadUnknownBudgetSettle,
@@ -544,6 +546,63 @@ describe("reservations of unknown end of an ended turn", () => {
         expect((await reservationOf(call.callId))?.state).toBe("reserved");
         expect(await callState(call.callId)).toBe("in_flight");
       }
+    });
+
+    test("a decided or voided turn's call is settled as a no_decision one is", async () => {
+      const decided = await turnCall("no_decision");
+      // A decided turn names its decision.
+      await pool.query(
+        "UPDATE conversation_turns SET state = 'decided', decision = 'no_reply' WHERE id = $1",
+        [decided.turnId],
+      );
+      const voided = await turnCall("voided_by_delete");
+      await settle();
+      for (const call of [decided, voided]) {
+        expect(await callState(call.callId)).toBe("resolved");
+      }
+    });
+
+    // Whether a call's turn ended is the conversations side's question, which
+    // the settle is handed: asked of the call's own turn, in the read of the
+    // candidates and again under each call's locks, and its answer decides.
+    const TURN_COLUMN = '"conversation_calls"."conversation_turn_id"';
+    function askedTurns(ended: (turnId: SQL) => SQL) {
+      const asked: string[] = [];
+      const turns = {
+        conversationTurnEnded: (turnId: SQL) => {
+          asked.push(new PgDialect().sqlToQuery(turnId).sql);
+          return ended(turnId);
+        },
+      };
+      return { asked, turns };
+    }
+
+    test("a call is settled when the turns side says its turn ended, though it still runs; asked of the call's turn in both reads", async () => {
+      const call = await turnCall("running");
+      const { asked, turns } = askedTurns(
+        (turnId) => sql`${turnId} = ${call.turnId}::uuid`,
+      );
+      const lines = await settleDeadUnknownBudgetWith(db, turns, {
+        limit: 1_000,
+        dryRun: false,
+      });
+      expect(lines.map((line) => line.callId)).toEqual([call.callId]);
+      expect(await callState(call.callId)).toBe("resolved");
+      expect(asked).toEqual([TURN_COLUMN, TURN_COLUMN]);
+    });
+
+    test("a call keeps the hold when the turns side says its turn has not ended, though it ended", async () => {
+      const call = await turnCall("no_decision");
+      const { asked, turns } = askedTurns(() => sql`false`);
+      expect(
+        await settleDeadUnknownBudgetWith(db, turns, {
+          limit: 1_000,
+          dryRun: false,
+        }),
+      ).toEqual([]);
+      expect((await reservationOf(call.callId))?.state).toBe("reserved");
+      expect(await callState(call.callId)).toBe("in_flight");
+      expect(asked).toEqual([TURN_COLUMN]);
     });
   });
 

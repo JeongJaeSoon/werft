@@ -66,6 +66,7 @@ import {
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import {
   type RecentAchievementRow,
   recentAchievement,
@@ -141,6 +142,19 @@ function talkedBy(filter: UsageSummaryFilter): SQL {
     case "api_key":
       return sql`FALSE`;
   }
+}
+
+// The provider calls of one session, or of the sessions created in a period.
+function callsOf(
+  of:
+    | { sessionId: string }
+    | { filter: UsageTotalsFilter; period: { since: Date; until: Date } },
+): SQL {
+  if ("sessionId" in of) return eq(providerUsage.sessionId, of.sessionId);
+  const { since, until } = periodBounds(of.period);
+  return sql`${providerUsage.sessionId} IN (SELECT ${sessions.id} FROM ${sessions}
+    WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
+      AND ${startedBy(of.filter) ?? sql`TRUE`})`;
 }
 
 // A call's cost is what settled it (conversation_calls_settled_check) or,
@@ -1013,22 +1027,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     // The rows are few (provider_usage_session_price_unknown_idx holds
     // them alone), so a period reads them all and keeps its sessions'.
     async unknownPriceUsage(of) {
-      const ofSessions =
-        "sessionId" in of
-          ? eq(providerUsage.sessionId, of.sessionId)
-          : inArray(
-              providerUsage.sessionId,
-              db
-                .select({ id: sessions.id })
-                .from(sessions)
-                .where(
-                  and(
-                    sql`${sessions.createdAt} >= ${of.period.since.toISOString()}::timestamptz`,
-                    sql`${sessions.createdAt} < ${of.period.until.toISOString()}::timestamptz`,
-                    startedBy(of.filter),
-                  ),
-                ),
-            );
+      const ofSessions = callsOf(of);
       const [row] = await db
         .select({
           callCount: sql<number>`count(*)`.mapWith(Number),
@@ -1043,6 +1042,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       if (!row) throw new Error("unknown price usage read returned no row");
       return row;
     },
+
+    adminZeroedUsage: (of) => adminZeroedUsageIn(db, callsOf(of)),
 
     async usageOutcomes(filter, period) {
       const { since, until } = periodBounds(period);

@@ -19,7 +19,10 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { GITHUB_MCP_TOOL_ARGUMENTS } from "@werft-ai/contracts";
+import {
+  API_ERROR_CODE_VALUES,
+  GITHUB_MCP_TOOL_ARGUMENTS,
+} from "@werft-ai/contracts";
 import * as ts from "typescript";
 import {
   type Baseline,
@@ -2405,6 +2408,27 @@ export async function optionalCapabilityMethods(
           );
       });
     }
+  return found.sort();
+}
+
+const apiErrorCodes = new Set<string>(API_ERROR_CODE_VALUES);
+
+/**
+ * E7: the web console writes no `error.<API code>` message by hand. The
+ * guidance table in packages/react is the one wording of an API code; a
+ * screen that needs other words keeps them under a key of its own.
+ */
+export async function handWrittenApiErrorKeys(repo: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const file of await productSourcesIn(join(repo, "apps", "web", "src"))) {
+    const source = await parse(file);
+    walk(source, (node) => {
+      if (!ts.isPropertyAssignment(node)) return;
+      const key = propertyKey(node.name);
+      if (key?.startsWith("error.") && apiErrorCodes.has(key.slice(6)))
+        found.push(`${slashed(relative(repo, file))} -> ${key}`);
+    });
+  }
   return found.sort();
 }
 
@@ -5580,6 +5604,35 @@ describe("architecture", () => {
       `${ports} -> run`,
       `${platformFile("surface/ports/notice.ts")} -> send`,
     ]);
+  });
+
+  test("E7: the web writes no API error code's message by hand", async () => {
+    expect(await handWrittenApiErrorKeys(root)).toEqual([]);
+  });
+
+  test("E7 catches a quoted or computed error.<API code> key in web source, and leaves web-only codes, a key from a variable, other areas' keys, tests and other packages alone", async () => {
+    const table = "apps/web/src/i18n/errors.ts";
+    expect(
+      await inFixture(
+        {
+          [table]: [
+            "const code = 'error.NOT_FOUND';",
+            "export const errorsKo = {",
+            '  "error.NOT_FOUND": "a",',
+            '  ["error.FORBIDDEN"]: "b",',
+            '  "error.NETWORK_ERROR": "c",',
+            "  [code]: 'd',",
+            '  "agents.error.NOT_FOUND": "e",',
+            "};",
+          ].join("\n"),
+          "apps/web/src/i18n/errors.test.ts":
+            'export const t = { "error.NOT_FOUND": "a" };',
+          "packages/react/src/table.ts":
+            'export const t = { "error.NOT_FOUND": "a" };',
+        },
+        handWrittenApiErrorKeys,
+      ),
+    ).toEqual([`${table} -> error.FORBIDDEN`, `${table} -> error.NOT_FOUND`]);
   });
 
   test("B7: chat adapters route a thread's message only through the Wache router", async () => {

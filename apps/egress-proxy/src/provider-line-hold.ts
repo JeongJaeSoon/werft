@@ -107,6 +107,37 @@ export function lineGradeOf(answer: Answer): LineGrade | null {
 
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
+/**
+ * An authorizer's refusal with its fields at the top, as the authorizer has
+ * always sent it. One in the `/v1` shape (`{ error: { … } }`) reads the
+ * same, its receipt id taken from the details: a proxy meets both kinds of
+ * authorizer while an upgrade rolls through.
+ */
+export function refusalOf(body: unknown): unknown {
+  if (typeof body !== "object" || body === null || "code" in body) return body;
+  const { error } = body as { error?: unknown };
+  if (typeof error !== "object" || error === null) return body;
+  const { details } = error as { details?: unknown };
+  const receiptId =
+    typeof details === "object" && details !== null
+      ? (details as { receipt_id?: unknown }).receipt_id
+      : undefined;
+  return receiptId === undefined ? error : { ...error, receipt_id: receiptId };
+}
+
+/**
+ * The refusal an authorizer's answer carries, read as {@link refusalOf}
+ * reads it: a 403's or a 503's body. Any other status says nothing the
+ * proxy reads, and its body is let go unread.
+ */
+export async function refusalBody(response: Response): Promise<unknown> {
+  if (response.status !== 403 && response.status !== 503) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  return refusalOf(await response.json().catch(() => null));
+}
+
 /** Whether the authorizer's 503 says it could not decide. */
 export function isUndecided(body: unknown): boolean {
   if (typeof body !== "object" || body === null) return false;

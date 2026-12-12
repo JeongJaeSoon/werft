@@ -394,20 +394,25 @@ export const providerUsage = pgTable(
     // Whose rates won: the platform's tables or the LiteLLM snapshot
     // (`litellm`). `unknown`: neither prices the model, and the call has
     // no amount. `fallback`: rows from before the snapshot, which charged
-    // such a model the highest rates the tables had. `unmetered`: the
-    // session's connection declared `billing: none`, so the call cost nothing.
+    // such a model the highest rates the tables had. `unmetered`: the call
+    // cost nothing, its connection having declared `billing: none`, or
+    // being inside the operator's network with neither model priced.
     pricedBy: text("priced_by").$type<PricedBy>().notNull(),
     // The model the request asked for, from the call's exchange row; null
     // when the report found none, and in rows from before. The call is
-    // charged the dearer of it and `model`, the one that answered, or
-    // nothing when either has no price.
+    // charged the dearer of it and `model`, the one that answered; on a
+    // public endpoint nothing when either has no price.
     requestModel: text("request_model"),
     // The price data that settled the call (PRICE_VERSION); null before.
     priceVersion: text("price_version"),
     // Nothing prices the model asked for or the one that answered (the row
-    // says `unknown`): a metered session calls no model after it. False in
-    // every row from before.
+    // says `unknown`): a metered session on a public endpoint calls no model
+    // after it. False in every row from before.
     priceUnknown: boolean("price_unknown").notNull().default(false),
+    // Charged nothing because the operator set the call's model to cost
+    // nothing (a connection that declared `billing: none`), not because the
+    // model has no list price. False in every row from before.
+    adminZeroed: boolean("admin_zeroed").notNull().default(false),
     // The answer's head, in ms from its request's going; null before it.
     firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })

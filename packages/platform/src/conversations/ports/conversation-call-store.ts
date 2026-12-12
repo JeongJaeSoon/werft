@@ -21,6 +21,7 @@ import type {
 import type {
   BudgetAmount,
   BudgetRoot,
+  CallNetwork,
   PricedBy,
   ProviderUsage,
 } from "../../limits/index.ts";
@@ -165,8 +166,15 @@ export interface ConversationCallStore {
     callId: ConversationCallId;
     exchangeId: string;
     usage: ProviderUsage;
-    /** `model` is the one the call was issued for, which its request names. */
-    priceFor(call: { unmetered: boolean; model: string }): {
+    /**
+     * `requestModel` is the one the call was issued for, which its request
+     * names; `network` its connection's, from the connection's stored row.
+     */
+    priceFor(call: {
+      unmetered: boolean;
+      requestModel: string;
+      network: CallNetwork;
+    }): {
       costUsd: number;
       pricedBy: ConversationCallPricedBy;
     };

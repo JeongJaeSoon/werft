@@ -36,10 +36,8 @@ import {
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
-  TURN_TOOL_CALL_LIMIT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
-import { WORKER_MAX_TURN_TOOL_CALLS } from "@werft-ai/contracts/execution";
 import {
   type AdmissionHold,
   type AgentRun,
@@ -249,12 +247,6 @@ export type WorkerHostOptions = {
    */
   secrets?: readonly string[];
   /**
-   * The tool calls one turn may make, its subagents' included
-   * (`WORKER_MAX_TURN_TOOL_CALLS`); the call past it ends the turn
-   * `failed(tool_call_limit)`. Absent, the default.
-   */
-  maxTurnToolCalls?: number;
-  /**
    * The codec of the runtime kind a session runs, when its adapter has one;
    * the stall clock reads its neutral fields to tell a tool's progress beat.
    */
@@ -418,8 +410,6 @@ type Turn = {
   /** From the input; none from a control host that predates it. */
   stallAfterSec?: number | undefined;
   stall?: StallWatch;
-  /** The tool calls the turn made, its subagents' included. */
-  toolCalls: Set<string>;
   timers: ReturnType<typeof setTimeout>[];
   turnId: string;
   uuid: string;
@@ -579,9 +569,6 @@ export class WorkerHost {
   private mirrorError: string | undefined;
   private engineBudgeted = false;
   private workspaceEnforce: "warn" | "fail" | "off" = DEFAULT_WORKSPACE_ENFORCE;
-  private get maxTurnToolCalls(): number {
-    return this.options.maxTurnToolCalls ?? WORKER_MAX_TURN_TOOL_CALLS.default;
-  }
   private pending: PendingRequestRegistry | undefined;
   private eventCodec: EventCodec | undefined;
   /**
@@ -2573,29 +2560,6 @@ export class WorkerHost {
   }
 
   /**
-   * Counts the turn's tool calls by id, so a call the engine names twice is
-   * one; the call past the limit cuts the turn.
-   */
-  private countToolCall(run: AgentRun, turn: Turn, toolCallId: string): void {
-    if (
-      turn.limit !== undefined ||
-      turn.interrupting ||
-      turn.timedOut ||
-      this.ownerLost
-    )
-      return;
-    turn.toolCalls.add(toolCallId);
-    if (turn.toolCalls.size <= this.maxTurnToolCalls) return;
-    this.logger.warn("worker.turn.tool_call_limit", {
-      turn_id: turn.turnId,
-      max_turn_tool_calls: this.maxTurnToolCalls,
-      metric: "turn_tool_call_limit_total",
-      value: 1,
-    });
-    this.cutAtLimit(run, turn, TURN_TOOL_CALL_LIMIT_REASON);
-  }
-
-  /**
    * Armed once the input reached the engine: before that the turn's time
    * limit alone covers it. Every engine event of the turn starts the clock
    * over (pump); a turn something else already ends is left to that.
@@ -3010,7 +2974,6 @@ export class WorkerHost {
       settled,
       settle,
       timedOut: false,
-      toolCalls: new Set(),
       timers: [],
       turnId,
       uuid,
@@ -3567,9 +3530,6 @@ export class WorkerHost {
             "tool.called": ({ toolCallId }) => {
               this.options.workspaceQuota?.observer.nudge();
               this.publisher?.toolCalled(toolCallId);
-              if (turn?.closed === false && ours) {
-                this.countToolCall(run, turn, toolCallId);
-              }
             },
             "tool.admitted": () => {},
             "runtime.warning": (warning) => this.onWarning(warning),

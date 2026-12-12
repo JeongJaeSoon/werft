@@ -628,9 +628,6 @@ services:
       WORKER_CPUS: ${WORKER_CPUS:-1}
       WORKER_MEMORY_MB: ${WORKER_MEMORY_MB:-4608}
       WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-1800}
-      # Tool calls one session turn may make (1-100000); the call past it ends
-      # that turn tool_call_limit. The scheduler hands it to every worker.
-      WORKER_MAX_TURN_TOOL_CALLS: ${WORKER_MAX_TURN_TOOL_CALLS:-500}
       # The bucket and region the scheduler names to each worker. No key and
       # no endpoint: workers reach the object store through the proxy's
       # object store route, signed by the API.
@@ -706,7 +703,9 @@ services:
         condition: service_healthy
 
   # The weekly jobs: checkpoint GC, then the session event archive, whose
-  # days and dry run are the console's.
+  # days and dry run are the console's, then the purge of sessions deleted as
+  # long unused, which so runs up to a week after their restore days, never
+  # before.
   # It sleeps to the next multiple of a
   # week (604800s) since the Unix epoch, so restarts neither run them at once nor
   # push them back; `docker compose exec maintenance bun run <job>` runs one
@@ -723,6 +722,7 @@ services:
         while sleep "$$(( 604800 - $$(date +%s) % 604800 ))"; do
         bun run apps/control-host/src/cli/checkpoint-gc.ts;
         bun run apps/control-host/src/cli/session-archive.ts;
+        bun run apps/control-host/src/cli/session-purge.ts;
         done
     restart: unless-stopped
     environment:

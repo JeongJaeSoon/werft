@@ -7,7 +7,6 @@ import type {
   CountSessionsQuery,
   CountSessionsResponse,
   CreateSessionResponse,
-  EnvRefusal,
   GitHubPolicySource,
   InputOrigin,
   ListSessionsQuery,
@@ -133,11 +132,6 @@ export type AcceptSessionInput = {
   // only a replay of an earlier acceptance goes through, and the check runs
   // before the unbound one.
   notRunnableReason?: "agent_inactive" | "release_unapproved";
-  // The variable names the release's card declares. The accept resolves them
-  // against the agent's and the workspace's variables and keeps the values
-  // with the session. Left out or empty, the session takes none and nothing
-  // about its acceptance changes.
-  envNames?: readonly string[];
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
@@ -174,8 +168,6 @@ export type AcceptSessionResult =
       reason: "agent_inactive" | "release_unapproved";
     }
   | { outcome: "credential_unbound"; receiptId: string }
-  /** A declared name has no value for this agent; no session was created. */
-  | { outcome: "variables_refused"; reason: EnvRefusal; receiptId: string }
   /** A source the input came from was deleted; no session was created. */
   | { outcome: "source_deleted" }
   /** An admin emergency-stopped the agent where the input came from. */
