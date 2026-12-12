@@ -90,6 +90,7 @@ import { adminContactsFrom } from "./admin-contacts.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import { readInputLimits } from "./input-limits.ts";
+import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
   RecoveryDecisionResult,
@@ -265,15 +266,6 @@ export function callerLimitedError(
     { reason_code: "caller_limited", dimension },
   );
 }
-
-// Said when the deployment gives no surface's words.
-const PLAIN_ORIGIN_WORDS: Record<OriginRefusal, string> = {
-  source_deleted: "This session holds a deleted message",
-  session_source_deleted:
-    "A message this session drew on was deleted; it takes no messages and cannot be resumed, only closed",
-  emergency_stopped:
-    "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
-};
 
 export function createSessionService(deps: {
   // The words of the surface whose part in the acceptance refuses an input.

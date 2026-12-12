@@ -188,6 +188,7 @@ import type { SessionPlaceObserver } from "../sessions/ports/session-place-obser
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
+import { finalizeAnswer } from "./finalize-answer.ts";
 import {
   appendNew,
   legacyConfigsFromRow,
@@ -219,7 +220,6 @@ import type {
   EgressBindings,
   EgressIssue,
   EgressPurpose,
-  FinalizeResult,
   ProviderUsageInput,
   ResolvedCredential,
   WorkerBinding,
@@ -635,56 +635,6 @@ async function checkpointInfrastructure<T>(call: () => Promise<T>): Promise<T> {
 
 // Both the replay lookup and the commit answer in the same shape.
 const FIRST_TURN_ID = "1";
-
-function finalizeAnswer(result: FinalizeResult): FinalizeResponse {
-  switch (result.outcome) {
-    case "turn_not_found":
-      throw new WorkerGatewayError(
-        404,
-        "NOT_FOUND",
-        "Turn is not delivered to this attempt",
-      );
-    case "finalize_conflict":
-      throw new WorkerGatewayError(
-        409,
-        "IDEMPOTENCY_CONFLICT",
-        "Turn already finalized under a different finalize_key or body",
-      );
-    case "checkpoint_rejected":
-      throw new WorkerGatewayError(
-        409,
-        "CHECKPOINT_UNAVAILABLE",
-        `Checkpoint rejected: ${result.reason}`,
-      );
-    case "checkpoint_conflict":
-      throw new WorkerGatewayError(
-        409,
-        "REVISION_CONFLICT",
-        `The checkpoint pointer stands at ${result.currentRevision ?? "none"}; request the next revision and upload again`,
-      );
-    case "checkpoint_required":
-      throw new WorkerGatewayError(
-        409,
-        "CHECKPOINT_UNAVAILABLE",
-        `Session cannot be checkpointed: ${result.reason}; a completed turn is recorded only with a verified checkpoint`,
-      );
-    case "events_incomplete":
-      throw new WorkerGatewayError(
-        409,
-        "REVISION_CONFLICT",
-        `Events are durable through source_sequence ${result.acceptedThrough}, not final_source_sequence; append the tail from ${result.acceptedThrough + 1} before finalizing`,
-      );
-    case "finalized":
-    case "replayed":
-      return {
-        turn_id: result.result.turnId,
-        status: result.result.status,
-        checkpoint_revision: result.result.checkpointRevision,
-      };
-    default:
-      return rejected(result);
-  }
-}
 
 function versionOnWire(object: { version?: string }): { version?: string } {
   return object.version === undefined ? {} : { version: object.version };
