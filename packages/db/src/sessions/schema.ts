@@ -30,7 +30,6 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { StoredSourceSet } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -67,6 +66,17 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { attempts } from "./schema-executions.ts";
+
+/**
+ * As much of a turn's stored source set as the session runtime knows: its
+ * two lists and the overflow mark. The conversations side owns the keys and
+ * reads them with `isStoredSourceSet`.
+ */
+type TurnSourceSet = {
+  direct: unknown[];
+  inherited: unknown[];
+  overflow?: true | undefined;
+};
 
 /**
  * Installation settings an owner keeps in the console, one row per key. A
@@ -578,7 +588,7 @@ export const turns = pgTable(
     callerLimitDigest: text("caller_limit_digest"),
     // What the turn came from (`StoredSourceSet`): Slack places and input
     // ids, never text. Null for none and before 0324.
-    sources: jsonb().$type<StoredSourceSet>(),
+    sources: jsonb().$type<TurnSourceSet>(),
     // How the agent's memory folder reaches this turn (`MEMORY_ACCESS_VALUES`),
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.
