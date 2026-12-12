@@ -983,4 +983,19 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       expect(seen).toEqual(expected);
     });
   }
+
+  // Only the table's own names refuse; a name every object inherits is not a kind.
+  for (const outcome of ["toString", "constructor", "__proto__"]) {
+    test(`delete → ${outcome} is no refusal`, async () => {
+      const { store } = recordingStore();
+      const teams = createTeamService({
+        authorization: createAuthorizationPolicy({ agents }),
+        newId: () => RECEIPT,
+        store: { ...store, delete: async () => ({ outcome }) as never },
+      });
+      expect(await teams.deleteTeam(caller("admin"), TEAM)).toEqual({
+        receipt_id: RECEIPT,
+      });
+    });
+  }
 });
