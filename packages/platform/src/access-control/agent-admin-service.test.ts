@@ -128,8 +128,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         s.assignOwnerlessAgentAdmin(caller, AGENT, kind, SUBJECT),
   };
 
-  // A kind outside every result type, and a name every object inherits.
-  const ODD = ["mystery", "toString"];
+  // A kind outside every result type, and names every object inherits.
+  const ODD = ["mystery", "toString", "constructor", "__proto__"];
 
   const changeRows = (method: "add" | "remove"): Row[] => {
     const users = RUN[method]("users");
