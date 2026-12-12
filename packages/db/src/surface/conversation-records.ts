@@ -20,6 +20,7 @@ import {
   turnsNamingSource,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 
 /** What one admin delete removes, or would remove on a dry run. */
 export type ConversationRecordCounts = {
@@ -70,7 +71,7 @@ type Records = {
 };
 
 /** A record written between the first look and the locks: start again. */
-class RecordsMoved extends Error {}
+const recordsMoved = new TxSignal("records_moved");
 
 /** PostgreSQL chose this transaction to end a deadlock (40P01). */
 const deadlocked = (error: unknown): boolean => {
@@ -292,7 +293,8 @@ export async function deleteConversationRecords(
             ).length > 0;
           await find(tx, true);
           const records = await recordsOf(tx, conversation);
-          if (!within(records.touched, seen.touched)) throw new RecordsMoved();
+          if (!within(records.touched, seen.touched))
+            throw recordsMoved.abort();
           const marked =
             records.marks.length === 0
               ? 0
@@ -314,7 +316,8 @@ export async function deleteConversationRecords(
           const summary = summaryHeld
             ? await deleteChannelSummary(tx, place)
             : { lines: 0, sourceTs: [] };
-          if (!within(summary.sourceTs, seen.touched)) throw new RecordsMoved();
+          if (!within(summary.sourceTs, seen.touched))
+            throw recordsMoved.abort();
           // A mention turn under way leaves its thread "processing", and the
           // rows that would set it back go below: the thread is left to be
           // set back on its own.
@@ -329,7 +332,7 @@ export async function deleteConversationRecords(
               AND agent_id = ${conversation.agent_id}::uuid
             RETURNING ts`),
           ).map((row) => row.ts);
-          if (!within(engagementTs, seen.touched)) throw new RecordsMoved();
+          if (!within(engagementTs, seen.touched)) throw recordsMoved.abort();
           const engagements = engagementTs.length;
           // After the engagements that point at them, before the buffer, so
           // the topics they leave empty go with it. A turn under way finds
@@ -352,7 +355,7 @@ export async function deleteConversationRecords(
                 : [],
             ),
           );
-          if (!within(turnTs, seen.touched)) throw new RecordsMoved();
+          if (!within(turnTs, seen.touched)) throw recordsMoved.abort();
           const buffered = await dropBufferedInputs(tx, records.bufferedIds);
           // M1's judgments name the posts they judged: they go with them.
           await tx.execute(sql`
@@ -404,7 +407,7 @@ export async function deleteConversationRecords(
     } catch (error) {
       // Each attempt rolls back whole, so a deadlock with a write that takes
       // the same rows in another order (an archive's buffer purge) retries.
-      const retry = error instanceof RecordsMoved || deadlocked(error);
+      const retry = recordsMoved.caught(error) || deadlocked(error);
       if (!retry || attempt >= ATTEMPTS) throw error;
     }
   }

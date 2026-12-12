@@ -58,6 +58,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "../surface/index.ts";
+import { TxSignal } from "../tx-abort.ts";
 import { tellCellFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import {
@@ -71,8 +72,8 @@ const CALL_LIMITS = {
   channelClass: CHANNEL_LIMITED_CLASS,
 };
 
-/** Thrown to take back what a turn call held when its permit ran out meanwhile. */
-class TurnPermitLapsed extends Error {}
+/** Takes back what a turn call held when its permit ran out meanwhile. */
+const turnPermitLapsed = new TxSignal("turn_permit_lapsed");
 
 function issueIn(
   db: Database,
@@ -226,11 +227,11 @@ async function shareAgentRow(tx: Database, agentId: string) {
     .for("share");
 }
 
-/** Thrown to take back a mention's turn whose message another turn engaged first. */
-class MentionEngaged extends Error {}
+/** Takes back a mention's turn whose message another turn engaged first. */
+const mentionEngaged = new TxSignal("mention_engaged");
 
-/** Thrown to take back an unasked turn whose judgment another one took first. */
-class JudgmentTaken extends Error {}
+/** Takes back an unasked turn whose judgment another one took first. */
+const judgmentTaken = new TxSignal("judgment_taken");
 
 /** A DM conversation of an agent with one-to-one conversations off. */
 const dmOffIn = (conversationId: string) =>
@@ -564,7 +565,7 @@ export function createPostgresConversationCalls(
                     ),
                   )
                   .returning({ ts: conversationEngagements.ts });
-          if (engaged === undefined) throw new MentionEngaged();
+          if (engaged === undefined) throw mentionEngaged.abort();
           // The posts released with the mention, its one turn's too: a mention
           // among them is engaged by it, so its other event finds it taken. As
           // a reply: the turn's mention, which its readers take it by, stays
@@ -609,7 +610,7 @@ export function createPostgresConversationCalls(
           });
         })
         .catch((error: unknown) => {
-          if (error instanceof MentionEngaged) {
+          if (mentionEngaged.caught(error)) {
             return { outcome: "duplicate" as const };
           }
           throw error;
@@ -959,11 +960,11 @@ export function createPostgresConversationCalls(
                     AND o.id <> conversation_judgments.id))
               RETURNING id`),
           );
-          if (taken.length === 0) throw new JudgmentTaken();
+          if (taken.length === 0) throw judgmentTaken.abort();
           return insertTurnPermitIn(tx, input, { kind: "none" });
         })
         .catch((error: unknown) => {
-          if (error instanceof JudgmentTaken) {
+          if (judgmentTaken.caught(error)) {
             return { outcome: "duplicate" as const };
           }
           throw error;
@@ -1144,7 +1145,7 @@ export function createPostgresConversationCalls(
           }
           // The lock waits above may have outlived the permit.
           if (permit.expiresAt <= (await dbNow(tx)))
-            throw new TurnPermitLapsed();
+            throw turnPermitLapsed.abort();
           const row = await insertTurnCallIn(tx, {
             id: input.callId,
             workspaceId: permit.workspaceId,
@@ -1183,7 +1184,7 @@ export function createPostgresConversationCalls(
         },
       );
       return granted.catch((error: unknown) => {
-        if (error instanceof TurnPermitLapsed) {
+        if (turnPermitLapsed.caught(error)) {
           return { outcome: "invalid_token" as const };
         }
         throw error;

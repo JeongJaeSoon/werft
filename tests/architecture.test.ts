@@ -2324,6 +2324,29 @@ export async function slackExports(repo: string): Promise<Counts> {
   return counts;
 }
 
+/**
+ * E6: classes with no member at all that extend a name ending in "Error",
+ * counted per product file of every workspace package, written from `repo`.
+ * Such a class only names a failure: a signal that leaves a transaction is a
+ * TxSignal (packages/db/src/tx-abort.ts), anything else a code or a value.
+ */
+export async function emptyErrorClasses(repo: string): Promise<Counts> {
+  const counts: Counts = {};
+  for (const directory of await workspacePackages(repo))
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      let n = 0;
+      walk(await parse(file), (node) => {
+        if (!ts.isClassLike(node) || node.members.length > 0) return;
+        const base = node.heritageClauses?.find(
+          (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+        )?.types[0]?.expression;
+        if (base && /Error$/.test(base.getText())) n++;
+      });
+      if (n > 0) counts[slashed(relative(repo, file))] = n;
+    }
+  return counts;
+}
+
 /** Type parameter names of the declarations around `node`; they hide a same-named alias. */
 function typeParameterNames(node: ts.Node): Set<string> {
   const names = new Set<string>();
@@ -5555,6 +5578,39 @@ describe("architecture", () => {
     ]);
     expect(await inFixture(files, slackExports)).toEqual({
       "a/slack-thing.ts": 7,
+    });
+  });
+
+  test("E6: no product file gains an error class with no member", async () => {
+    expect(
+      baselineRatchet(
+        "E6",
+        await emptyErrorClasses(root),
+        baselineCounts("emptyErrorClasses"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("E6 counts a bare class of any *Error, a class expression too, and skips one with a member, another base and tests", async () => {
+    const files = {
+      "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
+      "packages/a/package.json": manifestOf("a"),
+      "packages/a/src/errors.ts": [
+        "class Gone extends Error {}",
+        "export class Refused extends TypeError {}",
+        "export class Late extends errors.ApiError {}",
+        "export const Inline = class extends Error {};",
+        "class Carries extends Error { constructor(readonly v: number) { super(); } }",
+        "class Named extends Error { override name = 'Named'; }",
+        "class Plain extends Base {}",
+        "class Bare {}",
+        "const text = 'class Fake extends Error {}';",
+      ].join("\n"),
+      "packages/a/src/errors.test.ts": "class InTest extends Error {}",
+      "packages/a/src/test-support/fake.ts": "class InSupport extends Error {}",
+    };
+    expect(await inFixture(files, emptyErrorClasses)).toEqual({
+      "packages/a/src/errors.ts": 4,
     });
   });
 

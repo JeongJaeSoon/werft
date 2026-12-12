@@ -22,6 +22,7 @@ import {
   UNSETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 import { conversationCallOf, lockBudgetCall } from "./budget-accounts.ts";
 import {
   lockProviderExchange,
@@ -176,7 +177,7 @@ async function managerOf(
   )[0]?.id;
 }
 
-class OperatorGone extends Error {}
+const operatorGone = new TxSignal("operator_gone");
 
 /**
  * Resolves each named reservation whose end is unknown, in a transaction of
@@ -282,7 +283,7 @@ export async function resolveUnknownBudget(
         ),
       );
     } catch (error) {
-      if (error instanceof OperatorGone) {
+      if (operatorGone.caught(error)) {
         return { outcome: "resolved", lines, stoppedAt: callId };
       }
       throw error;
@@ -310,7 +311,7 @@ async function resolveOneIn(
     .where(eq(budgetReservations.callId, callId));
   if (!named) return { callId, outcome: "not_found" };
   const operator = await managerOf(tx, named.workspaceId, input.by, true);
-  if (operator === undefined) throw new OperatorGone();
+  if (operator === undefined) throw operatorGone.abort();
   await lockProviderExchange(tx, callId);
   await lockBudgetCall(tx, callId);
   const conversationCallId = conversationCallIdSchema.safeParse(callId);

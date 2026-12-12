@@ -54,6 +54,11 @@ export type Baseline = {
    * with every route it documents.
    */
   lineCap: Readonly<Record<string, number>>;
+  /**
+   * E6: classes with no member at all that extend a name ending in "Error",
+   * per product file written from the repository root.
+   */
+  emptyErrorClasses: Readonly<Record<string, number>>;
 };
 
 export const baseline: Baseline = {
@@ -177,6 +182,26 @@ export const baseline: Baseline = {
     "packages/platform/src/sessions/session-service.ts": 1865,
     "packages/platform/src/workers/worker-gateway.ts": 3972,
   },
+  emptyErrorClasses: {
+    "apps/control-host/src/api/github-api-config.ts": 1,
+    "apps/control-host/src/api/github-link.ts": 2,
+    "apps/control-host/src/api/slack-config.ts": 1,
+    "apps/control-host/src/cli/budget-unknown.ts": 1,
+    "apps/control-host/src/cli/conversation-records.ts": 1,
+    "apps/control-host/src/cli/login-recovery.ts": 1,
+    "apps/control-host/src/cli/private-channel-sessions.ts": 1,
+    "apps/control-host/src/cli/slack-app.ts": 1,
+    "apps/control-host/src/cli/slack-inbound-payloads.ts": 1,
+    "apps/control-host/src/cli/slack-install.ts": 2,
+    "apps/control-host/src/cli/slack-interaction-sign.ts": 1,
+    "apps/control-host/src/cli/slack-notice.ts": 1,
+    "apps/control-host/src/ingest/otlp-json.ts": 1,
+    "apps/egress-proxy/src/credential.ts": 1,
+    "apps/egress-proxy/src/request-bodies.ts": 2,
+    "packages/adapters/chat/slack/src/slack-oidc.ts": 2,
+    "packages/platform/src/conversations/conversation-read-tools.ts": 1,
+    "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
+  },
 };
 
 /**
@@ -209,6 +234,7 @@ export const dbRootFiles: readonly string[] = [
   "packages/db/src/sql-literals.ts",
   "packages/db/src/statement-rows.ts",
   "packages/db/src/succeeded-receipt.ts",
+  "packages/db/src/tx-abort.ts",
 ];
 
 /**
