@@ -117,6 +117,7 @@ import {
 } from "../checkpoints/index.ts";
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 import type {
+  CheckpointChanges,
   CheckpointOutputObject,
   CheckpointVerifier,
 } from "../checkpoints/ports/checkpoint-verifier.ts";
@@ -780,10 +781,9 @@ function fallbackOnWire(fallback: RestoreFallback) {
 export function createWorkerGateway(deps: {
   work: WorkerUnitOfWork;
   catalog: SessionCatalog;
-  // The engines this build installs: a worker of another (an older image)
-  // is bound to nothing, and so is a session of a runtime none of them
-  // runs; a token an older replica gave one is handed no input. Absent, any
-  // engine is.
+  // The engines this build installs: a worker of another (an older image) is
+  // bound to nothing, and so is a session of a runtime none of them runs; a
+  // token an older replica gave one is handed no input. Absent, any engine is.
   engines?: readonly InstalledEngine[];
   checkpoints: CheckpointVerifier;
   // Absent when no object store is configured; see CheckpointProtocol.
@@ -1872,13 +1872,12 @@ export function createWorkerGateway(deps: {
         );
   }
 
-  // A metered call's token, bound to the exchange that first presents it;
-  // null for any other token, and for one that is unknown, expired, used up
-  // or bound to another exchange, which the session route then refuses as
-  // any token it does not know. The gate of the token's prefix holds the
-  // call's account, as it issued the token or as it grants the call; here
-  // is judged the token and, before the bind, the upstream its connection
-  // goes out on.
+  // A metered call's token, bound to the exchange that first presents it; null
+  // for any other token, and for one that is unknown, expired, used up or bound
+  // to another exchange, which the session route then refuses as any token it
+  // does not know. The gate of the token's prefix holds the call's account, as
+  // it issued the token or as it grants the call; here is judged the token and,
+  // before the bind, the upstream its connection goes out on.
   async function authorizedMeteredEgress(
     token: string,
     exchangeId: string | undefined,
@@ -2425,11 +2424,10 @@ export function createWorkerGateway(deps: {
             principal: { owner_scope: binding.ownerScope },
             egress_report: { kind: "egress_token", token: reportToken },
             restore: binding.restore,
-            // A replay can bind a session that has since spent its budget;
-            // its engine gets nothing to spend, and nextInput hands it no turn.
-            // An unmetered session gets no budget at all: the engine would
-            // price a model it does not know at a guessed rate and cut the
-            // turn on it.
+            // A replay can bind a session that has since spent its budget; its
+            // engine gets nothing to spend, and nextInput hands it no turn. An
+            // unmetered session gets no budget at all: the engine would price a
+            // model it does not know at a guessed rate and cut the turn on it.
             remaining_budget_usd: binding.unmetered
               ? null
               : Math.max(0, budget.costUsd - binding.costUsd),
@@ -2793,10 +2791,9 @@ export function createWorkerGateway(deps: {
         upstream,
       });
       if (request.purpose === "provider") {
-        // What a session has spent is metered here, a tool's direct calls
-        // with the engine's token included; a session past its
-        // limit gets no new provider exchange, and the proxy's regrant cuts
-        // an open one.
+        // What a session has spent is metered here, a tool's direct calls with
+        // the engine's token included; a session past its limit gets no new
+        // provider exchange, and the proxy's regrant cuts an open one.
         if (budgetExceeded(result, await budgetNow())) {
           throw new WorkerGatewayError(
             403,
@@ -2813,9 +2810,8 @@ export function createWorkerGateway(deps: {
         // attempt finishes the turn it holds, and is handed no other.
         if (connection === undefined || result.model === null) {
           if (result.model !== null) {
-            // Told to the session. The cut happens either way; a failed
-            // note must not turn it into a 500 the proxy would read as an
-            // outage.
+            // Told to the session. The cut happens either way; a failed note
+            // must not turn it into a 500 the proxy would read as an outage.
             await work
               .recordModelCutAtomic({
                 sessionId: result.sessionId,
@@ -3501,6 +3497,7 @@ export function createWorkerGateway(deps: {
       let checkpointOutputs: readonly CheckpointOutputObject[] | undefined;
       let checkpointOutputsDigest: string | null | undefined;
       let checkpointRuntime: RuntimeFingerprint | undefined;
+      let checkpointChanges: CheckpointChanges | undefined;
       if (request.checkpoint) {
         const checkpoint = request.checkpoint;
         const verdict = await checkpointInfrastructure(() =>
@@ -3534,6 +3531,7 @@ export function createWorkerGateway(deps: {
         checkpointOutputs = verdict.outputs;
         checkpointOutputsDigest = verdict.outputsDigest;
         checkpointRuntime = verdict.runtime;
+        checkpointChanges = verdict.changes;
       }
       // Verification is a network call that can outlast the lease, so the
       // fence is judged against the clock at commit time, not the one this
@@ -3550,6 +3548,7 @@ export function createWorkerGateway(deps: {
           ? {}
           : { checkpointOutputsDigest }),
         ...(checkpointRuntime === undefined ? {} : { checkpointRuntime }),
+        checkpointChanges,
         now: now(),
       });
       // Not awaited: naming the session must never hold up its turn.
@@ -3659,6 +3658,7 @@ export function createWorkerGateway(deps: {
           ...(verdict.runtime === undefined
             ? {}
             : { checkpointRuntime: verdict.runtime }),
+          checkpointChanges: verdict.changes,
         }),
       );
     },

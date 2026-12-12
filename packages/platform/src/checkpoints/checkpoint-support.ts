@@ -1,5 +1,6 @@
 import {
   type CheckpointManifest,
+  type CheckpointObjectStore,
   ignoredPathsKey,
   type ObjectRef,
   storedOutputs,
@@ -159,6 +160,85 @@ export function keepSet() {
         (entry.version !== undefined &&
           versions.has(JSON.stringify([entry.key, entry.version])))
       );
+    },
+  };
+}
+
+/** An object's bytes, or "over" as soon as it passes `limit`. */
+export async function readBounded(
+  objects: CheckpointObjectStore,
+  key: string,
+  version: string | undefined,
+  limit: number,
+): Promise<Uint8Array | "over" | undefined> {
+  const chunks = await objects.stream(key, version);
+  if (chunks === undefined) return undefined;
+  // Copied into one buffer of our own as it arrives: a store may refill the
+  // chunk it handed over, and keeping chunk after chunk would let a body
+  // split into tiny pieces cost far more than its bytes.
+  let kept = new Uint8Array(Math.min(limit, 64 * 1024));
+  let bytes = 0;
+  for await (const chunk of chunks) {
+    if (bytes + chunk.byteLength > limit) return "over";
+    if (bytes + chunk.byteLength > kept.byteLength) {
+      const grown = new Uint8Array(
+        Math.min(
+          limit,
+          Math.max(kept.byteLength * 2, bytes + chunk.byteLength),
+        ),
+      );
+      grown.set(kept.subarray(0, bytes));
+      kept = grown;
+    }
+    kept.set(chunk, bytes);
+    bytes += chunk.byteLength;
+  }
+  return kept.subarray(0, bytes);
+}
+
+/**
+ * The manifest as an `unversioned` deployment reads it: by key alone. The
+ * versions are dropped rather than honoured because a store that is not
+ * versioned the same way cannot answer them — a bucket restored from a backup
+ * gives every object a new version id — and a plan naming them would send the
+ * worker after versions that are not there.
+ */
+export function withoutVersions(
+  manifest: CheckpointManifest,
+): CheckpointManifest {
+  const strip = <T extends ObjectRef>(ref: T): T => {
+    const { version: _version, ...rest } = ref;
+    return rest as T;
+  };
+  const revision = (value: CheckpointManifest["transcripts"]["root"]) => ({
+    ...value,
+    parts: value.parts.map(strip),
+  });
+  return {
+    ...manifest,
+    ...(manifest.outputs === undefined
+      ? {}
+      : {
+          outputs: manifest.outputs.map((output) =>
+            "omitted" in output ? output : strip(output),
+          ),
+        }),
+    transcripts: {
+      root: revision(manifest.transcripts.root),
+      subagents: Object.fromEntries(
+        Object.entries(manifest.transcripts.subagents).map(([label, value]) => [
+          label,
+          revision(value),
+        ]),
+      ),
+    },
+    workspace: {
+      ...manifest.workspace,
+      ...(manifest.workspace.baseBundles === undefined
+        ? {}
+        : { baseBundles: manifest.workspace.baseBundles.map(strip) }),
+      bundle: strip(manifest.workspace.bundle),
+      untracked: manifest.workspace.untracked.map(strip),
     },
   };
 }
