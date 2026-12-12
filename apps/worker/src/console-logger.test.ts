@@ -194,22 +194,23 @@ describe("the worker's console log", () => {
         for (const value of held) expect(text).not.toContain(value);
       });
 
-      test("the code carries no held value, and the code and kind are masked by the log rules", () => {
+      test("the code and kind carry no held value, and both are masked by the log rules", () => {
         const { lines, scrubbed } = wrapped();
 
         scrubbed.error("worker.failed", {
           error: Object.assign(new Error("push refused"), {
-            name: "PushError Bearer abc123",
+            name: `PushError ${held[1]} Bearer abc123`,
             code: `E_${held[0]} Bearer abc123`,
           }),
         });
 
         expect(lines[0]?.error).toMatchObject({
-          kind: "PushError Bearer [REDACTED]",
+          kind: "PushError [REDACTED] Bearer [REDACTED]",
           code: "E_[REDACTED] Bearer [REDACTED]",
         });
         const text = JSON.stringify(lines);
         expect(text).not.toContain(held[0] as string);
+        expect(text).not.toContain(held[1] as string);
         expect(text).not.toContain("abc123");
       });
     });
