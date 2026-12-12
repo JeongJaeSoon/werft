@@ -2857,6 +2857,13 @@
       "when": 1797073827229,
       "tag": "0502_attempt_release",
       "breakpoints": true
+    },
+    {
+      "idx": 503,
+      "version": "7",
+      "when": 1797075080799,
+      "tag": "0503_connection_model_billing",
+      "breakpoints": true
     }
   ]
 }

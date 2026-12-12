@@ -3,7 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSchedulerStore,
@@ -123,6 +123,7 @@ describe("launch drain", () => {
     expect(await store.requestDrain(ref, 60_000)).toEqual({
       busy: true,
       overdue: false,
+      requestedForMs: expect.any(Number),
     });
     const requestedAt = await drainRequestedAt(ref.executionId);
     expect(requestedAt).not.toBeNull();
@@ -152,6 +153,7 @@ describe("launch drain", () => {
     expect(await store.requestDrain(ref, 60_000)).toEqual({
       busy: false,
       overdue: false,
+      requestedForMs: expect.any(Number),
     });
   });
 
@@ -162,11 +164,13 @@ describe("launch drain", () => {
     expect(await store.requestDrain(ref, 60_000)).toEqual({
       busy: true,
       overdue: false,
+      requestedForMs: expect.any(Number),
     });
     expect((await gateway.nextInput(principal, scope)).input).toBeNull();
     expect(await store.requestDrain(ref, 60_000)).toEqual({
       busy: false,
       overdue: false,
+      requestedForMs: expect.any(Number),
     });
     const [session] = await db
       .select({
@@ -190,7 +194,27 @@ describe("launch drain", () => {
     expect(await store.requestDrain(ref, 60_000)).toEqual({
       busy: true,
       overdue: true,
+      requestedForMs: expect.any(Number),
     });
+  });
+
+  test("a drain with no deadline is never overdue, and says how long ago it was first asked for", async () => {
+    const { ref, principal, scope } = await claimedSession();
+    expect((await gateway.nextInput(principal, scope)).input).not.toBeNull();
+    const store = schedulerStore();
+    await store.requestDrain(ref, null);
+    // Past the longest turn time a worker may have (604,800 s) and its 5 minutes.
+    await db
+      .update(workerLaunches)
+      .set({ drainRequestedAt: sql`clock_timestamp() - interval '8 days'` })
+      .where(eq(workerLaunches.executionId, ref.executionId));
+    const waiting = await store.requestDrain(ref, null);
+    expect(waiting?.busy).toBe(true);
+    expect(waiting?.overdue).toBe(false);
+    expect(waiting?.requestedForMs).toBeGreaterThanOrEqual(691_200_000);
+    expect(waiting?.requestedForMs).toBeLessThan(691_260_000);
+    // The same request under a deadline is long overdue.
+    expect((await store.requestDrain(ref, 60_000))?.overdue).toBe(true);
   });
 
   test("a launch with no binding, or asked to go, is not drained", async () => {

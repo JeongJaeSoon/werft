@@ -711,7 +711,7 @@ export function createPostgresSchedulerStore(
 
     async requestDrain(
       ref: ExecutionRef,
-      deadlineMs: number,
+      deadlineMs: number | null,
     ): Promise<DrainState | null> {
       return db.transaction(async (tx) => {
         // The launch row first, as a claim takes it, then the session a
@@ -763,7 +763,11 @@ export function createPostgresSchedulerStore(
           })
           .where(eq(workerLaunches.executionId, ref.executionId))
           .returning({
-            overdue: sql<boolean>`${workerLaunches.drainRequestedAt} + ${deadlineMs} * interval '1 millisecond' <= ${DB_NOW}`,
+            overdue:
+              deadlineMs === null
+                ? sql<boolean>`false`
+                : sql<boolean>`${workerLaunches.drainRequestedAt} + ${deadlineMs} * interval '1 millisecond' <= ${DB_NOW}`,
+            requestedForMs: sql<number>`floor(extract(epoch from ${DB_NOW} - ${workerLaunches.drainRequestedAt}) * 1000)::float8`,
           });
         // A worker waiting in nextInput is told now, not at its next
         // interval; only the pass that first asks says so.
@@ -792,6 +796,7 @@ export function createPostgresSchedulerStore(
         return {
           busy: open.length > 0 || startingUp,
           overdue: requested?.overdue === true,
+          requestedForMs: requested?.requestedForMs ?? 0,
         };
       });
     },

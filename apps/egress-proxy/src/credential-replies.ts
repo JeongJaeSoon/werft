@@ -1,0 +1,152 @@
+import { s3Error } from "./credential-bodies.ts";
+import {
+  BUDGET_EXCEEDED,
+  BUDGET_EXCEEDED_ERROR_CODE,
+  BUILTIN_RETRY_AFTER_SECONDS,
+  TURN_STOPPED,
+  UNDECIDED_RETRY_AFTER_SECONDS,
+} from "./credential-constants.ts";
+import type { ProxyLogger } from "./logger.ts";
+import { undecidedMessage } from "./provider-line-hold.ts";
+import type { EgressPurpose } from "./purposes.ts";
+import { BodyTooLargeError } from "./request-bodies.ts";
+
+/** The answers the credential routes give in place of an upstream's. */
+export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
+  function reply(
+    status: number,
+    message: string,
+    purpose?: EgressPurpose,
+  ): Response {
+    if (purpose === "object_store") return s3Error(status, message);
+    return new Response(`${message}\n`, {
+      status,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  }
+
+  // Retryable, and said so: the client's own retry sends the same request.
+  function retryLater(purpose: EgressPurpose, message: string): Response {
+    const response = reply(503, message, purpose);
+    response.headers.set("retry-after", String(UNDECIDED_RETRY_AFTER_SECONDS));
+    return response;
+  }
+
+  function undecidedReply(
+    purpose: EgressPurpose,
+    answer: { reasonCode?: string; retryAfterSeconds?: number } = {},
+  ): Response {
+    // The operator's status names the cause.
+    const response = retryLater(purpose, undecidedMessage(answer.reasonCode));
+    const after = answer.retryAfterSeconds;
+    if (after !== undefined) response.headers.set("retry-after", `${after}`);
+    return response;
+  }
+
+  function stalledReply(
+    purpose: EgressPurpose,
+    fields: Record<string, unknown>,
+  ): Response {
+    logger.warn("Credential route request body stalled", fields);
+    const response = retryLater(
+      purpose,
+      "request body stalled; retry in a few seconds",
+    );
+    // The rest of that body is still owed on this connection: a request
+    // sent after it would be read as the body's remainder.
+    response.headers.set("connection", "close");
+    return response;
+  }
+
+  /**
+   * A body larger than its whole room, which an operator set under the
+   * route's largest body: no wait lets it in.
+   */
+  function crowded(purpose: EgressPurpose, fields: Record<string, unknown>) {
+    logger.warn("Credential exchange answered 503: body bytes in flight", {
+      purpose,
+      ...fields,
+    });
+    return unread(retryLater(purpose, "too many request bytes in flight"));
+  }
+
+  // Given up unread: the body is still on its way, and a request sent after
+  // it would be read as its remainder.
+  function unread(answer: Response): Response {
+    answer.headers.set("connection", "close");
+    return answer;
+  }
+
+  /** The answer to a body given up for its own size. */
+  function bodyRefused(
+    error: unknown,
+    purpose: EgressPurpose,
+  ): Response | null {
+    return error instanceof BodyTooLargeError
+      ? reply(413, "request body too large", purpose)
+      : null;
+  }
+
+  function builtinUnavailable(): Response {
+    return new Response(
+      "the control plane is unreachable, probably restarting; retry the tool call in a few seconds\n",
+      {
+        status: 503,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "retry-after": String(BUILTIN_RETRY_AFTER_SECONDS),
+        },
+      },
+    );
+  }
+
+  // A refusal in the called API's error shape, so the engine shows why. Its
+  // cause is named in `details.error_code`: the engine reads a 403 that names
+  // none as a gateway refusing its safety-check beta, sends the call again
+  // without it, and that engine process stops asking the server to judge
+  // auto mode's actions.
+  function messagesRefusal(message: string, errorCode: string): Response {
+    return Response.json(
+      {
+        type: "error",
+        error: {
+          type: "permission_error",
+          message,
+          details: { error_code: errorCode },
+        },
+      },
+      { status: 403 },
+    );
+  }
+
+  // The turn's reason comes from the session's spend at finalize, not from
+  // this text.
+  function budgetExceededReply(): Response {
+    return messagesRefusal(
+      `${BUDGET_EXCEEDED}: a cost or token limit, or a cost that cannot be counted, refused the call`,
+      BUDGET_EXCEEDED_ERROR_CODE,
+    );
+  }
+
+  // The worker reads nothing from it.
+  function turnStoppedReply(purpose: EgressPurpose): Response {
+    const message = `${TURN_STOPPED}: the turn this call is for was stopped`;
+    if (purpose !== "provider") return reply(403, message, purpose);
+    return messagesRefusal(message, TURN_STOPPED);
+  }
+
+  return {
+    reply,
+    retryLater,
+    undecidedReply,
+    stalledReply,
+    crowded,
+    unread,
+    bodyRefused,
+    builtinUnavailable,
+    budgetExceededReply,
+    turnStoppedReply,
+  };
+}
+
+export type Reply = ReturnType<typeof createCredentialReplies>["reply"];

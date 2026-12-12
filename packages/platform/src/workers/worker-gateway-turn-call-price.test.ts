@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ConnectionNetwork } from "../catalog/index.ts";
+import type { CatalogConnection, ConnectionNetwork } from "../catalog/index.ts";
 import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
 import { CONVERSATION_TURN_PERMIT_TOKEN_PREFIX } from "../conversations/conversation-calls.ts";
 import type { ConversationCallStore } from "../conversations/ports/conversation-call-store.ts";
@@ -20,7 +20,10 @@ const EXCHANGE = "5d0c9a8b-7e6f-4a3b-9c2d-1e0f9a8b7c6d";
 const CALL = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b";
 const UNPRICED = "gemma4-local";
 
-function turnCall(network: ConnectionNetwork) {
+function turnCall(
+  network: ConnectionNetwork,
+  connection: Partial<CatalogConnection> = {},
+) {
   const issued: { pricedBy: string; unmetered: boolean }[] = [];
   const held: unknown[] = [];
   const calls = {
@@ -68,7 +71,11 @@ function turnCall(network: ConnectionNetwork) {
     work: {} as WorkerUnitOfWork,
     catalog: {
       connections: {
-        "conn-1": testConnection({ models: [UNPRICED], network }),
+        "conn-1": testConnection({
+          models: [UNPRICED],
+          network,
+          ...connection,
+        }),
       },
       repositories: {},
     },
@@ -103,4 +110,18 @@ test("on a private connection a turn's call for a model nothing prices is issued
   expect(await turn.ask()).toMatchObject({ call_id: CALL });
   expect(turn.issued).toEqual([{ pricedBy: "unmetered", unmetered: false }]);
   expect(turn.held).toHaveLength(1);
+});
+
+test("a turn's call of the one model its connection sets to none is issued as the operator's word, and one set back to per_token is not", async () => {
+  const zeroed = turnCall("private", {
+    billingOverrides: { [UNPRICED]: "none" },
+  });
+  expect(await zeroed.ask()).toMatchObject({ call_id: CALL });
+  expect(zeroed.issued).toEqual([{ pricedBy: "unmetered", unmetered: true }]);
+  const priced = turnCall("private", {
+    provider: { ...testConnection().provider, billing: "none" },
+    billingOverrides: { [UNPRICED]: "per_token" },
+  });
+  expect(await priced.ask()).toMatchObject({ call_id: CALL });
+  expect(priced.issued).toEqual([{ pricedBy: "unmetered", unmetered: false }]);
 });

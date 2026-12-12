@@ -411,7 +411,7 @@ integration("the provider exchange ledger under concurrent writers", () => {
       unknownPriceCalls: 0,
       unmetered: false,
       network: "public",
-      reserves: [RESERVE],
+      reserves: [{ ...RESERVE, unmetered: false }],
     });
   }, 20_000);
 });

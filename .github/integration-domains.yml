@@ -501,6 +501,7 @@ domains:
       - tests/docs-workspace-policy.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.
+      - tests/log-shape.
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.
