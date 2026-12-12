@@ -250,6 +250,59 @@ describe("/internal/worker", () => {
     expect(await response?.text()).toBe("");
   });
 
+  test("a next-input that fails with another error after its caller left is still an error", async () => {
+    let reached = false;
+    const waiting = createApiApp({
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, {
+          authenticate: async () => ({
+            kind: "session",
+            sessionId: crypto.randomUUID(),
+            attemptId: "att_1",
+            leaseEpoch: 1,
+            executionGeneration: 1,
+            authRevision: 0,
+          }),
+          async nextInput(
+            _principal: unknown,
+            _body: unknown,
+            gone: AbortSignal,
+          ) {
+            reached = true;
+            await new Promise((resolve) =>
+              gone.addEventListener("abort", resolve, { once: true }),
+            );
+            throw new Error("storage failed after the caller left");
+          },
+        } as unknown as WorkerGateway),
+    });
+    const caller = new AbortController();
+    const answered = waiting.request("/internal/worker/next-input", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        session_id: crypto.randomUUID(),
+        turn_id: null,
+        attempt_id: "att_1",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        wait_ms: 20_000,
+      }),
+      signal: caller.signal,
+    });
+    while (!reached) await Bun.sleep(1);
+    caller.abort();
+    const response = await Promise.race([
+      answered,
+      Bun.sleep(1_000).then(() => null),
+    ]);
+    expect(response?.status).toBe(500);
+  });
+
   test("a token the database cannot be asked about yet is a retryable 503, never 401", async () => {
     // What an API that restarted ahead of its database meets: PostgreSQL
     // answering that it is still starting up.
