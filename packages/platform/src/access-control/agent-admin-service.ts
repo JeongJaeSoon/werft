@@ -1,4 +1,5 @@
 import {
+  type AdminSubjectInactiveReason,
   type AgentAdminChangeResponse,
   type AgentAdminKind,
   type AgentAdminsView,
@@ -31,13 +32,47 @@ import {
   TEAM_NOT_FOUND,
 } from "./service-errors.ts";
 
-const NO_LONGER_ADMIN = () =>
-  new SessionServiceError(
-    "FORBIDDEN",
-    "The caller no longer holds agent.admin.manage",
-    undefined,
-    { reason_code: "role" },
-  );
+// What each refusal an agent admin store answers becomes, whichever write
+// answered it.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  subject_not_found: NOT_FOUND,
+  // The caller's role fell between the decision and the write.
+  actor_inactive: () =>
+    new SessionServiceError(
+      "FORBIDDEN",
+      "The caller no longer holds agent.admin.manage",
+      undefined,
+      { reason_code: "role" },
+    ),
+  team_not_found: TEAM_NOT_FOUND,
+  team_not_allowed: TEAM_NOT_ALLOWED,
+  team_holding: TEAM_HOLDING,
+  team_empty: (result: { agentIds: readonly string[] }) =>
+    MANAGING_TEAM_EMPTIED(result.agentIds),
+  last_admin: LAST_AGENT_ADMIN,
+  subject_inactive: (result: { reason: AdminSubjectInactiveReason }) =>
+    ADMIN_SUBJECT_INACTIVE(result.reason),
+  not_ownerless: AGENT_NOT_OWNERLESS,
+  subject_changing: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "The team's members kept changing while it was being named; try again",
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])(result as never);
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 // Who administers an agent: people and teams, named by a workspace admin or
 // one of the agent's admins (`agent.admin.manage`).
@@ -128,28 +163,22 @@ export function createAgentAdminService(deps: {
       // The store re-reads the actor's role in its transaction against these.
       managerRoles: lendsTeam ? teamManagerRoles : managerRoles,
     } as const;
-    const result = add ? await store.add(input) : await store.remove(input);
-    switch (result.outcome) {
-      case "not_found":
-        throw NOT_FOUND();
-      case "subject_not_found":
-        throw new SessionServiceError(
-          "NOT_FOUND",
-          kind === "users"
-            ? "No active member of this workspace has that user id"
-            : "No team in this workspace has that id",
-        );
-      case "actor_inactive":
-        throw NO_LONGER_ADMIN();
-      case "team_not_allowed":
-        throw TEAM_NOT_ALLOWED();
-      case "last_admin":
-        throw LAST_AGENT_ADMIN();
-      case "unchanged":
-        return { admins: adminsView(result.admins), receipt_id: null };
-      default:
-        return { admins: adminsView(result.admins), receipt_id: receiptId };
-    }
+    const result = accepted(
+      add ? await store.add(input) : await store.remove(input),
+      {
+        subject_not_found: () =>
+          new SessionServiceError(
+            "NOT_FOUND",
+            kind === "users"
+              ? "No active member of this workspace has that user id"
+              : "No team in this workspace has that id",
+          ),
+      },
+    );
+    return {
+      admins: adminsView(result.admins),
+      receipt_id: result.outcome === "unchanged" ? null : receiptId,
+    };
   }
 
   return {
@@ -178,31 +207,19 @@ export function createAgentAdminService(deps: {
       await onAgent(caller, agentId);
       const { userId, workspaceId } = personOf(caller);
       const receiptId = newId();
-      const result = await store.setManagingTeam({
-        actor: { principal: caller, workspaceId, userId },
-        receiptId,
-        agentId,
-        teamId,
-        managerRoles,
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "team_not_found":
-          throw TEAM_NOT_FOUND();
-        case "team_not_allowed":
-          throw TEAM_NOT_ALLOWED();
-        case "team_holding":
-          throw TEAM_HOLDING();
-        case "team_empty":
-          throw MANAGING_TEAM_EMPTIED(result.agentIds);
-        case "actor_inactive":
-          throw NO_LONGER_ADMIN();
-        case "unchanged":
-          return { agent: result.agent, receipt_id: null };
-        default:
-          return { agent: result.agent, receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.setManagingTeam({
+          actor: { principal: caller, workspaceId, userId },
+          receiptId,
+          agentId,
+          teamId,
+          managerRoles,
+        }),
+      );
+      return {
+        agent: result.agent,
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
     },
 
     /**
@@ -231,46 +248,36 @@ export function createAgentAdminService(deps: {
       await onOwnerless(caller);
       const { userId, workspaceId } = personOf(caller);
       const receiptId = newId();
-      const result = await store.assignOwnerless({
-        actor: { principal: caller, workspaceId, userId },
-        receiptId,
-        agentId,
-        subject: { kind: kind === "users" ? "user" : "team", id: subjectId },
-        managerRoles: ownerlessRoles,
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "subject_not_found":
-          throw new SessionServiceError(
-            "NOT_FOUND",
-            kind === "users"
-              ? "No member of this workspace has that user id"
-              : "No team in this workspace has that id",
-          );
-        case "subject_inactive":
-          throw ADMIN_SUBJECT_INACTIVE(result.reason);
-        case "not_ownerless":
-          throw AGENT_NOT_OWNERLESS();
-        case "subject_changing":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The team's members kept changing while it was being named; try again",
-          );
-        case "actor_inactive":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "The caller no longer holds agent.ownerless.manage",
-            undefined,
-            { reason_code: "role" },
-          );
-        default:
-          return {
-            agent: result.agent,
-            admins: adminsView(result.admins),
-            receipt_id: receiptId,
-          };
-      }
+      const result = accepted(
+        await store.assignOwnerless({
+          actor: { principal: caller, workspaceId, userId },
+          receiptId,
+          agentId,
+          subject: { kind: kind === "users" ? "user" : "team", id: subjectId },
+          managerRoles: ownerlessRoles,
+        }),
+        {
+          subject_not_found: () =>
+            new SessionServiceError(
+              "NOT_FOUND",
+              kind === "users"
+                ? "No member of this workspace has that user id"
+                : "No team in this workspace has that id",
+            ),
+          actor_inactive: () =>
+            new SessionServiceError(
+              "FORBIDDEN",
+              "The caller no longer holds agent.ownerless.manage",
+              undefined,
+              { reason_code: "role" },
+            ),
+        },
+      );
+      return {
+        agent: result.agent,
+        admins: adminsView(result.admins),
+        receipt_id: receiptId,
+      };
     },
 
     addAgentAdmin: (

@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { SkillRepositoryId } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   callerFor,
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
+import { SessionServiceError } from "../../access-control/service-errors.ts";
 import {
   GitHubAppCheckError,
   type GitHubAppCredential,
@@ -2763,4 +2765,274 @@ describe("GitHub's rate limit past a minute", () => {
     expect(rows.size).toBe(1);
     expect(rows.get(id)?.ref).toBe("main");
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const OTHER = crypto.randomUUID();
+  const HOLDERS = [
+    { id: crypto.randomUUID(), repository: "acme/a", sourceName: "a" },
+    { id: crypto.randomUUID(), repository: "acme/b", sourceName: "b" },
+  ];
+
+  type Method = "register" | "remove" | "setRef" | "setAccess" | "setSwitch";
+  type Answer = { receipt_id: string | null } | undefined;
+
+  /** Registers one repository, then lets `method`'s store write answer `result`. */
+  async function answered(
+    method: Method,
+    result: (row: SkillRepository) => Record<string, unknown>,
+  ): Promise<Answer> {
+    const all = setup();
+    const { repository, skills } = await all.service.register(caller(), {
+      url: URL,
+    });
+    const row = await all.store.find(WORKSPACE, repository.id);
+    if (row === null) throw new Error("not registered");
+    Object.assign(all.store, { [method]: async () => result(row) });
+    switch (method) {
+      case "register":
+        return all.service.register(caller(), { url: URL });
+      case "remove":
+        return all.service.remove(caller(), repository.id);
+      case "setRef":
+        all.state.refs.v2 = COMMIT_A;
+        return all.service.setRef(caller(), repository.id, "v2");
+      case "setAccess":
+        all.covering[1234] = {
+          id: 60,
+          suspendedAt: null,
+          permissions: { contents: "read" },
+        };
+        return all.service.setAccess(caller(), repository.id);
+      case "setSwitch": {
+        const [skill] = skills;
+        if (skill === undefined) throw new Error("no skill listed");
+        return all.service.setSwitch(caller(), repository.id, skill.id, false);
+      }
+    }
+  }
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+  const MISMATCH = error(
+    "VERSION_MISMATCH",
+    "The repository was removed, registered again or pointed at another ref since it was read, or a listing renamed the directory being switched on; read it again",
+    412,
+    { reason_code: "repository_changed", current_generation: 5 },
+  );
+  const REF_RACED = error(
+    "REVISION_CONFLICT",
+    "The repository changed while its ref was checked; send the change again",
+    409,
+    { reason_code: "repository_changed" },
+  );
+  const ACCESS_RACED = error(
+    "REVISION_CONFLICT",
+    "The repository changed while its installation was looked up; send the change again",
+    409,
+    { reason_code: "repository_changed" },
+  );
+  const REMOVED = error(
+    "BAD_REQUEST",
+    "The repository is removed; register it again to bring it back",
+    400,
+    { reason_code: "repository_removed" },
+  );
+  const LISTING_REFUSED = error(
+    "BAD_REQUEST",
+    "The listing check refuses this directory; its issues say why",
+    400,
+    { reason_code: "skill_listing_refused" },
+  );
+  const MISSING = error(
+    "BAD_REQUEST",
+    "The directory is gone from the repository",
+    400,
+    { reason_code: "skill_missing" },
+  );
+  const NAME_CONFLICT = (owner: "upload" | "github") =>
+    error(
+      "ALREADY_EXISTS",
+      "Another skill of the workspace holds this name; the one that had a version first keeps it",
+      409,
+      { reason_code: "skill_name_conflict", name_owner: owner },
+    );
+  const ALREADY = error(
+    "ALREADY_EXISTS",
+    "The workspace already follows that repository; change its ref instead",
+    409,
+    {
+      reason_code: "repository_already_registered",
+      skill_repository_id: OTHER,
+    },
+  );
+  const TAKEN_BY_NONE = error(
+    "ALREADY_EXISTS",
+    "Other repositories of the workspace hold both names this one's skills could start with",
+    409,
+    { reason_code: "source_name_taken", holders: [] },
+  );
+  const TAKEN = error(
+    "ALREADY_EXISTS",
+    "Other repositories of the workspace hold both names this one's skills could start with: acme/a (a), acme/b (b)",
+    409,
+    {
+      reason_code: "source_name_taken",
+      holders: HOLDERS.map((one) => ({
+        skill_repository_id: one.id,
+        repository: one.repository,
+        source_name: one.sourceName,
+      })),
+    },
+  );
+  const WRITTEN = { receipt_id: RECEIPT };
+  const KEPT = { receipt_id: null };
+
+  const ROWS: [Method, (row: SkillRepository) => object, unknown][] = [
+    [
+      "register",
+      (row) => ({ outcome: "registered", repository: row, receiptId: RECEIPT }),
+      WRITTEN,
+    ],
+    [
+      "register",
+      (row) => ({ outcome: "restored", repository: row, receiptId: RECEIPT }),
+      WRITTEN,
+    ],
+    [
+      "register",
+      () => ({ outcome: "already_registered", repository: { id: OTHER } }),
+      ALREADY,
+    ],
+    [
+      "register",
+      () => ({ outcome: "source_name_taken", holders: [] }),
+      TAKEN_BY_NONE,
+    ],
+    [
+      "register",
+      () => ({ outcome: "source_name_taken", holders: HOLDERS }),
+      TAKEN,
+    ],
+    ["register", () => ({ outcome: "actor_inactive" }), INACTIVE],
+    ["register", () => ({ outcome: "outranked" }), OUTRANKED],
+    [
+      "remove",
+      (row) => ({ outcome: "removed", repository: row, receiptId: RECEIPT }),
+      WRITTEN,
+    ],
+    ["remove", (row) => ({ outcome: "unchanged", repository: row }), KEPT],
+    ["remove", () => ({ outcome: "not_found" }), NOT_FOUND],
+    ["remove", () => ({ outcome: "actor_inactive" }), INACTIVE],
+    ["remove", () => ({ outcome: "outranked" }), OUTRANKED],
+    ...(["setRef", "setAccess"] as const).flatMap(
+      (method): [Method, (row: SkillRepository) => object, unknown][] => [
+        [
+          method,
+          (row) => ({
+            outcome: "updated",
+            repository: row,
+            receiptId: RECEIPT,
+          }),
+          WRITTEN,
+        ],
+        [method, (row) => ({ outcome: "unchanged", repository: row }), KEPT],
+        [
+          method,
+          () => ({ outcome: "changed" }),
+          method === "setRef" ? REF_RACED : ACCESS_RACED,
+        ],
+        [method, () => ({ outcome: "mismatch", current: 5 }), MISMATCH],
+        [method, () => ({ outcome: "not_found" }), NOT_FOUND],
+        [method, () => ({ outcome: "actor_inactive" }), INACTIVE],
+        [method, () => ({ outcome: "outranked" }), OUTRANKED],
+      ],
+    ),
+    [
+      "setSwitch",
+      () => ({ outcome: "updated", receiptId: RECEIPT, detached: [] }),
+      WRITTEN,
+    ],
+    ["setSwitch", () => ({ outcome: "unchanged" }), KEPT],
+    ["setSwitch", () => ({ outcome: "not_found" }), NOT_FOUND],
+    ["setSwitch", () => ({ outcome: "removed" }), REMOVED],
+    ["setSwitch", () => ({ outcome: "unavailable" }), LISTING_REFUSED],
+    ["setSwitch", () => ({ outcome: "missing" }), MISSING],
+    [
+      "setSwitch",
+      () => ({ outcome: "name_conflict", owner: "upload" }),
+      NAME_CONFLICT("upload"),
+    ],
+    [
+      "setSwitch",
+      () => ({ outcome: "name_conflict", owner: "github" }),
+      NAME_CONFLICT("github"),
+    ],
+    ["setSwitch", () => ({ outcome: "mismatch", current: 5 }), MISMATCH],
+    ["setSwitch", () => ({ outcome: "actor_inactive" }), INACTIVE],
+    ["setSwitch", () => ({ outcome: "outranked" }), OUTRANKED],
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    const shown = result({} as SkillRepository) as Record<string, unknown>;
+    const more = Array.isArray(shown.holders)
+      ? ` (${shown.holders.length} holders)`
+      : typeof shown.owner === "string"
+        ? ` (${shown.owner})`
+        : "";
+    test(`${method} → ${shown.outcome}${more}`, async () => {
+      let seen: unknown;
+      try {
+        const answer = await answered(
+          method,
+          result as (row: SkillRepository) => Record<string, unknown>,
+        );
+        seen =
+          answer === undefined ? answer : { receipt_id: answer.receipt_id };
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
+
+  // No write answers these: a kind the service does not know, or a name every
+  // object inherits, is no refusal, and the call answers nothing.
+  for (const method of [
+    "register",
+    "remove",
+    "setRef",
+    "setAccess",
+    "setSwitch",
+  ] as const) {
+    for (const outcome of ["no_such_outcome", "toString"]) {
+      test(`${method} → ${outcome} answers nothing`, async () => {
+        expect(await answered(method, () => ({ outcome }))).toBeUndefined();
+      });
+    }
+  }
 });
