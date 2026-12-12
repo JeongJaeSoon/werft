@@ -40,7 +40,6 @@ import {
   providerConnections,
   secretValues,
   settingsGeneration,
-  workspaces,
 } from "../schema.ts";
 import { writeSecretInTx } from "../secrets/secret-values.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -49,6 +48,7 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   raiseSettingsGeneration,
   rebindCarriedPushes,
+  secretOwnerWorkspace,
 } from "./installation-settings.ts";
 import {
   insertReceipt,
@@ -69,15 +69,6 @@ function repositoryEntryOf(row: RepositoryRow): unknown {
     branch: row.branch,
     ...(auth === null ? {} : { auth }),
   };
-}
-
-async function firstWorkspace(tx: Database): Promise<string | null> {
-  const [workspace] = await tx
-    .select({ id: workspaces.id })
-    .from(workspaces)
-    .orderBy(asc(workspaces.createdAt), asc(workspaces.id))
-    .limit(1);
-  return workspace?.id ?? null;
 }
 
 /** Each stored value's last four characters, by `<kind>:<id>`. */
@@ -264,7 +255,7 @@ export function createPostgresSettingsDocumentStore(
     exportEntries() {
       return db.transaction(
         async (tx) => {
-          const last4 = await storedLast4(tx, await firstWorkspace(tx));
+          const last4 = await storedLast4(tx, await secretOwnerWorkspace(tx));
           const entries: SettingsEntries = {
             connections: {},
             connection_models: {},
@@ -418,7 +409,7 @@ async function importIn(
   if (actor !== null && !(await liveSettingsManager(tx, actor))) {
     return { outcome: "actor_inactive" as const };
   }
-  const workspaceId = await firstWorkspace(tx);
+  const workspaceId = await secretOwnerWorkspace(tx);
   const plan = planSettingsImport(entries, await existingIn(tx, workspaceId));
   if (plan.conflicts.length > 0) {
     return { ...plan, outcome: "refused" as const, receipt_ids: [] };
@@ -634,7 +625,7 @@ function consoleWrites(
     if (key === null) {
       throw new Error("the secret store is off: no value can be stored");
     }
-    const workspaceId = await firstWorkspace(tx);
+    const workspaceId = await secretOwnerWorkspace(tx);
     if (workspaceId === null) {
       throw new Error("no workspace yet to keep a stored value under");
     }
@@ -680,7 +671,7 @@ function consoleWrites(
             repositories:
               add.kind === "repository" ? { [add.id]: add.entry } : {},
           },
-          await existingIn(tx, await firstWorkspace(tx)),
+          await existingIn(tx, await secretOwnerWorkspace(tx)),
         );
         // Anything but one add: the id was ever taken, or a value is
         // already sealed under it.
@@ -738,7 +729,7 @@ function consoleWrites(
         if (
           held.disabled &&
           (owner.kind !== "connection" ||
-            (await storedLast4(tx, await firstWorkspace(tx))).has(
+            (await storedLast4(tx, await secretOwnerWorkspace(tx))).has(
               `connection:${owner.id}`,
             ))
         ) {
@@ -873,7 +864,7 @@ function consoleWrites(
             };
           }
         }
-        const values = await storedLast4(tx, await firstWorkspace(tx));
+        const values = await storedLast4(tx, await secretOwnerWorkspace(tx));
         if (!values.has(`connection:${id}`)) {
           return { outcome: "conflict" as const, reason: "needs_value" };
         }
@@ -913,7 +904,7 @@ function listRowsIn(
           )
           .returning({ definition: providerConnections.definition });
         if (row === undefined) return { outcome: "unchanged" as const };
-        const workspaceId = await firstWorkspace(tx);
+        const workspaceId = await secretOwnerWorkspace(tx);
         // Before bootstrap there is no workspace to keep a receipt for.
         if (workspaceId === null) {
           return { outcome: "carried" as const, receiptId: null };
@@ -948,7 +939,7 @@ function listRowsIn(
     listRows(kind) {
       return db.transaction(
         async (tx) => {
-          const last4 = await storedLast4(tx, await firstWorkspace(tx));
+          const last4 = await storedLast4(tx, await secretOwnerWorkspace(tx));
           const value = (id: string) => last4.get(`${kind}:${id}`) ?? null;
           switch (kind) {
             case "connection":

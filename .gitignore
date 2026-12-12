@@ -3,7 +3,6 @@ node_modules/
 .env.*
 !.env.example
 dist/
-dist-demo/
 build/
 coverage/
 *.tsbuildinfo

@@ -6,6 +6,7 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   createSessionResponseSchema,
+  listSessionCheckpointsResponseSchema,
   listSessionOutputsResponseSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -162,7 +163,10 @@ integration("session outputs over HTTP on PostgreSQL", () => {
         registerSessionRoutes(router, sessions);
         registerSessionOutputRoutes(
           router,
-          createSessionOutputService({ sessions, source }),
+          createSessionOutputService({
+            sessions,
+            source: { ...source, ...schema.createCheckpointHistorySource(db) },
+          }),
         );
       },
     });
@@ -340,13 +344,14 @@ integration("session outputs over HTTP on PostgreSQL", () => {
     );
   });
 
-  test("outside a private session's share, owner included, outputs answer what the session read does: 404", async () => {
+  test("outside a private session's share, owner included, outputs and checkpoints answer what the session read does: 404", async () => {
     for (const who of ["owner", "outsider"]) {
       const detail = await send("GET", `/v1/sessions/${sessionId}`, as(who));
       expect({ who, status: detail.status }).toEqual({ who, status: 404 });
       for (const path of [
         `/v1/sessions/${sessionId}/outputs`,
         `/v1/sessions/${sessionId}/outputs/out%2Freport.md`,
+        `/v1/sessions/${sessionId}/checkpoints`,
       ]) {
         const response = await send("GET", path, as(who));
         expect({ who, path, status: response.status }).toEqual({
@@ -380,12 +385,31 @@ integration("session outputs over HTTP on PostgreSQL", () => {
   });
 
   test("a session that does not exist is 404", async () => {
-    const response = await send(
+    for (const path of ["outputs", "checkpoints"]) {
+      const response = await send(
+        "GET",
+        `/v1/sessions/${crypto.randomUUID()}/${path}`,
+        as("creator"),
+      );
+      expect({ path, status: response.status }).toEqual({ path, status: 404 });
+      expect(await codeOf(response)).toBe("NOT_FOUND");
+    }
+  });
+
+  test("inside the share, the creator lists the checkpoints: none yet", async () => {
+    const listed = await send(
       "GET",
-      `/v1/sessions/${crypto.randomUUID()}/outputs`,
+      `/v1/sessions/${sessionId}/checkpoints`,
       as("creator"),
     );
-    expect(response.status).toBe(404);
-    expect(await codeOf(response)).toBe("NOT_FOUND");
+    expect(listed.status).toBe(200);
+    expect(
+      listSessionCheckpointsResponseSchema.parse(await listed.json()),
+    ).toEqual({
+      session_id: sessionId,
+      current_revision: null,
+      items: [],
+      next_cursor: null,
+    });
   });
 });

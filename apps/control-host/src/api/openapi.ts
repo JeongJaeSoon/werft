@@ -205,6 +205,10 @@ import {
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
+  listSessionCheckpointsQuerySchema,
+  listSessionCheckpointsResponseSchema,
+  listSessionCleanupsQuerySchema,
+  listSessionCleanupsResponseSchema,
   listSessionEgressDenialsQuerySchema,
   listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
@@ -220,6 +224,7 @@ import {
   listTeamsResponseSchema,
   listTurnsQuerySchema,
   listTurnsResponseSchema,
+  listTurnToolCallsResponseSchema,
   listUsableAgentsQuerySchema,
   listUsableAgentsResponseSchema,
   listWorkspaceSlackAppsResponseSchema,
@@ -340,6 +345,8 @@ import {
   resendDmMirrorResponseSchema,
   resolveSlackBindingRequestSchema,
   resolveSlackBindingResponseSchema,
+  restoreSessionCleanupParamsSchema,
+  restoreSessionCleanupResponseSchema,
   resumeSessionRequestSchema,
   resumeSessionResponseSchema,
   retryGitHubWebhookUpdatesRequestSchema,
@@ -524,6 +531,7 @@ const requestComponents = {
   ListMyTeamsQuery: listMyTeamsQuerySchema,
   ListMembersQuery: listMembersQuerySchema,
   ListTakeoversQuery: listTakeoversQuerySchema,
+  ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
   TimelineQuery: timelineQuerySchema,
   LimitsQuery: limitsQuerySchema,
@@ -537,6 +545,7 @@ const requestComponents = {
   UsageToolCallsQuery: usageToolCallsQuerySchema,
   PostSessionMessageRequest: postSessionMessageRequestSchema,
   ListTurnsQuery: listTurnsQuerySchema,
+  ListSessionCheckpointsQuery: listSessionCheckpointsQuerySchema,
   SearchSlackChannelsQuery: searchSlackChannelsQuerySchema,
   LookupSlackChannelsQuery: lookupSlackChannelsQuerySchema,
   PostSessionAnswerRequest: postSessionAnswerInputSchema,
@@ -665,6 +674,8 @@ const responseComponents = {
   SetSessionShareResponse: setSessionShareResponseSchema,
   AuditReadResponse: auditReadResponseSchema,
   ListAdminSessionsResponse: listAdminSessionsResponseSchema,
+  ListSessionCleanupsResponse: listSessionCleanupsResponseSchema,
+  RestoreSessionCleanupResponse: restoreSessionCleanupResponseSchema,
   StartSlackLinkResponse: startSlackLinkResponseSchema,
   SlackLinkCallbackResponse: slackLinkCallbackResponseSchema,
   ListLinkedAccountsResponse: listLinkedAccountsResponseSchema,
@@ -799,6 +810,8 @@ const responseComponents = {
   UsageToolCallsResponse: usageToolCallsResponseSchema,
   SessionUsageResponse: sessionUsageResponseSchema,
   ListSessionOutputsResponse: listSessionOutputsResponseSchema,
+  ListSessionCheckpointsResponse: listSessionCheckpointsResponseSchema,
+  ListTurnToolCallsResponse: listTurnToolCallsResponseSchema,
   ListAgentsResponse: listAgentsResponseSchema,
   CountAgentsResponse: countAgentsResponseSchema,
   ListAchievementCategoriesResponse: listAchievementCategoriesResponseSchema,
@@ -2311,7 +2324,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Audit log",
     summary: "List or export the workspace's audit log (admin only)",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The last line is `{"kind":"end","rows":N,"truncated":bool,"next_cursor":…}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the export ran 10 minutes) and resumes with the `cursor` of the last row received. One export holds at most 100,000 rows; past that `truncated` is true and `next_cursor` continues it. One export per workspace runs at a time.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.',
     scope: "read",
     // An API key reaches the policy, which refuses it whatever its scopes
     // and records the refusal.
@@ -2322,7 +2335,7 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "ListAuditEventsResponse",
       ndjson: "AuditExportLine",
       description:
-        "One page of audit rows, or with `Accept: application/x-ndjson` the export: one row per line and the end line last.",
+        "One page of audit rows, or with `Accept: application/x-ndjson` the export: any waiting lines first, then one row per line and the end line last.",
       example: {
         items: [
           {
@@ -2350,11 +2363,7 @@ export const API_ROUTE_DECLARATIONS = [
         retention_start: "2026-08-22T06:51:25.000000Z",
       },
     },
-    errors: [400, 401, 403, 429, 503],
-    errorNotes: {
-      RATE_LIMITED:
-        "An export of this workspace is already running; `Retry-After` is 60.",
-    },
+    errors: [400, 401, 403, 503],
   },
   {
     method: "get",
@@ -4636,6 +4645,69 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 503],
   },
   {
+    method: "get",
+    path: "/v1/admin/session-cleanups",
+    operationId: "listSessionCleanups",
+    tag: "Admin",
+    summary: "The sessions the unused-session cleanup told, hid or put off",
+    description:
+      "Admins. `state=notified` lists the sessions told they go, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those being purged, soonest purge first; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/admin/session-cleanups/{session_id}/restore` can still bring a session back. `title` is null for a session behind a private channel or a DM. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.",
+    auth: "session",
+    query: "ListSessionCleanupsQuery",
+    success: {
+      status: 200,
+      schema: "ListSessionCleanupsResponse",
+      description: "One page of the list asked for, and the counts.",
+      example: {
+        counts: { notified: 1, deleted: 0, purging: 0, purged: 3, deferred: 0 },
+        items: [
+          {
+            session_id: EXAMPLE_SESSION_ID,
+            state: "notified",
+            title: "Fix the flaky checkout test",
+            agent_id: EXAMPLE_AGENT_ID,
+            requested_by_user_id: EXAMPLE_USER_ID,
+            slack_permalink: null,
+            last_used_at: "2026-08-02T09:00:00Z",
+            notified_at: "2026-11-02T09:00:00Z",
+            delete_after: "2026-11-09T09:00:00Z",
+            slack_notice: "sent",
+            deleted_at: null,
+            purge_after: null,
+            restorable: false,
+            deferred_at: null,
+            deferred_reason: null,
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/session-cleanups/{session_id}/restore",
+    operationId: "restoreSessionCleanup",
+    tag: "Admin",
+    summary: "Bring back a session the unused-session cleanup hid",
+    description:
+      "Admins, signed in. Brings back, as it was, a session the cleanup deleted, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not deleted (told only, being purged or purged), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "RestoreSessionCleanupResponse",
+      description: "The session is back, since `restored_at`.",
+      example: {
+        session_id: EXAMPLE_SESSION_ID,
+        state: "restored",
+        restored_at: "2026-11-12T10:30:00Z",
+      },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/admin/sessions/{id}/terminate",
     operationId: "adminTerminateSession",
@@ -4793,6 +4865,73 @@ export const API_ROUTE_DECLARATIONS = [
     },
   },
   {
+    method: "get",
+    path: "/v1/sessions/{id}/checkpoints",
+    operationId: "listSessionCheckpoints",
+    tag: "Sessions",
+    summary: "The session's checkpoints and what each changed",
+    description:
+      "Lists the session's committed checkpoints newest first, `limit` per page (default 20, at most 50); pass `next_cursor` back as `cursor` for the next page. Each names the revision it was built on (`parent_revision`, null for the first of a history: the session's first, or the first after start_fresh), the turn and attempt that committed it (null on checkpoints from before attempts were recorded), and whether it is the session's `current` one, `retired` by a start_fresh, or `collected` (its stored objects removed; it can no longer be restored). `changes` is what the checkpoint's workspace changed against its parent, or against the commit the branch shares with its upstream for the first of a history, as git counted it when the control plane verified the checkpoint: `files_changed`, `additions` and `deletions` count every file, `files` names up to 200 of them and `more_files` says how many it leaves out. A binary file has null counts. A file git does not track counts as added with null counts (`untracked: true`) and adds nothing to the line totals. A rename is one file with `previous_path`. Paths longer than 512 characters are cut. `changes` is null when nothing was counted: a session without a repository, a count that failed or ran out of time, a base that could not be read, or a checkpoint from before counting began. Reading changes nothing.",
+    scope: "read",
+    query: "ListSessionCheckpointsQuery",
+    success: {
+      status: 200,
+      schema: "ListSessionCheckpointsResponse",
+      description: "One page of the session's checkpoints.",
+      example: {
+        session_id: EXAMPLE_SESSION_ID,
+        current_revision: 3,
+        items: [
+          {
+            revision: 3,
+            parent_revision: 2,
+            turn_id: "4",
+            attempt_id: "att_01",
+            committed_at: "2026-10-11T08:20:00Z",
+            model: "claude-sonnet-5-5",
+            current: true,
+            retired: false,
+            collected: false,
+            changes: {
+              files_changed: 3,
+              additions: 42,
+              deletions: 7,
+              files: [
+                {
+                  path: "src/api.ts",
+                  previous_path: null,
+                  additions: 40,
+                  deletions: 7,
+                  binary: false,
+                  untracked: false,
+                },
+                {
+                  path: "docs/logo.png",
+                  previous_path: null,
+                  additions: null,
+                  deletions: null,
+                  binary: true,
+                  untracked: false,
+                },
+                {
+                  path: "src/routes.ts",
+                  previous_path: "src/router.ts",
+                  additions: 2,
+                  deletions: 0,
+                  binary: false,
+                  untracked: false,
+                },
+              ],
+              more_files: 0,
+            },
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 404, 503],
+  },
+  {
     method: "post",
     path: "/v1/sessions/{id}/messages",
     operationId: "appendSessionMessage",
@@ -4899,6 +5038,55 @@ export const API_ROUTE_DECLARATIONS = [
             execution_generation: 1,
             started_at: "2026-10-11T08:00:05Z",
             ended_at: "2026-10-11T08:03:12Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 404, 503],
+    errorNotes: {
+      NOT_FOUND: "Also when `turn_id` names no turn of the session.",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/turns/{turn_id}/tool-calls",
+    operationId: "listSessionTurnToolCalls",
+    tag: "Messages & turns",
+    summary: "The tool calls of one turn, one line each",
+    description:
+      "Lists the tool calls the turn's events record, oldest first, subagents' calls included, each once. Read from the events whenever asked; nothing is stored for it. `kind` is what the call did (`read`, `edit`, `run`, `search`, `web`), as the codec of the session's runtime tells it from the tool's name and input; a tool it does not know, an input it cannot read, or a session whose runtime no installed codec reads is `other` with a null `target`. `name` is the engine's own tool name. `target` is the one thing the call is about, cut at 200 characters: a file path, a search pattern or query, a URL without its login, query or fragment (also when it has no scheme), and for `run` only the command's name (its first word that is not a `NAME=value` setting; null when that word still holds an `=`), never the rest of the command line, which may carry a key. A turn whose Slack message was deleted keeps `kind` and `name` with a null `target`. `is_error` and `duration_ms` are null until the call's result arrives, and `is_error` stays null when the engine said neither; `duration_ms` runs from `started_at`, when the call was published, to its result. Whoever may read the turn (`GET /v1/sessions/{id}/turns/{turn_id}`) may read them and is refused alike. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListTurnToolCallsResponse",
+      description: "The turn's tool calls as its events stand now.",
+      example: {
+        session_id: EXAMPLE_SESSION_ID,
+        turn_id: "1",
+        items: [
+          {
+            kind: "read",
+            name: "Read",
+            target: "src/server.ts",
+            is_error: false,
+            started_at: "2026-10-11T08:00:07Z",
+            duration_ms: 42,
+          },
+          {
+            kind: "run",
+            name: "Bash",
+            target: "bun",
+            is_error: true,
+            started_at: "2026-10-11T08:00:09Z",
+            duration_ms: 5310,
+          },
+          {
+            kind: "other",
+            name: "TodoWrite",
+            target: null,
+            is_error: null,
+            started_at: "2026-10-11T08:00:15Z",
+            duration_ms: null,
           },
         ],
       },
@@ -11372,6 +11560,8 @@ function queryParameters(schema: JsonSchema, operation: string) {
 
 function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
+  if (path.startsWith("/v1/admin/session-cleanups/"))
+    return restoreSessionCleanupParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
   if (path.includes("{binding_id}")) return credentialBindingParamsSchema;
   if (path.startsWith("/v1/workspace/variables/{name}"))

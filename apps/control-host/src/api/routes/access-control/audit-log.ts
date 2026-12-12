@@ -1,8 +1,8 @@
 import {
-  AUDIT_EXPORT_MAX_ROWS,
   AUDIT_EXPORT_MEDIA_TYPE,
   type AuditExportEnd,
   type AuditExportRow,
+  type AuditExportWaiting,
   countAuditEventsQuerySchema,
   countAuditEventsResponseSchema,
   listAuditEventsQuerySchema,
@@ -10,27 +10,21 @@ import {
 } from "@werft-ai/contracts";
 import type { AuditLogPage, AuditLogService } from "@werft-ai/platform";
 import { stream } from "hono/streaming";
-import {
-  ApiHttpError,
-  type ApiRouter,
-  apiRoute,
-  jsonWithSchema,
-} from "../../app.ts";
+import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
 import { mapped, requireQuery } from "../errors.ts";
 
-// Export limits.
 const EXPORT_PAGE_ROWS = 500;
-const EXPORT_MAX_MS = 10 * 60_000;
 // As the session event stream: a credential check is good for this long,
 // the next starts halfway through, and a write blocked longer is a dead peer.
+// A waiting export also says again how many are ahead this often.
 const EXPORT_CHECK_MS = 15_000;
 
 export interface AuditLogRouteOptions {
-  maxRows?: number;
   pageRows?: number;
-  maxMs?: number;
   checkMs?: number;
 }
+
+type ExportTurn = { wake: () => void };
 
 function wantsExport(accept: string | undefined): boolean {
   return (accept ?? "")
@@ -43,12 +37,11 @@ export function registerAuditLogRoutes(
   service: AuditLogService,
   options: AuditLogRouteOptions = {},
 ) {
-  const maxRows = options.maxRows ?? AUDIT_EXPORT_MAX_ROWS;
   const pageRows = options.pageRows ?? EXPORT_PAGE_ROWS;
-  const maxMs = options.maxMs ?? EXPORT_MAX_MS;
   const checkMs = options.checkMs ?? EXPORT_CHECK_MS;
-  // One export per workspace in this process.
-  const exporting = new Set<string>();
+  // Each workspace's exports in this process, in arrival order: the first
+  // runs, the rest wait their turn.
+  const queues = new Map<string, ExportTurn[]>();
 
   apiRoute(router, "countAuditEvents", async (context) => {
     const query = requireQuery(context, countAuditEventsQuerySchema);
@@ -67,19 +60,23 @@ export function registerAuditLogRoutes(
     }
 
     const { cursor: after, limit: _limit, ...filter } = query;
-    // Decided (and recorded) before the slot check, so a refused caller's
-    // attempt is on record whatever else is running.
+    // Decided (and recorded) before the export joins the line, so a refused
+    // caller's attempt is on record whatever else is running.
     const exportPages = await mapped(() => service.startExport(caller, filter));
-    if (exporting.has(caller.ownerId)) {
-      context.header("Retry-After", "60");
-      throw new ApiHttpError(
-        429,
-        "RATE_LIMITED",
-        "An export of this workspace is already running",
-        true,
-      );
-    }
-    exporting.add(caller.ownerId);
+    const owner = caller.ownerId;
+    const order = queues.get(owner) ?? [];
+    queues.set(owner, order);
+    let wake = () => {};
+    const turn: ExportTurn = { wake: () => wake() };
+    order.push(turn);
+    // Those behind move up whether this one ended or gave up waiting.
+    const leave = () => {
+      const index = order.indexOf(turn);
+      if (index < 0) return;
+      order.splice(index, 1);
+      if (order.length === 0) queues.delete(owner);
+      for (const other of order) other.wake();
+    };
     const reauthenticate = context.get("reauthenticate");
     const startedAt = Date.now();
     const closed = new AbortController();
@@ -88,6 +85,7 @@ export function registerAuditLogRoutes(
       if (closed.signal.aborted) return;
       closed.abort(reason);
       onClose?.();
+      wake();
     };
 
     let verifiedUntil = startedAt + checkMs;
@@ -130,22 +128,18 @@ export function registerAuditLogRoutes(
         Math.max(0, verifiedUntil - Date.now() - checkMs / 2),
       );
     };
-    const deadline = setTimeout(() => closeWith("deadline"), maxMs);
     let finished = false;
     const finish = () => {
       finished = true;
       clearTimeout(watchdog);
-      clearTimeout(deadline);
-      exporting.delete(caller.ownerId);
+      leave();
     };
 
     // The first page is read before the response commits, so a bad cursor
     // or a storage outage is still an ordinary error.
     let first: AuditLogPage;
     try {
-      first = await mapped(() =>
-        exportPages.page(after, Math.min(pageRows, maxRows)),
-      );
+      first = await mapped(() => exportPages.page(after, pageRows));
     } catch (error) {
       closeWith("refused");
       finish();
@@ -181,8 +175,31 @@ export function registerAuditLogRoutes(
           clearTimeout(timer);
         }
       };
+      // Says how many go first each time that changes, and again every
+      // check while it does not, which is also when a lost credential shows.
+      let waited = false;
+      const waitTurn = async (): Promise<boolean> => {
+        for (;;) {
+          const ahead = order.indexOf(turn);
+          if (ahead === 0) return true;
+          waited = true;
+          const waiting: AuditExportWaiting = { kind: "waiting", ahead };
+          if (!(await write(waiting))) return false;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+            timer = setTimeout(resolve, checkMs);
+          });
+          clearTimeout(timer);
+          wake = () => {};
+          if (closed.signal.aborted) return false;
+        }
+      };
       try {
-        let page = first;
+        if (!(await waitTurn())) return;
+        // The first page's allow is as old as the wait: ask again.
+        let page = waited ? await exportPages.page(after, pageRows) : first;
+        if (closed.signal.aborted) return;
         let rows = 0;
         for (;;) {
           for (const [index, item] of page.items.entries()) {
@@ -193,23 +210,14 @@ export function registerAuditLogRoutes(
             if (!(await write(row))) return;
             rows += 1;
           }
-          const remaining = maxRows - rows;
-          if (page.next_cursor === null || remaining <= 0) {
-            const end: AuditExportEnd = {
-              kind: "end",
-              rows,
-              truncated: page.next_cursor !== null,
-              next_cursor: page.next_cursor,
-            };
+          if (page.next_cursor === null) {
+            const end: AuditExportEnd = { kind: "end", rows };
             await write(end);
             return;
           }
           // A refusal (demoted, removed) or a storage error ends the export
           // without its end line, which is how the reader knows.
-          page = await exportPages.page(
-            page.next_cursor,
-            Math.min(pageRows, remaining),
-          );
+          page = await exportPages.page(page.next_cursor, pageRows);
           if (closed.signal.aborted) return;
         }
       } catch {

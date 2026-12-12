@@ -4,11 +4,13 @@ import type {
   LostCheckpoints,
 } from "@werft-ai/db";
 import {
+  createCheckpointHistorySource,
   createPostgresCheckpointStore,
   createPostgresExtensionBundleStore,
 } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
+  type CheckpointHistorySource,
   type CheckpointProtocol,
   type CheckpointServiceDependencies,
   type CheckpointVerifier,
@@ -320,7 +322,7 @@ export type ApiCheckpoints = {
   verifier: CheckpointVerifier;
   protocol: CheckpointProtocol | undefined;
   pushSource: PushSource & PushBundleSource;
-  outputs: SessionOutputSource;
+  outputs: SessionOutputSource & CheckpointHistorySource;
 };
 
 /**
@@ -334,6 +336,8 @@ export function createApiCheckpoints(
   maxGitMemoryBytes?: number,
   maxCheckpointWorkspaceBytes?: CheckpointServiceDependencies["maxCheckpointWorkspaceBytes"],
 ): ApiCheckpoints {
+  // The rows say what each checkpoint changed whether or not a store is set.
+  const history = createCheckpointHistorySource(db);
   if (config === "disabled") {
     const disabled = {
       status: "unavailable",
@@ -351,6 +355,7 @@ export function createApiCheckpoints(
       outputs: {
         readOutputs: async () => ({ status: "none" }),
         openOutput: async () => ({ status: "missing" }),
+        listCheckpoints: history.listCheckpoints,
       },
     };
   }
@@ -371,7 +376,11 @@ export function createApiCheckpoints(
     verifier: serviceCheckpointVerifier(service),
     protocol: service,
     pushSource: service,
-    outputs: service,
+    outputs: {
+      readOutputs: service.readOutputs,
+      openOutput: service.openOutput,
+      listCheckpoints: history.listCheckpoints,
+    },
   };
 }
 

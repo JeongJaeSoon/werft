@@ -1861,7 +1861,7 @@ describe("attach_repository", () => {
 });
 
 describe("get_workflow_run", () => {
-  // Reading a run is the workflow-edit switch's (94S-2406).
+  // Reading a run is the workflow-edit switch's.
   const actionsOn = () =>
     harness({ github: github({ workflows: true }) as never });
 

@@ -12,7 +12,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, demo, ui-pack, sdk-pack-smoke]
+        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke]
       allow_parallel:
         description: 'Allow independent parallel manual runs for deliberate flake testing (uses extra minutes)'
         type: boolean
@@ -59,9 +59,8 @@ jobs:
     outputs:
       tests: ${{ steps.reuse.outputs.reused != '' && 'false' || steps.plan.outputs.tests }}
       product: ${{ steps.reuse.outputs.reused != '' && 'false' || steps.plan.outputs.product }}
-      # Judged one by one on a reused run, like helm: a PR plan may leave them
-      # out where a main push plans them, and then main still runs them.
-      demo: ${{ steps.reuse.outputs.demo == 'true' && 'false' || steps.plan.outputs.demo }}
+      # Judged one by one on a reused run, like helm: a PR plan may leave it
+      # out where a main push plans it, and then main still runs it.
       ui_pack: ${{ steps.reuse.outputs.ui_pack == 'true' && 'false' || steps.plan.outputs.ui_pack }}
       site: ${{ steps.plan.outputs.site }}
       quickstart: ${{ steps.reuse.outputs.reused != '' && 'false' || steps.plan.outputs.quickstart }}
@@ -241,7 +240,6 @@ jobs:
           QUICKSTART: ${{ steps.plan.outputs.quickstart }}
           HELM: ${{ steps.plan.outputs.helm }}
           K8S: ${{ steps.plan.outputs.k8s }}
-          DEMO: ${{ steps.plan.outputs.demo }}
           UI_PACK: ${{ steps.plan.outputs.ui_pack }}
           SDK_PACK: ${{ steps.sdk.outputs.run }}
           DOMAINS: ${{ steps.plan.outputs.domains }}
@@ -413,7 +411,7 @@ jobs:
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
-    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, demo, ui-pack, sdk-pack-smoke, workspace-quota, helm-chart, k8s-smoke, pages]
+    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, ui-pack, sdk-pack-smoke, workspace-quota, helm-chart, k8s-smoke, pages]
     if: >-
       always()
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
@@ -466,7 +464,6 @@ jobs:
                 "k8s-smoke": ($plan.k8s == "true"),
                 "docs": ($plan.site == "true"),
                 "pages": ($plan.site == "true"),
-                "demo": ($plan.demo == "true"),
                 "ui-pack": ($plan.ui_pack == "true"),
                 "sdk-pack-smoke": ($plan.sdk_pack == "true"),
                 "workspace-quota": ($plan.product == "true" and ($domains | index("docker") != null))
@@ -474,7 +471,7 @@ jobs:
             | (["all", "check"] | index($only) != null)
               and (.changes.result == "success")
               and all(.[]; .result == "success" or .result == "skipped")
-              and (["helm", "k8s", "sdk_pack", "site", "product", "demo", "ui_pack"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
+              and (["helm", "k8s", "sdk_pack", "site", "product", "ui_pack"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
               and ($domains | type == "array" and all(.[]; type == "string"))
               and ($expected | to_entries | all(.[];
                 $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
@@ -764,21 +761,6 @@ jobs:
           path: apps/docs/out
           retention-days: 1
 
-  # The read-only console demo mode, built on the placeholder fixture.
-  demo:
-    needs: [changes, main-push-delay]
-    if: >-
-      needs.changes.outputs.demo == 'true'
-      && contains(fromJSON('["all","demo"]'), github.event.inputs.only || 'all')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/bun-setup
-      - run: scripts/bun-install.sh --frozen-lockfile
-      - name: Static build
-        run: bun run --cwd apps/web build:demo
-
   # packages/ui as an outside app gets it: the built package, packed, installed
   # from the tarball into an empty Vite + React app with no Tailwind, which
   # must type-check with skipLibCheck off, build, and render a styled Button in
@@ -1065,14 +1047,6 @@ jobs:
       && contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # compose.core.yml reads it from the shell, so the guides still run as
-    # written. The demo seed in `scripts/local.sh up --fake-model` starts its
-    # sessions one at a time, and each waits for the next scheduler pass to
-    # launch its worker: at the default 5s, about 40s per seed, and the
-    # first guide seeds twice. Like tests/e2e/compose.yml's faster loop, it
-    # only shortens waits.
-    env:
-      SCHEDULER_INTERVAL_SEC: "1"
     strategy:
       fail-fast: false
       matrix:

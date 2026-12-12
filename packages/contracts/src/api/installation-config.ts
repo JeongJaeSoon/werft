@@ -321,6 +321,28 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(2).max(1024),
     default: CONVERSATION_CELLS_DEFAULT,
   },
+  /**
+   * How long a task an agent proposes on its own stays open for [Start]; a
+   * proposal keeps the time it was opened with. The default is the
+   * conversations rule's own, which this folder may not import. A proposal
+   * nobody started in thirty days is stale.
+   */
+  task_proposal_open_sec: {
+    schema: z
+      .number()
+      .int()
+      .min(60)
+      .max(30 * 24 * 60 * 60),
+    default: 24 * 60 * 60,
+  },
+  /**
+   * How many expired proposals one reconciler pass closes, one after
+   * another; the rest wait for the next pass.
+   */
+  task_proposals_closed_per_pass: {
+    schema: z.number().int().min(1).max(10_000),
+    default: 50,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -420,6 +442,10 @@ export const installationConfigEntriesSchema = z
     turn_yield_enabled: entrySchema(rule("turn_yield_enabled")),
     turn_yield_after_sec: entrySchema(rule("turn_yield_after_sec")),
     conversation_cells: entrySchema(rule("conversation_cells")),
+    task_proposal_open_sec: entrySchema(rule("task_proposal_open_sec")),
+    task_proposals_closed_per_pass: entrySchema(
+      rule("task_proposals_closed_per_pass"),
+    ),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -483,6 +509,10 @@ export const updateInstallationConfigRequestSchema = z
     turn_yield_enabled: rule("turn_yield_enabled").optional(),
     turn_yield_after_sec: rule("turn_yield_after_sec").optional(),
     conversation_cells: rule("conversation_cells").optional(),
+    task_proposal_open_sec: rule("task_proposal_open_sec").optional(),
+    task_proposals_closed_per_pass: rule(
+      "task_proposals_closed_per_pass",
+    ).optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

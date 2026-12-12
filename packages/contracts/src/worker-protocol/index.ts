@@ -110,6 +110,11 @@ export const checkpointRefSchema = z.object({
   manifest_version: objectVersionSchema.optional(),
 });
 
+// Retrying bootstrapClaim issues a new credential and revokes the previous
+// one, so two retries in flight at once can leave a worker holding the token
+// that lost. Before its first accepted call a worker that is answered 401
+// claims again: while the attempt has not used a token, the same binding
+// comes back with a working credential.
 export const bootstrapClaimRequestSchema = z
   .object({
     capabilities: workerCapabilitiesSchema.optional(),
@@ -136,13 +141,8 @@ export const bootstrapClaimRequestSchema = z
       .optional(),
   })
   .strict();
-// Retrying bootstrapClaim issues a new credential and revokes the previous
-// one, so two retries in flight at once can leave a worker holding the token
-// that lost. Before its first accepted call a worker that is answered 401
-// claims again: while the attempt has not used a token, the same binding
-// comes back with a working credential.
 
-// A capability for one of the egress proxy's credential routes
+// A capability for one of the egress proxy's credential routes,
 // never an upstream credential: the proxy asks the gateway what it stands
 // for on every request and injects the provider key or repository
 // credential itself. It lives exactly as long as the attempt's session
@@ -503,10 +503,10 @@ export const specDigestSchema = z
 // deadline as the database clock names it, for logs; no worker judges by it.
 export const leaseRemainingMsSchema = z.number().int().nonnegative();
 
-// The worker's lease clock when the launcher sets neither
-// WORKER_HEARTBEAT_INTERVAL_SEC nor WORKER_LEASE_SAFETY_MARGIN_SEC, which no
-// launcher does. The API refuses a HEARTBEAT_TTL_SEC that cannot cover both:
-// with less, every attempt gives its lease up at or near its first beat.
+// The worker's lease clock: how often it beats, and how long before the lease
+// runs out it gives the lease up. The API refuses a HEARTBEAT_TTL_SEC that
+// cannot cover both: with less, every attempt gives its lease up at or near
+// its first beat.
 // A beat that cannot renew — its session row held by another transaction —
 // costs the next one a whole interval, so the default lease's 20s budget
 // rides out a stall of that budget less one interval: 18s here. A database

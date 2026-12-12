@@ -123,7 +123,6 @@ const turn = (requester: object) => ({
 
 const READ_SCHEMAS: readonly ReadSchema[] = [
   {
-    // #2368
     name: "workspace settings",
     read: storedWorkspaceSettingsSchema,
     row: workspaceSettingsSchema.parse({}),
@@ -134,7 +133,6 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     write: workspaceSettingsSchema,
   },
   {
-    // #2373
     name: "agent GitHub settings row",
     read: storedAgentGitHubSettingsSchema,
     row: SETTINGS,
@@ -142,7 +140,6 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     write: agentGitHubSettingsInputSchema,
   },
   {
-    // #2373
     name: "session GitHub start snapshot",
     read: githubPolicyStartSchema,
     row: {
@@ -157,7 +154,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     ],
   },
   {
-    // #2373: the release id hashes the pin as stored.
+    // The release id hashes the pin as stored.
     name: "release pin",
     read: policyPinsSchema,
     row: { github: PIN },
@@ -166,7 +163,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     ],
   },
   {
-    // #2373: every switch grants, so one this build does not know is left out.
+    // Every switch grants, so one this build does not know is left out.
     name: "pin as a policy reads it",
     read: storedAgentGitHubSchema,
     row: PIN,
@@ -174,7 +171,6 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     write: agentGitHubInputSchema,
   },
   {
-    // #2385
     name: "receipt read",
     read: getReceiptResponseSchema,
     row: {
@@ -194,7 +190,6 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     write: receiptSchema,
   },
   {
-    // #2401
     name: "workspace MCP server",
     read: workspaceMcpServerSchema,
     row: {
@@ -234,7 +229,6 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     ],
   },
   {
-    // #2432, #2455
     name: "conversation turn page",
     read: listConversationTurnsResponseSchema,
     row: {
@@ -283,7 +277,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     ],
   },
   {
-    // #123: an event's payload is open, and a reader keeps what it does not know.
+    // An event's payload is open, and a reader keeps what it does not know.
     name: "session event",
     read: sessionEventSchema,
     row: { id: "41", event: "status", data: { phase: "running" } },

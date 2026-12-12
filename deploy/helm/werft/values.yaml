@@ -236,11 +236,6 @@ scheduler:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
-  intervalSec: 5
-  maxConsecutiveFailures: 3
-  # Above intervalSec + passTimeoutSec.
-  healthStaleSec: 200
-  passTimeoutSec: 180
   nodeSelector: {}
   tolerations: []
   affinity: {}
@@ -261,18 +256,13 @@ reconciler:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
-  intervalSec: 10
-  passTimeoutSec: 60
-  maxConsecutiveFailures: 3
-  healthStaleSec: 90
-  batchSize: 100
   nodeSelector: {}
   tolerations: []
   affinity: {}
   extraEnv: {}
 
-# Drains the Slack inbox, claiming rows for leaseSec at a time; one replica
-# is enough. It loads the api's catalog.
+# Drains the Slack inbox, claiming rows for 60s at a time; one replica is
+# enough. It loads the api's catalog.
 slack:
   enabled: true
   replicas: 1
@@ -281,13 +271,6 @@ slack:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
-  intervalSec: 2
-  passTimeoutSec: 60
-  maxConsecutiveFailures: 3
-  # Above intervalSec + passTimeoutSec.
-  healthStaleSec: 90
-  batchSize: 10
-  leaseSec: 60
   # How long a Slack row waits for its web input's post before it closes.
   inputHoldSec: 3600
   nodeSelector: {}

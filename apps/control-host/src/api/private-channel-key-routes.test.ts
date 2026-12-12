@@ -46,6 +46,7 @@ import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
+import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 
 // Answer 15, first part (94S-2000): a key, a person's or an agent's, reaches
@@ -93,6 +94,7 @@ const sessions: SessionAccess = {
   async originOf() {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
+  cleanedUp: async () => null,
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [
@@ -204,6 +206,10 @@ function app(reached: Record<string, unknown> = {}) {
           source: store("outputs"),
         }),
       );
+      registerTurnToolCallRoutes(router, {
+        authorization,
+        reader: store("reader"),
+      });
       registerSessionShareRoutes(
         router,
         createSessionShareService({
@@ -309,9 +315,11 @@ const ROUTES: Record<string, Call> = {
   getSessionUsage: {},
   listSessionOutputs: {},
   downloadSessionOutput: {},
+  listSessionCheckpoints: {},
   appendSessionMessage: { body: { message: "hello" } },
   listSessionTurns: {},
   getSessionTurn: {},
+  listSessionTurnToolCalls: {},
   continueSessionTurn: {},
   streamSessionEvents: {},
   listPendingRequests: {},
