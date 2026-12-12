@@ -1314,7 +1314,10 @@ integration("sessions API on PostgreSQL", () => {
     expect(spent.attention?.code).toBe("BUDGET_EXCEEDED");
     expect(reasonOf(spent)).toContain("its 1 USD cost limit;");
     expect(reasonOf(spent)).not.toContain("token");
-    expect(JSON.stringify(spent)).not.toContain("cost_usd");
+    // The amount is the session's own field, read as its usage reads it,
+    // never part of the attention.
+    expect(JSON.stringify(spent.attention)).not.toContain("cost_usd");
+    expect(spent.cost_usd).toBe("1.000000");
   }, 60_000);
 
   test("detail raises BUDGET_EXCEEDED once an unmetered session's tokens reach the limit, naming no dollar limit", async () => {

@@ -426,6 +426,7 @@ describe("a service key bound to an agent", () => {
           creatorUserId: null,
           creatorApiKeyId: startedBy,
         }),
+        cleanedUp: async () => null,
       },
     });
     const approve = async (id: string) =>

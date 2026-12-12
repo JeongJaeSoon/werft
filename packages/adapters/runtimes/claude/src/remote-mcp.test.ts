@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import {
   type FakeMcp,
   sha256Hex,
@@ -206,5 +207,139 @@ describe("remoteMcpRelay", () => {
       tools: ["mcp__fake__whoami"],
     });
     await expect(engine.listTools()).rejects.toThrow();
+  });
+});
+
+describe("a relay request the egress proxy holds in its line", () => {
+  /**
+   * An MCP server whose `initialize` is answered only once released, as the
+   * proxy holds a request for its turn. It records each POST's method, and
+   * each request whose sender ended it.
+   */
+  function heldServer() {
+    const methods: string[] = [];
+    const ended: string[] = [];
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        if (request.method !== "POST") {
+          return new Response(null, { status: 405 });
+        }
+        const message = (await request.json()) as {
+          id?: number;
+          method: string;
+        };
+        methods.push(message.method);
+        if (message.id === undefined) {
+          return new Response(null, { status: 202 });
+        }
+        if (message.method === "initialize") {
+          request.signal.addEventListener("abort", () =>
+            ended.push(message.method),
+          );
+          await released;
+        }
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result:
+            message.method === "initialize"
+              ? {
+                  protocolVersion: LATEST_PROTOCOL_VERSION,
+                  capabilities: { tools: {} },
+                  serverInfo: { name: "held", version: "1" },
+                }
+              : {
+                  tools: [{ name: "whoami", inputSchema: { type: "object" } }],
+                },
+        });
+      },
+    });
+    return { server, port: server.port ?? 0, methods, ended, release };
+  }
+
+  async function engineThrough(port: number) {
+    const relay = remoteMcpRelay({
+      name: "held",
+      url: `http://127.0.0.1:${port}/mcp`,
+      token: "route-token-of-the-held-test",
+      tools: ["mcp__held__whoami"],
+    });
+    const [engineSide, relaySide] = InMemoryTransport.createLinkedPair();
+    await relay.instance.connect(relaySide);
+    const engine = new Client({ name: "engine", version: "1" });
+    await engine.connect(engineSide);
+    return engine;
+  }
+
+  /**
+   * Turns of the event loop for the sockets while the timers are fake, which
+   * stop `Bun.sleep` and every clock too, but not `setImmediate`.
+   */
+  async function until(done: () => boolean): Promise<void> {
+    for (let turn = 0; turn < 5_000 && !done(); turn++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  test("held past the SDK's 60 s, the listing sends one initialize and no cancellation, and goes once the line lets it", async () => {
+    const held = heldServer();
+    try {
+      const engine = await engineThrough(held.port);
+      jest.useFakeTimers();
+      const listing = engine.listTools(undefined, { timeout: 3_600_000 });
+      await until(() => held.methods.length === 1);
+
+      jest.advanceTimersByTime(61_000);
+      await until(() => held.methods.length > 1);
+      jest.advanceTimersByTime(238_000);
+      await until(() => held.methods.length > 1 || held.ended.length > 0);
+
+      expect(held.methods).toEqual(["initialize"]);
+      expect(held.ended).toEqual([]);
+      held.release();
+      expect((await listing).tools.map((tool) => tool.name)).toEqual([
+        "whoami",
+      ]);
+      expect(held.methods).toEqual([
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+      ]);
+    } finally {
+      jest.useRealTimers();
+      held.release();
+      await held.server.stop(true);
+    }
+  });
+
+  test("once 300 s are out, the held request's fetch is ended, nothing more is sent, and the listing fails", async () => {
+    const held = heldServer();
+    try {
+      const engine = await engineThrough(held.port);
+      jest.useFakeTimers();
+      const listing = engine.listTools(undefined, { timeout: 3_600_000 });
+      const failed = listing.then(
+        () => false,
+        () => true,
+      );
+      await until(() => held.methods.length === 1);
+
+      jest.advanceTimersByTime(300_000);
+      await until(() => held.ended.length === 1);
+      await until(() => held.methods.length > 1);
+
+      expect(held.ended).toEqual(["initialize"]);
+      expect(held.methods).toEqual(["initialize"]);
+      expect(await failed).toBe(true);
+    } finally {
+      jest.useRealTimers();
+      held.release();
+      await held.server.stop(true);
+    }
   });
 });

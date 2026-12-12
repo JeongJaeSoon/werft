@@ -1,4 +1,6 @@
 import {
+  CHECKPOINT_CHANGE_FILES_MAX,
+  CHECKPOINT_CHANGE_PATH_MAX,
   EGRESS_PURPOSE_VALUES,
   ENDED_ATTEMPT_STATES,
   EXECUTION_SEATS_BASIS_VALUES,
@@ -178,6 +180,47 @@ export const checkpointOutputs = pgTable(
       foreignColumns: [checkpoints.sessionId, checkpoints.revision],
     }),
     check("checkpoint_outputs_bytes_nonneg", sql`${table.bytes} >= 0`),
+  ],
+);
+
+// The files a revision changed, as its checkpoints row counted them, in the
+// order git listed them and at most CHECKPOINT_CHANGE_FILES_MAX of them. Only
+// names and counts, never content. They live as long as the checkpoint row:
+// collection deletes objects, not rows.
+export const checkpointFileChanges = pgTable(
+  "checkpoint_file_changes",
+  {
+    sessionId: uuid("session_id").notNull(),
+    revision: integer().notNull(),
+    position: integer().notNull(),
+    path: text().notNull(),
+    // The name before a rename git detected.
+    previousPath: text("previous_path"),
+    // Null for a binary file and an untracked one.
+    additions: integer(),
+    deletions: integer(),
+    binary: boolean().notNull(),
+    untracked: boolean().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.revision, table.position] }),
+    foreignKey({
+      name: "checkpoint_file_changes_checkpoint_fk",
+      columns: [table.sessionId, table.revision],
+      foreignColumns: [checkpoints.sessionId, checkpoints.revision],
+    }).onDelete("cascade"),
+    check(
+      "checkpoint_file_changes_position_check",
+      sql`${table.position} >= 0 AND ${table.position} < ${sql.raw(String(CHECKPOINT_CHANGE_FILES_MAX))}`,
+    ),
+    check(
+      "checkpoint_file_changes_path_check",
+      sql`char_length(${table.path}) BETWEEN 1 AND ${sql.raw(String(CHECKPOINT_CHANGE_PATH_MAX))} AND (${table.previousPath} IS NULL OR char_length(${table.previousPath}) BETWEEN 1 AND ${sql.raw(String(CHECKPOINT_CHANGE_PATH_MAX))})`,
+    ),
+    check(
+      "checkpoint_file_changes_counts_check",
+      sql`(${table.additions} IS NULL) = (${table.deletions} IS NULL) AND (${table.additions} IS NULL OR (${table.additions} >= 0 AND ${table.deletions} >= 0 AND NOT ${table.binary} AND NOT ${table.untracked}))`,
+    ),
   ],
 );
 
