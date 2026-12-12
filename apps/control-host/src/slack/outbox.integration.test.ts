@@ -9209,7 +9209,8 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         .where(
           and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)),
         );
-      await endTurn(sessionId, sequence, "completed", [[text("ok")]]);
+      // The reply differs per turn so the bot talk is no same shape three times.
+      await endTurn(sessionId, sequence, "completed", [[text(`ok ${n}`)]]);
     };
     slack.users.set("UOTHERBOT", { isBot: true });
     await daysPass(sessionId, 15);
