@@ -56,11 +56,57 @@ export const networkAccessKo = {
   "networkAccess.tab.allowed": "허용 주소",
   "networkAccess.tab.denied": "막힌 주소",
   "networkAccess.denied.description":
-    "허용 주소에 없어 에이전트의 세션에서 막힌 주소입니다. 에이전트와 주소마다 한 줄이고, 최근에 막힌 것이 위에 옵니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트만 남고, 감사 기록 보존 기간이 지나면 지워집니다.",
+    "허용 주소에 없어 에이전트의 세션에서 막힌 주소입니다. 에이전트와 주소마다 한 줄이고, 최근에 막힌 것이 위에 옵니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록되고, 실행 시도 하나는 막힌 주소를 50줄까지만 기록합니다. 주소와 포트만 남고, 감사 기록 보존 기간이 지나면 지워집니다.",
   "networkAccess.denied.empty": "막힌 주소가 없습니다.",
   "networkAccess.denied.noAgent": "에이전트 없는 세션",
   "networkAccess.denied.summary":
     "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
+  "networkAccess.error.request_closed":
+    "이미 허용했거나 돌려보낸 요청입니다. 목록을 새로 읽었습니다.",
+  "networkAccess.error.requesters_archived":
+    "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 돌려보내세요. 요청은 열린 채 남았습니다.",
+  "networkAccess.tab.requests": "요청",
+  "networkAccess.requests.description":
+    "에이전트 관리자가 막힌 주소를 허용해 달라고 보낸 요청입니다. 같은 주소의 요청은 한 줄로 모입니다. 허용하면 주소를 더할 때와 같은 판정을 다시 거칩니다.",
+  "networkAccess.requests.show": "보기",
+  "networkAccess.requests.show.open": "열린 요청",
+  "networkAccess.requests.show.closed": "처리한 요청",
+  "networkAccess.requests.empty": "열린 요청이 없습니다.",
+  "networkAccess.requests.closedEmpty": "처리한 요청이 없습니다.",
+  "networkAccess.requests.marker": "열린 주소 요청 {count}개",
+  "networkAccess.requests.ask": "{name} · 요청한 사람 {by} · {at}",
+  "networkAccess.requests.denied":
+    "기록된 막힌 turn {count}개 · 처음 {first} · 마지막 {last}",
+  "networkAccess.requests.note": "메모: {note}",
+  "networkAccess.requests.decidedBy": "처리한 사람 {name} · {at}",
+  "networkAccess.requests.reason.line": "이유: {reason}",
+  "networkAccess.requests.lastReturned":
+    "같은 주소의 이전 요청을 돌려보냄 ({at}) · 이유: {reason}",
+  "networkAccess.requests.state.allowedWorkspace": "허용됨 · 워크스페이스 전체",
+  "networkAccess.requests.state.allowedAgent": "허용됨 · 요청한 에이전트만",
+  "networkAccess.requests.state.returned": "돌려보냄",
+  "networkAccess.requests.allow": "허용",
+  "networkAccess.requests.allowFor": "{address} 허용",
+  "networkAccess.requests.allowTitle": "{address}을(를) 허용할까요?",
+  "networkAccess.requests.allowBody":
+    "주소를 더할 때와 같은 판정을 거칩니다. 자격 증명이 실려 가는 주소나 열 수 없는 주소는 허용되지 않고, 요청은 열린 채 남습니다.",
+  "networkAccess.requests.allowPending": "허용하는 중…",
+  "networkAccess.requests.scope.agent": "요청한 에이전트만 ({count}개)",
+  "networkAccess.requests.allowed":
+    "{address}을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+  "networkAccess.requests.return": "돌려보내기",
+  "networkAccess.requests.returnFor": "{address} 돌려보내기",
+  "networkAccess.requests.returnTitle": "{address} 요청을 돌려보낼까요?",
+  "networkAccess.requests.returnAll": "모두 돌려보내기",
+  "networkAccess.requests.returnAllTitle":
+    "열린 요청 {count}개를 모두 돌려보낼까요?",
+  "networkAccess.requests.returnBody":
+    "이유는 요청한 에이전트의 관리자에게 보입니다. 에이전트가 다시 막히면 새로 요청할 수 있습니다.",
+  "networkAccess.requests.reason": "이유",
+  "networkAccess.requests.reasonHint": "한 줄로 적습니다.",
+  "networkAccess.requests.returnPending": "돌려보내는 중…",
+  "networkAccess.requests.returned": "{address} 요청을 돌려보냈습니다.",
+  "networkAccess.requests.returnedAll": "열린 요청 {count}개를 돌려보냈습니다.",
 } as const;
 
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
@@ -120,11 +166,57 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.tab.allowed": "Allowed addresses",
   "networkAccess.tab.denied": "Refused addresses",
   "networkAccess.denied.description":
-    "Addresses the agents' sessions were refused because they are not allowed, one line per agent and address, the latest refused first. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once. Only the host and port are kept, and they go when the audit retention period ends.",
+    "Addresses the agents' sessions were refused because they are not allowed, one line per agent and address, the latest refused first. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once, and one attempt records at most 50 refusals. Only the host and port are kept, and they go when the audit retention period ends.",
   "networkAccess.denied.empty": "No address was refused.",
   "networkAccess.denied.noAgent": "Session without an agent",
   "networkAccess.denied.summary":
     "Refused in {count} turns · first {first} · last {last}",
+  "networkAccess.error.request_closed":
+    "This request was already allowed or returned. The list has been read again.",
+  "networkAccess.error.requesters_archived":
+    "Every agent that asked is archived, so there is no agent to allow it for. Allow it for the whole workspace, or return it. The request is still open.",
+  "networkAccess.tab.requests": "Requests",
+  "networkAccess.requests.description":
+    "Requests from agent admins to allow an address their agent was refused. Requests for the same address are gathered on one line. Allowing one judges the address again, as adding it does.",
+  "networkAccess.requests.show": "Show",
+  "networkAccess.requests.show.open": "Open requests",
+  "networkAccess.requests.show.closed": "Decided requests",
+  "networkAccess.requests.empty": "No request is open.",
+  "networkAccess.requests.closedEmpty": "No request has been decided.",
+  "networkAccess.requests.marker": "{count} open address requests",
+  "networkAccess.requests.ask": "{name} · asked by {by} · {at}",
+  "networkAccess.requests.denied":
+    "{count} recorded refused turns · first {first} · last {last}",
+  "networkAccess.requests.note": "Note: {note}",
+  "networkAccess.requests.decidedBy": "Decided by {name} · {at}",
+  "networkAccess.requests.reason.line": "Reason: {reason}",
+  "networkAccess.requests.lastReturned":
+    "An earlier request for this address was returned ({at}) · reason: {reason}",
+  "networkAccess.requests.state.allowedWorkspace": "Allowed · whole workspace",
+  "networkAccess.requests.state.allowedAgent":
+    "Allowed · the agents that asked",
+  "networkAccess.requests.state.returned": "Returned",
+  "networkAccess.requests.allow": "Allow",
+  "networkAccess.requests.allowFor": "Allow {address}",
+  "networkAccess.requests.allowTitle": "Allow {address}?",
+  "networkAccess.requests.allowBody":
+    "The address is judged as it is when you add one. An address a credential is carried to, or one that cannot be opened, is not allowed, and the request stays open.",
+  "networkAccess.requests.allowPending": "Allowing…",
+  "networkAccess.requests.scope.agent": "The agents that asked ({count})",
+  "networkAccess.requests.allowed":
+    "Allowed {address}. New connections open within 5 seconds.",
+  "networkAccess.requests.return": "Return",
+  "networkAccess.requests.returnFor": "Return {address}",
+  "networkAccess.requests.returnTitle": "Return the request for {address}?",
+  "networkAccess.requests.returnAll": "Return all",
+  "networkAccess.requests.returnAllTitle": "Return all {count} open requests?",
+  "networkAccess.requests.returnBody":
+    "The admins of the agents that asked see the reason. If an agent is refused again, they can ask again.",
+  "networkAccess.requests.reason": "Reason",
+  "networkAccess.requests.reasonHint": "One line.",
+  "networkAccess.requests.returnPending": "Returning…",
+  "networkAccess.requests.returned": "Returned the request for {address}.",
+  "networkAccess.requests.returnedAll": "Returned {count} open requests.",
 };
 
 export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
@@ -185,9 +277,58 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.tab.allowed": "許可するアドレス",
   "networkAccess.tab.denied": "拒否されたアドレス",
   "networkAccess.denied.description":
-    "許可されていないため、エージェントのセッションで拒否されたアドレスです。エージェントとアドレスごとに 1 行で、最近拒否されたものが上に来ます。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。ホストとポートだけが残り、監査記録の保存期間が過ぎると削除されます。",
+    "許可されていないため、エージェントのセッションで拒否されたアドレスです。エージェントとアドレスごとに 1 行で、最近拒否されたものが上に来ます。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。1 回の実行の試行で記録されるのは 50 件までです。ホストとポートだけが残り、監査記録の保存期間が過ぎると削除されます。",
   "networkAccess.denied.empty": "拒否されたアドレスはありません。",
   "networkAccess.denied.noAgent": "エージェントのないセッション",
   "networkAccess.denied.summary":
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
+  "networkAccess.error.request_closed":
+    "この申請はすでに許可または差し戻されています。一覧を読み直しました。",
+  "networkAccess.error.requesters_archived":
+    "申請したエージェントがすべてアーカイブされているため、エージェントごとに許可する先がありません。ワークスペース全体に許可するか、差し戻してください。申請は未処理のまま残っています。",
+  "networkAccess.tab.requests": "申請",
+  "networkAccess.requests.description":
+    "エージェントの管理者が、拒否されたアドレスの許可を求めた申請です。同じアドレスの申請は 1 行にまとまります。許可すると、アドレスを追加するときと同じ判定をもう一度行います。",
+  "networkAccess.requests.show": "表示",
+  "networkAccess.requests.show.open": "未処理の申請",
+  "networkAccess.requests.show.closed": "処理済みの申請",
+  "networkAccess.requests.empty": "未処理の申請はありません。",
+  "networkAccess.requests.closedEmpty": "処理済みの申請はありません。",
+  "networkAccess.requests.marker": "未処理のアドレス申請 {count} 件",
+  "networkAccess.requests.ask": "{name} · 申請した人 {by} · {at}",
+  "networkAccess.requests.denied":
+    "記録された拒否ターン {count} 回 · 最初 {first} · 最後 {last}",
+  "networkAccess.requests.note": "メモ: {note}",
+  "networkAccess.requests.decidedBy": "処理した人 {name} · {at}",
+  "networkAccess.requests.reason.line": "理由: {reason}",
+  "networkAccess.requests.lastReturned":
+    "同じアドレスの以前の申請は差し戻されました ({at}) · 理由: {reason}",
+  "networkAccess.requests.state.allowedWorkspace":
+    "許可済み · ワークスペース全体",
+  "networkAccess.requests.state.allowedAgent":
+    "許可済み · 申請したエージェントのみ",
+  "networkAccess.requests.state.returned": "差し戻し",
+  "networkAccess.requests.allow": "許可",
+  "networkAccess.requests.allowFor": "{address} を許可",
+  "networkAccess.requests.allowTitle": "{address} を許可しますか？",
+  "networkAccess.requests.allowBody":
+    "アドレスを追加するときと同じ判定を行います。認証情報が付いて送られるアドレスや開けないアドレスは許可されず、申請は未処理のまま残ります。",
+  "networkAccess.requests.allowPending": "許可しています…",
+  "networkAccess.requests.scope.agent": "申請したエージェントのみ ({count})",
+  "networkAccess.requests.allowed":
+    "{address} を許可しました。長くても5秒後の新しい接続から開きます。",
+  "networkAccess.requests.return": "差し戻す",
+  "networkAccess.requests.returnFor": "{address} を差し戻す",
+  "networkAccess.requests.returnTitle": "{address} の申請を差し戻しますか？",
+  "networkAccess.requests.returnAll": "すべて差し戻す",
+  "networkAccess.requests.returnAllTitle":
+    "未処理の申請 {count} 件をすべて差し戻しますか？",
+  "networkAccess.requests.returnBody":
+    "理由は申請したエージェントの管理者に表示されます。エージェントがもう一度拒否されれば、改めて申請できます。",
+  "networkAccess.requests.reason": "理由",
+  "networkAccess.requests.reasonHint": "1 行で入力します。",
+  "networkAccess.requests.returnPending": "差し戻しています…",
+  "networkAccess.requests.returned": "{address} の申請を差し戻しました。",
+  "networkAccess.requests.returnedAll":
+    "未処理の申請 {count} 件を差し戻しました。",
 };

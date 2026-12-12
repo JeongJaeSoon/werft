@@ -211,7 +211,47 @@ export function createEgressDestinationService(
     return verdict.network;
   }
 
+  /**
+   * Every judgment an address passes before it is allowed, whoever allows
+   * it: its form, the trace collector, the credential routes, and what it
+   * resolves to.
+   */
+  async function judge(
+    workspaceId: string,
+    text: string,
+    port: number,
+    acknowledgedPrivate: boolean,
+  ): Promise<{ host: string; network: "public" | "private" }> {
+    const host = egressHostOf(text);
+    if (host === null) {
+      throw refused(
+        "host_invalid",
+        "An allowed address is one exact name or IP address, with no wildcard, scheme, path or port (the port is its own field)",
+      );
+    }
+    if (host === deps.collectorHost) {
+      throw refused(
+        "trace_collector_host",
+        "This is the trace collector's host. Agents send spans through the installation, never to the collector directly, so it cannot be an allowed address",
+      );
+    }
+    // An address written out is held to the credential hosts' answers as
+    // well as to their names: the proxy would never open it.
+    if (
+      (await deps.credentialRoute(workspaceId, host, port)) ||
+      (isIP(host) !== 0 && (await credentialAddress(workspaceId, host, port)))
+    ) {
+      throw refused(
+        "credential_route_host",
+        "A credential is carried to this address (a model endpoint, an MCP server, a package registry or a host on the operator's credential list), so agents reach it only through that route; it cannot be an allowed address",
+      );
+    }
+    return { host, network: await judged(host, port, acknowledgedPrivate) };
+  }
+
   return {
+    judge,
+
     async list(caller: Caller): Promise<EgressDestinationList> {
       const change = await manager(caller);
       const records = await store.list(change.workspaceId);
@@ -243,34 +283,10 @@ export function createEgressDestinationService(
       body: CreateEgressDestinationRequest,
     ): Promise<{ destination: EgressDestination; created: boolean }> {
       const change = await manager(caller);
-      const host = egressHostOf(body.host);
-      if (host === null) {
-        throw refused(
-          "host_invalid",
-          "An allowed address is one exact name or IP address, with no wildcard, scheme, path or port (the port is its own field)",
-        );
-      }
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
-      if (host === deps.collectorHost) {
-        throw refused(
-          "trace_collector_host",
-          "This is the trace collector's host. Agents send spans through the installation, never to the collector directly, so it cannot be an allowed address",
-        );
-      }
-      // An address written out is held to the credential hosts' answers as
-      // well as to their names: the proxy would never open it.
-      if (
-        (await deps.credentialRoute(change.workspaceId, host, port)) ||
-        (isIP(host) !== 0 &&
-          (await credentialAddress(change.workspaceId, host, port)))
-      ) {
-        throw refused(
-          "credential_route_host",
-          "A credential is carried to this address (a model endpoint, an MCP server, a package registry or a host on the operator's credential list), so agents reach it only through that route; it cannot be an allowed address",
-        );
-      }
-      const network = await judged(
-        host,
+      const { host, network } = await judge(
+        change.workspaceId,
+        body.host,
         port,
         body.acknowledge_private === true,
       );

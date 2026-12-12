@@ -26,11 +26,13 @@ export interface EgressDenialReadStore {
   /**
    * The workspace's sessions' refusals, one line per agent, host and port,
    * the latest refused first. With `agentId`, that agent's alone, and null
-   * when it is no live agent of the workspace.
+   * when it is no live agent of the workspace. With `address`, that
+   * host:port's line alone.
    */
   summaries(input: {
     workspaceId: string;
     agentId?: string;
+    address?: { host: string; port: number };
     cursor?: string;
     limit: number;
   }): Promise<{

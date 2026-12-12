@@ -1,10 +1,14 @@
-import { createPostgresEgressDestinationStore } from "@werft-ai/db";
+import {
+  createPostgresEgressAllowRequestStore,
+  createPostgresEgressDestinationStore,
+} from "@werft-ai/db";
 import {
   parseTracingSettings,
   type TracingSettings,
 } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  createEgressAllowRequestService,
   createEgressDestinationService,
   type EgressDestinationNetworkCheck,
   egressHostOf,
@@ -12,13 +16,15 @@ import {
 import type { ApiRouter } from "../app.ts";
 import { freshLookup } from "../installation/installation-hosts.ts";
 import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
+import { registerEgressAllowRequestRoutes } from "../routes/workers/egress-allow-requests.ts";
 import { registerEgressDestinationRoutes } from "../routes/workers/egress-destinations.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 
 /**
  * The console's network access routes: a workspace's allowed addresses,
  * judged as a model connection's endpoint is and never one a credential is
- * carried to.
+ * carried to, and the requests to allow one an agent was refused, judged
+ * the same way when allowed.
  */
 export function egressDestinationRoutes(deps: {
   db: Parameters<typeof createPostgresEgressDestinationStore>[0];
@@ -47,5 +53,13 @@ export function egressDestinationRoutes(deps: {
         ? null
         : egressHostOf(new URL(tracing.endpoint).hostname),
   });
-  return (router) => registerEgressDestinationRoutes(router, service);
+  const requests = createEgressAllowRequestService({
+    authorization: deps.authorization,
+    store: createPostgresEgressAllowRequestStore(deps.db),
+    judge: service.judge,
+  });
+  return (router) => {
+    registerEgressDestinationRoutes(router, service);
+    registerEgressAllowRequestRoutes(router, requests);
+  };
 }

@@ -758,6 +758,88 @@ export const workspaceEgressDestinations = pgTable(
   ],
 );
 
+// A request to allow a host:port the workspace's agents were refused: one
+// open request per address, whichever agents ask. Closed ones stay as the
+// record of what was allowed or returned, and why.
+export const egressAllowRequests = pgTable(
+  "egress_allow_requests",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    host: text().notNull(),
+    port: integer().notNull(),
+    state: text().$type<"open" | "allowed" | "returned">().notNull(),
+    decidedByUserId: uuid("decided_by_user_id"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /** Where an allowed request's addresses went. */
+    scope: text().$type<"workspace" | "agent">(),
+    /** Why it was returned. */
+    reason: text(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("egress_allow_requests_open_key")
+      .on(table.workspaceId, table.host, table.port)
+      .where(sql`${table.state} = 'open'`),
+    index("egress_allow_requests_address_idx").on(
+      table.workspaceId,
+      table.host,
+      table.port,
+    ),
+    index("egress_allow_requests_workspace_idx").on(
+      table.workspaceId,
+      table.createdAt,
+    ),
+    check(
+      "egress_allow_requests_value_check",
+      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.host} <> '' AND ${table.state} IN ('open', 'allowed', 'returned') AND (${table.state} = 'open') = (${table.decidedAt} IS NULL) AND (${table.state} = 'allowed') = (${table.scope} IS NOT NULL) AND (${table.scope} IS NULL OR ${table.scope} IN ('workspace', 'agent')) AND (${table.reason} IS NULL OR ${table.state} = 'returned')`,
+    ),
+  ],
+);
+
+// One agent's ask on a request, with its refusals as recorded when it asked
+// (copied: the refusals go with audit retention, the request stays).
+export const egressAllowRequestAgents = pgTable(
+  "egress_allow_request_agents",
+  {
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => egressAllowRequests.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    requestedByUserId: uuid("requested_by_user_id"),
+    note: text(),
+    firstDeniedAt: timestamp("first_denied_at", {
+      withTimezone: true,
+    }).notNull(),
+    lastDeniedAt: timestamp("last_denied_at", { withTimezone: true }).notNull(),
+    recordedDeniedTurns: integer("recorded_denied_turns").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.requestId, table.agentId] }),
+    index("egress_allow_request_agents_agent_idx").on(
+      table.workspaceId,
+      table.agentId,
+    ),
+    foreignKey({
+      name: "egress_allow_request_agents_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    check(
+      "egress_allow_request_agents_value_check",
+      sql`${table.recordedDeniedTurns} >= 1 AND ${table.firstDeniedAt} <= ${table.lastDeniedAt}`,
+    ),
+  ],
+);
+
 // What a running component said its own interface addresses are: every one
 // of them, on whatever network, where a name the API resolves answers with
 // one. A row per process, replaced by that process alone and read for five

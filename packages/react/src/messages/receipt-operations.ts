@@ -175,6 +175,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_skill_default_install: "Change whether new agents start with a skill",
   allow_egress_destination: "Add an allowed address",
   remove_egress_destination: "Remove an allowed address",
+  request_egress_destination: "Ask to allow a refused address",
+  decide_egress_request: "Decide an address request",
   revoke_egress_token:
     "Source address changed: no allowed addresses for the rest of this attempt",
   delete_conversation_records: "Delete conversation records",
@@ -370,6 +372,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
     "新しいエージェントへのスキルの標準インストールの変更",
   allow_egress_destination: "許可したアドレスの追加",
   remove_egress_destination: "許可したアドレスの削除",
+  request_egress_destination: "ブロックされたアドレスの許可申請",
+  decide_egress_request: "アドレス許可申請の処理",
   revoke_egress_token:
     "送信元アドレスの変化: この attempt の間は許可したアドレスを使えない",
   delete_conversation_records: "会話記録の削除",

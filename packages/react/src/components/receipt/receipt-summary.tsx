@@ -187,6 +187,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_skill_default_install: "스킬 기본 설치 변경",
   allow_egress_destination: "허용한 주소 추가",
   remove_egress_destination: "허용한 주소 삭제",
+  request_egress_destination: "막힌 주소 허용 요청",
+  decide_egress_request: "주소 허용 요청 처리",
   revoke_egress_token:
     "출발 주소 바뀜: 이 attempt 동안 허용한 주소를 더 쓸 수 없음",
   delete_conversation_records: "대화 기록 삭제",

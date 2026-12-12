@@ -310,6 +310,14 @@ export const RECEIPT_OPERATION_VALUES = [
   // the person acknowledged an internal-network address.
   "allow_egress_destination",
   "remove_egress_destination",
+  // An agent's admin asked to allow a host:port the agent was refused: the
+  // request, the agent, whether it opened the request or joined the open
+  // one, and the recorded refusals it was asked on.
+  "request_egress_destination",
+  // An owner or admin allowed (with the scope and the allowed addresses'
+  // ids) or returned (with the reason) a request; `all_open` when returned
+  // with every other open request at once.
+  "decide_egress_request",
   // An attempt's egress token asked about or bound from a second source
   // address and revoked: its allowed addresses are closed for the rest of the
   // attempt. The attempt, why (`source_address_changed`) and where (`via`:

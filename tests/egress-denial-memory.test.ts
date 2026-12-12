@@ -142,8 +142,8 @@ async function scene(refusalMemoryMs?: number) {
     forwardAllow,
   });
 
-  /** One refused CONNECT of the attempt, as the proxy hands it on. */
-  const knock = () =>
+  /** One refused CONNECT of the attempt the token is, as the proxy hands it on. */
+  const knock = (token = WORKER_TOKEN) =>
     unlisted(
       {
         kind: "connect",
@@ -156,7 +156,7 @@ async function scene(refusalMemoryMs?: number) {
         failure: "denied",
         reason: "destination is not allowlisted",
       },
-      WORKER_TOKEN,
+      token,
       `egress denied: destination is not allowlisted (${HOST}:${PORT})`,
       PEER,
       () => 5_000,
@@ -179,6 +179,53 @@ async function scene(refusalMemoryMs?: number) {
     return Number(rows[0]?.sequence);
   }
 
+  /**
+   * Another attempt, of a session of its own, whose worker sends `token`
+   * from the same peer, in a running turn.
+   */
+  async function anotherAttempt(token: string): Promise<string> {
+    const other = await claimedSession(
+      db,
+      testWorkerGateway(db, CATALOG),
+      testCaller(crypto.randomUUID()),
+    );
+    const otherAttempt = other.scope.attempt_id;
+    await client.query(
+      `UPDATE sessions s SET workspace_id = a.workspace_id
+         FROM agent_releases r JOIN agents a ON a.id = r.agent_id
+        WHERE r.id = s.agent_release_id AND s.id = $1`,
+      [other.sessionId],
+    );
+    await client.query(
+      `UPDATE worker_credentials SET token_hash = $1
+        WHERE attempt_id = $2 AND purpose = 'egress_report'`,
+      [hashToken(token), otherAttempt],
+    );
+    await client.query(
+      `UPDATE turns SET status = 'completed', ended_at = now()
+        WHERE session_id = $1 AND status = 'running'`,
+      [other.sessionId],
+    );
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, attempt_id, started_at)
+       SELECT $1, coalesce(max(sequence), 0) + 1, 'm', 'running', $2, now()
+         FROM turns WHERE session_id = $1`,
+      [other.sessionId, otherAttempt],
+    );
+    return otherAttempt;
+  }
+
+  /** How many refusal rows each attempt has, in the order given. */
+  const rowsOf = async (...attempts: string[]) => {
+    const { rows } = await client.query<{ attempt_id: string }>(
+      "SELECT attempt_id FROM egress_denials WHERE attempt_id = ANY($1)",
+      [attempts],
+    );
+    return attempts.map(
+      (attempt) => rows.filter((row) => row.attempt_id === attempt).length,
+    );
+  };
+
   const rowTurns = async () => {
     const { rows } = await client.query<{ sequence: number | null }>(
       `SELECT t.sequence
@@ -192,8 +239,11 @@ async function scene(refusalMemoryMs?: number) {
   };
 
   return {
+    attemptId,
     knock,
     nextTurn,
+    anotherAttempt,
+    rowsOf,
     rowTurns,
     asks: () => asks,
     advance: (ms: number) => {
@@ -224,5 +274,20 @@ describe("a refusal the proxy remembers", () => {
     await s.knock();
     expect(s.asks()).toBe(2);
     expect(await s.rowTurns()).toEqual([first, third]);
+  });
+
+  test("two attempts refused the same address from the same peer within 5 s each leave one row", async () => {
+    const s = await scene();
+    const token = crypto.randomUUID();
+    const other = await s.anotherAttempt(token);
+
+    await s.nextTurn();
+    expect(await s.knock()).toMatchObject({ kind: "reply", status: 403 });
+    // 1 s later the other attempt's worker, behind the same address, is
+    // refused the same host:port: its own memory, so its own row.
+    s.advance(1_000);
+    expect(await s.knock(token)).toMatchObject({ kind: "reply", status: 403 });
+    expect(s.asks()).toBe(2);
+    expect(await s.rowsOf(s.attemptId, other)).toEqual([1, 1]);
   });
 });

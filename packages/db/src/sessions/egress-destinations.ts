@@ -96,7 +96,8 @@ const receiptResult = (
   private_acknowledged: row.network === "private",
 });
 
-async function stillManager(
+/** Whether the person is still an owner or admin, read under lock. */
+export async function stillManager(
   tx: Database,
   workspaceId: string,
   userId: string,

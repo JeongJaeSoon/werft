@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
-import { json, me } from "../../test-support/fake-api.ts";
+import { apiError, json, me } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, within } = await appHarness();
@@ -103,7 +103,7 @@ describe("an agent's allowed and refused addresses", () => {
     expect(await screen.findByText("막힌 주소가 없습니다.")).toBeDefined();
   });
 
-  test("a member who does not manage the agent asks for neither", async () => {
+  test("a member who does not manage the agent asks for none of them", async () => {
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
@@ -113,8 +113,203 @@ describe("an agent's allowed and refused addresses", () => {
     expect(screen.queryByRole("heading", { name: "막힌 주소" })).toBeNull();
     expect(
       api.calls.filter(
-        (call) => call.path === ALLOWED || call.path === REFUSED,
+        (call) =>
+          call.path === ALLOWED || call.path === REFUSED || call.path === ASKED,
       ),
     ).toEqual([]);
   });
 });
+
+const ASKED = `/v1/agents/${AGENT_ID}/egress-allow-requests`;
+
+const asked = (
+  host: string,
+  port: number,
+  state: "open" | "allowed" | "returned",
+  reason: string | null = null,
+) => ({
+  id: crypto.randomUUID(),
+  host,
+  port,
+  state,
+  agents: [
+    {
+      agent_id: AGENT_ID,
+      requested_by: null,
+      note: null,
+      first_denied_at: AT,
+      last_denied_at: AT,
+      recorded_denied_turns: 1,
+      requested_at: AT,
+    },
+  ],
+  created_at: AT,
+  decided_by: null,
+  decided_at: state === "open" ? null : AT,
+  scope: state === "allowed" ? "workspace" : null,
+  reason,
+  last_returned: null,
+});
+
+const refusedRoutes = (
+  requests: readonly ReturnType<typeof asked>[],
+  post?: (request: Request) => Response | Promise<Response>,
+) => ({
+  ...agentServer().routes,
+  "GET /v1/auth/me": () => json(200, me()),
+  [`GET ${ALLOWED}`]: () => json(200, { items: [] }),
+  [`GET ${REFUSED}`]: () =>
+    json(200, {
+      items: [
+        line("api.other.com", 8443, 3),
+        line("docs.example.com", 443, 1),
+        line("old.example.com", 443, 2),
+      ],
+      next_cursor: null,
+    }),
+  [`GET ${ASKED}`]: () => json(200, { items: requests, next_cursor: null }),
+  ...(post === undefined ? {} : { [`POST ${ASKED}`]: post }),
+});
+
+async function askFor(address: string, note?: string) {
+  const user = await setupUser();
+  await user.click(
+    await screen.findByRole("button", { name: `${address} 허용 요청` }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: `${address} 허용을 요청할까요?`,
+  });
+  if (note !== undefined)
+    await user.type(within(dialog).getByLabelText("메모 (선택)"), note);
+  await user.click(within(dialog).getByRole("button", { name: "요청" }));
+  return dialog;
+}
+
+describe("asking the workspace admins to allow a refused address", () => {
+  test("each line shows where the agent's request stands; an open or allowed one has no button, a returned one shows why and can be asked again", async () => {
+    renderAt(
+      ACCESS,
+      refusedRoutes([
+        asked("api.other.com", 8443, "open"),
+        asked("docs.example.com", 443, "allowed"),
+        asked("old.example.com", 443, "returned", "Use the mirror"),
+      ]),
+    );
+    const refused = await section("막힌 주소");
+    const rows = within(
+      await within(refused).findByRole("list", { name: "막힌 주소" }),
+    ).getAllByRole("listitem");
+    await waitForText(rows[0], "요청함");
+    expect(rows[1]?.textContent).toContain("허용됨");
+    expect(rows[2]?.textContent).toContain("돌려보냄");
+    expect(rows[2]?.textContent).toContain("돌려보낸 이유: Use the mirror");
+    expect(
+      within(refused)
+        .getAllByRole("button", { name: /허용 요청$/ })
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["old.example.com:443 허용 요청"]);
+  });
+
+  test("a state this console does not know shows as sent, and the screen stays up", async () => {
+    // Production only warns on a value the contract does not list.
+    renderAt(
+      ACCESS,
+      refusedRoutes([
+        {
+          ...asked("api.other.com", 8443, "open"),
+          state: "withdrawn" as "open",
+        },
+      ]),
+      "ko",
+      "warn",
+    );
+    const refused = await section("막힌 주소");
+    const rows = within(
+      await within(refused).findByRole("list", { name: "막힌 주소" }),
+    ).getAllByRole("listitem");
+    await waitForText(rows[0], "withdrawn");
+    expect(rows[1]?.textContent).toContain("docs.example.com:443");
+  });
+
+  test("the ask carries the line's host and port and the note; the line then reads as requested", async () => {
+    let requests: ReturnType<typeof asked>[] = [];
+    const { api } = renderAt(ACCESS, {
+      ...refusedRoutes([], () => {
+        requests = [asked("api.other.com", 8443, "open")];
+        return json(201, { outcome: "created", request: requests[0] });
+      }),
+      // Every reread answers the requests as they stand.
+      [`GET ${ASKED}`]: () => json(200, { items: requests, next_cursor: null }),
+    });
+    await askFor("api.other.com:8443", "  release notes ");
+    expect(
+      await screen.findByText("api.other.com:8443 허용을 요청했습니다."),
+    ).toBeDefined();
+    const refused = await section("막힌 주소");
+    expect(await within(refused).findByText("요청함")).toBeDefined();
+    expect(
+      within(refused).queryByRole("button", {
+        name: "api.other.com:8443 허용 요청",
+      }),
+    ).toBeNull();
+    expect(
+      api.calls
+        .filter((call) => call.method === "POST" && call.path === ASKED)
+        .map((call) => call.body),
+    ).toEqual([{ host: "api.other.com", port: 8443, note: "release notes" }]);
+  });
+
+  test("asking again what the agent already asked says so; an address already allowed or never refused says why in the dialog", async () => {
+    const answers = [
+      () =>
+        json(200, {
+          outcome: "already_requested",
+          request: asked("api.other.com", 8443, "open"),
+        }),
+      () =>
+        apiError(409, "REVISION_CONFLICT", "allowed", false, {
+          reason_code: "already_allowed",
+        }),
+      () =>
+        apiError(400, "BAD_REQUEST", "no", false, {
+          reason_code: "not_denied",
+        }),
+    ];
+    let at = 0;
+    renderAt(
+      ACCESS,
+      refusedRoutes([], () => {
+        const answer = answers[at] ?? answers[0];
+        at += 1;
+        return (answer as () => Response)();
+      }),
+    );
+    await askFor("api.other.com:8443");
+    expect(
+      await screen.findByText(
+        "이미 요청함: 이 에이전트가 api.other.com:8443을(를) 이미 요청했습니다.",
+      ),
+    ).toBeDefined();
+
+    const allowed = await askFor("docs.example.com:443");
+    expect(
+      await within(allowed).findByText(
+        "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
+      ),
+    ).toBeDefined();
+    const user = await setupUser();
+    await user.keyboard("{Escape}");
+
+    const never = await askFor("old.example.com:443");
+    expect(
+      await within(never).findByText(
+        "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
+      ),
+    ).toBeDefined();
+  });
+});
+
+async function waitForText(element: HTMLElement | undefined, text: string) {
+  await screen.findAllByText(text);
+  expect(element?.textContent).toContain(text);
+}

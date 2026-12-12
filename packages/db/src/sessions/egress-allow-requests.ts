@@ -1,0 +1,608 @@
+import { randomUUID } from "node:crypto";
+import type {
+  EgressAllowRequest,
+  EgressAllowRequestScope,
+  EgressAllowRequestState,
+} from "@werft-ai/contracts";
+import type { EgressAllowRequestStore, Principal } from "@werft-ai/platform";
+import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { userDisplayName } from "../access-control/index.ts";
+import { unarchivedAgents } from "../agents/index.ts";
+import {
+  decodeCreatedAtCursor,
+  encodeCreatedAtCursor,
+  rethrowCursorCastError,
+} from "../cursors.ts";
+import type { Database } from "../queries.ts";
+import {
+  egressAllowRequestAgents,
+  egressAllowRequests,
+  workspaceEgressDestinations,
+} from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { createPostgresEgressDenialRead } from "./egress-denials.ts";
+import { addEgressDestination, stillManager } from "./egress-destinations.ts";
+
+// Requests to allow a host:port the workspace's agents were refused. One open
+// request per address (a partial unique index), each agent's ask a row of its
+// own with the refusals copied as recorded when it asked. Every change writes
+// its receipt in the same transaction.
+
+type RequestRow = {
+  id: string;
+  host: string;
+  port: number | string;
+  state: EgressAllowRequestState;
+  created_at: Date | string;
+  cursor_at: string;
+  decided_by_user_id: string | null;
+  decided_by_name: string | null;
+  decided_at: Date | string | null;
+  scope: EgressAllowRequestScope | null;
+  reason: string | null;
+  returned_id: string | null;
+  returned_reason: string | null;
+  returned_at: Date | string | null;
+};
+
+const iso = (value: Date | string) => new Date(value).toISOString();
+
+/** A refusal inside a transaction: whatever it wrote is rolled back. */
+class Refused extends Error {
+  constructor(readonly outcome: "actor_inactive" | "agent_not_found") {
+    super(outcome);
+  }
+}
+
+/**
+ * The requests `where` picks, the latest asked first, each with the agents'
+ * asks and the latest earlier request for the same address that was
+ * returned. With `agentId`, only that agent's ask, and only a returned
+ * request that agent asked: another agent's reason is not its admins' to read.
+ */
+async function readRequests(
+  db: Database,
+  input: { workspaceId: string; where: SQL; agentId?: string; limit: number },
+): Promise<{ items: EgressAllowRequest[]; rows: RequestRow[] }> {
+  const askedByAgent =
+    input.agentId === undefined
+      ? sql``
+      : sql`AND EXISTS (SELECT 1 FROM ${egressAllowRequestAgents} pa WHERE pa.request_id = p.id AND pa.agent_id = ${input.agentId}::uuid)`;
+  const rows = rowsOf<RequestRow>(
+    await db
+      .execute(
+        sql`
+        SELECT r.id, r.host, r.port, r.state, r.created_at,
+          r.created_at::text AS cursor_at,
+          r.decided_by_user_id,
+          ${userDisplayName(sql`r.decided_by_user_id`)} AS decided_by_name,
+          r.decided_at, r.scope, r.reason,
+          lr.id AS returned_id, lr.reason AS returned_reason,
+          lr.decided_at AS returned_at
+        FROM ${egressAllowRequests} r
+        LEFT JOIN LATERAL (
+          SELECT p.id, p.reason, p.decided_at FROM ${egressAllowRequests} p
+          WHERE p.workspace_id = r.workspace_id AND p.host = r.host
+            AND p.port = r.port AND p.state = 'returned' AND p.id <> r.id
+            AND p.created_at <= r.created_at ${askedByAgent}
+          ORDER BY p.decided_at DESC, p.id DESC
+          LIMIT 1
+        ) lr ON true
+        WHERE r.workspace_id = ${input.workspaceId}::uuid AND ${input.where}
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT ${input.limit}`,
+      )
+      .catch(rethrowCursorCastError),
+  );
+  if (rows.length === 0) return { items: [], rows };
+  const asks = await db
+    .select({
+      requestId: egressAllowRequestAgents.requestId,
+      agentId: egressAllowRequestAgents.agentId,
+      requestedByUserId: egressAllowRequestAgents.requestedByUserId,
+      requestedByName: userDisplayName(
+        sql`${egressAllowRequestAgents.requestedByUserId}`,
+      ),
+      note: egressAllowRequestAgents.note,
+      firstDeniedAt: egressAllowRequestAgents.firstDeniedAt,
+      lastDeniedAt: egressAllowRequestAgents.lastDeniedAt,
+      recordedDeniedTurns: egressAllowRequestAgents.recordedDeniedTurns,
+      createdAt: egressAllowRequestAgents.createdAt,
+    })
+    .from(egressAllowRequestAgents)
+    .where(
+      and(
+        inArray(
+          egressAllowRequestAgents.requestId,
+          rows.map((row) => row.id),
+        ),
+        input.agentId === undefined
+          ? undefined
+          : eq(egressAllowRequestAgents.agentId, input.agentId),
+      ),
+    )
+    .orderBy(
+      asc(egressAllowRequestAgents.createdAt),
+      asc(egressAllowRequestAgents.agentId),
+    );
+  const items = rows.map(
+    (row): EgressAllowRequest => ({
+      id: row.id,
+      host: row.host,
+      port: Number(row.port),
+      state: row.state,
+      agents: asks
+        .filter((ask) => ask.requestId === row.id)
+        .map((ask) => ({
+          agent_id: ask.agentId,
+          requested_by:
+            ask.requestedByUserId === null || ask.requestedByName === null
+              ? null
+              : {
+                  user_id: ask.requestedByUserId,
+                  display_name: ask.requestedByName,
+                },
+          note: ask.note,
+          first_denied_at: ask.firstDeniedAt.toISOString(),
+          last_denied_at: ask.lastDeniedAt.toISOString(),
+          recorded_denied_turns: ask.recordedDeniedTurns,
+          requested_at: ask.createdAt.toISOString(),
+        })),
+      created_at: iso(row.created_at),
+      decided_by:
+        row.decided_by_user_id === null || row.decided_by_name === null
+          ? null
+          : {
+              user_id: row.decided_by_user_id,
+              display_name: row.decided_by_name,
+            },
+      decided_at: row.decided_at === null ? null : iso(row.decided_at),
+      scope: row.scope,
+      reason: row.reason,
+      last_returned:
+        row.returned_id === null || row.returned_at === null
+          ? null
+          : {
+              id: row.returned_id,
+              reason: row.returned_reason,
+              decided_at: iso(row.returned_at),
+            },
+    }),
+  );
+  return { items, rows };
+}
+
+async function oneRequest(
+  db: Database,
+  workspaceId: string,
+  id: string,
+  agentId?: string,
+): Promise<EgressAllowRequest> {
+  const { items } = await readRequests(db, {
+    workspaceId,
+    where: sql`r.id = ${id}::uuid`,
+    ...(agentId === undefined ? {} : { agentId }),
+    limit: 1,
+  });
+  const [request] = items;
+  if (request === undefined) throw new Error("the request is not readable");
+  return request;
+}
+
+const agentIdsOf = async (db: Database, requestIds: string[]) =>
+  requestIds.length === 0
+    ? []
+    : db
+        .select({
+          requestId: egressAllowRequestAgents.requestId,
+          agentId: egressAllowRequestAgents.agentId,
+        })
+        .from(egressAllowRequestAgents)
+        .where(inArray(egressAllowRequestAgents.requestId, requestIds))
+        .orderBy(
+          asc(egressAllowRequestAgents.createdAt),
+          asc(egressAllowRequestAgents.agentId),
+        );
+
+async function writeDecision(
+  tx: Database,
+  principal: Principal,
+  workspaceId: string,
+  result: {
+    request_id: string;
+    host: string;
+    port: number;
+    agent_ids: string[];
+  } & (
+    | {
+        decision: "allow";
+        scope: EgressAllowRequestScope;
+        destination_ids: string[];
+      }
+    | { decision: "return"; reason: string; all_open?: true }
+  ),
+): Promise<void> {
+  await writeSucceededReceipt(tx, principal, {
+    operation: "decide_egress_request",
+    resource: { kind: "workspace", id: workspaceId },
+    workspaceId,
+    result,
+  });
+}
+
+/** The open request for the address, locked; null once none is open. */
+const lockedOpen = async (
+  tx: Database,
+  workspaceId: string,
+  host: string,
+  port: number,
+) =>
+  (
+    await tx
+      .select({ id: egressAllowRequests.id })
+      .from(egressAllowRequests)
+      .where(
+        and(
+          eq(egressAllowRequests.workspaceId, workspaceId),
+          eq(egressAllowRequests.host, host),
+          eq(egressAllowRequests.port, port),
+          eq(egressAllowRequests.state, "open"),
+        ),
+      )
+      .for("update")
+  )[0] ?? null;
+
+export function createPostgresEgressAllowRequestStore(
+  db: Database,
+): EgressAllowRequestStore {
+  return {
+    create(input) {
+      const ws = input.workspaceId.toLowerCase();
+      const agentId = input.agentId.toLowerCase();
+      return db.transaction(async (tx) => {
+        if (!(await unarchivedAgents(tx, ws, [agentId])).has(agentId)) {
+          return { outcome: "agent_not_found" as const };
+        }
+        const [allowed] = await tx
+          .select({ id: workspaceEgressDestinations.id })
+          .from(workspaceEgressDestinations)
+          .where(
+            and(
+              eq(workspaceEgressDestinations.workspaceId, ws),
+              eq(workspaceEgressDestinations.host, input.host),
+              eq(workspaceEgressDestinations.port, input.port),
+              or(
+                isNull(workspaceEgressDestinations.agentId),
+                eq(workspaceEgressDestinations.agentId, agentId),
+              ),
+            ),
+          )
+          .limit(1);
+        if (allowed !== undefined) {
+          return { outcome: "already_allowed" as const };
+        }
+        // The agent's own refusals of this host:port, as the refused
+        // destinations list folds them.
+        const refusals = await createPostgresEgressDenialRead(tx).summaries({
+          workspaceId: ws,
+          agentId,
+          address: { host: input.host, port: input.port },
+          limit: 1,
+        });
+        const line = refusals?.items[0];
+        if (line === undefined) return { outcome: "not_denied" as const };
+        // A request opened by another transaction is waited on and joined;
+        // one closed under us leaves room for a new one.
+        let open: { id: string } | null = null;
+        let created = false;
+        for (let tries = 0; open === null && tries < 3; tries += 1) {
+          const inserted = await tx
+            .insert(egressAllowRequests)
+            .values({
+              id: randomUUID(),
+              workspaceId: ws,
+              host: input.host,
+              port: input.port,
+              state: "open",
+            })
+            .onConflictDoNothing()
+            .returning({ id: egressAllowRequests.id });
+          created = inserted.length > 0;
+          open = await lockedOpen(tx, ws, input.host, input.port);
+        }
+        if (open === null) throw new Error("the open request is not readable");
+        const asked = await tx
+          .insert(egressAllowRequestAgents)
+          .values({
+            requestId: open.id,
+            workspaceId: ws,
+            agentId,
+            requestedByUserId: input.actorUserId,
+            note: input.note,
+            firstDeniedAt: new Date(line.first_denied_at),
+            lastDeniedAt: new Date(line.last_denied_at),
+            recordedDeniedTurns: line.denied_turns,
+          })
+          .onConflictDoNothing()
+          .returning({ agentId: egressAllowRequestAgents.agentId });
+        if (asked.length === 0) {
+          return {
+            outcome: "already_requested" as const,
+            request: await oneRequest(tx, ws, open.id, agentId),
+          };
+        }
+        await writeSucceededReceipt(tx, input.principal, {
+          operation: "request_egress_destination",
+          resource: { kind: "workspace", id: ws },
+          workspaceId: ws,
+          result: {
+            request_id: open.id,
+            host: input.host,
+            port: input.port,
+            agent_id: agentId,
+            joined: !created,
+            first_denied_at: line.first_denied_at,
+            last_denied_at: line.last_denied_at,
+            recorded_denied_turns: line.denied_turns,
+          },
+        });
+        return {
+          outcome: created ? ("created" as const) : ("joined" as const),
+          request: await oneRequest(tx, ws, open.id, agentId),
+        };
+      });
+    },
+
+    async list(input) {
+      const ws = input.workspaceId.toLowerCase();
+      const agentId = input.agentId?.toLowerCase();
+      if (
+        agentId !== undefined &&
+        !(await unarchivedAgents(db, ws, [agentId])).has(agentId)
+      ) {
+        return null;
+      }
+      const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
+      const where = sql.join(
+        [
+          sql`true`,
+          input.state === "open" ? sql`r.state = 'open'` : undefined,
+          input.state === "closed" ? sql`r.state <> 'open'` : undefined,
+          agentId === undefined
+            ? undefined
+            : sql`EXISTS (SELECT 1 FROM ${egressAllowRequestAgents} a WHERE a.request_id = r.id AND a.agent_id = ${agentId}::uuid)`,
+          cursor === null
+            ? undefined
+            : sql`(r.created_at, r.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`,
+        ].filter((part): part is SQL => part !== undefined),
+        sql` AND `,
+      );
+      const { items, rows } = await readRequests(db, {
+        workspaceId: ws,
+        where,
+        ...(agentId === undefined ? {} : { agentId }),
+        limit: input.limit + 1,
+      });
+      const last = rows[input.limit - 1];
+      const [open] = await db
+        .select({ n: sql<number | string>`count(*)` })
+        .from(egressAllowRequests)
+        .where(
+          and(
+            eq(egressAllowRequests.workspaceId, ws),
+            eq(egressAllowRequests.state, "open"),
+          ),
+        );
+      return {
+        items: items.slice(0, input.limit),
+        nextCursor:
+          rows.length > input.limit && last !== undefined
+            ? encodeCreatedAtCursor({ created_at: last.cursor_at, id: last.id })
+            : null,
+        openCount: Number(open?.n ?? 0),
+      };
+    },
+
+    async openAddress(workspaceId, id) {
+      const [row] = await db
+        .select({
+          host: egressAllowRequests.host,
+          port: egressAllowRequests.port,
+          state: egressAllowRequests.state,
+        })
+        .from(egressAllowRequests)
+        .where(
+          and(
+            eq(egressAllowRequests.workspaceId, workspaceId.toLowerCase()),
+            eq(egressAllowRequests.id, id),
+          ),
+        );
+      if (row === undefined) return null;
+      return row.state === "open"
+        ? { host: row.host, port: row.port }
+        : "closed";
+    },
+
+    async allow(input) {
+      const ws = input.workspaceId.toLowerCase();
+      try {
+        return await db.transaction(async (tx) => {
+          if (!(await stillManager(tx, ws, input.actorUserId))) {
+            return { outcome: "actor_inactive" as const };
+          }
+          const [request] = await tx
+            .select({
+              id: egressAllowRequests.id,
+              host: egressAllowRequests.host,
+              port: egressAllowRequests.port,
+              state: egressAllowRequests.state,
+            })
+            .from(egressAllowRequests)
+            .where(
+              and(
+                eq(egressAllowRequests.workspaceId, ws),
+                eq(egressAllowRequests.id, input.id),
+              ),
+            )
+            .for("update");
+          if (request === undefined) return { outcome: "not_found" as const };
+          if (request.state !== "open") return { outcome: "closed" as const };
+          const askers = (await agentIdsOf(tx, [request.id])).map(
+            (ask) => ask.agentId,
+          );
+          // An archived agent that asked gets no row; with no agent left the
+          // request stays open for the whole workspace or a return.
+          let rowsFor: (string | null)[] = [null];
+          if (input.scope === "agent") {
+            const live = await unarchivedAgents(tx, ws, askers);
+            rowsFor = askers.filter((agentId) => live.has(agentId));
+            if (rowsFor.length === 0) {
+              return { outcome: "requesters_archived" as const };
+            }
+          }
+          const destinationIds: string[] = [];
+          for (const agentId of rowsFor) {
+            const added = await addEgressDestination(tx, {
+              principal: input.principal,
+              actorUserId: input.actorUserId,
+              workspaceId: ws,
+              id: input.newId(),
+              agentId,
+              host: request.host,
+              port: request.port,
+              network: input.network,
+            });
+            if (
+              added.outcome === "actor_inactive" ||
+              added.outcome === "agent_not_found"
+            ) {
+              throw new Refused(added.outcome);
+            }
+            destinationIds.push(added.record.id);
+          }
+          await tx
+            .update(egressAllowRequests)
+            .set({
+              state: "allowed",
+              scope: input.scope,
+              decidedByUserId: input.actorUserId,
+              decidedAt: sql`now()`,
+            })
+            .where(eq(egressAllowRequests.id, request.id));
+          await writeDecision(tx, input.principal, ws, {
+            request_id: request.id,
+            host: request.host,
+            port: request.port,
+            agent_ids: askers,
+            decision: "allow",
+            scope: input.scope,
+            destination_ids: destinationIds,
+          });
+          return {
+            outcome: "allowed" as const,
+            request: await oneRequest(tx, ws, request.id),
+          };
+        });
+      } catch (error) {
+        if (error instanceof Refused) return { outcome: error.outcome };
+        throw error;
+      }
+    },
+
+    return(input) {
+      const ws = input.workspaceId.toLowerCase();
+      return db.transaction(async (tx) => {
+        if (!(await stillManager(tx, ws, input.actorUserId))) {
+          return { outcome: "actor_inactive" as const };
+        }
+        const [request] = await tx
+          .select({
+            id: egressAllowRequests.id,
+            host: egressAllowRequests.host,
+            port: egressAllowRequests.port,
+            state: egressAllowRequests.state,
+          })
+          .from(egressAllowRequests)
+          .where(
+            and(
+              eq(egressAllowRequests.workspaceId, ws),
+              eq(egressAllowRequests.id, input.id),
+            ),
+          )
+          .for("update");
+        if (request === undefined) return { outcome: "not_found" as const };
+        if (request.state !== "open") return { outcome: "closed" as const };
+        await tx
+          .update(egressAllowRequests)
+          .set({
+            state: "returned",
+            reason: input.reason,
+            decidedByUserId: input.actorUserId,
+            decidedAt: sql`now()`,
+          })
+          .where(eq(egressAllowRequests.id, request.id));
+        await writeDecision(tx, input.principal, ws, {
+          request_id: request.id,
+          host: request.host,
+          port: request.port,
+          agent_ids: (await agentIdsOf(tx, [request.id])).map(
+            (ask) => ask.agentId,
+          ),
+          decision: "return",
+          reason: input.reason,
+        });
+        return {
+          outcome: "returned" as const,
+          request: await oneRequest(tx, ws, request.id),
+        };
+      });
+    },
+
+    returnOpen(input) {
+      const ws = input.workspaceId.toLowerCase();
+      return db.transaction(async (tx) => {
+        if (!(await stillManager(tx, ws, input.actorUserId))) {
+          return { outcome: "actor_inactive" as const };
+        }
+        const closed = await tx
+          .update(egressAllowRequests)
+          .set({
+            state: "returned",
+            reason: input.reason,
+            decidedByUserId: input.actorUserId,
+            decidedAt: sql`now()`,
+          })
+          .where(
+            and(
+              eq(egressAllowRequests.workspaceId, ws),
+              eq(egressAllowRequests.state, "open"),
+            ),
+          )
+          .returning({
+            id: egressAllowRequests.id,
+            host: egressAllowRequests.host,
+            port: egressAllowRequests.port,
+          });
+        const asks = await agentIdsOf(
+          tx,
+          closed.map((request) => request.id),
+        );
+        for (const request of closed) {
+          await writeDecision(tx, input.principal, ws, {
+            request_id: request.id,
+            host: request.host,
+            port: request.port,
+            agent_ids: asks
+              .filter((ask) => ask.requestId === request.id)
+              .map((ask) => ask.agentId),
+            decision: "return",
+            reason: input.reason,
+            all_open: true,
+          });
+        }
+        return { outcome: "returned" as const, returned: closed.length };
+      });
+    },
+  };
+}

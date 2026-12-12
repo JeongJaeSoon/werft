@@ -1,0 +1,501 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { type ApiClient, unwrap } from "@werft-ai/client";
+import type {
+  EgressAllowRequest,
+  EgressAllowRequestScope,
+  ListEgressAllowRequestsResponse,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Badge,
+  Button,
+  Code,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  formatTimestamp,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  RowAction,
+  RowLines,
+  RowList,
+  RowListItem,
+  Skeleton,
+  Text,
+} from "@werft-ai/ui";
+import { useRef, useState } from "react";
+import { scopedKey } from "../api/queries.ts";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { PagedListFooter } from "../components/paged-list-footer.tsx";
+import { reasonCode, reasonRefusal } from "../components/refusal.ts";
+import { useScreenWrite } from "../components/screen-write.ts";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import {
+  addressOf,
+  egressAllowRequestsKey,
+  LIST_REQUESTS,
+} from "./egress-allow-requests-data.ts";
+import { FormDialog } from "./settings-entries.tsx";
+
+/** One sentence for each reason the server refuses a decision. */
+const REFUSALS = {
+  host_invalid: "networkAccess.error.host_invalid",
+  credential_route_host: "networkAccess.error.credential_route_host",
+  address_not_allowed: "networkAccess.error.address_not_allowed",
+  unreachable: "networkAccess.error.unreachable",
+  installation_hosts_pending: "networkAccess.error.installation_hosts_pending",
+  installation_hosts_unavailable:
+    "networkAccess.error.installation_hosts_unavailable",
+  agent_not_found: "networkAccess.error.agent_not_found",
+  web_session_required: "networkAccess.error.web_session_required",
+  request_closed: "networkAccess.error.request_closed",
+  requesters_archived: "networkAccess.error.requesters_archived",
+} as const satisfies Record<string, MessageKey>;
+
+type Shown = "open" | "closed";
+
+function useRequestWrite<V, R>(
+  write: (client: ApiClient, variables: V) => Promise<R>,
+  handlers: Parameters<typeof useScreenWrite<V, R>>[2],
+) {
+  return useScreenWrite(
+    write,
+    {
+      refusal: (t: Translate, error, role) =>
+        reasonRefusal(t, error, REFUSALS, "workspace.manage", role),
+      // A decision changes the requests, the count beside the menu and, once
+      // allowed, the allowed addresses.
+      reread: (client) => [
+        egressAllowRequestsKey(client),
+        scopedKey(client, "egress-destinations"),
+      ],
+      after: "settled",
+    },
+    handlers,
+  );
+}
+
+/**
+ * The agents' admins' requests to allow an address they were refused: the
+ * open ones to allow or return, or the decided ones to look back on.
+ */
+export function AddressRequests({
+  names,
+}: {
+  readonly names: ReadonlyMap<string, string>;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const [shown, setShown] = useState<Shown>("open");
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [returningAll, setReturningAll] = useState(false);
+  const pages = useInfiniteQuery({
+    queryKey: [...egressAllowRequestsKey(client), "list", shown],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET(LIST_REQUESTS, {
+          params: {
+            query: {
+              state: shown,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ) as Promise<ListEgressAllowRequestsResponse>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    retry: false,
+  });
+  const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
+  const openCount = pages.data?.pages[0]?.open_count ?? 0;
+
+  return (
+    <div className="flex flex-col gap-[var(--werft-space-block)]">
+      <Text variant="sub">{t("networkAccess.requests.description")}</Text>
+      <OutcomeLine outcome={outcome} live />
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <Field className="w-auto">
+          <FieldLabel>{t("networkAccess.requests.show")}</FieldLabel>
+          <NativeSelect
+            value={shown}
+            onChange={(event) =>
+              setShown(
+                event.currentTarget.value === "closed" ? "closed" : "open",
+              )
+            }
+          >
+            <NativeSelectOption value="open">
+              {t("networkAccess.requests.show.open")}
+            </NativeSelectOption>
+            <NativeSelectOption value="closed">
+              {t("networkAccess.requests.show.closed")}
+            </NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        {shown === "open" && openCount > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setOutcome(null);
+              setReturningAll(true);
+            }}
+          >
+            {t("networkAccess.requests.returnAll")}
+          </Button>
+        ) : null}
+      </div>
+      {pages.isPending ? (
+        <Skeleton width="60%" label={t("status.loading.title")} />
+      ) : pages.isError && pages.data === undefined ? (
+        <LoadFailure error={pages.error} onRetry={() => void pages.refetch()} />
+      ) : items.length === 0 ? (
+        <EmptyState
+          framed
+          title={t(
+            shown === "open"
+              ? "networkAccess.requests.empty"
+              : "networkAccess.requests.closedEmpty",
+          )}
+        />
+      ) : (
+        <RowList
+          className="[--werft-row-padding-x:var(--werft-space-4)]"
+          aria-label={t("networkAccess.tab.requests")}
+        >
+          {items.map((request) => (
+            <RequestRow
+              key={request.id}
+              request={request}
+              names={names}
+              onOutcome={setOutcome}
+            />
+          ))}
+        </RowList>
+      )}
+      <PagedListFooter list={pages} />
+      <ReturnDialog
+        open={returningAll}
+        onOpenChange={setReturningAll}
+        title={t("networkAccess.requests.returnAllTitle", {
+          count: String(openCount),
+        })}
+        write={(c, reason) =>
+          unwrap(
+            c.POST("/v1/workspace/egress-allow-requests/return-open", {
+              body: { reason },
+            }),
+          ).then((answer) => ({ returned: answer.returned }))
+        }
+        done={(answer) =>
+          setOutcome({
+            kind: "notice",
+            text: t("networkAccess.requests.returnedAll", {
+              count: String(answer.returned),
+            }),
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function RequestRow({
+  request,
+  names,
+  onOutcome,
+}: {
+  readonly request: EgressAllowRequest;
+  readonly names: ReadonlyMap<string, string>;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t, locale } = useI18n();
+  const [allowing, setAllowing] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const address = addressOf(request.host, request.port);
+  const nameOf = (agentId: string) => names.get(agentId) ?? agentId;
+  return (
+    <RowListItem className="items-start">
+      <RowLines>
+        <div className="flex flex-wrap items-center gap-2">
+          <Text as="span" weight="medium" className="wrap-anywhere">
+            <Code size="inherit">{address}</Code>
+          </Text>
+          {request.state === "open" ? null : (
+            <Badge variant={request.state === "allowed" ? "green" : "gray"}>
+              {request.state === "allowed"
+                ? t(
+                    request.scope === "agent"
+                      ? "networkAccess.requests.state.allowedAgent"
+                      : "networkAccess.requests.state.allowedWorkspace",
+                  )
+                : t("networkAccess.requests.state.returned")}
+            </Badge>
+          )}
+        </div>
+        {request.agents.map((ask) => (
+          <Text as="span" variant="meta" key={ask.agent_id}>
+            {t("networkAccess.requests.ask", {
+              name: nameOf(ask.agent_id),
+              by:
+                ask.requested_by?.display_name ??
+                t("networkAccess.createdByUnknown"),
+              at: formatTimestamp(ask.requested_at, locale),
+            })}
+            {" · "}
+            {t("networkAccess.requests.denied", {
+              count: String(ask.recorded_denied_turns),
+              first: formatTimestamp(ask.first_denied_at, locale),
+              last: formatTimestamp(ask.last_denied_at, locale),
+            })}
+            {ask.note === null
+              ? null
+              : ` · ${t("networkAccess.requests.note", { note: ask.note })}`}
+          </Text>
+        ))}
+        {request.decided_at === null ? null : (
+          <Text as="span" variant="meta">
+            {t("networkAccess.requests.decidedBy", {
+              name:
+                request.decided_by?.display_name ??
+                t("networkAccess.createdByUnknown"),
+              at: formatTimestamp(request.decided_at, locale),
+            })}
+            {request.reason === null
+              ? null
+              : ` · ${t("networkAccess.requests.reason.line", { reason: request.reason })}`}
+          </Text>
+        )}
+        {request.last_returned === null ? null : (
+          <Text as="span" variant="meta">
+            {t("networkAccess.requests.lastReturned", {
+              at: formatTimestamp(request.last_returned.decided_at, locale),
+              reason: request.last_returned.reason ?? "",
+            })}
+          </Text>
+        )}
+      </RowLines>
+      {request.state === "open" ? (
+        <div className="flex gap-2">
+          <RowAction
+            aria-label={t("networkAccess.requests.allowFor", { address })}
+            onClick={() => {
+              onOutcome(null);
+              setAllowing(true);
+            }}
+          >
+            {t("networkAccess.requests.allow")}
+          </RowAction>
+          <RowAction
+            aria-label={t("networkAccess.requests.returnFor", { address })}
+            onClick={() => {
+              onOutcome(null);
+              setReturning(true);
+            }}
+          >
+            {t("networkAccess.requests.return")}
+          </RowAction>
+          <AllowDialog
+            open={allowing}
+            onOpenChange={setAllowing}
+            request={request}
+            onOutcome={onOutcome}
+          />
+          <ReturnDialog
+            open={returning}
+            onOpenChange={setReturning}
+            title={t("networkAccess.requests.returnTitle", { address })}
+            write={(client, reason) =>
+              unwrap(
+                client.POST(
+                  "/v1/workspace/egress-allow-requests/{id}/decision",
+                  {
+                    params: { path: { id: request.id } },
+                    body: { decision: "return", reason },
+                  },
+                ),
+              ).then(() => ({ returned: 1 }))
+            }
+            done={() =>
+              onOutcome({
+                kind: "notice",
+                text: t("networkAccess.requests.returned", { address }),
+              })
+            }
+          />
+        </div>
+      ) : null}
+    </RowListItem>
+  );
+}
+
+/** What the allow form sends; the private acknowledgement only once confirmed. */
+type AllowBody = {
+  readonly decision: "allow";
+  readonly scope: EgressAllowRequestScope;
+  readonly acknowledge_private?: true;
+};
+
+function AllowDialog({
+  open,
+  onOpenChange,
+  request,
+  onOutcome,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly request: EgressAllowRequest;
+  readonly onOutcome: (outcome: Outcome) => void;
+}) {
+  const { t } = useI18n();
+  const [error, setError] = useState<string | null>(null);
+  // The body the server last answered as private; sent again only once the
+  // person confirms, never on the screen's own guess.
+  const [privateAsk, setPrivateAsk] = useState<AllowBody | null>(null);
+  const sent = useRef<AllowBody | null>(null);
+  const address = addressOf(request.host, request.port);
+  const allow = useRequestWrite(
+    (client, body: AllowBody) => {
+      sent.current = body;
+      return unwrap(
+        client.POST("/v1/workspace/egress-allow-requests/{id}/decision", {
+          params: { path: { id: request.id } },
+          body,
+        }),
+      );
+    },
+    {
+      onDone: () => {
+        setPrivateAsk(null);
+        onOpenChange(false);
+        onOutcome({
+          kind: "notice",
+          text: t("networkAccess.requests.allowed", { address }),
+        });
+      },
+      onRefused: (text, refusal) => {
+        const body = sent.current;
+        if (
+          body !== null &&
+          body.acknowledge_private !== true &&
+          reasonCode(refusal) === "private_address_unacknowledged"
+        ) {
+          setPrivateAsk(body);
+          return;
+        }
+        setPrivateAsk(null);
+        setError(text);
+      },
+    },
+  );
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={(next) => {
+        setError(null);
+        setPrivateAsk(null);
+        onOpenChange(next);
+      }}
+      pending={allow.isPending}
+      title={t("networkAccess.requests.allowTitle", { address })}
+      description={t("networkAccess.requests.allowBody")}
+      error={error}
+      submitLabel={t("networkAccess.requests.allow")}
+      pendingLabel={t("networkAccess.requests.allowPending")}
+      onSubmit={(form) => {
+        setError(null);
+        const scope: EgressAllowRequestScope =
+          form.get("scope") === "agent" ? "agent" : "workspace";
+        allow.mutate({ decision: "allow", scope });
+      }}
+    >
+      <Field>
+        <FieldLabel>{t("networkAccess.form.scope")}</FieldLabel>
+        <NativeSelect name="scope" defaultValue="workspace">
+          <NativeSelectOption value="workspace">
+            {t("networkAccess.scope.workspace")}
+          </NativeSelectOption>
+          <NativeSelectOption value="agent">
+            {t("networkAccess.requests.scope.agent", {
+              count: String(request.agents.length),
+            })}
+          </NativeSelectOption>
+        </NativeSelect>
+      </Field>
+      <ConfirmDialog
+        open={privateAsk !== null}
+        onOpenChange={(next) => (next ? null : setPrivateAsk(null))}
+        title={t("networkAccess.private.title")}
+        consequence={t("networkAccess.private.body")}
+        target={<Code>{address}</Code>}
+        busy={allow.isPending}
+        confirmLabel={t("networkAccess.private.confirm")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => {
+          if (privateAsk === null) return;
+          setError(null);
+          allow.mutate({ ...privateAsk, acknowledge_private: true });
+        }}
+      />
+    </FormDialog>
+  );
+}
+
+/** Returns one request, or every open one, with a reason the askers see. */
+function ReturnDialog({
+  open,
+  onOpenChange,
+  title,
+  write,
+  done,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly title: string;
+  readonly write: (
+    client: ApiClient,
+    reason: string,
+  ) => Promise<{ returned: number }>;
+  readonly done: (answer: { returned: number }) => void;
+}) {
+  const { t } = useI18n();
+  const [error, setError] = useState<string | null>(null);
+  const send = useRequestWrite(write, {
+    onDone: (answer) => {
+      onOpenChange(false);
+      done(answer);
+    },
+    onRefused: (text) => setError(text),
+  });
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={(next) => {
+        setError(null);
+        onOpenChange(next);
+      }}
+      pending={send.isPending}
+      title={title}
+      description={t("networkAccess.requests.returnBody")}
+      error={error}
+      submitLabel={t("networkAccess.requests.return")}
+      pendingLabel={t("networkAccess.requests.returnPending")}
+      onSubmit={(form) => {
+        setError(null);
+        send.mutate(String(form.get("reason") ?? "").trim());
+      }}
+    >
+      <Field>
+        <FieldLabel>{t("networkAccess.requests.reason")}</FieldLabel>
+        <Input name="reason" required maxLength={500} autoComplete="off" />
+        <FieldDescription>
+          {t("networkAccess.requests.reasonHint")}
+        </FieldDescription>
+      </Field>
+    </FormDialog>
+  );
+}

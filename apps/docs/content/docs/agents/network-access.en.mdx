@@ -11,7 +11,7 @@ The egress proxy asks this list about every connection to an address that is not
 
 ## Who changes it
 
-A workspace admin signed in to the console reads, adds and removes addresses with their own session. Other members and API keys get 403. An agent's admins read only the addresses that apply to their agent (see [Agent detail](#agent-detail) below).
+A workspace admin signed in to the console reads, adds and removes addresses with their own session. Other members and API keys get 403. An agent's admins read only the addresses that apply to their agent (see [Agent detail](#agent-detail) below), and send an [allow request](#allow-requests) instead of changing them.
 
 ## Console screen
 
@@ -46,16 +46,28 @@ Send the address to `POST /v1/workspace/egress-destinations`.
 
 ## Refused addresses
 
-The addresses refused because they are not listed are read folded into one line per agent and `host:port`. Each line has when it was first and last refused and the number of recorded turns it was refused in. An address refused many times within one turn counts once. When the same attempt is refused the same address again within 5 seconds of an earlier refusal's answer, the egress proxy remembers that refusal and answers it without asking, so it is recorded once. The turn count and the last refused time therefore go by what was recorded, and may be lower or earlier than the turns actually refused. The latest refused line comes first, 50 lines a page (up to 100 with `limit`), and `next_cursor` reads the next page. Only the host and port are kept, never a path. A line goes once its last refusal is past the workspace's audit retention period.
+The addresses refused because they are not listed are read folded into one line per agent and `host:port`. Each line has when it was first and last refused and the number of recorded turns it was refused in. An address refused many times within one turn counts once. When the same attempt is refused the same address again within 5 seconds of an earlier refusal's answer, the egress proxy remembers that refusal and answers it without asking, so it is recorded once. One attempt records at most 50 refusals, and none after them. The turn count and the last refused time therefore go by what was recorded, and may be lower or earlier than the turns actually refused. The latest refused line comes first, 50 lines a page (up to 100 with `limit`), and `next_cursor` reads the next page. Only the host and port are kept, never a path. A line goes once its last refusal is past the workspace's audit retention period.
 
 - The **Refused addresses** tab of the console's Allowed addresses screen, `GET /v1/workspace/egress-denials`: every agent's lines in the workspace. A line of sessions that ran without an agent has `agent_id` null. Admins only; other members get 403.
 - `GET /v1/agents/{id}/egress-denials`: that agent's lines alone. Admins and the agent's admins read them. An agent this workspace does not have, or a deleted one, is 404.
 
 API keys read neither.
 
+## Allow requests
+
+An agent's admins ask the workspace admins to allow an address the agent was refused. The admins allow or return the request.
+
+- Ask: **Ask to allow** on a line of **Refused addresses** in the agent's detail, or `POST /v1/agents/{id}/egress-allow-requests` with `{ "host": "api.example.com", "port": 443, "note": "…" }`. `note` is one line for the admins and may be left out. Only a `host:port` the agent has a recorded refusal of may be asked for: the port must match too, and another agent's refusal does not count. Otherwise it is 400 `not_denied`. An address already allowed for the whole workspace or for the agent is 409 `already_allowed`, shown on the screen as "Already allowed".
+- A workspace has one open request per `host:port`. A new one is 201 `created`. An agent asking for an address another agent already asked for joins that request (200 `joined`). The same agent asking again gets that request back with no new line (200 `already_requested`, shown as "Already requested"). Each agent's ask keeps when the address was first and last refused and the number of recorded refused turns (`recorded_denied_turns`, shown as "N recorded refused turns") as they were when it asked.
+- Only admins and the agent's admins (`egress_request.create`) signed in to the console ask. Other members and API keys get 403; another workspace's agent is 404. Opening or joining a request leaves a receipt (`request_egress_destination`).
+- Read: the **Requests** tab of the Allowed addresses screen, `GET /v1/workspace/egress-allow-requests`. `state` is `open` (the default) or `closed` (allowed or returned). Each line has the agents that asked, their notes, and the latest earlier request for the same address that was returned (`last_returned`). `open_count` is how many are open, also shown beside the settings and Allowed addresses menu items. Admins only. An agent's admins read that agent's requests and where they stand with `GET /v1/agents/{id}/egress-allow-requests`; there `last_returned` names only a returned request that agent also asked.
+- Allow: `POST /v1/workspace/egress-allow-requests/{id}/decision` with `{ "decision": "allow", "scope": "workspace" }`. With `scope` `agent`, one address is added for each agent that asked. Archived agents are skipped; when every agent that asked is archived it is 409 `requesters_archived` and the request stays open, to allow for the whole workspace or return. The address is judged again now, exactly as in [Add an address](#add-an-address), with the same 400 and 503 answers (`credential_route_host`, `address_not_allowed`, `private_address_unacknowledged` for a private address without `"acknowledge_private": true`, …). A refused one leaves the request open. The added addresses, the request's close and the receipts (`decide_egress_request`, and `allow_egress_destination` for each address) commit together in one transaction, or none of them does.
+- Return: `{ "decision": "return", "reason": "…" }`. The agents' admins see the reason. Once an agent is refused again, they can ask for the same address again, as a new request. `POST /v1/workspace/egress-allow-requests/return-open` (`{ "reason": "…" }`) returns every open request of the workspace with one reason, and no other workspace's.
+- A request already allowed or returned is 409 `request_closed`; another workspace's request id is 404. Only admins signed in to the console allow and return; other members (agents' admins included) and API keys get 403.
+
 ## Agent detail
 
-The Access tab of an agent's detail shows **Allowed addresses** and **Refused addresses**, read only. Only those who manage the agent (admins and the agent's admins) see them.
+The Access tab of an agent's detail shows **Allowed addresses** and **Refused addresses**. Only those who manage the agent (admins and the agent's admins) see them. Each refused line has an **Ask to allow** button and where the request for that address stands (Requested, Allowed, or Returned with its reason). A line with an open or allowed request has no button.
 
 - Allowed addresses are read with `GET /v1/agents/{id}/egress-destinations`: the whole workspace's addresses and the agent's own. Another agent's addresses do not appear. It is read only from a signed-in console session; API keys get 403. Changing them is still the workspace admins' Allowed addresses screen.
 - Refused addresses are the one-agent read above.

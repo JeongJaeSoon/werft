@@ -78,6 +78,8 @@ import {
   createApiKeyResponseSchema,
   createCredentialBindingRequestSchema,
   createCredentialBindingResponseSchema,
+  createEgressAllowRequestResponseSchema,
+  createEgressAllowRequestSchema,
   createEgressDestinationRequestSchema,
   createInviteRequestSchema,
   createInviteResponseSchema,
@@ -91,6 +93,7 @@ import {
   createTeamRequestSchema,
   createWorkspaceMcpServerRequestSchema,
   credentialBindingParamsSchema,
+  decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteEnvVariableResponseSchema,
@@ -110,6 +113,8 @@ import {
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
   dmTopicParamsSchema,
+  egressAllowRequestParamsSchema,
+  egressAllowRequestSchema,
   egressDestinationListSchema,
   egressDestinationParamsSchema,
   egressDestinationSchema,
@@ -169,6 +174,8 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentEgressAllowRequestsQuerySchema,
+  listAgentEgressAllowRequestsResponseSchema,
   listAgentGitHubRepositoriesResponseSchema,
   listAgentIdentitiesResponseSchema,
   listAgentsQuerySchema,
@@ -184,6 +191,8 @@ import {
   listCredentialBindingsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  listEgressAllowRequestsQuerySchema,
+  listEgressAllowRequestsResponseSchema,
   listEgressDenialSummariesQuerySchema,
   listEgressDenialSummariesResponseSchema,
   listGitHubAppsResponseSchema,
@@ -349,6 +358,8 @@ import {
   retryGitHubWebhookUpdatesResponseSchema,
   retrySlackEventsUpdatesRequestSchema,
   retrySlackEventsUpdatesResponseSchema,
+  returnOpenEgressAllowRequestsResponseSchema,
+  returnOpenEgressAllowRequestsSchema,
   revertSkillResponseSchema,
   reviewAchievementRequestSchema,
   reviewAchievementResponseSchema,
@@ -522,6 +533,8 @@ const requestComponents = {
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
+  ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
+  ListAgentEgressAllowRequestsQuery: listAgentEgressAllowRequestsQuerySchema,
   ListDmTopicsQuery: listDmTopicsQuerySchema,
   ReadDmTopicQuery: readDmTopicQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
@@ -885,6 +898,16 @@ const responseComponents = {
   EgressDestinationList: egressDestinationListSchema,
   CreateEgressDestinationRequest: createEgressDestinationRequestSchema,
   DeleteEgressDestinationResponse: deleteEgressDestinationResponseSchema,
+  EgressAllowRequest: egressAllowRequestSchema,
+  CreateEgressAllowRequest: createEgressAllowRequestSchema,
+  CreateEgressAllowRequestResponse: createEgressAllowRequestResponseSchema,
+  DecideEgressAllowRequest: decideEgressAllowRequestSchema,
+  ReturnOpenEgressAllowRequests: returnOpenEgressAllowRequestsSchema,
+  ReturnOpenEgressAllowRequestsResponse:
+    returnOpenEgressAllowRequestsResponseSchema,
+  ListEgressAllowRequestsResponse: listEgressAllowRequestsResponseSchema,
+  ListAgentEgressAllowRequestsResponse:
+    listAgentEgressAllowRequestsResponseSchema,
   SkillList: skillListSchema,
   RegisterSkillRequest: registerSkillRequestSchema,
   RegisterSkillResponse: registerSkillResponseSchema,
@@ -1364,6 +1387,34 @@ const EXAMPLE_EGRESS_DESTINATION = {
   created_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
   created_at: "2026-12-08T01:00:00.000Z",
 };
+const EXAMPLE_EGRESS_ALLOW_REQUEST_ID = "8c2f4a1e-6b3d-4e9f-a017-2d5c7e9b1f30";
+const EXAMPLE_EGRESS_ALLOW_REQUEST = {
+  id: EXAMPLE_EGRESS_ALLOW_REQUEST_ID,
+  host: "api.example.com",
+  port: 443,
+  state: "open",
+  agents: [
+    {
+      agent_id: EXAMPLE_AGENT_ID,
+      requested_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
+      note: "The release notes fetch needs it",
+      first_denied_at: "2026-12-08T09:12:44.000Z",
+      last_denied_at: "2026-12-11T02:40:05.000Z",
+      recorded_denied_turns: 3,
+      requested_at: "2026-12-11T03:00:00.000Z",
+    },
+  ],
+  created_at: "2026-12-11T03:00:00.000Z",
+  decided_by: null,
+  decided_at: null,
+  scope: null,
+  reason: null,
+  last_returned: null,
+};
+const EGRESS_ALLOW_REQUEST_PAGE =
+  "The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
+const EGRESS_RECORDED_DENIED_TURNS =
+  "Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, and an attempt records at most 50 refused destinations, so `recorded_denied_turns` can be below the turns that were refused.";
 const EXAMPLE_SKILL_REPOSITORY_ID = "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79";
 const EXAMPLE_SKILL_REPOSITORY = {
   id: EXAMPLE_SKILL_REPOSITORY_ID,
@@ -6959,6 +7010,118 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "post",
+    path: "/v1/agents/{id}/egress-allow-requests",
+    operationId: "createEgressAllowRequest",
+    tag: "Agents",
+    summary: "Network access: ask to allow an address the agent was refused",
+    description: `Asks the workspace's owners and admins to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 \`not_denied\`. An address an allowed address of the whole workspace or of this agent already covers is 409 \`already_allowed\`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, \`outcome\` \`joined\`), and the agent asking again changes nothing (200, \`already_requested\`). \`note\` is one line for the admins. ${EGRESS_RECORDED_DENIED_TURNS} Owners, admins and the agent's admins (\`egress_request.create\`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a \`request_egress_destination\` receipt when it adds the agent's ask.`,
+    auth: "session",
+    body: "CreateEgressAllowRequest",
+    requestExample: { host: "api.example.com", port: 443 },
+    success: {
+      status: 201,
+      schema: "CreateEgressAllowRequestResponse",
+      description:
+        "201 with a new request; 200 when the ask joined the open one or was there already. The request carries only this agent's ask.",
+      example: { outcome: "created", request: EXAMPLE_EGRESS_ALLOW_REQUEST },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "`reason_code` `already_allowed`: an allowed address already covers it.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-allow-requests",
+    operationId: "listAgentEgressAllowRequests",
+    tag: "Agents",
+    summary: "Network access: the agent's requests to allow an address",
+    description: `The requests the agent asked, open, allowed and returned, each with only this agent's ask. ${EGRESS_ALLOW_REQUEST_PAGE} Owners, admins and the agent's admins (\`egress_denial.read\` on the agent) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListAgentEgressAllowRequestsQuery",
+    success: {
+      status: 200,
+      schema: "ListAgentEgressAllowRequestsResponse",
+      description: "A page of the agent's requests.",
+      example: { items: [EXAMPLE_EGRESS_ALLOW_REQUEST], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-allow-requests",
+    operationId: "listEgressAllowRequests",
+    tag: "Workspace settings",
+    summary: "Network access: the requests to allow an address",
+    description: `${EGRESS_DESTINATION_MANAGERS} The workspace's open requests (\`state\` \`open\`, the default) or its allowed and returned ones (\`closed\`), with every agent's ask and \`last_returned\`, the latest earlier request for the same host:port that was returned. \`open_count\` is how many are open, whatever the page. ${EGRESS_RECORDED_DENIED_TURNS} ${EGRESS_ALLOW_REQUEST_PAGE} Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAllowRequestsQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressAllowRequestsResponse",
+      description: "A page of the workspace's requests.",
+      example: {
+        items: [EXAMPLE_EGRESS_ALLOW_REQUEST],
+        next_cursor: null,
+        open_count: 1,
+      },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/egress-allow-requests/{id}/decision",
+    operationId: "decideEgressAllowRequest",
+    tag: "Workspace settings",
+    summary: "Network access: allow or return a request",
+    description: `${EGRESS_DESTINATION_MANAGERS} \`allow\` with \`scope\` \`workspace\` adds one allowed address for the whole workspace; \`agent\` adds one for each agent that asked and is not archived, and is 409 \`requesters_archived\` with the request left open when every one is. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (\`credential_route_host\`, \`trace_collector_host\`, \`address_not_allowed\`, \`private_address_unacknowledged\` without \`acknowledge_private: true\`, \`unreachable\`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. \`return\` closes it with \`reason\`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 \`request_closed\`. Writes a \`decide_egress_request\` receipt, and an \`allow_egress_destination\` one for each address added.`,
+    auth: "session",
+    body: "DecideEgressAllowRequest",
+    requestExample: { decision: "allow", scope: "workspace" },
+    success: {
+      status: 200,
+      schema: "EgressAllowRequest",
+      description: "The request as decided.",
+      example: {
+        ...EXAMPLE_EGRESS_ALLOW_REQUEST,
+        state: "allowed",
+        decided_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
+        decided_at: "2026-12-11T04:00:00.000Z",
+        scope: "workspace",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "`reason_code` `request_closed`: it was already allowed or returned. `requesters_archived`: `scope` `agent`, and every agent that asked is archived; allow it for the workspace or return it.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/egress-allow-requests/return-open",
+    operationId: "returnOpenEgressAllowRequests",
+    tag: "Workspace settings",
+    summary: "Network access: return every open request",
+    description: `${EGRESS_DESTINATION_MANAGERS} Returns every open request of the workspace with one \`reason\`, and no other workspace's. Writes a \`decide_egress_request\` receipt for each, marked \`all_open\`.`,
+    auth: "session",
+    body: "ReturnOpenEgressAllowRequests",
+    requestExample: { reason: "Not needed for this release" },
+    success: {
+      status: 200,
+      schema: "ReturnOpenEgressAllowRequestsResponse",
+      description: "How many requests were returned.",
+      example: { returned: 2 },
+    },
+    errors: [400, 401, 403, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "put",
     path: "/v1/workspace/mcp-servers/{id}/token",
     operationId: "putWorkspaceMcpBearerToken",
@@ -11593,6 +11756,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return workspaceMcpServerParamsSchema;
   if (path.startsWith("/v1/workspace/egress-destinations/{id}"))
     return egressDestinationParamsSchema;
+  if (path.startsWith("/v1/workspace/egress-allow-requests/{id}"))
+    return egressAllowRequestParamsSchema;
   if (path.startsWith("/v1/workspace/skill-repositories/{id}/skills/"))
     return skillRepositorySkillParamsSchema;
   if (path.startsWith("/v1/workspace/skill-repositories/{id}"))

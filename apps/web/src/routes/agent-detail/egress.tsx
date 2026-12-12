@@ -12,18 +12,21 @@ import {
   Section,
   Text,
 } from "@werft-ai/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-
-/** An IPv6 address in brackets, so its port reads apart from it. */
-const addressOf = (host: string, port: number) =>
-  `${host.includes(":") ? `[${host}]` : host}:${port}`;
+import { addressOf } from "../egress-allow-requests-data.ts";
+import {
+  AskToAllow,
+  RequestState,
+  useAgentRequests,
+} from "./egress-request.tsx";
 
 /**
  * What the agent may reach without a credential and what it was refused,
@@ -122,6 +125,8 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
 function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
+  const asked = useAgentRequests(agentId);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const lines = useInfiniteQuery({
     queryKey: scopedKey(client, "agent-egress-denials", agentId),
     queryFn: ({ pageParam }) =>
@@ -153,6 +158,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   const items = lines.data.pages.flatMap((page) => page.items);
   return (
     <Body title={title} description={t("agentEgress.denied.description")}>
+      <OutcomeLine outcome={outcome} live />
       {items.length === 0 ? (
         <Text variant="sub">{t("agentEgress.denied.empty")}</Text>
       ) : (
@@ -160,9 +166,16 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
           {items.map((line) => (
             <RowListItem key={`${line.host}:${line.port}`}>
               <RowLines>
-                <Text as="span" weight="medium" className="wrap-anywhere">
-                  <Code size="inherit">{addressOf(line.host, line.port)}</Code>
-                </Text>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Text as="span" weight="medium" className="wrap-anywhere">
+                    <Code size="inherit">
+                      {addressOf(line.host, line.port)}
+                    </Code>
+                  </Text>
+                  <RequestState
+                    request={asked.get(addressOf(line.host, line.port))}
+                  />
+                </div>
                 <Text as="span" variant="meta">
                   {t("agentEgress.denied.summary", {
                     count: String(line.denied_turns),
@@ -171,6 +184,13 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                   })}
                 </Text>
               </RowLines>
+              <AskToAllow
+                agentId={agentId}
+                host={line.host}
+                port={line.port}
+                request={asked.get(addressOf(line.host, line.port))}
+                onOutcome={setOutcome}
+              />
             </RowListItem>
           ))}
         </RowList>
