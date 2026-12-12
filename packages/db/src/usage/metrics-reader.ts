@@ -1,4 +1,8 @@
-import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
+import {
+  CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
+  type ConversationTurnPriorityClass,
+  ENDED_ADMISSION_STATES,
+} from "@werft-ai/contracts";
 import type { PricedBy, SessionBudget } from "@werft-ai/platform";
 import {
   type AnyColumn,
@@ -17,6 +21,7 @@ import {
 import type { Database } from "../queries.ts";
 import { awaitingLaunch } from "../scheduler/index.ts";
 import {
+  conversationTurnQueue,
   executions,
   providerUsageTotals,
   queueMessages,
@@ -38,6 +43,17 @@ import { rowsOf } from "../statement-rows.ts";
 export type SettledTurnStatus = (typeof SETTLED_TURN_STATUSES)[number];
 
 export type ToolCallOutcome = "ok" | "failed" | "denied" | "unknown";
+
+/** One priority class's conversation turns in the turn queue. */
+export type ConversationTurnClassRow = {
+  class: ConversationTurnPriorityClass;
+  /** Queued, no runtime holding them yet. */
+  waiting: number;
+  /** How long the oldest of `waiting` has waited since its try was queued; 0 with none. */
+  oldestWaitSeconds: number;
+  /** Leased: a runtime runs them. */
+  running: number;
+};
 
 export type PlatformMetricsSnapshot = {
   /** Stored status and admission, with what an actionable request makes of them. */
@@ -85,6 +101,8 @@ export type PlatformMetricsSnapshot = {
   /** Null while the scheduler's budget cannot be read. */
   launchQueue: { sessions: number; oldestWaitSeconds: number } | null;
   inputQueueOldestAgeSeconds: number;
+  /** Every priority class, in its order, zeros for one with no turn. */
+  conversationTurns: ConversationTurnClassRow[];
   /**
    * Sessions not stopping, stopped, closing or closed, by the image their
    * newest launch was pinned to; a session never launched is not counted.
@@ -135,6 +153,7 @@ export async function readPlatformMetrics(
     providerUsageRows,
     launchQueue,
     inputQueueOldestAgeSeconds,
+    conversationTurns,
     sessionWorkerImages,
     storageUsedBytes,
     providerThrottles,
@@ -148,6 +167,7 @@ export async function readPlatformMetrics(
     readProviderUsage(db),
     options.budget === null ? null : readLaunchQueue(db, options.budget),
     readInputQueueOldestAge(db),
+    readConversationTurns(db),
     readSessionWorkerImages(db),
     readStorageUsed(db),
     readProviderThrottles(db),
@@ -162,6 +182,7 @@ export async function readPlatformMetrics(
     providerUsage: providerUsageRows,
     launchQueue,
     inputQueueOldestAgeSeconds,
+    conversationTurns,
     sessionWorkerImages,
     inputStorage: {
       usedBytes: storageUsedBytes,
@@ -421,4 +442,38 @@ async function readInputQueueOldestAge(db: Database) {
       ),
     );
   return Math.max(row?.seconds ?? 0, 0);
+}
+
+// A row with no class, queued by an image older than the column, is read as
+// `called`, as the queue's lease order reads it.
+async function readConversationTurns(
+  db: Database,
+): Promise<ConversationTurnClassRow[]> {
+  const q = conversationTurnQueue;
+  const queued = sql`${q.state} = 'queued'`;
+  const rows = rowsOf<{
+    class: ConversationTurnPriorityClass;
+    waiting: number | string;
+    oldest: number | string;
+    running: number | string;
+  }>(
+    await db.execute(sql`
+    SELECT coalesce(${q.priorityClass}, 'called') AS class,
+      count(*) FILTER (WHERE ${queued})::int AS waiting,
+      coalesce(extract(epoch FROM clock_timestamp()
+        - min(${q.createdAt}) FILTER (WHERE ${queued})), 0)::float8 AS oldest,
+      count(*) FILTER (WHERE ${q.state} = 'leased')::int AS running
+    FROM ${q}
+    WHERE ${q.state} IN ('queued', 'leased')
+    GROUP BY 1`),
+  );
+  return CONVERSATION_TURN_PRIORITY_CLASS_VALUES.map((value) => {
+    const row = rows.find((r) => r.class === value);
+    return {
+      class: value,
+      waiting: Number(row?.waiting ?? 0),
+      oldestWaitSeconds: Math.max(Number(row?.oldest ?? 0), 0),
+      running: Number(row?.running ?? 0),
+    };
+  });
 }

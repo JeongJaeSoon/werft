@@ -24,7 +24,7 @@ x-logging: &logging
 # start without them, and read them with one parser, so both services take
 # this one block. This is a local default, not a recommendation: size it
 # per installation. The session limits, the turn time and the provider
-# retries are the owner's, in Settings > Workspace > Execution limits;
+# retries are the owner's, in Settings > Workspace > Execution settings;
 # migrate carries a value set the old way in (below).
 x-installation-limits: &installation-limits
   EXECUTION_SLOT_LIMIT: ${EXECUTION_SLOT_LIMIT:-10}
