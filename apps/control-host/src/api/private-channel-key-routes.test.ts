@@ -94,6 +94,7 @@ const sessions: SessionAccess = {
   async originOf() {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
+  cleanedUp: async () => null,
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [
@@ -314,6 +315,7 @@ const ROUTES: Record<string, Call> = {
   getSessionUsage: {},
   listSessionOutputs: {},
   downloadSessionOutput: {},
+  listSessionCheckpoints: {},
   appendSessionMessage: { body: { message: "hello" } },
   listSessionTurns: {},
   getSessionTurn: {},

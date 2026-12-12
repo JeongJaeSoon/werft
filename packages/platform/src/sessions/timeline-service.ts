@@ -9,7 +9,7 @@ import type {
   TimelinePosition,
   TimelineStore,
 } from "./ports/timeline-store.ts";
-import { viewerOf } from "./session-service.ts";
+import { viewerOf } from "./session-viewer.ts";
 
 const before = (a: TimelinePosition, b: TimelinePosition): number =>
   a.at !== b.at

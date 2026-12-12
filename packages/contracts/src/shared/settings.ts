@@ -49,6 +49,53 @@ export function positiveNumberSetting(
   return value;
 }
 
+/**
+ * Loop timers, waits and batch sizes that are code values now. Several hold
+ * only in relation to one another, which tests check; an installation that
+ * still sets one is told it is ignored and runs on.
+ */
+export const REMOVED_TIMER_SETTINGS = [
+  "EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC",
+  "EXECUTION_DOCKER_STOP_TIMEOUT_SEC",
+  "RECONCILER_BATCH_SIZE",
+  "RECONCILER_HEALTH_STALE_SEC",
+  "RECONCILER_INTERVAL_SEC",
+  "RECONCILER_MAX_CONSECUTIVE_FAILURES",
+  "RECONCILER_PASS_TIMEOUT_SEC",
+  "SCHEDULER_HEALTH_STALE_SEC",
+  "SCHEDULER_INTERVAL_SEC",
+  "SCHEDULER_MAX_CONSECUTIVE_FAILURES",
+  "SCHEDULER_PASS_TIMEOUT_SEC",
+  "SLACK_ROLE_BATCH_SIZE",
+  "SLACK_ROLE_HEALTH_STALE_SEC",
+  "SLACK_ROLE_INTERVAL_SEC",
+  "SLACK_ROLE_LEASE_SEC",
+  "SLACK_ROLE_MAX_CONSECUTIVE_FAILURES",
+  "SLACK_ROLE_PASS_TIMEOUT_SEC",
+  "TRACE_FENCED_GRACE_SEC",
+  "WORKER_ANSWER_POLL_SEC",
+  "WORKER_ATTACH_FETCH_MAX_MB",
+  "WORKER_ATTACH_FETCH_TIMEOUT_SEC",
+  "WORKER_CLAIM_TIMEOUT_SEC",
+  "WORKER_DRAIN_TIMEOUT_SEC",
+  "WORKER_HEARTBEAT_INTERVAL_SEC",
+  "WORKER_LEASE_SAFETY_MARGIN_SEC",
+  "WORKER_NEXT_INPUT_RETRY_SEC",
+  "WORKER_NEXT_INPUT_WAIT_SEC",
+  "WORKER_REQUEST_TIMEOUT_SEC",
+  "WORKER_STARTUP_TIMEOUT_SEC",
+] as const;
+
+/** One line naming the removed settings still set, never their values. */
+export function removedTimerSettingsWarning(
+  environment: SettingsEnvironment,
+): string | undefined {
+  const set = REMOVED_TIMER_SETTINGS.filter((name) => environment[name]);
+  return set.length === 0
+    ? undefined
+    : `Ignored removed settings: ${set.join(", ")}`;
+}
+
 /** Every problem at once, so an operator fixes the file in one pass. */
 export function settingProblems(): {
   problems: string[];

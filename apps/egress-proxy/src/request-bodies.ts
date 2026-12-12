@@ -1,13 +1,14 @@
 /** Credential route request bodies: whose room they are held in, and how they are read. */
 import { readFileSync } from "node:fs";
+import { behind, type Place } from "./exchange-line.ts";
 import type { ProxyLogger } from "./logger.ts";
 import type { EgressPurpose } from "./purposes.ts";
 
 /**
  * Request body bytes all routes that are neither the object store nor a
  * model call (MCP, repository, packages, judgment) together may hold. Their
- * own room: an object store upload answered 503 ends a checkpoint after a
- * few tries, and a model call is answered for model calls' bytes alone.
+ * own room: neither an object store upload nor a model call waits behind
+ * their bytes.
  */
 export const DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT = 128 * 1024 * 1024;
 
@@ -190,37 +191,105 @@ const ROOM_FIELD: Readonly<Record<BodyRoom, string>> = {
   other: "otherMib",
 };
 
-/** One request's bytes in its room: grown as a chunked body arrives, freed once. */
-export type HeldBody = {
-  /** False, holding nothing more, when `bytes` do not fit; negative gives back. */
-  grow(bytes: number): boolean;
-  release(): void;
+/** One request's bytes in its room, freed once. */
+export type HeldBody = { release(): void };
+
+/** How a body that does not fit its room yet waits for it. */
+export type BodyWait = {
+  /** Its order in the room's line: the exchange line's. */
+  place: Place;
+  /** The clock time (performance.now) at which it stops waiting. */
+  endsAt: number;
+  gone: AbortSignal;
 };
 
-/** Reserves `bytes` in the purpose's room, or null when they do not fit. */
+type BodyWaiter = {
+  place: Place;
+  bytes: number;
+  settle: (held: HeldBody | null) => void;
+};
+
+/**
+ * Holds a request's body bytes in its purpose's room, now or once they fit.
+ * A body not yet read is not held: Bun leaves it on the socket until it is
+ * read (Bun 1.4.5, measured on macOS and Linux), so a request waits for its
+ * room unread, and only the bodies being read count. Each room's line keeps
+ * the exchange line's order, and only its first may take room: a large body
+ * is never passed again and again by smaller ones. A room left empty takes
+ * any body that fits it, so the line always moves. Null for a body larger
+ * than its whole room, at once, since no wait lets it in; and once the wait
+ * ends or `gone` aborts.
+ */
 export function createHeldBodies(
   rooms: Record<BodyRoom, number>,
-): (bytes: number, purpose: EgressPurpose) => HeldBody | null {
+): (
+  bytes: number,
+  purpose: EgressPurpose,
+  wait: BodyWait,
+) => Promise<HeldBody | null> {
   const held: Record<BodyRoom, number> = { stored: 0, called: 0, other: 0 };
-  return (bytes, purpose) => {
-    const room = bodyRoomOf(purpose);
-    let mine = 0;
+  const waiting: Record<BodyRoom, BodyWaiter[]> = {
+    stored: [],
+    called: [],
+    other: [],
+  };
+
+  function hold(room: BodyRoom, bytes: number): HeldBody {
+    held[room] += bytes;
     let released = false;
-    const grow = (more: number) => {
-      if (released || held[room] + more > rooms[room]) return false;
-      held[room] += more;
-      mine += more;
-      return true;
-    };
-    if (!grow(bytes)) return null;
     return {
-      grow,
       release: () => {
         if (released) return;
         released = true;
-        held[room] -= mine;
+        held[room] -= bytes;
+        serve(room);
       },
     };
+  }
+
+  function serve(room: BodyRoom): void {
+    for (;;) {
+      const first = waiting[room][0];
+      if (first === undefined || held[room] + first.bytes > rooms[room]) {
+        return;
+      }
+      first.settle(hold(room, first.bytes));
+    }
+  }
+
+  return (bytes, purpose, { place, endsAt, gone }) => {
+    const room = bodyRoomOf(purpose);
+    if (bytes > rooms[room] || gone.aborted) return Promise.resolve(null);
+    if (
+      bytes === 0 ||
+      (waiting[room].length === 0 && held[room] + bytes <= rooms[room])
+    ) {
+      return Promise.resolve(hold(room, bytes));
+    }
+    return new Promise((resolve) => {
+      const leave = (taken: HeldBody | null) => {
+        clearTimeout(timer);
+        gone.removeEventListener("abort", hungUp);
+        const line = waiting[room];
+        const at = line.indexOf(waiter);
+        if (at >= 0) line.splice(at, 1);
+        resolve(taken);
+        // The first gone, the next may fit.
+        if (taken === null && at === 0) serve(room);
+      };
+      const waiter: BodyWaiter = { place, bytes, settle: leave };
+      const timer = setTimeout(
+        () => leave(null),
+        Math.max(0, endsAt - performance.now()),
+      );
+      const hungUp = () => leave(null);
+      gone.addEventListener("abort", hungUp, { once: true });
+      const line = waiting[room];
+      const at = line.findIndex((other) => behind(other.place, place));
+      line.splice(at < 0 ? line.length : at, 0, waiter);
+      // Ahead of a first that does not fit, it may.
+      serve(room);
+    });
   };
 }
 
@@ -228,9 +297,6 @@ export class BodyTooLargeError extends Error {}
 
 /** A request body that sent nothing for as long as a request may be held. */
 export class BodyStalledError extends Error {}
-
-/** A chunked body whose bytes, as they arrived, no longer fit its room. */
-export class BodyCrowdedError extends Error {}
 
 /** `read`, or a `BodyStalledError` once it has been pending for `ms`. */
 export async function arrivingWithin<T>(
@@ -273,25 +339,18 @@ export function throwIfStalled(
   stall.signal.throwIfAborted();
 }
 
-/** What a chunked body is copied into while its length is not yet known. */
-const BLOCK_BYTES = 64 * 1024;
-
 /**
  * The request body, all of it in hand before the upstream is dialled, given
  * up the moment `signal` fires, it passes `max` or it sends nothing for
- * `idleMs`. A body of known length is copied into one buffer of the
- * reserved size as it arrives, so neither a copy nor a trickle of tiny
- * chunks holds more than the reservation. A chunked one (`held` given)
- * reserves as it arrives instead: block by block, and the whole once more
- * for the moment it is gathered, so what it holds is always reserved, and
- * it is crowded out only by bytes that came.
+ * `idleMs`. It is copied into one buffer of `max` bytes as it arrives, so
+ * neither a copy nor a trickle of tiny chunks holds more than was reserved:
+ * the declared length, or for a chunked body the route's largest.
  */
 export async function readWhole(
   body: ReadableStream<Uint8Array> | null,
   signal: AbortSignal,
   max: number,
   idleMs: number,
-  held?: HeldBody,
 ): Promise<Uint8Array | null> {
   if (body === null) return null;
   const reader = body.getReader();
@@ -301,8 +360,7 @@ export async function readWhole(
   signal.throwIfAborted();
   signal.addEventListener("abort", stop, { once: true });
   try {
-    const whole = held === undefined ? new Uint8Array(max) : null;
-    const blocks: Uint8Array[] = [];
+    const whole = new Uint8Array(max);
     let total = 0;
     for (;;) {
       stallDueAt.set(body, performance.now() + idleMs);
@@ -314,21 +372,10 @@ export async function readWhole(
         reader.cancel().catch(() => {});
         throw new BodyTooLargeError();
       }
-      if (whole !== null) whole.set(next.value, total);
-      else if (!intoBlocks(blocks, next.value, total, held)) {
-        reader.cancel().catch(() => {});
-        throw new BodyCrowdedError();
-      }
+      whole.set(next.value, total);
       total += next.value.byteLength;
     }
-    if (whole !== null) return whole.subarray(0, total);
-    if (!held?.grow(total)) throw new BodyCrowdedError();
-    const gathered = new Uint8Array(total);
-    blocks.forEach((block, n) => {
-      gathered.set(block.subarray(0, total - n * BLOCK_BYTES), n * BLOCK_BYTES);
-    });
-    held.grow(-blocks.length * BLOCK_BYTES);
-    return gathered;
+    return whole.subarray(0, total);
   } catch (error) {
     if (error instanceof BodyStalledError) reader.cancel().catch(() => {});
     throw error;
@@ -336,24 +383,4 @@ export async function readWhole(
     stallDueAt.delete(body);
     signal.removeEventListener("abort", stop);
   }
-}
-
-/** Copies `chunk` on after `total` bytes, reserving each block it opens. */
-function intoBlocks(
-  blocks: Uint8Array[],
-  chunk: Uint8Array,
-  total: number,
-  held: HeldBody | undefined,
-): boolean {
-  for (let at = 0; at < chunk.byteLength; ) {
-    const filled = (total + at) % BLOCK_BYTES;
-    if (filled === 0) {
-      if (!held?.grow(BLOCK_BYTES)) return false;
-      blocks.push(new Uint8Array(BLOCK_BYTES));
-    }
-    const n = Math.min(chunk.byteLength - at, BLOCK_BYTES - filled);
-    blocks.at(-1)?.set(chunk.subarray(at, at + n), filled);
-    at += n;
-  }
-  return true;
 }

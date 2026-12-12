@@ -6,8 +6,12 @@ import type {
   ConversationTurnId,
   EngagementKind,
   ScopeKey,
+  TaskProposalId,
 } from "@werft-ai/contracts";
-import type { SourceKey } from "../conversations/index.ts";
+import type {
+  ConversationTaskDraft,
+  SourceKey,
+} from "../conversations/index.ts";
 import type { ConversationKey } from "../conversations/ports/conversation-store.ts";
 
 /**
@@ -42,6 +46,13 @@ export type ContextFragment = { scope: ScopeKey; sources: SourceKey[] } & (
       endedAt: Date;
     }
   | {
+      /** The agent's proposal open in the topic: what its [Start] starts. */
+      kind: "open_proposal";
+      proposalId: TaskProposalId;
+      draft: ConversationTaskDraft;
+      openedAt: Date;
+    }
+  | {
       kind: "buffered_message";
       inputId: ConversationInputId;
       body: string;
@@ -64,7 +75,8 @@ export type ContextRead = {
 /**
  * Reads the fragments of one main conversation: its channel's summary
  * lines, the agent's engagement records and its buffered messages, and, for
- * a topic, the answers of that topic's earlier turns; a message's text and
+ * a topic, the answers of that topic's earlier turns and the agent's proposal
+ * open there; a message's text and
  * an answer read again from where they point. None whose source Slack
  * deleted; none when the agent has no such conversation. Only the context
  * assembler reads through it (G1, checked in tests/architecture.test.ts).

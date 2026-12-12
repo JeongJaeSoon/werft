@@ -306,7 +306,7 @@ describe("a session pinned to an agent release", () => {
     };
     const s = setup({
       limits: blocked,
-      session: { ...sessionOn(), cost_usd: 2_000 },
+      session: { ...sessionOn(), spent_usd: 2_000 },
     });
     await expect(
       s.service.createSession(s.caller, { idempotencyKey: "k", body }),
@@ -710,10 +710,10 @@ describe("a session pinned to an agent release", () => {
       (await s.service.getSession(s.caller, SESSION)).attention,
     ).toBeNull();
     // Before the budget: raising the budget would launch nothing either.
-    expect(await attentionOf(true, { cost_usd: 2_000 })).toMatchObject({
+    expect(await attentionOf(true, { spent_usd: 2_000 })).toMatchObject({
       code: "BUDGET_EXCEEDED",
     });
-    expect(await attentionOf(false, { cost_usd: 2_000 })).toEqual(waiting);
+    expect(await attentionOf(false, { spent_usd: 2_000 })).toEqual(waiting);
     // What the store says, and a catalog the session no longer fits, come first.
     expect(
       await attentionOf(false, {
@@ -748,7 +748,7 @@ describe("a session pinned to an agent release", () => {
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({
       budget_account_refused: "user",
-      cost_usd: 2_000,
+      spent_usd: 2_000,
     });
     expect(spent).toMatchObject({ code: "BUDGET_EXCEEDED" });
     expect(spent).not.toHaveProperty("budget_owner");
@@ -1312,7 +1312,7 @@ function sessionOn(): SessionDetailRecord {
     },
     model: "claude-sonnet-5",
     spec: testSpecSource(),
-    cost_usd: 0,
+    spent_usd: 0,
     provider_tokens: 0,
     repo_url: "https://example.invalid/app.git",
     branch: "main",

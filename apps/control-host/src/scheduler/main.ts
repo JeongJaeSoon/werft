@@ -16,7 +16,6 @@ import {
   PASS_LOOP_ROLES,
   PASS_SKIPPED_EXIT,
   type PassAnswer,
-  passLoopConfigFromEnv,
 } from "../pass-loop/loop.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { schedulerBackendFor } from "./backend.ts";
@@ -98,12 +97,8 @@ export async function main(
           installedDescriptors.find((descriptor) => descriptor.kind === kind)
             ?.checkpointEngine,
         logger,
-        // The loop's own interval, read as the loop reads it: how long a
-        // pass launches for follows from it, with no setting of its own.
-        passIntervalMs: passLoopConfigFromEnv(
-          environment,
-          PASS_LOOP_ROLES.scheduler,
-        ).intervalMs,
+        // How long a pass launches for follows from the loop's interval.
+        passIntervalMs: PASS_LOOP_ROLES.scheduler.intervalSec * 1000,
         proxyRefusalNotice,
         resources: config.resources,
         workerLimits: installationConfig.workerLimits,

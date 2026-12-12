@@ -1,28 +1,20 @@
 /**
- * How long a credential exchange that is no model call waits for a slot in
- * all before it is told to come again: the undecided hold's span. One past
- * its client's count sets no wait, nor does the forward proxy: it stands
- * until a slot frees or its client hangs up.
- */
-export const DEFAULT_ADMISSION_WAIT_MS = 20_000;
-
-/**
  * Slots for work arriving from many clients: so many at once in all, and so
  * many from one client. Work past either waits rather than being refused,
  * each client's in arrival order and the clients in turn: a client served
  * goes to the back, and one held back by its own count is passed over, so
  * one worker's backlog never stands ahead of another's.
  *
- * As many may wait as may be open, in all and per client. That is what
- * protects the process's file descriptors: a client opening connections in
- * a loop is told no at once rather than holding descriptors without end,
- * and it is the only work turned away where no wait is set.
+ * However many of one client's wait, the line takes them. Only the waiting
+ * in all is bounded, by `waitRoom`, which other lines may share: a waiting
+ * connection holds a file descriptor, and that bound is what protects the
+ * process's descriptors. It is the only work turned away, and it is turned
+ * away whoever sent it.
  */
 export type Admission = {
   /**
-   * A slot's release, now or once one frees; null when as many already wait
-   * as the counts allow, past the wait where one is set, or once `gone`
-   * aborts. The release may be called more than once.
+   * A slot's release, now or once one frees; null when `waitRoom` already
+   * wait, or once `gone` aborts. The release may be called more than once.
    */
   admit(client: string, gone: AbortSignal): Promise<(() => void) | null>;
   /** Whether `client` holds all the slots one client may. */
@@ -33,15 +25,33 @@ export type Admission = {
   waiting(): number;
 };
 
+/**
+ * How many may wait, counted across every line given the same room: a
+ * waiting connection holds one of the process's file descriptors, whichever
+ * line it stands in.
+ */
+export type WaitRoom = { readonly size: number; waiting: number };
+
+export function createWaitRoom(size: number): WaitRoom {
+  return { size, waiting: 0 };
+}
+
 type Waiter = { client: string; settle: (release: () => void) => void };
 
 export function createAdmission(options: {
   total: number;
   perClient: number;
-  /** Unset, a waiter stands until a slot frees or it is gone. */
-  waitMs?: number;
+  /**
+   * How many may wait in all, or a room shared with other lines; as many as
+   * may be open when unset.
+   */
+  waitRoom?: number | WaitRoom;
 }): Admission {
-  const { total, perClient: perClientMax, waitMs } = options;
+  const { total, perClient: perClientMax } = options;
+  const room =
+    typeof options.waitRoom === "object"
+      ? options.waitRoom
+      : createWaitRoom(options.waitRoom ?? total);
   let open = 0;
   const perClient = new Map<string, number>();
   const waiting = new Map<string, Waiter[]>();
@@ -69,6 +79,7 @@ export function createAdmission(options: {
     if (queue === undefined || at < 0) return;
     queue.splice(at, 1);
     waitingCount -= 1;
+    room.waiting -= 1;
     if (queue.length === 0) waiting.delete(waiter.client);
   }
 
@@ -97,31 +108,23 @@ export function createAdmission(options: {
     waiting: () => waitingCount,
     admit(client, gone) {
       if (open < total && !full(client)) return Promise.resolve(take(client));
-      const queue = waiting.get(client) ?? [];
-      if (
-        gone.aborted ||
-        queue.length >= perClientMax ||
-        waitingCount >= total
-      ) {
+      if (gone.aborted || room.waiting >= room.size) {
         return Promise.resolve(null);
       }
       return new Promise((resolve) => {
         const stop = (release: (() => void) | null) => {
-          clearTimeout(timer);
           gone.removeEventListener("abort", hungUp);
           leave(waiter);
           resolve(release);
         };
         const waiter: Waiter = { client, settle: stop };
-        const timer =
-          waitMs === undefined
-            ? undefined
-            : setTimeout(() => stop(null), waitMs);
         const hungUp = () => stop(null);
         gone.addEventListener("abort", hungUp, { once: true });
+        const queue = waiting.get(client) ?? [];
         queue.push(waiter);
         waiting.set(client, queue);
         waitingCount += 1;
+        room.waiting += 1;
       });
     },
   };

@@ -270,7 +270,7 @@ describe("slack-install against a mock Slack", () => {
         run.io,
       ),
     ).toBe(SLACK_INSTALL_EXIT.unexpected);
-    expect(run.text()).toContain("connect failed for [redacted]");
+    expect(run.text()).toContain("connect failed for [REDACTED]");
     expect(run.text()).not.toContain(TOKEN);
   });
 });

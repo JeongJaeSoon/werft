@@ -1,6 +1,6 @@
 {
-  "id": "f898b629-0617-4491-a898-dc7ed4c5dde3",
-  "prevId": "be224084-d63e-4c0b-8bb5-5d4d8803d412",
+  "id": "2d0da576-30d7-4cea-a7b9-eeba99257499",
+  "prevId": "73b1100b-e030-4ef3-9757-7270eeba2d97",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5706,6 +5706,30 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_files": {
+          "name": "changed_files",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lines_added": {
+          "name": "lines_added",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lines_deleted": {
+          "name": "lines_deleted",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8766,6 +8790,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "withdrawn_reason": {
+          "name": "withdrawn_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_reply_ts": {
+          "name": "start_reply_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8862,9 +8898,17 @@
           "name": "task_proposals_state_check",
           "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"
         },
+        "task_proposals_withdrawn_check": {
+          "name": "task_proposals_withdrawn_check",
+          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work'))"
+        },
         "task_proposals_source_check": {
           "name": "task_proposals_source_check",
           "value": "\"task_proposals\".\"source_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        },
+        "task_proposals_start_reply_check": {
+          "name": "task_proposals_start_reply_check",
+          "value": "\"task_proposals\".\"start_reply_ts\" IS NULL OR (\"task_proposals\".\"state\" = 'started' AND \"task_proposals\".\"start_reply_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
         },
         "task_proposals_shape_check": {
           "name": "task_proposals_shape_check",
@@ -20231,6 +20275,101 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.checkpoint_file_changes": {
+      "name": "checkpoint_file_changes",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous_path": {
+          "name": "previous_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "additions": {
+          "name": "additions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletions": {
+          "name": "deletions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "binary": {
+          "name": "binary",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "untracked": {
+          "name": "untracked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "checkpoint_file_changes_checkpoint_fk": {
+          "name": "checkpoint_file_changes_checkpoint_fk",
+          "tableFrom": "checkpoint_file_changes",
+          "tableTo": "checkpoints",
+          "columnsFrom": ["session_id", "revision"],
+          "columnsTo": ["session_id", "revision"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "checkpoint_file_changes_session_id_revision_position_pk": {
+          "name": "checkpoint_file_changes_session_id_revision_position_pk",
+          "columns": ["session_id", "revision", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "checkpoint_file_changes_position_check": {
+          "name": "checkpoint_file_changes_position_check",
+          "value": "\"checkpoint_file_changes\".\"position\" >= 0 AND \"checkpoint_file_changes\".\"position\" < 200"
+        },
+        "checkpoint_file_changes_path_check": {
+          "name": "checkpoint_file_changes_path_check",
+          "value": "char_length(\"checkpoint_file_changes\".\"path\") BETWEEN 1 AND 512 AND (\"checkpoint_file_changes\".\"previous_path\" IS NULL OR char_length(\"checkpoint_file_changes\".\"previous_path\") BETWEEN 1 AND 512)"
+        },
+        "checkpoint_file_changes_counts_check": {
+          "name": "checkpoint_file_changes_counts_check",
+          "value": "(\"checkpoint_file_changes\".\"additions\" IS NULL) = (\"checkpoint_file_changes\".\"deletions\" IS NULL) AND (\"checkpoint_file_changes\".\"additions\" IS NULL OR (\"checkpoint_file_changes\".\"additions\" >= 0 AND \"checkpoint_file_changes\".\"deletions\" >= 0 AND NOT \"checkpoint_file_changes\".\"binary\" AND NOT \"checkpoint_file_changes\".\"untracked\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.checkpoint_output_objects": {
       "name": "checkpoint_output_objects",
       "schema": "",
@@ -22589,6 +22728,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "start_result": {
+          "name": "start_result",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "turn_id": {
           "name": "turn_id",
           "type": "uuid",
@@ -22822,7 +22967,11 @@
         },
         "conversation_judgments_task_reply_kind_check": {
           "name": "conversation_judgments_task_reply_kind_check",
-          "value": "\"conversation_judgments\".\"task_reply_kind\" IS NULL OR (\"conversation_judgments\".\"task_reply_kind\" IN ('btw','tell') AND \"conversation_judgments\".\"grade\" = 'm1_to_task' AND \"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak')"
+          "value": "\"conversation_judgments\".\"task_reply_kind\" IS NULL OR (\"conversation_judgments\".\"task_reply_kind\" IN ('btw','tell','start') AND (\"conversation_judgments\".\"task_reply_kind\" = 'start') = (\"conversation_judgments\".\"grade\" = 'm1_engaged') AND \"conversation_judgments\".\"grade\" IN ('m1_to_task', 'm1_engaged') AND \"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak')"
+        },
+        "conversation_judgments_start_result_check": {
+          "name": "conversation_judgments_start_result_check",
+          "value": "\"conversation_judgments\".\"start_result\" IS NULL OR (\"conversation_judgments\".\"start_result\" IN ('started','expired','already_started','refused','unavailable') AND \"conversation_judgments\".\"task_reply_kind\" IS NOT DISTINCT FROM 'start')"
         }
       },
       "isRLSEnabled": false

@@ -18,6 +18,8 @@ import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
+import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
+import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
@@ -28,6 +30,7 @@ import {
   createPostgresSessionReader as createSessionReaderWith,
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWithoutSurface,
 } from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
@@ -46,6 +49,7 @@ import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
+import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 
@@ -82,6 +86,7 @@ export * from "./action/push-intents.ts";
 export * from "./action/push-requests.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
+export * from "./checkpoints/checkpoint-history.ts";
 export {
   listSlotHoldingWorkerSessions,
   listUnreleasedLaunchImages,
@@ -390,9 +395,28 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCleanupNotices,
   );
 
+/** The admin's list and restore of the sessions the cleanup told or hid. */
+export const createPostgresSessionCleanupAdmin = (db: Database) =>
+  createSessionCleanupAdminWith(db, {
+    servedTitle: sessionSources.servedTitle,
+    conversationIsDm,
+  });
+
+/** The purge of deleted sessions, with what Slack holds of them. */
+export const createPostgresSessionPurge = (db: Database) =>
+  createSessionPurgeWith(
+    db,
+    slackSessionCloseParticipation,
+    slackSessionPurgeParticipation,
+  );
+
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, sessionSources);
+
+/** The fleet's reads across sessions, with the same sources withheld. */
+export const createPostgresSessionFleet = (db: Database) =>
+  createSessionFleetWith(db, sessionSources);
 
 /** The reconciler's pass over lapsed parks: a turn carried on keeps its sources. */
 export const expireParkedGroups = (
