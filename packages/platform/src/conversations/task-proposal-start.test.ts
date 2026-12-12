@@ -60,6 +60,9 @@ let recorded: string[];
 /** The starting reply's text as Slack gives it now; null when it cannot. */
 let replyNow: string | null;
 let reread: { slackUserId: string; ts: string }[];
+let closed: string[];
+let closeError: Error | null;
+let warned: string[];
 
 const presser = () => crypto.randomUUID();
 let PRESSER: string;
@@ -178,8 +181,20 @@ const run = (input = press(), words?: ProposalStarterWords) =>
         reread.push({ slackUserId: by.slackUserId, ts });
         return replyNow;
       },
+      messages: {
+        async closeStarted({ turnId, agentId }) {
+          expect(agentId).toBe(AGENT);
+          closed.push(turnId);
+          if (closeError !== null) throw closeError;
+        },
+      },
       connectUrl: CONNECT,
-      logger: { info() {} },
+      logger: {
+        info() {},
+        warn(message) {
+          warned.push(message);
+        },
+      },
     },
     input,
     words,
@@ -239,6 +254,9 @@ beforeEach(() => {
   recorded = [];
   replyNow = null;
   reread = [];
+  closed = [];
+  closeError = null;
+  warned = [];
 });
 
 describe("a press of a proposal's [Start]", () => {
@@ -481,6 +499,72 @@ describe("a press of a proposal's [Start]", () => {
     expect(await run()).toBe("started");
     expect(opened).toEqual([]);
     expect(recorded).toEqual([made]);
+  });
+
+  test("a start whose session opened closes the proposal's post once; a second press, at once or later, closes nothing more", async () => {
+    const results = await Promise.all([run(), run()]);
+    expect(results.sort()).toEqual(["already_started", "started"]);
+    expect(closed).toEqual([proposal.turnId]);
+    expect(await run()).toBe("already_started");
+    expect(closed).toEqual([proposal.turnId]);
+    expect(warned).toEqual([]);
+  });
+
+  test.each([
+    [
+      "refused",
+      () => {
+        judgment = { status: "refused", reason: "unlinked" };
+      },
+    ],
+    [
+      "expired",
+      () => {
+        proposal.expired = true;
+      },
+    ],
+    [
+      "expired",
+      () => {
+        if (place !== null) place.listen = "off";
+      },
+    ],
+    [
+      "unavailable",
+      () => {
+        judgment = { status: "dropped" };
+      },
+    ],
+    [
+      "already_started",
+      () => {
+        proposal.state = "started";
+        proposal.startedByUserId = presser();
+      },
+    ],
+  ] as const)("a press that is %s closes no post", async (result, set) => {
+    set();
+    expect(await run()).toBe(result);
+    expect(closed).toEqual([]);
+  });
+
+  test("a start whose session did not open keeps the post's [Start] for its starter; their press that opens it closes the post", async () => {
+    openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+    expect(await run()).toBe("started");
+    expect(closed).toEqual([]);
+
+    openError = null;
+    expect(await run()).toBe("started");
+    expect(closed).toEqual([proposal.turnId]);
+  });
+
+  test("a start whose session opened is started even when its post cannot be closed", async () => {
+    closeError = new Error("not_posted");
+    expect(await run()).toBe("started");
+    expect(recorded).toEqual([proposal.startedSessionId as string]);
+    expect(closed).toEqual([proposal.turnId]);
+    expect(warned).toEqual(["Started task proposal's post not closed"]);
+    expect(told).toEqual([]);
   });
 
   test("what no task could open with starts nothing", async () => {

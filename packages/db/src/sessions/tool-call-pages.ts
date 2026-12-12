@@ -13,6 +13,7 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { periodParts, scopeOf } from "./tool-calls.ts";
 
@@ -41,7 +42,8 @@ function after(cursor: ToolCallCursor | undefined): SQL {
 /**
  * One page of a tool's calls whose tool_use was stored in [since, until).
  * A session shows its id and title only in the caller's owner partition and
- * when sessionVisibleTo says the caller may read it; installation scope
+ * when sessionVisibleTo says the caller may read it and the cleanup of unused
+ * sessions did not hide it; installation scope
  * crosses owners, where a workspace share means nothing to this caller.
  */
 export async function toolCallPage(
@@ -63,6 +65,7 @@ export async function toolCallPage(
           SELECT 1 FROM sessions
           WHERE sessions.id = c.session_id AND sessions.owner_id = ${options.ownerId}
             AND ${sessionVisibleTo(db, options.viewer)}
+            AND NOT ${sessionCleanedUp(sql`c.session_id`)}
         ) THEN s.id END AS session_id,
         ${sources.servedTitle("s")} AS title
       FROM tool_calls c

@@ -126,6 +126,7 @@ import {
   SecretKey,
   type SessionCatalog,
   SessionServiceError,
+  type StoredSourceSet,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
@@ -6519,7 +6520,10 @@ describe.each(ENGINES)(
           .sort(),
       ).toEqual(["100.000150", "100.000200"]);
       expect(await endings()).toMatchObject({ routed: 1 });
-      const handed = (await taskTurns(task))[1]?.sources;
+      const handed = (await taskTurns(task))[1]?.sources as
+        | StoredSourceSet
+        | null
+        | undefined;
       const handedTs = [
         ...(handed?.direct ?? []),
         ...(handed?.inherited ?? []),
@@ -6555,7 +6559,10 @@ describe.each(ENGINES)(
       expect(await endings()).toMatchObject({ spawned: 1 });
       const link = (await links()).find((row) => row.threadId === "100.000100");
       if (!link?.sessionId) throw new Error("no task");
-      const first = (await taskTurns(link.sessionId))[0]?.sources;
+      const first = (await taskTurns(link.sessionId))[0]?.sources as
+        | StoredSourceSet
+        | null
+        | undefined;
       expect(
         [...(first?.direct ?? []), ...(first?.inherited ?? [])]
           .map((key) => key.ts)
@@ -14988,9 +14995,12 @@ describe.each(ENGINES)(
         .from(schema.turns)
         .where(eq(schema.turns.sessionId, sessionId))
         .orderBy(asc(schema.turns.sequence));
-      expect(
-        (carriedTurn?.sources?.direct ?? []).map((source) => source.ts).sort(),
-      ).toEqual([at(1), at(2), at(4)]);
+      const kept = carriedTurn?.sources as StoredSourceSet | null | undefined;
+      expect((kept?.direct ?? []).map((source) => source.ts).sort()).toEqual([
+        at(1),
+        at(2),
+        at(4),
+      ]);
 
       slack.threads.get(SLACK_THREAD)?.push({
         ts: at(5),

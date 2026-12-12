@@ -1106,6 +1106,12 @@ export const taskProposals = pgTable(
     // Its turn's sources had more than a set lists: the refs below are the
     // first of them.
     sourcesOverflow: boolean("sources_overflow").notNull().default(false),
+    // When a person first wrote in its thread after it opened and before it
+    // expired, read off that post's ts; never who, nor what.
+    firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
+    // Opened by a release that writes `first_reply_at`; false on a row
+    // opened before, whose replies went unrecorded.
+    repliesRecorded: boolean("replies_recorded").notNull().default(false),
     // A withdrawn one's alone. One withdrawn before the column, or by an
     // older image, has none: it was withdrawn for a deleted source.
     withdrawnReason:

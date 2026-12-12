@@ -76,30 +76,22 @@ function claimWith(
   return { claim, asked };
 }
 
-describe("user variables in the claim, across worker versions", () => {
-  test("a worker that announced user_env gets the values in runtime_config.env", async () => {
-    const { claim, asked } = claimWith(
-      {
-        outcome: "claimed",
-        binding: {
-          ...binding,
-          env: { REGION: "ap-northeast-1", TEAM: "core" },
-        },
-      },
-      { user_env: true },
-    );
-    const response = (await claim) as {
-      runtime_config: Record<string, unknown>;
-    };
-    expect(response.runtime_config.env).toEqual({
-      REGION: "ap-northeast-1",
-      TEAM: "core",
-    });
-    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
-    expect(asked[0]?.userEnv).toBe(true);
+describe("retired user variables in the claim, across worker versions", () => {
+  test("user_env is taken and decides nothing: the store is not told of it", async () => {
+    for (const capabilities of [undefined, { user_env: true as const }]) {
+      const { claim, asked } = claimWith(
+        { outcome: "claimed", binding },
+        capabilities,
+      );
+      const response = await claim;
+      expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(
+        true,
+      );
+      expect(Object.keys(asked[0] ?? {})).not.toContain("userEnv");
+    }
   });
 
-  test("a session without variables claims as before, with no env key, for either kind of worker", async () => {
+  test("no claim carries env, so a worker from before or after it parses the claim", async () => {
     for (const capabilities of [undefined, { user_env: true as const }]) {
       const { claim } = claimWith(
         { outcome: "claimed", binding },
@@ -116,15 +108,5 @@ describe("user variables in the claim, across worker versions", () => {
           .safeParse(response.runtime_config).success,
       ).toBe(true);
     }
-  });
-
-  test("a worker that did not announce user_env is not asked to carry values: the claim says unsupported and answers 503", async () => {
-    const { claim, asked } = claimWith({ outcome: "user_env_unsupported" });
-    await expect(claim).rejects.toMatchObject({
-      status: 503,
-      code: "BACKEND_UNAVAILABLE",
-      retryable: true,
-    });
-    expect(asked[0]?.userEnv).toBeUndefined();
   });
 });

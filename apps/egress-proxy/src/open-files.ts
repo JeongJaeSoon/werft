@@ -58,10 +58,12 @@ export function openFileLimit(
  * Connections the forward proxy works on at once, other than calls to the
  * control API: a quarter of the descriptors. An open connection holds two,
  * the client's and the upstream's, and as many again may wait holding one
- * each; the last quarter is left to the control line, the credential routes
- * and the upstream pool. A connection at rest costs a descriptor and no
- * memory to speak of, so the descriptors are what bounds how many there
- * are; what the connections hold in memory is bounded by its own measure.
+ * each, in one room for the work line, the control line and the credential
+ * routes together (main.ts); the upstream pool and the exchanges the
+ * credential routes have open take the rest. A connection at rest costs a
+ * descriptor and no memory to speak of, so the descriptors are what bounds
+ * how many there are; what the connections hold in memory is bounded by its
+ * own measure.
  */
 export function connectionsFor(openFiles: number | null): number {
   return Math.floor((openFiles ?? UNREAD_OPEN_FILES) / 4);

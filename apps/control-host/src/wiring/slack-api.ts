@@ -59,8 +59,19 @@ import { type Param, slackConnectUrl } from "./slack-shared.ts";
  */
 export type SecretStoreSource = () => SecretStore;
 
+/** Where the Slack Web API is, and what sends to it when the role gives one. */
+export function slackApiOptions(deps: {
+  apiUrl: string;
+  fetch?: typeof fetch;
+}): { apiUrl: string; fetch?: typeof fetch } {
+  return deps.fetch === undefined
+    ? { apiUrl: deps.apiUrl }
+    : { apiUrl: deps.apiUrl, fetch: deps.fetch };
+}
+
 export interface SlackBotStageDeps {
   apiUrl: string;
+  fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   bindings: SurfaceBindingStore;
@@ -79,7 +90,7 @@ export interface SlackBotStage {
 
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
   const { appStore, secrets } = deps;
-  const api = createSlackBotApi({ apiUrl: deps.apiUrl });
+  const api = createSlackBotApi(slackApiOptions(deps));
   const join = createSlackChannelJoiner({
     bindings: deps.bindings,
     slack: api,
@@ -107,6 +118,7 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
  */
 export function wireSlackChannelMembers(deps: {
   apiUrl: string;
+  fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   store: ChannelMemberStore;
@@ -118,7 +130,7 @@ export function wireSlackChannelMembers(deps: {
     ...(deps.storageUnavailable === undefined
       ? {}
       : { storageUnavailable: deps.storageUnavailable }),
-    slack: createSlackBotApi({ apiUrl: deps.apiUrl }),
+    slack: createSlackBotApi(slackApiOptions(deps)),
     botToken: (workspaceId, agentId) =>
       agentSlackBotToken(
         { apps: deps.appStore, secrets: deps.secrets() },
@@ -136,6 +148,7 @@ export function wireSlackChannelMembers(deps: {
  */
 export function wireSlackSessionPlace(deps: {
   apiUrl: string;
+  fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   bindings: Pick<
@@ -149,7 +162,7 @@ export function wireSlackSessionPlace(deps: {
     sharing: createSlackChannelSharingReader({
       apps: deps.appStore,
       secrets: deps.secrets(),
-      slack: createSlackBotApi({ apiUrl: deps.apiUrl }),
+      slack: createSlackBotApi(slackApiOptions(deps)),
       bindings: deps.bindings,
     }),
     bindings: deps.bindings,
@@ -163,12 +176,13 @@ export function wireSlackSessionPlace(deps: {
  */
 export function wireSlackThreadReader(deps: {
   apiUrl: string;
+  fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
   logger: StructuredLogger;
 }): ConversationThreadReader {
-  const slack = createSlackBotApi({ apiUrl: deps.apiUrl });
+  const slack = createSlackBotApi(slackApiOptions(deps));
   return createSlackThreadReader({
     slack,
     audience: createSlackAudience({
@@ -234,6 +248,7 @@ export function wireSlackChannels(
 
 export interface SlackConfigStageDeps {
   apiUrl: string;
+  fetch?: typeof fetch;
   tokenStore: Param<typeof createSlackConfigTokens>["store"];
 }
 
@@ -243,7 +258,7 @@ export interface SlackConfigStage {
 }
 
 export function wireSlackConfig(deps: SlackConfigStageDeps): SlackConfigStage {
-  const api = createSlackConfigApi({ apiUrl: deps.apiUrl });
+  const api = createSlackConfigApi(slackApiOptions(deps));
   return {
     api,
     tokens: createSlackConfigTokens({ store: deps.tokenStore, api }),

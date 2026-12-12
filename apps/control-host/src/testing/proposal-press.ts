@@ -5,7 +5,10 @@
 // everything unless a test decides otherwise, and a created session is a real
 // session row so what points at it holds.
 import { createHmac, randomUUID } from "node:crypto";
-import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
+import {
+  openSlackEventsGate,
+  settleOneSlackCard,
+} from "@werft-ai/chat-slack/testing/slack";
 import {
   type AuthorizationDecision,
   type AuthorizationRequest,
@@ -19,6 +22,7 @@ import {
   agentReleases,
   createPostgresConversationStore,
   createPostgresLinkedAccountStore,
+  createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskProposalStore,
   createSessionUnitOfWorkWithoutSurface,
@@ -45,14 +49,17 @@ const TEAM = "T0PRESS";
 const CHANNEL = "C0PRESS";
 const THREAD_TS = "1792800000.000100";
 const SOURCE_TS = "1792800000.000200";
-const CARD_TS = "1792800000.000300";
 export const REPLY_TS = "1792800000.000400";
+// Each stage's post its own message, in a database stages share.
+let cards = 0;
 
 export const PROPOSAL_DRAFT = {
   goal: "fix the flaky checkout test",
   doneWhen: "CI is green three runs in a row",
   repository: null,
 };
+
+const PROPOSAL_WORDS = "The checkout test is flaky. I can fix it.";
 
 const allow = {
   outcome: "allow",
@@ -135,8 +142,9 @@ export async function proposalPressStage(db: Database) {
   });
   if (opened.outcome !== "opened") throw new Error(opened.outcome);
   // The agent's app, which a reply's start finds the install's app by.
+  const slackAppId = randomUUID();
   await db.insert(slackApps).values({
-    id: randomUUID(),
+    id: slackAppId,
     workspaceId,
     agentId,
     appId,
@@ -145,6 +153,21 @@ export async function proposalPressStage(db: Database) {
     state: "created",
     redirectUrl: "https://console.example/r",
   });
+  // The proposal's post, sent as the card the presses come from.
+  cards += 1;
+  const cardTs = `${1792800000 + cards}.000300`;
+  await db.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+      conversation_turn_id, status, slack_ts)
+    VALUES (${randomUUID()}::uuid, ${workspaceId}::uuid, ${agentId}::uuid,
+      ${slackAppId}::uuid, ${installationId}::uuid, 'task_proposal',
+      ${CHANNEL}, ${THREAD_TS}, ${JSON.stringify({
+        text: PROPOSAL_WORDS,
+        proposal_id: proposalId,
+        locale: "en",
+      })}::jsonb, ${`task_proposal:${turnId}`}, ${turnId}::uuid, 'sent',
+      ${cardTs})`);
 
   async function member(): Promise<{ userId: string; slackUserId: string }> {
     const userId = randomUUID();
@@ -179,6 +202,7 @@ export async function proposalPressStage(db: Database) {
     appId,
     proposalId,
     topicId: topic.id as ConversationTopicId,
+    cardTs,
     member,
   };
 }
@@ -342,10 +366,10 @@ export function wiredProposalPresses(
       channel: { id: CHANNEL },
       container: {
         type: "message",
-        message_ts: CARD_TS,
+        message_ts: stage.cardTs,
         channel_id: CHANNEL,
       },
-      message: { ts: CARD_TS, thread_ts: THREAD_TS },
+      message: { ts: stage.cardTs, thread_ts: THREAD_TS },
       trigger_id: `trigger.${randomUUID()}`,
       actions: [
         {
@@ -423,6 +447,56 @@ export function wiredProposalPresses(
       refuseNext = error;
     },
   };
+}
+
+/**
+ * One run of the `slack` role's card step over the proposal's post, Slack a
+ * stand-in: the edits it sent.
+ */
+export async function settleProposalPost(
+  db: Database,
+  stage: ProposalPressStage,
+) {
+  const store = createPostgresSlackOutboxStore(db).cards;
+  if (store === undefined) throw new Error("no card store");
+  return settleOneSlackCard({
+    store,
+    card: { channelId: CHANNEL, messageTs: stage.cardTs },
+    consoleOrigin: "https://console.example",
+  });
+}
+
+/**
+ * The texts of an edited post's started line; it fails on a post that still
+ * holds a button.
+ */
+export function startLine(blocks: unknown[]): string[] {
+  const typed = blocks as {
+    type: string;
+    elements?: { type: string; text?: string }[];
+  }[];
+  if (typed.some((block) => block.type === "actions")) {
+    throw new Error("the post still holds its [Start]");
+  }
+  const [line] = typed.filter(
+    (block) =>
+      block.type === "context" &&
+      block.elements?.some((element) => element.type === "mrkdwn"),
+  );
+  return line?.elements?.map((element) => element.text ?? "") ?? [];
+}
+
+/** The proposal's post as the outbox keeps it. */
+export async function proposalPost(db: Database, stage: ProposalPressStage) {
+  const rows = await db.execute(sql`
+    SELECT o.settle_state, o.settle_rendered FROM slack_outbox o
+    JOIN task_proposals p ON p.turn_id = o.conversation_turn_id
+    WHERE p.id = ${stage.proposalId}::uuid AND o.kind = 'task_proposal'`);
+  return (
+    rows as unknown as {
+      rows: { settle_state: string | null; settle_rendered: string | null }[];
+    }
+  ).rows[0];
 }
 
 /** The proposal's row as a start leaves it. */

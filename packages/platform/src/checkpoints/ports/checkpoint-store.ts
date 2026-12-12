@@ -55,6 +55,16 @@ export type CheckpointFence = {
 export interface CheckpointStore {
   readPointer(sessionId: string): Promise<CheckpointPointer | null>;
   /**
+   * What a checkpoint this attempt commits now would record as its parent
+   * (`CheckpointPointer.parentRevision`, null for the session's first), and
+   * whether the session has a repository; null when the session is gone.
+   * Finalize counts the candidate's changes against that parent. Without
+   * it no changes are counted.
+   */
+  checkpointBasis?(
+    fence: CheckpointFence,
+  ): Promise<{ parentRevision: number | null; repository: boolean } | null>;
+  /**
    * The committed checkpoints below `belowRevision`, newest first, at most
    * `limit` of them: the generations a restore may fall back to when the
    * pointer's own checkpoint no longer verifies. Each entry is recorded the

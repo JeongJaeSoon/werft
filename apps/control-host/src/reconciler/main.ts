@@ -64,8 +64,8 @@ import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
 
 // Measured on 18M events (packages/db/bench/tool-calls.ts, deleted in
 // 06c9dc351; read it at 06c9dc351^): a batch of results alone took 4s at
-// 20,000 and up to 99s while backfill writes piled up. The pass (RECONCILER_PASS_TIMEOUT_SEC,
-// 60) must also fit this budget plus the last batch's statements, each cut at
+// 20,000 and up to 99s while backfill writes piled up. The pass (60s,
+// PASS_LOOP_ROLES.reconciler) must also fit this budget plus the last batch's statements, each cut at
 // the job pool's 10s.
 const TOOL_CALL_BATCH_SIZE = 5_000;
 const TOOL_CALL_BUDGET_MS = 10_000;
@@ -76,7 +76,7 @@ const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
 // and deletes no session, and has no notice or deleted session to see to.
 const SESSION_CLEANUP_PERIOD_DAYS = 0;
 
-const PASS_SETTINGS = ["RECONCILER_BATCH_SIZE", "RECONCILER_DRY_RUN"] as const;
+const PASS_SETTINGS = ["RECONCILER_DRY_RUN"] as const;
 
 /** The named variables that are set; an unset one stays absent, not undefined. */
 function setVariables<K extends string>(
@@ -134,7 +134,7 @@ export async function main(
         settle: settleDeadUnknownIn(db),
       });
       await runUnknownBudgetReport({
-        environment: setVariables(environment, ["RECONCILER_BATCH_SIZE"]),
+        environment: {},
         logger,
         unknownByAccount: (limit) => unknownBudgetByAccount(db, limit),
       });
