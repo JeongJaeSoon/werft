@@ -93,7 +93,6 @@ beforeEach(async () => {
     },
   });
   app = createApiApp({
-    authMode: "api-key",
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
   });
 });
@@ -198,7 +197,6 @@ describe("/internal/worker", () => {
     // answering that it is still starting up.
     const work = createPostgresWorkerUnitOfWork(db);
     const starting = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -246,7 +244,6 @@ describe("/internal/worker", () => {
       const { binding } = await claimed((await seedSession()).session_id);
       const work = createPostgresWorkerUnitOfWork(db);
       const conflicted = createApiApp({
-        authMode: "api-key",
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(
             router,
@@ -410,6 +407,7 @@ describe("/internal/worker", () => {
     // The seeded session's owner rides the claim as the checkpoint principal.
     expect(binding.principal).toEqual({ owner_scope: TEST_OWNER });
 
+    const sent = Date.now();
     const next = nextInputResponseSchema.parse(
       await (await post("next-input", token, scope(binding))).json(),
     );
@@ -419,7 +417,12 @@ describe("/internal/worker", () => {
       .select({ deliveryStartedAt: turns.deliveryStartedAt })
       .from(turns)
       .where(eq(turns.sessionId, seeded.session_id));
-    expect(turn?.deliveryStartedAt?.toISOString()).toBe(clock.toISOString());
+    // Stamped by the database, as the turn's created_at is, not by the API's
+    // clock: the queue wait runs from one to the other.
+    expect(turn?.deliveryStartedAt?.toISOString()).toBe(
+      next.input?.delivery_started_at,
+    );
+    expect(turn?.deliveryStartedAt?.getTime()).toBeGreaterThanOrEqual(sent);
 
     clock = new Date(clock.getTime() + 400);
     // PGlite runs in this process, so its clock is Date.now().
@@ -865,7 +868,6 @@ describe("/internal/worker", () => {
     const token = binding.session_credential;
     const protocolCalls: unknown[] = [];
     const withProtocol = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -1136,7 +1138,6 @@ describe("/internal/worker bundles", () => {
     });
     const traced = (using: typeof tracer) =>
       createApiApp({
-        authMode: "api-key",
         tracer: using,
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(router, gateway, new RequestTracing(using)),
@@ -1204,7 +1205,6 @@ describe("/internal/worker bundles", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       tracer,
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(router, gateway, new RequestTracing(tracer)),

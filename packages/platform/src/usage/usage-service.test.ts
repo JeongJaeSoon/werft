@@ -40,6 +40,7 @@ import type {
 import { decimalUsd } from "../limits/limits-service.ts";
 import type { ExecutionQueueFlowRecord } from "../limits/ports/limits-reader.ts";
 import type {
+  AdminZeroedUsageRecord,
   SessionUsageRecord,
   UsageToolCallsFilter,
   UsageTotalsFilter,
@@ -111,6 +112,12 @@ const asked: UsageTotalsFilter[] = [];
 // was asked for.
 let unknownPrice = { callCount: 0, tokens: 0 };
 const unknownPriceAsked: unknown[] = [];
+let adminZeroed: AdminZeroedUsageRecord = {
+  callCount: 0,
+  tokens: 0,
+  models: [],
+};
+const adminZeroedAsked: unknown[] = [];
 const peopleAsked: { ownerId: string; agentId?: string }[] = [];
 // What the reader says of the execution queue, and the windows asked for.
 const queueHistory: ExecutionQueueFlowRecord["history"] = {
@@ -159,6 +166,10 @@ function service(
       unknownPriceUsage: async (of) => {
         unknownPriceAsked.push(of);
         return unknownPrice;
+      },
+      adminZeroedUsage: async (of) => {
+        adminZeroedAsked.push(of);
+        return adminZeroed;
       },
       usageSummary: async (filter, period) => {
         asked.push(filter);
@@ -758,6 +769,9 @@ describe("usage service", () => {
         unknownPriceUsage: async () => {
           throw new Error("not read");
         },
+        adminZeroedUsage: async () => {
+          throw new Error("not read");
+        },
         usageSummaryGroups: async () => {
           throw new Error("not read");
         },
@@ -816,6 +830,7 @@ describe("usage service", () => {
       cost_complete: true,
       token_count: 42,
       unknown_price: { call_count: 0, token_count: 0 },
+      admin_zeroed: { call_count: 0, token_count: 0, models: [] },
       run_seconds: 90,
       basis: {
         sessions: "created_in_period",
@@ -862,6 +877,49 @@ describe("usage service", () => {
       expect(unknownPriceAsked.at(-1)).toEqual({ sessionId: record.sessionId });
     } finally {
       unknownPrice = { callCount: 0, tokens: 0 };
+    }
+  });
+
+  test("calls the operator set to nothing are given per model, for the summary's own sessions and for one session", async () => {
+    adminZeroed = {
+      callCount: 3,
+      tokens: 1_100_500,
+      models: [
+        { model: "claude-sonnet-5", callCount: 1, tokens: 1_100_000 },
+        { model: "claude-haiku-5", callCount: 2, tokens: 500 },
+      ],
+    };
+    adminZeroedAsked.length = 0;
+    const figures = {
+      call_count: 3,
+      token_count: 1_100_500,
+      models: [
+        { model: "claude-sonnet-5", call_count: 1, token_count: 1_100_000 },
+        { model: "claude-haiku-5", call_count: 2, token_count: 500 },
+      ],
+    };
+    try {
+      const summary = usageSummaryResponseSchema.parse(
+        await service().getUsageSummary(user("member"), query("me")),
+      );
+      expect(summary.admin_zeroed).toEqual(figures);
+      expect(summary.cost_usd).toBe("1.250000");
+      expect(adminZeroedAsked).toEqual([
+        {
+          filter: asked.at(-1),
+          period: { since: query("me").since, until: readAt },
+        },
+      ]);
+      const session = sessionUsageResponseSchema.parse(
+        await service().getSessionUsage(
+          testCaller("owner-a"),
+          record.sessionId,
+        ),
+      );
+      expect(session.admin_zeroed).toEqual(figures);
+      expect(adminZeroedAsked.at(-1)).toEqual({ sessionId: record.sessionId });
+    } finally {
+      adminZeroed = { callCount: 0, tokens: 0, models: [] };
     }
   });
 
@@ -991,6 +1049,9 @@ describe("usage service", () => {
         unknownPriceUsage: async () => {
           throw new Error("not read");
         },
+        adminZeroedUsage: async () => {
+          throw new Error("not read");
+        },
         usageSummaryGroups: async () => {
           throw new Error("not read");
         },
@@ -1095,6 +1156,7 @@ describe("usage service", () => {
             sessionUsage: async () => null,
             usageSummary: notRead,
             unknownPriceUsage: notRead,
+            adminZeroedUsage: notRead,
             usageSummaryGroups: notRead,
             usageSeries: notRead,
             usageBreakdown: async () => ({
@@ -1198,6 +1260,7 @@ describe("usage service", () => {
         sessionUsage: async () => null,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
+        adminZeroedUsage: notRead,
         usageSummaryGroups: notRead,
         usageSeries: notRead,
         usageBreakdown: async () => ({
@@ -1423,6 +1486,7 @@ describe("usage service", () => {
         sessionUsage: async () => null,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
+        adminZeroedUsage: notRead,
         usageSummaryGroups: notRead,
         usageSeries: notRead,
         usageBreakdown: notRead,

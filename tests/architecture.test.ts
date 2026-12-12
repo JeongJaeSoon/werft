@@ -19,7 +19,10 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { GITHUB_MCP_TOOL_ARGUMENTS } from "@werft-ai/contracts";
+import {
+  API_ERROR_CODE_VALUES,
+  GITHUB_MCP_TOOL_ARGUMENTS,
+} from "@werft-ai/contracts";
 import * as ts from "typescript";
 import {
   type Baseline,
@@ -2431,6 +2434,27 @@ export async function optionalCapabilityMethods(
   return found.sort();
 }
 
+const apiErrorCodes = new Set<string>(API_ERROR_CODE_VALUES);
+
+/**
+ * E7: the web console writes no `error.<API code>` message by hand. The
+ * guidance table in packages/react is the one wording of an API code; a
+ * screen that needs other words keeps them under a key of its own.
+ */
+export async function handWrittenApiErrorKeys(repo: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const file of await productSourcesIn(join(repo, "apps", "web", "src"))) {
+    const source = await parse(file);
+    walk(source, (node) => {
+      if (!ts.isPropertyAssignment(node)) return;
+      const key = propertyKey(node.name);
+      if (key?.startsWith("error.") && apiErrorCodes.has(key.slice(6)))
+        found.push(`${slashed(relative(repo, file))} -> ${key}`);
+    });
+  }
+  return found.sort();
+}
+
 /**
  * Which session a thread's message goes to is Wache's: platform
  * conversations/thread-sessions.ts reserves the thread's link, makes the
@@ -2733,6 +2757,65 @@ async function inFixture<T>(
 
 const manifestOf = (name: string) => JSON.stringify({ name });
 
+/** Where masking rules may be written: the one file and the proxy's copy of it. */
+const maskingRuleFiles = new Set([
+  "packages/system/src/redaction.ts",
+  "apps/egress-proxy/src/redaction.ts",
+]);
+// A regular expression that names a credential shape is a masking rule.
+const credentialShape =
+  /gh\[pousr\]|github_pat|xox|xapp|AKIA|PRIVATE KEY|eyJ|(?:\\b|[^A-Za-z])sk-|\[a-z\]\{2,4\}_/;
+const otherMarker = /<redacted>|\[redacted\]/;
+
+/**
+ * Masking written outside the one file, in the product code of every
+ * package but testkit: a regular expression that names a credential shape,
+ * or a placeholder other than [REDACTED].
+ */
+export async function maskingRuleViolations(repo: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (maskingRuleFiles.has(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        const at = `${path}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+        if (
+          node.kind === ts.SyntaxKind.RegularExpressionLiteral &&
+          credentialShape.test(node.getText())
+        )
+          found.push(`${at} masking rule`);
+        else if (ts.isStringLiteralLike(node) && otherMarker.test(node.text))
+          found.push(`${at} placeholder`);
+      });
+    }
+  }
+  return found.sort();
+}
+
+/** The names `file` imports from `specifier`. */
+async function namesImported(
+  file: string,
+  specifier: string,
+): Promise<string[]> {
+  const names: string[] = [];
+  for (const statement of (await parse(file)).statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== specifier
+    )
+      continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamedImports(bindings))
+      for (const element of bindings.elements)
+        names.push((element.propertyName ?? element.name).text);
+  }
+  return names;
+}
+
 /** Lines of a file, the way `wc -l` counts them. */
 function lineCount(text: string): number {
   return text.split("\n").length - 1;
@@ -2742,8 +2825,10 @@ const lineLimit = 1500;
 
 /**
  * What is wrong with the line counts of the product files: a file past its
- * cap (the limit for a file not listed), a cap above the file's size, and a
- * cap for a file that is gone.
+ * cap (the limit for a file not listed), an entry for a file at 1,500 lines
+ * or fewer, and a cap for a file that is gone. A file under its cap passes:
+ * baseline-ratchet.ts holds it to the line count of the main it merges onto,
+ * so a pull request that shrinks a file need not touch the baseline.
  */
 export function lineCapFailures(
   lines: Readonly<Record<string, number>>,
@@ -2761,10 +2846,6 @@ export function lineCapFailures(
       failures.push(`${file} has ${count} lines; its cap is ${cap}`);
     } else if (count <= lineLimit) {
       failures.push(`${file} has ${count} lines; delete its lineCap entry`);
-    } else if (count < cap) {
-      failures.push(
-        `${file} shrank to ${count} lines; lower its lineCap to ${count}`,
-      );
     }
   }
   for (const file of Object.keys(caps))
@@ -2793,7 +2874,7 @@ describe("architecture", () => {
     ).toEqual([]);
   }, 60_000);
 
-  test("the line cap catches growth, a new long file, and a stale entry", () => {
+  test("the line cap catches growth, a new long file, and a stale entry, and lets a file shrink", () => {
     const caps = { "a.ts": 2000, "gone.ts": 1600 };
     expect(lineCapFailures({ "a.ts": 2000 }, caps)).toEqual([
       "gone.ts is gone; delete its lineCap entry",
@@ -2803,10 +2884,7 @@ describe("architecture", () => {
     ]);
     expect(
       lineCapFailures({ "a.ts": 1999, "gone.ts": 1600, "b.ts": 1501 }, caps),
-    ).toEqual([
-      "a.ts shrank to 1999 lines; lower its lineCap to 1999",
-      "b.ts has 1501 lines; a new file may have 1500",
-    ]);
+    ).toEqual(["b.ts has 1501 lines; a new file may have 1500"]);
     expect(lineCapFailures({ "a.ts": 1500, "gone.ts": 1600 }, caps)).toEqual([
       "a.ts has 1500 lines; delete its lineCap entry",
     ]);
@@ -3490,7 +3568,7 @@ describe("architecture", () => {
   test("the worker imports runtime-core, the runtime registry, contracts, storage, system and observability only", async () => {
     const allowed = new Set([
       "@werft-ai/contracts",
-      // The log format and masking rules; it imports nothing itself.
+      // The log format; its masking rules come from system.
       "@werft-ai/observability",
       "@werft-ai/runtime-core",
       "@werft-ai/runtime-registry",
@@ -4924,6 +5002,64 @@ describe("architecture", () => {
     });
   });
 
+  test("masking rules live in one file, and [REDACTED] is the one placeholder", async () => {
+    expect(await maskingRuleViolations(root)).toEqual([]);
+  });
+
+  test("the masking check catches a credential shape or another placeholder outside the one file, but not in tests or testkit", async () => {
+    const leak = [
+      "const slack = /\\bxox[a-z]-\\w/;",
+      'const marker = "<redacted>";',
+      "const scheduler = `[redacted]`;",
+      "const header = /^Bearer (.+)$/;",
+      "const model = /\\bsk-[a-z]/;",
+      "const platform = /\\b[a-z]{2,4}_x/;",
+    ].join("\n");
+    expect(
+      await inFixture(
+        {
+          "package.json": JSON.stringify({
+            workspaces: ["apps/*", "packages/*"],
+          }),
+          "packages/system/package.json": manifestOf("@werft-ai/system"),
+          "packages/system/src/redaction.ts": leak,
+          "apps/egress-proxy/package.json": manifestOf(
+            "@werft-ai/egress-proxy",
+          ),
+          "apps/egress-proxy/src/redaction.ts": leak,
+          "packages/platform/package.json": manifestOf("@werft-ai/platform"),
+          "packages/platform/src/leak.ts": leak,
+          "packages/platform/src/leak.test.ts": leak,
+          "packages/testkit/package.json": manifestOf("@werft-ai/testkit"),
+          "packages/testkit/src/fakes.ts": leak,
+        },
+        maskingRuleViolations,
+      ),
+    ).toEqual([
+      "packages/platform/src/leak.ts:1 masking rule",
+      "packages/platform/src/leak.ts:2 placeholder",
+      "packages/platform/src/leak.ts:3 placeholder",
+      "packages/platform/src/leak.ts:5 masking rule",
+      "packages/platform/src/leak.ts:6 masking rule",
+    ]);
+  });
+
+  test("the log and the session events mask with the same code from system", async () => {
+    const system = "@werft-ai/system";
+    expect(
+      await namesImported(
+        join(root, "packages/observability/src/index.ts"),
+        system,
+      ),
+    ).toEqual(expect.arrayContaining(["sanitizeFields", "sanitizeText"]));
+    expect(
+      await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
+    ).toEqual(["redactValue"]);
+    expect(
+      await namesImported(join(root, platform, "src/text-checks.ts"), system),
+    ).toEqual(expect.arrayContaining(["maskSecretShapes"]));
+  });
+
   test("R2: forge and chat adapters import no other adapter, db or app", async () => {
     expect(await adapterBoundaryViolations(root)).toEqual([]);
   });
@@ -5524,6 +5660,35 @@ describe("architecture", () => {
       `${ports} -> run`,
       `${platformFile("surface/ports/notice.ts")} -> send`,
     ]);
+  });
+
+  test("E7: the web writes no API error code's message by hand", async () => {
+    expect(await handWrittenApiErrorKeys(root)).toEqual([]);
+  });
+
+  test("E7 catches a quoted or computed error.<API code> key in web source, and leaves web-only codes, a key from a variable, other areas' keys, tests and other packages alone", async () => {
+    const table = "apps/web/src/i18n/errors.ts";
+    expect(
+      await inFixture(
+        {
+          [table]: [
+            "const code = 'error.NOT_FOUND';",
+            "export const errorsKo = {",
+            '  "error.NOT_FOUND": "a",',
+            '  ["error.FORBIDDEN"]: "b",',
+            '  "error.NETWORK_ERROR": "c",',
+            "  [code]: 'd',",
+            '  "agents.error.NOT_FOUND": "e",',
+            "};",
+          ].join("\n"),
+          "apps/web/src/i18n/errors.test.ts":
+            'export const t = { "error.NOT_FOUND": "a" };',
+          "packages/react/src/table.ts":
+            'export const t = { "error.NOT_FOUND": "a" };',
+        },
+        handWrittenApiErrorKeys,
+      ),
+    ).toEqual([`${table} -> error.FORBIDDEN`, `${table} -> error.NOT_FOUND`]);
   });
 
   test("B7: chat adapters route a thread's message only through the Wache router", async () => {

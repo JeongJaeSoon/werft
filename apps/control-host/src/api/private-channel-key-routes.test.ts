@@ -94,6 +94,7 @@ const sessions: SessionAccess = {
   async originOf() {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
+  cleanedUp: async () => null,
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [
@@ -173,7 +174,6 @@ function app(reached: Record<string, unknown> = {}) {
     catalog: unreached("catalog"),
   } as never);
   const api = createApiApp({
-    authMode: "api-key",
     logger: new StructuredLogger({ sinks: [] }),
     keyStore: {
       async find(hash) {
@@ -314,6 +314,7 @@ const ROUTES: Record<string, Call> = {
   getSessionUsage: {},
   listSessionOutputs: {},
   downloadSessionOutput: {},
+  listSessionCheckpoints: {},
   appendSessionMessage: { body: { message: "hello" } },
   listSessionTurns: {},
   getSessionTurn: {},

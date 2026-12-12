@@ -31,29 +31,20 @@ spec:
           args: ["bun", "run", "apps/control-host/src/main.ts", "reconciler"]
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
-            - name: RECONCILER_INTERVAL_SEC
-              value: {{ .Values.reconciler.intervalSec | quote }}
-            - name: RECONCILER_PASS_TIMEOUT_SEC
-              value: {{ .Values.reconciler.passTimeoutSec | quote }}
-            - name: RECONCILER_MAX_CONSECUTIVE_FAILURES
-              value: {{ .Values.reconciler.maxConsecutiveFailures | quote }}
-            - name: RECONCILER_HEALTH_STALE_SEC
-              value: {{ .Values.reconciler.healthStaleSec | quote }}
-            - name: RECONCILER_BATCH_SIZE
-              value: {{ .Values.reconciler.batchSize | quote }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
             {{- include "ap.extraEnv" .Values.reconciler.extraEnv | nindent 12 }}
           # Healthy only once a pass has finished, which may take a whole
-          # pass timeout after the first interval; 30s on top for startup.
+          # pass timeout after the first interval (10s + 60s,
+          # PASS_LOOP_ROLES.reconciler); 30s on top for startup.
           startupProbe:
             exec:
               command: {{ toJson $health }}
             periodSeconds: 10
             timeoutSeconds: 5
-            failureThreshold: {{ div (add .Values.reconciler.intervalSec .Values.reconciler.passTimeoutSec 39) 10 }}
+            failureThreshold: 10
           readinessProbe:
             exec:
               command: {{ toJson $health }}

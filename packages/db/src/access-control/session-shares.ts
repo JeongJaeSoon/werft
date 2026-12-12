@@ -53,6 +53,7 @@ import {
   approvalPlaceOf,
   insertPrincipalReceipt,
   requesterOfPlace,
+  sessionCleanedUpAt,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
@@ -490,6 +491,11 @@ export function createPostgresSessionShareStore(
         )
         .limit(1);
       return row !== undefined;
+    },
+
+    async cleanedUp(ownerId, sessionId) {
+      if (!UUID.test(sessionId)) return null;
+      return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
     },
 
     async privateChannels(ownerId, sessionId) {

@@ -264,7 +264,7 @@ export async function runSlackInstall(
   // A message built from someone else's error text could in principle echo
   // the token back; scrub it on the way out regardless.
   const scrub = (line: string) =>
-    token.length > 0 ? line.replaceAll(token, "[redacted]") : line;
+    token.length > 0 ? line.replaceAll(token, "[REDACTED]") : line;
   const fail = (code: number, message: string) => {
     io.err(scrub(`slack-install: ${message}`));
     return code;

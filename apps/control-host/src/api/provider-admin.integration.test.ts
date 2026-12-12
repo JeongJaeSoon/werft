@@ -205,7 +205,6 @@ integration("sign-in provider settings on PostgreSQL", () => {
       consoleOrigin: CONSOLE_ORIGIN,
     });
     app = createApiApp({
-      authMode: "api-key",
       keyStore: { find: async () => null },
       identity,
       registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),

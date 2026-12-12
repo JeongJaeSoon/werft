@@ -46,8 +46,10 @@ import {
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
   TASK_PROPOSAL_STATE_VALUES,
+  TASK_PROPOSAL_WITHDRAWN_REASON_VALUES,
   type TaskProposalId,
   type TaskProposalState,
+  type TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
 import type {
   ConversationTaskDraft,
@@ -1101,6 +1103,19 @@ export const taskProposals = pgTable(
     // Its turn's sources had more than a set lists: the refs below are the
     // first of them.
     sourcesOverflow: boolean("sources_overflow").notNull().default(false),
+    // When a person first wrote in its thread after it opened and before it
+    // expired, read off that post's ts; never who, nor what.
+    firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
+    // Opened by a release that writes `first_reply_at`; false on a row
+    // opened before, whose replies went unrecorded.
+    repliesRecorded: boolean("replies_recorded").notNull().default(false),
+    // A withdrawn one's alone. One withdrawn before the column, or by an
+    // older image, has none: it was withdrawn for a deleted source.
+    withdrawnReason:
+      text("withdrawn_reason").$type<TaskProposalWithdrawnReason>(),
+    // The reply it was started with, in its thread: its place alone, read
+    // again from Slack when its starter's next press opens the task.
+    startReplyTs: text("start_reply_ts"),
   },
   (table) => [
     foreignKey({
@@ -1139,8 +1154,16 @@ export const taskProposals = pgTable(
       sql`${table.state} IN (${sql.raw(sqlList(TASK_PROPOSAL_STATE_VALUES))})`,
     ),
     check(
+      "task_proposals_withdrawn_check",
+      sql`${table.withdrawnReason} IS NULL OR (${table.state} = 'withdrawn' AND ${table.withdrawnReason} IN (${sql.raw(sqlList(TASK_PROPOSAL_WITHDRAWN_REASON_VALUES))}))`,
+    ),
+    check(
       "task_proposals_source_check",
       sql`${table.sourceTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+    check(
+      "task_proposals_start_reply_check",
+      sql`${table.startReplyTs} IS NULL OR (${table.state} = 'started' AND ${table.startReplyTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
     ),
     check(
       "task_proposals_shape_check",
