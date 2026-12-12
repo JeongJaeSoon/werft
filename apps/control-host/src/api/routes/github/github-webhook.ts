@@ -1,8 +1,10 @@
 import { githubWebhookResponseSchema } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { GitHubWebhookDeliveries } from "@werft-ai/platform";
 import {
-  ApiHttpError,
+  type GitHubWebhookDeliveries,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import {
   type ApiRouter,
   apiRoute,
   ingestThenStopClock,
@@ -35,18 +37,15 @@ export function registerGitHubWebhookRoutes(
         body: new Uint8Array(await context.req.arrayBuffer()),
       });
       if (typeof outcome === "object") {
-        throw new ApiHttpError(
-          429,
+        throw new SessionServiceError(
           "RATE_LIMITED",
           "Too many GitHub deliveries, try again later",
-          true,
-          outcome.retryAfter,
+          { afterSeconds: outcome.retryAfter },
         );
       }
       if (outcome === "unauthorized") {
         logger?.warn("GitHub delivery refused", { app_id: appId });
-        throw new ApiHttpError(
-          401,
+        throw new SessionServiceError(
           "UNAUTHORIZED",
           "Request signature is not valid",
         );

@@ -19,7 +19,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 function lowercaseWorkspaceId(context: Context<ApiEnvironment>): string {
   return requireParams(context, workspaceParamsSchema).id.toLowerCase();
@@ -30,33 +30,32 @@ export function registerGitHubSettingsRoutes(
   service: GitHubSettingsService,
 ) {
   apiRoute(router, "getGitHubSettings", async (context) => {
-    const settings = await mapped(() =>
-      service.get(context.get("caller"), lowercaseWorkspaceId(context)),
+    const settings = await service.get(
+      context.get("caller"),
+      lowercaseWorkspaceId(context),
     );
     return jsonWithSchema(context, githubSettingsResponseSchema, settings);
   });
 
   apiRoute(router, "putGitHubSettings", async (context) => {
-    const settings = await mapped(() =>
-      service.put(context.get("caller"), lowercaseWorkspaceId(context), () =>
-        parseJsonBody(context, putGitHubSettingsRequestSchema),
-      ),
+    const settings = await service.put(
+      context.get("caller"),
+      lowercaseWorkspaceId(context),
+      () => parseJsonBody(context, putGitHubSettingsRequestSchema),
     );
     return jsonWithSchema(context, githubSettingsResponseSchema, settings);
   });
 
   // Retired; 410 until the route is removed.
-  apiRoute(router, "putGitHubPullRequestSettings", (context) =>
-    mapped(async () => refuseRetiredPullRequestSettings(context.get("caller"))),
+  apiRoute(router, "putGitHubPullRequestSettings", async (context) =>
+    refuseRetiredPullRequestSettings(context.get("caller")),
   );
 
   apiRoute(router, "putGitHubOAuthClientSecret", async (context) => {
-    const stored = await mapped(() =>
-      service.putOAuthClientSecret(
-        context.get("caller"),
-        lowercaseWorkspaceId(context),
-        () => parseJsonBody(context, putGitHubOAuthClientSecretRequestSchema),
-      ),
+    const stored = await service.putOAuthClientSecret(
+      context.get("caller"),
+      lowercaseWorkspaceId(context),
+      () => parseJsonBody(context, putGitHubOAuthClientSecretRequestSchema),
     );
     return jsonWithSchema(
       context,
@@ -66,12 +65,10 @@ export function registerGitHubSettingsRoutes(
   });
 
   apiRoute(router, "putGitHubUserLinkApp", async (context) => {
-    const stored = await mapped(() =>
-      service.putUserLinkApp(
-        context.get("caller"),
-        lowercaseWorkspaceId(context),
-        () => parseJsonBody(context, putGitHubUserLinkAppRequestSchema),
-      ),
+    const stored = await service.putUserLinkApp(
+      context.get("caller"),
+      lowercaseWorkspaceId(context),
+      () => parseJsonBody(context, putGitHubUserLinkAppRequestSchema),
     );
     return jsonWithSchema(context, putGitHubUserLinkAppResponseSchema, stored);
   });

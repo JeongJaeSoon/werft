@@ -14,7 +14,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 type GitHubPackagesService = ReturnType<typeof createGitHubPackagesService>;
 
@@ -27,8 +27,9 @@ export function registerGitHubPackagesRoutes(
   service: GitHubPackagesService,
 ) {
   apiRoute(router, "getGitHubPackages", async (context) => {
-    const settings = await mapped(() =>
-      service.get(context.get("caller"), workspaceIdOf(context)),
+    const settings = await service.get(
+      context.get("caller"),
+      workspaceIdOf(context),
     );
     return jsonWithSchema(
       context,
@@ -38,26 +39,27 @@ export function registerGitHubPackagesRoutes(
   });
 
   apiRoute(router, "putGitHubPackagesToken", async (context) => {
-    const stored = await mapped(() =>
-      service.putToken(context.get("caller"), workspaceIdOf(context), () =>
-        parseJsonBody(context, putGitHubPackagesTokenRequestSchema),
-      ),
+    const stored = await service.putToken(
+      context.get("caller"),
+      workspaceIdOf(context),
+      () => parseJsonBody(context, putGitHubPackagesTokenRequestSchema),
     );
     return jsonWithSchema(context, githubPackagesWriteResponseSchema, stored);
   });
 
   apiRoute(router, "deleteGitHubPackagesToken", async (context) => {
-    const deleted = await mapped(() =>
-      service.deleteToken(context.get("caller"), workspaceIdOf(context)),
+    const deleted = await service.deleteToken(
+      context.get("caller"),
+      workspaceIdOf(context),
     );
     return jsonWithSchema(context, githubPackagesWriteResponseSchema, deleted);
   });
 
   apiRoute(router, "putGitHubPackagesAllowlist", async (context) => {
-    const stored = await mapped(() =>
-      service.putAllowlist(context.get("caller"), workspaceIdOf(context), () =>
-        parseJsonBody(context, putGitHubPackagesAllowlistRequestSchema),
-      ),
+    const stored = await service.putAllowlist(
+      context.get("caller"),
+      workspaceIdOf(context),
+      () => parseJsonBody(context, putGitHubPackagesAllowlistRequestSchema),
     );
     return jsonWithSchema(context, githubPackagesWriteResponseSchema, stored);
   });

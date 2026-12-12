@@ -16,7 +16,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export function registerAgentGitHubRoutes(
   router: ApiRouter,
@@ -27,7 +27,7 @@ export function registerAgentGitHubRoutes(
     return jsonWithSchema(
       context,
       agentGitHubResponseSchema,
-      await mapped(() => service.get(context.get("caller"), params.id)),
+      await service.get(context.get("caller"), params.id),
     );
   });
 
@@ -40,9 +40,7 @@ export function registerAgentGitHubRoutes(
     return jsonWithSchema(
       context,
       putAgentGitHubSettingsResponseSchema,
-      await mapped(() =>
-        service.putSettings(context.get("caller"), params.id, body),
-      ),
+      await service.putSettings(context.get("caller"), params.id, body),
     );
   });
 
@@ -55,9 +53,7 @@ export function registerAgentGitHubRoutes(
     return jsonWithSchema(
       context,
       putAgentGitHubRepositoryAccessResponseSchema,
-      await mapped(() =>
-        service.putRepositoryAccess(context.get("caller"), params.id, body),
-      ),
+      await service.putRepositoryAccess(context.get("caller"), params.id, body),
     );
   });
 
@@ -70,9 +66,7 @@ export function registerAgentGitHubRoutes(
     return jsonWithSchema(
       context,
       putAgentGitHubEnabledResponseSchema,
-      await mapped(() =>
-        service.putEnabled(context.get("caller"), params.id, body.enabled),
-      ),
+      await service.putEnabled(context.get("caller"), params.id, body.enabled),
     );
   });
 
@@ -81,7 +75,7 @@ export function registerAgentGitHubRoutes(
     return jsonWithSchema(
       context,
       agentGitHubActivityResponseSchema,
-      await mapped(() => service.activity(context.get("caller"), params.id)),
+      await service.activity(context.get("caller"), params.id),
     );
   });
 }

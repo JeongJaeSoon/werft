@@ -21,7 +21,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams, requireQuery } from "../errors.ts";
+import { requireParams, requireQuery } from "../errors.ts";
 
 export function registerGitHubRepositoryRoutes(
   router: ApiRouter,
@@ -30,8 +30,10 @@ export function registerGitHubRepositoryRoutes(
   apiRoute(router, "listGitHubRepositories", async (context) => {
     const { id } = requireParams(context, workspaceParamsSchema);
     const query = requireQuery(context, githubRepositoryPageQuerySchema);
-    const listed = await mapped(() =>
-      service.list(context.get("caller"), id.toLowerCase(), query),
+    const listed = await service.list(
+      context.get("caller"),
+      id.toLowerCase(),
+      query,
     );
     return jsonWithSchema(
       context,
@@ -45,13 +47,11 @@ export function registerGitHubRepositoryRoutes(
       context,
       githubRepositoryParamsSchema,
     );
-    const set = await mapped(() =>
-      service.setBranch(
-        context.get("caller"),
-        id.toLowerCase(),
-        repositoryId,
-        () => parseJsonBody(context, patchGitHubRepositoryRequestSchema),
-      ),
+    const set = await service.setBranch(
+      context.get("caller"),
+      id.toLowerCase(),
+      repositoryId,
+      () => parseJsonBody(context, patchGitHubRepositoryRequestSchema),
     );
     return jsonWithSchema(context, githubRepositoryWriteResponseSchema, set);
   });
@@ -61,12 +61,10 @@ export function registerGitHubRepositoryRoutes(
       context,
       githubRepositoryParamsSchema,
     );
-    const pins = await mapped(() =>
-      service.pinCandidates(
-        context.get("caller"),
-        id.toLowerCase(),
-        repositoryId,
-      ),
+    const pins = await service.pinCandidates(
+      context.get("caller"),
+      id.toLowerCase(),
+      repositoryId,
     );
     return jsonWithSchema(
       context,
@@ -80,14 +78,12 @@ export function registerGitHubRepositoryRoutes(
       context,
       githubRepositoryAppPinParamsSchema,
     );
-    const set = await mapped(() =>
-      service.setPin(
-        context.get("caller"),
-        id.toLowerCase(),
-        repositoryId,
-        role,
-        () => parseJsonBody(context, putGitHubRepositoryAppPinRequestSchema),
-      ),
+    const set = await service.setPin(
+      context.get("caller"),
+      id.toLowerCase(),
+      repositoryId,
+      role,
+      () => parseJsonBody(context, putGitHubRepositoryAppPinRequestSchema),
     );
     return jsonWithSchema(
       context,
@@ -99,9 +95,7 @@ export function registerGitHubRepositoryRoutes(
   apiRoute(router, "listAgentGitHubRepositories", async (context) => {
     const { id } = requireParams(context, agentIdParamsSchema);
     const query = requireQuery(context, githubRepositoryPageQuerySchema);
-    const listed = await mapped(() =>
-      service.agentPage(context.get("caller"), id, query),
-    );
+    const listed = await service.agentPage(context.get("caller"), id, query);
     return jsonWithSchema(
       context,
       listAgentGitHubRepositoriesResponseSchema,
@@ -111,10 +105,8 @@ export function registerGitHubRepositoryRoutes(
 
   apiRoute(router, "pickAgentGitHubRepository", async (context) => {
     const { id } = requireParams(context, agentIdParamsSchema);
-    const picked = await mapped(() =>
-      service.pick(context.get("caller"), id, () =>
-        parseJsonBody(context, pickAgentGitHubRepositoryRequestSchema),
-      ),
+    const picked = await service.pick(context.get("caller"), id, () =>
+      parseJsonBody(context, pickAgentGitHubRepositoryRequestSchema),
     );
     return jsonWithSchema(
       context,
