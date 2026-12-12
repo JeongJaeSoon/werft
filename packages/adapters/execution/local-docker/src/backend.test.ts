@@ -153,6 +153,8 @@ class FakeDocker {
   inodeHelperExit = 0;
   /** Every inode helper create waits on this before the daemon takes it. */
   holdHelperCreates: Promise<void> | null = null;
+  /** Every worker create waits on this before the daemon takes it. */
+  holdWorkerCreates: Promise<void> | null = null;
   /** Every inode helper started, in order. */
   readonly inodeHelperRuns: ContainerCreateBody[] = [];
   /** Ids of every inode helper ever created, removed or not. */
@@ -321,6 +323,7 @@ class FakeDocker {
         this.inodeHelperIds.add(helper.id);
         return json({ Id: helper.id, Warnings: [] }, 201);
       }
+      await this.holdWorkerCreates;
       if (this.pruneVolumesOnCreate) this.volumes.clear();
       if (this.conflictEveryCreate) {
         return json({ message: "Conflict. Lost the create race" }, 409);
@@ -3070,6 +3073,28 @@ describe("LocalDockerBackend.reconcileNetworks", () => {
       repaired: [],
     });
     expect(docker.networks.size).toBe(0);
+  });
+
+  test("the network of an ensure still building its container is kept, and removed once that ensure failed", async () => {
+    const intent = intentFor();
+    const name = networkNameFor(intent, "test-a");
+    const hold = Promise.withResolvers<void>();
+    docker.holdWorkerCreates = hold.promise;
+    const ensure = backend.ensureExecution(intent);
+    while (!docker.networks.has(name)) await Bun.sleep(1);
+
+    expect(await backend.reconcileNetworks()).toEqual({
+      failed: [],
+      removed: [],
+      repaired: [],
+    });
+    expect(docker.networks.has(name)).toBe(true);
+
+    docker.conflictEveryCreate = true;
+    hold.resolve();
+    await expect(ensure).rejects.toThrow();
+
+    expect((await backend.reconcileNetworks()).removed).toEqual([name]);
   });
 
   test("a network whose container still exists is kept, even if it has stopped", async () => {

@@ -6051,6 +6051,188 @@ describe("starts out at the provider at once", () => {
     expect(h.store.executions.size).toBe(AT_ONCE);
     expect(h.store.locked).toBe(false);
   });
+
+  describe("step 1's rebuilds", () => {
+    /** Launches `count`, then loses their containers: the next pass rebuilds each. */
+    async function missing(
+      h: ReturnType<typeof harness>,
+      count: number,
+    ): Promise<string[]> {
+      const rows = h.store.addUnassigned(count);
+      await h.run();
+      h.backend.containers.clear();
+      h.backend.ensureCalls.length = 0;
+      return rows;
+    }
+
+    const sent = (h: ReturnType<typeof harness>) =>
+      h.backend.ensureCalls.map((i) => i.sessionId);
+
+    test("go out as many at once as starts do; the next row's waits until one answers", async () => {
+      const h = harness(10);
+      const rows = await missing(h, AT_ONCE + 2);
+      const starts = holdStarts(h.backend);
+
+      const pass = h.run();
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      starts.release(firstOf(sent(h)));
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE + 1);
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(new Set(sent(h))).toEqual(new Set(rows));
+      expect(summary.reensured).toHaveLength(AT_ONCE + 2);
+      expect(summary.reconcileFailed).toEqual([]);
+    });
+
+    test("step 3's launches go out beside them, within the same number at once", async () => {
+      const h = harness(10);
+      const rows = await missing(h, 2);
+      const line = h.store.addUnassigned(AT_ONCE);
+      const starts = holdStarts(h.backend);
+
+      const pass = h.run();
+      await settle();
+
+      expect(new Set(sent(h).slice(0, 2))).toEqual(new Set(rows));
+      expect(sent(h).slice(2)).toEqual(line.slice(0, AT_ONCE - 2));
+
+      starts.release(firstOf(rows));
+      await settle();
+
+      expect(sent(h).slice(2)).toEqual(line.slice(0, AT_ONCE - 1));
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(summary.reensured).toHaveLength(2);
+      expect(launchedSessions(h, summary.launched)).toEqual(line);
+    });
+
+    test("one that hangs holds up neither the other rows' rebuilds nor step 3", async () => {
+      const h = harness(10);
+      await missing(h, 3);
+      const line = h.store.addUnassigned(2);
+      let slow: string | undefined;
+      const starts = holdStarts(h.backend, (id) => (slow ??= id) === id);
+
+      let ended = false;
+      const pass = h.run().finally(() => {
+        ended = true;
+      });
+      await settle();
+
+      expect(sent(h)).toHaveLength(5);
+      expect(sent(h).slice(3)).toEqual(line);
+      expect(h.backend.containers.size).toBe(4);
+      expect(ended).toBe(false);
+
+      starts.release(slow ?? "");
+      const summary = await pass;
+
+      expect(summary.reensured).toHaveLength(3);
+      expect(launchedSessions(h, summary.launched)).toEqual(line);
+    });
+
+    test("once one's record fails, none more goes out: its row and the rows after it are left for the next pass", async () => {
+      const h = harness(10);
+      await missing(h, AT_ONCE + 2);
+      h.store.addUnassigned(2);
+      const starts = holdStarts(h.backend);
+      let failing: string | undefined;
+      const record = h.store.recordObservation.bind(h.store);
+      h.store.recordObservation = async (ref, observation) => {
+        const row = h.store.executions.get(ref.executionId);
+        if (failing !== undefined && row?.sessionId === failing) {
+          throw new Error("observation write refused");
+        }
+        return record(ref, observation);
+      };
+
+      const pass = h.run();
+      await settle();
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      failing = firstOf(sent(h));
+      starts.release(failing);
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(summary.reensured).toHaveLength(AT_ONCE - 1);
+      expect(summary.reconcileFailed).toHaveLength(3);
+      expect(summary.launched).toEqual([]);
+      expect(h.store.executions.size).toBe(AT_ONCE + 2);
+      expect(
+        h.records
+          .filter(
+            (r) =>
+              r.message === "Reconciling execution failed; row left as is",
+          )
+          .map((r) => r.fields?.error),
+      ).toEqual([
+        "observation write refused",
+        "Another start threw this pass; none more goes out",
+        "Another start threw this pass; none more goes out",
+      ]);
+    });
+
+    test("a lock lost with rebuilds out sends none more and ends the pass only once they all answered", async () => {
+      const h = harness(10);
+      await missing(h, AT_ONCE + 2);
+      const starts = holdStarts(h.backend);
+
+      let ended = false;
+      const pass = h.run().finally(() => {
+        ended = true;
+      });
+      await settle();
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      h.store.loseLock();
+      starts.release(firstOf(sent(h)));
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(ended).toBe(false);
+      expect(h.store.locked).toBe(true);
+
+      starts.releaseAll();
+      await expect(pass).rejects.toThrow("pass lock connection ended");
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(h.store.locked).toBe(false);
+    });
+
+    test("a stop only a rebuild saw still fails the pass, once it answered", async () => {
+      const stop = new AbortController();
+      const h = harness(10, { stop: stop.signal });
+      await missing(h, 1);
+      const gate = Promise.withResolvers<void>();
+      h.backend.beforeCreate = async () => {
+        await gate.promise;
+        throw new Error("docker unavailable");
+      };
+
+      const pass = h.run();
+      await settle();
+      stop.abort(new Error("stopping"));
+      gate.resolve();
+
+      await expect(pass).rejects.toThrow("stopping");
+      expect(h.store.locked).toBe(false);
+    });
+  });
 });
 
 describe("queue samples", () => {

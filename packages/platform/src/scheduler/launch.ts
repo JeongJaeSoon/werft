@@ -10,7 +10,6 @@ import {
 } from "./launch-order.ts";
 import {
   LAUNCH_PASS_INTERVALS,
-  LAUNCH_STARTS_AT_ONCE,
   launchRetryDelayMs,
   type SchedulerOptions,
 } from "./options.ts";
@@ -69,7 +68,7 @@ export async function reensure(
   // fenced on it.
   replacementCount = execution.replacementCount,
 ): Promise<void> {
-  const { backend, intentOf, lock, logger, now, store, summary } = ctx;
+  const { lock, logger, store, summary } = ctx;
   const ref = refOf(execution);
   if (await killRequested(ctx, execution)) {
     // Asked to go while this pass was out at the provider: building it
@@ -119,10 +118,44 @@ export async function reensure(
     backingOff(ctx, execution);
     return;
   }
+  await ctx.starts.room();
+  if (ctx.starts.stopped) {
+    throw new Error("Another start threw this pass; none more goes out");
+  }
   lock.throwIfAborted();
   const attempt = await openAttempt(ctx, execution);
   if (attempt === null) return;
   lock.throwIfAborted();
+  // Every caller is done with the row once this returns: the rebuild goes
+  // on beside the next rows, and is reported for its row as reconcile would.
+  ctx.starts.send(
+    rebuild(ctx, execution, reason, replacementCount, stored, attempt).catch(
+      (error: unknown) => {
+        if (!lock.aborted) {
+          summary.reconcileFailed.push(ref);
+          logger.error("Reconciling execution failed; row left as is", {
+            ...fieldsOf(ref),
+            error: messageOf(error),
+            session_id: execution.sessionId,
+          });
+        }
+        throw error;
+      },
+    ),
+  );
+}
+
+/** `reensure` past its attempt: the start at the provider and its record. */
+async function rebuild(
+  ctx: PassContext,
+  execution: ActiveExecution,
+  reason: "missing" | ReplaceReason,
+  replacementCount: number,
+  stored: StoredLaunchIntent,
+  attempt: ActiveExecution,
+): Promise<void> {
+  const { backend, intentOf, lock, logger, now, store, summary } = ctx;
+  const ref = refOf(execution);
   let ensured: EnsureExecutionResult;
   try {
     ensured = await backend.ensureExecution(
@@ -875,21 +908,17 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   // would never reach the ones behind them.
   let launchingSince: number | undefined;
   // Reserved one at a time in line order; each start then goes out while the
-  // next is reserved, as many at once as LAUNCH_STARTS_AT_ONCE.
+  // next is reserved, beside any of step 1's still out (`PassStarts`).
   const starts: { ref: ExecutionRef; started: Promise<Started> }[] = [];
-  const out = new Set<Promise<void>>();
-  let startThrew = false;
   let cut = false;
   let settled: PromiseSettledResult<Started>[] = [];
   try {
     for await (const { sessionId, owner, source } of eligible()) {
       if (free <= 0 && (await stillToCount()) <= 0) break;
-      while (free > 0 && out.size >= LAUNCH_STARTS_AT_ONCE) {
-        await Promise.race(out);
-      }
-      // A start that threw (the lock lost, a write failed) ends the pass;
-      // nothing more is reserved under it.
-      if (startThrew) break;
+      if (free > 0) await ctx.starts.room();
+      // A start that threw (the lock lost, a write failed), this step's or
+      // step 1's: nothing more is reserved under it.
+      if (ctx.starts.stopped) break;
       // Checked after the wait for a start: that wait is launching time too.
       if (
         free > 0 &&
@@ -947,15 +976,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       if (launch === null) continue;
       lock.throwIfAborted();
       const started = startOf(ctx, stored, launch);
-      const tracked: Promise<void> = started
-        .then(
-          () => undefined,
-          () => {
-            startThrew = true;
-          },
-        )
-        .finally(() => out.delete(tracked));
-      out.add(tracked);
+      ctx.starts.send(started);
       starts.push({ ref: refOf(stored), started });
     }
   } finally {
