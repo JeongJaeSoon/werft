@@ -11,15 +11,27 @@ const WORKSPACE = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
 
+const SUMMARY = {
+  agent_id: AGENT,
+  host: "api.example.com",
+  port: 443,
+  first_denied_at: "2026-12-08T00:00:00.000Z",
+  last_denied_at: "2026-12-08T00:05:00.000Z",
+  denied_turns: 2,
+};
+
 function service(options: {
   agentId: string | null;
   refuse?: { action: string; reason: string };
+  /** The agent the store does not know as one of the workspace's. */
+  unknownAgent?: true;
 }) {
   const asked: { action: string; kind: string; id: string | null }[] = [];
   // The allowed decisions the policy keeps in the audit log: those asked
   // without a record option.
   const recorded: string[] = [];
   const listed: { cursor?: string; limit: number }[] = [];
+  const summarized: unknown[] = [];
   const read = createEgressDenialReadService({
     authorization: {
       authorize: async (
@@ -65,9 +77,15 @@ function service(options: {
           nextCursor: "next",
         };
       },
+      summaries: async (input) => {
+        summarized.push(input);
+        return input.agentId !== undefined && options.unknownAgent
+          ? null
+          : { items: [SUMMARY], nextCursor: null };
+      },
     },
   });
-  return { read, asked, recorded, listed };
+  return { read, asked, recorded, listed, summarized };
 }
 
 async function failure(promise: Promise<unknown>) {
@@ -164,5 +182,69 @@ describe("a session's refused destinations", () => {
       { action: "session.read", kind: "session", id: SESSION },
     ]);
     expect(listed).toEqual([]);
+  });
+});
+
+describe("refused destinations folded by agent", () => {
+  test("the workspace's lines ask egress_denial.read on the workspace and read every agent's", async () => {
+    const { read, asked, summarized } = service({ agentId: null });
+    expect(
+      await read.listWorkspaceEgressDenials(testCaller(WORKSPACE), {
+        cursor: "abc",
+        limit: 20,
+      }),
+    ).toEqual({ items: [SUMMARY], next_cursor: null });
+    expect(asked).toEqual([
+      { action: "egress_denial.read", kind: "workspace", id: WORKSPACE },
+    ]);
+    expect(summarized).toEqual([
+      { workspaceId: WORKSPACE, cursor: "abc", limit: 20 },
+    ]);
+  });
+
+  test("one agent's lines ask egress_denial.read on that agent and read that agent's alone", async () => {
+    const { read, asked, summarized } = service({ agentId: null });
+    await read.listAgentEgressDenials(
+      testCaller(WORKSPACE),
+      AGENT.toUpperCase(),
+      { limit: 50 },
+    );
+    expect(asked).toEqual([
+      { action: "egress_denial.read", kind: "agent", id: AGENT },
+    ]);
+    expect(summarized).toEqual([
+      { workspaceId: WORKSPACE, agentId: AGENT, limit: 50 },
+    ]);
+  });
+
+  test("refused, nothing is read", async () => {
+    const { read, summarized } = service({
+      agentId: null,
+      refuse: { action: "egress_denial.read", reason: "role" },
+    });
+    expect(
+      await failure(
+        read.listWorkspaceEgressDenials(testCaller(WORKSPACE), { limit: 50 }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await failure(
+        read.listAgentEgressDenials(testCaller(WORKSPACE), AGENT, {
+          limit: 50,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(summarized).toEqual([]);
+  });
+
+  test("an agent the workspace does not have is 404", async () => {
+    const { read } = service({ agentId: null, unknownAgent: true });
+    expect(
+      await failure(
+        read.listAgentEgressDenials(testCaller(WORKSPACE), AGENT, {
+          limit: 50,
+        }),
+      ),
+    ).toBe("NOT_FOUND");
   });
 });

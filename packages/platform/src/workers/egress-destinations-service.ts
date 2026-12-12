@@ -105,6 +105,24 @@ const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
   created_at: record.createdAt.toISOString(),
 });
 
+/** The signed-in person behind a console session; any other caller is refused. */
+function consoleUser(caller: Caller): string {
+  const userId = caller.actor?.userId;
+  if (
+    caller.subject.surface.kind !== "web" ||
+    caller.subject.principal?.kind !== "user" ||
+    !userId
+  ) {
+    throw new SessionServiceError(
+      "FORBIDDEN",
+      "Allowed addresses are read and changed from a signed-in console session, not with an API key",
+      undefined,
+      { reason_code: "web_session_required" },
+    );
+  }
+  return userId;
+}
+
 export function createEgressDestinationService(
   deps: EgressDestinationServiceDeps,
 ) {
@@ -116,19 +134,7 @@ export function createEgressDestinationService(
       kind: "workspace",
       id: caller.ownerId,
     });
-    const userId = caller.actor?.userId;
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user" ||
-      !userId
-    ) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Allowed addresses are changed from a signed-in console session, not with an API key",
-        undefined,
-        { reason_code: "web_session_required" },
-      );
-    }
+    const userId = consoleUser(caller);
     return {
       principal: caller,
       actorUserId: userId,
@@ -202,6 +208,26 @@ export function createEgressDestinationService(
     async list(caller: Caller): Promise<EgressDestinationList> {
       const change = await manager(caller);
       const records = await store.list(change.workspaceId);
+      return { items: records.map(viewOf) };
+    },
+
+    /**
+     * What one agent may reach, read only: the workspace's admins and the
+     * agent's admins, from a console session.
+     */
+    async listOfAgent(
+      caller: Caller,
+      rawAgentId: string,
+    ): Promise<EgressDestinationList> {
+      const agentId = rawAgentId.toLowerCase();
+      await requirePermitted(authorization, caller, "egress_destination.read", {
+        kind: "agent",
+        id: agentId,
+      });
+      consoleUser(caller);
+      // A manager is allowed whatever the id names.
+      const records = await store.listOfAgent(caller.ownerId, agentId);
+      if (records === null) throw NOT_FOUND();
       return { items: records.map(viewOf) };
     },
 

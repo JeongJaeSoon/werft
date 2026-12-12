@@ -5,7 +5,7 @@ import {
   MANAGEMENT_ROLES,
   type Principal,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { lockedRole, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
@@ -102,6 +102,70 @@ function isForeignKeyViolation(error: unknown): boolean {
   return false;
 }
 
+/**
+ * The store's `add`, on `db` or inside a caller's transaction, so a caller
+ * can close what asked for the address in the same commit. Its work runs in
+ * a savepoint there: an agent deleted under the insert answers
+ * agent_not_found and leaves the caller's transaction usable.
+ */
+export async function addEgressDestination(
+  db: Database,
+  input: Parameters<EgressDestinationStore["add"]>[0],
+): ReturnType<EgressDestinationStore["add"]> {
+  const ws = input.workspaceId.toLowerCase();
+  const agentId = input.agentId?.toLowerCase() ?? null;
+  try {
+    return await db.transaction(async (tx) => {
+      if (!(await stillManager(tx, ws, input.actorUserId))) {
+        return { outcome: "actor_inactive" as const };
+      }
+      if (
+        agentId !== null &&
+        !(await unarchivedAgents(tx, ws, [agentId])).has(agentId)
+      ) {
+        return { outcome: "agent_not_found" as const };
+      }
+      const [inserted] = await tx
+        .insert(workspaceEgressDestinations)
+        .values({
+          id: input.id,
+          workspaceId: ws,
+          agentId,
+          host: input.host,
+          port: input.port,
+          network: input.network,
+          createdByUserId: input.actorUserId,
+        })
+        .onConflictDoNothing()
+        .returning({ id: workspaceEgressDestinations.id });
+      const [row] = await tx
+        .select(rowColumns)
+        .from(workspaceEgressDestinations)
+        .where(
+          and(
+            eq(workspaceEgressDestinations.workspaceId, ws),
+            agentId === null
+              ? isNull(workspaceEgressDestinations.agentId)
+              : eq(workspaceEgressDestinations.agentId, agentId),
+            eq(workspaceEgressDestinations.host, input.host),
+            eq(workspaceEgressDestinations.port, input.port),
+          ),
+        );
+      if (row === undefined) throw new Error("the destination is not readable");
+      if (inserted === undefined) {
+        return { outcome: "existing" as const, record: recordOf(row) };
+      }
+      await writeReceipt(tx, input.principal, "allow_egress_destination", row);
+      return { outcome: "added" as const, record: recordOf(row) };
+    });
+  } catch (error) {
+    if (isForeignKeyViolation(error)) {
+      return { outcome: "agent_not_found" as const };
+    }
+    throw error;
+  }
+}
+
 export function createPostgresEgressDestinationStore(
   db: Database,
 ): EgressDestinationStore {
@@ -125,66 +189,31 @@ export function createPostgresEgressDestinationStore(
       return rows.map(recordOf);
     },
 
-    async add(input) {
-      const ws = input.workspaceId.toLowerCase();
-      const agentId = input.agentId?.toLowerCase() ?? null;
-      try {
-        return await db.transaction(async (tx) => {
-          if (!(await stillManager(tx, ws, input.actorUserId))) {
-            return { outcome: "actor_inactive" as const };
-          }
-          if (
-            agentId !== null &&
-            !(await unarchivedAgents(tx, ws, [agentId])).has(agentId)
-          ) {
-            return { outcome: "agent_not_found" as const };
-          }
-          const [inserted] = await tx
-            .insert(workspaceEgressDestinations)
-            .values({
-              id: input.id,
-              workspaceId: ws,
-              agentId,
-              host: input.host,
-              port: input.port,
-              network: input.network,
-              createdByUserId: input.actorUserId,
-            })
-            .onConflictDoNothing()
-            .returning({ id: workspaceEgressDestinations.id });
-          const [row] = await tx
-            .select(rowColumns)
-            .from(workspaceEgressDestinations)
-            .where(
-              and(
-                eq(workspaceEgressDestinations.workspaceId, ws),
-                agentId === null
-                  ? isNull(workspaceEgressDestinations.agentId)
-                  : eq(workspaceEgressDestinations.agentId, agentId),
-                eq(workspaceEgressDestinations.host, input.host),
-                eq(workspaceEgressDestinations.port, input.port),
-              ),
-            );
-          if (row === undefined)
-            throw new Error("the destination is not readable");
-          if (inserted === undefined) {
-            return { outcome: "existing" as const, record: recordOf(row) };
-          }
-          await writeReceipt(
-            tx,
-            input.principal,
-            "allow_egress_destination",
-            row,
-          );
-          return { outcome: "added" as const, record: recordOf(row) };
-        });
-      } catch (error) {
-        if (isForeignKeyViolation(error)) {
-          return { outcome: "agent_not_found" as const };
-        }
-        throw error;
-      }
+    async listOfAgent(workspaceId, agentId) {
+      const ws = workspaceId.toLowerCase();
+      const agent = agentId.toLowerCase();
+      if (!(await unarchivedAgents(db, ws, [agent])).has(agent)) return null;
+      const rows = await db
+        .select(rowColumns)
+        .from(workspaceEgressDestinations)
+        .where(
+          and(
+            eq(workspaceEgressDestinations.workspaceId, ws),
+            or(
+              isNull(workspaceEgressDestinations.agentId),
+              eq(workspaceEgressDestinations.agentId, agent),
+            ),
+          ),
+        )
+        .orderBy(
+          sql`${workspaceEgressDestinations.agentId} NULLS FIRST`,
+          asc(workspaceEgressDestinations.host),
+          asc(workspaceEgressDestinations.port),
+        );
+      return rows.map(recordOf);
     },
+
+    add: (input) => addEgressDestination(db, input),
 
     remove(input) {
       const ws = input.workspaceId.toLowerCase();
