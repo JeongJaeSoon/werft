@@ -26,7 +26,6 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationCallId,
@@ -4314,7 +4313,6 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        cells: CONVERSATION_CELLS_DEFAULT,
       });
       if (turn === null) throw new Error("no turn was queued");
       return turn;
@@ -7148,7 +7146,6 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: back,
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        cells: CONVERSATION_CELLS_DEFAULT,
       });
       if (turn === null) throw new Error("the waiting mention was not taken");
       expect(await decide(turn, "Here it is.")).toMatchObject({
@@ -7401,7 +7398,6 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
@@ -7472,7 +7468,6 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       slack.messages.length = 0;
@@ -7627,7 +7622,6 @@ describe.each(ENGINES)(
             runtimeId: RUNTIME,
             now: at,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            cells: CONVERSATION_CELLS_DEFAULT,
           }),
         ).toBeNull();
         expect(await endings(at)).toMatchObject({
@@ -8388,7 +8382,6 @@ describe.each(ENGINES)(
             runtimeId: RUNTIME,
             now: at,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            cells: CONVERSATION_CELLS_DEFAULT,
           }),
         ).toBeNull();
         expect(await endings(at)).toMatchObject({ retried: 0, gaveUp: 0 });
@@ -9502,7 +9495,6 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       // Untaken, it is tried again by time: its input is found gone then.
@@ -10877,7 +10869,6 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
-          cells: CONVERSATION_CELLS_DEFAULT,
         }),
       ).toBeNull();
       // The next mention takes the current path: its own session.
@@ -12012,7 +12003,6 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        cells: CONVERSATION_CELLS_DEFAULT,
       });
     /** The unasked turn the judgment made, queued as the api queues it. */
     const queueUnaskedTurn = async () => {
