@@ -352,6 +352,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // A deleted session purged once its restore days ran out, with no actor:
   // the times and how many rows and objects went; no title or text.
   "purge_inactive_session",
+  // A deleted session put back by the cleanup, with no actor, as its restore
+  // days ran out with a push request or a recovery decision still open: the
+  // reason, the times and the admission state it stayed in; no title or text.
+  "defer_inactive_session",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

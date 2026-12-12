@@ -129,9 +129,20 @@ check_ref() {
 # found the bucket empty), nothing restores from it, and reading it would
 # only fail the check for every other session. So is a session no restore
 # brings back (UNRESTORABLE_SESSIONS_SQL in scripts/lib/checkpoint-pins.ts):
-# the restore left its rows unpinned for the next purge run.
+# the restore left its rows unpinned for the next purge run. One deleted past
+# its restore days with a decision still open is put back by the cleanup and
+# read like any other; DEFER_REASON is SESSION_DEFER_REASON_SQL
+# (packages/db/src/sessions/cleanup-sweep.ts) as it reads.
+DEFER_REASON="CASE
+  WHEN EXISTS (
+    SELECT 1 FROM push_requests p
+    WHERE p.session_id = s.id AND p.state = 'requested') THEN 'push_request_undecided'
+  WHEN s.task_closing IS NULL AND s.admission_state = 'recovery_required'
+    THEN 'recovery_required'
+  END"
 UNRESTORABLE="EXISTS (SELECT 1 FROM session_cleanups k WHERE k.session_id = s.id
-         AND (k.state = 'purging' OR (k.state = 'deleted' AND k.purge_after <= now())))"
+         AND (k.state = 'purging' OR (k.state = 'deleted' AND k.purge_after <= now()
+           AND ($DEFER_REASON) IS NULL)))"
 QUERY="SELECT s.id, s.checkpoint_revision, coalesce(c.manifest_ref, ''), coalesce(c.manifest_sha256, ''),
               coalesce(c.manifest_version, ''), coalesce(c.versions_held, false), 1
        FROM sessions s LEFT JOIN checkpoints c

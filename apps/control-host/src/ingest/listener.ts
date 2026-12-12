@@ -3,7 +3,12 @@
 // credential) -> checks -> rewrite -> queue -> collector`. It answers from
 // local state only; the collector is behind the queue.
 
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import type { ContentMode } from "@werft-ai/observability";
+import {
+  type ListenerLogger,
+  listenerProblem,
+} from "../api/listener-problem.ts";
 import type { ForwardQueue } from "./forward-queue.ts";
 import { AttemptRateLimiter, TraceByteBudget } from "./limits.ts";
 import { decodeTraceRequest, OtlpDecodeError } from "./otlp-json.ts";
@@ -40,6 +45,7 @@ export interface IngestDeps {
   /** The installation's ceiling; a workspace's own mode is not plumbed yet. */
   readonly contentMode: () => ContentMode;
   readonly clock?: Clock;
+  readonly logger: ListenerLogger;
 }
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
@@ -116,6 +122,12 @@ export function createIngestHandler(
   const rate = new AttemptRateLimiter(limits.maxBytesPerMinute, clock);
   const budget = new TraceByteBudget(limits.maxBytesPerTrace, clock);
   let inFlight = 0;
+  const problem = (
+    status: number,
+    code: ApiErrorCode,
+    message: string,
+    headers: Record<string, string> = {},
+  ) => listenerProblem(deps.logger, status, code, message, headers);
 
   // The credential and fence as they stand now. Asked twice per request: a
   // body can take seconds to arrive, and what was true before it is not
@@ -125,12 +137,20 @@ export function createIngestHandler(
   ): Promise<{ attempt: IngestAttempt; fenced: boolean } | Response> {
     const attempt = await deps.authenticator.authenticate(token);
     if (attempt === null) {
-      return reply(401, { error: "The credential is unknown or expired" });
+      return problem(
+        401,
+        "UNAUTHORIZED",
+        "The credential is unknown or expired",
+      );
     }
     if (attempt.fence.state === "lost") {
       const lostForMs = clock.now() - attempt.fence.lostAt.getTime();
       if (lostForMs > limits.fencedGraceSec * 1000) {
-        return reply(409, { error: "The attempt no longer owns its session" });
+        return problem(
+          409,
+          "REQUEST_STALE",
+          "The attempt no longer owns its session",
+        );
       }
       return { attempt, fenced: true };
     }
@@ -140,7 +160,11 @@ export function createIngestHandler(
   async function handle(request: Request): Promise<Response> {
     const token = bearer(request);
     if (token === undefined) {
-      return reply(401, { error: "A bearer session credential is required" });
+      return problem(
+        401,
+        "UNAUTHORIZED",
+        "A bearer session credential is required",
+      );
     }
     const first = await authorize(token);
     if (first instanceof Response) return first;
@@ -150,17 +174,22 @@ export function createIngestHandler(
       limits.maxRequestBytes,
       limits.bodyTimeoutMs ?? DEFAULT_BODY_TIMEOUT_MS,
     );
-    if (bytes === "too_large") return reply(413, { error: "Body too large" });
-    if (bytes === "timeout") return reply(408, { error: "Body too slow" });
+    if (bytes === "too_large") {
+      return problem(413, "PAYLOAD_TOO_LARGE", "Body too large");
+    }
+    if (bytes === "timeout") {
+      return problem(408, "REQUEST_TIMEOUT", "Body too slow");
+    }
     const second = await authorize(token);
     if (second instanceof Response) return second;
     const { attempt, fenced } = second;
     const limited = rate.admit(attempt.attemptId, bytes.byteLength);
     if (limited !== undefined) {
       deps.drops.dropped("rate_limited", 1);
-      return reply(
+      return problem(
         429,
-        { error: "Per-minute telemetry byte limit reached" },
+        "RATE_LIMITED",
+        "Per-minute telemetry byte limit reached",
         { "retry-after": String(limited.retryAfterSec) },
       );
     }
@@ -170,7 +199,7 @@ export function createIngestHandler(
       spans = decodeTraceRequest(new TextDecoder().decode(bytes));
     } catch (error) {
       if (error instanceof OtlpDecodeError) {
-        return reply(400, { error: error.message });
+        return problem(400, "BAD_REQUEST", error.message);
       }
       throw error;
     }
@@ -213,26 +242,28 @@ export function createIngestHandler(
   return async (request) => {
     const url = new URL(request.url);
     if (url.pathname !== "/v1/traces") {
-      return reply(404, { error: "Not found" });
+      return problem(404, "NOT_FOUND", "Not found");
     }
     if (request.method !== "POST") {
-      return reply(405, { error: "POST only" }, { allow: "POST" });
+      return problem(405, "BAD_REQUEST", "POST only", { allow: "POST" });
     }
     const type = request.headers.get("content-type") ?? "";
     if (!/^application\/json\s*(;|$)/i.test(type)) {
-      return reply(415, { error: "Send OTLP/JSON as application/json" });
+      return problem(415, "BAD_REQUEST", "Send OTLP/JSON as application/json");
     }
     if (request.headers.get("content-encoding")) {
-      return reply(415, { error: "Content-Encoding is not accepted" });
+      return problem(415, "BAD_REQUEST", "Content-Encoding is not accepted");
     }
     if (inFlight >= limits.maxConcurrent) {
-      return reply(503, { error: "Busy" }, { "retry-after": "1" });
+      return problem(503, "BACKEND_UNAVAILABLE", "Busy", {
+        "retry-after": "1",
+      });
     }
     inFlight += 1;
     try {
       return await handle(request);
     } catch {
-      return reply(500, { error: "Telemetry ingest failed" });
+      return problem(500, "INTERNAL_ERROR", "Telemetry ingest failed");
     } finally {
       inFlight -= 1;
     }

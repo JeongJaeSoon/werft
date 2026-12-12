@@ -1197,10 +1197,10 @@ function chosenLabels(
 
 type SlackCard = { text: string; blocks: unknown[] };
 
-const linkOf = (url: string | null) =>
+export const linkOf = (url: string | null) =>
   url !== null && isSafeLink(url) ? url : null;
 
-const linkElements = (link: string | null, locale: UserLocale) =>
+export const linkElements = (link: string | null, locale: UserLocale) =>
   link === null
     ? []
     : [
