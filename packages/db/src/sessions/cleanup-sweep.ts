@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { SESSION_CLEANUP_DEFERRED_REASON_VALUES } from "@werft-ai/contracts";
 import {
   SESSION_CLEANUP_NOTICE_DAYS,
   SESSION_CLEANUP_RESTORE_DAYS,
@@ -8,6 +9,7 @@ import {
   type SessionCleanupApplied,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { pushRequestUndecided } from "../action/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -31,6 +33,11 @@ import { restorable, turnClock } from "./task-close.ts";
 /** The receipt of a session deleted as long unused. */
 export const DELETE_INACTIVE_SESSION = "delete_inactive_session";
 
+/** The receipt of a deleted session put back as its restore days ran out. */
+export const DEFER_INACTIVE_SESSION = "defer_inactive_session";
+
+type DeferredReason = (typeof SESSION_CLEANUP_DEFERRED_REASON_VALUES)[number];
+
 /**
  * The part a surface has in the cleanup: telling a session's thread it is
  * about to go, and saying what became of that line.
@@ -51,6 +58,15 @@ export type SessionCleanupNotices = {
     },
   ): Promise<boolean>;
   /**
+   * Queues the line telling the session's thread its cleanup was put off, a
+   * decision being still open, in the caller's transaction; one per notice.
+   * False for a session with no thread to tell.
+   */
+  deferred(
+    tx: Database,
+    notice: { sessionId: string; noticeId: string; task: boolean },
+  ): Promise<boolean>;
+  /**
    * What became of the line of the notice `noticeId` names, as SQL: 'sent',
    * 'failed' once it can no longer go, null while it still may.
    */
@@ -60,6 +76,9 @@ export type SessionCleanupNotices = {
 /** For an installation no surface takes part in: no thread to tell. */
 export const cleanupWithoutSurface: SessionCleanupNotices = {
   async tell() {
+    return false;
+  },
+  async deferred() {
     return false;
   },
   outcome() {
@@ -144,6 +163,18 @@ async function judge(
 
 const oneSession = (sessionId: string) => sql`s.id = ${sessionId}::uuid`;
 
+/**
+ * The decision still open that puts session `s` back when its restore days
+ * run out, as SQL naming a reason, the first that holds; null for none.
+ * Other keeps end by themselves and are waited on; a task waiting on a
+ * recovery decision is closed by its time rules.
+ */
+const deferReason = sql`CASE
+  WHEN ${pushRequestUndecided(sql`s.id`)} THEN 'push_request_undecided'
+  WHEN s.task_closing IS NULL AND s.admission_state = 'recovery_required'
+    THEN 'recovery_required'
+  END`;
+
 const iso = (value: Date | string) => new Date(value).toISOString();
 
 /**
@@ -188,7 +219,7 @@ export function createPostgresSessionCleanup(
             last_used_at = EXCLUDED.last_used_at,
             notified_at = EXCLUDED.notified_at, slack_notice = 'pending',
             notice_settled_at = NULL, delete_after = NULL, deleted_at = NULL,
-            purge_after = NULL
+            purge_after = NULL, deferred_at = NULL, deferred_reason = NULL
           WHERE c.state = 'restored'
           RETURNING c.session_id`),
       );
@@ -273,6 +304,63 @@ export function createPostgresSessionCleanup(
         requestId: null,
       });
       return "deleted" as const;
+    });
+  }
+
+  /**
+   * Puts back a deleted session whose restore days ran out with a decision
+   * still open, judged again under its lock: its row restored as of now, so
+   * a whole period runs again before it is told; its thread's line and the
+   * receipt, in one transaction. The session row is only locked, never
+   * written: open stays open, closed stays closed, and nothing of it goes.
+   */
+  function deferDeleted(sessionId: string) {
+    return transactionWithBindingRetry(db, async (tx, attempt) => {
+      const session = await lockSessionForControl(tx, { sessionId, attempt });
+      if (!session) return null;
+      const [row] = rowsOf<{
+        notice_id: string;
+        task: boolean;
+        reason: DeferredReason;
+        deleted_at: Date | string;
+        deferred_at: Date | string;
+      }>(
+        await tx.execute(sql`
+          UPDATE session_cleanups c SET state = 'restored',
+            restored_at = now(), restored_by_user_id = NULL,
+            deferred_at = now(), deferred_reason = d.reason
+          FROM (SELECT s.id, s.task_closing IS NOT NULL AS task,
+              ${deferReason} AS reason
+            FROM ${sessions} s WHERE s.id = ${sessionId}::uuid) d
+          WHERE c.session_id = d.id AND d.reason IS NOT NULL
+            AND c.state = 'deleted' AND c.purge_after <= now()
+          RETURNING c.notice_id, d.task, d.reason, c.deleted_at,
+            c.deferred_at`),
+      );
+      if (!row) return null;
+      const told = await notices.deferred(tx, {
+        sessionId,
+        noticeId: row.notice_id,
+        task: row.task,
+      });
+      await insertSystemReceipt(tx, {
+        id: randomUUID(),
+        ownerId: session.ownerId,
+        operation: DEFER_INACTIVE_SESSION,
+        targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+        status: "succeeded",
+        // Ids, times and the reason only: no title, text or name.
+        result: {
+          by: INACTIVE_CLEANUP,
+          reason: row.reason,
+          deleted_at: iso(row.deleted_at),
+          deferred_at: iso(row.deferred_at),
+          admission_state: session.admissionState,
+          thread_told: told,
+        },
+        requestId: null,
+      });
+      return "deferred" as const;
     });
   }
 
@@ -373,6 +461,7 @@ export function createPostgresSessionCleanup(
         released: 0,
         deleted: 0,
         closed: 0,
+        deferred: 0,
         held: 0,
         waiting: 0,
         failed: 0,
@@ -495,6 +584,16 @@ export function createPostgresSessionCleanup(
         ).length;
       }
 
+      // Before their close: one put back is closed by nothing, open or closed.
+      await each(
+        await idsOf(sql`
+          SELECT c.session_id AS id FROM session_cleanups c
+          JOIN ${sessions} s ON s.id = c.session_id
+          WHERE c.state = 'deleted' AND c.purge_after <= now()
+            AND ${deferReason} IS NOT NULL
+          ORDER BY random() LIMIT ${SESSION_CLEANUPS_PER_RUN}`),
+        deferDeleted,
+      );
       await each(
         await idsOf(sql`
           SELECT c.session_id AS id FROM session_cleanups c

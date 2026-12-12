@@ -1,6 +1,6 @@
 {
-  "id": "73b1100b-e030-4ef3-9757-7270eeba2d97",
-  "prevId": "f898b629-0617-4491-a898-dc7ed4c5dde3",
+  "id": "0706863c-7bf8-4d00-b2a2-401630f69889",
+  "prevId": "73b1100b-e030-4ef3-9757-7270eeba2d97",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20016,6 +20016,18 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "deferred_at": {
+          "name": "deferred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deferred_reason": {
+          "name": "deferred_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -20095,6 +20107,10 @@
         "session_cleanups_state_check": {
           "name": "session_cleanups_state_check",
           "value": "(\"session_cleanups\".\"state\" NOT IN ('deleted', 'purging', 'purged')\n          OR (\"session_cleanups\".\"deleted_at\" IS NOT NULL AND \"session_cleanups\".\"purge_after\" IS NOT NULL))\n        AND (\"session_cleanups\".\"state\" <> 'purging' OR \"session_cleanups\".\"purge_claimed_at\" IS NOT NULL)\n        AND (\"session_cleanups\".\"state\" <> 'purged' OR \"session_cleanups\".\"purged_at\" IS NOT NULL)\n        AND (\"session_cleanups\".\"state\" <> 'restored' OR \"session_cleanups\".\"restored_at\" IS NOT NULL)"
+        },
+        "session_cleanups_deferred_check": {
+          "name": "session_cleanups_deferred_check",
+          "value": "(\"session_cleanups\".\"deferred_at\" IS NULL) = (\"session_cleanups\".\"deferred_reason\" IS NULL)\n        AND (\"session_cleanups\".\"deferred_at\" IS NULL OR \"session_cleanups\".\"state\" = 'restored')\n        AND (\"session_cleanups\".\"deferred_reason\" IS NULL\n          OR \"session_cleanups\".\"deferred_reason\" IN ('push_request_undecided','recovery_required'))"
         }
       },
       "isRLSEnabled": false
