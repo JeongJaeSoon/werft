@@ -77,7 +77,7 @@ export async function lockRequester(
     keyAgentId: null,
     slackBotUserId: actor?.slackBotUserId ?? null,
   };
-  // AUTH_MODE=none and keys from before workspaces have no members to lose.
+  // Keys from before workspaces have no members to lose.
   if (!actor?.workspaceId) {
     return requester.slackBotUserId === null ? requester : null;
   }
