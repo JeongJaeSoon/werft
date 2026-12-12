@@ -33,7 +33,6 @@ import {
   masterKeyConfigured,
 } from "../api/catalog-config.ts";
 import { slackApiUrlFrom } from "../api/slack-config.ts";
-import { openJobDatabase } from "../job-database.ts";
 import {
   agentSlackBotToken,
   createSlackBotApi,
@@ -41,6 +40,7 @@ import {
   readChannelMemberPages,
 } from "../wiring/chat-slack.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
+import { type DatabaseCommandIo, runIoCommand } from "./database-command.ts";
 
 // Sessions from before private channel sessions were private_channel are moved
 // by the operator.
@@ -148,16 +148,10 @@ export type PrivateChannelSessionsLogger = {
   warn(message: string, fields: Record<string, string>): void;
 };
 
-export type PrivateChannelSessionsIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
+export type PrivateChannelSessionsIo = DatabaseCommandIo & {
   loadKey: (
     env: Record<string, string | undefined>,
   ) => Promise<SecretKey | null>;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
   openSlack?: (db: Database, key: SecretKey) => PrivateChannelSlack;
   logger?: PrivateChannelSessionsLogger;
 };
@@ -664,24 +658,13 @@ export async function runPrivateChannelSessions(
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runPrivateChannelSessions(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
+  await runIoCommand("private-channel-sessions", runPrivateChannelSessions, {
     logger: createLogger({
       level: "warn",
       sinks: [{ write: (record) => console.error(JSON.stringify(record)) }],
     }),
-    loadKey: async (env) =>
+    loadKey: async (env: Record<string, string | undefined>) =>
       masterKeyConfigured(env) ? loadSecretKey(env) : null,
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "private-channel-sessions",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
   });
 }
 

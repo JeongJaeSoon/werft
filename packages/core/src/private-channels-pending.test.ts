@@ -10,8 +10,8 @@ import { waitingSessionsQuery } from "./queries.ts";
 
 const at = (data: unknown) => ({ state: { data } });
 
-// 94S-2270: a list that left out private channels still being confirmed is
-// read again soon, and only while it says so.
+// A list that left out private channels still being confirmed is read again
+// soon, and only while it says so.
 describe("reading a list again while private channels are confirmed", () => {
   test("an answer, or any page of a paged one, can say pending", () => {
     expect(privateChannelsPending({ private_channels_pending: true })).toBe(

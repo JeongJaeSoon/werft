@@ -47,7 +47,7 @@ const insertLink = (
     ],
   );
 
-// What a host from before the open-only uniques (94S-2021) writes.
+// What a host from before the open-only uniques writes.
 const preOpenOnlyHostReserve = (surfaceRef: string) =>
   client.query(
     `INSERT INTO session_links (id, workspace_id, owner_id, installation_id,

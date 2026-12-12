@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { isApiError } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import {
   Badge,
@@ -17,6 +18,7 @@ import {
 } from "@werft-ai/ui";
 import { useId } from "react";
 import { LoadFailure } from "../../../components/load-failure.tsx";
+import { reasonCode } from "../../../components/refusal.ts";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import {
   proposalResultLabel,
@@ -46,14 +48,17 @@ const RECENT_COLUMNS =
 /**
  * The instruction file M1 judges with: the active release's snapshot, and
  * whether the repository's branch has moved past it (`newer`; false when
- * GitHub was not read).
+ * GitHub was not read). A refusal no retry mends (`headRefusal`, the read's
+ * reason code) says where to fix it; one that may mend says nothing.
  */
 function InstructionsLine({
   release,
   newer,
+  headRefusal,
 }: {
   readonly release: AgentDetail["active_release"];
   readonly newer: boolean;
+  readonly headRefusal: unknown;
 }) {
   const { t } = useI18n();
   const snapshot = release?.instructions_snapshot;
@@ -78,6 +83,10 @@ function InstructionsLine({
       ),
     );
     if (newer) lines.push(t("slack.judgments.instructionsNewer"));
+    if (headRefusal === "github_refused")
+      lines.push(t("slack.judgments.headRefused"));
+    if (headRefusal === "github_api_base")
+      lines.push(t("slack.judgments.headApiBase"));
     if (snapshot.kind === "refused")
       lines.push(t("agent.releases.instructionsRefused"));
     if (snapshot.kind === "text" && snapshot.truncated)
@@ -174,6 +183,7 @@ export function SlackJudgments({
           newer={
             !head.isError && head.data?.state === "read" && head.data.newer
           }
+          headRefusal={isApiError(head.error) ? reasonCode(head.error) : null}
         />
         {forbidden ? (
           <Text variant="sub">{t("slack.judgments.forbidden")}</Text>

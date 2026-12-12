@@ -187,7 +187,7 @@ integration("reconciler passes that overlap", () => {
     const sink = new MemoryLogSink();
     return reconcileOnce(
       drizzle(pool, { schema }),
-      { RECONCILER_BATCH_SIZE: "10", RECONCILER_DRY_RUN: "false" },
+      { RECONCILER_DRY_RUN: "false" },
       new StructuredLogger({ sinks: [sink] }),
     );
   }

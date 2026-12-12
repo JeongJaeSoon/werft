@@ -599,7 +599,7 @@ const REFUSALS = {
   repository_changed: "skills.repos.refused.repository_changed",
 } as const satisfies Record<string, MessageKey>;
 
-function issuesOf(error: ApiError): SkillIssue[] {
+export function issuesOf(error: ApiError): SkillIssue[] {
   const issues = (error.details as { issues?: unknown } | null)?.issues;
   if (!Array.isArray(issues)) return [];
   return issues.filter((issue: unknown): issue is SkillIssue => {

@@ -15,8 +15,8 @@ import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 // What a turn wrote outside, read from the records left before each call
-// went out (Kiel scale review 3.3): a GitHub write tool's record under the
-// attempt's fence, refused once the attempt is fenced out (R37), and the
+// went out: a GitHub write tool's record under the
+// attempt's fence, refused once the attempt is fenced out, and the
 // workspace MCP call records.
 
 const CATALOG: SessionCatalog = testSessionCatalog({

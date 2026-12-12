@@ -137,7 +137,7 @@ describe("the conversation turn queue in the database (0355)", () => {
     });
     expect(taken?.provider).toEqual(turn.provider);
     // What stays while it runs is its input alone, for a task it may ask
-    // for (v1-b/E3): never its permit.
+    // for: never its permit.
     const kept = await client.query<{
       nonce: Uint8Array;
       ciphertext: Uint8Array;

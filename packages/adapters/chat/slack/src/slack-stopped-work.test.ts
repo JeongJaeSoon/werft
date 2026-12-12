@@ -1,10 +1,52 @@
 import { describe, expect, test } from "bun:test";
-import { MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
+import { MESSAGE_MAX_BYTES, slackNoticeText } from "@werft-ai/contracts";
+import type { StoppedWork } from "@werft-ai/platform";
 import {
   HELD_REPLY_REFERENCE_LINE,
+  heldReplyPosts,
   stoppedWorkHandling,
+  stoppedWorkKeptNotice,
+  stoppedWorkNotice,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
+
+describe("the replies a turn carries for reference", () => {
+  const posts = [
+    { ts: "100.000000", user: "U0ROOT", text: "the thread's first message" },
+    { ts: "100.000300", user: "U0ALICE", text: "<@U0AGENT> are you there?" },
+    { ts: "100.000100", user: "U0BOB", text: "one more thing" },
+    { ts: "100.000200", user: "U0AGENT", text: "the agent's own" },
+    { ts: "100.000400", botId: "B0", text: "a bot's" },
+    { ts: "100.000500", user: "U0CAROL", text: "the post of the turn" },
+  ];
+  const held = (hidden: boolean) =>
+    heldReplyPosts(posts, {
+      threadTs: "100.000000",
+      postTs: "100.000500",
+      own: new Set(["100.000500"]),
+      from: "100.000100",
+      hidden,
+      approvedAt: null,
+      agent: { botUserId: "U0AGENT", werftBotUserIds: [] },
+    });
+
+  test("a stop's days leave out a mention of the agent, which had its own answer", () => {
+    expect(held(false)).toEqual([
+      { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
+    ]);
+  });
+
+  test("a hidden session's days keep a mention of the agent too, as nothing answered it", () => {
+    expect(held(true)).toEqual([
+      { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
+      {
+        ts: "100.000300",
+        body: "<@U0AGENT> are you there?",
+        slackUserId: "U0ALICE",
+      },
+    ]);
+  });
+});
 
 // The model check of the session admission table's rows for a Slack post in
 // the thread of stopped or paused work (docs/architecture/state-machines.md):
@@ -17,9 +59,14 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
     { admission: "stopping", pauseReason: null },
     { admission: "stopped", pauseReason: null },
     ...(["pausing", "paused"] as const).flatMap((admission) =>
-      ([null, "awaiting_input", "emergency_stopped"] as const).map(
-        (pauseReason) => ({ admission, pauseReason }),
-      ),
+      (
+        [
+          null,
+          "awaiting_input",
+          "emergency_stopped",
+          "heavy_token_use",
+        ] as const
+      ).map((pauseReason) => ({ admission, pauseReason })),
     ),
   ] as const;
   const cases = states.flatMap((state) =>
@@ -35,10 +82,11 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
     ),
   );
   const parked = (post: (typeof cases)[number]) =>
-    post.pauseReason === "awaiting_input";
+    post.pauseReason === "awaiting_input" ||
+    post.pauseReason === "heavy_token_use";
 
   test("a resume is asked only for a person's call of stopped work with no emergency stop holding: nothing else can open the session again", () => {
-    expect(cases).toHaveLength(64);
+    expect(cases).toHaveLength(80);
     for (const post of cases) {
       expect(stoppedWorkHandling(post) === "resume").toBe(
         post.admission === "stopped" &&
@@ -79,6 +127,26 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
     }
   });
 
+  test("T14: work paused for heavy token use keeps a call as its turn, a person's or a bot's, for the session to wake or not; a person's reply without a call has the thread told; a bot is told nothing", () => {
+    const post = {
+      admission: "paused",
+      pauseReason: "heavy_token_use",
+      emergencyStopHolds: false,
+    } as const;
+    expect(stoppedWorkHandling({ ...post, called: true, fromBot: false })).toBe(
+      "take",
+    );
+    expect(stoppedWorkHandling({ ...post, called: true, fromBot: true })).toBe(
+      "take",
+    );
+    expect(
+      stoppedWorkHandling({ ...post, called: false, fromBot: false }),
+    ).toBe("tell_thread");
+    expect(stoppedWorkHandling({ ...post, called: false, fromBot: true })).toBe(
+      "nothing",
+    );
+  });
+
   test("a bot is told nothing and resumes nothing: its call of parked work is kept, and every other post of its ends there", () => {
     for (const post of cases.filter((post) => post.fromBot)) {
       expect(stoppedWorkHandling(post)).toBe(
@@ -87,6 +155,99 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
           : "nothing",
       );
     }
+  });
+});
+
+describe("the line of work paused for heavy token use (T14)", () => {
+  const paused: StoppedWork = {
+    admission: "paused",
+    pauseReason: "heavy_token_use",
+    revision: 4,
+    episode: "ep-1",
+    turns: 2,
+    emergencyStopHolds: false,
+    language: null,
+  };
+
+  test("is its own key, which says a line carries the work on, in each language", () => {
+    expect(stoppedWorkNotice(paused)).toBe("workPausedHeavyTokenUse");
+    expect(stoppedWorkNotice({ ...paused, admission: "pausing" })).toBe(
+      "workPausedHeavyTokenUse",
+    );
+    expect(
+      (["ko", "en", "ja"] as const).map((locale) =>
+        slackNoticeText(locale, { message: "workPausedHeavyTokenUse" }),
+      ),
+    ).toEqual([
+      "토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요",
+      "This work has used a lot of tokens. Reply here to keep going.",
+      "トークンを多く使いました。続けるには一言残してください。",
+    ]);
+  });
+
+  const post = {
+    installationId: "inst",
+    surfaceRef: "C1:1.0",
+    sessionId: "sess",
+    slackUserId: "U1",
+    ts: "2.0",
+  };
+
+  test("a person's call it woke, or that only waits, is told nothing", () => {
+    expect(stoppedWorkKeptNotice(paused, { resumed: true }, post)).toBeNull();
+    expect(stoppedWorkKeptNotice(paused, {}, post)).toBeNull();
+  });
+
+  test("a person's call the session's limits hold is told why, under one key a pause in the thread, whoever calls and with whatever post", () => {
+    const held = { held_by: "session_limit" } as const;
+    expect(stoppedWorkKeptNotice(paused, held, post)).toEqual({
+      message: "workPausedOverBudget",
+      onceKey: "inst:C1:1.0:stopped_work:sess:ep-1:held",
+    });
+    expect(
+      stoppedWorkKeptNotice(paused, held, {
+        ...post,
+        slackUserId: "U2",
+        ts: "3.0",
+      })?.onceKey,
+    ).toBe("inst:C1:1.0:stopped_work:sess:ep-1:held");
+    expect(
+      stoppedWorkKeptNotice({ ...paused, episode: "ep-2" }, held, post)
+        ?.onceKey,
+    ).toBe("inst:C1:1.0:stopped_work:sess:ep-2:held");
+    expect(
+      (["ko", "en", "ja"] as const).map((locale) =>
+        slackNoticeText(locale, { message: "workPausedOverBudget" }),
+      ),
+    ).toEqual([
+      "관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.",
+      "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
+      "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
+    ]);
+  });
+
+  test("work parked for an answer keeps its line: kept, once a post, and none once woken", () => {
+    const parked = { ...paused, pauseReason: "awaiting_input" } as const;
+    expect(stoppedWorkKeptNotice(parked, {}, post)).toEqual({
+      message: "workPausedInputHeld",
+      onceKey: "inst:C1:1.0:U1:stopped_work:2.0",
+    });
+    expect(stoppedWorkKeptNotice(parked, { resumed: true }, post)).toBeNull();
+  });
+
+  test("leaves the other pauses' keys as they were", () => {
+    expect(
+      [null, "awaiting_input", "emergency_stopped"].map((pauseReason) =>
+        stoppedWorkNotice({
+          ...paused,
+          pauseReason: pauseReason as StoppedWork["pauseReason"],
+        }),
+      ),
+    ).toEqual([
+      "workPaused",
+      "workPausedAwaitingInput",
+      "workPausedEmergencyStop",
+    ]);
   });
 });
 

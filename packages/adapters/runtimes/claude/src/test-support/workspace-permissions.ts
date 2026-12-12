@@ -638,8 +638,8 @@ const ORDINARY_WORK: Step[] = [
   // The scene a person was asked about (a branch from an attached
   // repository's remote, then a workflow file). The engine cannot split
   // the line, so it matches the deny rules against the whole text, and the
-  // workflow's `$` after the `mkdir` is `mkdir *$*`: refused. The adapter
-  // used to answer this ask itself; a deny never reaches it.
+  // workflow's `$` after the `mkdir` is `mkdir *$*`: refused. A deny never
+  // reaches the adapter's own answer.
   {
     ...bash(
       "unread_owner_scene",

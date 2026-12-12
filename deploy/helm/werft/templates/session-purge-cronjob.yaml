@@ -1,0 +1,58 @@
+{{- if .Values.sessionPurge.enabled }}
+# One purge pass (apps/control-host/src/cli/session-purge.ts): each session
+# deleted as long unused whose restore days ran out loses its objects, then
+# its content rows. Must not overlap a backup.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "ap.fullname" . }}-session-purge
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "session-purge") | nindent 4 }}
+spec:
+  schedule: {{ .Values.sessionPurge.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            {{- include "ap.labels" (dict "root" . "component" "session-purge") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          # The api's: releasing a hold takes the control plane's object store
+          # credentials.
+          serviceAccountName: {{ include "ap.fullname" . }}-api
+          automountServiceAccountToken: false
+          securityContext:
+            {{- include "ap.podSecurityContext" . | nindent 12 }}
+          {{- include "ap.imagePullSecrets" . | nindent 10 }}
+          containers:
+            - name: session-purge
+              image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              args: ["bun", "run", "apps/control-host/src/cli/session-purge.ts"]
+              env:
+                {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 16 }}
+                - name: LOG_LEVEL
+                  value: {{ .Values.config.logLevel | quote }}
+                {{- include "ap.checkpointEnv" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.sessionPurge.resources | nindent 16 }}
+              securityContext:
+                {{- include "ap.containerSecurityContext" . | nindent 16 }}
+              volumeMounts:
+                {{- include "ap.tmpMount" . | nindent 16 }}
+          volumes:
+            {{- include "ap.tmpVolume" . | nindent 12 }}
+          {{- with .Values.sessionPurge.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.sessionPurge.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

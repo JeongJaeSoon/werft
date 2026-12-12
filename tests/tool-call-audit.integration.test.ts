@@ -28,6 +28,10 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
+import {
+  bearerFor,
+  storedKeys,
+} from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   allowingPolicy,
@@ -117,7 +121,7 @@ integration("tool call audit end to end", () => {
       },
     });
     const app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       registerRoutes: (router) => registerSessionRoutes(router, sessions),
     });
     server = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) });
@@ -135,7 +139,7 @@ integration("tool call audit end to end", () => {
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
       },
       body: JSON.stringify({
         agent_release_id: releaseId,

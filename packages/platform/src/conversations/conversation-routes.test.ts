@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { ConversationTurnId } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
@@ -108,7 +109,7 @@ describe("routeConversationTurn beside another run of the same turn", () => {
   });
 });
 
-// A DM turn naming its person's standalone session (v1-b/DM3).
+// A DM turn naming its person's standalone session.
 const DM_ROUTE = {
   ...ROUTE,
   thread: {
@@ -118,17 +119,19 @@ const DM_ROUTE = {
     messageTs: "5.1",
   },
   dm: { personUserId: "u", surfaceBindingId: "b" },
+  traceContext: null,
 } as unknown as PendingConversationRoute;
 
 function standalone(options: {
   found: ConversationRouteTask | null;
   bind?: "bound" | "gone" | "thread_taken" | "other_parent";
   append?: (...handed: unknown[]) => Promise<void>;
+  route?: PendingConversationRoute;
 }) {
   const steps: string[] = [];
   const settled: [string, unknown, unknown][] = [];
   const store: ConversationRouteStore = {
-    pending: async () => DM_ROUTE,
+    pending: async () => options.route ?? DM_ROUTE,
     handed: async () => false,
     sourceDeleted: async () => false,
     requestText: async () => "carry on",
@@ -245,6 +248,27 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
       conversationTurnId: TURN,
       body: { message: "carry on", mode: "enqueue" },
     });
+    // A turn with no trace context hands on none.
+    expect(handed[0]?.[2]).not.toHaveProperty("traceContext");
+  });
+
+  test("the input it hands on carries its mention turn's trace context", async () => {
+    const handed: unknown[][] = [];
+    const traceContext = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+    const h = standalone({
+      found: {
+        kind: "linked",
+        channelId: "D1",
+        threadTs: "5.0",
+        openedByTs: "5.0",
+      },
+      append: async (...input) => {
+        handed.push(input);
+      },
+      route: { ...DM_ROUTE, traceContext },
+    });
+    expect(await h.run()).toBe("routed");
+    expect(handed[0]?.[2]).toMatchObject({ traceContext });
   });
 });
 

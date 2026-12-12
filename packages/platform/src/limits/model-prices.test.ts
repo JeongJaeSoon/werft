@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
+  chargedOn,
+  chargeSettledUsage,
   JUDGE_MODEL_PRICES,
   type ProviderUsage,
   priceJudgmentUsage,
@@ -379,7 +381,7 @@ describe("a model name with a provider prefix", () => {
       model: "anthropic/claude-sonnet-5-5",
       outputTokens: 1_000_000,
     };
-    expect(priceSettledUsage(usage, "claude-sonnet-5-5")).toEqual({
+    expect(priceSettledUsage(usage, "claude-sonnet-5-5", "public")).toEqual({
       costUsd: 10,
       pricedBy: "table",
     });
@@ -916,12 +918,12 @@ describe("a model neither table names", () => {
   });
 });
 
-// P6: what a call costs, against rules written apart from the tables. A
-// model nothing prices has no amount and no other model's rate stands in
-// (#1048); a price never falls as the tokens grow; a settlement is the
+// What a call costs, against rules written apart from the tables. A
+// model nothing prices has no amount and no other model's rate stands in;
+// a price never falls as the tokens grow; a settlement is the
 // dearer of two priced models, or has none; and a speed, geo or cache write
 // a card does not list pays the dearest multiple the cards give it, no less
-// and no more (#1630, #1644).
+// and no more.
 describe("what a call costs, whatever it used", () => {
   const UNPRICED = { costUsd: 0, pricedBy: "unknown" } as const;
   const CARD_NAMES = [
@@ -1147,7 +1149,7 @@ describe("what a call costs, whatever it used", () => {
             asked === null
               ? answered
               : priceProviderUsage({ ...usage, model: asked });
-          expect(priceSettledUsage(usage, asked)).toEqual(
+          expect(priceSettledUsage(usage, asked, "public")).toEqual(
             asked === null || asked === usage.model
               ? answered
               : answered.pricedBy === "unknown" || other.pricedBy === "unknown"
@@ -1155,6 +1157,17 @@ describe("what a call costs, whatever it used", () => {
                 : other.costUsd > answered.costUsd
                   ? other
                   : answered,
+          );
+          // Inside the operator's network, whichever name is priced.
+          const priced = [answered, other].filter(
+            ({ pricedBy }) => pricedBy !== "unknown",
+          );
+          expect(priceSettledUsage(usage, asked, "private")).toEqual(
+            priced.length === 0
+              ? { costUsd: 0, pricedBy: "unmetered" }
+              : priced.length === 2 && other.costUsd > answered.costUsd
+                ? other
+                : (priced[0] as (typeof priced)[number]),
           );
 
           const judged = priceJudgmentUsage(usage);
@@ -1329,5 +1342,112 @@ describe("what a call costs, whatever it used", () => {
         ],
       },
     );
+  });
+});
+
+describe("a settlement by the network of its connection", () => {
+  // A million input and a hundred thousand output tokens: $2 + $1 on
+  // claude-sonnet-5, $5 + $2.50 on claude-opus-5.
+  const call = (model: string): ProviderUsage => ({
+    ...nothing,
+    model,
+    inputTokens: 1_000_000,
+    outputTokens: 100_000,
+  });
+  const MODEL_NOTHING_PRICES = "qwen3-coder-nothing-prices";
+
+  test("inside the operator's network, a priced model is charged its price", () => {
+    expect(
+      priceSettledUsage(call("claude-sonnet-5"), "claude-sonnet-5", "private"),
+    ).toEqual({ costUsd: 3, pricedBy: "table" });
+  });
+
+  test("inside the operator's network, an alias in the request is charged as the priced model that answered", () => {
+    expect(
+      priceSettledUsage(call("claude-sonnet-5"), "fast", "private"),
+    ).toEqual({ costUsd: 3, pricedBy: "table" });
+  });
+
+  test("inside the operator's network, an alias in the answer is charged as the priced model asked for", () => {
+    expect(
+      priceSettledUsage(
+        call("sonnet-internal-build7"),
+        "claude-sonnet-5",
+        "private",
+      ),
+    ).toEqual({ costUsd: 3, pricedBy: "table" });
+  });
+
+  test("two priced names are charged the dearer, on either network and either side", () => {
+    for (const network of ["private", "public"] as const) {
+      expect(
+        priceSettledUsage(call("claude-sonnet-5"), "claude-opus-5", network),
+      ).toEqual({ costUsd: 7.5, pricedBy: "table" });
+      expect(
+        priceSettledUsage(call("claude-opus-5"), "claude-sonnet-5", network),
+      ).toEqual({ costUsd: 7.5, pricedBy: "table" });
+    }
+  });
+
+  test("no priced name costs nothing inside the operator's network and has no price on a public one", () => {
+    expect(
+      priceSettledUsage(call(MODEL_NOTHING_PRICES), "fast", "private"),
+    ).toEqual({ costUsd: 0, pricedBy: "unmetered" });
+    expect(
+      priceSettledUsage(call(MODEL_NOTHING_PRICES), null, "private"),
+    ).toEqual({ costUsd: 0, pricedBy: "unmetered" });
+    expect(
+      priceSettledUsage(call(MODEL_NOTHING_PRICES), "fast", "public"),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
+  });
+
+  test("on a public endpoint one unpriced name leaves the call without a price", () => {
+    expect(
+      priceSettledUsage(call("claude-sonnet-5"), "fast", "public"),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
+    expect(
+      priceSettledUsage(
+        call("sonnet-internal-build7"),
+        "claude-sonnet-5",
+        "public",
+      ),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
+  });
+
+  test("a connection that declared billing: none charges nothing, priced model or not", () => {
+    for (const network of ["private", "public"] as const) {
+      expect(
+        chargeSettledUsage(call("claude-sonnet-5"), {
+          unmetered: true,
+          network,
+          requestModel: "claude-sonnet-5",
+        }),
+      ).toEqual({ costUsd: 0, pricedBy: "unmetered" });
+    }
+    expect(
+      chargeSettledUsage(call("claude-sonnet-5"), {
+        unmetered: false,
+        network: "private",
+        requestModel: "fast",
+      }),
+    ).toEqual({ costUsd: 3, pricedBy: "table" });
+  });
+
+  test("a reserve of no price is charged nothing inside the operator's network and stays unpriced on a public one", () => {
+    const unpriced = { costUsd: 0, pricedBy: "unknown" } as const;
+    const priced = { costUsd: 3, pricedBy: "table" } as const;
+    expect(
+      chargedOn(unpriced, { unmetered: false, network: "private" }),
+    ).toEqual({ costUsd: 0, pricedBy: "unmetered" });
+    expect(
+      chargedOn(unpriced, { unmetered: false, network: "public" }),
+    ).toEqual(unpriced);
+    expect(chargedOn(priced, { unmetered: false, network: "private" })).toEqual(
+      priced,
+    );
+    expect(chargedOn(priced, { unmetered: true, network: "public" })).toEqual({
+      costUsd: 0,
+      pricedBy: "unmetered",
+    });
   });
 });

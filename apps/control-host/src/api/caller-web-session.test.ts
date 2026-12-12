@@ -6,11 +6,10 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000c1";
 const { sessions, cookieFor, identity, keyStore, key } =
   fakeWebSessions(WORKSPACE);
 
-// 94S-1945: a turn records the console login it came in on, so the caller
+// A turn records the console login it came in on, so the caller
 // the cookie path assembles carries it; a key's caller carries none.
 function app() {
   return createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     registerRoutes: (router) => {

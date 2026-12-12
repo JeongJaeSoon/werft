@@ -240,6 +240,7 @@ export function createPostgresConversationRoutes(
         routed_session_id: string | null;
         slack_subject: ConversationTurnSurfaceSubject | null;
         sources: StoredSourceSet | null;
+        trace_context: string | null;
         installation_id: string | null;
         slack_app_id: string | null;
         conversation_kind: string;
@@ -253,7 +254,7 @@ export function createPostgresConversationRoutes(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.requester_kind, t.requester_id, t.routed_session_id,
-            t.slack_subject, t.sources,
+            t.slack_subject, t.sources, t.trace_context,
             c.kind AS conversation_kind, c.person_user_id,
             (SELECT sb.id FROM surface_bindings sb
               WHERE sb.installation_id = t.slack_installation_id
@@ -317,6 +318,7 @@ export function createPostgresConversationRoutes(
                 surfaceBindingId: turn.dm_binding_id,
               }
             : null,
+        traceContext: turn.trace_context,
       } as PendingConversationRoute;
     },
 

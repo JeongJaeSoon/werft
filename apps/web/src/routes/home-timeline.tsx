@@ -19,8 +19,6 @@ import {
   formatRelativeTime,
   formatTimestamp,
   Link,
-  NativeSelect,
-  NativeSelectOption,
   Section,
   Skeleton,
   StatusDot,
@@ -29,6 +27,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { SelectFilter } from "../components/select-filter.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 const DAY_MS = 86_400_000;
@@ -360,7 +359,7 @@ export function HomeTimeline() {
     >
       <div className="grid min-w-0 gap-4">
         <div className="flex flex-wrap gap-2">
-          <Filter
+          <SelectFilter
             label={t("home.timeline.agent")}
             value={agentId}
             onChange={setAgentId}
@@ -369,7 +368,7 @@ export function HomeTimeline() {
               ...agentsSeen.current.entries(),
             ]}
           />
-          <Filter
+          <SelectFilter
             label={t("home.timeline.outcome")}
             value={outcome}
             onChange={(value) => setOutcome(value as TimelineOutcome | "")}
@@ -384,33 +383,5 @@ export function HomeTimeline() {
         {body()}
       </div>
     </Section>
-  );
-}
-
-function Filter({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  readonly label: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-  readonly options: readonly (readonly [string, string])[];
-}) {
-  return (
-    <div className="min-w-35 max-w-85 *:w-full max-md:min-w-0 max-md:flex-[1_1_140px]">
-      <NativeSelect
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map(([option, text]) => (
-          <NativeSelectOption key={option} value={option}>
-            {text}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </div>
   );
 }

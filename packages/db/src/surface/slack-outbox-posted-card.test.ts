@@ -6,7 +6,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// 94S-2543: the card a press of a permission, question, push or turn button
+// The card a press of a permission, question, push or turn button
 // is checked against, and the link whose channel judges it.
 
 let client: PGlite;

@@ -59,7 +59,6 @@ const wired = (database: Database) =>
     appStore: {} as SurfaceAppStore,
     secrets: () => ({}) as SecretStore,
     logger,
-    identity: true,
   });
 
 const callerOf = (userId: string) =>

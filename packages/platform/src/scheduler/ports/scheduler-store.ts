@@ -353,10 +353,6 @@ export type PendingWorkspaceReclaim = {
   workspaceId: string;
 };
 
-/**
- * Durable side of the scheduler. Every method is its own transaction so the
- * provider call always happens after the intent is committed.
- */
 /** Where the drain of a claimed launch stands (`requestDrain`). */
 export type DrainState = {
   /**
@@ -364,10 +360,19 @@ export type DrainState = {
    * still open, or it has not asked for its first input (still starting up).
    */
   busy: boolean;
-  /** The first request is at least the deadline old, on the storage clock. */
+  /**
+   * The first request is at least the deadline old, on the storage clock.
+   * Never, for a drain with no deadline.
+   */
   overdue: boolean;
+  /** How long ago the first request was, on the storage clock. */
+  requestedForMs: number;
 };
 
+/**
+ * Durable side of the scheduler. Every method is its own transaction so the
+ * provider call always happens after the intent is committed.
+ */
 export interface SchedulerStore {
   /**
    * Serializes whole scheduling passes. Returns the held lock, or null when
@@ -412,7 +417,6 @@ export interface SchedulerStore {
    * release clears the mark, and no reservation is made for it meanwhile.
    */
   awaitsTakeover(sessionId: string): Promise<boolean>;
-  /** Every recorded image refusal (`WorkerImageRefusal`). */
   workerImageRefusals(): Promise<WorkerImageRefusal[]>;
   /**
    * Stops a session no launchable image can resume before anything is
@@ -474,13 +478,15 @@ export interface SchedulerStore {
    * replaced for a contract it no longer meets: from the first
    * call on, the worker is handed no new turn, so the one it runs is its
    * last. Idempotent — the first request's time is kept and the deadline
-   * counts from it. Answered under the lock a worker's next-input takes, so
-   * `busy: false` means no turn can start on it any more. Null when the
-   * launch holds no binding, has given its slot back, or was asked to go.
+   * counts from it, whichever deadline a later call passes; null waits for
+   * the turn however long it runs. Answered under the lock a worker's
+   * next-input takes, so `busy: false` means no turn can start on it any
+   * more. Null when the launch holds no binding, has given its slot back,
+   * or was asked to go.
    */
   requestDrain(
     ref: ExecutionRef,
-    deadlineMs: number,
+    deadlineMs: number | null,
   ): Promise<DrainState | null>;
   /**
    * The replacement landed: the resource built from the intent is up. Clears

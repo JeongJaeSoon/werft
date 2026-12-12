@@ -133,7 +133,7 @@ function permission(command = "ls"): RegisterPendingRequest["request"] {
   return { kind: "permission", tool: "Bash", input: { command } };
 }
 
-// A park as the worker will commit it (94S-858): the turn ends interrupted
+// A park as the worker will commit it: the turn ends interrupted
 // with its open requests marked parked, the worker releases, the execution
 // goes, and the session settles paused for input. Most tests write it row by
 // row; the finalize tests go through the worker's own path.
@@ -1109,7 +1109,7 @@ integration("parked pending requests on PostgreSQL", () => {
     ).toEqual([]);
   });
 
-  // The system pause a timed park opens (94S-860): a pause receipt with no
+  // The system pause a timed park opens: a pause receipt with no
   // person behind it, and the session pausing for input.
   async function openPark(
     owner: ReturnType<typeof testCaller>,

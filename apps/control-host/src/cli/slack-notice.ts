@@ -6,10 +6,13 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import { type Database, setConversationRollout } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
 import { eq } from "drizzle-orm";
-import { openJobDatabase } from "../job-database.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
+import {
+  type DatabaseCommandIo,
+  runDatabaseCommand,
+  runIoCommand,
+} from "./database-command.ts";
 
 // Shows and changes an agent's conversation switch. The Slack notice
 // approval it once listed is retired, and its rows are not read.
@@ -72,14 +75,7 @@ export function parseSlackNoticeCommand(argv: string[]): SlackNoticeCommand {
   throw usage();
 }
 
-export type SlackNoticeIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
-};
+export type SlackNoticeIo = DatabaseCommandIo;
 
 async function run(
   command: SlackNoticeCommand,
@@ -146,49 +142,17 @@ export async function runSlackNotice(
   argv: string[],
   io: SlackNoticeIo,
 ): Promise<number> {
-  const fail = (code: number, message: string) => {
-    io.err(`slack-notice: ${message}`);
-    return code;
-  };
-  try {
-    const command = parseSlackNoticeCommand(argv);
-    const databaseUrl = io.env.DATABASE_URL;
-    if (!databaseUrl) {
-      return fail(SLACK_NOTICE_EXIT.usage, "DATABASE_URL is required");
-    }
-    const database = await io.openDatabase(databaseUrl);
-    try {
-      const { exit, line } = await run(command, database.db);
-      io.out(JSON.stringify(line));
-      return exit;
-    } finally {
-      await database.close();
-    }
-  } catch (error) {
-    if (error instanceof SlackNoticeUsageError) {
-      return fail(SLACK_NOTICE_EXIT.usage, error.message);
-    }
-    return fail(
-      SLACK_NOTICE_EXIT.unexpected,
-      `unexpected error: ${error instanceof Error ? error.name : typeof error}`,
-    );
-  }
+  return runDatabaseCommand(argv, io, {
+    name: "slack-notice",
+    exit: SLACK_NOTICE_EXIT,
+    usageError: SlackNoticeUsageError,
+    parse: parseSlackNoticeCommand,
+    run,
+  });
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runSlackNotice(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "slack-notice",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
-  });
+  await runIoCommand("slack-notice", runSlackNotice);
 }
 
 if (import.meta.main) {

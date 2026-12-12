@@ -17,8 +17,12 @@ export const workerCapabilitiesSchema = z
      */
     platform_tool_trust: z.literal(true).optional(),
     /**
-     * `runtime_config` may carry `env`, the user variables the engine process
-     * is started with.
+     * `runtime_config` may carry `env`. User variables are retired: the
+     * server sends no `env` and ignores the key, and the worker drops an
+     * `env` an older server still sends. The worker announces it so an older
+     * server does not hold back a session that holds a copied value. The
+     * worker stops announcing it in the next release; the key stays here
+     * one more, for the workers of this one.
      */
     user_env: z.literal(true).optional(),
     /**
@@ -62,8 +66,8 @@ export const workerCapabilitiesSchema = z
     /**
      * With `workspace_mcp`: `runtime_config.mcp_servers` may hold up to
      * `2 + SESSION_WORKSPACE_MCP_SERVERS_MAX` entries. A worker without it is
-     * never handed a claim of more than AGENT_WORKSPACE_MCP_SERVERS_MAX
-     * workspace servers.
+     * never handed a claim of more than LEGACY_WORKER_MCP_SERVERS workspace
+     * servers.
      */
     workspace_mcp_wide: z.literal(true).optional(),
     /**

@@ -77,12 +77,6 @@ spec:
             {{- end }}
             - name: WORKER_IDLE_TIMEOUT_SEC
               value: {{ $idle | quote }}
-            {{- $toolCalls := toString .Values.worker.maxTurnToolCalls }}
-            {{- if not (and (regexMatch "^[0-9]+$" $toolCalls) (ge (atoi $toolCalls) 1) (le (atoi $toolCalls) 100000)) }}
-            {{- fail (printf "worker.maxTurnToolCalls must be an integer from 1 to 100000 (got %s)" $toolCalls) }}
-            {{- end }}
-            - name: WORKER_MAX_TURN_TOOL_CALLS
-              value: {{ $toolCalls | quote }}
             - name: EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB
               value: {{ .Values.worker.ephemeralStorageMb | quote }}
             - name: SCHEDULER_NODE_CAPACITY_CHECK
@@ -92,25 +86,18 @@ spec:
               value: {{ .Values.config.aws.region | quote }}
             - name: S3_BUCKET
               value: {{ .Values.config.checkpoints.bucket | quote }}
-            - name: SCHEDULER_INTERVAL_SEC
-              value: {{ .Values.scheduler.intervalSec | quote }}
-            - name: SCHEDULER_MAX_CONSECUTIVE_FAILURES
-              value: {{ .Values.scheduler.maxConsecutiveFailures | quote }}
-            - name: SCHEDULER_HEALTH_STALE_SEC
-              value: {{ .Values.scheduler.healthStaleSec | quote }}
-            - name: SCHEDULER_PASS_TIMEOUT_SEC
-              value: {{ .Values.scheduler.passTimeoutSec | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
             {{- include "ap.extraEnv" .Values.scheduler.extraEnv | nindent 12 }}
           # Healthy only once a pass has finished, which may take a whole
-          # pass timeout after the first interval; 30s on top for startup.
+          # pass timeout after the first interval (5s + 180s,
+          # PASS_LOOP_ROLES.scheduler); 30s on top for startup.
           startupProbe:
             exec:
               command: {{ toJson $health }}
             periodSeconds: 10
             timeoutSeconds: 5
-            failureThreshold: {{ div (add .Values.scheduler.intervalSec .Values.scheduler.passTimeoutSec 39) 10 }}
+            failureThreshold: 22
           readinessProbe:
             exec:
               command: {{ toJson $health }}

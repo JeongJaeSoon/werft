@@ -36,7 +36,7 @@ const PIN: AgentGitHub = {
 };
 
 /**
- * PIN as a session no person saved switches for reads it (94S-2406): its old
+ * PIN as a session no person saved switches for reads it: its old
  * `actions` reads CI and edits workflow files, and runs nothing directly.
  */
 const PIN_READ: AgentGitHub = {
@@ -237,7 +237,7 @@ describe("a release session and a row a person saved", () => {
         source: "release",
         settings: {
           repositories: ["app"],
-          // The pin runs nothing directly, whatever the row says (94S-2406).
+          // The pin runs nothing directly, whatever the row says.
           features: { ...ALL_ON, issues: false, review: false, actions: false },
           actions_allow: [{ workflow: "ci.yml" }],
         },
@@ -845,8 +845,8 @@ describe("pushDecisionOf: one rule for every repository", () => {
     });
   }
 
-  // Not changed by 94S-2398: pinned because CI reads after push and PR rely
-  // on the push going through with no person under the defaults.
+  // Pinned because CI reads after push and PR rely on the push going through
+  // with no person under the defaults.
   test("under the defaults a push needs no person: no push_attached chosen allows it", () => {
     expect(
       pushDecisionOf({
@@ -1092,7 +1092,7 @@ describe("an agent's merge switch (94S-2492)", () => {
     ).toBeNull();
   });
 
-  // Rollback (94S-2491 read first): #2373 reads `features` without the keys
+  // Rollback: #2373 reads `features` without the keys
   // it does not know and checks `merge` as an optional boolean; the build
   // before it reads the five known keys strictly.
   test("the switches this build stores pass the #2373 switch schema, and the strict one before it only without the key (both shapes copied here)", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { Caller } from "../access-control/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 import {
@@ -238,6 +239,27 @@ describe("the thread session router", () => {
         },
       ],
       ["attachSession", "link-1", "sess-new"],
+    ]);
+  });
+
+  test("an opening's trace context is its session's first turn's", async () => {
+    const { router, calls } = routerOf({});
+    const traceContext = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+    await router.open(caller, link(), {
+      message: "hello",
+      shareScope: undefined,
+      parent: null,
+      origin: { kind: "origin" } as never,
+      traceContext,
+    });
+    expect(calls[0]).toEqual([
+      "createSession",
+      {
+        idempotencyKey: "link-1",
+        body: { agent_release_id: "rel", message: "hello" },
+        origin: { kind: "origin" },
+        traceContext,
+      },
     ]);
   });
 

@@ -74,6 +74,8 @@ export type PendingConversationTask = {
   draft: ConversationTaskDraft;
   subject: ConversationTurnSurfaceSubject | null;
   sources: StoredSourceSet | null;
+  /** The mention's traceparent, for the task session's first turn. */
+  traceContext: string | null;
 };
 
 /**
@@ -357,6 +359,7 @@ export async function spawnConversationTask(
       },
     ),
     task: taskTerms(requestText, task.draft),
+    ...(task.traceContext === null ? {} : { traceContext: task.traceContext }),
   });
   if (!("sessionId" in opened)) {
     return told(opened.effect, opened.line, opened.reason);

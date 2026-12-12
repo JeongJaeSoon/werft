@@ -945,7 +945,6 @@ describe("slackSettledCard", () => {
         ],
       },
     ]);
-    // The question is no longer cut to its head.
     expect(JSON.stringify(settled?.blocks)).toContain(long);
   });
 

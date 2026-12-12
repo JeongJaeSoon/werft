@@ -12,7 +12,7 @@ import {
 } from "./conversation-reactions.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// v1-b/E2: a turn that took its message on puts one 👀 on the message that
+// A turn that took its message on puts one 👀 on the message that
 // called it, as a reaction row; every decision is judged by the turn's record.
 
 let client: PGlite;

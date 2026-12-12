@@ -26,7 +26,11 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions, sessionAlias } from "../sessions/index.ts";
+import {
+  fromSessions,
+  sessionAlias,
+  sessionCleanedUp,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
@@ -78,7 +82,8 @@ const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
     WHERE w.topic_id = tp.id AND w.client_message_id IS NOT NULL
       AND w.slack_ts = tp.slack_thread_ts))`;
 // Of a topic in SLACK_ROOT_ONLY alone: the session its thread opened, named
-// only when the DM's person sees it, whoever reads the DM. The subquery names
+// only when the DM's person sees it and the cleanup of unused sessions did
+// not hide it, whoever reads the DM. The subquery names
 // its own `tp`, so the topic comes in as `own`; sessionVisibleTo reads the
 // table by its own name.
 const taskSession = (db: Database, person: string | null) => {
@@ -87,7 +92,8 @@ const taskSession = (db: Database, person: string | null) => {
   return sql`CASE WHEN ${SLACK_ROOT_ONLY} THEN (SELECT ${s}.id
   ${fromSessions("sessions")}
   WHERE ${s}.id = ${threadWorkSession(sql`own.agent_id`, sql`own.topic_id`)}
-    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}) END`;
+    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}
+    AND NOT ${sessionCleanedUp(sql`${s}.id`)}) END`;
 };
 
 async function dmPerson(

@@ -383,7 +383,7 @@ const NOT_SETTINGS: Record<string, string> = {
   DISABLE_COMPACT: "written into the engine's environment, not read",
   NEXT_PUBLIC_BASE_PATH: "inlined into the docs site by its next.config.mjs",
   DEMO_FIXTURES:
-    "inlined into the console demo build by apps/web/vite.config.ts",
+    "read by the console demo mode of the Vite dev server (apps/web/vite.config.ts)",
   DEMO_ACCOUNTS_PASSWORD:
     "a local stack's own demo password in place of the public one (scripts/local.sh)",
   CHOKIDAR_USEPOLLING: "the Vite dev server's file watcher",

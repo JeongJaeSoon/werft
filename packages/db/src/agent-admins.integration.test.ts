@@ -490,7 +490,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     expect(
       await refusal(db.insert(apiKeys).values(row(foreign.agent.id, "agent"))),
     ).toContain("api_keys_agent_fk");
-    // No key reaches a whole workspace as itself (94S-929).
+    // No key reaches a whole workspace as itself.
     expect(
       await refusal(db.insert(apiKeys).values(row(null, "agent"))),
     ).toContain("api_keys_agent_check");

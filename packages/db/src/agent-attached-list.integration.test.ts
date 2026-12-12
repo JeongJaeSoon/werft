@@ -302,7 +302,6 @@ integration("an agent session's own attached list on PostgreSQL", () => {
             scopes: ["sessions:write"],
           },
           ownerId: workspaceId,
-          verified: true,
         },
         sessionId,
         {

@@ -1,0 +1,436 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import {
+  ADDITIONAL_REPOSITORY_ID_PATTERN,
+  mcpServerIdSchema,
+} from "@werft-ai/contracts";
+import {
+  GITHUB_MCP_UPSTREAM_PATH,
+  hashToken,
+  PACKAGE_REGISTRY_NAMES,
+  WERFT_MCP_UPSTREAM_PATH,
+} from "@werft-ai/platform";
+import { z } from "zod";
+import { answerWithinDeadline } from "./answer.ts";
+import { serveBuiltinMcp } from "./builtin-mcp.ts";
+import type { EgressAuthorizerDeps } from "./deps.ts";
+import {
+  exchangeRequestSchema,
+  recordExchange,
+  recordJudgmentExchange,
+} from "./exchanges.ts";
+import {
+  EGRESS_EXCHANGE_CALL_HEADER,
+  EGRESS_PROVIDER_STATUS_HEADER,
+  firstHeaderMsOf,
+  proxyKeepsTo,
+} from "./headers.ts";
+import { problem, readAtMost, undecided } from "./http.ts";
+import { authorizeObjectStore } from "./object-store.ts";
+import { authorizeProvider, lineFailedFor } from "./provider.ts";
+import { noteThrottle } from "./throttle.ts";
+import { recordUsage, usageReportSchema } from "./usage.ts";
+
+export type { EgressAuthorizerDeps } from "./deps.ts";
+export {
+  EGRESS_ASK_AGAIN_HEADER,
+  EGRESS_EXCHANGE_CALL_HEADER,
+  EGRESS_EXCHANGE_ID_HEADER,
+  EGRESS_FEATURES_HEADER,
+  EGRESS_FIRST_HEADER_MS_HEADER,
+  EGRESS_LINE_CALLER_WAITS,
+  EGRESS_LINE_CALLER_WAITS_HEADER,
+  EGRESS_PROVIDER_ASKED_AGAIN_HEADER,
+  EGRESS_PROVIDER_ERROR_TYPE_HEADER,
+  EGRESS_PROVIDER_LINE_HEADER,
+  EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER,
+  EGRESS_PROVIDER_RETRY_AFTER_HEADER,
+  EGRESS_PROVIDER_STATUS_HEADER,
+  EGRESS_UNCACHED_REQUEST_BYTES_HEADER,
+} from "./headers.ts";
+export { PROVIDER_REQUEST_TOO_LARGE } from "./provider.ts";
+export { throttleSecondsOf } from "./throttle.ts";
+
+/**
+ * The egress proxy's line to the gateway. Every request a worker
+ * sends to one of the proxy's credential routes is authorized here, and the
+ * answer carries the upstream credential the proxy injects. That is why
+ * this is a listener of its own rather than a route on the API's port: the
+ * API's port is on the workers' egress allowlist, and this one must never
+ * be. The shared bearer is the second lock, not the first.
+ *
+ * The object store route asks the same question and one more
+ * whether this one S3 request is one the session may make. Its answer is a
+ * signature for that request, made here with the API's own key.
+ */
+
+export const EGRESS_AUTHORIZER_PATH = "/authorize";
+// Where the proxy reports what a Messages call used, on the same
+// listener for the same reason: only the proxy may say what a session spent.
+export const EGRESS_USAGE_PATH = "/usage";
+// Where the proxy opens, renews and releases a provider call in the exchange
+// ledger before its usage is known; an open the
+// session's budget cannot hold is refused.
+export const EGRESS_EXCHANGES_PATH = "/exchanges";
+// Where the proxy asks for the installation's own hosts as they are now,
+// once its connection to a registered private upstream stands and before it
+// writes the request. No token goes with the question: the list is one for
+// every call, and a call whose one grant used its token up (a session title)
+// is asked about as any other. A `private` grant says `upstream.recheck`
+// where this route answers, and a proxy asks only of a grant that says so.
+export const EGRESS_PRIVATE_DENY_PATH = "/private-deny";
+// A token, a purpose and, for the object store, one S3 request line and its
+// headers; anything bigger is not a request from the proxy.
+const MAX_BODY_BYTES = 16 * 1024;
+// The proxy waits for this before the worker's request goes anywhere, so a
+// slow database answers 503 rather than holding the engine's call open. Under
+// the proxy's own wait for an answer, so that 503 is what the proxy reads.
+export const AUTHORIZE_DEADLINE_MS = 10_000;
+// A bearer an operator could type from memory is not a lock.
+const MIN_TOKEN_LENGTH = 32;
+
+export type EgressAuthorizerConfig = {
+  hostname: string;
+  port: number;
+  token: string;
+};
+
+/**
+ * Both variables or neither. Neither leaves the listener off, and then no
+ * worker can reach its provider or repository: the claim no longer carries
+ * a credential of its own to fall back on.
+ */
+export function egressAuthorizerConfigFromEnv(
+  env: Record<string, string | undefined>,
+): EgressAuthorizerConfig | null {
+  const port = env.EGRESS_AUTHORIZER_PORT;
+  const token = env.EGRESS_AUTHORIZER_TOKEN;
+  if (port === undefined && token === undefined) return null;
+  if (port === undefined || token === undefined) {
+    throw new Error(
+      "EGRESS_AUTHORIZER_PORT and EGRESS_AUTHORIZER_TOKEN are set together or not at all",
+    );
+  }
+  const parsed = Number(port);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65_535) {
+    throw new Error(`EGRESS_AUTHORIZER_PORT ${port} is not a port`);
+  }
+  if (token.length < MIN_TOKEN_LENGTH) {
+    throw new Error(
+      `EGRESS_AUTHORIZER_TOKEN must be at least ${MIN_TOKEN_LENGTH} characters`,
+    );
+  }
+  return {
+    hostname: env.EGRESS_AUTHORIZER_HOST ?? "0.0.0.0",
+    port: parsed,
+    token,
+  };
+}
+
+/**
+ * The key the built-in `github` MCP server's grants are signed with: derived
+ * from the bearer only the API and the proxy hold, under a name of its own
+ * so a grant is never also an authorizer bearer.
+ */
+export function githubMcpGrantKeyOf(config: EgressAuthorizerConfig): Buffer {
+  return createHmac("sha256", config.token)
+    .update("werft github mcp grant v1", "utf8")
+    .digest();
+}
+
+/**
+ * The key the built-in `werft` MCP server's grants are signed with, derived
+ * the same way under its own name: a grant for one built-in server opens
+ * neither the other nor the authorizer.
+ */
+export function werftMcpGrantKeyOf(config: EgressAuthorizerConfig): Buffer {
+  return createHmac("sha256", config.token)
+    .update("werft werft mcp grant v1", "utf8")
+    .digest();
+}
+
+const tokenSchema = z.string().min(1).max(512);
+
+const authorizeRequestSchema = z.union([
+  z
+    .object({
+      token: tokenSchema,
+      purpose: z.enum(["provider", "repository"]),
+      // repository only: the route named another repository than the
+      // session's own.
+      repository_id: z
+        .string()
+        .regex(ADDITIONAL_REPOSITORY_ID_PATTERN)
+        .optional(),
+    })
+    .strict(),
+  // The judge's own calls: a judgment token, never a session's.
+  z
+    .object({ token: tokenSchema, purpose: z.literal("judgment") })
+    .strict(),
+  z
+    .object({
+      token: tokenSchema,
+      purpose: z.literal("packages"),
+      registry: z.enum(PACKAGE_REGISTRY_NAMES),
+      // Path and query below the registry; a GitHub Packages registry is
+      // judged on it, and a proxy from before them sends none.
+      path: z.string().startsWith("/").max(4096).optional(),
+      regrant: z.literal(true).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      token: tokenSchema,
+      purpose: z.literal("object_store"),
+      request: z
+        .object({
+          method: z.string().regex(/^[A-Z]{1,16}$/),
+          target: z.string().min(1).max(4096),
+          headers: z
+            .array(z.tuple([z.string().min(1).max(128), z.string().max(1024)]))
+            .max(32),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      token: tokenSchema,
+      purpose: z.literal("mcp"),
+      server: mcpServerIdSchema,
+      rpc: z
+        .object({
+          method: z.string().min(1).max(128).nullable(),
+          tool: z.string().min(1).max(128).nullable(),
+        })
+        .strict(),
+      regrant: z.boolean().default(false),
+    })
+    .strict(),
+]);
+
+/**
+ * The egress proxy's credential listener, where the API sends a session's
+ * title call so the proxy meters it like the engine's own. Unset, every
+ * session keeps the title cut from its first message.
+ */
+export function sessionTitleEgressUrlFromEnv(
+  env: Record<string, string | undefined>,
+): string | null {
+  const value = env.SESSION_TITLE_EGRESS_URL;
+  if (value === undefined || value === "") return null;
+  const url = URL.parse(value);
+  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
+    throw new Error(`SESSION_TITLE_EGRESS_URL ${value} is not an http(s) URL`);
+  }
+  return url.href;
+}
+
+export function createEgressAuthorizer(
+  deps: EgressAuthorizerDeps,
+): (request: Request) => Promise<Response> {
+  const expected = hashToken(`Bearer ${deps.token}`);
+  const deadlineMs = deps.deadlineMs ?? AUTHORIZE_DEADLINE_MS;
+  const lineFailed = lineFailedFor(deps.logger);
+  const answerWithin = (
+    work: () => Promise<unknown>,
+    fields: Record<string, string | undefined>,
+  ) => answerWithinDeadline(deps, deadlineMs, work, fields);
+  return async (request) => {
+    const url = new URL(request.url);
+    if (url.pathname === GITHUB_MCP_UPSTREAM_PATH) {
+      return serveBuiltinMcp(deps.logger, request, deps.githubMcp, "GitHub");
+    }
+    if (url.pathname === WERFT_MCP_UPSTREAM_PATH) {
+      return serveBuiltinMcp(deps.logger, request, deps.werftMcp, "Werft");
+    }
+    const { exchanges } = deps;
+    if (
+      request.method !== "POST" ||
+      (url.pathname !== EGRESS_AUTHORIZER_PATH &&
+        url.pathname !== EGRESS_USAGE_PATH &&
+        (url.pathname !== EGRESS_EXCHANGES_PATH || exchanges === undefined) &&
+        (url.pathname !== EGRESS_PRIVATE_DENY_PATH ||
+          deps.privateDeny === undefined))
+    ) {
+      return problem(404, "NOT_FOUND", "Not found");
+    }
+    // Compared as digests so neither the length nor a prefix of the secret
+    // leaks through timing.
+    if (
+      !timingSafeEqual(
+        hashToken(request.headers.get("authorization") ?? ""),
+        expected,
+      )
+    ) {
+      return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
+    }
+    const declared = Number(request.headers.get("content-length") ?? "0");
+    if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {
+      return problem(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
+    }
+    const bytes = await readAtMost(request, MAX_BODY_BYTES);
+    if (bytes === null) {
+      return problem(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
+    }
+    const text = new TextDecoder().decode(bytes);
+    const { privateDeny } = deps;
+    if (
+      url.pathname === EGRESS_PRIVATE_DENY_PATH &&
+      privateDeny !== undefined
+    ) {
+      return answerWithin(
+        async () => {
+          const deny = await privateDeny();
+          // No list, no answer: the proxy then writes nothing.
+          return deny === null || deny.length === 0
+            ? undecided(
+                "The installation's own addresses could not be told; try again",
+                "private_deny_unavailable",
+              )
+            : { deny };
+        },
+        { purpose: "private_deny" },
+      );
+    }
+    if (url.pathname === EGRESS_USAGE_PATH) {
+      let report: z.infer<typeof usageReportSchema>;
+      try {
+        report = usageReportSchema.parse(JSON.parse(text));
+      } catch {
+        return problem(
+          400,
+          "BAD_REQUEST",
+          "Expected {exchange_id, session_id, attempt_id, usage}, {exchange_id, judgment_id, usage} or {exchange_id, conversation_call_id, usage}",
+        );
+      }
+      // Kept before the report ends the call: what reads the turn's end
+      // waits for its calls to end, and then finds the 429 kept.
+      if ("conversation_call_id" in report) {
+        await noteThrottle(
+          deps,
+          request.headers,
+          { conversationCallId: report.conversation_call_id },
+          report.usage.model,
+          report.exchange_id,
+        );
+      }
+      const status = request.headers.get(EGRESS_PROVIDER_STATUS_HEADER);
+      if (status === "413" && "conversation_call_id" in report) {
+        await deps
+          .callTooLarge?.(report.conversation_call_id)
+          .catch(lineFailed);
+      }
+      // A report after the provider's error is of a call that may be sent
+      // again, and keeps its place; one too large is never sent again.
+      if (status === null || status === "413") {
+        deps.providerCallAnswered?.(report.exchange_id).catch(lineFailed);
+      }
+      const firstHeaderMs = firstHeaderMsOf(request.headers);
+      return answerWithin(() => recordUsage(deps, report, firstHeaderMs), {
+        purpose: "usage",
+      });
+    }
+    if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
+      let body: z.infer<typeof exchangeRequestSchema>;
+      try {
+        body = exchangeRequestSchema.parse(JSON.parse(text));
+      } catch {
+        return problem(
+          400,
+          "BAD_REQUEST",
+          "Expected {op: open | release | cut, exchange_id, session_id, attempt_id, reserve}, {op: open | release | cut, exchange_id, judgment_id, reserve} or {op: renew, exchange_id}",
+        );
+      }
+      if ("judgment_id" in body) {
+        const judgment = body;
+        return answerWithin(
+          () => recordJudgmentExchange(deps, deps.judgmentExchanges, judgment),
+          { purpose: "exchange" },
+        );
+      }
+      if (body.op === "release") {
+        noteThrottle(
+          deps,
+          request.headers,
+          { sessionId: body.session_id },
+          body.reserve.model,
+          body.exchange_id,
+        );
+      }
+      const title =
+        request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title";
+      const session = body;
+      return answerWithin(() => recordExchange(exchanges, session, title), {
+        purpose: "exchange",
+      });
+    }
+    let body: z.infer<typeof authorizeRequestSchema>;
+    try {
+      body = authorizeRequestSchema.parse(JSON.parse(text));
+    } catch {
+      return problem(
+        400,
+        "BAD_REQUEST",
+        "Expected {token, purpose} and, for the object store, {request}",
+      );
+    }
+    return answerWithin(
+      () => {
+        switch (body.purpose) {
+          case "object_store":
+            return authorizeObjectStore(deps, body.token, body);
+          case "mcp":
+            return deps.gateway.authorizeMcpEgress({
+              ...body,
+              registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
+              registeredPrivateUpstream: proxyKeepsTo(
+                request,
+                "registered-private-upstream",
+              ),
+              registeredPublicDeny: proxyKeepsTo(
+                request,
+                "registered-public-deny",
+              ),
+            });
+          case "packages":
+            return deps.gateway.authorizePackagesEgress(body);
+          case "judgment":
+            return deps.gateway.authorizeJudgmentEgress({
+              ...body,
+              registeredPrivateUpstream: proxyKeepsTo(
+                request,
+                "registered-private-upstream",
+              ),
+              registeredPublicDeny: proxyKeepsTo(
+                request,
+                "registered-public-deny",
+              ),
+            });
+          default:
+            return body.purpose === "provider"
+              ? authorizeProvider(deps, body, request)
+              : deps.gateway.authorizeEgress(body);
+        }
+      },
+      {
+        purpose: body.purpose,
+        // Which object store request was refused and why; a key is not a
+        // secret, and the worker is told only that it was refused.
+        ...(body.purpose === "object_store"
+          ? {
+              method: body.request.method,
+              target: body.request.target.split("?")[0],
+            }
+          : {}),
+        ...(body.purpose === "mcp"
+          ? {
+              server: body.server,
+              method: body.rpc.method ?? undefined,
+              tool: body.rpc.tool ?? undefined,
+            }
+          : {}),
+      },
+    );
+  };
+}

@@ -606,7 +606,9 @@ jobs:
   # CHANGELOG release heading runs it, and a manual run with only=conformance
   # covers any other commit. Before `publish`, so before its approval.
   # k8s-smoke likewise: a main push runs it only for some commits, so the
-  # tag's commit must have passed it (only=k8s-smoke for any other).
+  # tag's commit must have passed it (only=k8s-smoke for any other). So too
+  # e2e, the guides and workspace-quota, which a main push that reuses its PR
+  # run leaves out (only=e2e, only=quickstart, only=workspace-quota).
   tag-conformance:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
@@ -628,6 +630,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh k8s-smoke
+      - name: ci.yml passed e2e, the guides and workspace-quota on this commit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh suites
 
   sources:
     needs: publish
@@ -1142,6 +1149,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh k8s-smoke
+      # That run ran them for this release push (ci.yml `changes` reuses no PR
+      # run for it); a retry's head needs a manual run with that only= value.
+      - name: ci.yml passed e2e, the guides and workspace-quota on this commit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh suites
+      # A pull request may grow a core bundle entry by 512 bytes over main, so
+      # the pull requests together can pass what no one of them shows; this
+      # holds the release commit to the total.
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: The core bundle entries are within the release total
+        run: bun .github/scripts/bundle-size.ts
       - name: The version is still free
         env:
           TAG: ${{ needs.release-detect.outputs.tag }}

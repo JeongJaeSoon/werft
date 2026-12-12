@@ -167,6 +167,9 @@ function stepOf(item: SseEvent): Record<string, unknown> | null {
   }
 }
 
+/** A read whose turn ended before its sources were kept. */
+class ReadAfterTurnEnded extends Error {}
+
 /**
  * A conversation turn's read tools, as the control host answers them: the
  * turn is the one its lease names, and every tool reads that turn's
@@ -175,9 +178,6 @@ function stepOf(item: SseEvent): Record<string, unknown> | null {
  * which every tool does. What a tool read goes into the turn's sources
  * before the model sees it.
  */
-/** A read whose turn ended before its sources were kept. */
-class ReadAfterTurnEnded extends Error {}
-
 export function createConversationReadTools(deps: {
   store: ConversationReadToolStore;
   threads: ConversationThreadReader;

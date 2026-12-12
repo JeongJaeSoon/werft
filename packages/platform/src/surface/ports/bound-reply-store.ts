@@ -94,6 +94,27 @@ export type StoppedWork = {
   language: UserLocale | null;
 };
 
+/**
+ * Work the cleanup hides (deleted, or being purged), as a post in its thread
+ * finds it: the thread's last link, open or closed, is to it. Nothing of a
+ * post there reaches the session or a conversation turn; a restore brings the
+ * work back as it was.
+ */
+export type HiddenWork = {
+  sessionId: string;
+  /** The thread's link to it; null when that link is closed. */
+  sessionLinkId: string | null;
+  /** The notice its deletion followed: a session hidden again has another. */
+  noticeId: string;
+  task: boolean;
+  /** The last moment an admin may restore it. */
+  purgeAfter: Date;
+  /** The number of its last turn: none is made while it is hidden. */
+  turns: number;
+  /** The language its release fixes for its answers; null when it fixes none. */
+  language: UserLocale | null;
+};
+
 /** The receive path's reads and holds of a bound thread's replies. */
 export interface BoundReplyStore {
   /**
@@ -109,26 +130,34 @@ export interface BoundReplyStore {
   closedWork(sessionId: string): Promise<ClosedWork | null>;
   /** The session's work when it is stopped or paused; null for any other. */
   stoppedWork(sessionId: string): Promise<StoppedWork | null>;
+  /** The thread's work when the cleanup hides it; null for any other. */
+  hiddenWork(
+    installationId: string,
+    surfaceRef: string,
+  ): Promise<HiddenWork | null>;
   /**
    * Marks the thread line of a stop (its outbox row, by `dedupeKey`) with
    * where the replies the stop leaves unheard begin (`ts`) and the session's
    * last turn then (`turns`), when the row has no mark, a mark of an earlier
    * turn, or one of this turn with a later ts. Nothing when the line has no
-   * row.
+   * row. `hidden`: the line is a hidden session's, whose mentions went
+   * unanswered too.
    */
   holdFrom(hold: {
     sessionId: string;
     dedupeKey: string;
     ts: string;
     turns: number;
+    hidden?: true;
   }): Promise<void>;
   /**
    * Where the replies the session's stops left unheard begin, for the next
    * turn it takes from its thread: the earliest mark (`holdFrom`) of the
-   * lines said since its last turn. Null when no line was marked, or a turn
+   * lines said since its last turn, and whether one of those lines was a
+   * hidden session's (`hidden`). Null when no line was marked, or a turn
    * was made since.
    */
-  heldSince(sessionId: string): Promise<string | null>;
+  heldSince(sessionId: string): Promise<{ ts: string; hidden: boolean } | null>;
   /** Those of the channel's posts that have a delete mark, Slack's or an admin's. */
   deletedPosts(
     place: { workspaceId: string; teamId: string; channelId: string },

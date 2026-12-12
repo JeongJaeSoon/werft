@@ -2,10 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   CONVERSATION_CELLS_DEFAULT,
+  type ConversationTopicId,
   conversationIdSchema,
   conversationInputIdSchema,
   conversationJudgmentIdSchema,
+  conversationTopicIdSchema,
   judgmentBatchIdSchema,
+  type TaskProposalId,
+  type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import {
   type JudgmentBatch,
@@ -29,7 +33,9 @@ import {
   type M1BatchWrite,
   type M1JudgmentStore,
   type M1ReadPost,
+  type M1ReplyStart,
   type M1ReplyWrite,
+  type M1Spoken,
   type M1Waiting,
   runReplyJudgments,
 } from "./m1-judgments.ts";
@@ -1103,6 +1109,113 @@ describe("runReplyJudgments", () => {
         },
       },
     ]);
+  });
+
+  describe("a reply read as starting its thread's open proposal", () => {
+    const proposalId = randomUUID() as TaskProposalId;
+    const heldClaim = (): ClaimedReplyJudgment => {
+      const claim = claimOf();
+      return {
+        ...claim,
+        held: true,
+        replier: "U1",
+        subject: {
+          ...claim.subject,
+          topicId: conversationTopicIdSchema.parse(randomUUID()),
+        },
+      };
+    };
+    const spoke = (taskReplyKind?: "start") =>
+      judgeOf(async (subject) => ({
+        record: {
+          ...recordOf(subject, {
+            outcome: "judged",
+            decision: "speak",
+            reason: "needs_agent",
+          }),
+          target: "1.1",
+          ...(taskReplyKind === undefined ? {} : { taskReplyKind, proposalId }),
+        },
+        left: [],
+        modelCalled: true,
+      }));
+    const run = async (
+      claim: ClaimedReplyJudgment,
+      judge: ReturnType<typeof spoke>,
+      result: TaskProposalStartResult | Error = "started",
+    ) => {
+      const spoken: M1Spoken[] = [];
+      const starts: M1ReplyStart[] = [];
+      const recorded: unknown[][] = [];
+      const warned: unknown[] = [];
+      await runReplyJudgments({
+        store: replyStore([claim]).store,
+        judge,
+        speaker: { speak: async (each) => void spoken.push(each) },
+        proposals: {
+          start: async (reply) => {
+            starts.push(reply);
+            if (result instanceof Error) throw result;
+            return result;
+          },
+          recordStart: async (...args) => void recorded.push(args),
+        },
+        logger: { warn: (message, fields) => warned.push({ message, fields }) },
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      return { spoken, starts, recorded, warned };
+    };
+
+    test("starts it as its replier, with the reply's text, records what came of it, and makes no turn", async () => {
+      const claim = heldClaim();
+      const { spoken, starts, recorded } = await run(
+        claim,
+        spoke("start"),
+        "already_started",
+      );
+      expect(spoken).toEqual([]);
+      expect(starts).toEqual([
+        {
+          judgmentId: claim.id,
+          proposalId,
+          workspaceId: claim.subject.workspaceId,
+          agentId: claim.subject.agentId,
+          teamId: "T1",
+          channelId: "C1",
+          topicId: claim.subject.topicId as ConversationTopicId,
+          slackUserId: "U1",
+          reply: { ts: "1.1", body: "thanks all" },
+        },
+      ]);
+      expect(recorded).toEqual([[claim.id, "already_started"]]);
+    });
+
+    test("any other speak of the thread is a turn, and starts nothing", async () => {
+      const { spoken, starts } = await run(heldClaim(), spoke());
+      expect(spoken).toHaveLength(1);
+      expect(starts).toEqual([]);
+    });
+
+    test("one with no replier, or not held, starts nothing and makes no turn", async () => {
+      const { replier: _, ...unnamed } = heldClaim();
+      for (const claim of [unnamed, { ...heldClaim(), held: false }]) {
+        const { spoken, starts, warned } = await run(claim, spoke("start"));
+        expect(spoken).toEqual([]);
+        expect(starts).toEqual([]);
+        expect(warned).toHaveLength(1);
+      }
+    });
+
+    test("a start that throws is logged without the reply's text, and records nothing", async () => {
+      const { recorded, warned } = await run(
+        heldClaim(),
+        spoke("start"),
+        new Error("boom"),
+      );
+      expect(recorded).toEqual([]);
+      expect(warned).toHaveLength(1);
+      expect(JSON.stringify(warned)).not.toContain("thanks all");
+    });
   });
 });
 

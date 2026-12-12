@@ -167,35 +167,19 @@ export const API_ERROR_CODE_VALUES = [
   // A resume of a session parked on its requests while one of them is
   // neither answered nor expired.
   "PENDING_REQUESTS_OPEN",
-  // A session asked to wait on its requests longer than the installation allows.
-  "PERMISSION_WAIT_ABOVE_LIMIT",
   // An agent's memory setting above its workspace's ceiling;
   // `details.ceiling` is the ceiling.
   "MEMORY_ACCESS_ABOVE_CEILING",
   // Archiving a team that is still an agent's managing team;
   // `details.agent_ids` names those agents.
   "TEAM_MANAGES_AGENTS",
-  // User variables. A name that is not an upper-case variable name, or one the
-  // platform sets itself; a value with NUL or invalid UTF-8, or over the byte
-  // limit.
-  "VARIABLE_NAME_INVALID",
-  "VARIABLE_NAME_RESERVED",
-  "VARIABLE_VALUE_INVALID",
-  "VARIABLE_VALUE_TOO_LARGE",
-  // The workspace or agent holds its limit of variables.
-  "VARIABLE_QUOTA_EXCEEDED",
   // The workspace holds its limit of its own MCP servers.
   "MCP_SERVER_QUOTA_EXCEEDED",
-  // A card names a variable the session cannot get; the response carries no
-  // name, only the administrator's contact.
+  // A card named a variable the session could not get. Nothing answers it any
+  // more; receipts written while user variables existed still hold it.
   "VARIABLE_UNRESOLVED",
-  // A secret asked for engine delivery without the exposure acknowledged, was
-  // granted to every agent, or was set before any runtime can carry one.
-  "SECRET_ACK_REQUIRED",
-  "SECRET_GRANT_ALL_FORBIDDEN",
-  "SECRET_ENV_UNSUPPORTED",
   // A write whose If-Match names another version than the current one, and a
-  // write that sent no If-Match or If-None-Match at all.
+  // write that sent no If-Match at all.
   "VERSION_MISMATCH",
   "PRECONDITION_REQUIRED",
   // An achievement write while the installation has no decision model (an

@@ -9,6 +9,7 @@ export * from "./credential-bindings.ts";
 export * from "./linked-accounts.ts";
 export * from "./login-providers.ts";
 export * from "./my-login-methods.ts";
+export * from "./session-cleanups.ts";
 export * from "./session-shares.ts";
 export * from "./slack-apps.ts";
 export * from "./slack-audience.ts";

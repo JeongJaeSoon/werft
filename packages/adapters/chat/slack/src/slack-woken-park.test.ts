@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   createThreadSessionRouter,
   type SessionLinkRecord,
@@ -28,7 +28,7 @@ const link: SessionLinkRecord = {
 
 // Paused by the platform for a person's answer: a person's mention is kept
 // as the work's turn.
-const parked: StoppedWork = {
+const PARKED: StoppedWork = {
   admission: "paused",
   pauseReason: "awaiting_input",
   revision: 4,
@@ -37,9 +37,17 @@ const parked: StoppedWork = {
   emergencyStopHolds: false,
   language: null,
 };
+// The work the mention meets: parked, unless a test pauses it otherwise.
+let parked: StoppedWork = PARKED;
+afterEach(() => {
+  parked = PARKED;
+});
 
 /** A linked person's mention in the bound thread of parked work. */
-async function mention(appended: { resumed?: true }) {
+async function mention(appended: {
+  resumed?: true;
+  held_by?: "session_limit";
+}) {
   const memory = createMemorySlackNoticeSink();
   const sent: unknown[] = [];
   const handler = createSlackSessionHandler({
@@ -152,6 +160,7 @@ async function mention(appended: { resumed?: true }) {
     },
     boundReplies: {
       stoppedWork: async () => parked,
+      hiddenWork: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],
@@ -194,6 +203,7 @@ async function mention(appended: { resumed?: true }) {
     kept: memory.notices.filter(
       (notice) => notice.notice.message === "workPausedInputHeld",
     ),
+    notices: memory.notices,
   };
 }
 
@@ -212,5 +222,41 @@ describe("a person's mention in the thread of work parked for an answer", () => 
     const { sent, kept } = await mention({ resumed: true });
     expect(sent).toHaveLength(1);
     expect(kept).toEqual([]);
+  });
+});
+
+describe("a person's mention in the thread of work paused for heavy token use (T14)", () => {
+  const tokenPaused = () => {
+    parked = { ...PARKED, pauseReason: "heavy_token_use" };
+  };
+
+  test("that wakes it is kept as its turn and told nothing", () => {
+    tokenPaused();
+    return mention({ resumed: true }).then(({ sent, notices }) => {
+      expect(sent).toHaveLength(1);
+      expect(notices).toEqual([]);
+    });
+  });
+
+  test("that the session's limits hold is kept, and they alone are told why, under the pause's one key", () => {
+    tokenPaused();
+    return mention({ held_by: "session_limit" }).then(({ sent, notices }) => {
+      expect(sent).toHaveLength(1);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toMatchObject({
+        notice: { message: "workPausedOverBudget" },
+        slackUserId: "U1",
+        reason: "work_stopped",
+        onceKey: "inst:C1:1.0:stopped_work:sess:ep-1:held",
+      });
+    });
+  });
+
+  test("that only waits, as from a server that does not say held_by, is kept and told nothing", () => {
+    tokenPaused();
+    return mention({}).then(({ sent, notices }) => {
+      expect(sent).toHaveLength(1);
+      expect(notices).toEqual([]);
+    });
   });
 });

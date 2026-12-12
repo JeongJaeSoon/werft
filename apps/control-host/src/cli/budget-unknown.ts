@@ -13,9 +13,12 @@ import {
   unknownBudgetByAccount,
   unknownBudgetLines,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
-import { openJobDatabase } from "../job-database.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
+import {
+  type DatabaseCommandIo,
+  runDatabaseCommand,
+  runIoCommand,
+} from "./database-command.ts";
 
 // An operator's view and resolve of budget reservations whose end is unknown
 // (the reconciler's unknown_at). There is no route: whoever can run a command
@@ -157,14 +160,7 @@ export function parseBudgetUnknownCommand(
   };
 }
 
-export type BudgetUnknownIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
-};
+export type BudgetUnknownIo = DatabaseCommandIo;
 
 function lineOf(line: UnknownBudgetResolveLine) {
   if (!("held" in line)) {
@@ -290,49 +286,17 @@ export async function runBudgetUnknown(
   argv: string[],
   io: BudgetUnknownIo,
 ): Promise<number> {
-  const fail = (code: number, message: string) => {
-    io.err(`budget-unknown: ${message}`);
-    return code;
-  };
-  try {
-    const command = parseBudgetUnknownCommand(argv);
-    const databaseUrl = io.env.DATABASE_URL;
-    if (!databaseUrl) {
-      return fail(BUDGET_UNKNOWN_EXIT.usage, "DATABASE_URL is required");
-    }
-    const database = await io.openDatabase(databaseUrl);
-    try {
-      const { exit, line } = await run(command, database.db);
-      io.out(JSON.stringify(line));
-      return exit;
-    } finally {
-      await database.close();
-    }
-  } catch (error) {
-    if (error instanceof BudgetUnknownUsageError) {
-      return fail(BUDGET_UNKNOWN_EXIT.usage, error.message);
-    }
-    return fail(
-      BUDGET_UNKNOWN_EXIT.unexpected,
-      `unexpected error: ${error instanceof Error ? error.name : typeof error}`,
-    );
-  }
+  return runDatabaseCommand(argv, io, {
+    name: "budget-unknown",
+    exit: BUDGET_UNKNOWN_EXIT,
+    usageError: BudgetUnknownUsageError,
+    parse: parseBudgetUnknownCommand,
+    run,
+  });
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runBudgetUnknown(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "budget-unknown",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
-  });
+  await runIoCommand("budget-unknown", runBudgetUnknown);
 }
 
 if (import.meta.main) {

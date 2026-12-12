@@ -53,7 +53,7 @@ import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
   EGRESS_FEATURES_HEADER,
-} from "../apps/control-host/src/api/egress-authorizer.ts";
+} from "../apps/control-host/src/api/egress/egress-authorizer.ts";
 import {
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,

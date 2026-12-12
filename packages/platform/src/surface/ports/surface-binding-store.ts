@@ -99,7 +99,6 @@ export type SurfaceBindingRecord = {
   channelKind: SurfaceChannelKind | null;
   mode: BindingMode;
   listen: BindingListen;
-  /** M1's judgments per hour in the channel. */
   m1JudgmentsPerHour: number;
   /** Null until a person picks one: the agent's rollout then says. */
   reportMode: ReportModeChoice | null;
@@ -130,7 +129,6 @@ export type SurfaceEmergencyStop = {
   reason: string;
 };
 
-/** What an emergency stop stopped, counted. */
 export type EmergencyStopCounts = {
   /** Open task sessions of the channel paused. */
   sessions: number;

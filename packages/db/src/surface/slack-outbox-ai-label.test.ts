@@ -13,7 +13,7 @@ import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// v1-b/G2: the send, a card's redraw and a notice's redraw read the AI line:
+// The send, a card's redraw and a notice's redraw read the AI line:
 // only under the agent's rollout `on`, named for whoever sent the turn the
 // row is about.
 

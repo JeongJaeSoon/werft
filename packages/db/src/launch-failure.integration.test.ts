@@ -186,12 +186,19 @@ integration("scheduler launch failures on PostgreSQL", () => {
     }
     const launchedIn = summaries.findIndex((s) => s.launched.length > 0);
     expect(launchedIn).toBeGreaterThan(0);
-    const final = summaries[launchedIn];
-    // The limit is reached, the kills land and the slots come back, all in
-    // the pass that launches the healthy session.
-    expect(final?.launchesQuarantined).toHaveLength(2);
-    expect(final?.killed).toHaveLength(2);
-    expect(final?.launched).toHaveLength(1);
+    // The limit is reached and the kills land in a step 1 rebuild, beside
+    // step 3: the slots come back to the healthy session in that pass or the
+    // next, never later.
+    const gaveUpIn = summaries.findIndex(
+      (s) => s.launchesQuarantined.length > 0,
+    );
+    expect(gaveUpIn).toBeGreaterThan(0);
+    expect(launchedIn).toBeGreaterThanOrEqual(gaveUpIn);
+    expect(launchedIn).toBeLessThanOrEqual(gaveUpIn + 1);
+    const upTo = summaries.slice(0, launchedIn + 1);
+    expect(upTo.flatMap((s) => s.launchesQuarantined)).toHaveLength(2);
+    expect(upTo.flatMap((s) => s.killed)).toHaveLength(2);
+    expect(summaries[launchedIn]?.launched).toHaveLength(1);
     expect(backend.running.size).toBe(1);
     expect([...backend.running.values()][0]?.sessionId).toBe(good.session_id);
     for (const bad of [badA, badB]) {

@@ -14,8 +14,8 @@ import {
 import { drainSlackOutbox } from "./slack-outbox.ts";
 import { slackAgentSender } from "./slack-outbox-render.ts";
 
-// v1-b/N1: a task's rows go out as "agent [task]", the agent's other rows
-// as the agent, and an app without chat:write.customize as itself.
+// A task's rows go out as "agent [task]", the agent's other rows as the
+// agent, and an app without chat:write.customize as itself.
 
 const TOKEN = "test-bot-credential";
 const SLACK_APP = "slack-app-sender";

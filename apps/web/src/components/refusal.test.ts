@@ -90,8 +90,7 @@ describe("reasonKey", () => {
   });
 });
 
-// One refusal each screen names and one it does not, worded as before the
-// screens shared the table helper.
+// One refusal each screen names and one it does not.
 describe("화면별 거절 문구", () => {
   test("성과 규칙: 이름이 겹치면 그 문구, 모르는 이유는 공통 문구", () => {
     expect(

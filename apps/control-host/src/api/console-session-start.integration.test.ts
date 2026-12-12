@@ -210,7 +210,6 @@ integration("starting an agent's session from the console", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,

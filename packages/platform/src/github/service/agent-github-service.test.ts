@@ -596,7 +596,7 @@ describe("the agent GitHub tab's options", () => {
       revision: 2,
       updatedBy: crypto.randomUUID(),
     });
-    // No row: what a first save writes (owner decision D6).
+    // No row: what a first save writes.
     expect(
       (await serviceWith({ noRelease: true }).get(caller, AGENT)).push_attached,
     ).toBe("allow");

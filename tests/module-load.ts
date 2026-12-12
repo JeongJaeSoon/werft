@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { reach } from "../.github/scripts/reach.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -6,14 +7,21 @@ const root = join(import.meta.dir, "..");
 // process loads first decides evaluation order. A top-level read of a binding
 // from a module still evaluating throws only for some entry points, and the
 // test suite's own load order can hide it. Each file is an entry point here.
-const packages = ["packages/platform/src", "packages/db/src"];
+// The same process also lists what it loaded, which CI's file graph must hold:
+// a module Bun loads that the graph misses is a change whose tests CI would
+// not pick.
+const packages = [
+  "packages/platform/src",
+  "packages/db/src",
+  "packages/contracts/src",
+];
 
 /** The slice test files together cover every file once; see sourceFiles. */
 export const SLICES = 3;
 
 /**
  * Every source file takes one process to load, so the check is CPU-bound
- * (about 0.2 CPU-seconds each, 644 files). One test file did all of it and
+ * (about 0.2 CPU-seconds each, near 900 files). One test file did 644 and
  * took 84-120 s on a 4-vCPU runner, at its 120 s limit. Slices are separate
  * test files so the integration shards run them on separate runners.
  */
@@ -33,22 +41,57 @@ async function sourceFiles(slice: number): Promise<string[]> {
     .filter((_, index) => index % SLICES === slice);
 }
 
-async function loadFailure(file: string): Promise<string | null> {
+async function loadFailure(file: string): Promise<string[]> {
+  // Bun lists the ES modules a process loaded in require.cache.
   const child = Bun.spawn(
-    [process.execPath, "-e", `await import("./${file}")`],
+    [
+      process.execPath,
+      "-e",
+      `await import("./${file}"); console.log(JSON.stringify(Object.keys(require.cache)));`,
+    ],
     {
       cwd: root,
-      stdout: "ignore",
+      stdout: "pipe",
       stderr: "pipe",
     },
   );
-  const [code, stderr] = await Promise.all([
+  const [code, stdout, stderr] = await Promise.all([
     child.exited,
+    new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ]);
-  if (code === 0) return null;
-  const reason = stderr.split("\n").find((line) => /error/i.test(line));
-  return `${file}: ${reason ?? `exit ${code}`}`;
+  if (code !== 0) {
+    const reason = stderr.split("\n").find((line) => /error/i.test(line));
+    return [`${file}: ${reason ?? `exit ${code}`}`];
+  }
+  const loaded = (
+    JSON.parse(stdout.trim().split("\n").at(-1) ?? "[]") as string[]
+  )
+    .filter(
+      (path) => path.startsWith(`${root}/`) && !path.includes("/node_modules/"),
+    )
+    .map((path) => path.slice(root.length + 1));
+  return loadVerdict(
+    file,
+    loaded,
+    new Set(reach([file], { precision: "file" })),
+  );
+}
+
+/** The failure lines for one entry file, given what its process loaded. */
+export function loadVerdict(
+  file: string,
+  loaded: string[],
+  reached: Set<string>,
+): string[] {
+  if (!loaded.includes(file))
+    return [`${file}: not among the modules its process lists as loaded`];
+  return loaded
+    .filter((path) => !reached.has(path))
+    .map(
+      (path) =>
+        `${file}: loads ${path}, which its file graph (.github/scripts/reach.ts) misses`,
+    );
 }
 
 export async function loadFailures(slice: number): Promise<{
@@ -60,10 +103,8 @@ export async function loadFailures(slice: number): Promise<{
   const failures: string[] = [];
   await Promise.all(
     Array.from({ length: 8 }, async () => {
-      for (let file = pending.pop(); file; file = pending.pop()) {
-        const failure = await loadFailure(file);
-        if (failure) failures.push(failure);
-      }
+      for (let file = pending.pop(); file; file = pending.pop())
+        failures.push(...(await loadFailure(file)));
     }),
   );
   return { checked, failures: failures.sort() };
