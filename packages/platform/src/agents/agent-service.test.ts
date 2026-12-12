@@ -1465,39 +1465,38 @@ describe("a card's declared variable names", () => {
       },
     });
 
-  test("saving and creating refuse a name the platform sets itself, before the store is reached", async () => {
+  test("saving and creating store a card that names what the platform sets itself, the names as written", async () => {
     const memory = memoryStore();
-    let writes = 0;
+    const stored: unknown[] = [];
     const store: AgentStore = {
       ...memory.store,
-      create: async (...args) => {
-        writes += 1;
-        return memory.store.create(...args);
+      create: async (input) => {
+        stored.push(input.card.capabilities.env);
+        return memory.store.create(input);
       },
-      update: async (...args) => {
-        writes += 1;
-        return memory.store.update(...args);
+      update: async (input) => {
+        stored.push(input.card?.card.capabilities.env);
+        return memory.store.update(input);
       },
     };
     const service = serviceOver(store);
-    const reserved = withEnv("REGION", "ANTHROPIC_API_KEY");
-    expect(
-      await codeOf(service.updateAgent(owner, AGENT, { card: reserved })),
-    ).toBe("VARIABLE_NAME_RESERVED");
-    expect(
-      await codeOf(
-        service.createAgent(owner, {
-          slug: "finance",
-          name: "재무 분석가",
-          managing_team_id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
-          card: reserved,
-        }),
-      ),
-    ).toBe("VARIABLE_NAME_RESERVED");
-    expect(writes).toBe(0);
+    const reserved = withEnv("REGION", "ANTHROPIC_API_KEY", "PATH");
+    await service.updateAgent(owner, AGENT, { card: reserved });
+    await service.createAgent(owner, {
+      slug: "finance",
+      name: "재무 분석가",
+      managing_team_id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      card: reserved,
+    });
+    const names = [
+      { name: "REGION" },
+      { name: "ANTHROPIC_API_KEY" },
+      { name: "PATH" },
+    ];
+    expect(stored).toEqual([names, names]);
   });
 
-  test("a save that sends no card still refuses when the stored card it would release declares a reserved name", async () => {
+  test("a save that sends no card reaches the store though the stored card declares a reserved name", async () => {
     const memory = memoryStore();
     let writes = 0;
     const store: AgentStore = {
@@ -1516,17 +1515,20 @@ describe("a card's declared variable names", () => {
           },
         ],
       }),
-      update: async (...args) => {
+      // The fake keeps no version to release, so the save ends here.
+      update: async () => {
         writes += 1;
-        return memory.store.update(...args);
+        return { outcome: "not_found" };
       },
     };
-    const error = await serviceOver(store)
-      .updateAgent(owner, AGENT, { connection_id: "conn-1" })
-      .catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ code: "VARIABLE_NAME_RESERVED" });
-    expect(writes).toBe(0);
-    expect(memory.activations()).toBe(0);
+    expect(
+      await codeOf(
+        serviceOver(store).updateAgent(owner, AGENT, {
+          connection_id: "conn-1",
+        }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(writes).toBe(1);
   });
 
   test("saving and creating refuse a card naming a catalog MCP server with the retirement message", async () => {
@@ -1566,7 +1568,7 @@ describe("a card's declared variable names", () => {
     expect(writes).toBe(0);
   });
 
-  test("activation refuses a release whose card declares a reserved name, without reaching the store", async () => {
+  test("a release whose card declares a reserved name activates", async () => {
     const memory = memoryStore();
     const { release: made } = await serviceOver(memory.store).createRelease(
       owner,
@@ -1580,14 +1582,11 @@ describe("a card's declared variable names", () => {
         return version && { ...version, card: withEnv("GIT_AUTHOR_NAME") };
       },
     };
-    const refused = await serviceOver(store)
-      .activateAgent(owner, AGENT, {
-        release_id: made.id,
-        expected_revision: -1,
-      })
-      .catch((error: unknown) => error);
-    expect(refused).toMatchObject({ code: "VARIABLE_NAME_RESERVED" });
-    expect(memory.activations()).toBe(0);
+    await serviceOver(store).activateAgent(owner, AGENT, {
+      release_id: made.id,
+      expected_revision: -1,
+    });
+    expect(memory.activations()).toBe(1);
   });
 
   test("a card that declares only ordinary names, or none, saves and activates as before", async () => {

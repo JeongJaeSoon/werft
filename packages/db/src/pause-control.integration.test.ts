@@ -186,7 +186,7 @@ integration("pause on PostgreSQL", () => {
 
   async function append(session: Session, message: string) {
     return inputs().appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.sessionId,
       idempotencyKey: crypto.randomUUID(),

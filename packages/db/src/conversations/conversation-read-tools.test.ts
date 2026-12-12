@@ -49,6 +49,7 @@ import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { beginConversationTurn } from "./conversation-turns.ts";
@@ -888,6 +889,41 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(
       await listed({ userId, apiKeyId: null, privateChannels: [] }),
     ).toEqual([ids.workspace, ids.mine].sort());
+  });
+
+  test("open tasks: one the cleanup of unused sessions hid is not listed until it is restored", async () => {
+    const turn = await leased();
+    const admitted = await admit(turn);
+    if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
+    const id = randomUUID();
+    await db.insert(sessions).values({
+      id,
+      ownerId: ws,
+      workspaceId: ws,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      createdByUserId: userId,
+      parentConversationId: open,
+    });
+    const listed = async () =>
+      (
+        await store().openTasks({
+          turn: admitted.turn,
+          viewer: { userId, apiKeyId: null, privateChannels: [] },
+          limit: 20,
+        })
+      ).filter((task) => task.sessionId === id);
+    expect(await listed()).toHaveLength(1);
+    for (const state of ["deleted", "purging", "purged"] as const) {
+      await seedSessionCleanup(db, { sessionId: id, workspaceId: ws, state });
+      expect(await listed(), state).toEqual([]);
+    }
+    await seedSessionCleanup(db, {
+      sessionId: id,
+      workspaceId: ws,
+      state: "restored",
+    });
+    expect(await listed()).toHaveLength(1);
   });
 
   test("open tasks: a made title comes with its first turn's sources; past its list it is withheld", async () => {

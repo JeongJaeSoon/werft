@@ -1,4 +1,7 @@
 import {
+  agentIdParamsSchema,
+  listEgressDenialSummariesQuerySchema,
+  listEgressDenialSummariesResponseSchema,
   listSessionEgressDenialsQuerySchema,
   listSessionEgressDenialsResponseSchema,
   sessionIdParamsSchema,
@@ -9,7 +12,7 @@ import { mapped, requireParams, requireQuery } from "../errors.ts";
 
 export function registerSessionEgressDenialRoutes(
   router: ApiRouter,
-  service: Pick<EgressDenialReadService, "listSessionEgressDenials">,
+  service: EgressDenialReadService,
 ) {
   apiRoute(router, "listSessionEgressDenials", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
@@ -24,6 +27,31 @@ export function registerSessionEgressDenialRoutes(
     return jsonWithSchema(
       context,
       listSessionEgressDenialsResponseSchema,
+      page,
+    );
+  });
+
+  apiRoute(router, "listWorkspaceEgressDenials", async (context) => {
+    const query = requireQuery(context, listEgressDenialSummariesQuerySchema);
+    const page = await mapped(() =>
+      service.listWorkspaceEgressDenials(context.get("caller"), query),
+    );
+    return jsonWithSchema(
+      context,
+      listEgressDenialSummariesResponseSchema,
+      page,
+    );
+  });
+
+  apiRoute(router, "listAgentEgressDenials", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const query = requireQuery(context, listEgressDenialSummariesQuerySchema);
+    const page = await mapped(() =>
+      service.listAgentEgressDenials(context.get("caller"), params.id, query),
+    );
+    return jsonWithSchema(
+      context,
+      listEgressDenialSummariesResponseSchema,
       page,
     );
   });

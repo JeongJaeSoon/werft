@@ -102,6 +102,7 @@ export const agentConversationsKo = {
   "agent.conversations.proposal.state.open": "열려 있음",
   "agent.conversations.proposal.state.withdrawn": "원문이 지워져 거둠",
   "agent.conversations.proposal.result.started": "시작됨",
+  "agent.conversations.proposal.result.ignored": "무시됨",
   "agent.conversations.proposal.result.expired": "만료됨",
   "agent.conversations.proposal.result.completed": "완료됨",
   "agent.conversations.proposal.result.failed": "실패함",
@@ -223,6 +224,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.proposal.state.withdrawn":
     "Withdrawn: its message was deleted",
   "agent.conversations.proposal.result.started": "Started",
+  "agent.conversations.proposal.result.ignored": "Ignored",
   "agent.conversations.proposal.result.expired": "Expired",
   "agent.conversations.proposal.result.completed": "Completed",
   "agent.conversations.proposal.result.failed": "Failed",
@@ -344,6 +346,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.proposal.state.open": "受付中",
   "agent.conversations.proposal.state.withdrawn": "元の投稿が削除され取り下げ",
   "agent.conversations.proposal.result.started": "開始済み",
+  "agent.conversations.proposal.result.ignored": "無視",
   "agent.conversations.proposal.result.expired": "期限切れ",
   "agent.conversations.proposal.result.completed": "完了",
   "agent.conversations.proposal.result.failed": "失敗",

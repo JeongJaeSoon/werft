@@ -67,7 +67,6 @@ export * from "./platform-mcp.ts";
 export * from "./sha256.ts";
 export type * from "./tool-decision.ts";
 export * from "./transcript-store.ts";
-export * from "./user-environment.ts";
 export {
   isOwnershipLost,
   isRetryable,

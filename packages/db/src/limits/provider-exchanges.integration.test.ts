@@ -410,7 +410,8 @@ integration("the provider exchange ledger under concurrent writers", () => {
       providerTokens: RESERVE.inputTokens + 80,
       unknownPriceCalls: 0,
       unmetered: false,
-      reserves: [RESERVE],
+      network: "public",
+      reserves: [{ ...RESERVE, unmetered: false }],
     });
   }, 20_000);
 });

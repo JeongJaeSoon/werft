@@ -58,7 +58,6 @@ for (const engine of ENGINES) {
         .values({ id: workspaceId, slug: "acme", name: "Acme" });
       const identity = new DatabaseIdentityStore(db);
       app = createApiApp({
-        authMode: "api-key",
         identity,
         keyStore: { find: async () => null },
         registerRoutes: (router) =>

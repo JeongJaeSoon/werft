@@ -4,6 +4,7 @@ import {
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { createAgentAdminService } from "./agent-admin-service.ts";
 import {
   type AgentAuthority,
@@ -19,7 +20,7 @@ import type {
 import type { DecisionLog } from "./ports/decision-log.ts";
 import type { Team, TeamBudgetUsage, TeamStore } from "./ports/team-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
-import { createTeamService } from "./team-service.ts";
+import { createTeamService, type TeamService } from "./team-service.ts";
 
 // Only an owner or an admin changes a team. An agent's
 // admin — directly or through a team — and a team's own members do not.
@@ -796,4 +797,205 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
       ).toMatchObject(error);
     }
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const AGENT_IDS = [crypto.randomUUID(), crypto.randomUUID()];
+  const RUN = {
+    create: [
+      "create",
+      (t: TeamService, c: Caller) => t.createTeam(c, { name: "x" }),
+    ],
+    rename: [
+      "rename",
+      (t: TeamService, c: Caller) => t.renameTeam(c, TEAM, { name: "x" }),
+    ],
+    delete: ["delete", (t: TeamService, c: Caller) => t.deleteTeam(c, TEAM)],
+    add: [
+      "addMember",
+      (t: TeamService, c: Caller) => t.addTeamMember(c, TEAM, USERS.member),
+    ],
+    remove: [
+      "removeMember",
+      (t: TeamService, c: Caller) => t.removeTeamMember(c, TEAM, USERS.member),
+    ],
+    role: [
+      "setMemberRole",
+      (t: TeamService, c: Caller) =>
+        t.setTeamMemberRole(c, TEAM, USERS.member, { role: "lead" }),
+    ],
+    budget: [
+      "setBudgetLimit",
+      (t: TeamService, c: Caller) =>
+        t.putTeamBudgetLimit(c, TEAM, { cost_usd: 1, tokens: null }),
+    ],
+  } as const;
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({
+    code,
+    message,
+    status,
+    retry: undefined,
+    details,
+  });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const NO_SUCH_USER = error(
+    "NOT_FOUND",
+    "No active member of this workspace has that user id",
+    404,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds team.manage",
+    403,
+    { reason_code: "role" },
+  );
+  const NAME_TAKEN = error(
+    "ALREADY_EXISTS",
+    "A team by that name already exists in this workspace",
+    409,
+  );
+  const DISABLED = error(
+    "MEMBER_DISABLED",
+    "The member is disabled; reactivate them first",
+    409,
+  );
+  const EMPTIED_NONE = error(
+    "LAST_AGENT_ADMIN",
+    "The managing team has no active member; add one first",
+    409,
+    { agent_ids: [] },
+  );
+  const EMPTIED = error(
+    "LAST_AGENT_ADMIN",
+    "No active member would be left in the managing team of these agents; add one first",
+    409,
+    { agent_ids: AGENT_IDS },
+  );
+  const LIMIT_CHANGED = error(
+    "REVISION_CONFLICT",
+    "The team's budget limit changed since expected_revision; read it again",
+    409,
+  );
+  const ARCHIVE_RACED = error(
+    "REVISION_CONFLICT",
+    "Agents changed who may use them while the team was archived; try again",
+    409,
+  );
+  const MANAGES = error(
+    "TEAM_MANAGES_AGENTS",
+    "The team manages agents; give them another managing team first",
+    409,
+    { agent_ids: AGENT_IDS },
+  );
+  const LIMIT = { limit: { costUsd: 1, tokens: null }, revision: "2" };
+
+  const ROWS: [keyof typeof RUN, Record<string, unknown>, unknown][] = [
+    ["create", { outcome: "created", team: TEAM_ROW }, { receipt_id: RECEIPT }],
+    ["create", { outcome: "name_taken" }, NAME_TAKEN],
+    ["create", { outcome: "actor_inactive" }, OUTRANKED],
+    ["rename", { outcome: "renamed", team: TEAM_ROW }, { receipt_id: RECEIPT }],
+    ["rename", { outcome: "unchanged", team: TEAM_ROW }, { receipt_id: null }],
+    ["rename", { outcome: "not_found" }, NOT_FOUND],
+    ["rename", { outcome: "name_taken" }, NAME_TAKEN],
+    ["rename", { outcome: "actor_inactive" }, OUTRANKED],
+    ["delete", { outcome: "deleted" }, { receipt_id: RECEIPT }],
+    ["delete", { outcome: "not_found" }, NOT_FOUND],
+    ["delete", { outcome: "actor_inactive" }, OUTRANKED],
+    ["delete", { outcome: "conflict" }, ARCHIVE_RACED],
+    ["delete", { outcome: "manages_agents", agentIds: AGENT_IDS }, MANAGES],
+    ...(["add", "remove"] as const).flatMap(
+      (method): [keyof typeof RUN, Record<string, unknown>, unknown][] => [
+        [
+          method,
+          { outcome: method === "add" ? "added" : "removed", team: TEAM_ROW },
+          { receipt_id: RECEIPT },
+        ],
+        [
+          method,
+          { outcome: "unchanged", team: TEAM_ROW },
+          { receipt_id: null },
+        ],
+        [method, { outcome: "not_found" }, NOT_FOUND],
+        [method, { outcome: "not_member" }, NO_SUCH_USER],
+        [method, { outcome: "actor_inactive" }, OUTRANKED],
+        [method, { outcome: "member_disabled" }, DISABLED],
+        [
+          method,
+          { outcome: "managing_team_emptied", agentIds: [] },
+          EMPTIED_NONE,
+        ],
+        [
+          method,
+          { outcome: "managing_team_emptied", agentIds: AGENT_IDS },
+          EMPTIED,
+        ],
+      ],
+    ),
+    ["role", { outcome: "changed", team: TEAM_ROW }, { receipt_id: RECEIPT }],
+    ["role", { outcome: "unchanged", team: TEAM_ROW }, { receipt_id: null }],
+    ["role", { outcome: "not_found" }, NOT_FOUND],
+    ["role", { outcome: "not_member" }, NOT_FOUND],
+    ["role", { outcome: "actor_inactive" }, OUTRANKED],
+    ["role", { outcome: "member_disabled" }, DISABLED],
+    ["role", { outcome: "managing_team_emptied", agentIds: [] }, EMPTIED_NONE],
+    [
+      "role",
+      { outcome: "managing_team_emptied", agentIds: AGENT_IDS },
+      EMPTIED,
+    ],
+    ["budget", { outcome: "set", ...LIMIT }, { receipt_id: RECEIPT }],
+    ["budget", { outcome: "unchanged", ...LIMIT }, { receipt_id: null }],
+    ["budget", { outcome: "not_found" }, NOT_FOUND],
+    ["budget", { outcome: "actor_inactive" }, OUTRANKED],
+    ["budget", { outcome: "revision_conflict" }, LIMIT_CHANGED],
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}${Array.isArray(result.agentIds) ? ` (${result.agentIds.length} agents)` : ""}`, async () => {
+      const [storeMethod, run] = RUN[method];
+      const { store } = recordingStore();
+      const teams = createTeamService({
+        authorization: createAuthorizationPolicy({ agents }),
+        newId: () => RECEIPT,
+        store: { ...store, [storeMethod]: async () => result },
+      });
+      let seen: unknown;
+      try {
+        const answer = await run(teams, caller("admin"));
+        seen = { receipt_id: answer.receipt_id };
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
+
+  // Only the table's own names refuse; a name every object inherits is not a kind.
+  for (const outcome of ["toString", "constructor", "__proto__"]) {
+    test(`delete → ${outcome} is no refusal`, async () => {
+      const { store } = recordingStore();
+      const teams = createTeamService({
+        authorization: createAuthorizationPolicy({ agents }),
+        newId: () => RECEIPT,
+        store: { ...store, delete: async () => ({ outcome }) as never },
+      });
+      expect(await teams.deleteTeam(caller("admin"), TEAM)).toEqual({
+        receipt_id: RECEIPT,
+      });
+    });
+  }
 });

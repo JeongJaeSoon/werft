@@ -351,6 +351,10 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO checkpoint_bundle_verdicts (session_id, revision,
       verdict_key, prerequisite_revisions)
     VALUES (${id}, 2, 'verdict', ARRAY[1])`);
+  await db.execute(sql`
+    INSERT INTO checkpoint_file_changes (session_id, revision, position, path,
+      additions, deletions, "binary", untracked)
+    VALUES (${id}, 2, 0, 'src/a.ts', 3, 1, false, false)`);
 
   await db.execute(sql`
     INSERT INTO worker_credentials (token_hash, attempt_id, expires_at,

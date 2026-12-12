@@ -1,5 +1,4 @@
 import { createPostgresSettingsDocumentStore } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
 import {
   messageOf,
   parseSettingsDocument,
@@ -9,8 +8,8 @@ import {
   settingsDocumentDigest,
   settingsDocumentOf,
 } from "@werft-ai/platform";
-import { withJobDatabase } from "../job-database.ts";
 import { readArgs, withUsage } from "./cli-args.ts";
+import { runParsedDatabaseCommand } from "./database-command.ts";
 
 // The operator's settings import and export, and migrate's seed of an empty
 // installation.
@@ -172,27 +171,11 @@ async function seed(
 }
 
 export async function runCommand(): Promise<void> {
-  let command: SettingsCommand;
   try {
-    command = parseSettingsCommand(Bun.argv.slice(2));
-  } catch (error) {
-    // An operator's typo, not a crash: the message and usage, no stack.
-    console.error(messageOf(error));
-    process.exitCode = 1;
-    return;
-  }
-  const databaseUrl = Bun.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.error("DATABASE_URL is required");
-    process.exitCode = 1;
-    return;
-  }
-  try {
-    await withJobDatabase(
+    await runParsedDatabaseCommand(
       "settings",
-      databaseUrl,
-      createLogger(),
-      async ({ db }) => {
+      parseSettingsCommand,
+      async (command, db) => {
         const ok = await runSettingsCommand(
           command,
           {

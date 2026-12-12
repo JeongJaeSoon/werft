@@ -1,6 +1,7 @@
 import {
   SLACK_INBOUND_MAX_ATTEMPTS,
   type SlackInboundDropReason,
+  type SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import type {
   SurfaceInboundClaim,
@@ -9,13 +10,21 @@ import type {
 } from "@werft-ai/platform";
 
 /**
- * A person's posts that take no turn but still start the bots' count in
- * their thread over: a file, a `/me` line.
+ * A person's posts that take no turn but are kept as their activity in the
+ * thread: a file, a `/me` line.
  */
-export const SLACK_PERSON_RESET_SUBTYPES: ReadonlySet<string> = new Set([
+export const SLACK_PERSON_ACTIVITY_SUBTYPES: ReadonlySet<string> = new Set([
   "file_share",
   "me_message",
 ]);
+
+/** An event's `channel_type` as the channel kind a binding records. */
+export const CHANNEL_KIND_OF: Partial<Record<string, SurfaceChannelKind>> = {
+  channel: "public_channel",
+  group: "private_channel",
+  mpim: "private_channel",
+  im: "dm",
+};
 
 /**
  * The thread an event belongs to, `<slack_app_id>:<channel>:<thread_ts ??
@@ -35,6 +44,15 @@ export function slackConversationKey(
     ? null
     : `${slackAppId}:${channel}:${thread}`;
 }
+
+/**
+ * The claimed row's traceparent as a turn's input takes it, none for none:
+ * the claim's own event's alone, whatever posts its turn carries.
+ */
+export const slackTraceOf = (
+  claim: SurfaceInboundClaim,
+): { traceContext?: string } =>
+  claim.traceContext === null ? {} : { traceContext: claim.traceContext };
 
 /**
  * Acts on one claimed event. Throwing gives it back for a later attempt;

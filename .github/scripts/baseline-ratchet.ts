@@ -7,8 +7,25 @@
  *
  * The base is what baseOf picks: on a pull request, the main GitHub merged
  * the head onto, and otherwise BASE_SHA or the merge base with origin/main.
+ *
+ * A lineCap entry may sit above its file's size: a PR that shrinks a file
+ * leaves the entry alone, so PRs that touch the same long file do not all
+ * edit the baseline. Here a capped file is held to the smaller of its cap and
+ * its line count on the base, so it never grows back into that room unless
+ * the label allows it. A file the PR renamed is held to its old path's lines
+ * on the base, so a rename cannot be used to grow into that room. A file new
+ * to the base (a rename git did not pair, a delete and a create, or a split)
+ * may hold only the lines the PR freed: for each entry on the base, what its
+ * file now lacks of the smaller of its cap and its lines on the base. So it
+ * cannot inherit an entry's room above the base, nor lines still in place.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -44,6 +61,72 @@ export function grown(base: Sizes, now: Sizes): string[] {
     .sort()
     .filter((name) => (now[name] ?? 0) > (base[name] ?? 0))
     .map((name) => `${name}: ${base[name] ?? 0} -> ${now[name]}`);
+}
+
+/** Lines of a text, the way `wc -l` counts them. */
+export function lineCount(text: string): number {
+  return text.split("\n").length - 1;
+}
+
+/**
+ * The capped files with more lines `now` than the smaller of their cap and
+ * their lines on `base`. A file `base` lacks is held to its cap alone, or,
+ * given `room`, to the part of `room` the files before it left over.
+ */
+export function linesGrown(
+  caps: Sizes,
+  base: Sizes,
+  now: Sizes,
+  room?: number,
+): string[] {
+  let left = room;
+  return Object.keys(caps)
+    .sort()
+    .flatMap((file) => {
+      const cap = caps[file] ?? 0;
+      const count = now[file];
+      let held = cap;
+      if (file in base) held = Math.min(cap, base[file] ?? 0);
+      else if (left !== undefined) {
+        held = Math.min(cap, left);
+        left -= Math.min(held, count ?? 0);
+      }
+      if (count === undefined || count <= held) return [];
+      const note =
+        !(file in base) && room !== undefined
+          ? ` (new to the base: the capped files freed ${room} lines)`
+          : "";
+      return [`baseline.lineCap.${file}: ${held} -> ${count}${note}`];
+    });
+}
+
+/**
+ * The lines the checkout freed from the entries `was` had on `base`: for
+ * each, the smaller of its cap and its lines there, less its lines now (0
+ * once the file is gone), never below 0. An entry whose file was renamed to
+ * a path still capped is not counted: that path is held to it already.
+ */
+export function inheritable(
+  repo: string,
+  base: string,
+  was: Sizes,
+  now: Sizes,
+  renames: Record<string, string>,
+): number {
+  const moved = new Set(
+    Object.keys(now).flatMap((file) => renames[file] ?? []),
+  );
+  return Object.keys(was)
+    .filter((file) => !moved.has(file))
+    .reduce((sum, file) => {
+      const path = join(repo, file);
+      const left = existsSync(path) ? lineCount(readFileSync(path, "utf8")) : 0;
+      const held = Math.min(
+        was[file] ?? 0,
+        lineCount(baseText(repo, base, file)),
+      );
+      return sum + Math.max(0, held - left);
+    }, 0);
 }
 
 /** The run's lines and exit code for what grew and the PR's labels. */
@@ -108,6 +191,24 @@ export function baseOf(
   );
 }
 
+/** Each path the checkout renamed from `base`, mapped to the path it had there. */
+export function renamedFrom(
+  repo: string,
+  base: string,
+): Record<string, string> {
+  const diff = run(["git", "diff", "-M", "-z", "--name-status", base], repo);
+  if (diff.code !== 0) throw new Error(`git diff against ${base}: ${diff.err}`);
+  const parts = diff.out.split("\0");
+  const renames: Record<string, string> = {};
+  for (let i = 0; i < parts.length - 1; ) {
+    if (parts[i]?.startsWith("R")) {
+      renames[parts[i + 2] ?? ""] = parts[i + 1] ?? "";
+      i += 3;
+    } else i += 2;
+  }
+  return renames;
+}
+
 /** A file's text at `base`; "" where the file did not exist there. */
 function baseText(repo: string, base: string, file: string): string {
   if (run(["git", "cat-file", "-e", `${base}^{commit}`], repo).code !== 0)
@@ -137,6 +238,7 @@ async function main() {
   console.log(`Comparing baseline sizes with ${base}.`);
   const was: Sizes = {};
   const now: Sizes = {};
+  let capsWere: Sizes = {};
   const dir = mkdtempSync(join(tmpdir(), "baseline-ratchet-"));
   try {
     // Bun's resolver caches what a directory holds at its first import, so
@@ -148,6 +250,14 @@ async function main() {
     });
     for (const { file, exports } of present)
       Object.assign(was, await sizesIn(dir, file, exports));
+    const basePath = join(dir, "architecture.baseline.ts");
+    if (existsSync(basePath))
+      capsWere =
+        (
+          (await import(basePath)) as {
+            baseline?: { lineCap?: Sizes };
+          }
+        ).baseline?.lineCap ?? {};
     for (const { file, exports } of baselines)
       Object.assign(now, await sizesIn(join(repo, "tests"), file, exports));
   } finally {
@@ -155,6 +265,22 @@ async function main() {
   }
   for (const name of Object.keys(now).sort())
     console.log(`${name}: ${was[name] ?? 0} -> ${now[name]}`);
+  const { baseline } = (await import(
+    join(repo, "tests", "architecture.baseline.ts")
+  )) as { baseline: { lineCap: Sizes } };
+  const linesWere: Sizes = {};
+  const linesNow: Sizes = {};
+  const renames = renamedFrom(repo, base);
+  for (const file of Object.keys(baseline.lineCap)) {
+    const old = renames[file];
+    const text =
+      baseText(repo, base, file) || (old ? baseText(repo, base, old) : "");
+    if (text) linesWere[file] = lineCount(text);
+    // A file that is gone is the architecture test's to report.
+    const path = join(repo, file);
+    if (existsSync(path))
+      linesNow[file] = lineCount(readFileSync(path, "utf8"));
+  }
   const pr = Bun.env.PR_NUMBER;
   const read =
     pr && Bun.env.GH_REPO
@@ -173,7 +299,14 @@ async function main() {
   if (read && read.code !== 0)
     console.log(`::warning::could not read the labels of #${pr}: ${read.err}`);
   const labels = read?.code === 0 ? read.out.split("\n") : [];
-  const { code, lines } = verdict(grown(was, now), labels);
+  const room = inheritable(repo, base, capsWere, baseline.lineCap, renames);
+  const { code, lines } = verdict(
+    [
+      ...grown(was, now),
+      ...linesGrown(baseline.lineCap, linesWere, linesNow, room),
+    ],
+    labels,
+  );
   for (const line of lines) console.log(line);
   process.exit(code);
 }

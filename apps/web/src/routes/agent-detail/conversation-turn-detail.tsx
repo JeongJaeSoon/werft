@@ -48,6 +48,7 @@ const TOOL_LABEL: Record<string, MessageKey> = {
 
 const PROPOSAL_RESULT_LABEL = {
   started: "agent.conversations.proposal.result.started",
+  ignored: "agent.conversations.proposal.result.ignored",
   expired: "agent.conversations.proposal.result.expired",
   completed: "agent.conversations.proposal.result.completed",
   failed: "agent.conversations.proposal.result.failed",

@@ -44,6 +44,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { EgressRequestMarker } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { SkillPendingMarker } from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
@@ -66,6 +67,7 @@ type NavPath =
   | "/settings/workspace/ownerless-agents"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
+  | "/settings/workspace/network-access"
   | "/settings/workspace/skills"
   | "/settings/linked-accounts"
   | "/settings/login-sessions"
@@ -276,6 +278,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/mcp-servers",
       label: "settings.mcp.nav",
+      icon: SettingsIcon,
+    });
+  }
+  // The addresses agents reach without a credential: the managers' to change.
+  if (workspaceManage) {
+    agentConnections.push({
+      to: "/settings/workspace/network-access",
+      label: "networkAccess.nav",
       icon: SettingsIcon,
     });
   }
@@ -521,6 +531,7 @@ function NavSection({
             <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
             {item.to === "/sessions" ? <WaitingBadge /> : null}
             {item.to === "/settings/workspace" ? <SkillPendingMarker /> : null}
+            {item.to === "/settings/workspace" ? <EgressRequestMarker /> : null}
           </Link>
         ))}
       </div>

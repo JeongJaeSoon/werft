@@ -3,6 +3,7 @@ import {
   type AuthorizationSubject,
   attemptStateSchema,
   type CheckpointBlockReason,
+  type ConversationId,
   type CountSessionsQuery,
   type CountSessionsResponse,
   type CreateSessionResponse,
@@ -109,11 +110,6 @@ import {
   recordUnboundRefusal,
 } from "../access-control/credential-bindings.ts";
 import {
-  captureEnvStart,
-  recordEnvRefusal,
-  recordEnvResolution,
-} from "../access-control/env-variables.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
@@ -123,10 +119,6 @@ import {
   type Requester,
 } from "../access-control/index.ts";
 import {
-  sessionRelationIs,
-  sessionVisibleTo,
-} from "../access-control/session-shares.ts";
-import {
   pushFollowUpQueued,
   pushFollowUpRefusal,
   pushFollowUpRequester,
@@ -134,7 +126,6 @@ import {
 import { earlierInSecond, releaseLabel } from "../agents/release-labels.ts";
 import { workerRuntimeView } from "../checkpoints/checkpoint-runtime.ts";
 import {
-  containsPattern,
   findIdempotent,
   type IdempotencyScope,
   isUuid,
@@ -201,7 +192,7 @@ import {
 } from "./input-participation.ts";
 import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
-import { type ContinuationSources, wakeLapsedPark } from "./parked-group.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -222,6 +213,7 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
+import { sessionFilter } from "./session-fleet.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import {
   refuseWithoutSources,
@@ -229,6 +221,7 @@ import {
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
+import { wakeForInput } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
@@ -545,7 +538,7 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "actor_inactive" };
         }
-        // AUTH_MODE=none and keys from before workspaces have no settings.
+        // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         let usage: UsageDecision | null = null;
         let callerLimit: CallerLimit | null = null;
@@ -676,34 +669,6 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return unbound(input.agentReleaseId);
         }
-        // After the credentials, in the same transaction: the rows are locked
-        // FOR SHARE, so the session stores the values that were checked.
-        const envCapture =
-          input.agentReleaseId === undefined
-            ? ({ outcome: "none" } as const)
-            : await captureEnvStart(tx, {
-                workspaceId: scope.principal,
-                releaseId: input.agentReleaseId,
-                names: input.envNames ?? [],
-              });
-        if (envCapture.outcome === "refused") {
-          // `agentReleaseId` is set: an empty name list never refuses.
-          const { receiptId } = await recordEnvRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            reason: envCapture.reason,
-            target: {
-              releaseId: input.agentReleaseId as string,
-              idempotencyKey: input.idempotencyKey,
-            },
-          });
-          return {
-            outcome: "variables_refused" as const,
-            reason: envCapture.reason,
-            receiptId,
-          };
-        }
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
         // count's lock and the GitHub policy's rows below.
@@ -752,8 +717,6 @@ export function createPostgresSessionUnitOfWork(
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
-          envStart:
-            envCapture.outcome === "resolved" ? envCapture.envStart : null,
           title: input.title ?? null,
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
@@ -824,16 +787,6 @@ export function createPostgresSessionUnitOfWork(
               from,
             }),
             text: input.task.requestText,
-          });
-        }
-
-        if (envCapture.outcome === "resolved") {
-          await recordEnvResolution(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            sessionId,
-            envStart: envCapture.envStart,
           });
         }
 
@@ -1251,10 +1204,9 @@ export function createPostgresSessionUnitOfWork(
             now: new Date(),
           });
         }
-        // A person's input wakes a park whose requests all lapsed
-        // unanswered; a bot's, a key's or the platform's waits with it.
+        // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
-        const resumed = await wakeLapsedPark(tx, woke, continued);
+        const woken = await wakeForInput(tx, woke, continued, input.limits);
 
         const receiptId = randomUUID();
         const turnId = String(sequence);
@@ -1262,7 +1214,7 @@ export function createPostgresSessionUnitOfWork(
           turn_id: turnId,
           receipt_id: receiptId,
           receipt_status: "accepted",
-          ...(resumed ? { resumed: true } : {}),
+          ...woken,
         };
         await recordAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
@@ -1280,9 +1232,8 @@ export function createPostgresSessionUnitOfWork(
 }
 
 function receiptFields(row: typeof receipts.$inferSelect) {
-  // A resource or user target (the interface-track routes, account
-  // recovery) parses as stored, strict, rather than being forced into
-  // the session shape.
+  // A resource or user target (the interface-track routes, account recovery)
+  // parses as stored, strict, rather than being forced into the session shape.
   const stored = (row.targetRef ?? {}) as Partial<ReceiptSessionTarget>;
   const target =
     "resource" in stored || "user_id" in stored
@@ -1320,7 +1271,6 @@ export function receiptReadFromRow(
 }
 
 const CREATED_AT_TEXT = sql<string>`${sessions.createdAt}::text`;
-const ID_PREFIX = /^[0-9a-f-]+$/;
 // The newest event in stream order (ids are commit order within a session),
 // one index probe where max(created_at) visited every event of every listed
 // session; with none left in events, the last archived one. Qualified by
@@ -1672,9 +1622,8 @@ export function createPostgresSessionReader(
     if (status === "needs_input") {
       return and(
         sessionNeedsInput(db),
-        // Implied by `sessionNeedsInput`, but uncorrelated: the plan can
-        // start from the few open requests instead of every session of the
-        // owner.
+        // Implied by `sessionNeedsInput`, but uncorrelated: the plan can start
+        // from the few open requests instead of every session of the owner.
         inArray(
           sessions.id,
           db
@@ -1895,37 +1844,15 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        parent_conversation_id:
+          row.parentConversationId as ConversationId | null,
+        // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
+        cost_usd: row.costUsd.toFixed(6),
         last_event_at: lastEventAt?.toISOString() ?? null,
         created_at: row.createdAt.toISOString(),
         updated_at: row.updatedAt.toISOString(),
       };
     });
-  }
-
-  // What listSessions and countSessions both read, so a count is always the
-  // list read to its end with the same filters; agent_id is the list's alone.
-  function sessionFilter(
-    ownerId: string,
-    query: CountSessionsQuery,
-    viewer: SessionViewer,
-  ) {
-    const q = query.q?.toLowerCase();
-    return and(
-      eq(sessions.ownerId, ownerId),
-      sessionVisibleTo(db, viewer),
-      query.relation === undefined || query.relation === "all"
-        ? undefined
-        : sessionRelationIs(db, viewer, query.relation),
-      q === undefined
-        ? undefined
-        : or(
-            // A title withheld for its deleted message finds nothing.
-            sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${sources.titleDeletedAt("sessions")} IS NULL)`,
-            ID_PREFIX.test(q)
-              ? sql`${sessions.id}::text LIKE ${`${q}%`}`
-              : undefined,
-          ),
-    );
   }
 
   return {
@@ -1947,7 +1874,7 @@ export function createPostgresSessionReader(
             ),
         })
         .from(sessions)
-        .where(sessionFilter(ownerId, query, viewer))
+        .where(sessionFilter(db, sources, ownerId, query, viewer))
         .as("listed");
       // The per-row visibility and input subqueries push the plan's cost past
       // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
@@ -2001,7 +1928,7 @@ export function createPostgresSessionReader(
             .from(sessions)
             .where(
               and(
-                sessionFilter(ownerId, query, viewer),
+                sessionFilter(db, sources, ownerId, query, viewer),
                 query.status ? publicStatusIs(query.status) : undefined,
                 query.last_turn_cut_off === undefined
                   ? undefined
@@ -2259,7 +2186,7 @@ export function createPostgresSessionReader(
               row.workspaceReclaimId === null
                 ? (row.workspaceRetainedUntil?.toISOString() ?? null)
                 : null,
-            cost_usd: row.costUsd,
+            spent_usd: row.costUsd,
             provider_tokens: row.providerTokens,
             repo_url: row.repoUrl,
             branch: row.branch,

@@ -53,7 +53,7 @@ import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
   EGRESS_FEATURES_HEADER,
-} from "../apps/control-host/src/api/egress-authorizer.ts";
+} from "../apps/control-host/src/api/egress/egress-authorizer.ts";
 import {
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
@@ -257,7 +257,7 @@ async function topology(): Promise<Topology> {
     spec: { tools: [] },
   });
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: TEST_OWNER },
     idempotencyKey: crypto.randomUUID(),
     payloadHash: "hash",
@@ -1254,7 +1254,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: TEST_OWNER },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "hash",

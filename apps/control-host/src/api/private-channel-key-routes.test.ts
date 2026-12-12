@@ -94,6 +94,7 @@ const sessions: SessionAccess = {
   async originOf() {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
+  cleanedUp: async () => null,
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [
@@ -173,7 +174,6 @@ function app(reached: Record<string, unknown> = {}) {
     catalog: unreached("catalog"),
   } as never);
   const api = createApiApp({
-    authMode: "api-key",
     logger: new StructuredLogger({ sinks: [] }),
     keyStore: {
       async find(hash) {
@@ -314,6 +314,7 @@ const ROUTES: Record<string, Call> = {
   getSessionUsage: {},
   listSessionOutputs: {},
   downloadSessionOutput: {},
+  listSessionCheckpoints: {},
   appendSessionMessage: { body: { message: "hello" } },
   listSessionTurns: {},
   getSessionTurn: {},
@@ -432,7 +433,6 @@ describe("a key on a private channel's session, over HTTP", () => {
 describe("a key on a session stopped for a deleted Slack source", () => {
   const stopped = {
     limits: {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e9,
       sessionCostLimitUsd: 100,
       sessionTokenLimit: null,

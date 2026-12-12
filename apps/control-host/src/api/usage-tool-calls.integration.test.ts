@@ -64,7 +64,6 @@ beforeAll(async () => {
     passwords: new PasswordChecks(),
   };
   app = createApiApp({
-    authMode: "api-key",
     keyStore: new DatabaseApiKeyStore(db),
     identity,
     authorization,
@@ -77,7 +76,6 @@ beforeAll(async () => {
           reader: createPostgresUsageReader(db),
           limits: {
             executionSeats: { seats: 10, basis: "configured" },
-            queuedInputLimitPerSession: 20,
             storageLimitBytes: 1_073_741_824,
             maxTurnSeconds: 3600,
             sessionCostLimitUsd: 2.5,

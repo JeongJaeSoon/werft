@@ -1,0 +1,47 @@
+import type { CountSessionsQuery } from "@werft-ai/contracts";
+import type { SessionViewer } from "./session-share-store.ts";
+
+/** An open question or permission request, by where it was raised. */
+export type OpenRequestRef = {
+  sessionId: string;
+  requestId: string;
+  agentId: string | null;
+};
+
+/** What a fleet card adds to an agent from the sessions a viewer sees. */
+export type AgentFleetRead = {
+  /** The FLEET_COST_DAYS window's sessions, as a decimal string. */
+  costUsd: string;
+  /** The newest session running or needing input; null when none is. */
+  currentTask: { session_id: string; title: string | null } | null;
+};
+
+/**
+ * The fleet's reads across sessions. Every one reads only the sessions
+ * `viewer` sees, by the predicate GET /v1/sessions lists with.
+ */
+export interface SessionFleetReader {
+  /**
+   * The requests a client can still answer in the sessions `query` counts,
+   * oldest first, at most `limit`; with `agentIds`, only those agents'.
+   */
+  openRequests(
+    ownerId: string,
+    query: CountSessionsQuery,
+    viewer: SessionViewer,
+    limit: number,
+    agentIds?: readonly string[],
+  ): Promise<OpenRequestRef[]>;
+  /** The cost of the sessions `query` counts created in the window. */
+  costOf(
+    ownerId: string,
+    query: CountSessionsQuery,
+    viewer: SessionViewer,
+  ): Promise<string>;
+  /** Keyed by agent id; an agent with no session seen has a zero row. */
+  agentFleet(
+    ownerId: string,
+    agentIds: readonly string[],
+    viewer: SessionViewer,
+  ): Promise<Map<string, AgentFleetRead>>;
+}

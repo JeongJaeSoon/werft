@@ -207,7 +207,6 @@ integration("a session's achievement reviews on PostgreSQL", () => {
       },
     } as unknown as IdentityStore;
     app = createApiApp({
-      authMode: "api-key",
       identity,
       registerRoutes: (router) =>
         registerSessionAchievementRoutes(

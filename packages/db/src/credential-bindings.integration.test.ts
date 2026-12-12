@@ -200,9 +200,13 @@ integration("credential bindings on PostgreSQL", () => {
     expect(receipt).toMatchObject({
       operation: "bind_credential",
       status: "succeeded",
-      targetRef: { resource: { kind: "agent", id: agentId } },
+      targetRef: {
+        resource: { kind: "agent", id: agentId },
+        workspace_id: workspaceId,
+      },
       result: { credential_ref: "slack_bot_token" },
     });
+    expect(receipt?.actor).toMatchObject({ actor_user_id: userOf(owner) });
 
     // Binding what is bound changes nothing and writes no receipt.
     const again = randomUUID();
@@ -273,6 +277,22 @@ integration("credential bindings on PostgreSQL", () => {
     if (revoked.outcome === "revoked") {
       expect(revoked.binding.revokedAt).not.toBeNull();
     }
+    const unbound = await db
+      .select()
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, workspaceId),
+          eq(receipts.operation, "unbind_credential"),
+        ),
+      );
+    expect(unbound).toHaveLength(1);
+    expect(unbound[0]?.status).toBe("succeeded");
+    expect(unbound[0]?.targetRef).toEqual({
+      resource: { kind: "agent", id: agentId },
+      workspace_id: workspaceId,
+    });
+    expect(unbound[0]?.actor).toMatchObject({ actor_user_id: userOf(owner) });
     expect(await s.unboundRefs(workspaceId, releaseId)).toEqual(["mcp-notion"]);
     expect(await unbind(owner, agentId, "mcp-notion")).toEqual({
       outcome: "not_found",

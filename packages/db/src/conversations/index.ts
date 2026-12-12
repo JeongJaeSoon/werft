@@ -14,7 +14,6 @@ export {
   endWaitingDmTries,
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
-export { judgmentCellFree } from "./conversation-cells.ts";
 export {
   dropInputMirror,
   expireUnmirroredInputs,
@@ -39,7 +38,7 @@ export {
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
-  tellCellFreed,
+  tellPlaceFreed,
   threadTopicKeepsUnansweredInput,
   turnGoneUntaken,
   turnOutOnTopic,
@@ -66,7 +65,7 @@ export {
 export { postEngaged } from "./engagements.ts";
 export { linkInputAlias } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
-export { batchWaitingUntil, lockJudgingBatch } from "./judgment-batches.ts";
+export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
   dropBufferedMessage,
@@ -105,6 +104,7 @@ export {
   createPostgresTaskProposalStore,
   taskProposalStateOfTurn,
   turnProposal,
+  withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

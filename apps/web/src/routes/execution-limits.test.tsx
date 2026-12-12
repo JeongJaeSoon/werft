@@ -36,7 +36,6 @@ const entry = <T,>(value: T, saved = false, blocked = false) => ({
 
 const DEFAULTS: InstallationConfig = {
   pending_request_ttl_sec: entry(1800),
-  queued_input_limit_per_session: entry(20),
   storage_limit_bytes: entry(1_073_741_824),
   session_cost_limit_usd: entry(25),
   session_token_limit: entry(0),
@@ -48,17 +47,14 @@ const DEFAULTS: InstallationConfig = {
   workspace_stopped_ttl_sec: entry(86_400),
   workspace_paused_ttl_sec: entry(86_400),
   checkpoint_workspace_limit_bytes: entry(10_737_418_240),
-  judgment_buffer_limit_per_channel: entry(100),
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
-  timed_park_enabled: entry(false),
   slack_events_global_per_minute: entry(1000),
   slack_events_agent_per_minute: entry(600),
   slack_events_bot_per_minute: entry(120),
   turn_stall_after_sec: entry(1800),
   queue_owner_share_percent: entry(25),
   queue_slot_hold_sec: entry(90),
-  queue_long_share_percent: entry(60),
   queue_long_turn_sec: entry(240),
   queue_long_session_sec: entry(1200),
   turn_yield_enabled: entry(true),
@@ -94,7 +90,7 @@ const field = (area: HTMLElement, label = LABEL) =>
   within(area).getByRole("spinbutton", { name: label }) as HTMLInputElement;
 const saveButton = () => screen.getByRole("button", { name: "저장" });
 
-describe("설정 › 실행 한도의 응답 대기 시간", () => {
+describe("설정 › 실행 설정의 응답 대기 시간", () => {
   test("저장한 값이 없으면 기본값을 보여 주고 그렇다고 적는다", async () => {
     renderAt(
       PAGE,
@@ -200,7 +196,7 @@ describe("설정 › 실행 한도의 응답 대기 시간", () => {
   });
 });
 
-describe("설정 › 실행 한도의 세션 한도", () => {
+describe("설정 › 실행 설정의 세션 한도", () => {
   test("비용 한도는 소수 금액을 그 키만 보내 저장하고, 0은 보내지 않는다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -329,7 +325,7 @@ describe("설정 › 실행 한도의 세션 한도", () => {
   });
 });
 
-describe("설정 › 실행 한도의 작업자 한도", () => {
+describe("설정 › 실행 설정의 작업자 한도", () => {
   test("턴 시간과 재시도는 각각 그 키만 보내 저장하고, 재시도 0도 받는다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -414,7 +410,7 @@ describe("설정 › 실행 한도의 작업자 한도", () => {
   });
 });
 
-describe("설정 › 실행 한도의 작업 공간 용량", () => {
+describe("설정 › 실행 설정의 작업 공간 용량", () => {
   test("고른 동작을 그 키만 보내 저장한다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -450,7 +446,7 @@ describe("설정 › 실행 한도의 작업 공간 용량", () => {
   });
 });
 
-describe("설정 › 실행 한도의 턴 양보", () => {
+describe("설정 › 실행 설정의 턴 양보", () => {
   const yieldSection = () => sectionOf("턴 양보");
   const toggle = (area: HTMLElement) =>
     within(area).getByRole("switch", { name: "오래 돈 턴에 양보 요청" });
@@ -559,7 +555,7 @@ describe("설정 › 실행 한도의 턴 양보", () => {
   });
 });
 
-describe("설정 › 실행 한도의 세션 기록 보관", () => {
+describe("설정 › 실행 설정의 세션 기록 보관", () => {
   const archiveSection = () => sectionOf("세션 기록 보관");
   const days = (area: HTMLElement) =>
     within(area).getByRole("spinbutton", {
@@ -730,9 +726,9 @@ describe("설정 › 실행 한도의 세션 기록 보관", () => {
   });
 });
 
-describe("설정 › 실행 한도의 대화 칸", () => {
+describe("설정 › 실행 설정의 대화 턴", () => {
   const REPORTED_AT = "2026-12-08T03:00:00.000Z";
-  const cellsOf = (
+  const turnsOf = (
     turns: number | null | undefined,
     reportedAt: string | null = turns == null ? null : REPORTED_AT,
   ): InstallationConfig => ({
@@ -744,57 +740,38 @@ describe("설정 › 실행 한도의 대화 칸", () => {
           conversation_turns_reported_at: reportedAt,
         }),
   });
-  const TURNS_OVER =
-    "대화 런타임은 메모리에 맞춰 대화 턴을 8개 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다.";
   const UNKNOWN = "대화 런타임이 대화 턴을 몇 개 함께 돌리는지 아직 모릅니다.";
 
-  test("칸이 런타임이 함께 돌리는 턴보다 많으면 그 수와 넘는 칸은 판단만 쓴다는 것을 적는다", async () => {
+  test("대화 칸 줄은 없고, 읽기 전용 줄 '대화 턴'에 런타임이 함께 돌리는 턴 수와 알린 시각을 적는다", async () => {
     renderAt(
       PAGE,
-      routes(() => cellsOf(8)),
+      routes(() => turnsOf(30)),
     );
-    const area = await sectionOf("대화 칸");
-    await waitFor(() => expect(area.textContent).toContain(TURNS_OVER));
-  });
-
-  test("칸이 그 수 이하이면 수만 적고, 고쳐 쓰는 칸 값을 따라 바뀐다", async () => {
-    renderAt(
-      PAGE,
-      routes(() => cellsOf(30)),
+    const area = await sectionOf("대화 턴");
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "대화 런타임은 메모리에 맞춰 대화 턴을 30개 함께 돌립니다.",
+      ),
     );
-    const user = await setupUser();
-    const area = await sectionOf("대화 칸");
-    const turns = "대화 런타임은 메모리에 맞춰 대화 턴을 30개 함께 돌립니다.";
-    await waitFor(() => expect(area.textContent).toContain(turns));
-    expect(area.textContent).not.toContain("판단만 씁니다");
-    await user.clear(field(area, "대화 칸 (개)"));
-    await user.type(field(area, "대화 칸 (개)"), "31");
-    expect(area.textContent).toContain("그보다 많은 칸은 판단만 씁니다.");
+    expect(area.textContent).toContain(
+      "런타임이 2026. 12. 08. 12:00에 턴을 받으러 오며 마지막으로 알린 값입니다.",
+    );
+    expect(within(area).queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("group", { name: "대화 칸" })).toBeNull();
+    expect(
+      screen.queryByRole("spinbutton", { name: "대화 칸 (개)" }),
+    ).toBeNull();
   });
 
   const unknownShown = async (turns: null | undefined) => {
     renderAt(
       PAGE,
-      routes(() => cellsOf(turns)),
+      routes(() => turnsOf(turns)),
     );
-    const area = await sectionOf("대화 칸");
+    const area = await sectionOf("대화 턴");
     await waitFor(() => expect(area.textContent).toContain(UNKNOWN));
     expect(area.textContent).not.toContain("개 함께 돌립니다");
   };
-
-  test("런타임이 마지막으로 알린 수와 그 시각을 적는다(턴이 모두 오래 돌아 받으러 오지 않는 동안에도)", async () => {
-    renderAt(
-      PAGE,
-      routes(() => cellsOf(8)),
-    );
-    const area = await sectionOf("대화 칸");
-    await waitFor(() =>
-      expect(area.textContent).toContain(
-        "런타임이 2026. 12. 08. 12:00에 턴을 받으러 오며 마지막으로 알린 값입니다.",
-      ),
-    );
-    expect(area.textContent).not.toContain(UNKNOWN);
-  });
 
   test("런타임이 한 번도 알리지 않았으면 모른다고 적고, 8로 꾸미지 않는다", async () => {
     await unknownShown(null);
@@ -805,40 +782,39 @@ describe("설정 › 실행 한도의 대화 칸", () => {
   });
 
   const COPY = [
-    ["ko", executionLimitsKo, "대화 칸", "칸", /최대|상한|한도/],
+    ["ko", executionLimitsKo, "대화 턴", /최대|상한|한도/],
     [
       "en",
       executionLimitsEn,
-      "Conversation cells",
-      "cells",
+      "Conversation turns",
       /\b(cap|limit|max|maximum|up to|at most)\b/i,
     ],
-    ["ja", executionLimitsJa, "会話の枠", "枠", /上限|最大/],
+    ["ja", executionLimitsJa, "会話のターン", /上限|最大/],
   ] as const;
 
-  for (const [locale, copy, title, unit, capWords] of COPY) {
-    test(`${locale} 화면 문구는 대화 칸 이름과 단위로 읽히고 상한을 뜻하는 말이 없다`, () => {
-      expect(copy["limits.conversationCells.title"]).toBe(title);
-      expect(copy["limits.conversationCells.unit"]).toBe(unit);
-      expect(copy["limits.conversationCells.value"]).toContain(unit);
+  for (const [locale, copy, title, capWords] of COPY) {
+    test(`${locale} 화면 문구에 대화 턴 줄이 있고, 대화 칸 문구는 없으며, 상한을 뜻하는 말이 없다`, () => {
+      expect(copy["limits.conversationTurns.title"]).toBe(title);
       const names = Object.keys(copy).filter((key) =>
-        key.startsWith("limits.conversationCells."),
+        key.startsWith("limits.conversationTurns."),
       );
-      expect(names).toHaveLength(14);
+      expect(names).toHaveLength(5);
       for (const key of names) {
         const text = copy[key as keyof typeof copy].replace(/\{[a-z]+\}/g, "");
         expect(text).not.toMatch(capWords);
       }
       expect(
-        Object.keys(copy).filter((key) =>
-          key.startsWith("limits.conversationSlots."),
+        Object.keys(copy).filter(
+          (key) =>
+            key.startsWith("limits.conversationCells.") ||
+            key.startsWith("limits.conversationSlots."),
         ),
       ).toEqual([]);
     });
   }
 });
 
-describe("설정 › 실행 한도의 한 번 저장", () => {
+describe("설정 › 실행 설정의 한 번 저장", () => {
   const COST = "세션 비용 한도 (USD)";
   const COST_INVALID = "0보다 크고 1,000,000 이하인 금액(USD)을 적으세요.";
 
@@ -978,7 +954,7 @@ describe("설정 › 실행 한도의 한 번 저장", () => {
   });
 });
 
-describe("설정 › 실행 한도의 문구", () => {
+describe("설정 › 실행 설정의 문구", () => {
   test("한국어 문구는 내부 이름이나 영어 용어 대신 우리말과 용어집의 말을 쓴다", () => {
     const english =
       /\b(control[- ]host|workers?|schedulers?|checkpoints?|object stores?|objects?|restore[sd]?|volumes?)\b/i;
@@ -990,7 +966,7 @@ describe("설정 › 실행 한도의 문구", () => {
 
   test("영어 부제는 두 문장으로, 무엇인지와 전에는 어디서 정했는지를 말한다", () => {
     expect(executionLimitsEn["limits.description"]).toBe(
-      "These limits apply to every workspace of this installation. They used to be set with server environment variables.",
+      "These settings apply to every workspace of this installation. They used to be set with server environment variables.",
     );
   });
 });
@@ -999,7 +975,7 @@ describe("설정 › 실행 한도의 문구", () => {
 // here. What it can pin is the two things that decide it: the row's words are
 // the ones that match the scheduler's boundary, and nothing in the row opts
 // out of wrapping.
-describe("설정 › 실행 한도의 먼저 내주는 기준 줄", () => {
+describe("설정 › 실행 설정의 먼저 내주는 기준 줄", () => {
   const checkRow = async (
     locale: "ko" | "en" | "ja",
     copy: Record<keyof typeof executionLimitsKo, string>,
@@ -1073,17 +1049,14 @@ describe("limitValueOf", () => {
         "session_archive_after_days",
         "session_archive_dry_run",
         "turn_yield_enabled",
-        // Taken and ignored until the next release drops them.
-        "queued_input_limit_per_session",
-        "judgment_buffer_limit_per_channel",
         // Taken and read by nothing: off this screen, dropped two releases on.
-        "queue_long_share_percent",
         "queue_long_session_sec",
         "turn_yield_after_sec",
+        // Taken and read by nothing: off this screen, out of the contract next.
+        "conversation_cells",
         // Not on this screen yet: saved through the API.
         "pending_request_park_after_sec",
         "parked_request_ttl_sec",
-        "timed_park_enabled",
         "slack_events_global_per_minute",
         "slack_events_agent_per_minute",
         "slack_events_bot_per_minute",
@@ -1091,6 +1064,13 @@ describe("limitValueOf", () => {
         "task_proposals_closed_per_pass",
       ].sort(),
     ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
+    // The screen has no row for a removed key, and the contract no longer
+    // names it, so a save from this screen cannot carry one.
+    for (const removed of ["queue_long_share_percent", "timed_park_enabled"]) {
+      expect(INSTALLATION_CONFIG_KEYS as readonly string[]).not.toContain(
+        removed,
+      );
+    }
     const archive = INSTALLATION_CONFIG.session_archive_after_days;
     expect(ARCHIVE_DAYS.env).toBe(archive.env);
     expect(ARCHIVE_DRY_RUN_ENV).toBe(
@@ -1142,13 +1122,12 @@ describe("limitValueOf", () => {
   });
 });
 
-describe("설정 › 실행 한도의 지금 쓰는 값", () => {
+describe("설정 › 실행 설정의 지금 쓰는 값", () => {
   const LIMITS = {
     scope: "installation",
     refreshed_at: "2026-10-24T12:40:00.000Z",
     limits: {
       execution_slot_limit: 8,
-      queued_input_limit_per_session: 20,
       storage_limit_bytes: 10737418240,
       max_turn_seconds: 3600,
       session_cost_limit_usd: "25.00",

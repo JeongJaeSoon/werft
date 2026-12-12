@@ -102,6 +102,8 @@ function pass(options: {
         forgetUnanswered: async () => 0,
         gaveUp: log("gaveUp"),
         waitedPast: async () => [],
+        latePast: async () => [],
+        takenAfterLate: async () => [],
       },
       answers: {
         ended: async (turnId) => {
@@ -563,6 +565,8 @@ describe("unasked turns placed again, with the queue's order", () => {
                   said.push(`gaveUp ${turnId}`);
                 },
                 waitedPast: async () => [],
+                latePast: async () => [],
+                takenAfterLate: async () => [],
               },
               answers: {
                 ended: async (turnId) => {

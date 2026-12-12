@@ -1,4 +1,4 @@
-import { positiveNumberSetting } from "@werft-ai/contracts/settings";
+import { WORKER_TIMEOUTS } from "../config.ts";
 
 /**
  * Everything the conversation runtime reads from its environment. No
@@ -13,7 +13,6 @@ export type ConversationRuntimeEnvironment = {
   LOG_LEVEL?: string | undefined;
   WORKER_EGRESS_CREDENTIAL_URL?: string | undefined;
   WORKER_GATEWAY_URL?: string | undefined;
-  WORKER_REQUEST_TIMEOUT_SEC?: string | undefined;
 };
 
 export type ConversationRuntimeConfig = {
@@ -41,10 +40,7 @@ export function conversationRuntimeConfigFromEnv(
     topicsDir: required(environment, "CONVERSATION_TOPICS_DIR"),
     statusFile:
       environment.CONVERSATION_STATUS_FILE || DEFAULT_CONVERSATION_STATUS_FILE,
-    requestTimeoutMs:
-      positiveNumberSetting(environment, "WORKER_REQUEST_TIMEOUT_SEC", {
-        default: 30,
-      }) * 1000,
+    requestTimeoutMs: WORKER_TIMEOUTS.requestTimeoutMs,
   };
 }
 

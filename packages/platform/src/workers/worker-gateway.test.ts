@@ -230,6 +230,7 @@ describe("WorkerGateway", () => {
                   deliveryStartedAt: input.now,
                   actorId: null,
                   traceContext: TRACEPARENT,
+                  queuedAt: new Date(input.now.getTime() - 5_000),
                   memoryAccess: "read_only",
                 }
               : null,
@@ -241,6 +242,11 @@ describe("WorkerGateway", () => {
       wait_ms: 60_000,
     });
     expect(response.input?.turn_id).toBe("1");
+    // When the turn was queued goes out beside when it was handed out.
+    expect(
+      Date.parse(response.input?.delivery_started_at ?? "") -
+        Date.parse(response.input?.queued_at ?? ""),
+    ).toBe(5_000);
     // The stored traceparent goes out as is; platform never parses it.
     expect(response.input?.trace_context).toBe(TRACEPARENT);
     // What the turn's row says of the memory folder goes out with it.
@@ -343,6 +349,9 @@ describe("WorkerGateway", () => {
     // A turn queued without a traced request omits the field, so an older
     // worker sees the response it always saw.
     expect("trace_context" in ((await ask("user-a")) ?? {})).toBe(false);
+    // Likewise a redelivery, which carries no queued time on the wire.
+    const wire = JSON.parse(JSON.stringify((await ask("user-a")) ?? {}));
+    expect("queued_at" in wire).toBe(false);
   });
 
   test("nextInput does not hand out a co-author the ledger has not recorded", async () => {
@@ -746,6 +755,34 @@ describe("WorkerGateway", () => {
       lease_expires_at: "2026-09-22T00:00:30.000Z",
     });
     expect(poll.order).toEqual(["armed", "fenced", "asked", "armed", "fenced"]);
+  });
+
+  test("a poll whose caller left hands out nothing more: input queued as it left is not read under the fence", async () => {
+    const poll = notified();
+    const gone = new AbortController();
+    const polling = poll.instance.nextInput(
+      principal,
+      { ...scope, wait_ms: 20_000 },
+      gone.signal,
+    );
+    polling.catch(() => {});
+    await poll.napping(1);
+    // Input and the leaving together: the worker died as it was queued.
+    poll.queued = true;
+    poll.waiters[0]?.wake();
+    gone.abort();
+    await expect(polling).rejects.toBe(gone.signal.reason);
+    expect(poll.order).toEqual(["armed", "fenced", "asked", "armed"]);
+
+    // A poll that arrives after its caller left reads nothing either.
+    await expect(
+      poll.instance.nextInput(
+        principal,
+        { ...scope, wait_ms: 20_000 },
+        gone.signal,
+      ),
+    ).rejects.toBe(gone.signal.reason);
+    expect(poll.order).toEqual(["armed", "fenced", "asked", "armed", "armed"]);
   });
 
   test("something queued that the fenced read holds back is read every 250 ms, as it always was", async () => {
@@ -3601,7 +3638,11 @@ describe("a conversation call's usage report", () => {
         outcome: replay ? "already_settled" : "settled",
         costUsd: replay
           ? 0
-          : input.priceFor({ unmetered, model: issuedFor }).costUsd,
+          : input.priceFor({
+              unmetered,
+              requestModel: issuedFor,
+              network: "public",
+            }).costUsd,
         unmetered,
         model: issuedFor,
         // Null as a call an older image settled: the answer is read again.
@@ -3687,7 +3728,7 @@ describe("unmetered sessions", () => {
       work: work({
         recordProviderUsageAtomic: async (input) => ({
           outcome: "recorded",
-          ...input.priceFor({ unmetered, requestModel }),
+          ...input.priceFor({ unmetered, requestModel, network: "public" }),
         }),
       }),
       catalog: { connections: {}, repositories: {} },
