@@ -129,6 +129,7 @@ import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, type StallWatch, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
+import { within } from "./within.ts";
 import { AttachLimitError, type WorkspacePreparer } from "./workspace.ts";
 import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
@@ -5382,26 +5383,6 @@ function unknownOutcome(
   },
 ): Settlement {
   return { ...ended, reason, status: "outcome_unknown", synthetic: true };
-}
-
-/** What `promise` settles to within `ms`; undefined if it takes longer. */
-async function within<T>(
-  promise: Promise<T>,
-  ms: number,
-): Promise<T | undefined> {
-  // Settled late or not at all, it is no one's to hear.
-  promise.catch(() => {});
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), Math.max(0, ms));
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /** The gateway could not check the allow: asked again, never read as one. */
