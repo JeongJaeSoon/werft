@@ -22,9 +22,11 @@ import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import {
   assign,
+  type IntegrationJob,
   readJobs,
   runAllReason,
   selectDomains,
+  shardFiles,
 } from "./integration-jobs.ts";
 import { reach } from "./reach.ts";
 import { suiteFiles } from "./test-files.ts";
@@ -96,35 +98,113 @@ export function failedFiles(xml: string): string[] {
   return [...files];
 }
 
-/** One attempt of one integration job and the files it failed. */
-export type JobRun = { job: string; attempt: number; failed: string[] };
+/**
+ * The files a bun junit report names. A file that fails to load (a missing
+ * import, a throw at the top) has no testsuite in it at all.
+ */
+export function reportedFiles(xml: string): string[] {
+  const files = new Set<string>();
+  for (const match of xml.matchAll(
+    /<test(?:suite|case)\b[^>]*?\sfile="([^"]*)"/g,
+  )) {
+    files.add((match[1] ?? "").replaceAll("&amp;", "&"));
+  }
+  return [...files];
+}
+
+/** One planned integration job, `<domain>-<shard>`, and the files it runs. */
+export type PlannedJob = { job: string; files: string[] };
+
+/** The jobs the planned domains run, each with its shard's files. */
+export function plannedJobs(
+  domains: Map<string, string[]>,
+  jobs: IntegrationJob[],
+  planned: string[],
+): PlannedJob[] {
+  return jobs
+    .filter((job) => planned.includes(job.domain))
+    .flatMap((job) =>
+      Array.from({ length: job.shards }, (_, index) => ({
+        job: `${job.domain}-${index + 1}`,
+        files: shardFiles(
+          domains.get(job.domain) ?? [],
+          job.shards,
+          index + 1,
+          job.weights,
+        ),
+      })),
+    );
+}
+
+/**
+ * One attempt of one integration job: the files it failed, and the files it
+ * should have run that its report does not name.
+ */
+export type JobRun = {
+  job: string;
+  attempt: number;
+  failed: string[];
+  unreported?: string[];
+};
+
+/**
+ * The runs of the planned jobs from their reports. A planned job without any
+ * report (timed out, runner lost) left all its files unreported.
+ */
+export function jobRuns(
+  plan: PlannedJob[],
+  reports: { job: string; attempt: number; xml: string }[],
+): JobRun[] {
+  const runs = reports.map(({ job, attempt, xml }) => {
+    const named = new Set(reportedFiles(xml));
+    const files = plan.find((planned) => planned.job === job)?.files ?? [];
+    return {
+      job,
+      attempt,
+      failed: failedFiles(xml),
+      unreported: files.filter((file) => !named.has(file)),
+    };
+  });
+  for (const { job, files } of plan) {
+    if (!runs.some((run) => run.job === job)) {
+      runs.push({ job, attempt: 0, failed: [], unreported: [...files] });
+    }
+  }
+  return runs;
+}
 
 /**
  * The failed files outside the new list. A job's last attempt decides: a file
  * that failed in an earlier attempt and not in the last one is a flake, and
- * counts apart.
+ * counts apart. A file the last attempt left unreported counts as failed.
  */
 export function countFailures(list: ReadonlySet<string>, runs: JobRun[]) {
   const byJob = new Map<string, JobRun[]>();
   for (const run of runs)
     byJob.set(run.job, [...(byJob.get(run.job) ?? []), run]);
   const failed = new Set<string>();
+  const unreported = new Set<string>();
   const earlier = new Set<string>();
+  const lost = (run: JobRun) => [...run.failed, ...(run.unreported ?? [])];
   for (const attempts of byJob.values()) {
     attempts.sort((a, b) => a.attempt - b.attempt);
     const last = attempts.pop();
     if (!last) continue;
     for (const file of last.failed) failed.add(file);
+    for (const file of last.unreported ?? []) unreported.add(file);
+    const lastLost = lost(last);
     for (const run of attempts) {
-      for (const file of run.failed) {
-        if (!last.failed.includes(file)) earlier.add(file);
+      for (const file of lost(run)) {
+        if (!lastLost.includes(file)) earlier.add(file);
       }
     }
   }
-  const flaky = [...earlier].filter((file) => !failed.has(file));
+  const counted = new Set([...failed, ...unreported]);
+  const flaky = [...earlier].filter((file) => !counted.has(file));
   return {
     failed: [...failed].sort(),
-    outside: [...failed].filter((file) => !list.has(file)).sort(),
+    unreported: [...unreported].sort(),
+    outside: [...counted].filter((file) => !list.has(file)).sort(),
     flakyOutside: flaky.filter((file) => !list.has(file)).sort(),
   };
 }
@@ -141,17 +221,21 @@ export type Observation = {
   reduced: number;
   new_only: number;
   failed: number;
+  /** Absent from records written before it was counted. */
+  unreported?: number;
   outside: number;
   flaky_outside: number;
   e2e_failed: number;
   deleted_paths: number;
+  jobs_planned?: number;
+  reports_read?: number;
   outside_files: string[];
   flaky_outside_files: string[];
 };
 
 /** The one line a run's log and summary carry, for grep. */
 export const summaryLine = (o: Observation) =>
-  `select-observe: new=${o.new} old=${o.old} reduced=${o.reduced} new_only=${o.new_only} failed=${o.failed} outside=${o.outside} flaky_outside=${o.flaky_outside} e2e_failed=${o.e2e_failed} deleted_paths=${o.deleted_paths}`;
+  `select-observe: new=${o.new} old=${o.old} reduced=${o.reduced} new_only=${o.new_only} failed=${o.failed} unreported=${o.unreported} outside=${o.outside} flaky_outside=${o.flaky_outside} e2e_failed=${o.e2e_failed} deleted_paths=${o.deleted_paths} jobs_planned=${o.jobs_planned} reports_read=${o.reports_read}`;
 
 function markdown(o: Observation) {
   const files = (title: string, list: string[]) =>
@@ -168,10 +252,12 @@ function markdown(o: Observation) {
     `| fewer than this run | ${o.reduced} |`,
     `| only in the new rule | ${o.new_only} |`,
     `| failed in integration | ${o.failed} |`,
+    `| planned to run, named by no report (counted as failed) | ${o.unreported} |`,
     `| **failed and not in the new rule** | **${o.outside}** |`,
     `| failed in an earlier attempt only, not in the new rule | ${o.flaky_outside} |`,
     `| failed in e2e (not chosen by file) | ${o.e2e_failed} |`,
     `| changed paths the tree no longer has | ${o.deleted_paths} |`,
+    `| integration jobs planned / junit reports read | ${o.jobs_planned} / ${o.reports_read} |`,
     "",
     `The new rule runs: ${o.reason}.`,
     ...files("Failed and not in the new rule", o.outside_files),
@@ -200,7 +286,8 @@ function observe(args: Record<string, string>) {
     join(cwd, ".github/integration-domains.yml"),
     "utf8",
   );
-  const domains = assign(suiteFiles(cwd), readJobs(declaration));
+  const jobs = readJobs(declaration);
+  const domains = assign(suiteFiles(cwd), jobs);
   const planned = JSON.parse(args.domains ?? "[]") as string[];
   const { paths = "", out = "" } = args;
   if (out === "") throw new Error("--out is required");
@@ -227,15 +314,16 @@ function observe(args: Record<string, string>) {
         });
   const old = new Set(planned.flatMap((domain) => domains.get(domain) ?? []));
   const chosen = new Set(list.files);
-  const runs: JobRun[] = artifactReports(
+  const plan = plannedJobs(domains, jobs, planned);
+  const reports = artifactReports(
     args.junit ?? "",
     /^junit-(.+-\d+)-(\d+)$/,
   ).map(({ match, xml }) => ({
     job: match[1] ?? "",
     attempt: Number(match[2]),
-    failed: failedFiles(xml),
+    xml,
   }));
-  const counted = countFailures(chosen, runs);
+  const counted = countFailures(chosen, jobRuns(plan, reports));
   const e2e = new Set(
     artifactReports(args.e2e ?? "", /^e2e-record-\d+$/).flatMap(({ xml }) =>
       failedFiles(xml),
@@ -253,10 +341,13 @@ function observe(args: Record<string, string>) {
     reduced: [...old].filter((file) => !chosen.has(file)).length,
     new_only: [...chosen].filter((file) => !old.has(file)).length,
     failed: counted.failed.length,
+    unreported: counted.unreported.length,
     outside: counted.outside.length,
     flaky_outside: counted.flakyOutside.length,
     e2e_failed: e2e.size,
     deleted_paths: list.deleted.length,
+    jobs_planned: plan.length,
+    reports_read: reports.length,
     outside_files: counted.outside,
     flaky_outside_files: counted.flakyOutside,
   };
@@ -287,11 +378,13 @@ export function summarize(
   const gone = all.filter((o) => o.deleted_paths > 0);
   const kept = all.filter((o) => o.deleted_paths === 0);
   const bad = all.filter((o) => o.outside > 0);
+  const unreported = all.filter((o) => (o.unreported ?? 0) > 0);
   return [
     `select-observe report since ${since}`,
     `runs with a record: ${all.length} (${new Set(all.map((o) => o.pr)).size} pull requests), without: ${runsWithoutRecord}`,
     `failed and not in the new rule (flakes left out): ${sum(all, "outside")} in ${bad.length} runs`,
     `  of which in runs with deleted paths: ${sum(gone, "outside")} (${gone.length} runs); in the others: ${sum(kept, "outside")} (${kept.length} runs)`,
+    `runs with planned files no report named (counted as failed): ${unreported.length} runs, ${sum(unreported, "unreported")} files`,
     `flaked and not in the new rule: ${sum(all, "flaky_outside")}`,
     `failed in e2e: ${sum(all, "e2e_failed")}`,
     `files a run would skip against its domains, in all: ${sum(all, "reduced")}; files only the new rule runs: ${sum(all, "new_only")}`,

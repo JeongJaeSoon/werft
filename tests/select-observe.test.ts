@@ -2,14 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { assign, readJobs } from "../.github/scripts/integration-jobs.ts";
 import {
   countFailures,
   failedFiles,
+  jobRuns,
   newList,
   type Observation,
+  plannedJobs,
+  reportedFiles,
   summarize,
   summaryLine,
 } from "../.github/scripts/select-observe.ts";
+import { suiteFiles } from "../.github/scripts/test-files.ts";
 
 const repo = join(import.meta.dir, "..");
 const script = join(repo, ".github/scripts/select-observe.ts");
@@ -188,6 +193,128 @@ describe("countFailures", () => {
   });
 });
 
+// What `bun test --reporter=junit` 1.4.5 wrote for a.test.ts (a failing test),
+// b.test.ts (imports a module that does not exist), c.test.ts (throws at the
+// top) and d.test.ts (passes): bun counted 3 failures, the report names a and d.
+const LOAD_FAILURES_LEFT_OUT = `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="2" assertions="1" failures="1" skipped="0" time="0.032892">
+  <testsuite name="a.test.ts" file="a.test.ts" tests="1" assertions="1" failures="1" skipped="0" time="0.012023" hostname="runner">
+    <testcase name="a fails" classname="" time="0.003769" file="a.test.ts" line="3" assertions="1">
+      <failure type="AssertionError" message="expect(received).toBe(expected)&#10;&#10;Expected: 2&#10;Received: 1&#10;">AssertionError: expect(received).toBe(expected)&#10;&#10;Expected: 2&#10;Received: 1&#10;&#10;      at a.test.ts:4:13&#10;</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="d.test.ts" file="d.test.ts" tests="1" assertions="0" failures="0" skipped="0" time="0.000088" hostname="runner">
+    <testcase name="d passes" classname="" time="0.000006" file="d.test.ts" line="3" assertions="0" />
+  </testsuite>
+</testsuites>
+`;
+
+describe("unreported files", () => {
+  const shard = ["a.test.ts", "b.test.ts", "c.test.ts", "d.test.ts"];
+
+  test("a bun report names only the files that loaded", () => {
+    expect(reportedFiles(LOAD_FAILURES_LEFT_OUT).sort()).toEqual([
+      "a.test.ts",
+      "d.test.ts",
+    ]);
+    expect(failedFiles(LOAD_FAILURES_LEFT_OUT)).toEqual(["a.test.ts"]);
+  });
+
+  test("a planned file that failed to load counts as failed, and outside when the list lacks it", () => {
+    const result = countFailures(
+      new Set(["a.test.ts", "d.test.ts"]),
+      jobRuns(
+        [{ job: "db-1", files: shard }],
+        [{ job: "db-1", attempt: 1, xml: LOAD_FAILURES_LEFT_OUT }],
+      ),
+    );
+    expect(result.failed).toEqual(["a.test.ts"]);
+    expect(result.unreported).toEqual(["b.test.ts", "c.test.ts"]);
+    expect(result.outside).toEqual(["b.test.ts", "c.test.ts"]);
+  });
+
+  test("a planned job with no report counts every file it runs", () => {
+    const result = countFailures(
+      new Set(),
+      jobRuns(
+        [
+          { job: "db-1", files: shard },
+          { job: "api-1", files: ["x.test.ts", "y.test.ts"] },
+        ],
+        [{ job: "db-1", attempt: 1, xml: LOAD_FAILURES_LEFT_OUT }],
+      ),
+    );
+    expect(result.unreported).toEqual([
+      "b.test.ts",
+      "c.test.ts",
+      "x.test.ts",
+      "y.test.ts",
+    ]);
+    expect(result.outside).toEqual([
+      "a.test.ts",
+      "b.test.ts",
+      "c.test.ts",
+      "x.test.ts",
+      "y.test.ts",
+    ]);
+  });
+
+  test("a file left out of an earlier attempt and named in the last is a flake", () => {
+    const passed = `<testsuite name="b.test.ts" file="b.test.ts"><testcase name="b" file="b.test.ts" /></testsuite>`;
+    const result = countFailures(
+      new Set(),
+      jobRuns(
+        [{ job: "db-1", files: ["b.test.ts"] }],
+        [
+          { job: "db-1", attempt: 1, xml: "<testsuites></testsuites>" },
+          { job: "db-1", attempt: 2, xml: passed },
+        ],
+      ),
+    );
+    expect(result.unreported).toEqual([]);
+    expect(result.outside).toEqual([]);
+    expect(result.flakyOutside).toEqual(["b.test.ts"]);
+  });
+
+  test("the planned jobs run the files `integration-jobs.ts files` gives each shard", async () => {
+    const jobs = readJobs(declaration);
+    const plan = plannedJobs(assign(suiteFiles(repo), jobs), jobs, [
+      "db",
+      "sessions",
+    ]);
+    expect(plan.map(({ job }) => job)).toEqual([
+      "db-1",
+      "db-2",
+      "db-3",
+      "sessions-1",
+      "sessions-2",
+    ]);
+    for (const [domain, shard] of [
+      ["db", "3"],
+      ["sessions", "2"],
+    ] as const) {
+      const child = Bun.spawn(
+        [
+          "bun",
+          join(repo, ".github/scripts/integration-jobs.ts"),
+          "files",
+          domain,
+          shard,
+        ],
+        { stderr: "pipe", stdout: "pipe" },
+      );
+      const listed = (await new Response(child.stdout).text())
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.replace(/^\.\//, ""));
+      expect(await child.exited).toBe(0);
+      expect(
+        plan.find(({ job }) => job === `${domain}-${shard}`)?.files,
+      ).toEqual(listed);
+    }
+  });
+});
+
 describe("observe", () => {
   const write = async (root: string, path: string, text: string) => {
     await mkdir(dirname(join(root, path)), { recursive: true });
@@ -195,6 +322,9 @@ describe("observe", () => {
   };
 
   test("reads the reports of a run and writes the record and the summary line", async () => {
+    const dbFiles =
+      assign(suiteFiles(repo), readJobs(declaration)).get("db")?.length ?? 0;
+    expect(dbFiles).toBeGreaterThan(3);
     const root = await mkdtemp(join(tmpdir(), "select-observe-"));
     try {
       // A `.github` path runs every domain, so no reach is computed; the
@@ -271,10 +401,16 @@ describe("observe", () => {
         sha: "abc",
         old_domains: ["db"],
         failed: 2,
+        // The last db-1 report names none of its files and db-2, db-3 sent
+        // none: every db file. The `.github` path runs them all, so none
+        // of them is outside.
+        unreported: dbFiles,
         outside: 1,
         flaky_outside: 1,
         e2e_failed: 1,
         deleted_paths: 1,
+        jobs_planned: 3,
+        reports_read: 4,
         outside_files: ["tests/other-gone.test.ts"],
         flaky_outside_files: ["tests/not-a-suite.test.ts"],
       });
@@ -338,19 +474,25 @@ describe("summarize", () => {
           outside_files: ["b.test.ts", "c.test.ts"],
         }),
         run({ run_id: 3, pr: 2, flaky_outside: 4, e2e_failed: 1 }),
+        run({ run_id: 4, pr: 3, unreported: 7 }),
+        run({ run_id: 5, pr: 3, unreported: 0 }),
       ],
       6,
       "2026-12-12",
     );
     expect(text).toContain("since 2026-12-12");
     expect(text).toContain(
-      "runs with a record: 3 (2 pull requests), without: 6",
+      "runs with a record: 5 (3 pull requests), without: 6",
     );
     expect(text).toContain(
       "failed and not in the new rule (flakes left out): 3 in 2 runs",
     );
     expect(text).toContain(
-      "of which in runs with deleted paths: 2 (1 runs); in the others: 1 (2 runs)",
+      "of which in runs with deleted paths: 2 (1 runs); in the others: 1 (4 runs)",
+    );
+    // Runs 1 to 3 are records from before the count, without the field.
+    expect(text).toContain(
+      "runs with planned files no report named (counted as failed): 1 runs, 7 files",
     );
     expect(text).toContain("flaked and not in the new rule: 4");
     expect(text).toContain("failed in e2e: 1");

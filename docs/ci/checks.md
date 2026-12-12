@@ -119,8 +119,9 @@ PR의 merge를 막지 않는다. 경로가 닿는 PR에서 돌고, 일부는 밤
 
 `ci.yml`의 `select-observe` job은 PR에서 integration과 e2e가 끝난 뒤 돈다. 시험 파일마다 닿는 파일을 따라가서 "이 PR이면 돌릴 시험 파일"을 새로 계산하고, 이 run에서 실제로 실패한 파일 가운데 그 목록에 없는 것을 센다. 선택은 바꾸지 않는다. 어떤 gate도 이 job을 기다리지 않고, 실패해도 run을 빨강으로 만들지 않는다(빨간 PR run은 main이 재사용하지 못한다).
 
-- 결과는 job summary와 artifact `select-observe-<시도>`(30일)에 남는다. 한 줄 꼴은 `select-observe: new=… old=… reduced=… new_only=… failed=… outside=… flaky_outside=… e2e_failed=… deleted_paths=…`다.
-- `outside`는 마지막 시도에서 실패했고 새 목록에 없는 파일 수다. 같은 job의 앞 시도에서만 실패한 파일은 `flaky_outside`로 따로 센다. e2e 파일은 파일 단위 선택 대상이 아니라서 `e2e_failed`로만 적는다.
+- 결과는 job summary와 artifact `select-observe-<시도>`(30일)에 남는다. 한 줄 꼴은 `select-observe: new=… old=… reduced=… new_only=… failed=… unreported=… outside=… flaky_outside=… e2e_failed=… deleted_paths=… jobs_planned=… reports_read=…`다.
+- `unreported`는 계획된 integration job이 돌렸어야 할 파일(`integration-jobs.ts files <domain> <shard>`와 같은 계산) 가운데 그 job의 마지막 시도 junit 보고서에 없는 파일 수다. bun은 불러오기에 실패한 파일(없는 모듈 import, 맨 위 throw)을 보고서에 적지 않고, 시간 초과나 runner 오류로 끝난 job은 보고서가 없다. 이런 파일은 실패로 센다. `jobs_planned`와 `reports_read`로 보고서가 얼마나 왔는지 본다.
+- `outside`는 마지막 시도에서 실패했거나 보고서에 없고(`unreported`), 새 목록에 없는 파일 수다. 같은 job의 앞 시도에서만 실패한 파일은 `flaky_outside`로 따로 센다. e2e 파일은 파일 단위 선택 대상이 아니라서 `e2e_failed`로만 적는다.
 - `deleted_paths`는 PR이 지운 경로 수다. 지운 경로는 따라갈 수 없어서 옛 선언 규칙으로 도메인을 고른다. 이 값이 0이 아닌 run은 `outside`가 작게 나올 수 있다.
 - 최근 3일을 한 번에 본다: `bun .github/scripts/select-observe.ts report --days 3`(`gh` 로그인이 필요하다).
 - 이 값이 흔들림을 빼고 3일 동안 0이어야 다음 단계(선택을 계산으로 바꾸기)로 간다.
