@@ -3535,7 +3535,7 @@ export interface paths {
         put?: never;
         /**
          * Network access: allow or return a request
-         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `allow` with `scope` `workspace` adds one allowed address for the whole workspace; `agent` adds one for each agent that asked. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (`credential_route_host`, `trace_collector_host`, `address_not_allowed`, `private_address_unacknowledged` without `acknowledge_private: true`, `unreachable`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. `return` closes it with `reason`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 `request_closed`. Writes a `decide_egress_request` receipt, and an `allow_egress_destination` one for each address added.
+         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `allow` with `scope` `workspace` adds one allowed address for the whole workspace; `agent` adds one for each agent that asked and is not archived, and is 409 `requesters_archived` with the request left open when every one is. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (`credential_route_host`, `trace_collector_host`, `address_not_allowed`, `private_address_unacknowledged` without `acknowledge_private: true`, `unreachable`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. `return` closes it with `reason`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 `request_closed`. Writes a `decide_egress_request` receipt, and an `allow_egress_destination` one for each address added.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -41826,7 +41826,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `request_closed`: it was already allowed or returned. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `request_closed`: it was already allowed or returned. `requesters_archived`: `scope` `agent`, and every agent that asked is archived; allow it for the workspace or return it. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

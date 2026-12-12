@@ -57,13 +57,18 @@ class Refused extends Error {
 
 /**
  * The requests `where` picks, the latest asked first, each with the agents'
- * asks (only `agentId`'s when given) and the latest earlier request for the
- * same address that was returned.
+ * asks and the latest earlier request for the same address that was
+ * returned. With `agentId`, only that agent's ask, and only a returned
+ * request that agent asked: another agent's reason is not its admins' to read.
  */
 async function readRequests(
   db: Database,
   input: { workspaceId: string; where: SQL; agentId?: string; limit: number },
 ): Promise<{ items: EgressAllowRequest[]; rows: RequestRow[] }> {
+  const askedByAgent =
+    input.agentId === undefined
+      ? sql``
+      : sql`AND EXISTS (SELECT 1 FROM ${egressAllowRequestAgents} pa WHERE pa.request_id = p.id AND pa.agent_id = ${input.agentId}::uuid)`;
   const rows = rowsOf<RequestRow>(
     await db
       .execute(
@@ -80,7 +85,7 @@ async function readRequests(
           SELECT p.id, p.reason, p.decided_at FROM ${egressAllowRequests} p
           WHERE p.workspace_id = r.workspace_id AND p.host = r.host
             AND p.port = r.port AND p.state = 'returned' AND p.id <> r.id
-            AND p.created_at <= r.created_at
+            AND p.created_at <= r.created_at ${askedByAgent}
           ORDER BY p.decided_at DESC, p.id DESC
           LIMIT 1
         ) lr ON true
@@ -446,8 +451,18 @@ export function createPostgresEgressAllowRequestStore(
           const askers = (await agentIdsOf(tx, [request.id])).map(
             (ask) => ask.agentId,
           );
+          // An archived agent that asked gets no row; with no agent left the
+          // request stays open for the whole workspace or a return.
+          let rowsFor: (string | null)[] = [null];
+          if (input.scope === "agent") {
+            const live = await unarchivedAgents(tx, ws, askers);
+            rowsFor = askers.filter((agentId) => live.has(agentId));
+            if (rowsFor.length === 0) {
+              return { outcome: "requesters_archived" as const };
+            }
+          }
           const destinationIds: string[] = [];
-          for (const agentId of input.scope === "workspace" ? [null] : askers) {
+          for (const agentId of rowsFor) {
             const added = await addEgressDestination(tx, {
               principal: input.principal,
               actorUserId: input.actorUserId,

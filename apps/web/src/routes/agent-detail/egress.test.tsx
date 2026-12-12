@@ -210,6 +210,27 @@ describe("asking the workspace admins to allow a refused address", () => {
     ).toEqual(["old.example.com:443 허용 요청"]);
   });
 
+  test("a state this console does not know shows as sent, and the screen stays up", async () => {
+    // Production only warns on a value the contract does not list.
+    renderAt(
+      ACCESS,
+      refusedRoutes([
+        {
+          ...asked("api.other.com", 8443, "open"),
+          state: "withdrawn" as "open",
+        },
+      ]),
+      "ko",
+      "warn",
+    );
+    const refused = await section("막힌 주소");
+    const rows = within(
+      await within(refused).findByRole("list", { name: "막힌 주소" }),
+    ).getAllByRole("listitem");
+    await waitForText(rows[0], "withdrawn");
+    expect(rows[1]?.textContent).toContain("docs.example.com:443");
+  });
+
   test("the ask carries the line's host and port and the note; the line then reads as requested", async () => {
     let requests: ReturnType<typeof asked>[] = [];
     const { api } = renderAt(ACCESS, {

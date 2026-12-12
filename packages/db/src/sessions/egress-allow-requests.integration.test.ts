@@ -144,3 +144,117 @@ integration("asking for one address at once on PostgreSQL", () => {
     }
   });
 });
+
+integration("an ask racing a decision on PostgreSQL", () => {
+  let database: TempDatabase;
+  let pool: Pool;
+  let db: NodePgDatabase<typeof schema>;
+  const asDb = () => db as unknown as Database;
+  const workspaceId = crypto.randomUUID();
+  const userId = crypto.randomUUID();
+  const agentIds: string[] = [];
+  const HOST = "race.example.com";
+
+  beforeAll(async () => {
+    database = await createTempDatabase({ prefix: "vl3283_race" });
+    pool = new Pool({ connectionString: database.url, max: 8 });
+    db = drizzle(pool, { schema });
+    const slug = `ws-${workspaceId.slice(0, 8)}`;
+    await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
+    await db
+      .insert(users)
+      .values({ id: userId, email: "vl@example.com", displayName: "vl" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    for (let n = 0; n < 2; n += 1) {
+      const releaseId = await makeFixtureRelease(asDb(), { workspaceId });
+      const { rows } = await pool.query<{ agent_id: string }>(
+        "SELECT agent_id FROM agent_releases WHERE id = $1",
+        [releaseId],
+      );
+      const agentId = rows[0]?.agent_id;
+      if (agentId === undefined) throw new Error("no fixture agent");
+      agentIds.push(agentId);
+      const sessionId = crypto.randomUUID();
+      await pool.query(
+        `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
+        [sessionId, workspaceId, releaseId],
+      );
+      const attemptId = `att_${crypto.randomUUID()}`;
+      await pool.query(
+        "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+        [attemptId, sessionId],
+      );
+      const turn = await pool.query<{ id: number }>(
+        "INSERT INTO turns (session_id, sequence, message, status, attempt_id) VALUES ($1, 1, 'hi', 'completed', $2) RETURNING id",
+        [sessionId, attemptId],
+      );
+      await pool.query(
+        "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port) VALUES ($1, $2, $3, $4, $5, 443)",
+        [crypto.randomUUID(), sessionId, attemptId, turn.rows[0]?.id, HOST],
+      );
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+    await database.drop();
+  });
+
+  const ask = (agentId: string) =>
+    createPostgresEgressAllowRequestStore(asDb()).create({
+      principal: callerFor(
+        {
+          kind: "user",
+          id: userId,
+          workspace_id: workspaceId,
+          role: "admin",
+          scopes: [...scopesForRole("admin")],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      ),
+      actorUserId: userId,
+      workspaceId,
+      agentId,
+      host: HOST,
+      port: 443,
+      note: null,
+    });
+
+  test("VLR an ask that waits on a request being allowed lands on a new request, not the allowed one", async () => {
+    const [a1, a2] = agentIds;
+    if (a1 === undefined || a2 === undefined) throw new Error("no agents");
+    const first = await ask(a1);
+    if (first.outcome !== "created") throw new Error(first.outcome);
+    const requestId = first.request.id;
+    const decider = await pool.connect();
+    await decider.query("BEGIN");
+    await decider.query(
+      "SELECT id FROM egress_allow_requests WHERE id = $1 FOR UPDATE",
+      [requestId],
+    );
+    const pending = ask(a2);
+    let waiting = 0;
+    for (let i = 0; i < 100 && waiting === 0; i += 1) {
+      await Bun.sleep(20);
+      const { rows } = await pool.query<{ n: string }>(
+        "SELECT count(*)::text AS n FROM pg_locks WHERE NOT granted",
+      );
+      waiting = Number(rows[0]?.n ?? 0);
+    }
+    expect(waiting).toBeGreaterThan(0);
+    await decider.query(
+      "UPDATE egress_allow_requests SET state = 'allowed', scope = 'agent', decided_by_user_id = $2, decided_at = now() WHERE id = $1",
+      [requestId, userId],
+    );
+    await decider.query("COMMIT");
+    decider.release();
+    const second = await pending;
+    expect(second.outcome).toBe("created");
+    const asksOnAllowed = await pool.query<{ agent_id: string }>(
+      "SELECT agent_id FROM egress_allow_request_agents WHERE request_id = $1",
+      [requestId],
+    );
+    expect(asksOnAllowed.rows.map((row) => row.agent_id)).toEqual([a1]);
+  });
+});

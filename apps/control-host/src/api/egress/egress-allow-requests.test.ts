@@ -478,9 +478,49 @@ describe("deciding a request", () => {
   test("[보안] one transaction: a row refused inside leaves the request open, no row and no receipt", async () => {
     const { request } = await ask(agentAdmin(), agentsOf.a1);
     await ask(admin(), agentsOf.a2);
-    // a2 is archived after it asked: its row is refused after a1's was added.
+    // a2's row fails after a1's was added.
+    await pool.exec(`
+      CREATE FUNCTION refuse_second_row() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.agent_id = '${agentsOf.a2}'::uuid THEN
+          RAISE EXCEPTION 'refused inside the decision';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_second_row BEFORE INSERT ON workspace_egress_destinations
+        FOR EACH ROW EXECUTE FUNCTION refuse_second_row();
+    `);
+    await expect(
+      requests.decide(admin(), request.id, {
+        decision: "allow",
+        scope: "agent",
+      }),
+    ).rejects.toThrow('insert into "workspace_egress_destinations"');
+    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
+    expect(await rows()).toEqual([]);
+    expect(await receipts("allow_egress_destination")).toEqual([]);
+    expect(await receipts("decide_egress_request")).toEqual([]);
+  });
+
+  test("[PM] for the agents that asked: an archived one is skipped, the others get their row and the request closes", async () => {
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    await ask(admin(), agentsOf.a2);
     await pool.query("UPDATE agents SET status = 'archived' WHERE id = $1", [
       agentsOf.a2,
+    ]);
+    const decided = await requests.decide(admin(), request.id, {
+      decision: "allow",
+      scope: "agent",
+    });
+    expect(decided).toMatchObject({ state: "allowed", scope: "agent" });
+    expect((await rows()).map((row) => row.agent_id)).toEqual([agentsOf.a1]);
+    expect(await receipts("allow_egress_destination")).toHaveLength(1);
+  });
+
+  test("[PM] for the agents that asked when every one is archived: 409 requesters_archived, the request open, no row", async () => {
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    await pool.query("UPDATE agents SET status = 'archived' WHERE id = $1", [
+      agentsOf.a1,
     ]);
     expect(
       await refusal(
@@ -489,10 +529,9 @@ describe("deciding a request", () => {
           scope: "agent",
         }),
       ),
-    ).toEqual({ code: "NOT_FOUND", reason: "agent_not_found" });
+    ).toEqual({ code: "REVISION_CONFLICT", reason: "requesters_archived" });
     expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
     expect(await rows()).toEqual([]);
-    expect(await receipts("allow_egress_destination")).toEqual([]);
     expect(await receipts("decide_egress_request")).toEqual([]);
   });
 
@@ -710,5 +749,81 @@ describe("reading requests", () => {
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined);
     expect(seen).toEqual(["api.example.com:443", "docs.example.com:8443"]);
+  });
+
+  test("[VL1] an agent's admin reads only the requests that agent asked", async () => {
+    await ask(agentAdmin(), agentsOf.a1, "docs.example.com", 8443);
+    await ask(admin(), agentsOf.a2);
+    const mine = await requests.listOfAgent(agentAdmin(), agentsOf.a1, {
+      limit: 50,
+    });
+    expect(mine.items.map((one) => `${one.host}:${one.port}`)).toEqual([
+      "docs.example.com:8443",
+    ]);
+  });
+
+  test("[VL2][보안] another workspace's returned request is never this one's last_returned", async () => {
+    const { rows: rel } = await pool.query<{ id: string }>(
+      "SELECT id FROM agent_releases WHERE agent_id = $1",
+      [agentsOf.b1],
+    );
+    await refused(ws.b, rel[0]?.id ?? "", [["api.example.com", 443, 7]]);
+    const theirs = await ask(adminB(), agentsOf.b1);
+    await requests.decide(adminB(), theirs.request.id, {
+      decision: "return",
+      reason: "b-only reason",
+    });
+    const mine = await ask(agentAdmin(), agentsOf.a1);
+    expect(mine.request.last_returned).toBeNull();
+    const listed = await requests.list(admin(), { state: "open", limit: 50 });
+    expect(listed.items[0]?.last_returned).toBeNull();
+  });
+
+  test("[PM N1] an agent's admin sees last_returned only for a request that agent asked; a workspace admin sees every one", async () => {
+    const theirs = await ask(admin(), agentsOf.a2);
+    const returned = await requests.decide(admin(), theirs.request.id, {
+      decision: "return",
+      reason: "a2-only reason",
+    });
+    const mine = await ask(agentAdmin(), agentsOf.a1);
+    expect(mine.outcome).toBe("created");
+    expect(mine.request.last_returned).toBeNull();
+    const ofA1 = await requests.listOfAgent(agentAdmin(), agentsOf.a1, {
+      limit: 50,
+    });
+    expect(ofA1.items.map((one) => one.last_returned)).toEqual([null]);
+    const listed = await requests.list(admin(), { state: "open", limit: 50 });
+    expect(listed.items.map((one) => one.last_returned)).toEqual([
+      {
+        id: theirs.request.id,
+        reason: "a2-only reason",
+        decided_at: returned.decided_at ?? "",
+      },
+    ]);
+  });
+});
+
+describe("the store's own manager check", () => {
+  test("[VL3] the store refuses a return and a return-all by someone no longer a manager", async () => {
+    const made = await ask(agentAdmin(), agentsOf.a1);
+    const store = createPostgresEgressAllowRequestStore(db);
+    expect(
+      await store.return({
+        principal: member(),
+        actorUserId: people.member,
+        workspaceId: ws.a,
+        id: made.request.id,
+        reason: "x",
+      }),
+    ).toEqual({ outcome: "actor_inactive" });
+    expect(
+      await store.returnOpen({
+        principal: member(),
+        actorUserId: people.member,
+        workspaceId: ws.a,
+        reason: "x",
+      }),
+    ).toEqual({ outcome: "actor_inactive" });
+    expect((await states()).map((one) => one.state)).toEqual(["open"]);
   });
 });

@@ -92,7 +92,10 @@ export function RequestState({
               : "gray"
         }
       >
-        {t(STATES[request.state])}
+        {/* A state from a newer server shows as sent. */}
+        {Object.hasOwn(STATES, request.state)
+          ? t(STATES[request.state])
+          : request.state}
       </Badge>
       {request.state === "returned" && request.reason !== null ? (
         <Text as="span" variant="meta">

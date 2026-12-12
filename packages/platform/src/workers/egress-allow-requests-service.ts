@@ -242,6 +242,12 @@ export function createEgressAllowRequestService(
           throw ACTOR_INACTIVE();
         case "agent_not_found":
           throw AGENT_NOT_FOUND();
+        case "requesters_archived":
+          throw refused(
+            "REVISION_CONFLICT",
+            "requesters_archived",
+            "Every agent that asked for this address is archived, so there is no agent to allow it for. Allow it for the whole workspace, or return it",
+          );
         default:
           return allowed.request;
       }

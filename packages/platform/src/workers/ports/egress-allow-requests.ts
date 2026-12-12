@@ -49,8 +49,10 @@ export type EgressAllowRequestStore = {
   }): Promise<(EgressAllowRequestPage & { openCount: number }) | null>;
   /**
    * Allows an open request in one transaction: the allowed addresses (one
-   * for the workspace, or one per agent that asked), the request closed and
-   * its receipt; any refusal leaves all of it as it was.
+   * for the workspace, or one per agent that asked and is not archived), the
+   * request closed and its receipt; any refusal leaves all of it as it was.
+   * For the agents when every one that asked is archived:
+   * requesters_archived, and the request stays open.
    */
   allow(
     input: EgressDestinationChange & {
@@ -62,7 +64,12 @@ export type EgressAllowRequestStore = {
   ): Promise<
     | { outcome: "allowed"; request: EgressAllowRequest }
     | {
-        outcome: "not_found" | "closed" | "actor_inactive" | "agent_not_found";
+        outcome:
+          | "not_found"
+          | "closed"
+          | "actor_inactive"
+          | "agent_not_found"
+          | "requesters_archived";
       }
   >;
   /** Returns an open request with a reason, and its receipt. */

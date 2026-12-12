@@ -63,6 +63,8 @@ export const networkAccessKo = {
     "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
   "networkAccess.error.request_closed":
     "이미 허용했거나 돌려보낸 요청입니다. 목록을 새로 읽었습니다.",
+  "networkAccess.error.requesters_archived":
+    "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 돌려보내세요. 요청은 열린 채 남았습니다.",
   "networkAccess.tab.requests": "요청",
   "networkAccess.requests.description":
     "에이전트 관리자가 막힌 주소를 허용해 달라고 보낸 요청입니다. 같은 주소의 요청은 한 줄로 모입니다. 허용하면 주소를 더할 때와 같은 판정을 다시 거칩니다.",
@@ -171,6 +173,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Refused in {count} turns · first {first} · last {last}",
   "networkAccess.error.request_closed":
     "This request was already allowed or returned. The list has been read again.",
+  "networkAccess.error.requesters_archived":
+    "Every agent that asked is archived, so there is no agent to allow it for. Allow it for the whole workspace, or return it. The request is still open.",
   "networkAccess.tab.requests": "Requests",
   "networkAccess.requests.description":
     "Requests from agent admins to allow an address their agent was refused. Requests for the same address are gathered on one line. Allowing one judges the address again, as adding it does.",
@@ -280,6 +284,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
   "networkAccess.error.request_closed":
     "この申請はすでに許可または差し戻されています。一覧を読み直しました。",
+  "networkAccess.error.requesters_archived":
+    "申請したエージェントがすべてアーカイブされているため、エージェントごとに許可する先がありません。ワークスペース全体に許可するか、差し戻してください。申請は未処理のまま残っています。",
   "networkAccess.tab.requests": "申請",
   "networkAccess.requests.description":
     "エージェントの管理者が、拒否されたアドレスの許可を求めた申請です。同じアドレスの申請は 1 行にまとまります。許可すると、アドレスを追加するときと同じ判定をもう一度行います。",

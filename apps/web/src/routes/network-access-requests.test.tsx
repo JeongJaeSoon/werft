@@ -198,6 +198,33 @@ describe("허용 요청 탭", () => {
     ]);
   });
 
+  test("[PM] 요청한 에이전트가 모두 보관되면 까닭과 다음 걸음을 창에 알린다", async () => {
+    renderAt(PAGE, {
+      ...routes([OPEN]),
+      [`POST ${DECISION}`]: () =>
+        apiError(409, "REVISION_CONFLICT", "archived", false, {
+          reason_code: "requesters_archived",
+        }),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "적용 범위" }),
+      "agent",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    expect(
+      await within(dialog).findByText(
+        "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 돌려보내세요. 요청은 열린 채 남았습니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("돌려보내기는 적은 이유를 보내고, 모두 돌려보내기는 열린 요청 전부를 한 이유로 보낸다", async () => {
     const RETURN_OPEN = `${REQUESTS}/return-open`;
     const { api } = renderAt(PAGE, {

@@ -53,6 +53,7 @@ const REFUSALS = {
   agent_not_found: "networkAccess.error.agent_not_found",
   web_session_required: "networkAccess.error.web_session_required",
   request_closed: "networkAccess.error.request_closed",
+  requesters_archived: "networkAccess.error.requesters_archived",
 } as const satisfies Record<string, MessageKey>;
 
 type Shown = "open" | "closed";
