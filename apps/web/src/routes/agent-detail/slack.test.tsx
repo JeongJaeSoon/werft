@@ -4322,11 +4322,22 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
               answer: "no_reply",
               proposal: { effect: "open_work", state: null, result: null },
             },
+            {
+              ...first,
+              id: "00000000-0000-4000-8000-0000000000b3",
+              answer: "no_reply",
+              proposal: {
+                effect: "proposed",
+                state: "expired",
+                result: "ignored",
+              },
+            },
           ],
           proposals: {
-            count: 3,
+            count: 4,
             results: [
               { result: "completed", count: 1 },
+              { result: "ignored", count: 1 },
               { result: "expired", count: 1 },
             ],
           },
@@ -4334,12 +4345,15 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     });
     const recent = await screen.findByRole("table", { name: "최근 판단" });
     expect(within(recent).getByText("작업 제안 · 완료됨")).toBeDefined();
+    expect(within(recent).getByText("작업 제안 · 무시됨")).toBeDefined();
     expect(
       within(recent).getByText("작업 제안 · 진행 중인 작업이 있어 내지 않음"),
     ).toBeDefined();
     expect(within(recent).queryByText("답하지 않기로 정함")).toBeNull();
     expect(
-      screen.getByText("최근 7일 작업 제안 3건 · 완료됨 1건 · 만료됨 1건"),
+      screen.getByText(
+        "최근 7일 작업 제안 4건 · 완료됨 1건 · 무시됨 1건 · 만료됨 1건",
+      ),
     ).toBeDefined();
   });
 
@@ -4360,7 +4374,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
                 proposal: {
                   effect: "proposed",
                   state: "expired",
-                  result: "ignored",
+                  result: "some_new_result",
                 },
               },
             ],
@@ -4386,7 +4400,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
               count: 2,
               results: [
                 { result: "completed", count: 1 },
-                { result: "ignored", count: 1 },
+                { result: "some_new_result", count: 1 },
               ],
             },
           }),
@@ -4396,7 +4410,9 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     );
     await screen.findByRole("table", { name: "최근 판단" });
     expect(
-      screen.getByText("최근 7일 작업 제안 2건 · 완료됨 1건 · ignored 1건"),
+      screen.getByText(
+        "최근 7일 작업 제안 2건 · 완료됨 1건 · some_new_result 1건",
+      ),
     ).toBeDefined();
   });
 
