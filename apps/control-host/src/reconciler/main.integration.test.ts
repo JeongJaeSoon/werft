@@ -88,7 +88,6 @@ integration("reconciler process on PostgreSQL", () => {
         env: {
           ...inherited,
           DATABASE_URL: database.url,
-          RECONCILER_BATCH_SIZE: "10",
           RECONCILER_DRY_RUN: "false",
           ...extra,
         },

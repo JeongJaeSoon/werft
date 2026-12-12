@@ -14,6 +14,29 @@ import type { CheckpointFence } from "./checkpoint-store.ts";
 
 export type CheckpointOutputObject = { key: string; bytes: number };
 
+export type CheckpointFileChangeRecord = {
+  readonly additions: number | null;
+  readonly binary: boolean;
+  readonly deletions: number | null;
+  readonly path: string;
+  readonly previousPath: string | null;
+  readonly untracked: boolean;
+};
+
+/**
+ * What a revision changed against `baseRevision`, the revision it was built
+ * on (null or CHECKPOINT_ROOT_PARENT for one that starts a history, counted
+ * against the branch the session cloned). The commit records it only when
+ * the revision it records as the parent is that same one.
+ */
+export type CheckpointChanges = {
+  readonly additions: number;
+  readonly baseRevision: number | null;
+  readonly deletions: number;
+  readonly files: readonly CheckpointFileChangeRecord[];
+  readonly filesChanged: number;
+};
+
 // Two paths with the same content share one object, so one row per key.
 export function checkpointOutputObjects(
   outputs: readonly CheckpointOutput[] | undefined,
@@ -48,8 +71,10 @@ export type CheckpointVerdict =
   // `outputs`: the stored output objects it names, inherited ones included;
   // finalize records them beside its row, and `outputsDigest` on it.
   // `runtime`: the manifest's fingerprint, recorded on its row.
+  // `changes`: what it changed, recorded on its row when counted.
   | {
       status: "verified";
+      changes?: CheckpointChanges;
       outputs?: readonly CheckpointOutputObject[];
       outputsDigest?: string | null;
       runtime?: RuntimeFingerprint;
@@ -128,22 +153,15 @@ export function serviceCheckpointVerifier(service: {
       const outputs = checkpointOutputObjects(verdict.manifest.outputs);
       const outputsDigest = checkpointOutputsDigest(verdict.manifest.outputs);
       const { runtime } = verdict.manifest;
-      return verdict.versionsHeld === true
-        ? {
-            status: "verified",
-            outputs,
-            outputsDigest,
-            runtime,
-            transcriptBytes: bytes,
-            versionsHeld: true,
-          }
-        : {
-            status: "verified",
-            outputs,
-            outputsDigest,
-            runtime,
-            transcriptBytes: bytes,
-          };
+      return {
+        status: "verified",
+        ...(verdict.changes === undefined ? {} : { changes: verdict.changes }),
+        outputs,
+        outputsDigest,
+        runtime,
+        transcriptBytes: bytes,
+        ...(verdict.versionsHeld === true ? { versionsHeld: true } : {}),
+      };
     },
   };
 }

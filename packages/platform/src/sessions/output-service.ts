@@ -1,4 +1,8 @@
-import type { ListSessionOutputsResponse } from "@werft-ai/contracts";
+import type {
+  ListSessionCheckpointsQuery,
+  ListSessionCheckpointsResponse,
+  ListSessionOutputsResponse,
+} from "@werft-ai/contracts";
 import type { StoredOutput } from "@werft-ai/runtime-core";
 import {
   type Caller,
@@ -16,19 +20,37 @@ export interface SessionOutputSource {
   openOutput(sessionId: string, path: string): Promise<SessionOutputBodyResult>;
 }
 
+/** A session id `getSession` showed the caller; the source reads no other. */
+export type ReadableSessionId = string & {
+  readonly __brand: "ReadableSessionId";
+};
+
+export interface CheckpointHistorySource {
+  /** Null when the session is gone; a cursor it did not issue throws. */
+  listCheckpoints(
+    sessionId: ReadableSessionId,
+    query: ListSessionCheckpointsQuery,
+  ): Promise<ListSessionCheckpointsResponse | null>;
+}
+
 /**
- * The `out/` files a session's latest committed checkpoint lists, and their
- * bytes. Whoever may read the session may read them, and is refused exactly
- * as `getSession` would refuse them.
+ * What a session's checkpoints hold: the `out/` files its latest committed
+ * checkpoint lists and their bytes, and every checkpoint with what it
+ * changed. Whoever may read the session may read them, and is refused
+ * exactly as `getSession` would refuse them.
  */
 export function createSessionOutputService(deps: {
   sessions: Pick<SessionService, "getSession">;
-  source: SessionOutputSource;
+  source: SessionOutputSource & CheckpointHistorySource;
 }) {
   const { sessions, source } = deps;
 
-  async function requireReadable(actor: Caller, sessionId: string) {
+  async function requireReadable(
+    actor: Caller,
+    sessionId: string,
+  ): Promise<ReadableSessionId> {
     await sessions.getSession(actor, sessionId);
+    return sessionId as ReadableSessionId;
   }
 
   function unavailable(reason: string): never {
@@ -82,6 +104,17 @@ export function createSessionOutputService(deps: {
         throw NOT_FOUND();
       }
       return { body: opened.body, output: opened.output };
+    },
+
+    async listCheckpoints(
+      actor: Caller,
+      sessionId: string,
+      query: ListSessionCheckpointsQuery,
+    ): Promise<ListSessionCheckpointsResponse> {
+      const readable = await requireReadable(actor, sessionId);
+      const listed = await source.listCheckpoints(readable, query);
+      if (listed === null) throw NOT_FOUND();
+      return listed;
     },
   };
 }
