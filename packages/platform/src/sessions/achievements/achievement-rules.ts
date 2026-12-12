@@ -37,9 +37,6 @@ const conflict = (reasonCode: string, message: string, extra = {}) =>
     ...extra,
   });
 
-const TYPE_IN_USE = () =>
-  conflict("type_in_use", "Another rule in use already counts this type");
-
 const UNKNOWN = {
   unknown_category: () =>
     new SessionServiceError(
@@ -64,12 +61,55 @@ const UNKNOWN = {
     ),
 };
 
-const RULE_LIMIT = () =>
-  conflict(
-    "limit_reached",
-    `A workspace has at most ${ACHIEVEMENT_RULE_LIMIT} rules in use`,
-    { limit: ACHIEVEMENT_RULE_LIMIT },
-  );
+// What each refusal an achievement store answers becomes, whichever write
+// answered it.
+const REFUSALS = {
+  actor_inactive: OUTRANKED,
+  not_found: NOT_FOUND,
+  name_taken: () =>
+    new SessionServiceError(
+      "ALREADY_EXISTS",
+      "A category by that name already exists in this workspace",
+      undefined,
+      { reason_code: "name_taken", field: "name" },
+    ),
+  category_in_use: () =>
+    conflict(
+      "category_in_use",
+      "Rules in use remain in this category: move or disable them first",
+    ),
+  key_taken: () =>
+    new SessionServiceError(
+      "ALREADY_EXISTS",
+      "An achievement type with that key already exists in this workspace",
+      undefined,
+      { reason_code: "key_taken", field: "key" },
+    ),
+  limit_reached: () =>
+    conflict(
+      "limit_reached",
+      `A workspace has at most ${ACHIEVEMENT_RULE_LIMIT} rules in use`,
+      { limit: ACHIEVEMENT_RULE_LIMIT },
+    ),
+  builtin: () => conflict("builtin", "A built-in type cannot be archived"),
+  type_in_use: () =>
+    conflict("type_in_use", "Another rule in use already counts this type"),
+  unknown_category: UNKNOWN.unknown_category,
+  unknown_type: UNKNOWN.unknown_type,
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])();
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 export function createAchievementRuleService(deps: {
   authorization: AuthorizationPolicy;
@@ -137,24 +177,10 @@ export function createAchievementRuleService(deps: {
     ): Promise<AchievementCategoryChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.createCategory({
-        actor,
-        receiptId,
-        name: request.name,
-      });
-      switch (result.outcome) {
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "name_taken":
-          throw new SessionServiceError(
-            "ALREADY_EXISTS",
-            "A category by that name already exists in this workspace",
-            undefined,
-            { reason_code: "name_taken", field: "name" },
-          );
-        default:
-          return { category: result.category, receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.createCategory({ actor, receiptId, name: request.name }),
+      );
+      return { category: result.category, receipt_id: receiptId };
     },
 
     async updateCategory(
@@ -164,33 +190,21 @@ export function createAchievementRuleService(deps: {
     ): Promise<AchievementCategoryChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.updateCategory({
-        actor,
-        receiptId,
-        categoryId,
-        ...(request.name === undefined ? {} : { name: request.name }),
-        ...(request.position === undefined
-          ? {}
-          : { position: request.position }),
-      });
-      switch (result.outcome) {
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "not_found":
-          throw NOT_FOUND();
-        case "name_taken":
-          throw new SessionServiceError(
-            "ALREADY_EXISTS",
-            "A category by that name already exists in this workspace",
-            undefined,
-            { reason_code: "name_taken", field: "name" },
-          );
-        default:
-          return {
-            category: result.category,
-            receipt_id: result.outcome === "updated" ? receiptId : null,
-          };
-      }
+      const result = accepted(
+        await store.updateCategory({
+          actor,
+          receiptId,
+          categoryId,
+          ...(request.name === undefined ? {} : { name: request.name }),
+          ...(request.position === undefined
+            ? {}
+            : { position: request.position }),
+        }),
+      );
+      return {
+        category: result.category,
+        receipt_id: result.outcome === "updated" ? receiptId : null,
+      };
     },
 
     async archiveCategory(
@@ -199,27 +213,13 @@ export function createAchievementRuleService(deps: {
     ): Promise<AchievementCategoryChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.archiveCategory({
-        actor,
-        receiptId,
-        categoryId,
-      });
-      switch (result.outcome) {
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "not_found":
-          throw NOT_FOUND();
-        case "category_in_use":
-          throw conflict(
-            "category_in_use",
-            "Rules in use remain in this category: move or disable them first",
-          );
-        default:
-          return {
-            category: result.category,
-            receipt_id: result.outcome === "archived" ? receiptId : null,
-          };
-      }
+      const result = accepted(
+        await store.archiveCategory({ actor, receiptId, categoryId }),
+      );
+      return {
+        category: result.category,
+        receipt_id: result.outcome === "archived" ? receiptId : null,
+      };
     },
 
     async listTypes(caller: Caller): Promise<ListAchievementTypesResponse> {
@@ -235,32 +235,24 @@ export function createAchievementRuleService(deps: {
     ): Promise<AchievementTypeChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.createType({
-        actor,
-        receiptId,
-        key: request.key,
-        name: request.name,
-        evidenceKind: request.evidence_kind,
-      });
-      switch (result.outcome) {
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "key_taken":
-          throw new SessionServiceError(
-            "ALREADY_EXISTS",
-            "An achievement type with that key already exists in this workspace",
-            undefined,
-            { reason_code: "key_taken", field: "key" },
-          );
-        case "limit_reached":
-          throw conflict(
-            "limit_reached",
-            `A workspace has at most ${ACHIEVEMENT_TYPE_LIMIT} achievement types that are not archived`,
-            { limit: ACHIEVEMENT_TYPE_LIMIT },
-          );
-        default:
-          return { type: result.type, receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.createType({
+          actor,
+          receiptId,
+          key: request.key,
+          name: request.name,
+          evidenceKind: request.evidence_kind,
+        }),
+        {
+          limit_reached: () =>
+            conflict(
+              "limit_reached",
+              `A workspace has at most ${ACHIEVEMENT_TYPE_LIMIT} achievement types that are not archived`,
+              { limit: ACHIEVEMENT_TYPE_LIMIT },
+            ),
+        },
+      );
+      return { type: result.type, receipt_id: receiptId };
     },
 
     async updateType(
@@ -270,23 +262,18 @@ export function createAchievementRuleService(deps: {
     ): Promise<AchievementTypeChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.updateType({
-        actor,
-        receiptId,
-        typeId,
-        name: request.name,
-      });
-      switch (result.outcome) {
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "not_found":
-          throw NOT_FOUND();
-        default:
-          return {
-            type: result.type,
-            receipt_id: result.outcome === "updated" ? receiptId : null,
-          };
-      }
+      const result = accepted(
+        await store.updateType({
+          actor,
+          receiptId,
+          typeId,
+          name: request.name,
+        }),
+      );
+      return {
+        type: result.type,
+        receipt_id: result.outcome === "updated" ? receiptId : null,
+      };
     },
 
     async archiveType(
@@ -295,22 +282,13 @@ export function createAchievementRuleService(deps: {
     ): Promise<AchievementTypeChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.archiveType({ actor, receiptId, typeId });
-      switch (result.outcome) {
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "not_found":
-          throw NOT_FOUND();
-        case "builtin":
-          throw conflict("builtin", "A built-in type cannot be archived");
-        case "type_in_use":
-          throw TYPE_IN_USE();
-        default:
-          return {
-            type: result.type,
-            receipt_id: result.outcome === "archived" ? receiptId : null,
-          };
-      }
+      const result = accepted(
+        await store.archiveType({ actor, receiptId, typeId }),
+      );
+      return {
+        type: result.type,
+        receipt_id: result.outcome === "archived" ? receiptId : null,
+      };
     },
 
     async listRules(caller: Caller): Promise<ListAchievementRulesResponse> {
@@ -342,30 +320,13 @@ export function createAchievementRuleService(deps: {
     ): Promise<AchievementRuleChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.setRuleDisabled({
-        actor,
-        receiptId,
-        familyId,
-        disabled,
-      });
-      switch (result.outcome) {
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "not_found":
-          throw NOT_FOUND();
-        case "type_in_use":
-          throw TYPE_IN_USE();
-        case "limit_reached":
-          throw RULE_LIMIT();
-        case "unknown_category":
-        case "unknown_type":
-          throw UNKNOWN[result.outcome]();
-        default:
-          return {
-            rule: result.rule,
-            receipt_id: result.outcome === "changed" ? receiptId : null,
-          };
-      }
+      const result = accepted(
+        await store.setRuleDisabled({ actor, receiptId, familyId, disabled }),
+      );
+      return {
+        rule: result.rule,
+        receipt_id: result.outcome === "changed" ? receiptId : null,
+      };
     },
 
     async getJudge(
@@ -413,7 +374,7 @@ export function createAchievementRuleService(deps: {
   ): Promise<AchievementRuleChangeResponse> {
     const actor = await manager(caller);
     const receiptId = newId();
-    const result =
+    const result = accepted(
       familyId === null
         ? await store.createRule({ actor, receiptId, rule: request })
         : await store.createRuleVersion({
@@ -421,22 +382,9 @@ export function createAchievementRuleService(deps: {
             receiptId,
             familyId,
             rule: request,
-          });
-    switch (result.outcome) {
-      case "actor_inactive":
-        throw OUTRANKED();
-      case "not_found":
-        throw NOT_FOUND();
-      case "type_in_use":
-        throw TYPE_IN_USE();
-      case "limit_reached":
-        throw RULE_LIMIT();
-      case "unknown_category":
-      case "unknown_type":
-        throw UNKNOWN[result.outcome]();
-      default:
-        return { rule: result.rule, receipt_id: receiptId };
-    }
+          }),
+    );
+    return { rule: result.rule, receipt_id: receiptId };
   }
 }
 
