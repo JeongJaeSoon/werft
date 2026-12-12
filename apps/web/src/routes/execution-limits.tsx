@@ -47,7 +47,6 @@ type NumberKey = Exclude<
   | "workspace_enforce"
   | "session_archive_after_days"
   | "session_archive_dry_run"
-  | "timed_park_enabled"
   | "turn_yield_enabled"
 >;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];

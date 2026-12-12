@@ -36,8 +36,6 @@ export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX = 1024 ** 4;
 export const QUEUE_OWNER_SHARE_PERCENT_DEFAULT = 10;
 /** Seconds a session keeps its slot before it competes for it again. */
 export const QUEUE_SLOT_HOLD_SEC_DEFAULT = 120;
-/** The part of the slots long work is newly given, in percent. */
-export const QUEUE_LONG_SHARE_PERCENT_DEFAULT = 70;
 /** Seconds a turn is open before it is long work. */
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
 /** Read by nothing; kept with its key for two releases. */
@@ -186,15 +184,6 @@ export const INSTALLATION_CONFIG = {
     default: 604_800,
   },
   /**
-   * Taken and saved, and read nowhere: a request that can park always
-   * does. Kept for the clients that still send or read it; the next
-   * release drops it.
-   */
-  timed_park_enabled: {
-    schema: z.boolean(),
-    default: false,
-  },
-  /**
    * Signed Slack events one api process takes a minute, for every agent
    * together; past it Slack is answered 429 and retries. Counted only once
    * the signature holds.
@@ -240,15 +229,6 @@ export const INSTALLATION_CONFIG = {
   queue_slot_hold_sec: {
     schema: z.number().int().min(0).max(86_400),
     default: QUEUE_SLOT_HOLD_SEC_DEFAULT,
-  },
-  /**
-   * Read by nothing: long work waits only behind short work in line. The
-   * key and its stored value stay for two releases, so a web or api of the
-   * release before still reads and saves it, and are removed after.
-   */
-  queue_long_share_percent: {
-    schema: z.number().int().min(1).max(100),
-    default: QUEUE_LONG_SHARE_PERCENT_DEFAULT,
   },
   /**
    * How long a session's last turn ran, within the last day, before it is
@@ -391,7 +371,6 @@ export const installationConfigEntriesSchema = z
       rule("pending_request_park_after_sec"),
     ),
     parked_request_ttl_sec: entrySchema(rule("parked_request_ttl_sec")),
-    timed_park_enabled: entrySchema(rule("timed_park_enabled")),
     checkpoint_workspace_limit_bytes: entrySchema(
       rule("checkpoint_workspace_limit_bytes"),
     ),
@@ -407,7 +386,6 @@ export const installationConfigEntriesSchema = z
     turn_stall_after_sec: entrySchema(rule("turn_stall_after_sec")),
     queue_owner_share_percent: entrySchema(rule("queue_owner_share_percent")),
     queue_slot_hold_sec: entrySchema(rule("queue_slot_hold_sec")),
-    queue_long_share_percent: entrySchema(rule("queue_long_share_percent")),
     queue_long_turn_sec: entrySchema(rule("queue_long_turn_sec")),
     queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
     turn_yield_enabled: entrySchema(rule("turn_yield_enabled")),
@@ -453,7 +431,6 @@ export const updateInstallationConfigRequestSchema = z
       "pending_request_park_after_sec",
     ).optional(),
     parked_request_ttl_sec: rule("parked_request_ttl_sec").optional(),
-    timed_park_enabled: rule("timed_park_enabled").optional(),
     checkpoint_workspace_limit_bytes: rule(
       "checkpoint_workspace_limit_bytes",
     ).optional(),
@@ -467,7 +444,6 @@ export const updateInstallationConfigRequestSchema = z
     turn_stall_after_sec: rule("turn_stall_after_sec").optional(),
     queue_owner_share_percent: rule("queue_owner_share_percent").optional(),
     queue_slot_hold_sec: rule("queue_slot_hold_sec").optional(),
-    queue_long_share_percent: rule("queue_long_share_percent").optional(),
     queue_long_turn_sec: rule("queue_long_turn_sec").optional(),
     queue_long_session_sec: rule("queue_long_session_sec").optional(),
     turn_yield_enabled: rule("turn_yield_enabled").optional(),

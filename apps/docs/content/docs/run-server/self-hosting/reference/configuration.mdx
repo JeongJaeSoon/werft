@@ -107,7 +107,7 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 
 세션은 받은 메시지를 몇 개든 그 세션의 줄에 받은 차례로 세운다. 앞 turn이 끝나면 다음 turn이 돈다. 쌓인 메시지가 쓰는 자리는 입력 보관 한도가 막는다. 메시지 수를 막는 키는 없다. 옛 키 `queued_input_limit_per_session`은 지워졌다. 이 키를 담은 `PATCH /v1/installation-config`는 `400 BAD_REQUEST`를 받고, 전에 저장한 값은 DB에 남지만 읽는 곳이 없다. 옛 env `QUEUED_INPUT_LIMIT_PER_SESSION`도 migrate가 더는 옮기지 않으니 설정에서 지운다.
 
-`queue_long_share_percent`도 화면에서 빠졌다. 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 서므로 이 값을 읽는 곳이 없다. API는 이 키를 받아 저장하고, 두 릴리스 뒤에 지운다.
+옛 키 `queue_long_share_percent`는 지워졌다. 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 서므로 이 값을 읽는 곳이 없었다. 이 키를 담은 `PATCH /v1/installation-config`는 `400 BAD_REQUEST`를 받고, 전에 저장한 값은 DB에 남지만 읽는 곳이 없다.
 
 `queue_long_session_sec`와 `turn_yield_after_sec`도 화면에서 빠졌다. 긴 일은 마지막 turn 하나로만 가르고, 양보는 긴 턴 시간 넘게 돈 turn에 요청하므로 두 값을 읽는 곳이 없다. API는 두 키를 받아 저장하고, 두 릴리스 뒤에 지운다.
 
@@ -117,7 +117,7 @@ park 두 키는 아직 화면에 칸이 없어 `PATCH /v1/installation-config`�
 
 park 시각을 받지 못하는 요청은 사람 응답 기간(기본 30분)에 거절로 닫힌다. 승인 대기 checkpoint를 남기지 못한 요청, `auto` 모드에서 분류기가 거절해 사람에게 묻는 호출, park를 모르는 옛 worker의 요청이 그렇다. worker가 park를 끝내 거절한 turn의 요청도 같다.
 
-옛 키 `timed_park_enabled`는 park를 켜고 끄던 키다. park는 이제 늘 켜져 있고 끄는 설정은 없다. API는 이 키를 받아 저장하지만 어디에도 쓰지 않으며, 다음 릴리스에서 지운다.
+옛 키 `timed_park_enabled`는 park를 켜고 끄던 키다. park는 이제 늘 켜져 있고 끄는 설정은 없다. 이 키는 지워졌다. 이 키를 담은 `PATCH /v1/installation-config`는 `400 BAD_REQUEST`를 받고, 전에 저장한 값(`false` 포함)은 DB에 남지만 읽는 곳이 없어 park를 끄지 못한다.
 
 옛 키 `judgment_buffer_limit_per_channel`(화면 없음, 기본 100)은 에이전트가 채널마다 판단 버퍼에 두는 엿들은 글의 수였다. 넘으면 오래된 글부터 판단 없이 지웠다. 이제 개수로도 시간으로도 지우지 않는다. 판단 버퍼의 글은 몇 개든 판단이나 따라잡기가 읽을 때까지 남고, 판단 없이 지우는 것은 아래 `JUDGMENT_BUFFER_DISK_MB`의 디스크가 찼을 때뿐이다. 이 키는 지워졌다. 이 키를 담은 `PATCH /v1/installation-config`는 `400 BAD_REQUEST`를 받고, 전에 저장한 값은 DB에 남지만 읽는 곳이 없다. 버린 글 수를 적던 DB 표는 뒤의 릴리스에서 지운다.
 

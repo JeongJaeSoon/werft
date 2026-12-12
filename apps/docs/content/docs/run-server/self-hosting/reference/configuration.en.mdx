@@ -111,7 +111,7 @@ An admin saves these under **Settings > Workspace > Execution settings**, not in
 
 A session queues every message it is given, in the order they came, however many are waiting; the next turn runs when the one before ends. The room waiting messages take is bounded by the kept input limit. No key limits how many there are. The old key `queued_input_limit_per_session` is removed. A `PATCH /v1/installation-config` that names it gets `400 BAD_REQUEST`, and a value saved before stays in the database, read by nothing. Migrate no longer carries the old env `QUEUED_INPUT_LIMIT_PER_SESSION` either, so delete it from your settings.
 
-`queue_long_share_percent` is off the screen too. Long work waits only behind short work that is waiting, so nothing reads this value. The API still takes and saves it, and it is removed two releases on.
+The old key `queue_long_share_percent` is removed. Long work waits only behind short work that is waiting, so nothing read this value. A `PATCH /v1/installation-config` that names it gets `400 BAD_REQUEST`, and a value saved before stays in the database, read by nothing.
 
 `queue_long_session_sec` and `turn_yield_after_sec` are off the screen too. Long work is told by its last turn alone, and a yield is asked of a turn that has run past the long turn time, so nothing reads the two values. The API still takes and saves both keys, and they are removed two releases on.
 
@@ -121,7 +121,7 @@ The two park keys have no field on the screen yet; save them with `PATCH /v1/ins
 
 A request that gets no park time closes as a denial at the person response period (30 minutes by default): one that could leave no approval-wait checkpoint, a call the classifier refused in `auto` mode and so asks a person, and a request from an older worker that knows no park. So does a request of a turn whose worker declined the park for good.
 
-The old key `timed_park_enabled` turned parks on and off. Parks are always on now and no setting turns them off. The API still takes and saves this key but uses it nowhere, and the next release removes it.
+The old key `timed_park_enabled` turned parks on and off. Parks are always on now and no setting turns them off. The key is removed. A `PATCH /v1/installation-config` that names it gets `400 BAD_REQUEST`, and a value saved before (`false` too) stays in the database, read by nothing, so it turns no park off.
 
 The old key `judgment_buffer_limit_per_channel` (no screen, default 100) was how many overheard messages an agent kept in the judgment buffer per channel. Past it, the oldest went without a judgment. Messages no longer go by count or by age. However many a channel holds, each stays until a judgment or a catch-up reads it, and one goes without a judgment only when the disk of `JUDGMENT_BUFFER_DISK_MB` below is full. The key is removed. A `PATCH /v1/installation-config` that names it gets `400 BAD_REQUEST`, and a value saved before stays in the database, read by nothing. A later release removes the database table that counted the dropped messages.
 
