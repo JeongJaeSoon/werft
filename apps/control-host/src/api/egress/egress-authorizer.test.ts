@@ -2405,6 +2405,12 @@ describe("a decision the store could not give", () => {
     const records: LogRecord[] = [];
     const answer = createEgressAuthorizer({
       gateway: { ...gateway, authorizeMeteredCallEgress },
+      storagePressure: () => ({
+        pool_waiting: 4,
+        pool_total: 8,
+        pool_idle: 0,
+        heartbeat_waiting: 2,
+      }),
       logger: createLogger({
         sinks: [{ write: (record) => void records.push(record) }],
       }),
@@ -2442,6 +2448,35 @@ describe("a decision the store could not give", () => {
     expect(records.map((record) => record.message)).toEqual([
       "Egress authorization undecided: storage unavailable",
     ]);
+    expect(records[0]?.fields).toEqual({
+      purpose: "provider",
+      cause: "connection_lost",
+      sqlstate: null,
+      pool_waiting: 4,
+      pool_total: 8,
+      pool_idle: 0,
+      heartbeat_waiting: 2,
+    });
+  });
+
+  test("the undecided line names the cause and the counts, never the error's text", async () => {
+    const leak = "leak-marker-e5k9";
+    const { ask, records } = asking(async () => {
+      throw new Error(`Failed query: select $1 params: ${leak}`, {
+        cause: new Error(`timeout exceeded when trying to connect ${leak}`),
+      });
+    });
+    expect((await ask()).status).toBe(503);
+    expect(records[0]?.fields).toEqual({
+      purpose: "provider",
+      cause: "pool_wait",
+      sqlstate: null,
+      pool_waiting: 4,
+      pool_total: 8,
+      pool_idle: 0,
+      heartbeat_waiting: 2,
+    });
+    expect(JSON.stringify(records)).not.toContain(leak);
   });
 
   test("a decision past its deadline is retryable the same way", async () => {
