@@ -349,8 +349,9 @@ describe("WorkerGateway", () => {
     // A turn queued without a traced request omits the field, so an older
     // worker sees the response it always saw.
     expect("trace_context" in ((await ask("user-a")) ?? {})).toBe(false);
-    // Likewise a redelivery, which carries no queued time.
-    expect("queued_at" in ((await ask("user-a")) ?? {})).toBe(false);
+    // Likewise a redelivery, which carries no queued time on the wire.
+    const wire = JSON.parse(JSON.stringify((await ask("user-a")) ?? {}));
+    expect("queued_at" in wire).toBe(false);
   });
 
   test("nextInput does not hand out a co-author the ledger has not recorded", async () => {
