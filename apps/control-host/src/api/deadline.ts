@@ -67,10 +67,11 @@ export function requestDeadline(options: RequestDeadlineOptions) {
     // The response is decided, and is what the client gets even if the timer
     // was merely late: a handler that finished has nothing left to cancel.
     // Anything that keeps running for the response (an SSE stream) runs on
-    // its own clocks, as it did before the deadline existed.
+    // its own clocks.
     deadline.finish();
-    // An audit export can sit between pages longer than the default idle
-    // clock; its own deadline and watchdog bound it.
+    // An audit export can sit between pages, or wait its turn, longer than
+    // the default idle clock; its credential watchdog and stalled-write
+    // check bound it.
     const contentType = context.res.headers.get("Content-Type") ?? "";
     const streaming = STREAM_MEDIA_TYPES.some((type) =>
       contentType.startsWith(type),

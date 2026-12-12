@@ -16,7 +16,7 @@ import {
   waitingSessionsQuery,
 } from "@werft-ai/core";
 import { useSessionEvents, useSessionTurns, useWerft } from "@werft-ai/react";
-import { SessionChat } from "@werft-ai/react/blocks";
+import { SessionChat, StreamRestMark } from "@werft-ai/react/blocks";
 import {
   Button,
   ConfirmDialog,
@@ -236,11 +236,14 @@ export function PreviewChat({
         <Text variant="sub">{t("agents.preview.empty")}</Text>
       ) : (
         <>
+          <StreamRestMark rest={events.rest} onWake={events.wake} />
           <SessionChat
             events={events.events}
             state={events.state}
             failedAttempts={events.failedAttempts}
             onReconnect={events.reconnect}
+            rest={events.rest}
+            onWake={events.wake}
             turns={turns.data?.items}
             agentName={agentName}
             working={

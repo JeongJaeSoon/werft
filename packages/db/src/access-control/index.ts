@@ -13,6 +13,7 @@ export {
 } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";
 export {
+  builtinToolsDenyOf,
   callerRefusalNow,
   recordCallerLimited,
 } from "./agent-caller-limits.ts";

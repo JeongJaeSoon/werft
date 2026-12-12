@@ -189,7 +189,7 @@ async function appendTurn(sessionId: string) {
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
     message: "next input",
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
   });
   if (appended.outcome !== "accepted") throw new Error(appended.outcome);
 }

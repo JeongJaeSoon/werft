@@ -4,6 +4,7 @@
 
 import type { ContentMode, TracingSettings } from "@werft-ai/observability";
 import type { AmbiguousPathGuard } from "../api/ambiguous-path.ts";
+import type { ListenerLogger } from "../api/listener-problem.ts";
 import { ForwardQueue } from "./forward-queue.ts";
 import { createIngestHandler } from "./listener.ts";
 import type {
@@ -38,6 +39,7 @@ export interface StartIngestDeps {
   readonly port?: number;
   readonly contentMode?: () => ContentMode;
   readonly guard: AmbiguousPathGuard;
+  readonly logger: ListenerLogger;
 }
 
 export function startIngestListener(deps: StartIngestDeps): IngestListener {
@@ -50,6 +52,7 @@ export function startIngestListener(deps: StartIngestDeps): IngestListener {
     masker: deps.masker,
     drops: deps.drops,
     contentMode: deps.contentMode ?? (() => content.mode),
+    logger: deps.logger,
     limits: {
       maxRequestBytes: ingest.maxRequestBytes,
       maxBytesPerMinute: ingest.maxBytesPerMinute,

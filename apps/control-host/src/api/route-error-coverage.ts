@@ -15,6 +15,7 @@ import {
   buildOpenApiDocument,
 } from "./openapi.ts";
 import { scopedRouteErrors } from "./scope-policy.ts";
+import { testKeyStore } from "./test-support/bearer.ts";
 import { stringLiteralsIn } from "./test-support/string-literals.ts";
 
 // Each route belongs to the test file named after the file that registers
@@ -52,6 +53,7 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
     "GET /v1/installation/settings/connections/{id}/impact",
     "POST /v1/installation/settings/connections/{id}/models",
     "POST /v1/installation/settings/connections/{id}/models/discover",
+    "POST /v1/installation/settings/connections/{id}/model-billing",
     "POST /v1/installation/settings/connections/{id}/credential",
     "POST /v1/installation/settings/connections/{id}/disable",
     "POST /v1/installation/settings/connections/{id}/enable",
@@ -206,7 +208,7 @@ export function recordRouteErrors(file: string): typeof createApiApp {
     );
   });
   return (options) => {
-    const app = createApiApp(options);
+    const app = createApiApp({ keyStore: testKeyStore, ...options });
     const request = app.request.bind(app);
     app.request = async (input, init, ...rest) => {
       const response = await request(input, init, ...rest);

@@ -71,10 +71,7 @@ const LEGACY_OWNER = "1e9ac70e-0000-4000-8000-000000000001";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const roomy: InputLimits = {
-  queuedInputLimitPerSession: 1_000,
-  storageLimitBytes: Number.MAX_SAFE_INTEGER,
-};
+const roomy: InputLimits = { storageLimitBytes: Number.MAX_SAFE_INTEGER };
 
 integration("usage summary on PostgreSQL", () => {
   let database: TempDatabase;
@@ -107,7 +104,6 @@ integration("usage summary on PostgreSQL", () => {
       reader: createPostgresUsageReader(db),
       limits: {
         executionSeats: { seats: 10, basis: "configured" },
-        queuedInputLimitPerSession: 20,
         storageLimitBytes: 1_073_741_824,
         maxTurnSeconds: 3600,
         sessionCostLimitUsd: 2.5,
@@ -330,7 +326,7 @@ integration("usage summary on PostgreSQL", () => {
     expect(
       await summary(user("owner", "admin"), { scope: "me", ...period }),
     ).toMatchObject({ session_count: 0, cost_usd: "0", token_count: 0 });
-    // AUTH_MODE=none names no one who started anything.
+    // A caller without a key row started nothing to sum.
     expect(
       await refusal(
         service.getUsageSummary(
@@ -1447,7 +1443,6 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       passwords: new PasswordChecks(),
     };
     app = createApiApp({
-      authMode: "api-key",
       keyStore: new DatabaseApiKeyStore(db),
       identity,
       authorization,
@@ -1460,7 +1455,6 @@ integration("installation figures over HTTP on PostgreSQL", () => {
             reader: createPostgresUsageReader(db),
             limits: {
               executionSeats: { seats: 10, basis: "configured" },
-              queuedInputLimitPerSession: 20,
               storageLimitBytes: 1_073_741_824,
               maxTurnSeconds: 3600,
               sessionCostLimitUsd: 2.5,
@@ -1549,7 +1543,6 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         scope: "me",
         refreshed_at: expect.any(String),
         limits: {
-          queued_input_limit_per_session: expect.any(Number),
           max_turn_seconds: expect.any(Number),
           session_cost_limit_usd: expect.any(String),
           session_token_limit: null,

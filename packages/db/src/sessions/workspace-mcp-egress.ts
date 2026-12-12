@@ -1,5 +1,5 @@
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
+  LEGACY_WORKER_MCP_SERVERS,
   requesterAuthSchema,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
   type SlackUserKind,
@@ -108,7 +108,7 @@ export function sessionWorkspaceMcpLeftOutOf(session: {
 /**
  * Why a worker that announced less cannot take the session's claim: its
  * workspace servers (`servers`, as claimed) need `workspace_mcp`, more than
- * AGENT_WORKSPACE_MCP_SERVERS_MAX need `workspace_mcp_wide`, and more than
+ * LEGACY_WORKER_MCP_SERVERS need `workspace_mcp_wide`, and more than
  * SESSION_WORKSPACE_MCP_SERVERS_MAX, or servers left out to be told, need
  * `workspace_mcp_ordered`. Each is a wait for another worker, never a refusal.
  */
@@ -130,7 +130,7 @@ export function workspaceMcpUncarried(
   }
   if (
     worker.workspaceMcpWide !== true &&
-    servers.length > AGENT_WORKSPACE_MCP_SERVERS_MAX
+    servers.length > LEGACY_WORKER_MCP_SERVERS
   ) {
     return { outcome: "workspace_mcp_wide_unsupported" };
   }

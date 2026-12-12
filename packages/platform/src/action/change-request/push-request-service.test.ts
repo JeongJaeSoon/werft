@@ -99,7 +99,6 @@ describe("push request access", () => {
         scopes: [],
       } as unknown as Principal,
       ownerId: "owner-a",
-      verified: true,
     };
     const session = "aaaaaaaa-1111-4111-8111-bbbbbbbbbbbb";
     await push
@@ -152,7 +151,6 @@ describe("push request access", () => {
         scopes: ["sessions:read", "sessions:write", "sessions:approve"],
       } as Principal,
       ownerId: "owner-a",
-      verified: true,
     };
     const attempts = [
       push.create(actor, SESSION, { idempotencyKey: "k-1" }),
@@ -256,7 +254,6 @@ describe("a push to another repository", () => {
         scopes: ["sessions:write"],
       } as Principal,
       ownerId: "owner-a",
-      verified: true,
     };
     const to = (repository_id?: string) =>
       push
@@ -598,7 +595,6 @@ describe("a push request is approved by policy or refused", () => {
         scopes: ["sessions:write"],
       } as Principal,
       ownerId: "owner-a",
-      verified: true,
     };
     return { push, actor, created };
   }

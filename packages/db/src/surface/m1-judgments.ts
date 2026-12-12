@@ -9,6 +9,7 @@ import {
   type JudgmentNotCalledReason,
   type JudgmentVoidedReason,
   M1_PROMPT_VERSION,
+  type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import {
   type ClaimedReplyJudgment,
@@ -32,15 +33,13 @@ import {
   dropTopicIfEmpty,
   dropUnjudgedInputs,
   JUDGMENT_BUFFER_TTL_MS,
-  judgmentCellFree,
   lockedReadChanges,
-  lockJudgingBatch,
   lockTurnTopic,
   type ReadChanges,
   type ReadMessage,
   sessionWorkClosed,
   tallyStaleTurn,
-  tellCellFreed,
+  tellPlaceFreed,
   threadWorkAdmission,
   turnOutOnTopic,
   turnOutOnTopicSince,
@@ -99,19 +98,6 @@ async function gateOpenIn(
     (binding) => binding.external_shared || binding.stopped,
   );
 }
-
-/**
- * The threads whose replies are being judged at `at`, claimed after `since`
- * and not waiting out a 429, as a count in SQL. A thread's replies are judged
- * one after another, so a thread takes one of the installation's cells.
- */
-export const judgedReplyThreads = (since: SQL, at: SQL) => sql`(
-  SELECT count(DISTINCT j.agent_id::text || ':'
-      || COALESCE(i.topic_id::text, j.id::text))::int
-  FROM conversation_judgments j
-  LEFT JOIN conversation_inputs i ON i.id = j.input_id
-  WHERE j.outcome IS NULL AND j.claimed_at > ${since}
-    AND (j.waiting_until IS NULL OR j.waiting_until <= ${at}))`;
 
 /**
  * Whether replies of the topic's thread are being judged at `at`, claimed
@@ -388,7 +374,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             SET waiting_until = ${stamp(until)}
             WHERE ${claimedThreadOf(on.reply)}`);
         }
-        await tellCellFreed(tx);
+        await tellPlaceFreed(tx);
       });
     },
 
@@ -408,8 +394,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           WHERE ${claimedThreadOf(on.reply)}`);
       };
       // The thread's other claimed replies of one that ends without its
-      // retry wait unclaimed again: their claim asks for the cell and the
-      // thread anew, and reads what was said meanwhile.
+      // retry wait unclaimed again: their claim asks for the thread anew,
+      // and reads what was said meanwhile.
       const unclaimRest = async (tx: Database) => {
         if ("batch" in on) return;
         await tx.execute(sql`
@@ -417,11 +403,6 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           SET claimed_at = NULL, waiting_until = NULL
           WHERE ${claimedThreadOf(on.reply)} AND j.id <> ${on.reply}::uuid`);
       };
-      // It asks not counted itself, as a claim does: given back before the
-      // ask, in a statement of its own. A row written twice in one
-      // transaction has its key checks made again, and those would wait
-      // under the cells' lock.
-      if (line.cells !== undefined) await giveBack(db, stamp(line.until));
       return db.transaction(async (tx) => {
         if ("reply" in on) {
           const [thread] = rowsOf<{ topic_id: string | null }>(
@@ -454,24 +435,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                 tx,
                 sql`j.claimed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)}`,
               );
-              await tellCellFreed(tx);
+              await tellPlaceFreed(tx);
               return false;
             }
-          }
-        }
-        if (line.cells !== undefined) {
-          // Its rows are locked before the cells' lock, which is taken last:
-          // the write that takes them back waits on nothing under it.
-          if ("batch" in on) await lockJudgingBatch(tx, on.batch);
-          else {
-            await tx.execute(sql`
-              SELECT 1 FROM conversation_judgments j
-              WHERE ${claimedThreadOf(on.reply)} FOR UPDATE OF j`);
-          }
-          if (!(await judgmentCellFree(tx, at, line.cells))) {
-            // A lease that counted it back in its cell meanwhile looks again.
-            await tellCellFreed(tx);
-            return "waiting";
           }
         }
         await giveBack(tx, null);
@@ -779,14 +745,6 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               rest.push(row);
             }
           }
-          if (options.cells !== undefined) {
-            // A thread's replies are of one channel: its window's lock goes
-            // before the cells', which is taken last.
-            if ([head, ...rest].some((row) => row.grade === "m1_engaged")) {
-              await lockChannelWindow(tx, head);
-            }
-            if (!(await judgmentCellFree(tx, at, options.cells))) return null;
-          }
           const thread = [head, ...rest];
           // A person's reply is judged whatever the channel's window holds;
           // it only counts there, against the overheard batches.
@@ -814,10 +772,13 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   edit_mark: string | null;
                   fresh_till: Date | string | null;
                   claim: string | null;
+                  replier: string | null;
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
                     COALESCE(i.body, t.message) AS body,
+                    CASE WHEN i.requester_kind = 'slack_user'
+                      THEN i.requester_id END AS replier,
                     -- When a later claim's look gives the reply up: as long
                     -- as it is fresh, or its judge is taken to have died.
                     (SELECT least(j.created_at + ${replyFreshFor()},
@@ -862,6 +823,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             held: row.held,
             freshTill: new Date(post.fresh_till ?? 0),
             ...(post.claim === null ? {} : { claim: post.claim }),
+            ...(post.replier === null ? {} : { replier: post.replier }),
             ...(lastAttempt === 0 ? {} : { lastAttempt }),
             // Before the judgment reads its context.
             readAt: await channelMarksSettledAt(db, {
@@ -977,8 +939,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       };
       try {
         return await db.transaction(async (tx) => {
-          // However it ends, the reply's judgment gives its cell back.
-          await tellCellFreed(tx);
+          // However it ends, the reply's judgment gives its thread's call
+          // place back.
+          await tellPlaceFreed(tx);
           const [ts] = row.refs;
           const { read } = options;
           // A held reply's text is in the buffer; a bound one's is kept
@@ -1179,6 +1142,21 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       }
     },
   };
+}
+
+/**
+ * What came of a reply judged as starting its thread's proposal, on its
+ * record: written once, so a pass that runs again changes nothing.
+ */
+export async function recordProposalStart(
+  db: Database,
+  judgmentId: ConversationJudgmentId,
+  result: TaskProposalStartResult,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE conversation_judgments SET start_result = ${result}
+    WHERE id = ${judgmentId}::uuid AND task_reply_kind = 'start'
+      AND start_result IS NULL`);
 }
 
 /**

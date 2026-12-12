@@ -57,7 +57,7 @@ docker exec -e CHECKPOINT_GC_DRY_RUN=1 "$API_CONTAINER" \
 
 Identify API_CONTAINER from this installation's status and project label. Review the objects to retain and delete in the output, then run without the dry-run environment variable. Do not select another installation in the default Compose project. Kubernetes uses the chart's `checkpointGc.schedule`.
 
-On a single-server installation, the `maintenance` service runs checkpoint GC once a week (`MAINTENANCE_INTERVAL_SEC`, default 604800 seconds), followed by session archive. Finish the dry-run review above before its first run. To keep the scheduled run a dry run too, add `CHECKPOINT_GC_DRY_RUN=true` to the env file and reapply it with `scripts/test-ops.sh start`. `backup` stops `maintenance` while it runs.
+On a single-server installation, the `maintenance` service runs checkpoint GC once a week (every 604800 seconds, fixed), followed by session archive. Finish the dry-run review above before its first run. To keep the scheduled run a dry run too, add `CHECKPOINT_GC_DRY_RUN=true` to the env file and reapply it with `scripts/test-ops.sh start`. `backup` stops `maintenance` while it runs.
 
 <a id="확인" />
 ## Verify
@@ -84,6 +84,7 @@ Kubernetes installations do not use the compose backup tools. AWS features do th
 - **The bucket is canonical together with the database.** Events the [session event archive](/run-server/self-hosting/reference/storage#세션-이벤트-보관) moved to `session-archive/` exist only in those objects. Restoring only the database and losing the bucket leaves those sessions' events unreadable.
 - **Lifecycle rules.** Add no expiration rules. Only the chart's checkpoint GC CronJob (`checkpointGc.schedule`, default `0 4 * * 0`) deletes checkpoint objects. A lifecycle rule does not know the database, so it can delete objects before their hold is set, or versions whose hold GC just released, and break finalize or GC. For `session-archive/`, use storage class transitions only, and only to classes the API can read at once (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those sessions' events unreadable.
 - **Snapshots and GC.** An RDS snapshot holds the pointers of its moment. A snapshot's pointer can point to a revision GC deleted after the snapshot, so set the snapshot retention and the GC schedule together.
+- **Backups and the session purge.** Keep the chart's purge CronJob (`sessionPurge.schedule`, default `0 6 * * *`) apart from the snapshot and backup schedule. The job deletes a session's objects first and its rows after, so a backup taken in between holds a session's rows without its objects, and a backup that reads the objects fails. A restore skips such sessions (being purged, or past their restore days) and reports how many; the next job run finishes them after the restore.
 
 <a id="다음에-읽을-곳" />
 ## Next steps

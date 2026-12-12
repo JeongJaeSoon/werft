@@ -53,6 +53,13 @@ export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
  */
 export const MENTION_TURN_WAIT_LINE_MS = 10_000;
 /**
+ * How long after a mention came in its try, still in its queue, has its
+ * thread told, once for the mention, that its answer runs late; a runtime
+ * there or not. From then the console's installation readers see it waiting,
+ * and once a runtime takes it its thread is told it is picked up.
+ */
+export const MENTION_TURN_LATE_LINE_MS = 120_000;
+/**
  * How long the try of a person's post (a mention, a DM, a reply in a thread
  * the agent is in) waits in its queue with no runtime there to take it. While
  * one is, it waits for its place however long that is. A mention's try that
@@ -110,7 +117,10 @@ export type MentionTurnAttempt = {
 
 /**
  * A thread line of a mention's try: `waiting` once per input, as a try still
- * waits for its cell, unless `retrying` came first; `retrying` once per input, as it is tried again;
+ * waits for its cell, unless `retrying` came first; `late` once per input,
+ * as a try still waits past the late line's time, unless `retrying` came
+ * first; `resumed` once per input, as a try whose input was told `late` is
+ * taken by a runtime before its answer; `retrying` once per input, as it is tried again;
  * `failed` once its last try ended with no decision; `budget`, the account's
  * refusal, `too_large`, a call larger than all its provider gives, and
  * `expired`, no runtime there for its whole wait, each with no try again;
@@ -119,6 +129,8 @@ export type MentionTurnAttempt = {
  */
 export type MentionTurnLine =
   | "waiting"
+  | "late"
+  | "resumed"
   | "retrying"
   | "failed"
   | "budget"
@@ -141,15 +153,24 @@ export interface MentionTurnRetryStore {
   ): Promise<"enqueued" | "duplicate" | "no_thread" | "silent">;
   /**
    * Up to `limit` mention or DM tries still waiting in their queue `waitMs`
-   * after the mention came in (its first try was written), by `at`, oldest
+   * after the mention came in (its first try was written), by the database's
+   * clock, which the console's count of late mentions reads too, oldest
    * first: none whose input has its `waiting` or `retrying` line written, nor
    * one of a thread whose other mention, told it waits, is still queued or out.
    */
-  waitedPast(
-    waitMs: number,
-    limit: number,
-    at: Date,
-  ): Promise<ConversationTurnId[]>;
+  waitedPast(waitMs: number, limit: number): Promise<ConversationTurnId[]>;
+  /**
+   * As `waitedPast`, for the `late` line: none whose input has its `late` or
+   * `retrying` line written, nor one of a thread whose other mention, told
+   * it runs late, is still queued or out.
+   */
+  latePast(waitMs: number, limit: number): Promise<ConversationTurnId[]>;
+  /**
+   * Up to `limit` mention or DM tries a runtime holds now whose input was
+   * told `late`, with no `resumed` line and no answer of the try written yet,
+   * oldest first. `tell` reads the same again as it writes the line.
+   */
+  takenAfterLate(limit: number): Promise<ConversationTurnId[]>;
   /** Lets go of the input the try kept for one after it. */
   letGo(turnId: ConversationTurnId): Promise<void>;
   /**

@@ -27,7 +27,6 @@ import {
   deleteChannelSummary,
   holdChannelSummary,
 } from "../conversations/channel-summaries.ts";
-import { cellsInUse } from "../conversations/conversation-cells.ts";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
@@ -770,6 +769,8 @@ integration("M1 judgment records", () => {
       topicId: place.topicId,
       posts: [{ inputId, ts: "400.000001", body: "thanks all" }],
     });
+    // Who sent it, which a reply read as starting a proposal starts it as.
+    expect(claimed).toMatchObject({ held: true, replier: "U0PERSON" });
     if (claimed === null || claimed === undefined) throw new Error("none");
     expect(
       await store.finishReply(
@@ -796,28 +797,25 @@ integration("M1 judgment records", () => {
     expect(await rowsOf(place.channelId)).toEqual([]);
   });
 
-  test("a thread being judged takes a cell: with none left the next thread is not claimed, and is once the first ends", async () => {
+  test("a thread being judged holds no other thread back: the next is claimed while the first is judged", async () => {
     const store = createPostgresM1JudgmentStore(db);
-    // Judgments the tests before left running count too: one cell past them.
-    const before = await db.transaction((tx) => cellsInUse(tx, sql`now()`));
-    const cells = before.total + 1;
     const first = await channel();
     const second = await channel();
     await hold(first, "520.000001", "first", "m1_engaged");
     await hold(second, "521.000001", "second", "m1_engaged");
 
-    const [claimed = null] = await store.claimReplies({ cells });
-    const whileJudged = await store.claimReplies({ cells });
-    if (claimed === null) throw new Error("none");
-    await store.finishReply(claimed.id, null);
-    const after = await store.claimReplies({ cells });
+    const [claimed = null] = await store.claimReplies();
+    const whileJudged = await store.claimReplies();
 
-    expect(claimed.subject.channelId).toBe(first.channelId);
-    expect(whileJudged).toEqual([]);
-    expect(after.map((reply) => reply.subject.channelId)).toEqual([
+    expect(claimed?.subject.channelId).toBe(first.channelId);
+    expect(whileJudged.map((reply) => reply.subject.channelId)).toEqual([
       second.channelId,
     ]);
-    for (const reply of after) await store.finishReply(reply.id, null);
+    for (const reply of [
+      ...(claimed === null ? [] : [claimed]),
+      ...whileJudged,
+    ])
+      await store.finishReply(reply.id, null);
   });
 
   test("a person's reply in a thread the agent took part in, unjudged past the buffer's time, is kept and claimed", async () => {

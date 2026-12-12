@@ -29,7 +29,7 @@ describe("runEndedAttemptExchangeSettle", () => {
     const warned: [string, Record<string, unknown>][] = [];
     const asked: { dryRun: boolean; limit: number }[] = [];
     const lines = await runEndedAttemptExchangeSettle({
-      environment: { RECONCILER_BATCH_SIZE: "7", RECONCILER_DRY_RUN: "1" },
+      environment: { RECONCILER_DRY_RUN: "1" },
       logger: {
         info: () => {},
         warn: (message, fields) => warned.push([message, fields ?? {}]),
@@ -41,7 +41,7 @@ describe("runEndedAttemptExchangeSettle", () => {
       },
     });
     expect(lines).toEqual([LINE]);
-    expect(asked).toEqual([{ dryRun: true, limit: 7 }]);
+    expect(asked).toEqual([{ dryRun: true, limit: 100 }]);
     expect(warned).toEqual([
       [
         "Provider exchange of an ended attempt settled as estimated",

@@ -286,7 +286,7 @@ integration("worker gateway on PostgreSQL", () => {
     ownerId: string = crypto.randomUUID(),
   ) {
     const result = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -1539,7 +1539,10 @@ integration("worker gateway on PostgreSQL", () => {
       principalOf(claimed),
       scopeOf(claimed),
     );
-    expect(again.input).toEqual(input);
+    // Only the first hand-out says when the turn was queued.
+    const { queued_at: queuedAt, ...first } = input;
+    expect(queuedAt).toBeDefined();
+    expect(again.input).toEqual(first);
   });
 
   test("heartbeat extends the lease and answers 409 LEASE_EXPIRED once the TTL passed", async () => {
@@ -1698,7 +1701,7 @@ integration("worker gateway on PostgreSQL", () => {
         .where(eq(sessions.id, session.session_id))
     )[0];
     await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: owner?.ownerId ?? "" },
       sessionId: session.session_id,
       idempotencyKey: crypto.randomUUID(),
@@ -2320,7 +2323,7 @@ integration("worker gateway on PostgreSQL", () => {
       .from(sessions)
       .where(eq(sessions.id, session.session_id));
     await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: owner?.ownerId ?? "" },
       sessionId: session.session_id,
       idempotencyKey: crypto.randomUUID(),
@@ -2549,7 +2552,7 @@ integration("worker gateway on PostgreSQL", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: crypto.randomUUID() },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -4024,7 +4027,7 @@ integration("worker gateway on PostgreSQL", () => {
     const inputs = createPostgresSessionUnitOfWork(db);
     const ownerId = crypto.randomUUID();
     const create = {
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -4075,7 +4078,7 @@ integration("worker gateway on PostgreSQL", () => {
     await finalizeTurn("1", "completed");
 
     const append = {
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId },
       sessionId,
       idempotencyKey: crypto.randomUUID(),
@@ -4201,7 +4204,7 @@ integration("worker gateway on PostgreSQL", () => {
     });
     await confirmExecutionGone(db, l.executionId);
     await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: {
         ownerId:
           (
@@ -4399,7 +4402,7 @@ integration("worker gateway on PostgreSQL", () => {
     });
     // A second input arrives while the worker is still bound.
     await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: {
         ownerId:
           (
@@ -4630,7 +4633,7 @@ integration("worker gateway on PostgreSQL", () => {
       )[0]?.ownerId ?? "";
     const append = (message: string) =>
       createPostgresSessionUnitOfWork(db).appendInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: { ownerId },
         sessionId: session.session_id,
         idempotencyKey: crypto.randomUUID(),
@@ -5201,7 +5204,7 @@ integration("worker gateway on PostgreSQL", () => {
       .where(eq(sessions.id, sessionId));
     const nextTurn = async (message: string) => {
       await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: { ownerId: owner?.ownerId ?? "" },
         sessionId,
         idempotencyKey: crypto.randomUUID(),
@@ -5292,7 +5295,7 @@ integration("worker gateway on PostgreSQL", () => {
       )[0]?.ownerId ?? "";
     const append = (message: string) =>
       createPostgresSessionUnitOfWork(db).appendInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: { ownerId },
         sessionId: session.session_id,
         idempotencyKey: crypto.randomUUID(),
@@ -5442,10 +5445,7 @@ integration("worker gateway on PostgreSQL", () => {
     expect(
       (
         await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-          limits: {
-            queuedInputLimitPerSession: 1_000,
-            storageLimitBytes: 1e15,
-          },
+          limits: { storageLimitBytes: 1e15 },
           principal: { ownerId },
           sessionId: session.session_id,
           idempotencyKey: crypto.randomUUID(),
@@ -5545,10 +5545,7 @@ integration("worker gateway on PostgreSQL", () => {
     expect(
       (
         await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-          limits: {
-            queuedInputLimitPerSession: 1_000,
-            storageLimitBytes: 1e15,
-          },
+          limits: { storageLimitBytes: 1e15 },
           principal: { ownerId },
           sessionId: session.session_id,
           idempotencyKey: crypto.randomUUID(),
@@ -5600,7 +5597,7 @@ integration("worker gateway on PostgreSQL", () => {
       });
     const deliver = async () => {
       await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: { ownerId },
         sessionId,
         idempotencyKey: crypto.randomUUID(),
@@ -5716,10 +5713,7 @@ integration("worker gateway on PostgreSQL", () => {
         )[0]?.ownerId ?? "";
       const append = (message: string) =>
         createPostgresSessionUnitOfWork(db).appendInputAtomic({
-          limits: {
-            queuedInputLimitPerSession: 1_000,
-            storageLimitBytes: 1e15,
-          },
+          limits: { storageLimitBytes: 1e15 },
           principal: { ownerId },
           sessionId: session.session_id,
           idempotencyKey: crypto.randomUUID(),

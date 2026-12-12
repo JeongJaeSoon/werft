@@ -195,7 +195,6 @@ function appWith(
   const origin = options.origin === undefined ? ORIGIN : options.origin;
   const logger = new StructuredLogger({ sinks: [logs], level: "debug" });
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     logger,
@@ -556,6 +555,8 @@ describe("making the author GitHub App from a manifest", () => {
     expect(error(away.json).details).toEqual({
       reason_code: "github_unreachable",
     });
+    // The state was spent before GitHub was asked: the same body is refused next.
+    expect(error(away.json).retryable).toBe(false);
 
     memory.fail(true);
     const lost = await call("manifest/complete", {

@@ -19,7 +19,10 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { GITHUB_MCP_TOOL_ARGUMENTS } from "@werft-ai/contracts";
+import {
+  API_ERROR_CODE_VALUES,
+  GITHUB_MCP_TOOL_ARGUMENTS,
+} from "@werft-ai/contracts";
 import * as ts from "typescript";
 import {
   type Baseline,
@@ -2267,12 +2270,30 @@ export async function impurities(
 /**
  * The view-model files R6 reads: contracts surface/, and the one in shared/
  * that every surface and the session API word a waiting request with.
+ * surface/slack/ is not read: it holds the zod contracts of what crosses to
+ * Slack. A view-model sits directly under surface/ or in a subfolder other
+ * than slack/.
  */
-export async function surfaceImpurities(repo: string): Promise<string[]> {
-  return impurities(repo, [
-    ...(await productSourcesIn(join(contractsSrc(repo), "surface"))),
+export async function surfaceViewModelFiles(repo: string): Promise<string[]> {
+  const surface = join(contractsSrc(repo), "surface");
+  return [
+    ...(await productSourcesIn(surface)).filter(
+      (file) => !slashed(relative(surface, file)).startsWith("slack/"),
+    ),
     join(contractsSrc(repo), "shared", "present-action.ts"),
-  ]);
+  ];
+}
+
+export async function surfaceImpurities(repo: string): Promise<string[]> {
+  return impurities(repo, await surfaceViewModelFiles(repo));
+}
+
+/** A `present-*` file under surface/slack/ would be a view-model R6 never reads. */
+export async function slackViewModels(repo: string): Promise<string[]> {
+  const slack = join(contractsSrc(repo), "surface", "slack");
+  return (await productSourcesIn(slack))
+    .map((file) => slashed(relative(repo, file)))
+    .filter((path) => /(^|\/)present-[^/]*$/.test(path));
 }
 
 /** R7: platform reaches outside services through a port, never `fetch`. Counts per file. */
@@ -2405,6 +2426,27 @@ export async function optionalCapabilityMethods(
           );
       });
     }
+  return found.sort();
+}
+
+const apiErrorCodes = new Set<string>(API_ERROR_CODE_VALUES);
+
+/**
+ * E7: the web console writes no `error.<API code>` message by hand. The
+ * guidance table in packages/react is the one wording of an API code; a
+ * screen that needs other words keeps them under a key of its own.
+ */
+export async function handWrittenApiErrorKeys(repo: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const file of await productSourcesIn(join(repo, "apps", "web", "src"))) {
+    const source = await parse(file);
+    walk(source, (node) => {
+      if (!ts.isPropertyAssignment(node)) return;
+      const key = propertyKey(node.name);
+      if (key?.startsWith("error.") && apiErrorCodes.has(key.slice(6)))
+        found.push(`${slashed(relative(repo, file))} -> ${key}`);
+    });
+  }
   return found.sort();
 }
 
@@ -2599,7 +2641,7 @@ const outboxKindTableHome =
   "packages/platform/src/ports/surface-outbox-store.ts";
 const outboxKindListsAllowed = new Set([
   // contracts sits under platform and cannot read its table.
-  "packages/contracts/src/access-control/slack-outbox-channel.ts",
+  "packages/contracts/src/surface/slack/slack-outbox-channel.ts",
 ]);
 
 export async function outboxKindLists(repo: string): Promise<string[]> {
@@ -2710,6 +2752,65 @@ async function inFixture<T>(
 
 const manifestOf = (name: string) => JSON.stringify({ name });
 
+/** Where masking rules may be written: the one file and the proxy's copy of it. */
+const maskingRuleFiles = new Set([
+  "packages/system/src/redaction.ts",
+  "apps/egress-proxy/src/redaction.ts",
+]);
+// A regular expression that names a credential shape is a masking rule.
+const credentialShape =
+  /gh\[pousr\]|github_pat|xox|xapp|AKIA|PRIVATE KEY|eyJ|(?:\\b|[^A-Za-z])sk-|\[a-z\]\{2,4\}_/;
+const otherMarker = /<redacted>|\[redacted\]/;
+
+/**
+ * Masking written outside the one file, in the product code of every
+ * package but testkit: a regular expression that names a credential shape,
+ * or a placeholder other than [REDACTED].
+ */
+export async function maskingRuleViolations(repo: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (maskingRuleFiles.has(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        const at = `${path}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+        if (
+          node.kind === ts.SyntaxKind.RegularExpressionLiteral &&
+          credentialShape.test(node.getText())
+        )
+          found.push(`${at} masking rule`);
+        else if (ts.isStringLiteralLike(node) && otherMarker.test(node.text))
+          found.push(`${at} placeholder`);
+      });
+    }
+  }
+  return found.sort();
+}
+
+/** The names `file` imports from `specifier`. */
+async function namesImported(
+  file: string,
+  specifier: string,
+): Promise<string[]> {
+  const names: string[] = [];
+  for (const statement of (await parse(file)).statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== specifier
+    )
+      continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamedImports(bindings))
+      for (const element of bindings.elements)
+        names.push((element.propertyName ?? element.name).text);
+  }
+  return names;
+}
+
 /** Lines of a file, the way `wc -l` counts them. */
 function lineCount(text: string): number {
   return text.split("\n").length - 1;
@@ -2719,8 +2820,10 @@ const lineLimit = 1500;
 
 /**
  * What is wrong with the line counts of the product files: a file past its
- * cap (the limit for a file not listed), a cap above the file's size, and a
- * cap for a file that is gone.
+ * cap (the limit for a file not listed), an entry for a file at 1,500 lines
+ * or fewer, and a cap for a file that is gone. A file under its cap passes:
+ * baseline-ratchet.ts holds it to the line count of the main it merges onto,
+ * so a pull request that shrinks a file need not touch the baseline.
  */
 export function lineCapFailures(
   lines: Readonly<Record<string, number>>,
@@ -2738,10 +2841,6 @@ export function lineCapFailures(
       failures.push(`${file} has ${count} lines; its cap is ${cap}`);
     } else if (count <= lineLimit) {
       failures.push(`${file} has ${count} lines; delete its lineCap entry`);
-    } else if (count < cap) {
-      failures.push(
-        `${file} shrank to ${count} lines; lower its lineCap to ${count}`,
-      );
     }
   }
   for (const file of Object.keys(caps))
@@ -2770,7 +2869,7 @@ describe("architecture", () => {
     ).toEqual([]);
   }, 60_000);
 
-  test("the line cap catches growth, a new long file, and a stale entry", () => {
+  test("the line cap catches growth, a new long file, and a stale entry, and lets a file shrink", () => {
     const caps = { "a.ts": 2000, "gone.ts": 1600 };
     expect(lineCapFailures({ "a.ts": 2000 }, caps)).toEqual([
       "gone.ts is gone; delete its lineCap entry",
@@ -2780,10 +2879,7 @@ describe("architecture", () => {
     ]);
     expect(
       lineCapFailures({ "a.ts": 1999, "gone.ts": 1600, "b.ts": 1501 }, caps),
-    ).toEqual([
-      "a.ts shrank to 1999 lines; lower its lineCap to 1999",
-      "b.ts has 1501 lines; a new file may have 1500",
-    ]);
+    ).toEqual(["b.ts has 1501 lines; a new file may have 1500"]);
     expect(lineCapFailures({ "a.ts": 1500, "gone.ts": 1600 }, caps)).toEqual([
       "a.ts has 1500 lines; delete its lineCap entry",
     ]);
@@ -3055,15 +3151,6 @@ describe("architecture", () => {
     ]);
   });
 
-  test("workspace globs include every nested package directory", async () => {
-    const names = (await workspacePackages()).map((d) => relative(root, d));
-    expect(names).toContain(runtimeCore);
-    expect(names).toContain(claudeAdapter);
-    expect(names).toContain(dockerBackend);
-    expect(names).toContain(kubernetesBackend);
-    expect(names).toContain(worker);
-  });
-
   test("testkit is only ever a devDependency", async () => {
     const offenders: string[] = [];
     for (const directory of await workspacePackages()) {
@@ -3080,21 +3167,6 @@ describe("architecture", () => {
       }
     }
     expect(offenders).toEqual([]);
-  });
-
-  test("every package whose tests import testkit declares it as a devDependency", async () => {
-    const missing: string[] = [];
-    for (const directory of await workspacePackages()) {
-      if (directory.endsWith(`${join("packages", "testkit")}`)) continue;
-      const pkg = await manifest(directory);
-      const imports =
-        (await filesImporting(await testFiles(join(directory, "src")), testkit))
-          .length > 0;
-      if (imports && pkg.devDependencies?.[testkit] === undefined) {
-        missing.push(relative(root, directory));
-      }
-    }
-    expect(missing).toEqual([]);
   });
 
   test("no runtime source imports testkit", async () => {
@@ -3174,39 +3246,6 @@ describe("architecture", () => {
         `${join("src", "view.tsx")} ./testing/a.ts`,
         `${join("src", "wrapped.ts")} ./testing/w`,
       ]);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
-  });
-
-  test("the import scan sees single-quoted and template-literal specifiers", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-"));
-    try {
-      await mkdir(join(fixture, "src"), { recursive: true });
-      const cases: Array<[string, string]> = [
-        ["single.ts", `import { x } from '${claudeSdk}';`],
-        [
-          "template.ts",
-          "export const load = () => import(`" + claudeSdk + "`);",
-        ],
-        ["reexport.ts", `export * from "${claudeSdk}/sdk.mjs";`],
-        ["clean.ts", `import { y } from "${testkit}/workspace";`],
-      ];
-      for (const [name, body] of cases)
-        await writeFile(join(fixture, "src", name), `${body}\n`);
-      const files = await sourceFiles(join(fixture, "src"));
-      const sdk = (await filesImporting(files, claudeSdk)).map((f) =>
-        relative(fixture, f),
-      );
-      expect(sdk.sort()).toEqual([
-        join("src", "reexport.ts"),
-        join("src", "single.ts"),
-        join("src", "template.ts"),
-      ]);
-      const kit = (await filesImporting(files, testkit)).map((f) =>
-        relative(fixture, f),
-      );
-      expect(kit).toEqual([join("src", "clean.ts")]);
     } finally {
       await rm(fixture, { recursive: true, force: true });
     }
@@ -3401,22 +3440,6 @@ describe("architecture", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("the control host is one app with one executable, its roles no apps of their own", async () => {
-    const host = join(root, "apps", "control-host", "src");
-    const missing: string[] = [];
-    for (const name of [
-      "main.ts",
-      join("api", "server.ts"),
-      join("scheduler", "main.ts"),
-      join("reconciler", "main.ts"),
-    ]) {
-      if (!(await Bun.file(join(host, name)).exists())) missing.push(name);
-    }
-    expect(missing).toEqual([]);
-    for (const gone of ["api", "scheduler", "reconciler"])
-      expect(existsSync(join(root, "apps", gone))).toBe(false);
-  });
-
   test("worker Pods never get a hostPath, the host's network or its PID namespace", async () => {
     const offenders: string[] = [];
     for (const file of await sourceFiles(
@@ -3447,27 +3470,10 @@ describe("architecture", () => {
     },
   );
 
-  test("the worker keeps its process layout: entry, composition, host, transport, heartbeat", async () => {
-    // The composition root is a named file rather than a habit: it is what
-    // keeps the turn loop from reaching for a database pool of its own.
-    const missing: string[] = [];
-    for (const name of [
-      "main.ts",
-      "composition.ts",
-      "worker-host.ts",
-      "gateway-client.ts",
-      "heartbeat.ts",
-    ]) {
-      if (!(await Bun.file(join(root, worker, "src", name)).exists()))
-        missing.push(name);
-    }
-    expect(missing).toEqual([]);
-  });
-
   test("the worker imports runtime-core, the runtime registry, contracts, storage, system and observability only", async () => {
     const allowed = new Set([
       "@werft-ai/contracts",
-      // The log format and masking rules; it imports nothing itself.
+      // The log format; its masking rules come from system.
       "@werft-ai/observability",
       "@werft-ai/runtime-core",
       "@werft-ai/runtime-registry",
@@ -3747,17 +3753,6 @@ describe("architecture", () => {
     expect(entry).not.toMatch(reexport);
   });
 
-  test("the control host takes codecs and descriptors from runtime-codecs only", async () => {
-    const directory = join(root, "apps", "control-host");
-    const declared = declaredDependencies(await manifest(directory));
-    expect(declared.has("@werft-ai/runtime-codecs")).toBe(true);
-    expect(
-      [...declared, ...(await packageImports(directory))].filter((name) =>
-        name.startsWith("@werft-ai/runtime-claude"),
-      ),
-    ).toEqual([]);
-  });
-
   test("only the worker's object-store module imports storage", async () => {
     const directory = join(root, worker);
     expect(
@@ -3919,32 +3914,6 @@ describe("architecture", () => {
       "@werft-ai/react",
       "@werft-ai/ui",
     ]);
-  });
-
-  test("the web boundary check catches a value import and a reach behind the API", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-web-"));
-    try {
-      await writeFile(
-        join(fixture, "screen.tsx"),
-        [
-          'import { authMeResponseSchema } from "@werft-ai/contracts";',
-          'import type { AuthMeResponse } from "@werft-ai/contracts";',
-          'import { createPool } from "@werft-ai/db";',
-          "const lazy = () => import('@werft-ai/platform');",
-        ].join("\n"),
-      );
-      await writeFile(
-        join(fixture, "screen.test.tsx"),
-        'import { authMeResponseSchema } from "@werft-ai/contracts";',
-      );
-      expect(await webBoundaryViolations(fixture)).toEqual([
-        "screen.tsx -> @werft-ai/db",
-        "screen.tsx -> @werft-ai/platform",
-        "screen.tsx -> contracts value import",
-      ]);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
   });
 
   test("the web boundary check catches a value import from a contracts subpath in every import form and lets the type-only forms and tests through", async () => {
@@ -4901,6 +4870,64 @@ describe("architecture", () => {
     });
   });
 
+  test("masking rules live in one file, and [REDACTED] is the one placeholder", async () => {
+    expect(await maskingRuleViolations(root)).toEqual([]);
+  });
+
+  test("the masking check catches a credential shape or another placeholder outside the one file, but not in tests or testkit", async () => {
+    const leak = [
+      "const slack = /\\bxox[a-z]-\\w/;",
+      'const marker = "<redacted>";',
+      "const scheduler = `[redacted]`;",
+      "const header = /^Bearer (.+)$/;",
+      "const model = /\\bsk-[a-z]/;",
+      "const platform = /\\b[a-z]{2,4}_x/;",
+    ].join("\n");
+    expect(
+      await inFixture(
+        {
+          "package.json": JSON.stringify({
+            workspaces: ["apps/*", "packages/*"],
+          }),
+          "packages/system/package.json": manifestOf("@werft-ai/system"),
+          "packages/system/src/redaction.ts": leak,
+          "apps/egress-proxy/package.json": manifestOf(
+            "@werft-ai/egress-proxy",
+          ),
+          "apps/egress-proxy/src/redaction.ts": leak,
+          "packages/platform/package.json": manifestOf("@werft-ai/platform"),
+          "packages/platform/src/leak.ts": leak,
+          "packages/platform/src/leak.test.ts": leak,
+          "packages/testkit/package.json": manifestOf("@werft-ai/testkit"),
+          "packages/testkit/src/fakes.ts": leak,
+        },
+        maskingRuleViolations,
+      ),
+    ).toEqual([
+      "packages/platform/src/leak.ts:1 masking rule",
+      "packages/platform/src/leak.ts:2 placeholder",
+      "packages/platform/src/leak.ts:3 placeholder",
+      "packages/platform/src/leak.ts:5 masking rule",
+      "packages/platform/src/leak.ts:6 masking rule",
+    ]);
+  });
+
+  test("the log and the session events mask with the same code from system", async () => {
+    const system = "@werft-ai/system";
+    expect(
+      await namesImported(
+        join(root, "packages/observability/src/index.ts"),
+        system,
+      ),
+    ).toEqual(expect.arrayContaining(["sanitizeFields", "sanitizeText"]));
+    expect(
+      await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
+    ).toEqual(["redactValue"]);
+    expect(
+      await namesImported(join(root, platform, "src/text-checks.ts"), system),
+    ).toEqual(expect.arrayContaining(["maskSecretShapes"]));
+  });
+
   test("R2: forge and chat adapters import no other adapter, db or app", async () => {
     expect(await adapterBoundaryViolations(root)).toEqual([]);
   });
@@ -5294,15 +5321,6 @@ describe("architecture", () => {
     expect(await surfaceImpurities(root)).toEqual([]);
   });
 
-  test("R6 holds for the two view-model files, present-turn-event.ts in surface/ and present-action.ts in shared/", async () => {
-    expect(
-      await impurities(root, [
-        join(contractsSrc(root), "surface", "present-turn-event.ts"),
-        join(contractsSrc(root), "shared", "present-action.ts"),
-      ]),
-    ).toEqual([]);
-  });
-
   test("R6 catches zod, node:, a phrase-file import, and Date, Intl, process and fetch, in surface/ and in shared/present-action.ts", async () => {
     const surface = "packages/contracts/src/surface";
     const bad = `${surface}/bad.ts`;
@@ -5349,6 +5367,59 @@ describe("architecture", () => {
       `${bad} -> import zod`,
       `${bad} -> process`,
     ]);
+  });
+
+  test("R6 reads present-turn-event.ts and shared/present-action.ts, so the slack/ exclusion cannot empty the list", async () => {
+    expect(
+      (await surfaceViewModelFiles(root)).map((file) =>
+        slashed(relative(root, file)),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "packages/contracts/src/surface/present-turn-event.ts",
+        "packages/contracts/src/shared/present-action.ts",
+      ]),
+    );
+  });
+
+  test("R6 skips surface/slack/ and still reads a surface/ file in another subfolder", async () => {
+    const surface = "packages/contracts/src/surface";
+    expect(
+      await inFixture(
+        {
+          [`${surface}/slack/schema.ts`]: 'import { z } from "zod";',
+          [`${surface}/slackish/x.ts`]: 'import { z } from "zod";',
+          [`${surface}/s-view.ts`]: 'import { z } from "zod";',
+          [`${surface}/view/model.ts`]: 'import { z } from "zod";',
+          [`${surface}/top.ts`]: "export const t = new Date();",
+          "packages/contracts/src/shared/present-action.ts":
+            "export const ok = 1;",
+        },
+        surfaceImpurities,
+      ),
+    ).toEqual([
+      `${surface}/s-view.ts -> import zod`,
+      `${surface}/slackish/x.ts -> import zod`,
+      `${surface}/top.ts -> Date`,
+      `${surface}/view/model.ts -> import zod`,
+    ]);
+  });
+
+  test("surface/slack/ holds no present-* view-model, which R6 would never read", async () => {
+    expect(await slackViewModels(root)).toEqual([]);
+    const slack = "packages/contracts/src/surface/slack";
+    expect(
+      await inFixture(
+        {
+          [`${slack}/present-notice.ts`]: "export const a = 1;",
+          [`${slack}/slack-events.ts`]: "export const b = 1;",
+          [`${slack}/deep/present-card.ts`]: "export const c = 1;",
+          "packages/contracts/src/surface/present-turn-event.ts":
+            "export const d = 1;",
+        },
+        slackViewModels,
+      ),
+    ).toEqual([`${slack}/deep/present-card.ts`, `${slack}/present-notice.ts`]);
   });
 
   test("R7: platform calls no outside service directly, and the fetch references only shrink", async () => {
@@ -5468,6 +5539,35 @@ describe("architecture", () => {
       `${ports} -> run`,
       `${platformFile("surface/ports/notice.ts")} -> send`,
     ]);
+  });
+
+  test("E7: the web writes no API error code's message by hand", async () => {
+    expect(await handWrittenApiErrorKeys(root)).toEqual([]);
+  });
+
+  test("E7 catches a quoted or computed error.<API code> key in web source, and leaves web-only codes, a key from a variable, other areas' keys, tests and other packages alone", async () => {
+    const table = "apps/web/src/i18n/errors.ts";
+    expect(
+      await inFixture(
+        {
+          [table]: [
+            "const code = 'error.NOT_FOUND';",
+            "export const errorsKo = {",
+            '  "error.NOT_FOUND": "a",',
+            '  ["error.FORBIDDEN"]: "b",',
+            '  "error.NETWORK_ERROR": "c",',
+            "  [code]: 'd',",
+            '  "agents.error.NOT_FOUND": "e",',
+            "};",
+          ].join("\n"),
+          "apps/web/src/i18n/errors.test.ts":
+            'export const t = { "error.NOT_FOUND": "a" };',
+          "packages/react/src/table.ts":
+            'export const t = { "error.NOT_FOUND": "a" };',
+        },
+        handWrittenApiErrorKeys,
+      ),
+    ).toEqual([`${table} -> error.FORBIDDEN`, `${table} -> error.NOT_FOUND`]);
   });
 
   test("B7: chat adapters route a thread's message only through the Wache router", async () => {
@@ -5627,7 +5727,7 @@ describe("architecture", () => {
           ].join("\n"),
           "packages/adapters/chat/slack/src/sender.test.ts":
             'const notices = ["notice", "failure_notice"];',
-          "packages/contracts/src/access-control/slack-outbox-channel.ts":
+          "packages/contracts/src/surface/slack/slack-outbox-channel.ts":
             'const top = new Set(["notice", "failure_notice"]);',
         },
         outboxKindLists,

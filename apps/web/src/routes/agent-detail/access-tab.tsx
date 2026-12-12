@@ -2,6 +2,7 @@ import type { AgentDetail } from "@werft-ai/contracts";
 import type { RefObject } from "react";
 import type { Outcome } from "../../components/outcome.tsx";
 import { Credentials } from "./credentials.tsx";
+import { AgentEgress } from "./egress.tsx";
 import { AgentPackages } from "./packages.tsx";
 import { type Place, type Placed, PlacedOutcome } from "./placement.tsx";
 import { AgentSkills } from "./skills.tsx";
@@ -33,6 +34,7 @@ export function AccessTab({
         onOutcome={outcomeAt("skills")}
       />
       <AgentPackages detail={detail} />
+      <AgentEgress agentId={detail.agent.id} />
       <Credentials
         detail={detail}
         missing={unbound ?? []}

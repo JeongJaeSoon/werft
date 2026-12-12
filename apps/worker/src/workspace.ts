@@ -29,6 +29,8 @@ import {
   gitCommand,
   gitConfigEnv,
   killProcessGroup,
+  REDACTED,
+  SecretScrubber,
   UNTRUSTED_GIT_CONFIG,
   UNTRUSTED_GIT_ENV,
 } from "@werft-ai/system";
@@ -1498,16 +1500,11 @@ function redactor(
   secret: Secret | null,
   extra: readonly string[] = [],
 ): (text: string) => string {
-  return (text) => {
-    let redacted = text.split(url).join("<repository>");
-    if (secret !== null && secret.password !== "") {
-      redacted = redacted.split(secret.password).join("<redacted>");
-    }
-    for (const value of extra) {
-      if (value !== "") redacted = redacted.split(value).join("<redacted>");
-    }
-    return redacted.replace(/(\/\/)[^/@\s]+@/g, "$1<redacted>@");
-  };
+  const scrubber = new SecretScrubber([secret?.password, ...extra]);
+  return (text) =>
+    scrubber
+      .scrub(text.split(url).join("<repository>"))
+      .replace(/(\/\/)[^/@\s]+@/g, `$1${REDACTED}@`);
 }
 
 function isMissing(error: unknown): boolean {

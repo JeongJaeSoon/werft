@@ -11,6 +11,7 @@ import {
   CommitNoticeSender,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
+  createPostgresBotTalkFacts,
   createPostgresBoundReplyStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
@@ -40,7 +41,6 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
-  createPostgresSlackThreadBotTurnStore,
   createPostgresSurfaceBindingStore,
   createPostgresTurnInterrupts,
   type Database,
@@ -97,7 +97,7 @@ import { eventNeutralizer } from "../api/neutral-fields.ts";
 import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { booleanFlag } from "../boolean-flag.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
-import { PASS_LOOP_ROLES, passLoopConfigFromEnv } from "../pass-loop/loop.ts";
+import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import { roleLogger } from "../role-logger.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
@@ -139,21 +139,10 @@ export function slackRoleSettings(environment: Environment): {
   closeLinks: boolean;
   taskReplyWaitMs: number;
 } {
-  const { passTimeoutMs } = passLoopConfigFromEnv(
-    environment,
-    PASS_LOOP_ROLES.slack,
-  );
   return {
-    batchSize: integerSetting(environment, "SLACK_ROLE_BATCH_SIZE", {
-      min: 1,
-      default: 10,
-    }),
-    leaseMs:
-      integerSetting(environment, "SLACK_ROLE_LEASE_SEC", {
-        min: 1,
-        default: 60,
-      }) * 1000,
-    passBudgetMs: passTimeoutMs / 2,
+    batchSize: 10,
+    leaseMs: 60_000,
+    passBudgetMs: (PASS_LOOP_ROLES.slack.passTimeoutSec * 1000) / 2,
     inputHoldMs:
       integerSetting(environment, "SLACK_ROLE_INPUT_HOLD_SEC", {
         min: 1,
@@ -278,11 +267,11 @@ export function slackSessionHandler(deps: {
       getSettings: (workspaceId, agentId) =>
         getSlackAppSettings(db, workspaceId, agentId),
     },
-    botTurns: createPostgresSlackThreadBotTurnStore(db),
     sessionLinks: createPostgresSessionLinkStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
+    botTalk: createPostgresBotTalkFacts(db),
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
@@ -350,7 +339,6 @@ function slackSessionServices(deps: {
     appStore: createPostgresSlackAppStore(db, deps.secretKey),
     secrets: () => createPostgresSecretStore(db, deps.secretKey),
     logger,
-    identity: true,
   });
   const agentStore = createPostgresAgentStore(db);
   const sessions = createSessionService({
@@ -559,7 +547,11 @@ export function slackMentionTurnEndings(deps: {
     }),
     catalog: deps.catalog,
   });
-  const retries = createPostgresMentionTurnRetries(db, deps.secretKey);
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    deps.secretKey,
+    deps.now,
+  );
   const mentionTurns = createMentionConversationTurns({
     calls,
     queue,

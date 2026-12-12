@@ -220,6 +220,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         options.dm === false
           ? null
           : { personUserId: person, surfaceBindingId: dmBinding },
+      traceContext: null,
     };
   };
 

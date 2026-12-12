@@ -86,7 +86,7 @@ description: エージェントが使えるツール、人による承認、エ�
 
 ## 承認: 人だけが行う
 
-権限リクエストと質問に答えるのは、ログインした人だけである。Web コンソールにログインした人(セッションの cookie と `X-Requested-With: werft-web` ヘッダー)か、Werft アカウントに連携した Slack ユーザーである。worker 内のエージェントが持つ認証情報は `/v1` で 401 になるため、自分で承認することはできない。workspace のキー(個人・エージェント)で答えると、`sessions:approve` があっても `403 FORBIDDEN`(`reason_code: role`)になり、セッションを開始したキーなら `self_approval` になる。workspace の外の呼び出し元である開発用サーバーの運用者キー(`scripts/local.sh key`)と `AUTH_MODE=none` だけが例外である。答え方は [承認待ちと再開](/sessions/waiting-and-resume) にある。
+権限リクエストと質問に答えるのは、ログインした人だけである。Web コンソールにログインした人(セッションの cookie と `X-Requested-With: werft-web` ヘッダー)か、Werft アカウントに連携した Slack ユーザーである。worker 内のエージェントが持つ認証情報は `/v1` で 401 になるため、自分で承認することはできない。workspace のキー(個人・エージェント)で答えると、`sessions:approve` があっても `403 FORBIDDEN`(`reason_code: role`)になり、セッションを開始したキーなら `self_approval` になる。workspace の外の呼び出し元である開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。答え方は [承認待ちと再開](/sessions/waiting-and-resume) にある。
 
 セッションを見られるからといって、そのセッションのリクエストに答えられるわけではない。権限リクエストと質問に答え、PR を承認するのは次の人だけである。
 

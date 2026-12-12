@@ -100,11 +100,6 @@ async function run(
         werftBotUserIds: [],
       }),
     },
-    botTurns: {
-      reset: () => Promise.resolve(),
-      release: () => Promise.resolve(),
-      claim: () => Promise.resolve({ outcome: "counted" as const }),
-    },
     // Before the rollout is on, a bound thread's reply goes on as before.
     buffer: {
       place: () =>

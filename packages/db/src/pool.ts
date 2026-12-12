@@ -31,7 +31,7 @@ export interface PoolTimeouts {
 // For the one-shot jobs (scheduler, reconciler): the API's numbers. Against
 // a frozen database a scheduler pass then waits connectMs + queryMs on the
 // statement that fails and queryMs on the pass-lock unlock, about 45s, which
-// the compose loop's SCHEDULER_PASS_TIMEOUT_SEC must stay above.
+// the scheduler loop's pass timeout must stay above.
 export const JOB_POOL_TIMEOUTS: PoolTimeouts = {
   connectMs: 5_000,
   statementMs: 10_000,
@@ -308,9 +308,9 @@ export function lookupEveryTimeStream(): LookupEveryTimeSocket {
 // takes less.
 export const DEFAULT_POOL_MAX = 10;
 
-// The scheduler, reconciler and slack roles run their passes one statement
-// at a time; the scheduler holds one more client for its pass lock. The rest
-// is headroom, not concurrency they use.
+// The reconciler and slack roles run their passes one statement at a time.
+// The rest is headroom, not concurrency they use. The scheduler sizes its own:
+// its starts at the provider run side by side.
 export const SEQUENTIAL_ROLE_POOL_MAX = 4;
 
 // A heartbeat stuck behind another transaction's session row would spend the

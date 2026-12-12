@@ -28,10 +28,13 @@ function listeners() {
   const shutdown = createShutdown({
     logger: { info() {}, warn() {}, error() {} },
   });
-  const publicServer = serveApiApp(
-    createApiApp({ authMode: "api-key", webDistDir: dist }),
-    { listener: "api", port: 0, hostname: "127.0.0.1", guard, shutdown },
-  );
+  const publicServer = serveApiApp(createApiApp({ webDistDir: dist }), {
+    listener: "api",
+    port: 0,
+    hostname: "127.0.0.1",
+    guard,
+    shutdown,
+  });
   const internalServer = serveApiApp(
     createInternalApiApp({
       registerInternalRoutes: (router) =>

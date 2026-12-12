@@ -55,6 +55,7 @@ integration("slack-install on PostgreSQL", () => {
       env: {
         SLACK_BOT_TOKEN: TOKEN,
         MOCK_SLACK_API_URL: `${slack.listenUrl}/api`,
+        INSTALLATION_PROFILE: "test",
         DATABASE_URL: "postgres://handled-by-openDatabase",
       },
       out: (line) => lines.push(line),
@@ -197,6 +198,7 @@ integration("slack-install on PostgreSQL", () => {
             PATH: process.env.PATH ?? "",
             SLACK_BOT_TOKEN: TOKEN,
             MOCK_SLACK_API_URL: `${otherSlack.listenUrl}/api`,
+            INSTALLATION_PROFILE: "test",
             DATABASE_URL: database.url,
           },
           stdout: "pipe",

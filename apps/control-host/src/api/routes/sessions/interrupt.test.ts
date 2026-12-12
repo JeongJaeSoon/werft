@@ -7,6 +7,7 @@ import {
   type InterruptTurnResult,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerInterruptRoutes } from "./interrupt.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/interrupt.test.ts");
@@ -30,13 +31,12 @@ function interrupt(
     },
   });
   const response = createApiApp({
-    authMode: "none",
     registerRoutes: (router) => registerInterruptRoutes(router, service),
   }).request(`/v1/sessions/${SESSION}/interrupt`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Owner-Id": "owner-a",
+      Authorization: bearerFor("owner-a"),
       ...headers,
     },
     body: JSON.stringify(body),

@@ -1,11 +1,9 @@
 import {
   type ConversationRouteEffect,
-  DEFAULT_USER_LOCALE,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMessageUrl,
-  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   ConversationRouteStore,
@@ -48,6 +46,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -240,6 +239,7 @@ export function createPostgresConversationRoutes(
         routed_session_id: string | null;
         slack_subject: ConversationTurnSurfaceSubject | null;
         sources: StoredSourceSet | null;
+        trace_context: string | null;
         installation_id: string | null;
         slack_app_id: string | null;
         conversation_kind: string;
@@ -253,7 +253,7 @@ export function createPostgresConversationRoutes(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.requester_kind, t.requester_id, t.routed_session_id,
-            t.slack_subject, t.sources,
+            t.slack_subject, t.sources, t.trace_context,
             c.kind AS conversation_kind, c.person_user_id,
             (SELECT sb.id FROM surface_bindings sb
               WHERE sb.installation_id = t.slack_installation_id
@@ -317,6 +317,7 @@ export function createPostgresConversationRoutes(
                 surfaceBindingId: turn.dm_binding_id,
               }
             : null,
+        traceContext: turn.trace_context,
       } as PendingConversationRoute;
     },
 
@@ -504,11 +505,7 @@ export function createPostgresConversationRoutes(
         } else {
           return true;
         }
-        const [requester] = rowsOf<{ locale: UserLocale | null }>(
-          await tx.execute(sql`
-            SELECT locale FROM users WHERE id::text = ${route.requesterUserId}`),
-        );
-        const locale = requester?.locale ?? DEFAULT_USER_LOCALE;
+        const locale = await conversationTurnLocale(tx, route.turnId);
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: route.workspaceId,
           agentId: route.agentId,

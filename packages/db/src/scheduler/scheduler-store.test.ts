@@ -194,6 +194,25 @@ describe("PostgresSchedulerStore", () => {
     expect(second?.executionId).not.toBe(first.executionId);
   });
 
+  test("reserveLaunch stamps the launch on the database clock, not the scheduler's", async () => {
+    const sessionId = await insertUnassigned();
+    const before = Date.now();
+    const reserved = await store.reserveLaunch({
+      ...SPEC,
+      backend: "local_docker",
+      now: NOW,
+      sessionId,
+      slotLimit: 10,
+    });
+    const [launch] = await db
+      .select({ createdAt: workerLaunches.createdAt })
+      .from(workerLaunches)
+      .where(eq(workerLaunches.executionId, reserved?.executionId ?? ""));
+    // NOW is months behind: a launch stamped by the scheduler's clock reads it.
+    expect(launch?.createdAt.getTime()).toBeGreaterThanOrEqual(before - 1_000);
+    expect(launch?.createdAt.getTime()).toBeLessThanOrEqual(Date.now() + 1_000);
+  });
+
   test("reserveLaunch refuses sessions that are not signalled or not admission-active", async () => {
     const paused = await insertUnassigned({ admissionState: "paused" });
     expect(

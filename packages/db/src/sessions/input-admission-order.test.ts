@@ -57,8 +57,8 @@ const CHANNEL = SLACK_CHANNEL;
 const FIRST = FIRST_TS;
 const SECOND = SECOND_TS;
 const THIRD = THIRD_TS;
-const ROOMY = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
-const FULL = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 0 };
+const ROOMY = { storageLimitBytes: 1e15 };
+const FULL = { storageLimitBytes: 0 };
 
 let client: PGlite;
 let db: Database;
@@ -249,16 +249,6 @@ describe("a new session from Slack: the order of its refusals", () => {
         })
       ).outcome,
     ).toBe("accepted");
-  });
-
-  test("a declared variable with no value is said before a deleted source and a stop, with its receipt", async () => {
-    const s = await stage();
-    await deleteAt(s, FIRST);
-    await stopChannel(s);
-    expect((await create(s, { envNames: ["A1_UNSET"] })).outcome).toBe(
-      "variables_refused",
-    );
-    expect(await written()).toEqual({ ...NOTHING, receipts: 1 });
   });
 });
 

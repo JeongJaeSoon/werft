@@ -383,6 +383,7 @@ export async function drainSlackOutbox(deps: {
         slack: { updateMessage },
         botToken: botTokenOf,
         logger: deps.logger,
+        consoleOrigin: deps.consoleOrigin,
         batchSize: SLACK_CARD_SETTLE_TIMING.batchSize,
         deadline: until,
         now,
