@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   apiErrorResponseSchema,
+  type ListSessionCheckpointsQuery,
+  listSessionCheckpointsResponseSchema,
   listSessionOutputsResponseSchema,
+  type SessionCheckpoint,
   type SessionDetail,
 } from "@werft-ai/contracts";
 import {
@@ -37,6 +40,18 @@ const outputs: CheckpointOutput[] = [
   { path: "out/video.mp4", bytes: 70_000_000, omitted: "too_large" },
 ];
 const opened: string[] = [];
+const CHECKPOINT: SessionCheckpoint = {
+  revision: 0,
+  parent_revision: null,
+  turn_id: "1",
+  attempt_id: "att_01",
+  committed_at: "2026-10-11T08:20:00.000Z",
+  model: null,
+  current: true,
+  retired: false,
+  collected: false,
+  changes: null,
+};
 
 const app = createApiApp({
   registerRoutes: (router) =>
@@ -80,10 +95,21 @@ const app = createApiApp({
               })(),
             };
           },
+          async listCheckpoints(id, query) {
+            asked.push({ id, query });
+            if (id === NO_CHECKPOINT) return null;
+            return {
+              session_id: id,
+              current_revision: 0,
+              items: [CHECKPOINT],
+              next_cursor: null,
+            };
+          },
         },
       }),
     ),
 });
+const asked: Array<{ id: string; query: ListSessionCheckpointsQuery }> = [];
 
 const headers = { Authorization: bearerFor("owner-a") };
 
@@ -214,6 +240,65 @@ describe("GET /v1/sessions/{id}/outputs/{path}", () => {
     );
     expect(response.status).toBe(409);
     expect(await errorCode(response)).toBe("CHECKPOINT_UNAVAILABLE");
+  });
+});
+
+describe("GET /v1/sessions/{id}/checkpoints", () => {
+  test("lists the page the source reads, a page of 20 unless asked", async () => {
+    const response = await app.request(`/v1/sessions/${SESSION}/checkpoints`, {
+      headers,
+    });
+    expect(response.status).toBe(200);
+    expect(
+      listSessionCheckpointsResponseSchema.parse(await response.json()),
+    ).toEqual({
+      session_id: SESSION,
+      current_revision: 0,
+      items: [CHECKPOINT],
+      next_cursor: null,
+    });
+    expect(asked.at(-1)).toEqual({ id: SESSION, query: { limit: 20 } });
+  });
+
+  test("passes the cursor and limit on", async () => {
+    const response = await app.request(
+      `/v1/sessions/${SESSION}/checkpoints?cursor=abc&limit=50`,
+      { headers },
+    );
+    expect(response.status).toBe(200);
+    expect(asked.at(-1)).toEqual({
+      id: SESSION,
+      query: { cursor: "abc", limit: 50 },
+    });
+  });
+
+  test("a session the caller may not read is 404 before the source is asked", async () => {
+    const before = asked.length;
+    for (const id of [UNKNOWN, "not-a-uuid"]) {
+      const response = await app.request(`/v1/sessions/${id}/checkpoints`, {
+        headers,
+      });
+      expect(response.status, id).toBe(404);
+      expect(await errorCode(response)).toBe("NOT_FOUND");
+    }
+    expect(asked.length).toBe(before);
+  });
+
+  test("a session gone between the read and the list is 404", async () => {
+    const response = await app.request(
+      `/v1/sessions/${NO_CHECKPOINT}/checkpoints`,
+      { headers },
+    );
+    expect(response.status).toBe(404);
+    expect(await errorCode(response)).toBe("NOT_FOUND");
+  });
+
+  test.each(["0", "51", "x"])("limit=%s is 400", async (limit) => {
+    const response = await app.request(
+      `/v1/sessions/${SESSION}/checkpoints?limit=${limit}`,
+      { headers },
+    );
+    expect(response.status).toBe(400);
   });
 });
 
