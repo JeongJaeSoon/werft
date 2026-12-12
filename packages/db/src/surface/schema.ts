@@ -428,6 +428,12 @@ export const slackInboundEvents = pgTable(
     stopWord: boolean("stop_word"),
     /** The next_attempt_at of a wait for a By The Way turn's end. */
     answerWaitUntil: timestamp("answer_wait_until", { withTimezone: true }),
+    /**
+     * The traceparent of the request that delivered the event, carried as
+     * text to the session turn it becomes so the turn's trace links back to
+     * it. Null without a request span, and on rows an older image wrote.
+     */
+    traceContext: text("trace_context"),
   },
   (table) => [
     // Per app: the event_id two apps of one team receive for one message is
