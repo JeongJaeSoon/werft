@@ -622,3 +622,84 @@ describe("a call no wait lets through", () => {
     expect(auth.asked).toHaveLength(2);
   });
 });
+
+describe("an authorizer's 503: refused for good, or an outage", () => {
+  const OUTAGE_LOG = "Egress authorizer unreachable";
+  const logged = () => {
+    const lines: string[] = [];
+    const logger = createProxyLogger("info", (line) => lines.push(line));
+    return { logger, lines };
+  };
+  const answered503 = (body: Record<string, unknown>) => () =>
+    Response.json(
+      { code: "BACKEND_UNAVAILABLE", message: "no judge", ...body },
+      { status: 503 },
+    );
+
+  test("retryable false with a reason is refused for good: no retry in its words or headers, and no outage logged", async () => {
+    const up = provider([answered]);
+    const auth = authorizer(
+      answered503({
+        retryable: false,
+        details: { reason_code: "judge_unavailable" },
+      }),
+    );
+    const { logger, lines } = logged();
+    const server = proxy(auth.url, up.port, { logger });
+
+    const response = await messages(server.port);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBeNull();
+    const words = await response.text();
+    expect(words).toContain("judge_unavailable");
+    expect(words).toContain("asking again does not change it");
+    expect(words).not.toMatch(/retry/i);
+    expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toEqual([]);
+    expect(auth.asked).toHaveLength(1);
+    expect(up.bodies).toEqual([]);
+  });
+
+  test("a 503 that does not say retryable false, as an older authorizer's, stays an outage: retry, and logged", async () => {
+    for (const body of [
+      {},
+      { details: { reason_code: "judge_unavailable" } },
+      { retryable: false },
+    ]) {
+      const up = provider([answered]);
+      const auth = authorizer(answered503(body));
+      const { logger, lines } = logged();
+      const server = proxy(auth.url, up.port, { logger });
+
+      const response = await messages(server.port);
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).not.toBeNull();
+      expect(await response.text()).toContain(
+        "authorizer_unreachable: egress authorizer unreachable",
+      );
+      expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toHaveLength(1);
+    }
+  });
+
+  test("an authorizer no connection reaches is an outage: retry, and logged", async () => {
+    const up = provider([answered]);
+    const gone = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response(),
+    });
+    const goneUrl = `http://127.0.0.1:${gone.port}`;
+    gone.stop(true);
+    const { logger, lines } = logged();
+    const server = proxy(goneUrl, up.port, { logger });
+
+    const response = await messages(server.port);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).not.toBeNull();
+    expect(await response.text()).toContain("authorizer_unreachable");
+    expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toHaveLength(1);
+    expect(up.bodies).toEqual([]);
+  });
+});

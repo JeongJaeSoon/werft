@@ -2642,6 +2642,9 @@ export function createWorkerGateway(deps: {
           503,
           "BACKEND_UNAVAILABLE",
           "This gateway does not serve the MCP route",
+          false,
+          undefined,
+          "mcp_route_unserved",
         );
       }
       if (decision.kind === "unavailable") {
@@ -2929,6 +2932,9 @@ export function createWorkerGateway(deps: {
           503,
           "BACKEND_UNAVAILABLE",
           "No judge is reachable for this workspace",
+          false,
+          undefined,
+          "judge_unavailable",
         );
       }
       return {

@@ -91,6 +91,8 @@ import {
   tooLargeIfMinuteFree,
   UNREACHABLE,
   type Undecided,
+  unanswerableMessage,
+  unanswerableOf,
   undecidedMessage,
   undecidedOf,
   waitingHeaders,
@@ -1443,6 +1445,8 @@ type Refused = {
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
   unreachable?: { reasonCode: string; retryAfterSeconds?: number };
+  // The authorizer's reason when asking again changes nothing.
+  unanswerable?: string;
 };
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
@@ -1736,6 +1740,10 @@ export function startCredentialProxy(
           ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
         });
         return undecided;
+      }
+      const unanswerable = unanswerableOf(response.status, refusal);
+      if (unanswerable !== null) {
+        return { kind: "refused", status: 503, unanswerable };
       }
       const status = [401, 403, 409].includes(response.status)
         ? response.status
@@ -3702,8 +3710,11 @@ export function startCredentialProxy(
             }
             return undecidedReply(route.purpose, answer);
           }
-          const { unreachable } = answer;
+          const { unreachable, unanswerable } = answer;
           if (unreachable) return undecidedReply(route.purpose, unreachable);
+          if (unanswerable !== undefined) {
+            return reply(503, unanswerableMessage(unanswerable), route.purpose);
+          }
           if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
           }
