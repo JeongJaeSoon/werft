@@ -51,7 +51,13 @@ const principal = {
   authRevision: 0,
 } as const;
 
-function build(telemetry: ClaimTelemetrySource | undefined, bound = binding) {
+type Attribution = Parameters<typeof createWorkerGateway>[0]["attribution"];
+
+function build(
+  telemetry: ClaimTelemetrySource | undefined,
+  bound = binding,
+  attribution?: Attribution,
+) {
   const work = {
     claimAtomic: async () => ({ outcome: "claimed", binding: bound }),
     nextInputAtomic: async (input: { now: Date }) => ({
@@ -74,6 +80,7 @@ function build(telemetry: ClaimTelemetrySource | undefined, bound = binding) {
     pending: {} as unknown as WorkerPendingStore,
     checkpoints: acceptAllCheckpoints,
     ...(telemetry === undefined ? {} : { telemetry }),
+    ...(attribution === undefined ? {} : { attribution }),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -82,8 +89,12 @@ function build(telemetry: ClaimTelemetrySource | undefined, bound = binding) {
   });
 }
 
-function claim(telemetry: ClaimTelemetrySource | undefined, bound = binding) {
-  return build(telemetry, bound).bootstrapClaim(
+function claim(
+  telemetry: ClaimTelemetrySource | undefined,
+  bound = binding,
+  attribution?: Attribution,
+) {
+  return build(telemetry, bound, attribution).bootstrapClaim(
     { kind: "bootstrap" },
     {
       execution_id: "e",
@@ -152,6 +163,23 @@ describe("claim launched_at", () => {
     expect("launched_at" in wire).toBe(false);
     expect("claimed_at" in wire).toBe(false);
     expect(bootstrapClaimResponseSchema.safeParse(wire).success).toBe(true);
+  });
+});
+
+describe("claim git beside the launch times", () => {
+  test("a session with no attribution record still names its page for the trailer", async () => {
+    const response = await claim(source("full"), binding, {
+      store: {
+        attribution: async () => null,
+        githubLinkOf: async () => null,
+      },
+      consoleOrigin: "https://console.example",
+    });
+    expect(response.git).toEqual({
+      co_author: null,
+      session_url: `https://console.example/sessions/${SESSION}`,
+    });
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
   });
 });
 
