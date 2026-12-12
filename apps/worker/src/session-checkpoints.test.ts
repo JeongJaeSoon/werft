@@ -1448,109 +1448,76 @@ describe("a publish that fails for a reason other than the mirror", () => {
     ).toEqual([]);
   });
 
-  test("an upload answered 503 waits the retry-after it names, and the backoff when it names none", async () => {
-    const slept: number[] = [];
-    const h = harness({
-      captureWorkspace: captured(),
-      gateway: handing(),
-      sleep: async (ms) => {
-        slept.push(ms);
-      },
-      random: () => 0,
-    });
-    const { claim, mirror } = await opened(h);
-    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
-    const putImmutable = h.objects.putImmutable.bind(h.objects);
-    const answers = [
-      answered(503, "7"),
-      answered(503, "0"),
-      answered(503, "soon"),
-      answered(503, "1"),
-    ];
-    h.objects.putImmutable = async (key, body, options) => {
-      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
-      if (next !== undefined) throw next;
-      return putImmutable(key, body, options);
-    };
+  // Per row: the retry-after header of each 503 (undefined: none), the draws
+  // the spread takes in order (then `fallback`), the waits, and the draws left.
+  test.each([
+    [
+      "an upload answered 503 waits the retry-after it names, and the backoff when it names none",
+      ["7", "0", "soon", "1"],
+      [],
+      0,
+      [7_000, 2_000, 4_000, 1_000],
+      [],
+    ],
+    [
+      // The backoff with no retry-after takes no spread and no draw.
+      "a retry-after wait gets up to a second of spread, so busy workers do not resend together",
+      ["1", "1", "1", undefined],
+      [0, 0.5, 0.999],
+      0,
+      [1_000, 1_500, 1_999, 8_000],
+      [],
+    ],
+    [
+      "a retry-after of a day or past the timer's range waits at most 30 seconds",
+      ["86400", "2147484", "30"],
+      [],
+      0.999,
+      [30_000, 30_000, 30_000],
+      [],
+    ],
+  ] as const)(
+    "%s",
+    async (
+      _name,
+      retryAfters,
+      given,
+      fallback,
+      expectedSlept,
+      expectedDraws,
+    ) => {
+      const slept: number[] = [];
+      const draws: number[] = [...given];
+      const h = harness({
+        captureWorkspace: captured(),
+        gateway: handing(),
+        sleep: async (ms) => {
+          slept.push(ms);
+        },
+        random: () => draws.shift() ?? fallback,
+      });
+      const { claim, mirror } = await opened(h);
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+      const putImmutable = h.objects.putImmutable.bind(h.objects);
+      const answers = retryAfters.map((retryAfter) =>
+        answered(503, retryAfter),
+      );
+      h.objects.putImmutable = async (key, body, options) => {
+        const next = key.endsWith(".bundle") ? answers.shift() : undefined;
+        if (next !== undefined) throw next;
+        return putImmutable(key, body, options);
+      };
 
-    const ref = await h.port.capture(ready, {
-      scope: scopeOf(claim),
-      recheck: async () => ready,
-    });
+      const ref = await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+      });
 
-    expect(ref).not.toBeNull();
-    expect(slept).toEqual([7_000, 2_000, 4_000, 1_000]);
-  });
-
-  test("a retry-after wait gets up to a second of spread, so busy workers do not resend together", async () => {
-    const slept: number[] = [];
-    const draws = [0, 0.5, 0.999];
-    const h = harness({
-      captureWorkspace: captured(),
-      gateway: handing(),
-      sleep: async (ms) => {
-        slept.push(ms);
-      },
-      random: () => draws.shift() ?? 0,
-    });
-    const { claim, mirror } = await opened(h);
-    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
-    const putImmutable = h.objects.putImmutable.bind(h.objects);
-    const answers = [
-      answered(503, "1"),
-      answered(503, "1"),
-      answered(503, "1"),
-      answered(503),
-    ];
-    h.objects.putImmutable = async (key, body, options) => {
-      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
-      if (next !== undefined) throw next;
-      return putImmutable(key, body, options);
-    };
-
-    const ref = await h.port.capture(ready, {
-      scope: scopeOf(claim),
-      recheck: async () => ready,
-    });
-
-    expect(ref).not.toBeNull();
-    // The backoff with no retry-after takes no spread and no draw.
-    expect(slept).toEqual([1_000, 1_500, 1_999, 8_000]);
-    expect(draws).toEqual([]);
-  });
-
-  test("a retry-after of a day or past the timer's range waits at most 30 seconds", async () => {
-    const slept: number[] = [];
-    const h = harness({
-      captureWorkspace: captured(),
-      gateway: handing(),
-      sleep: async (ms) => {
-        slept.push(ms);
-      },
-      random: () => 0.999,
-    });
-    const { claim, mirror } = await opened(h);
-    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
-    const putImmutable = h.objects.putImmutable.bind(h.objects);
-    const answers = [
-      answered(503, "86400"),
-      answered(503, "2147484"),
-      answered(503, "30"),
-    ];
-    h.objects.putImmutable = async (key, body, options) => {
-      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
-      if (next !== undefined) throw next;
-      return putImmutable(key, body, options);
-    };
-
-    const ref = await h.port.capture(ready, {
-      scope: scopeOf(claim),
-      recheck: async () => ready,
-    });
-
-    expect(ref).not.toBeNull();
-    expect(slept).toEqual([30_000, 30_000, 30_000]);
-  });
+      expect(ref).not.toBeNull();
+      expect(slept).toEqual([...expectedSlept]);
+      expect(draws).toEqual([...expectedDraws]);
+    },
+  );
 
   test("a retry-after past the timer's range does not resend in a hot loop", async () => {
     const abandonment = new AbortController();
