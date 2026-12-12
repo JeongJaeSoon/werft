@@ -21,6 +21,7 @@ import {
   reach,
   repoPaths,
   source,
+  valueSpecs,
 } from "../.github/scripts/reach.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
 import {
@@ -1443,20 +1444,25 @@ describe("a pull request runs the integration domains its changed paths reach", 
     });
   });
 
+  /** What a domain's job loads: the bunfig preload, then its test files. */
+  function jobEntries(domain: string) {
+    const repo = join(import.meta.dir, "..");
+    const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
+    expect(owned?.length).toBeGreaterThan(0);
+    // bun test loads the root bunfig's preload before every file of a job.
+    const { preload } = (
+      Bun.TOML.parse(readFileSync(join(repo, "bunfig.toml"), "utf8")) as {
+        test: { preload: string[] };
+      }
+    ).test;
+    expect(preload.length).toBeGreaterThan(0);
+    return [...preload.map((p) => normalize(p)), ...(owned ?? [])];
+  }
+
   test.each(readJobs(declaration).map(({ domain }) => domain))(
     "every path the %s domain's test files reach selects it",
     (domain) => {
-      const repo = join(import.meta.dir, "..");
-      const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
-      expect(owned?.length).toBeGreaterThan(0);
-      // bun test loads the root bunfig's preload before every file of a job.
-      const { preload } = (
-        Bun.TOML.parse(readFileSync(join(repo, "bunfig.toml"), "utf8")) as {
-          test: { preload: string[] };
-        }
-      ).test;
-      expect(preload.length).toBeGreaterThan(0);
-      const entries = [...preload.map((p) => normalize(p)), ...(owned ?? [])];
+      const entries = jobEntries(domain);
       // Not reads: a whole top-level directory is a root a test joins paths
       // onto ("../.."), and sessions.test.ts sends "../docs" as an escape.
       const missing = reach(entries, { rootStrings: true }).filter(
@@ -1468,6 +1474,44 @@ describe("a pull request runs the integration domains its changed paths reach", 
       expect(missing).toEqual([]);
     },
   );
+
+  // The guard above holds the declaration to the package rule, so a file
+  // graph that only narrows it cannot select less than the declaration does.
+  test.each(readJobs(declaration).map(({ domain }) => domain))(
+    "the file graph of the %s domain's test files reaches only paths the package rule reaches",
+    (domain) => {
+      const entries = jobEntries(domain);
+      const byPackage = new Set(reach(entries, { rootStrings: true }));
+      const byFile = reach(entries, { rootStrings: true, precision: "file" });
+      expect(byFile.length).toBeGreaterThan(0);
+      expect(byFile.filter((path) => !byPackage.has(path))).toEqual([]);
+    },
+  );
+
+  // A module loaded inside a function, which no process that only imports
+  // the file loads (tests/module-load.ts), still decides what a test runs.
+  test("the file graph follows what a module loads, not what only types it", () => {
+    // Bare names no workspace has, so this file's own reach takes none.
+    const text = [
+      'import type { A } from "fixture-a";',
+      'import { type B } from "fixture-b";',
+      'import { c } from "fixture-c";',
+      'export type { D } from "fixture-d";',
+      'export * from "fixture-e";',
+      'export { f } from "fixture-f";',
+      'export async function g() { return import("fixture-g"); }',
+      'const h = require("fixture-h");',
+      'const code = `import { i } from "fixture-i"`;',
+    ].join("\n");
+    expect(valueSpecs("fixture/value-specs.ts", text).sort()).toEqual([
+      "fixture-c",
+      "fixture-e",
+      "fixture-f",
+      "fixture-g",
+      "fixture-h",
+      "fixture-i",
+    ]);
+  });
 
   test("a pull request that changes one test file runs the domains whose paths hold it", () => {
     const jobs = readJobs(declaration);
