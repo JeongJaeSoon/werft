@@ -1,6 +1,6 @@
 {
-  "id": "1ab7f04d-724a-4471-82c3-0ee76d87ff7c",
-  "prevId": "6e012868-1755-46af-8fdb-cadc1883cf8b",
+  "id": "bcb0a037-cbb4-4160-b2f1-1f63a641f4e1",
+  "prevId": "1ab7f04d-724a-4471-82c3-0ee76d87ff7c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20266,6 +20266,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "image_packages_digest": {
+          "name": "image_packages_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -22140,6 +22146,38 @@
           "value": "(\"worker_credentials\".\"purpose\" = 'gateway') = (\"worker_credentials\".\"binding\" IS NULL)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.worker_image_packages": {
+      "name": "worker_image_packages",
+      "schema": "",
+      "columns": {
+        "digest": {
+          "name": "digest",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "packages": {
+          "name": "packages",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.worker_image_refusals": {

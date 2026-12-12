@@ -40,6 +40,7 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
+  createPostgresImagePackages,
   createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
@@ -1994,6 +1995,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
+  imagePackages: { store: createPostgresImagePackages(db), logger },
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,

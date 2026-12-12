@@ -2345,6 +2345,7 @@ export function createPostgresWorkerUnitOfWork(
               leaseExpiresAt,
               model: session.model,
               agentReleaseId: session.agentReleaseId,
+              imagePackagesDigest: input.imagePackagesDigest ?? null,
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2478,6 +2479,7 @@ export function createPostgresWorkerUnitOfWork(
             startedAt: input.now,
             model: session.model,
             agentReleaseId: session.agentReleaseId,
+            imagePackagesDigest: input.imagePackagesDigest ?? null,
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");

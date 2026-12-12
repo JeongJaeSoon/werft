@@ -315,6 +315,8 @@ export type WorkerHostOptions = {
   ) => Promise<void>;
   /** What this image runs, sent with the claim so a misconfigured image is refused. */
   imageRuntime?: ImageRuntime;
+  /** Hands in the image's package list the claim asked for; never throws. */
+  imagePackages?: (claim: BootstrapClaimResponse) => Promise<void>;
 };
 
 /**
@@ -942,6 +944,11 @@ export class WorkerHost {
                 ),
             );
           }
+        }
+        // Before the engine, so nothing the session runs hands a list in.
+        const listing = this.options.imagePackages;
+        if (plan !== undefined && this.stopping === undefined && listing) {
+          await this.untilStopped(listing(claim));
         }
         // Again: a stop can land while the files are being placed.
         if (plan !== undefined && this.stopping === undefined) {

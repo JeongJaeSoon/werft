@@ -2857,6 +2857,13 @@
       "when": 1797073827229,
       "tag": "0502_attempt_release",
       "breakpoints": true
+    },
+    {
+      "idx": 504,
+      "version": "7",
+      "when": 1797079195080,
+      "tag": "0504_worker_image_packages",
+      "breakpoints": true
     }
   ]
 }

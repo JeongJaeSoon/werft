@@ -20,6 +20,7 @@ import type {
   FinalizeResponse,
   GitHubMcpTool,
   GitHubPackagesRegistry,
+  ImagePackagesRequest,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -187,6 +188,10 @@ import type { SessionPlaceObserver } from "../sessions/ports/session-place-obser
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
+import {
+  type ImagePackagesDeps,
+  imagePackagesCalls,
+} from "./image-packages-call.ts";
 import {
   appendNew,
   legacyConfigsFromRow,
@@ -866,6 +871,8 @@ export function createWorkerGateway(deps: {
   // Absent, a worker fetches every attached repository at its branch tip,
   // and `/repository-pins` keeps nothing.
   repositoryPins?: RepositoryPinStore;
+  // Absent, no claim asks for its image's package list.
+  imagePackages?: ImagePackagesDeps;
   // Absent, no claim names a memory folder and `/memory-files` hands none:
   // every engine's own memory stays off.
   memory?: Pick<
@@ -2137,6 +2144,7 @@ export function createWorkerGateway(deps: {
     return { allowed: after.grant !== null };
   }
 
+  const imagePackages = imagePackagesCalls(deps.imagePackages);
   return {
     authenticate,
 
@@ -2189,6 +2197,7 @@ export function createWorkerGateway(deps: {
         nonceHash: hashWorkerToken(request.credential.nonce),
         executionId: request.execution_id,
         executionGeneration: request.execution_generation,
+        ...imagePackages.claimInput(request),
         ...(request.image_runtime === undefined
           ? {}
           : {
@@ -2414,6 +2423,7 @@ export function createWorkerGateway(deps: {
             },
             principal: { owner_scope: binding.ownerScope },
             egress_report: { kind: "egress_token", token: reportToken },
+            ...(await imagePackages.wanted(request)),
             restore: binding.restore,
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
@@ -3770,6 +3780,11 @@ export function createWorkerGateway(deps: {
         })),
       };
     },
+
+    imagePackages: (
+      principal: WorkerPrincipal,
+      request: ImagePackagesRequest,
+    ) => imagePackages.keep(requireScope(principal, request), request),
 
     // The committed checkpoint as a download list, or the reason there is
     // none the worker may resume from. Fenced like every post-claim call: a
