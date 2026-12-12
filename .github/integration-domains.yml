@@ -501,6 +501,7 @@ domains:
       - tests/docs-self-hosting-urls.
       - tests/docs-site-links.
       - tests/docs-workspace-policy.
+      - tests/env-names.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.
       - tests/log-shape.
