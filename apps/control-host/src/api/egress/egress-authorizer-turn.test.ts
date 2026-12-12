@@ -31,7 +31,7 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { TEST_MODEL, testCatalog } from "../testing/catalog.ts";
+import { TEST_MODEL, testCatalog } from "../../testing/catalog.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,

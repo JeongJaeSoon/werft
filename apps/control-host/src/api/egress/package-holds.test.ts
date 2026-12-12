@@ -2,15 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import {
+  internalRouteOriginFromEnv,
+  packagesMinReleaseAgeDaysFromEnv,
+} from "../packages-config.ts";
+import {
   createPackageHoldHandler,
   PACKAGE_HOLDS_PATH,
   type PackageHoldReport,
   routePackageHolds,
 } from "./package-holds.ts";
-import {
-  internalRouteOriginFromEnv,
-  packagesMinReleaseAgeDaysFromEnv,
-} from "./packages-config.ts";
 
 const PROXY_BEARER = "h".repeat(40);
 const BODY = {
