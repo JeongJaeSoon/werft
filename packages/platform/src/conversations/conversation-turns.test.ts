@@ -260,6 +260,7 @@ function heard(
     listening?: boolean;
     queue?: ConversationTurnQueue;
     timed?: () => Date | null;
+    now?: () => Date;
   } = {},
 ) {
   const waits: { of: string; signal: AbortSignal; ring: () => void }[] = [];
@@ -271,7 +272,7 @@ function heard(
       timed === undefined
         ? base
         : { ...base, nextTimedChange: async () => timed() },
-    now: () => START,
+    now: options.now ?? (() => START),
     sleep: (ms, signal) =>
       new Promise<void>((resolve) => {
         sleeps.push({ ms, end: resolve });
@@ -471,6 +472,83 @@ describe("a poll that hears the queue change", () => {
     stop.abort();
     h.sleeps[0]?.end();
     expect(await poll).toBeNull();
+  });
+
+  test("a poll whose caller left leases nothing more: the turn queued as it left stays queued for the next runtime's poll", async () => {
+    const h = heard();
+    const left = new AbortController();
+    const poll = h.turns.nextTurn({
+      runtimeId: runtimeA,
+      waitMs: 20_000,
+      stop: left.signal,
+    });
+    await looked();
+    const turn = queued();
+    await h.turns.queue.enqueue(turn, entryAt(START));
+    // The notice and the leaving together: a mention just as the runtime
+    // goes down.
+    h.waits[0]?.ring();
+    left.abort();
+    expect(await poll).toBeNull();
+    expect(await h.turns.queue.outcome(turn.turn_id, START)).toBe("pending");
+
+    // A poll that arrives after its caller left looks at nothing either.
+    expect(
+      await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 20_000,
+        stop: left.signal,
+      }),
+    ).toBeNull();
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    expect(
+      (await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 }))?.turn_id,
+    ).toBe(turn.turn_id);
+  });
+
+  test("neither attempt of a mention goes to a poll whose runtime left, as both once did (over five minutes without an answer)", async () => {
+    let clock = START.getTime();
+    const at = () => new Date(clock);
+    const h = heard({ now: at });
+    const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const runtimeC = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const queuedAsItLeaves = async (
+      runtimeId: typeof runtimeA,
+      turn: QueuedConversationTurn,
+      attempt: number,
+    ) => {
+      const left = new AbortController();
+      const poll = h.turns.nextTurn({
+        runtimeId,
+        waitMs: 20_000,
+        stop: left.signal,
+      });
+      await looked();
+      await h.turns.queue.enqueue(turn, { ...entryAt(at()), inputId, attempt });
+      h.waits.at(-1)?.ring();
+      left.abort();
+      expect(await poll).toBeNull();
+      expect(await h.turns.queue.outcome(turn.turn_id, at())).toBe("pending");
+    };
+
+    const first = queued();
+    await queuedAsItLeaves(runtimeA, first, 1);
+    // A runtime that takes it and dies holding it: that lease runs out.
+    expect(
+      (await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 }))?.turn_id,
+    ).toBe(first.turn_id);
+    clock += CONVERSATION_TURN_LEASE_MS;
+    expect(await h.turns.queue.outcome(first.turn_id, at())).toEqual({
+      outcome: "failed",
+      reason: "lease_expired",
+    });
+
+    const second = queued(first);
+    await queuedAsItLeaves(runtimeB, second, 2);
+    expect(
+      (await h.turns.nextTurn({ runtimeId: runtimeC, waitMs: 0 }))?.turn_id,
+    ).toBe(second.turn_id);
   });
 
   test("whoever waits for a turn's end is told of that turn", async () => {
