@@ -18,7 +18,7 @@ import {
   WORKER_EGRESS_LISTS as EGRESS_LISTS,
   normalizeEgressHost,
   parseEgressAllowlist,
-} from "./egress-allowlist.ts";
+} from "./egress/egress-allowlist.ts";
 
 /**
  * Logs one warning when the collector's host is on a worker egress allowlist.

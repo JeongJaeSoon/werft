@@ -3,8 +3,8 @@ import {
   type AuthorizationPolicy,
   createEgressDenialReadService,
 } from "@werft-ai/platform";
-import type { ApiRouter } from "./app.ts";
-import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
+import type { ApiRouter } from "../app.ts";
+import { registerSessionEgressDenialRoutes } from "../routes/sessions/egress-denials.ts";
 
 /** The route that reads the destinations the egress proxy refused a session. */
 export function egressDenialRoutes(deps: {

@@ -6,8 +6,8 @@ import {
   GITHUB_PACKAGES_UPSTREAMS,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "@werft-ai/platform";
-import { hostPortOf } from "./oidc/provider-http.ts";
-import type { WorkspaceMcpHosts } from "./routes/extensions/mcp/workspace-mcp.ts";
+import { hostPortOf } from "../oidc/provider-http.ts";
+import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 
 const keyOf = (url: string): string | null => {
   const parsed = URL.parse(url);
