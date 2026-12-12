@@ -120,9 +120,10 @@ export const baseline: Baseline = {
     "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
+    // A foreign key declaration, kept on purpose: the database guards it.
     "packages/db/src/limits/schema.ts -> packages/db/src/conversations/schema.ts",
+    // A foreign key declaration, kept on purpose: the database guards it.
     "packages/db/src/sessions/schema.ts -> packages/db/src/conversations/schema.ts",
-    "packages/db/src/sessions/schema.ts -> packages/platform/src/conversations/source-sets.ts",
   ],
   contractsBehaviour: {},
   surfaceActionImports: [],
