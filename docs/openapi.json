@@ -256,7 +256,7 @@
             "type": "boolean"
           },
           "permission_wait": {
-            "description": "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is 400 `PERMISSION_WAIT_ABOVE_LIMIT`. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
+            "description": "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
             "type": "object",
             "properties": {
               "park_after_seconds": {
@@ -4874,7 +4874,6 @@
                   "GITHUB_UNAVAILABLE",
                   "INSTALLATION_SUSPENDED",
                   "PENDING_REQUESTS_OPEN",
-                  "PERMISSION_WAIT_ABOVE_LIMIT",
                   "MEMORY_ACCESS_ABOVE_CEILING",
                   "TEAM_MANAGES_AGENTS",
                   "MCP_SERVER_QUOTA_EXCEEDED",
@@ -16306,7 +16305,6 @@
                       "GITHUB_UNAVAILABLE",
                       "INSTALLATION_SUSPENDED",
                       "PENDING_REQUESTS_OPEN",
-                      "PERMISSION_WAIT_ABOVE_LIMIT",
                       "MEMORY_ACCESS_ABOVE_CEILING",
                       "TEAM_MANAGES_AGENTS",
                       "MCP_SERVER_QUOTA_EXCEEDED",
@@ -75811,7 +75809,7 @@
             }
           },
           "400": {
-            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. A body its schema refuses, `agent_release_id` missing included, names each field at fault in `details.issues` (`RequestBodyInvalidDetails`).\n- `PERMISSION_WAIT_ABOVE_LIMIT`: A requested wait is longer than the installation allows. A `permission_wait` value is longer than the installation's.",
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. A body its schema refuses, `agent_release_id` missing included, names each field at fault in `details.issues` (`RequestBodyInvalidDetails`).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -75833,8 +75831,7 @@
                             "code": {
                               "type": "string",
                               "enum": [
-                                "BAD_REQUEST",
-                                "PERMISSION_WAIT_ABOVE_LIMIT"
+                                "BAD_REQUEST"
                               ]
                             }
                           }

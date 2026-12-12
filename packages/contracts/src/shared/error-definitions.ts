@@ -104,7 +104,6 @@ export const API_ERROR_DEFINITIONS: Readonly<
   PAUSE_COMMITTING: row("conflict", 409),
   PAYLOAD_TOO_LARGE: row("invalid_request", 413),
   PENDING_REQUESTS_OPEN: row("conflict", 409),
-  PERMISSION_WAIT_ABOVE_LIMIT: row("invalid_request", 400),
   PRECONDITION_REQUIRED: row("conflict", 428),
   PULL_REQUEST_CLOSED: row("conflict", 409),
   PULL_REQUEST_MERGED: row("conflict", 409),

@@ -4405,7 +4405,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 422, 503],
     errorCodes: {
-      400: ["BAD_REQUEST", "PERMISSION_WAIT_ABOVE_LIMIT"],
+      400: ["BAD_REQUEST"],
       403: ["FORBIDDEN", "GITHUB_REFUSED"],
       409: [
         "IDEMPOTENCY_CONFLICT",
@@ -4418,8 +4418,6 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       BAD_REQUEST:
         "A body its schema refuses, `agent_release_id` missing included, names each field at fault in `details.issues` (`RequestBodyInvalidDetails`).",
-      PERMISSION_WAIT_ABOVE_LIMIT:
-        "A `permission_wait` value is longer than the installation's.",
       GITHUB_REFUSED:
         "`repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the release's when the agent has no settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.",
       UNSUPPORTED_CAPABILITY:
