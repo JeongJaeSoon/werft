@@ -162,7 +162,7 @@ export const baseline: Baseline = {
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2052,
     "apps/worker/src/worker-host.ts": 5471,
-    "apps/worker/src/workspace.ts": 1520,
+    "apps/worker/src/workspace.ts": 1517,
     "packages/adapters/chat/slack/src/slack-prompts.ts": 1547,
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 3209,
     "packages/adapters/execution/local-docker/src/backend.ts": 2022,
