@@ -3,7 +3,7 @@ title: "Allowed addresses"
 description: The list of addresses a workspace's agents may reach without a credential
 ---
 
-The allowed addresses list holds the `host:port` addresses a workspace's agents may reach without a credential. Each address is allowed either for the whole workspace or for one agent. There is no console screen for it; it is read and changed only through the API.
+The allowed addresses list holds the `host:port` addresses a workspace's agents may reach without a credential. Each address is allowed either for the whole workspace or for one agent. It is read and changed in the console under Settings > Agent connections > **Allowed addresses** (`/settings/workspace/network-access`) or through the API.
 
 ## When it opens
 
@@ -12,6 +12,13 @@ The egress proxy asks this list about every connection to an address that is not
 ## Who changes it
 
 A workspace admin signed in to the console reads, adds and removes addresses with their own session. Other members and API keys get 403.
+
+## Console screen
+
+- **Add address** takes the address, the port and what it applies to (the whole workspace or one agent). The port field starts at 443, and left empty it is 443.
+- A plaintext port such as 80 shows a warning that the port is often used for unencrypted connections. It does not stop the change.
+- When the server answers that the address is private, a second confirmation opens. Only **Allow private address** sends it again with `acknowledge_private`. Cancel sends nothing. The screen never judges on its own whether an address is private.
+- **Remove** on a row deletes it after a confirmation.
 
 ## Add an address
 

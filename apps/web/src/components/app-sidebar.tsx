@@ -66,6 +66,7 @@ type NavPath =
   | "/settings/workspace/ownerless-agents"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
+  | "/settings/workspace/network-access"
   | "/settings/workspace/skills"
   | "/settings/linked-accounts"
   | "/settings/login-sessions"
@@ -276,6 +277,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/mcp-servers",
       label: "settings.mcp.nav",
+      icon: SettingsIcon,
+    });
+  }
+  // The addresses agents reach without a credential: the managers' to change.
+  if (workspaceManage) {
+    agentConnections.push({
+      to: "/settings/workspace/network-access",
+      label: "networkAccess.nav",
       icon: SettingsIcon,
     });
   }

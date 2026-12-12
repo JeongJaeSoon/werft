@@ -58,6 +58,18 @@ export class SecretScrubber {
   private walk(value: unknown): unknown {
     if (typeof value === "string") return this.text(value);
     if (Array.isArray(value)) return value.map((item) => this.walk(item));
+    // An Error has no enumerable keys; walked as an object it would come out
+    // as `{}` and the logger would lose what failed.
+    if (value instanceof Error) {
+      const scrubbed = new Error(this.text(value.message));
+      scrubbed.name = this.text(value.name);
+      if (value.stack !== undefined) scrubbed.stack = this.text(value.stack);
+      const code = (value as { code?: unknown }).code;
+      if (typeof code === "string") {
+        Object.assign(scrubbed, { code: this.text(code) });
+      }
+      return scrubbed;
+    }
     if (value !== null && typeof value === "object") {
       return Object.fromEntries(
         Object.entries(value).map(([key, item]) => [
