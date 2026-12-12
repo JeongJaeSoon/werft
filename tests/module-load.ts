@@ -21,7 +21,7 @@ export const SLICES = 3;
 
 /**
  * Every source file takes one process to load, so the check is CPU-bound
- * (about 0.2 CPU-seconds each, 888 files). One test file did 644 of them and
+ * (about 0.2 CPU-seconds each, near 900 files). One test file did 644 and
  * took 84-120 s on a 4-vCPU runner, at its 120 s limit. Slices are separate
  * test files so the integration shards run them on separate runners.
  */
