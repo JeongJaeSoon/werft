@@ -446,6 +446,10 @@ export const conversationCalls = pgTable(
     reservePricedBy:
       text("reserve_priced_by").$type<Exclude<PricedBy, "fallback">>(),
     pricedBy: text("priced_by").$type<Exclude<PricedBy, "fallback">>(),
+    // Settled at nothing because the operator set its model to cost nothing
+    // (a connection that declared `billing: none`), not for want of a list
+    // price. False until the report, and in every row from before.
+    adminZeroed: boolean("admin_zeroed").notNull().default(false),
     // In flight past the lease with no report: its end is unknown, still
     // held. Older images ignore it and treat the row as in flight.
     unknownAt: timestamp("unknown_at", { withTimezone: true }),

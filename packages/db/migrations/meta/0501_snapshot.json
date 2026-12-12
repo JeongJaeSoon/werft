@@ -1,6 +1,6 @@
 {
-  "id": "2d0da576-30d7-4cea-a7b9-eeba99257499",
-  "prevId": "73b1100b-e030-4ef3-9757-7270eeba2d97",
+  "id": "6e012868-1755-46af-8fdb-cadc1883cf8b",
+  "prevId": "3ce98eb0-bd9f-4704-a235-33a1a6966c4d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7734,6 +7734,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "trace_context": {
+          "name": "trace_context",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8786,6 +8792,19 @@
         },
         "sources_overflow": {
           "name": "sources_overflow",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "first_reply_at": {
+          "name": "first_reply_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "replies_recorded": {
+          "name": "replies_recorded",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -12694,6 +12713,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "admin_zeroed": {
+          "name": "admin_zeroed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "unknown_at": {
           "name": "unknown_at",
@@ -16914,6 +16940,13 @@
           "notNull": true,
           "default": 0
         },
+        "token_pause_base": {
+          "name": "token_pause_base",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "input_announced": {
           "name": "input_announced",
           "type": "boolean",
@@ -17346,7 +17379,7 @@
         },
         "sessions_pause_reason_check": {
           "name": "sessions_pause_reason_check",
-          "value": "\"sessions\".\"pause_reason\" IS NULL OR (\"sessions\".\"pause_reason\" IN ('awaiting_input', 'emergency_stopped') AND \"sessions\".\"admission_state\" IN ('pausing', 'paused'))"
+          "value": "\"sessions\".\"pause_reason\" IS NULL OR (\"sessions\".\"pause_reason\" IN ('awaiting_input', 'emergency_stopped', 'heavy_token_use') AND \"sessions\".\"admission_state\" IN ('pausing', 'paused'))"
         },
         "sessions_channel_check": {
           "name": "sessions_channel_check",
@@ -20040,6 +20073,18 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "deferred_at": {
+          "name": "deferred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deferred_reason": {
+          "name": "deferred_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -20119,6 +20164,10 @@
         "session_cleanups_state_check": {
           "name": "session_cleanups_state_check",
           "value": "(\"session_cleanups\".\"state\" NOT IN ('deleted', 'purging', 'purged')\n          OR (\"session_cleanups\".\"deleted_at\" IS NOT NULL AND \"session_cleanups\".\"purge_after\" IS NOT NULL))\n        AND (\"session_cleanups\".\"state\" <> 'purging' OR \"session_cleanups\".\"purge_claimed_at\" IS NOT NULL)\n        AND (\"session_cleanups\".\"state\" <> 'purged' OR \"session_cleanups\".\"purged_at\" IS NOT NULL)\n        AND (\"session_cleanups\".\"state\" <> 'restored' OR \"session_cleanups\".\"restored_at\" IS NOT NULL)"
+        },
+        "session_cleanups_deferred_check": {
+          "name": "session_cleanups_deferred_check",
+          "value": "(\"session_cleanups\".\"deferred_at\" IS NULL) = (\"session_cleanups\".\"deferred_reason\" IS NULL)\n        AND (\"session_cleanups\".\"deferred_at\" IS NULL OR \"session_cleanups\".\"state\" = 'restored')\n        AND (\"session_cleanups\".\"deferred_reason\" IS NULL\n          OR \"session_cleanups\".\"deferred_reason\" IN ('push_request_undecided','recovery_required'))"
         }
       },
       "isRLSEnabled": false
@@ -21441,6 +21490,13 @@
         },
         "price_unknown": {
           "name": "price_unknown",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "admin_zeroed": {
+          "name": "admin_zeroed",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -24162,6 +24218,12 @@
         "answer_wait_until": {
           "name": "answer_wait_until",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trace_context": {
+          "name": "trace_context",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

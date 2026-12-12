@@ -1,7 +1,6 @@
 import {
   AFTER_TURN_FIELD,
   BEFORE_INPUT_TURN_REASONS,
-  budgetEndedTerminal,
   type CheckpointBlockReason,
   type CheckpointRef,
   catalogMcpSkippedEventDataSchema,
@@ -125,7 +124,7 @@ import {
   parseTurnSequence,
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
-import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
+import { DB_NOW, DB_NOW_EPOCH_MS, dbNow, fromDbNow } from "../db-clock.ts";
 import { pinnedPluginSourcesOf } from "../extensions/index.ts";
 import { sessionGitHubMcpOf } from "../github/index.ts";
 import {
@@ -173,6 +172,7 @@ import {
   endedAtBoundary,
   recordYieldResumed,
 } from "./boundary-stop.ts";
+import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
@@ -237,6 +237,7 @@ import {
 import { recordFirstReply } from "./first-reply.ts";
 import { leaseRemainingMs } from "./heartbeat.ts";
 import { heartbeatLane } from "./heartbeat-batch.ts";
+import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
@@ -259,6 +260,7 @@ import {
 } from "./session-events.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
+import { pauseForTokensIfDue } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -869,10 +871,9 @@ export async function advanceCheckpointPointer(
  * approval-wait checkpoint taken there still holds. Every condition below has
  * to hold, or the turn stays for the caller to record unknown as before:
  *
- * - the session takes work, or is pausing for the platform's own park of
- *   this wait (which then completes), and the turn is its only one in
- *   flight, asked by an attempt the session still names, with no interrupt
- *   waiting on it;
+ * - the session takes work, or is pausing for the platform's own park of this
+ *   wait (which then completes), and the turn is its only one in flight, asked
+ *   by an attempt the session still names, with no interrupt waiting on it;
  * - (i) the turn has open requests, (ii) every one of them is bound to the
  *   same checkpoint and none has expired;
  * - (iii) no answer reached the worker past the one it had applied when it
@@ -1381,23 +1382,6 @@ export function runnableCondition(runnable: ClaimCatalog): SQL {
   return sql`(${onConnection} AND ${onRuntime} AND ${onRepository})`;
 }
 
-/**
- * The proxy refuses a spent session's calls, and the engine reports that as
- * whatever the refusal looked like to it: a 403 it calls an authentication
- * failure, or a connection error when the regrant cut the exchange. The
- * session's own spend is what says the budget ended the turn, so the reason
- * and the receipt follow it.
- */
-function budgetEnded(
-  terminal: FinalizeInput["terminal"],
-  session: SessionRow,
-  budget: SessionBudget,
-): FinalizeInput["terminal"] {
-  return budgetExceeded(session, budget)
-    ? budgetEndedTerminal(terminal)
-    : terminal;
-}
-
 function versionUnknownHere(
   session: RunnableFields,
   runnable: ClaimCatalog,
@@ -1409,13 +1393,12 @@ function versionUnknownHere(
 /**
  * A launch reserved for one session whose pair the catalog has since dropped
  * would wait out the worker's claim timeout, exit unclaimed, and be rebuilt
- * until the scheduler's failure limit gave it up — holding a slot
- * the whole time for an answer that is already known here. When the pinned
- * session is otherwise claimable and only the pair stands in the way, the
- * launch is given up on now, in the claim's transaction and under its launch
- * row lock. Anything else — the session bound, paused, spent, awaiting its
- * restore backoff, or the launch already asked to go — is left to the
- * ordinary "nothing to claim".
+ * until the scheduler's failure limit gave it up — holding a slot the whole
+ * time for an answer that is already known here. When the pinned session is
+ * otherwise claimable and only the pair stands in the way, the launch is given
+ * up on now, in the claim's transaction and under its launch row lock. Anything
+ * else — the session bound, paused, spent, awaiting its restore backoff, or the
+ * launch already asked to go — is left to the ordinary "nothing to claim".
  *
  * With several API replicas, the one that answers could fail a session
  * another would run. So only a host that has read the database's settings
@@ -1602,33 +1585,6 @@ async function drainRequested(
     )
     .limit(1);
   return launch?.drainRequestedAt != null;
-}
-
-function launchRuntimeOf(
-  launch: typeof workerLaunches.$inferSelect,
-): ImageRuntime | undefined {
-  if (
-    launch.runtimeEngine === null ||
-    launch.runtimeSdkVersion === null ||
-    launch.runtimeCliVersion === null ||
-    launch.runtimeProfileScheme === null
-  ) {
-    return undefined;
-  }
-  return {
-    engine: launch.runtimeEngine,
-    sdkVersion: launch.runtimeSdkVersion,
-    cliVersion: launch.runtimeCliVersion,
-    profileDigestScheme: launch.runtimeProfileScheme,
-  };
-}
-
-function withLaunchRuntime(
-  binding: WorkerBinding,
-  launch: typeof workerLaunches.$inferSelect,
-): WorkerBinding {
-  const launchRuntime = launchRuntimeOf(launch);
-  return launchRuntime === undefined ? binding : { ...binding, launchRuntime };
 }
 
 /**
@@ -2545,10 +2501,11 @@ export function createPostgresWorkerUnitOfWork(
             },
           });
         await issueCredentials(tx, input, attempt.id, session);
-        await tx
+        const [claimed] = await tx
           .update(workerLaunches)
           .set({ claimedAttemptId: attempt.id })
-          .where(eq(workerLaunches.executionId, launch.executionId));
+          .where(eq(workerLaunches.executionId, launch.executionId))
+          .returning({ epochMs: DB_NOW_EPOCH_MS });
         await tx
           .delete(unassignedSessions)
           .where(eq(unassignedSessions.sessionId, session.id));
@@ -2559,9 +2516,11 @@ export function createPostgresWorkerUnitOfWork(
           server: await retiredCatalogServerOfSession(tx, session),
           now: input.now,
         });
+        // No row, no claim time: the launch bar is left out, not guessed.
+        const claimedAt = claimed && new Date(Number(claimed.epochMs));
         return {
           outcome: "claimed",
-          binding: withLaunchRuntime(binding, launch),
+          binding: withLaunchRuntime({ ...binding, claimedAt }, launch),
         };
       });
     },
@@ -2715,14 +2674,13 @@ export function createPostgresWorkerUnitOfWork(
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
         const leaseExpiresAt = fenced.attempt.leaseExpiresAt;
-        // A draining attempt is on its way out. Handing it a queued turn
-        // would both walk its state back to running and leave that turn
-        // unfinished once the execution goes, which costs the session a
-        // recovery decision it never needed.
-        // So is one the scheduler asked to drain, under the session lock
-        // `requestDrain` and `requestIdleStop` take before they judge it:
-        // told so on a poll that hands it nothing, an idle worker stops
-        // the way an idle timeout stops it, its room free for another.
+        // A draining attempt is on its way out. Handing it a queued turn would
+        // both walk its state back to running and leave that turn unfinished
+        // once the execution goes, which costs the session a recovery decision
+        // it never needed. So is one the scheduler asked to drain, under the
+        // session lock `requestDrain` and `requestIdleStop` take before they
+        // judge it: told so on a poll that hands it nothing, an idle worker
+        // stops the way an idle timeout stops it, its room free for another.
         const draining =
           fenced.attempt.state === "draining" ||
           (await drainRequested(tx, fenced.attempt));
@@ -2777,6 +2735,7 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
+        if (await pauseForTokensIfDue(tx, fenced, input, now)) return none;
         if (!head) return none;
         const { message, turn } = head;
 
@@ -2826,7 +2785,7 @@ export function createPostgresWorkerUnitOfWork(
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
-        const deliveryStartedAt = turn.deliveryStartedAt ?? now;
+        let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
           await tx
@@ -2837,16 +2796,18 @@ export function createPostgresWorkerUnitOfWork(
               visibleAt: now,
             })
             .where(eq(queueMessages.id, message.id));
-          await tx
+          const [started] = await tx
             .update(turns)
             .set({
               status: "running",
               attemptId: fence.attemptId,
               startedAt: now,
-              deliveryStartedAt,
+              deliveryStartedAt: DB_NOW,
               ...(memoryAccess === null ? {} : { memoryAccess }),
             })
-            .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")));
+            .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")))
+            .returning({ at: turns.deliveryStartedAt });
+          deliveryStartedAt = started?.at ?? deliveryStartedAt;
           const [continued] = await tx
             .select({ parkedTurnId: turnContinuations.parkedTurnId })
             .from(turnContinuations)
@@ -2893,6 +2854,7 @@ export function createPostgresWorkerUnitOfWork(
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
+            ...(redelivery ? {} : { queuedAt: turn.createdAt }),
             // A turn an older API handed out was never judged: its place is
             // not known, so the folder stays closed to it.
             memoryAccess:
@@ -3492,6 +3454,7 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
+        await pauseForTokensIfDue(tx, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {
@@ -4089,8 +4052,7 @@ export async function recordProviderUsageIn(
     .limit(1)
     .for("update");
   if (!pair) return { outcome: "unknown_attempt" };
-  // What the call's open reserved for, while its row is still there:
-  // the settlement below deletes it.
+  // What the call's open reserved for, read before the settlement deletes it.
   const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(
     tx,
     input,
@@ -4127,6 +4089,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
+      adminZeroed: pair.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })

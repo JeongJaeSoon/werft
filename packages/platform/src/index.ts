@@ -42,6 +42,7 @@ export * from "./access-control/credential-binding-service.ts";
 export * from "./access-control/env-variable-service.ts";
 export * from "./access-control/if-match.ts";
 export * from "./github/service/github-app-service.ts";
+export * from "./github/service/github-failure.ts";
 export * from "./github/service/github-packages-service.ts";
 export * from "./github/service/github-repository-service.ts";
 export * from "./github/service/github-settings-service.ts";

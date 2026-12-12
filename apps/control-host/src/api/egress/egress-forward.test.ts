@@ -8,6 +8,10 @@ import {
   hashToken,
 } from "@werft-ai/platform";
 import {
+  expectRefusal,
+  recordingLogger,
+} from "../../testing/listener-refusal.ts";
+import {
   createEgressForwardHandler,
   EGRESS_FORWARD_PATH,
   egressTokenRevokedLine,
@@ -72,6 +76,94 @@ const post = (body: unknown, auth = `Bearer ${proxyBearer}`) =>
     headers: { authorization: auth, "content-type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
+
+describe("refusals", () => {
+  test("each refusal keeps its status, in the /v1 shape, and its log line names the same request id", async () => {
+    const bearer = "forward-listener-bearer";
+    const asked = {
+      token: "egress-report",
+      host: "api.example.com",
+      port: 443,
+      client: "172.18.0.5",
+    };
+    const bound = { token: "egress-report", client: "172.18.0.5", start: true };
+    const ask = (
+      init: { method?: string; bearer?: string; body?: unknown } = {},
+      headers: Record<string, string> = {},
+    ) =>
+      new Request(URL_OF, {
+        method: init.method ?? "POST",
+        headers: {
+          authorization: `Bearer ${init.bearer ?? bearer}`,
+          "content-type": "application/json",
+          ...headers,
+        },
+        ...((init.method ?? "POST") === "POST"
+          ? {
+              body:
+                typeof init.body === "string"
+                  ? init.body
+                  : JSON.stringify(init.body ?? asked),
+            }
+          : {}),
+      });
+    const fails = async (): Promise<never> => {
+      throw new Error("connection refused");
+    };
+    // Each status is the one this listener answered before the `/v1` shape.
+    const cases: Array<
+      [number, string, Request, Partial<EgressForwardService>?]
+    > = [
+      [405, "BAD_REQUEST", ask({ method: "GET" })],
+      [401, "UNAUTHORIZED", ask({ bearer: "another" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({}, { "content-length": "4097" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({ body: "x".repeat(4097) })],
+      [400, "BAD_REQUEST", ask({ body: "not json" })],
+      [400, "BAD_REQUEST", ask({ body: { host: "api.example.com" } })],
+      [503, "BACKEND_UNAVAILABLE", ask({ body: bound }), { start: fails }],
+      [503, "BACKEND_UNAVAILABLE", ask(), { answer: fails }],
+      [
+        503,
+        "BACKEND_UNAVAILABLE",
+        ask(),
+        {
+          answer: async () => ({
+            kind: "unavailable",
+            reasonCode: "installation_hosts_pending",
+          }),
+        },
+      ],
+    ];
+    for (const [status, code, request, service] of cases) {
+      const { logger, records } = recordingLogger();
+      const handler = createEgressForwardHandler({
+        service: {
+          answer: async () => ({
+            kind: "answer",
+            answer: {
+              decision: "allow",
+              network: "public",
+              deny: [],
+              credential_hosts: [],
+            },
+          }),
+          start: async () => ({ bound: true }),
+          ...service,
+        },
+        logger,
+        token: bearer,
+      });
+      const response = await handler(request);
+      if (status === 503) {
+        expect([code, response.headers.get("retry-after")]).toEqual([
+          code,
+          "1",
+        ]);
+      }
+      await expectRefusal(response, records, status, code);
+    }
+  });
+});
 
 describe("the proxy's question about a destination off its lists", () => {
   test("an allowed one is answered as the service judged it, by the token's hash", async () => {

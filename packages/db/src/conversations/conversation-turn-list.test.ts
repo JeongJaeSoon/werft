@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTopicId,
@@ -23,6 +23,7 @@ import {
   type ProviderUsage,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
@@ -609,6 +610,92 @@ describe("an agent's conversation turns, for its admins", () => {
           .from(schema.conversationTurns)
       ).map((row) => row.id),
     ).toEqual([first]);
+  });
+
+  test("a mention's turn keeps the trace context it was issued with, a try again the one of the try it follows; a turn issued with none keeps null", async () => {
+    const teamId = randomUUID();
+    await db
+      .insert(memberTeams)
+      .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
+    await fixtureAgent(db, {
+      id: AGENT,
+      workspaceId: WORKSPACE,
+      managingTeamId: teamId,
+      slug: "agent",
+      name: "agent",
+      conversationRollout: "on",
+    });
+    const reserve = conversationCallReserve(LIMITS);
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "person_default" },
+      { costUsd: null, tokens: reserve.tokens * 100 },
+    );
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const issue = async (
+      place: { id: ConversationTopicId; ts: string | null },
+      options: { traceContext?: string; retryOf?: ConversationTurnId },
+    ) => {
+      const turnId = conversationTurnIdSchema.parse(randomUUID());
+      const issued = await createPostgresConversationCalls(
+        db,
+      ).issueMentionTurnAtomic({
+        turnId,
+        tokenHash: hashConversationCallToken(
+          CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
+        ),
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        conversationId,
+        topicId: place.id,
+        requesterUserId: USER,
+        installationId: randomUUID(),
+        message: { teamId: TEAM, channelId: PUBLIC, ts: place.ts ?? "" },
+        releaseId: null,
+        connectionId: "conn-messages",
+        path: "/v1/messages",
+        ...LIMITS,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        ttlMs: 180_000,
+        ...options,
+      });
+      expect(issued.outcome).toBe("issued");
+      return turnId;
+    };
+    const traceOf = async (turnId: ConversationTurnId) =>
+      (
+        await db
+          .select({ traceContext: schema.conversationTurns.traceContext })
+          .from(schema.conversationTurns)
+          .where(eq(schema.conversationTurns.id, turnId))
+      )[0]?.traceContext;
+    const traceparent = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+
+    const mentioned = await topic(AGENT, conversationId, PUBLIC);
+    const first = await issue(mentioned, { traceContext: traceparent });
+    expect(await traceOf(first)).toBe(traceparent);
+    // The first try ended as a pass that tries again finds it.
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+        topic_id, state, take_by, take_ms, outcome, ended_at)
+       SELECT id, gen_random_uuid(), 1, topic_id, 'ended', now(), 0,
+         '{}'::jsonb, now()
+       FROM conversation_turns WHERE id = $1`,
+      [first],
+    );
+    // A try again carries the first's, whatever its request says.
+    const next = await issue(mentioned, {
+      retryOf: first,
+      traceContext: `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`,
+    });
+    expect(await traceOf(next)).toBe(traceparent);
+
+    const untraced = await issue(
+      await topic(AGENT, conversationId, PUBLIC),
+      {},
+    );
+    expect(await traceOf(untraced)).toBeNull();
   });
 
   test("pages newest first, ties by id, each turn once across pages", async () => {
@@ -1290,6 +1377,56 @@ describe("one conversation turn, with what it answered", () => {
       effect: "proposed",
       state: "started",
       result: "completed",
+    });
+  });
+
+  test("an expired proposal no person wrote under reads ignored on the turn's detail; one with a reply reads expired", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const expiredProposal = async (firstReplyAt: string | null) => {
+      const turnId = await turn({
+        conversationId,
+        topicId: place.id,
+        at: "2026-11-25 10:00:01+00",
+        requester: { kind: "agent", id: AGENT },
+      });
+      await client.query(
+        `UPDATE conversation_turns SET decision = 'propose_task',
+          task_draft = '{"goal":"g","done_when":"d"}'::jsonb,
+          answer_text = 'words', task_effect = 'proposed' WHERE id = $1`,
+        [turnId],
+      );
+      await client.query(
+        `INSERT INTO task_proposals (id, workspace_id, agent_id,
+          conversation_id, topic_id, turn_id, source_ts, draft, state,
+          opened_at, expires_at, ended_at, replies_recorded, first_reply_at)
+         VALUES ($1, $2, $3, $4, $5, $6, '1764000100.000200',
+          '{"goal":"g","done_when":"d"}'::jsonb, 'expired',
+          '2026-11-25 10:00:02+00', '2026-11-26 10:00:02+00',
+          '2026-11-26 10:00:02+00', true, $7::timestamptz)`,
+        [
+          randomUUID(),
+          WORKSPACE,
+          AGENT,
+          conversationId,
+          place.id,
+          turnId,
+          firstReplyAt,
+        ],
+      );
+      return turnId;
+    };
+    const ignored = await expiredProposal(null);
+    const answered = await expiredProposal("2026-11-25 11:00:00+00");
+    expect((await detail(ignored))?.proposal).toEqual({
+      effect: "proposed",
+      state: "expired",
+      result: "ignored",
+    });
+    expect((await detail(answered))?.proposal).toEqual({
+      effect: "proposed",
+      state: "expired",
+      result: "expired",
     });
   });
 

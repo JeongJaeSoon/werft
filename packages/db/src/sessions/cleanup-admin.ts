@@ -31,14 +31,20 @@ export type SessionCleanupAdminParts = Pick<
   "servedTitle"
 > & { conversationIsDm: (conversationId: SQL) => SQL };
 
-// Each list's rows and the time it pages on, soonest first. A notice whose
-// line is not settled has no delete time yet and comes last.
-const LISTS: Record<
-  Exclude<SessionCleanupList, "deferred">,
-  { states: SQL; at: SQL }
-> = {
-  notified: { states: sql`('notified')`, at: sql`c.delete_after` },
-  deleted: { states: sql`('deleted', 'purging')`, at: sql`c.purge_after` },
+// Put back by the cleanup and not told again since; one an admin restored
+// has no deferred_at.
+const DEFERRED = sql`(c.state = 'restored' AND c.deferred_at IS NOT NULL)`;
+
+// Each list's rows and the time it pages on, soonest first (the deferred,
+// first put off first). A notice whose line is not settled has no delete
+// time yet and comes last.
+const LISTS: Record<SessionCleanupList, { rows: SQL; at: SQL }> = {
+  notified: { rows: sql`c.state = 'notified'`, at: sql`c.delete_after` },
+  deleted: {
+    rows: sql`c.state IN ('deleted', 'purging')`,
+    at: sql`c.purge_after`,
+  },
+  deferred: { rows: DEFERRED, at: sql`c.deferred_at` },
 };
 
 type Row = {
@@ -55,6 +61,8 @@ type Row = {
   deleted_at: Date | string | null;
   purge_after: Date | string | null;
   restorable: boolean;
+  deferred_at: Date | string | null;
+  deferred_reason: SessionCleanupRow["deferredReason"];
   at_text: string;
 };
 
@@ -67,20 +75,22 @@ async function countsOf(
 ): Promise<SessionCleanupCounts> {
   const rows = rowsOf<{ state: string; n: number }>(
     await db.execute(sql`
-      SELECT c.state, count(*)::int AS n FROM session_cleanups c
+      SELECT CASE WHEN ${DEFERRED} THEN 'deferred' ELSE c.state END AS state,
+        count(*)::int AS n
+      FROM session_cleanups c
       WHERE c.workspace_id = ${workspaceId}::uuid
-        AND c.state IN ('notified', 'deleted', 'purging', 'purged')
-      GROUP BY c.state`),
+        AND (c.state IN ('notified', 'deleted', 'purging', 'purged')
+          OR ${DEFERRED})
+      GROUP BY 1`),
   );
   const of = (state: string) =>
     Number(rows.find((row) => row.state === state)?.n ?? 0);
-  // A put-off session is kept nowhere yet: none to count.
   return {
     notified: of("notified"),
     deleted: of("deleted"),
     purging: of("purging"),
     purged: of("purged"),
-    deferred: 0,
+    deferred: of("deferred"),
   };
 }
 
@@ -91,8 +101,7 @@ export function createPostgresSessionCleanupAdmin(
   return {
     async list({ workspaceId, list, cursor, limit }) {
       const counts = await countsOf(db, workspaceId);
-      if (list === "deferred") return { counts, items: [], nextCursor: null };
-      const { states, at } = LISTS[list];
+      const { rows: which, at } = LISTS[list];
       const after =
         cursor === undefined
           ? undefined
@@ -104,6 +113,7 @@ export function createPostgresSessionCleanupAdmin(
             SELECT c.session_id, c.state, c.last_used_at, c.notified_at,
               c.delete_after, c.slack_notice, c.deleted_at, c.purge_after,
               (c.state = 'deleted' AND c.purge_after > now()) AS restorable,
+              c.deferred_at, c.deferred_reason,
               CASE WHEN ${behindPrivateChannel}
                   OR ${parts.conversationIsDm(sql`${sessions}.parent_conversation_id`)}
                 THEN NULL ELSE ${parts.servedTitle("sessions")} END AS title,
@@ -116,7 +126,7 @@ export function createPostgresSessionCleanupAdmin(
                 ELSE ${microsecondText(at)} END AS at_text
             FROM session_cleanups c
             JOIN ${sessions} ON ${sessions}.id = c.session_id
-            WHERE c.workspace_id = ${workspaceId}::uuid AND c.state IN ${states}
+            WHERE c.workspace_id = ${workspaceId}::uuid AND ${which}
               ${
                 after === undefined
                   ? sql``
@@ -145,8 +155,8 @@ export function createPostgresSessionCleanupAdmin(
           deletedAt: dateOrNull(row.deleted_at),
           purgeAfter: dateOrNull(row.purge_after),
           restorable: row.restorable,
-          deferredAt: null,
-          deferredReason: null,
+          deferredAt: dateOrNull(row.deferred_at),
+          deferredReason: row.deferred_reason,
         })),
         nextCursor:
           rows.length > limit && last !== undefined

@@ -245,6 +245,7 @@ import {
   heartbeatCall,
   rejected,
   tokenRefused,
+  unanswerable,
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
 
@@ -2349,13 +2350,9 @@ export function createWorkerGateway(deps: {
               ? undefined
               : await attribution.store.attribution(binding.sessionId);
           const git =
-            attribution === undefined || record === undefined
-              ? undefined
-              : claimGitOf(
-                  record,
-                  attribution.consoleOrigin,
-                  binding.sessionId,
-                );
+            attribution && record !== undefined
+              ? claimGitOf(record, attribution.consoleOrigin, binding.sessionId)
+              : undefined;
           const gitAuthor = await gitAuthorOf(
             attribution,
             record,
@@ -2379,6 +2376,8 @@ export function createWorkerGateway(deps: {
             session_credential: sessionToken,
             lease_expires_at: binding.leaseExpiresAt.toISOString(),
             lease_remaining_ms: binding.leaseRemainingMs,
+            launched_at: binding.launchedAt?.toISOString(),
+            claimed_at: binding.claimedAt?.toISOString(),
             ...resolved,
             ...withRestoreSettingsNamedFor(
               withRestoreExtensions(
@@ -2638,11 +2637,9 @@ export function createWorkerGateway(deps: {
       // (`createMcpEgressRoute`).
       const decision = await decideMcpRoute(result, request);
       if (decision === null) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
+        throw unanswerable(
           "This gateway does not serve the MCP route",
-          true,
+          "mcp_route_unserved",
         );
       }
       if (decision.kind === "unavailable") {
@@ -2915,9 +2912,8 @@ export function createWorkerGateway(deps: {
           "The workspace has spent its judgment budget for the day",
         );
       }
-      // Read before the upstream is waited for, so both are of one
-      // snapshot: a connection disabled in between is not handed out
-      // without its mark.
+      // Read before the upstream is waited for, so both are of one snapshot: a
+      // connection disabled in between is not handed out without its mark.
       const network =
         result.connectionId === null
           ? undefined
@@ -2927,11 +2923,9 @@ export function createWorkerGateway(deps: {
           ? null
           : ((await deps.judgments.upstream?.(result.connectionId)) ?? null);
       if (upstream === null) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
+        throw unanswerable(
           "No judge is reachable for this workspace",
-          true,
+          "judge_unavailable",
         );
       }
       return {
@@ -3140,6 +3134,7 @@ export function createWorkerGateway(deps: {
                       ...(result.input.traceContext === null
                         ? {}
                         : { trace_context: result.input.traceContext }),
+                      queued_at: result.input.queuedAt?.toISOString(),
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),

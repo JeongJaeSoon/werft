@@ -126,6 +126,7 @@ import {
   SecretKey,
   type SessionCatalog,
   SessionServiceError,
+  type StoredSourceSet,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
@@ -455,6 +456,8 @@ async function deliver(
     eventId?: string;
     // As intake reads a stop word; left out, as an older image wrote it.
     stopWord?: true;
+    // The events request's traceparent; left out, as an older image wrote it.
+    traceContext?: string;
   } = {},
 ) {
   eventCounter += 1;
@@ -478,6 +481,9 @@ async function deliver(
         ? null
         : slackConversationKey(fixture.slackAppId, event),
     ...(options.stopWord ? { stopWord: true } : {}),
+    ...(options.traceContext === undefined
+      ? {}
+      : { traceContext: options.traceContext }),
   });
 }
 
@@ -628,6 +634,7 @@ async function claimSideBySide(
           (install) =>
             install.appId === row.appId && install.teamId === row.teamId,
         )?.status ?? null,
+      traceContext: row.traceContext,
     }));
 }
 
@@ -891,6 +898,35 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     )) as unknown as { rows: { session_link_id: string; due: boolean }[] };
     expect(due).toEqual([{ session_link_id: link?.id ?? "", due: true }]);
     expect(notices).toEqual([]);
+  });
+
+  test("each turn keeps its event row's traceparent as its trace context; a row recorded with none makes a turn with none", async () => {
+    const fixture = await agentInSlack();
+    const { handle } = handler();
+    const traceparent = () =>
+      `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+    const opening = traceparent();
+    const third = traceparent();
+    await deliver(fixture, mention("100.000100"), { traceContext: opening });
+    // An older image's row: no trace context.
+    await deliver(fixture, message("100.000200", { thread_ts: "100.000100" }));
+    await deliver(fixture, message("100.000300", { thread_ts: "100.000100" }), {
+      traceContext: third,
+    });
+    expect(await drain(handle)).toMatchObject({ processed: 3 });
+
+    const [session] = await sessionsOf(fixture);
+    expect(
+      await db
+        .select({ sequence: turns.sequence, traceContext: turns.traceContext })
+        .from(turns)
+        .where(eq(turns.sessionId, session?.id ?? ""))
+        .orderBy(asc(turns.sequence)),
+    ).toEqual([
+      { sequence: 1, traceContext: opening },
+      { sequence: 2, traceContext: null },
+      { sequence: 3, traceContext: third },
+    ]);
   });
 
   test("a mention asks Slack conversations.info once: the channel's kind and whether it is shared come in one answer, and the binding records it", async () => {
@@ -4611,6 +4647,41 @@ describe.each(ENGINES)(
       expect(await conversationRepliesOf(fixture)).toEqual([]);
     });
 
+    const spawnedWith = async (traceContext?: string) => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(
+        fixture,
+        mention("100.000100"),
+        traceContext === undefined ? {} : { traceContext },
+      );
+      await drain(handler().handle);
+      const turn = await spawnDecided();
+      expect(await endings()).toMatchObject({ ended: 1, spawned: 1 });
+      const [kept] = await db
+        .select({ traceContext: schema.conversationTurns.traceContext })
+        .from(schema.conversationTurns)
+        .where(eq(schema.conversationTurns.id, turn.turn_id));
+      const [session, ...others] = await sessionsOf(fixture);
+      expect(others).toEqual([]);
+      const [first] = await db
+        .select({ traceContext: turns.traceContext })
+        .from(turns)
+        .where(eq(turns.sessionId, session?.id ?? ""));
+      return { turn: kept?.traceContext, task: first?.traceContext };
+    };
+
+    test("a mention ending in spawn_task hands its event row's traceparent through its turn to the task's first turn", async () => {
+      const traceContext = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+      expect(await spawnedWith(traceContext)).toEqual({
+        turn: traceContext,
+        task: traceContext,
+      });
+    });
+
+    test("a mention whose event row has no traceparent, as an older image wrote it, opens its task with none", async () => {
+      expect(await spawnedWith()).toEqual({ turn: null, task: null });
+    });
+
     test("a mention in an approved private channel ending in spawn_task opens a private_channel task, its share written with it", async () => {
       const fixture = await agentInSlack("main", {
         rollout: "on",
@@ -6449,7 +6520,10 @@ describe.each(ENGINES)(
           .sort(),
       ).toEqual(["100.000150", "100.000200"]);
       expect(await endings()).toMatchObject({ routed: 1 });
-      const handed = (await taskTurns(task))[1]?.sources;
+      const handed = (await taskTurns(task))[1]?.sources as
+        | StoredSourceSet
+        | null
+        | undefined;
       const handedTs = [
         ...(handed?.direct ?? []),
         ...(handed?.inherited ?? []),
@@ -6485,7 +6559,10 @@ describe.each(ENGINES)(
       expect(await endings()).toMatchObject({ spawned: 1 });
       const link = (await links()).find((row) => row.threadId === "100.000100");
       if (!link?.sessionId) throw new Error("no task");
-      const first = (await taskTurns(link.sessionId))[0]?.sources;
+      const first = (await taskTurns(link.sessionId))[0]?.sources as
+        | StoredSourceSet
+        | null
+        | undefined;
       expect(
         [...(first?.direct ?? []), ...(first?.inherited ?? [])]
           .map((key) => key.ts)
@@ -14918,9 +14995,12 @@ describe.each(ENGINES)(
         .from(schema.turns)
         .where(eq(schema.turns.sessionId, sessionId))
         .orderBy(asc(schema.turns.sequence));
-      expect(
-        (carriedTurn?.sources?.direct ?? []).map((source) => source.ts).sort(),
-      ).toEqual([at(1), at(2), at(4)]);
+      const kept = carriedTurn?.sources as StoredSourceSet | null | undefined;
+      expect((kept?.direct ?? []).map((source) => source.ts).sort()).toEqual([
+        at(1),
+        at(2),
+        at(4),
+      ]);
 
       slack.threads.get(SLACK_THREAD)?.push({
         ts: at(5),

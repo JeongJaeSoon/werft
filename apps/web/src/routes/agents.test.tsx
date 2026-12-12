@@ -303,7 +303,7 @@ describe("agentRefusal", () => {
   test("다른 거부는 지금처럼 이유 뒤에 서버 설명을 붙인다", () => {
     const tools = "card.capabilities.tools: WebFetch is not a known tool";
     expect(refusal("ko", "UNSUPPORTED_CAPABILITY", tools)).toBe(
-      `${translate("ko", "error.UNSUPPORTED_CAPABILITY")} ${tools}`,
+      `${translate("ko", "agentCard.unsupportedCapability")} ${tools}`,
     );
     expect(refusal("ko", "BAD_REQUEST", "card.model: required")).toBe(
       `${translate("ko", "error.BAD_REQUEST")} card.model: required`,

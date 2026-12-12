@@ -275,8 +275,6 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "GitHub has suspended the App installation the request named; an owner of that account resumes it on GitHub.",
   PENDING_REQUESTS_OPEN:
     "A request the parked turn waits on is neither answered nor expired yet.",
-  PERMISSION_WAIT_ABOVE_LIMIT:
-    "A requested wait is longer than the installation allows.",
   MEMORY_ACCESS_ABOVE_CEILING:
     "The agent's memory setting would be above the workspace's ceiling, named in `error.details.ceiling`; pick that or less, or ask a workspace admin to raise the ceiling.",
   TEAM_MANAGES_AGENTS:
