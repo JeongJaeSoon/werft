@@ -1118,8 +1118,9 @@ describe("seat-load company scenes", () => {
   describe("playChat's events", () => {
     // One mention at scene second 0, to an events endpoint answering `statuses` in turn.
     // "no answer": the mock got none from the endpoint. Waits of 60 s or more
-    // are recorded and skipped; `answerFirst` posts the agent's answer on the
-    // first try, so a mention whose every try fails still ends the play.
+    // are recorded and skipped, the clock moved on by them; `answerFirst`
+    // posts the agent's answer on the first try, so a mention whose every
+    // try fails still ends the play.
     const playOne = async (
       statuses: (number | "no answer")[],
       answerFirst = false,
@@ -1132,9 +1133,13 @@ describe("seat-load company scenes", () => {
       const waits: number[] = [];
       const realFetch = globalThis.fetch;
       const realSleep = Bun.sleep;
+      const realNow = Date.now;
+      let skippedMs = 0;
+      Date.now = () => realNow() + skippedMs;
       (Bun as { sleep: unknown }).sleep = (ms: number) => {
         if (ms < 60_000) return realSleep(ms);
         waits.push(ms);
+        skippedMs += ms;
         return Promise.resolve();
       };
       globalThis.fetch = (async (
@@ -1189,6 +1194,7 @@ describe("seat-load company scenes", () => {
       } finally {
         globalThis.fetch = realFetch;
         (Bun as { sleep: unknown }).sleep = realSleep;
+        Date.now = realNow;
       }
     };
 
@@ -1260,6 +1266,13 @@ describe("seat-load company scenes", () => {
           [3, 503],
         ],
       ]);
+      // The scene ended 0.2 s in: retries 2 and 3 went 60 s and 360 s on.
+      expect(chat.retries_after_end).toEqual({
+        retries: 2,
+        last_retry_sec: chat.mentions[0]?.responses[3]?.t_sec,
+      });
+      expect(chat.retries_after_end.last_retry_sec).toBeGreaterThanOrEqual(360);
+      expect(chat.retries_after_end.last_retry_sec).toBeLessThan(361);
     }, 15_000);
 
     test("a 500, a 429 and no answer at all are sent again just as a 503 is", async () => {
@@ -1309,11 +1322,13 @@ describe("seat-load company scenes", () => {
           { retryNum: 1, sentMs: started + 100_000, status: 503 },
           { retryNum: 2, sentMs: started + 160_000, status: 200 },
           { retryNum: 0, sentMs: started + 601_000, status: 503 },
+          // Exactly at the end: it counts.
+          { retryNum: 1, sentMs: stopAt, status: 503 },
         ],
         started,
         stopAt,
       ),
-    ).toEqual({ retries: 2, last_retry_sec: 950.3 });
+    ).toEqual({ retries: 3, last_retry_sec: 950.3 });
     expect(
       retriesAfterEnd(
         [{ retryNum: 0, sentMs: started + 10, status: 200 }],
