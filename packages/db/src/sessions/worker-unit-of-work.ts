@@ -869,10 +869,9 @@ export async function advanceCheckpointPointer(
  * approval-wait checkpoint taken there still holds. Every condition below has
  * to hold, or the turn stays for the caller to record unknown as before:
  *
- * - the session takes work, or is pausing for the platform's own park of
- *   this wait (which then completes), and the turn is its only one in
- *   flight, asked by an attempt the session still names, with no interrupt
- *   waiting on it;
+ * - the session takes work, or is pausing for the platform's own park of this
+ *   wait (which then completes), and the turn is its only one in flight, asked
+ *   by an attempt the session still names, with no interrupt waiting on it;
  * - (i) the turn has open requests, (ii) every one of them is bound to the
  *   same checkpoint and none has expired;
  * - (iii) no answer reached the worker past the one it had applied when it
@@ -1409,13 +1408,12 @@ function versionUnknownHere(
 /**
  * A launch reserved for one session whose pair the catalog has since dropped
  * would wait out the worker's claim timeout, exit unclaimed, and be rebuilt
- * until the scheduler's failure limit gave it up — holding a slot
- * the whole time for an answer that is already known here. When the pinned
- * session is otherwise claimable and only the pair stands in the way, the
- * launch is given up on now, in the claim's transaction and under its launch
- * row lock. Anything else — the session bound, paused, spent, awaiting its
- * restore backoff, or the launch already asked to go — is left to the
- * ordinary "nothing to claim".
+ * until the scheduler's failure limit gave it up — holding a slot the whole
+ * time for an answer that is already known here. When the pinned session is
+ * otherwise claimable and only the pair stands in the way, the launch is given
+ * up on now, in the claim's transaction and under its launch row lock. Anything
+ * else — the session bound, paused, spent, awaiting its restore backoff, or the
+ * launch already asked to go — is left to the ordinary "nothing to claim".
  *
  * With several API replicas, the one that answers could fail a session
  * another would run. So only a host that has read the database's settings
@@ -2715,14 +2713,13 @@ export function createPostgresWorkerUnitOfWork(
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
         const leaseExpiresAt = fenced.attempt.leaseExpiresAt;
-        // A draining attempt is on its way out. Handing it a queued turn
-        // would both walk its state back to running and leave that turn
-        // unfinished once the execution goes, which costs the session a
-        // recovery decision it never needed.
-        // So is one the scheduler asked to drain, under the session lock
-        // `requestDrain` and `requestIdleStop` take before they judge it:
-        // told so on a poll that hands it nothing, an idle worker stops
-        // the way an idle timeout stops it, its room free for another.
+        // A draining attempt is on its way out. Handing it a queued turn would
+        // both walk its state back to running and leave that turn unfinished
+        // once the execution goes, which costs the session a recovery decision
+        // it never needed. So is one the scheduler asked to drain, under the
+        // session lock `requestDrain` and `requestIdleStop` take before they
+        // judge it: told so on a poll that hands it nothing, an idle worker
+        // stops the way an idle timeout stops it, its room free for another.
         const draining =
           fenced.attempt.state === "draining" ||
           (await drainRequested(tx, fenced.attempt));
@@ -2826,7 +2823,7 @@ export function createPostgresWorkerUnitOfWork(
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
-        const deliveryStartedAt = turn.deliveryStartedAt ?? now;
+        let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
           await tx
@@ -2837,16 +2834,18 @@ export function createPostgresWorkerUnitOfWork(
               visibleAt: now,
             })
             .where(eq(queueMessages.id, message.id));
-          await tx
+          const [started] = await tx
             .update(turns)
             .set({
               status: "running",
               attemptId: fence.attemptId,
               startedAt: now,
-              deliveryStartedAt,
+              deliveryStartedAt: DB_NOW,
               ...(memoryAccess === null ? {} : { memoryAccess }),
             })
-            .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")));
+            .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")))
+            .returning({ at: turns.deliveryStartedAt });
+          deliveryStartedAt = started?.at ?? deliveryStartedAt;
           const [continued] = await tx
             .select({ parkedTurnId: turnContinuations.parkedTurnId })
             .from(turnContinuations)
@@ -2893,6 +2892,7 @@ export function createPostgresWorkerUnitOfWork(
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
+            ...(redelivery ? {} : { queuedAt: turn.createdAt }),
             // A turn an older API handed out was never judged: its place is
             // not known, so the folder stays closed to it.
             memoryAccess:

@@ -1539,7 +1539,10 @@ integration("worker gateway on PostgreSQL", () => {
       principalOf(claimed),
       scopeOf(claimed),
     );
-    expect(again.input).toEqual(input);
+    // Only the first hand-out says when the turn was queued.
+    const { queued_at: queuedAt, ...first } = input;
+    expect(queuedAt).toBeDefined();
+    expect(again.input).toEqual(first);
   });
 
   test("heartbeat extends the lease and answers 409 LEASE_EXPIRED once the TTL passed", async () => {

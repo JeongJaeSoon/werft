@@ -2,6 +2,7 @@ import type { SessionEventPayload } from "@werft-ai/contracts";
 import {
   formatTraceparent,
   parseTraceparent,
+  SPAN_NAMES,
   type Span,
   type SpanContext,
   type Tracer,
@@ -106,6 +107,12 @@ export interface TurnStart {
   readonly message: string;
   readonly traceContext?: string | undefined;
   readonly checkpointRevision?: number | null | undefined;
+  /**
+   * Epoch milliseconds, both stamped by the database's clock: when the input
+   * was queued and when it was first handed out. Absent from an older control
+   * host and on a redelivery; then no queue wait is drawn.
+   */
+  readonly queued?: { readonly at: number; readonly until: number };
 }
 
 export interface SpanEmitterOptions {
@@ -154,7 +161,7 @@ export class SpanEmitter {
     if (queued !== undefined) links.push(queued);
     if (this.previousTurn !== undefined) links.push(this.previousTurn);
 
-    const root = this.options.tracer.startSpan("werft.turn", {
+    const root = this.options.tracer.startSpan(SPAN_NAMES.turn, {
       parent: "root",
       traceId,
       links,
@@ -176,6 +183,7 @@ export class SpanEmitter {
       this.engineStart,
     );
     this.engineStart = undefined;
+    if (start.queued !== undefined) turn.queueWait(start.queued, turnNumber);
     turn.input(start.message);
     return turn;
   }
@@ -225,10 +233,17 @@ class ActiveTurn implements TurnSpans {
   ) {
     this.lastBlockAt = now();
     if (engineStart !== undefined) {
-      this.child("werft.engine_start", this.root, engineStart.start).end(
+      this.child(SPAN_NAMES.engineStart, this.root, engineStart.start).end(
         engineStart.end,
       );
     }
+  }
+
+  queueWait(queued: { at: number; until: number }, turnNumber: number): void {
+    if (!(queued.until >= queued.at)) return;
+    const span = this.child(SPAN_NAMES.queueWait, this.root, queued.at);
+    span.setAttribute("werft.turn_id", turnNumber);
+    span.end(queued.until);
   }
 
   input(message: string): void {
@@ -257,8 +272,8 @@ class ActiveTurn implements TurnSpans {
         const parent = this.tools.get(request.toolCallId) ?? this.root;
         const span = this.child(
           request.kind === "permission"
-            ? "werft.permission_wait"
-            : "werft.question_wait",
+            ? SPAN_NAMES.permissionWait
+            : SPAN_NAMES.questionWait,
           parent,
         );
         span.setAttribute(
@@ -328,7 +343,7 @@ class ActiveTurn implements TurnSpans {
   }
 
   beginCheckpoint(): CheckpointSpan {
-    const span = this.child("werft.checkpoint", this.root);
+    const span = this.child(SPAN_NAMES.checkpoint, this.root);
     let ended = false;
     return {
       fail: (reason) => span.setError(this.options.masker.mask(reason)),
@@ -377,7 +392,7 @@ class ActiveTurn implements TurnSpans {
       case "tool_use": {
         const at = this.now();
         this.llm ??= this.child(
-          "werft.llm_request",
+          SPAN_NAMES.llmRequest,
           this.root,
           this.lastBlockAt,
         );
@@ -426,7 +441,7 @@ class ActiveTurn implements TurnSpans {
 
   private startTool(toolCallId: string, tool: string): void {
     const parent = this.tools.get(this.toolParents.get(toolCallId) ?? "");
-    const span = this.child("werft.tool", parent ?? this.root);
+    const span = this.child(SPAN_NAMES.tool, parent ?? this.root);
     // Model-chosen strings are masked even where content is off.
     span.setAttribute("gen_ai.tool.name", this.options.masker.mask(tool));
     span.setAttribute(
