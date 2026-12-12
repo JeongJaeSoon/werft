@@ -32,6 +32,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { connectionNetworkCheck } from "../installation/connection-network.ts";
+import { skillGateHosts } from "./egress-allowlist.ts";
 import {
   egressCredentialHosts,
   egressCredentialRoute,
@@ -824,5 +825,22 @@ describe("the hosts a skill's gate reads", () => {
     expect(await store.workspaceHosts(ws.a)).toEqual(["api.example.com"]);
     expect(await store.workspaceHosts(ws.b)).toEqual(["github.com"]);
     expect(await store.workspaceHosts(crypto.randomUUID())).toEqual([]);
+  });
+
+  test("with the installation's floor, and never EGRESS_ALLOWLIST, which migrate carried", async () => {
+    await service.add(admin(), { host: "api.example.com" });
+    const hosts = skillGateHosts(db, {
+      EGRESS_PRIVATE_ALLOWLIST: "api:3200,host.docker.internal:3200",
+      EGRESS_ALLOWLIST: "outside.example.com:443",
+    });
+    expect([...(await hosts(ws.a))].sort()).toEqual([
+      "api",
+      "api.example.com",
+      "host.docker.internal",
+    ]);
+    expect([...(await hosts(ws.b))].sort()).toEqual([
+      "api",
+      "host.docker.internal",
+    ]);
   });
 });
