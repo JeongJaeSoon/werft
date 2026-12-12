@@ -22,12 +22,14 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 
-const workflows = readdirSync(dir)
-  .filter((file) => /\.ya?ml$/.test(file))
-  .map((file) => ({
-    file,
-    workflow: Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as Workflow,
-  }));
+// GitHub runs both extensions, and only the files directly in the directory.
+const workflowFiles = (from: string) =>
+  readdirSync(from).filter((file) => /\.ya?ml$/.test(file));
+
+const workflows = workflowFiles(dir).map((file) => ({
+  file,
+  workflow: Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as Workflow,
+}));
 
 const PR_ONLY_CANCEL = "${{ github.event_name == 'pull_request' }}";
 
@@ -572,6 +574,12 @@ const triggersOf = (text: string): string[] => {
 };
 const usesPullRequestTarget = (text: string) =>
   triggersOf(text).includes("pull_request_target");
+const offendersIn = (from: string) =>
+  workflowFiles(from).filter((file) =>
+    usesPullRequestTarget(readFileSync(join(from, file), "utf8")),
+  );
+// Outside .github/workflows, so GitHub never runs these.
+const fixtures = join(import.meta.dir, "fixtures", "workflows-pr-target");
 
 describe("no workflow runs on pull_request_target", () => {
   test("the workflows directory is read, not an empty or wrong path", () => {
@@ -580,12 +588,18 @@ describe("no workflow runs on pull_request_target", () => {
   });
 
   test("no workflow file lists it under `on`", () => {
-    const offenders = readdirSync(dir)
-      .filter((file) => /\.ya?ml$/.test(file))
-      .filter((file) =>
-        usesPullRequestTarget(readFileSync(join(dir, file), "utf8")),
-      );
-    expect(offenders).toEqual([]);
+    expect(offendersIn(dir)).toEqual([]);
+  });
+
+  test("a .yaml file is checked like a .yml one, and a clean file is not named", () => {
+    expect(offendersIn(fixtures)).toEqual(["pull-request-target.yaml"]);
+  });
+
+  test("a subdirectory is not read, as GitHub does not run its files", () => {
+    expect(workflowFiles(fixtures).sort()).toEqual([
+      "clean.yml",
+      "pull-request-target.yaml",
+    ]);
   });
 
   test("the check refuses it in the string, list and map forms of `on`", () => {
