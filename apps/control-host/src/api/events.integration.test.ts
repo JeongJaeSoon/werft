@@ -194,7 +194,6 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       createSessionService({
         place: { observe: async () => {} },
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,

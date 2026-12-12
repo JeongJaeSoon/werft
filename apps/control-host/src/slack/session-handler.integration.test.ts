@@ -163,7 +163,6 @@ const BOT_CREDENTIAL = "fake-bot-credential";
 const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
-  QUEUED_INPUT_LIMIT_PER_SESSION: "20",
   SESSION_COST_LIMIT_USD: "25",
   STORAGE_LIMIT_BYTES: "1073741824",
 };
@@ -3074,7 +3073,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     });
   }
 
-  test("a saved buffer limit is taken and ignored: every held post stays, none is counted", async () => {
+  test("a row left under the removed buffer limit key is ignored: every held post stays, none is counted", async () => {
     const fixture = await agentInSlack("main", { rollout: "shadow" });
     expect(
       await schema
@@ -6574,7 +6573,7 @@ describe.each(ENGINES)(
           idempotencyKey: "late",
           payloadHash: "late",
           message: "and add the risks",
-          limits: { queuedInputLimitPerSession: 10, storageLimitBytes: 1e9 },
+          limits: { storageLimitBytes: 1e9 },
           conversationTurnId: turn.turn_id,
         });
       expect(late).toEqual({ outcome: "conflict" });

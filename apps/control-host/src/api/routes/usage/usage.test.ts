@@ -18,7 +18,6 @@ const app = createApiApp({
         authorization: createAuthorizationPolicy(),
         limits: {
           executionSeats: { seats: 1, basis: "configured" },
-          queuedInputLimitPerSession: 3,
           storageLimitBytes: 1e15,
           maxTurnSeconds: 60,
           sessionCostLimitUsd: 1,

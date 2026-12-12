@@ -253,7 +253,7 @@ It counts the sessions created in the period, and `cost_usd` is the sum of their
 
 To split it by agent or by user, add `group_by=agent` or `group_by=user`. The response then carries `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]`, and the groups' `session_count`, `cost_usd` and `run_seconds` add up to the totals above. Sessions without an agent, and sessions started by a key no person created, are the group whose `id` is null. `name` is the agent's name or the user's display name, never an email; under `scope=me` a user other than the caller has a null `name`.
 
-`GET /v1/limits?scope=me` is readable by any signed-in member. It gives the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`, and `queued_input_limit_per_session`, which echoes the saved value and is enforced nowhere) with no `usage`. That last field goes in the next release. API keys get 403.
+`GET /v1/limits?scope=me` is readable by any signed-in member. It gives the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`) with no `usage`. API keys get 403.
 
 ```bash
 curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
