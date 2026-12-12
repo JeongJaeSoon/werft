@@ -10,8 +10,6 @@ import {
   type SlackNoticeMessage,
   type SurfaceChannelKind,
   slackNoticeFor,
-  slackScopeSegmentSchema,
-  slackTsSchema,
   slackUserKindOf,
   type ThreadReplyRule,
 } from "@werft-ai/contracts";
@@ -61,7 +59,6 @@ import {
   shareScopeOf,
   type TableHandling,
 } from "@werft-ai/platform";
-import { z } from "zod";
 import {
   observeChannelSharing,
   type SlackAudience,
@@ -89,6 +86,7 @@ import {
   slackInboundLastTry,
 } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
+import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
 import {
@@ -115,45 +113,6 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
-
-// A message's place in the forms Slack gives it, which the session's origin
-// reads it in.
-const slackMessageSchema = z.object({
-  type: z.enum(["app_mention", "message"]),
-  channel: slackScopeSegmentSchema,
-  ts: slackTsSchema,
-  thread_ts: slackTsSchema.optional(),
-  user: z.string().min(1),
-  text: z.string().default(""),
-  subtype: z.string().optional(),
-  bot_id: z.string().optional(),
-  channel_type: z.string().optional(),
-});
-
-/**
- * The place fields of a channel message that are in no form Slack gives;
- * empty for one in those forms and for what is not a channel message.
- */
-function unreadablePlace(raw: unknown): ("channel" | "ts" | "thread_ts")[] {
-  const shape = slackMessageSchema
-    .extend({
-      channel: z.string().min(1),
-      ts: z.string().min(1),
-      thread_ts: z.string().min(1).optional(),
-    })
-    .safeParse(raw);
-  if (!shape.success) return [];
-  const { channel, ts, thread_ts } = shape.data;
-  return [
-    ...(slackScopeSegmentSchema.safeParse(channel).success
-      ? []
-      : ["channel" as const]),
-    ...(slackTsSchema.safeParse(ts).success ? [] : ["ts" as const]),
-    ...(thread_ts === undefined || slackTsSchema.safeParse(thread_ts).success
-      ? []
-      : ["thread_ts" as const]),
-  ];
-}
 
 const CHANNEL_KIND_OF: Partial<Record<string, SurfaceChannelKind>> = {
   channel: "public_channel",
