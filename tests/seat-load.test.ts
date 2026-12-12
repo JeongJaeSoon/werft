@@ -11,7 +11,9 @@ import {
   chatEvents,
   chatResult,
   conversationCellsOf,
+  mentionRows,
   mentionText,
+  playChat,
   postText,
   replyText,
   setUpChat,
@@ -19,8 +21,10 @@ import {
   stats,
 } from "../scripts/seat-load/company-chat.ts";
 import {
+  apiErrorRow,
   buildRun,
   checksOf,
+  RequestError,
   type RunInput,
   refusedRequests,
   turnResults,
@@ -1057,6 +1061,182 @@ describe("seat-load company scenes", () => {
       max: null,
       mean: null,
     });
+  });
+
+  describe("playChat's events", () => {
+    // One mention at scene second 0, to an events endpoint answering `statuses` in turn.
+    const playOne = async (statuses: number[]) => {
+      const agentId = crypto.randomUUID();
+      const sent: Record<string, unknown>[] = [];
+      const posted: { method: string; channelId: string; threadTs: string }[] =
+        [];
+      const errors: ReturnType<typeof apiErrorRow>[] = [];
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (
+        input: Parameters<typeof fetch>[0],
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/fake/events") {
+          const body = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          > & { event: { channel: string; ts: string } };
+          const status = statuses[sent.length] ?? 200;
+          sent.push(body);
+          if (status === 200)
+            posted.push({
+              method: "chat.postMessage",
+              channelId: body.event.channel,
+              threadTs: body.event.ts,
+            });
+          return Response.json({ ok: true, status });
+        }
+        if (url.pathname === "/fake/messages")
+          return Response.json({
+            messages: posted.slice(Number(url.searchParams.get("after"))),
+          });
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+      try {
+        const startedMs = Date.now();
+        const chat = await playChat({
+          slackUrl: "http://slack.test",
+          chat: {
+            slots: 1,
+            channels: 1,
+            people: 1,
+            mentions: [[0, 0]],
+            posts: [],
+            replies: [],
+          },
+          channels: [{ agentId, appId: "A1", id: "C1" }],
+          tag: "abc",
+          startedMs,
+          stopAtMs: startedMs + 200,
+          random: rngOf(1),
+          onError: (error) =>
+            errors.push(apiErrorRow(error, startedMs, startedMs)),
+        });
+        return { agentId, sent, errors, chat };
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    };
+
+    test("an event the endpoint answers 503 goes again with retry_num 1 and the same event_id, and the 503 is an API error", async () => {
+      const { agentId, sent, errors, chat } = await playOne([503, 200]);
+      expect(
+        sent.map((body) => [body.url, body.event_id, body.retry_num]),
+      ).toEqual([
+        [`http://api:3000/v1/slack/events/${agentId}`, "Evabc1", undefined],
+        [`http://api:3000/v1/slack/events/${agentId}`, "Evabc1", 1],
+      ]);
+      expect(errors).toEqual([
+        { t_sec: 0, route: "POST /v1/slack/events/:id", status: 503 },
+      ]);
+      expect(
+        chat.mentions.map((m) =>
+          m.responses.map((r) => [r.retry_num, r.status]),
+        ),
+      ).toEqual([
+        [
+          [0, 503],
+          [1, 200],
+        ],
+      ]);
+      expect(chat.answered).toBe(1);
+    }, 15_000);
+
+    test("an event the endpoint takes goes once, with no retry_num", async () => {
+      const { sent, errors, chat } = await playOne([200]);
+      expect(sent.map((body) => [body.event_id, body.retry_num])).toEqual([
+        ["Evabc1", undefined],
+      ]);
+      expect(errors).toEqual([]);
+      expect(
+        chat.mentions.map((m) =>
+          m.responses.map((r) => [r.retry_num, r.status]),
+        ),
+      ).toEqual([[[0, 200]]]);
+    }, 15_000);
+  });
+
+  test("mentions: when each was sent, every try's retry number and status, and when it was answered, in seconds from the scene's start", () => {
+    const started = Date.parse("2026-12-13T09:00:00.000Z");
+    expect(
+      mentionRows(
+        [
+          {
+            at: 30,
+            sentMs: started + 30_010,
+            answeredMs: null,
+            tries: [
+              { retryNum: 0, sentMs: started + 30_010, status: 503 },
+              { retryNum: 1, sentMs: started + 30_450, status: null },
+              { retryNum: 2, sentMs: started + 90_500, status: 503 },
+              { retryNum: 3, sentMs: started + 390_600, status: 503 },
+            ],
+          },
+          {
+            at: 90,
+            sentMs: started + 90_020,
+            answeredMs: started + 93_270,
+            tries: [{ retryNum: 0, sentMs: started + 90_020, status: 200 }],
+          },
+        ],
+        started,
+      ),
+    ).toEqual([
+      {
+        at: 30,
+        sent_sec: 30.01,
+        responses: [
+          { retry_num: 0, t_sec: 30.01, status: 503 },
+          { retry_num: 1, t_sec: 30.45, status: null },
+          { retry_num: 2, t_sec: 90.5, status: 503 },
+          { retry_num: 3, t_sec: 390.6, status: 503 },
+        ],
+        answered_sec: null,
+      },
+      {
+        at: 90,
+        sent_sec: 90.02,
+        responses: [{ retry_num: 0, t_sec: 90.02, status: 200 }],
+        answered_sec: 93.27,
+      },
+    ]);
+  });
+
+  test("api_error_list: each error by seconds from the run's start, the route it hit with ids as :id, and its status", () => {
+    const started = Date.parse("2026-12-13T09:00:00.000Z");
+    const session = crypto.randomUUID();
+    expect(
+      apiErrorRow(
+        new RequestError(
+          "GET",
+          `/v1/sessions/${session}/pending-requests?after=3`,
+          503,
+          "answered 503",
+        ),
+        started,
+        started + 12_340,
+      ),
+    ).toEqual({
+      t_sec: 12.34,
+      route: "GET /v1/sessions/:id/pending-requests",
+      status: 503,
+    });
+    expect(
+      apiErrorRow(
+        new RequestError("POST", "/fake/events", 500, "mock answered 500"),
+        started,
+        started + 2_000,
+      ),
+    ).toEqual({ t_sec: 2, route: "POST /fake/events", status: 500 });
+    expect(
+      apiErrorRow(new TypeError("fetch failed"), started, started - 500),
+    ).toEqual({ t_sec: -0.5, route: null, status: null });
   });
 
   test("E2E_SLACK publishes the mock Slack on loopback only, and no product compose file does", async () => {
