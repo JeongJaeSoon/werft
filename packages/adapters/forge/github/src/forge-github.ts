@@ -104,7 +104,7 @@ function clientsByBase(
 function clientOf(
   apiBase: string,
   logger: Logger | undefined,
-  pacing: { retryAfterBaseMs?: number; paced?: boolean },
+  pacing: Pick<ConnectionOptions, "retryAfterBaseMs" | "paced" | "fetch">,
 ): Client {
   const onLimit =
     (limit: string) =>
@@ -142,7 +142,7 @@ function clientOf(
     log: { debug() {}, info() {}, warn() {}, error() {} },
     request: {
       fetch: (url: string, init: RequestInit) =>
-        fetch(url, {
+        (pacing.fetch ?? fetch)(url, {
           ...init,
           redirect: "error",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -175,6 +175,8 @@ type ConnectionOptions = {
   credentials: GitHubCredentials;
   now?: () => Date;
   logger?: Logger;
+  /** What sends each request; the global `fetch` when omitted. */
+  fetch?: typeof fetch;
   /** Tests only: scale of a retry or rate-limit wait (GitHub's is seconds). */
   retryAfterBaseMs?: number;
   /** Tests only: false drops the pause between writes. */
@@ -203,7 +205,7 @@ export function createGitHubConnection(
     log: { debug() {}, info() {}, warn() {}, error() {} },
     request: {
       fetch: (url: string, init: RequestInit) =>
-        fetch(url, {
+        (options.fetch ?? fetch)(url, {
           ...init,
           redirect: "error",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -288,15 +290,7 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        const status = statusOf(error) ?? null;
-        const requestId = requestIdOf(error);
-        logger?.warn("GitHub request failed", {
-          request: what,
-          ...(status === null ? {} : { status }),
-          error: error instanceof Error ? error.name : "response",
-          ...(requestId === null ? {} : { github_request_id: requestId }),
-        });
-        throw new GitHubCallError(what, status, requestId);
+        throw onceFailure(logger, what, error);
       }
     }
     async function findPullRequestForBranch(
@@ -1854,7 +1848,7 @@ function dateOf(raw: unknown): Date | null {
 export function createRegisteredGitHubConnections(
   options: {
     store: Pick<GitHubAppStore, "credentials"> | null;
-  } & Pick<ConnectionOptions, "logger" | "now" | "retryAfterBaseMs" | "paced">,
+  } & Omit<ConnectionOptions, "apiBase" | "credentials">,
 ) {
   const { store, ...connectionOptions } = options;
   type Held = RegisteredGitHubConnection & { version: string };
@@ -1929,6 +1923,7 @@ function onceFailure(
       (error as { response?: { headers?: Record<string, unknown> } })?.response
         ?.headers,
     ),
+    githubRetryAt(error, new Date()),
   );
 }
 
@@ -1997,10 +1992,7 @@ function githubReason(cause: unknown): {
  */
 export function connectionsOf(
   catalog: SessionCatalog,
-  options: Pick<
-    ConnectionOptions,
-    "logger" | "now" | "retryAfterBaseMs" | "paced"
-  > & {
+  options: Omit<ConnectionOptions, "apiBase" | "credentials"> & {
     /** The console's Apps, for repositories written as `{ kind: github_app }`. */
     registered?: (role: GitHubAppRole) => readonly RegisteredGitHubConnection[];
   } = {},

@@ -360,7 +360,7 @@ describe("content attributes", () => {
     expect(JSON.stringify(finished)).not.toContain(claimed);
     const tool = named(finished, "werft.tool")[0] as Finished;
     expect(tool.attributes["gen_ai.tool.call.result"]).toBe(
-      "value is <redacted> ok",
+      "value is [REDACTED] ok",
     );
   });
 

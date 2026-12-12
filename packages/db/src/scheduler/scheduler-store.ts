@@ -298,7 +298,7 @@ export function createPostgresSchedulerStore(
         // a container is actually created for this launch.
         await tx.insert(workerLaunches).values({
           backend: input.backend,
-          createdAt: input.now,
+          createdAt: DB_NOW,
           executionId: intent.executionId,
           generation: intent.generation,
           image: intent.image,

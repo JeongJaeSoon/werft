@@ -155,7 +155,7 @@ export type TaskProposalStarter = {
 
 // What the presser alone is told when [Start] started nothing. A refused
 // presser was told why by the starter, as a refused task request is.
-const PROPOSAL_NOTICES: Record<
+export const PROPOSAL_NOTICES: Record<
   TaskProposalStartResult,
   SlackNoticeMessage | null
 > = {

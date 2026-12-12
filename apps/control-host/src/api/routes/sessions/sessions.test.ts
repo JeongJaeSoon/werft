@@ -19,6 +19,7 @@ import {
 } from "@werft-ai/platform";
 import { TEST_CONNECTION_ID, testCatalog } from "../../../testing/catalog.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSessionRoutes } from "./sessions.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/sessions.test.ts");
@@ -177,7 +178,6 @@ function app(
   // what is tested here is the session service's own checks.
   const starter = build(allowing);
   return createApiApp({
-    authMode: "none",
     ...(logger ? { logger } : {}),
     registerRoutes: (router) =>
       registerSessionRoutes(
@@ -198,7 +198,7 @@ function post(body: unknown, headers: Record<string, string> = {}) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Owner-Id": "owner-a",
+      Authorization: bearerFor("owner-a"),
       "Idempotency-Key": "key-1",
       ...headers,
     },
@@ -308,7 +308,7 @@ describe("POST /v1/sessions validation", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Owner-Id": "owner-a",
+          Authorization: bearerFor("owner-a"),
           "Idempotency-Key": "key-1",
         },
         body: JSON.stringify(body),
@@ -332,7 +332,7 @@ describe("POST /v1/sessions validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(valid),
@@ -363,7 +363,7 @@ describe("POST /v1/sessions validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(valid),
@@ -384,7 +384,7 @@ describe("POST /v1/sessions validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(valid),
@@ -400,7 +400,9 @@ describe("POST /v1/sessions validation", () => {
       listSessions: async () => {
         throw down;
       },
-    }).request("/v1/sessions", { headers: { "X-Owner-Id": "owner-a" } });
+    }).request("/v1/sessions", {
+      headers: { Authorization: bearerFor("owner-a") },
+    });
     expect(list.status).toBe(503);
     const saturated = await app({
       listSessions: async () => {
@@ -408,7 +410,9 @@ describe("POST /v1/sessions validation", () => {
           code: "53300",
         });
       },
-    }).request("/v1/sessions", { headers: { "X-Owner-Id": "owner-a" } });
+    }).request("/v1/sessions", {
+      headers: { Authorization: bearerFor("owner-a") },
+    });
     expect(saturated.status).toBe(503);
   });
 
@@ -420,7 +424,7 @@ describe("POST /v1/sessions validation", () => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Owner-Id": "owner-a",
+            Authorization: bearerFor("owner-a"),
             "Idempotency-Key": "key-1",
           },
           body: JSON.stringify(valid),
@@ -453,7 +457,7 @@ describe("POST /v1/sessions validation", () => {
 
 describe("GET /v1/sessions validation", () => {
   test("rejects limit above 100 and unknown status", async () => {
-    const headers = { "X-Owner-Id": "owner-a" };
+    const headers = { Authorization: bearerFor("owner-a") };
     expect(
       (await app().request("/v1/sessions?limit=101", { headers })).status,
     ).toBe(400);
@@ -466,7 +470,7 @@ describe("GET /v1/sessions validation", () => {
   });
 
   test("rejects an unknown relation and an empty or overlong q, list and counts alike", async () => {
-    const headers = { "X-Owner-Id": "owner-a" };
+    const headers = { Authorization: bearerFor("owner-a") };
     for (const path of ["/v1/sessions", "/v1/sessions/counts"]) {
       for (const query of [
         "relation=mine",
@@ -482,7 +486,7 @@ describe("GET /v1/sessions validation", () => {
   });
 
   test("takes last_turn_cut_off as true or false and passes it to the reader", async () => {
-    const headers = { "X-Owner-Id": "owner-a" };
+    const headers = { Authorization: bearerFor("owner-a") };
     const seen: unknown[] = [];
     const reader = app({
       listSessions: async (_owner, query) => {
@@ -542,7 +546,7 @@ describe("GET /v1/sessions validation", () => {
         throw new Error("counts is not a session id");
       },
     });
-    const headers = { "X-Owner-Id": "owner-a" };
+    const headers = { Authorization: bearerFor("owner-a") };
     expect(
       (
         await reader.request("/v1/sessions?relation=shared&q=%20Fix%20", {
@@ -569,13 +573,15 @@ describe("GET /v1/sessions validation", () => {
           code: "57P01",
         });
       },
-    }).request("/v1/sessions/counts", { headers: { "X-Owner-Id": "owner-a" } });
+    }).request("/v1/sessions/counts", {
+      headers: { Authorization: bearerFor("owner-a") },
+    });
     expect(response.status).toBe(503);
   });
 
   test("treats a malformed session id as not found", async () => {
     const response = await app().request("/v1/sessions/not-a-uuid", {
-      headers: { "X-Owner-Id": "owner-a" },
+      headers: { Authorization: bearerFor("owner-a") },
     });
     expect(response.status).toBe(404);
   });
@@ -594,7 +600,7 @@ function postMessage(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Owner-Id": "owner-a",
+      Authorization: bearerFor("owner-a"),
       "Idempotency-Key": "key-1",
       ...headers,
     },
@@ -737,7 +743,7 @@ describe("POST /v1/sessions/{id}/turns/{turn_id}/continue", () => {
     app(overrides).request(path, {
       method: "POST",
       headers: {
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
         ...headers,
       },
@@ -791,7 +797,7 @@ describe("POST /v1/sessions/{id}/turns/{turn_id}/continue", () => {
 });
 
 describe("GET /v1/sessions/{id}/turns validation", () => {
-  const headers = { "X-Owner-Id": "owner-a" };
+  const headers = { Authorization: bearerFor("owner-a") };
 
   test("answers 404 for a foreign session, 400 for a bad limit or cursor", async () => {
     expect(
@@ -822,7 +828,7 @@ describe("GET /v1/sessions/{id}/turns validation", () => {
       ).status,
     ).toBe(404);
     const foreign = await app().request(`/v1/sessions/${sessionId}/turns/1`, {
-      headers: { "X-Owner-Id": "owner-b" },
+      headers: { Authorization: bearerFor("owner-b") },
     });
     expect(foreign.status).toBe(404);
     expect(
@@ -843,7 +849,7 @@ describe("POST /v1/sessions/{id}/terminate validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
         ...headers,
       },
@@ -894,7 +900,7 @@ describe("POST /v1/sessions/{id}/terminate validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify({ expected_revision: 3 }),
@@ -992,7 +998,7 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
         ...headers,
       },
@@ -1281,14 +1287,13 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
       },
     });
     const scoped = createApiApp({
-      authMode: "none",
       registerRoutes: (router) => registerSessionRoutes(router, service),
     });
     const response = await scoped.request(path, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
         ...headers,
       },
@@ -1389,7 +1394,7 @@ describe("POST /v1/sessions/{id}/resume validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(body),
@@ -1567,7 +1572,7 @@ describe("session titles (94S-804)", () => {
     },
     spec: null,
     model: "claude-sonnet-5",
-    cost_usd: 0,
+    spent_usd: 0,
     provider_tokens: 0,
     repo_url: "https://example.invalid/app.git",
     branch: "main",
@@ -1596,7 +1601,7 @@ describe("session titles (94S-804)", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(body),
@@ -1636,7 +1641,7 @@ describe("session titles (94S-804)", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify({ ...valid, message: "  Fix it\n" }),
@@ -1657,7 +1662,10 @@ describe("session titles (94S-804)", () => {
   ) {
     return app(overrides, undefined, authorization).request(path, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", "X-Owner-Id": "owner-a" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: bearerFor("owner-a"),
+      },
       body: JSON.stringify(body),
     });
   }

@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerApiKeyRoutes } from "./api-keys.ts";
 
 const createApiApp = recordRouteErrors(
@@ -22,7 +23,10 @@ const createApiApp = recordRouteErrors(
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const KEY = "019a0000-0000-7000-8000-0000000000e1";
 const SECRET = `csp_${"a".repeat(43)}`;
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 
 const VIEW: ApiKeyView = {
   id: KEY,
@@ -49,7 +53,6 @@ const outage = () =>
 
 function app(service: Partial<ApiKeyService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerApiKeyRoutes(router, service as ApiKeyService),
   });

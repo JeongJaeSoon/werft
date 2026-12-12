@@ -230,6 +230,7 @@ describe("WorkerGateway", () => {
                   deliveryStartedAt: input.now,
                   actorId: null,
                   traceContext: TRACEPARENT,
+                  queuedAt: new Date(input.now.getTime() - 5_000),
                   memoryAccess: "read_only",
                 }
               : null,
@@ -241,6 +242,11 @@ describe("WorkerGateway", () => {
       wait_ms: 60_000,
     });
     expect(response.input?.turn_id).toBe("1");
+    // When the turn was queued goes out beside when it was handed out.
+    expect(
+      Date.parse(response.input?.delivery_started_at ?? "") -
+        Date.parse(response.input?.queued_at ?? ""),
+    ).toBe(5_000);
     // The stored traceparent goes out as is; platform never parses it.
     expect(response.input?.trace_context).toBe(TRACEPARENT);
     // What the turn's row says of the memory folder goes out with it.
@@ -343,6 +349,9 @@ describe("WorkerGateway", () => {
     // A turn queued without a traced request omits the field, so an older
     // worker sees the response it always saw.
     expect("trace_context" in ((await ask("user-a")) ?? {})).toBe(false);
+    // Likewise a redelivery, which carries no queued time on the wire.
+    const wire = JSON.parse(JSON.stringify((await ask("user-a")) ?? {}));
+    expect("queued_at" in wire).toBe(false);
   });
 
   test("nextInput does not hand out a co-author the ledger has not recorded", async () => {
@@ -3601,7 +3610,11 @@ describe("a conversation call's usage report", () => {
         outcome: replay ? "already_settled" : "settled",
         costUsd: replay
           ? 0
-          : input.priceFor({ unmetered, model: issuedFor }).costUsd,
+          : input.priceFor({
+              unmetered,
+              requestModel: issuedFor,
+              network: "public",
+            }).costUsd,
         unmetered,
         model: issuedFor,
         // Null as a call an older image settled: the answer is read again.
@@ -3687,7 +3700,7 @@ describe("unmetered sessions", () => {
       work: work({
         recordProviderUsageAtomic: async (input) => ({
           outcome: "recorded",
-          ...input.priceFor({ unmetered, requestModel }),
+          ...input.priceFor({ unmetered, requestModel, network: "public" }),
         }),
       }),
       catalog: { connections: {}, repositories: {} },
