@@ -3601,7 +3601,11 @@ describe("a conversation call's usage report", () => {
         outcome: replay ? "already_settled" : "settled",
         costUsd: replay
           ? 0
-          : input.priceFor({ unmetered, model: issuedFor }).costUsd,
+          : input.priceFor({
+              unmetered,
+              requestModel: issuedFor,
+              network: "public",
+            }).costUsd,
         unmetered,
         model: issuedFor,
         // Null as a call an older image settled: the answer is read again.
@@ -3687,7 +3691,7 @@ describe("unmetered sessions", () => {
       work: work({
         recordProviderUsageAtomic: async (input) => ({
           outcome: "recorded",
-          ...input.priceFor({ unmetered, requestModel }),
+          ...input.priceFor({ unmetered, requestModel, network: "public" }),
         }),
       }),
       catalog: { connections: {}, repositories: {} },

@@ -31,6 +31,7 @@ import type {
   CheckpointOutputObject,
 } from "../../checkpoints/ports/checkpoint-verifier.ts";
 import type {
+  CallNetwork,
   PricedBy,
   ProviderUsage,
   SessionBudget,
@@ -266,14 +267,19 @@ export type EgressAuthorization =
 // asked with the session row locked, since whether the session is billed
 // decides the price. `requestModel` is the model the call's open reserved
 // for, read from its exchange row; null when the report finds no row of its
-// own. A call priced by `unknown` has no amount (`costUsd` 0): it is marked,
-// and a metered session calls no model after it.
+// own. `network` is the session's connection's, from its stored row. A call
+// priced by `unknown` has no amount (`costUsd` 0): it is marked, and the
+// session calls no model of unknown price after it.
 export type ProviderUsageInput = {
   exchangeId: string;
   sessionId: string;
   attemptId: string;
   usage: ProviderUsage;
-  priceFor(session: { unmetered: boolean; requestModel: string | null }): {
+  priceFor(session: {
+    unmetered: boolean;
+    requestModel: string | null;
+    network: CallNetwork;
+  }): {
     costUsd: number;
     pricedBy: PricedBy;
   };
