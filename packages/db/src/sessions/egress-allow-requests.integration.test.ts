@@ -10,7 +10,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { memberships, users } from "../schema.ts";
+import { memberships, users, workspaces } from "../schema.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -41,6 +41,8 @@ integration("asking for one address at once on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "egress_allow_requests_it" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
+    const slug = `ws-${workspaceId.slice(0, 8)}`;
+    await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
     await db
       .insert(users)
       .values({ id: userId, email: "admin@example.com", displayName: "admin" });
