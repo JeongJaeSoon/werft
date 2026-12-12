@@ -134,16 +134,23 @@ describe("claim telemetry", () => {
 });
 
 describe("claim launched_at", () => {
-  test("carries when the launch was reserved", async () => {
+  test("carries when the launch was reserved and when it was claimed", async () => {
     const launchedAt = new Date("2026-09-22T00:00:01Z");
-    const response = await claim(source("full"), { ...binding, launchedAt });
+    const claimedAt = new Date("2026-09-22T00:00:02Z");
+    const response = await claim(source("full"), {
+      ...binding,
+      launchedAt,
+      claimedAt,
+    });
     expect(response.launched_at).toBe(launchedAt.toISOString());
+    expect(response.claimed_at).toBe(claimedAt.toISOString());
     expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
   });
 
-  test("a binding without one sends no key on the wire, as before", async () => {
+  test("a binding without them sends no key on the wire, as before", async () => {
     const wire = JSON.parse(JSON.stringify(await claim(source("full"))));
     expect("launched_at" in wire).toBe(false);
+    expect("claimed_at" in wire).toBe(false);
     expect(bootstrapClaimResponseSchema.safeParse(wire).success).toBe(true);
   });
 });

@@ -140,6 +140,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   grants: PermissionGrant[] = [];
   /** Handed to the claim as its `launched_at`; absent while undefined. */
   launchedAt: string | undefined;
+  /** Handed to the claim as its `claimed_at`; absent while undefined. */
+  claimedAt: string | undefined;
   /** Every allow check, session allows and grants alike, as sent. */
   readonly allowChecks: AllowCheckRequest[] = [];
   /** Throws what it returns before `allowed` is asked. */
@@ -464,6 +466,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(this.launchedAt === undefined
         ? {}
         : { launched_at: this.launchedAt }),
+      ...(this.claimedAt === undefined ? {} : { claimed_at: this.claimedAt }),
       ...(this.options.agentMemory === true
         ? { agent_memory: true as const }
         : {}),

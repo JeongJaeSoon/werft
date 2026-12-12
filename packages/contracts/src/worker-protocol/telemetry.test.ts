@@ -106,15 +106,17 @@ describe("telemetry on the wire", () => {
     });
   });
 
-  test("a bootstrap claim's launched_at is an optional timestamp", () => {
-    const launchedAt = bootstrapClaimResponseSchema.shape.launched_at;
-    expect(launchedAt.parse(undefined)).toBeUndefined();
-    const at = "2026-12-12T01:00:00.000Z";
-    expect(launchedAt.parse(at)).toBe(at);
-    for (const bad of ["", "soon", 0]) {
-      expect(() => launchedAt.parse(bad)).toThrow();
-    }
-  });
+  for (const key of ["launched_at", "claimed_at"] as const) {
+    test(`a bootstrap claim's ${key} is an optional timestamp`, () => {
+      const field = bootstrapClaimResponseSchema.shape[key];
+      expect(field.parse(undefined)).toBeUndefined();
+      const at = "2026-12-12T01:00:00.000Z";
+      expect(field.parse(at)).toBe(at);
+      for (const bad of ["", "soon", 0]) {
+        expect(() => field.parse(bad)).toThrow();
+      }
+    });
+  }
 
   test("nextInput carries a content_mode and still parses without one", () => {
     const base = {

@@ -469,18 +469,17 @@ describe("WorkerHost spans", () => {
     expect(waits[0]?.traceId).toBe(turnTraceId(SESSION, 1));
   });
 
-  test("a claim's launched_at draws the launch under the attempt's first turn only, ending at the claim", async () => {
+  test("a claim's launched_at and claimed_at draw the launch under the attempt's first turn only", async () => {
     const run = checkpointingRun();
     answerEvery(run);
     const { factory, finished } = recording();
     const { gateway, worker } = build(run, ON, factory);
     const reservedAt = Date.now() - 60_000;
     gateway.launchedAt = new Date(reservedAt).toISOString();
+    gateway.claimedAt = new Date(reservedAt + 700).toISOString();
     gateway.enqueue("one");
     gateway.enqueue("two");
-    const before = Date.now();
     await worker.runLoop();
-    const after = Date.now();
     await Bun.sleep(20);
     const launches = named(finished, "werft.worker_launch");
     expect(launches).toHaveLength(1);
@@ -490,22 +489,26 @@ describe("WorkerHost spans", () => {
     expect(launches[0]?.parentSpanId).toBe(first?.spanId);
     expect(launches[0]?.attributes["werft.execution_id"]).toBe("exec-1");
     expect(launches[0]?.startMs).toBe(reservedAt);
-    // Ends when this worker's claim was answered: within the run.
-    expect(launches[0]?.endMs).toBeGreaterThanOrEqual(before);
-    expect(launches[0]?.endMs).toBeLessThanOrEqual(after);
+    // Ends where the database saw the claim, not where this host heard back.
+    expect(launches[0]?.endMs).toBe(reservedAt + 700);
   });
 
-  test("a claim without launched_at draws no launch", async () => {
-    const run = checkpointingRun();
-    answerEvery(run);
-    const { factory, finished } = recording();
-    const { gateway, worker } = build(run, ON, factory);
-    gateway.enqueue("one");
-    await worker.runLoop();
-    await Bun.sleep(20);
-    expect(named(finished, "werft.turn")).toHaveLength(1);
-    expect(named(finished, "werft.worker_launch")).toEqual([]);
-  });
+  for (const missing of ["launchedAt", "claimedAt"] as const) {
+    test(`a claim without ${missing} draws no launch`, async () => {
+      const run = checkpointingRun();
+      answerEvery(run);
+      const { factory, finished } = recording();
+      const { gateway, worker } = build(run, ON, factory);
+      gateway.launchedAt = new Date(Date.now() - 60_000).toISOString();
+      gateway.claimedAt = new Date().toISOString();
+      gateway[missing] = undefined;
+      gateway.enqueue("one");
+      await worker.runLoop();
+      await Bun.sleep(20);
+      expect(named(finished, "werft.turn")).toHaveLength(1);
+      expect(named(finished, "werft.worker_launch")).toEqual([]);
+    });
+  }
 
   test("the production factory posts the adapter's own events with their content", async () => {
     const run = new ScriptedRun();

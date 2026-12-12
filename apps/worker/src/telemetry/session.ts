@@ -32,8 +32,6 @@ export interface TelemetryInput {
   readonly claim: BootstrapClaimResponse;
   readonly execution: { readonly id: string; readonly generation: number };
   readonly masker: ContentMasker;
-  /** Epoch milliseconds on this host when the claim was answered. */
-  readonly claimedAt: number;
 }
 
 export type TelemetryFactory = (input: TelemetryInput) => TelemetrySession;
@@ -49,11 +47,12 @@ export function protectSession(
   let session: TelemetrySession;
   try {
     session = build(input);
-    const launchedAt = input.claim.launched_at;
-    if (launchedAt !== undefined) {
+    // Both ends from the database: the claim response's way back is left out.
+    const { launched_at: launchedAt, claimed_at: claimedAt } = input.claim;
+    if (launchedAt !== undefined && claimedAt !== undefined) {
       session.emitter.noteLaunch({
         start: Date.parse(launchedAt),
-        end: input.claimedAt,
+        end: Date.parse(claimedAt),
         executionId: input.execution.id,
       });
     }

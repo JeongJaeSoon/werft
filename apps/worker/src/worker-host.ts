@@ -787,8 +787,6 @@ export class WorkerHost {
           generation: this.options.execution.generation,
         },
         masker: { mask: (text) => this.scrubber.scrub(text) },
-        // The activation went out the moment the claim was answered.
-        claimedAt: Date.now() - (performance.now() - lease.sentAt),
       });
       if (this.tracing !== undefined) {
         this.options.gateway.useTraceparent?.(() =>

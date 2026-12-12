@@ -261,18 +261,17 @@ export function repositoryInstructionsOn(
     : settings.claude_md;
 }
 
-// Everything the engine needs beyond the identity in `runtime`: resolved by
-// the server from the spec the session was created with. The provider
-// key does not ride here: the egress proxy injects it, and what the
-// worker holds is a token that is worthless off the worker network and dies
-// with the attempt. That token is still a secret for as long as it lives, so
-// nothing here may reach an event, a manifest or a log.
-// The remote MCP server the session's agent release names. Like the
-// provider, `endpoint` is the upstream the proxy calls, named for the
-// checkpoint fingerprint, and `binding` is what the token was issued
+// Everything the engine needs beyond the identity in `runtime`: resolved by the
+// server from the spec the session was created with. The provider key does not
+// ride here: the egress proxy injects it, and what the worker holds is a token
+// that is worthless off the worker network and dies with the attempt. That
+// token is still a secret for as long as it lives, so nothing here may reach an
+// event, a manifest or a log. The remote MCP server the session's agent release
+// names. Like the provider, `endpoint` is the upstream the proxy calls, named
+// for the checkpoint fingerprint, and `binding` is what the token was issued
 // against (server, URL and credential name), which the fingerprint names in
-// place of the token. The worker calls the proxy's `/mcp/<name>` route from
-// its own process and never hands the token to the engine.
+// place of the token. The worker calls the proxy's `/mcp/<name>` route from its
+// own process and never hands the token to the engine.
 //
 // Absent when the release names none: a worker built before the field refuses
 // unknown keys, which is the right answer from a worker that could not call it.
@@ -650,8 +649,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
-  // When the launch this attempt claimed was reserved. Older workers drop it.
+  // When this attempt's launch was reserved and claimed; older workers drop it.
   launched_at: timestampSchema.optional(),
+  claimed_at: timestampSchema.optional(),
   // The session's agent has a memory folder for this attempt to lay out
   // (`/memory-files`). Only for a worker that announced `agent_memory`, and
   // absent while the agent's memory is off or from an older API: the engine's

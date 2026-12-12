@@ -130,9 +130,9 @@ export interface SpanEmitterOptions {
 }
 
 /**
- * From when the scheduler reserved the launch to when this worker's claim was
- * answered: epoch milliseconds, the start on the scheduler's clock and the
- * end on this host's, so a skew between them can put the end first.
+ * From when the scheduler reserved the launch to when the database took this
+ * worker's claim: epoch milliseconds, both on the database clock. The claim
+ * response's way back to this host is not in it.
  */
 export interface Launch {
   readonly start: number;
