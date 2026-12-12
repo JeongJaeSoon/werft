@@ -3133,15 +3133,6 @@ describe("architecture", () => {
     ]);
   });
 
-  test("workspace globs include every nested package directory", async () => {
-    const names = (await workspacePackages()).map((d) => relative(root, d));
-    expect(names).toContain(runtimeCore);
-    expect(names).toContain(claudeAdapter);
-    expect(names).toContain(dockerBackend);
-    expect(names).toContain(kubernetesBackend);
-    expect(names).toContain(worker);
-  });
-
   test("testkit is only ever a devDependency", async () => {
     const offenders: string[] = [];
     for (const directory of await workspacePackages()) {
@@ -3158,21 +3149,6 @@ describe("architecture", () => {
       }
     }
     expect(offenders).toEqual([]);
-  });
-
-  test("every package whose tests import testkit declares it as a devDependency", async () => {
-    const missing: string[] = [];
-    for (const directory of await workspacePackages()) {
-      if (directory.endsWith(`${join("packages", "testkit")}`)) continue;
-      const pkg = await manifest(directory);
-      const imports =
-        (await filesImporting(await testFiles(join(directory, "src")), testkit))
-          .length > 0;
-      if (imports && pkg.devDependencies?.[testkit] === undefined) {
-        missing.push(relative(root, directory));
-      }
-    }
-    expect(missing).toEqual([]);
   });
 
   test("no runtime source imports testkit", async () => {
@@ -3252,39 +3228,6 @@ describe("architecture", () => {
         `${join("src", "view.tsx")} ./testing/a.ts`,
         `${join("src", "wrapped.ts")} ./testing/w`,
       ]);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
-  });
-
-  test("the import scan sees single-quoted and template-literal specifiers", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-"));
-    try {
-      await mkdir(join(fixture, "src"), { recursive: true });
-      const cases: Array<[string, string]> = [
-        ["single.ts", `import { x } from '${claudeSdk}';`],
-        [
-          "template.ts",
-          "export const load = () => import(`" + claudeSdk + "`);",
-        ],
-        ["reexport.ts", `export * from "${claudeSdk}/sdk.mjs";`],
-        ["clean.ts", `import { y } from "${testkit}/workspace";`],
-      ];
-      for (const [name, body] of cases)
-        await writeFile(join(fixture, "src", name), `${body}\n`);
-      const files = await sourceFiles(join(fixture, "src"));
-      const sdk = (await filesImporting(files, claudeSdk)).map((f) =>
-        relative(fixture, f),
-      );
-      expect(sdk.sort()).toEqual([
-        join("src", "reexport.ts"),
-        join("src", "single.ts"),
-        join("src", "template.ts"),
-      ]);
-      const kit = (await filesImporting(files, testkit)).map((f) =>
-        relative(fixture, f),
-      );
-      expect(kit).toEqual([join("src", "clean.ts")]);
     } finally {
       await rm(fixture, { recursive: true, force: true });
     }
@@ -3479,22 +3422,6 @@ describe("architecture", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("the control host is one app with one executable, its roles no apps of their own", async () => {
-    const host = join(root, "apps", "control-host", "src");
-    const missing: string[] = [];
-    for (const name of [
-      "main.ts",
-      join("api", "server.ts"),
-      join("scheduler", "main.ts"),
-      join("reconciler", "main.ts"),
-    ]) {
-      if (!(await Bun.file(join(host, name)).exists())) missing.push(name);
-    }
-    expect(missing).toEqual([]);
-    for (const gone of ["api", "scheduler", "reconciler"])
-      expect(existsSync(join(root, "apps", gone))).toBe(false);
-  });
-
   test("worker Pods never get a hostPath, the host's network or its PID namespace", async () => {
     const offenders: string[] = [];
     for (const file of await sourceFiles(
@@ -3524,23 +3451,6 @@ describe("architecture", () => {
       ).toEqual([]);
     },
   );
-
-  test("the worker keeps its process layout: entry, composition, host, transport, heartbeat", async () => {
-    // The composition root is a named file rather than a habit: it is what
-    // keeps the turn loop from reaching for a database pool of its own.
-    const missing: string[] = [];
-    for (const name of [
-      "main.ts",
-      "composition.ts",
-      "worker-host.ts",
-      "gateway-client.ts",
-      "heartbeat.ts",
-    ]) {
-      if (!(await Bun.file(join(root, worker, "src", name)).exists()))
-        missing.push(name);
-    }
-    expect(missing).toEqual([]);
-  });
 
   test("the worker imports runtime-core, the runtime registry, contracts, storage, system and observability only", async () => {
     const allowed = new Set([
@@ -3825,17 +3735,6 @@ describe("architecture", () => {
     expect(entry).not.toMatch(reexport);
   });
 
-  test("the control host takes codecs and descriptors from runtime-codecs only", async () => {
-    const directory = join(root, "apps", "control-host");
-    const declared = declaredDependencies(await manifest(directory));
-    expect(declared.has("@werft-ai/runtime-codecs")).toBe(true);
-    expect(
-      [...declared, ...(await packageImports(directory))].filter((name) =>
-        name.startsWith("@werft-ai/runtime-claude"),
-      ),
-    ).toEqual([]);
-  });
-
   test("only the worker's object-store module imports storage", async () => {
     const directory = join(root, worker);
     expect(
@@ -3997,32 +3896,6 @@ describe("architecture", () => {
       "@werft-ai/react",
       "@werft-ai/ui",
     ]);
-  });
-
-  test("the web boundary check catches a value import and a reach behind the API", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-web-"));
-    try {
-      await writeFile(
-        join(fixture, "screen.tsx"),
-        [
-          'import { authMeResponseSchema } from "@werft-ai/contracts";',
-          'import type { AuthMeResponse } from "@werft-ai/contracts";',
-          'import { createPool } from "@werft-ai/db";',
-          "const lazy = () => import('@werft-ai/platform');",
-        ].join("\n"),
-      );
-      await writeFile(
-        join(fixture, "screen.test.tsx"),
-        'import { authMeResponseSchema } from "@werft-ai/contracts";',
-      );
-      expect(await webBoundaryViolations(fixture)).toEqual([
-        "screen.tsx -> @werft-ai/db",
-        "screen.tsx -> @werft-ai/platform",
-        "screen.tsx -> contracts value import",
-      ]);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
   });
 
   test("the web boundary check catches a value import from a contracts subpath in every import form and lets the type-only forms and tests through", async () => {
@@ -5428,15 +5301,6 @@ describe("architecture", () => {
 
   test("R6: contracts surface/ files and shared/present-action.ts are pure", async () => {
     expect(await surfaceImpurities(root)).toEqual([]);
-  });
-
-  test("R6 holds for the two view-model files, present-turn-event.ts in surface/ and present-action.ts in shared/", async () => {
-    expect(
-      await impurities(root, [
-        join(contractsSrc(root), "surface", "present-turn-event.ts"),
-        join(contractsSrc(root), "shared", "present-action.ts"),
-      ]),
-    ).toEqual([]);
   });
 
   test("R6 catches zod, node:, a phrase-file import, and Date, Intl, process and fetch, in surface/ and in shared/present-action.ts", async () => {

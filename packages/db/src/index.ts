@@ -493,6 +493,7 @@ export {
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
+export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-scope.ts";
 export * from "./surface/conversation-proposals.ts";

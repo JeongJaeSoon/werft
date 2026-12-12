@@ -117,6 +117,11 @@ import {
   memoryAccessKo,
 } from "./memory-access.ts";
 import { modelsEn, modelsJa, modelsKo } from "./models.ts";
+import {
+  networkAccessEn,
+  networkAccessJa,
+  networkAccessKo,
+} from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
@@ -492,6 +497,7 @@ describe("i18n", () => {
         apiKeysKo,
         workspaceKo,
         workspaceMcpKo,
+        networkAccessKo,
         skillLibraryKo,
         skillRepositoriesKo,
         skillRepositoryKo,
@@ -547,6 +553,7 @@ describe("i18n", () => {
         apiKeysJa,
         workspaceJa,
         workspaceMcpJa,
+        networkAccessJa,
         skillLibraryJa,
         skillRepositoriesJa,
         skillRepositoryJa,
@@ -602,6 +609,7 @@ describe("i18n", () => {
         apiKeysEn,
         workspaceEn,
         workspaceMcpEn,
+        networkAccessEn,
         skillLibraryEn,
         skillRepositoriesEn,
         skillRepositoryEn,

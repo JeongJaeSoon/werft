@@ -22,7 +22,6 @@ export {
 export {
   createLimitsService,
   decimalUsd,
-  queuedInputEcho,
   requireInstallationReader,
 } from "./limits-service.ts";
 export { meteredCallReserve } from "./metered-calls.ts";

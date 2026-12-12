@@ -751,7 +751,6 @@ describe("a session that counts its cost", () => {
       reader: createPostgresUsageReader(db),
       limits: async () => ({
         executionSeats: { seats: 0, basis: "configured" },
-        queuedInputLimitPerSession: 3,
         storageLimitBytes: Number.MAX_SAFE_INTEGER,
         maxTurnSeconds: 60,
         sessionCostLimitUsd: 25,

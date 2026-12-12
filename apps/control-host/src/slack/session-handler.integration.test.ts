@@ -162,7 +162,6 @@ const BOT_CREDENTIAL = "fake-bot-credential";
 const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
-  QUEUED_INPUT_LIMIT_PER_SESSION: "20",
   SESSION_COST_LIMIT_USD: "25",
   STORAGE_LIMIT_BYTES: "1073741824",
 };
@@ -3073,7 +3072,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     });
   }
 
-  test("a saved buffer limit is taken and ignored: every held post stays, none is counted", async () => {
+  test("a row left under the removed buffer limit key is ignored: every held post stays, none is counted", async () => {
     const fixture = await agentInSlack("main", { rollout: "shadow" });
     expect(
       await schema
@@ -4091,6 +4090,135 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
       .where(eq(schema.slackThreadBotTurns.threadTs, thread.threadTs));
     expect(row?.counted).toContain(`100.000105 ${fixture.agentId}`);
     expect(row?.counted).toHaveLength(5);
+  });
+});
+
+describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
+  useDatabase(engine);
+  beforeEach(() => {
+    slack.users.clear();
+    slack.users.set(REVIEW_BOT, { isBot: true, name: "code-review" });
+  });
+
+  /** Ends the session's open turns, each with the same answer and no tool. */
+  const answerAll = (sessionId: string | undefined) =>
+    db.execute(sql`
+      WITH ended AS (
+        UPDATE turns SET status = 'completed', ended_at = clock_timestamp()
+        WHERE session_id = ${sessionId ?? ""}::uuid AND ended_at IS NULL
+        RETURNING id)
+      INSERT INTO events (session_id, type, payload, turn_id)
+      SELECT ${sessionId ?? ""}::uuid, 'assistant',
+        '{"type": "assistant", "text": "you are welcome"}'::jsonb, id
+      FROM ended`);
+
+  test("the same bot talk three times stops the next bot mention with one Werft line; a person's post lets the bot go on", async () => {
+    const fixture = await agentInSlack();
+    await allowBots(fixture, [REVIEW_BOT]);
+    const { handle, threadNotices } = handler();
+    const inThread = (ts: string) =>
+      botMention(ts, { thread_ts: "100.000100" });
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    await answerAll(session?.id);
+    for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+      await deliver(fixture, inThread(ts));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      await answerAll(session?.id);
+    }
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+    expect(threadNotices).toEqual([]);
+
+    await deliver(fixture, inThread("100.000204"));
+    await deliver(fixture, inThread("100.000205"));
+    expect(await drain(handle)).toMatchObject({ processed: 2 });
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+    expect(threadNotices).toHaveLength(1);
+    expect(threadNotices[0]).toMatchObject({
+      channelId: CHANNEL,
+      threadTs: "100.000100",
+      sessionId: session?.id,
+      notice: { message: "botTalkWaitsForPerson" },
+    });
+
+    await deliver(
+      fixture,
+      message("100.000300", { thread_ts: "100.000100", text: "go on" }),
+    );
+    await drain(handle);
+    await answerAll(session?.id);
+    const before = (await turnsOf(session?.id)).length;
+    await deliver(fixture, inThread("100.000301"));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    const after = await turnsOf(session?.id);
+    expect(after).toHaveLength(before + 1);
+    expect(after.at(-1)).toMatchObject({
+      message: "review this",
+      actorId: null,
+    });
+    expect(threadNotices).toHaveLength(1);
+  });
+
+  test("a person's mention takes its turn on the same talk a bot's mention waits on, with no line", async () => {
+    const fixture = await agentInSlack();
+    await allowBots(fixture, [REVIEW_BOT]);
+    const { handle, threadNotices } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    await answerAll(session?.id);
+    for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+      await deliver(fixture, botMention(ts, { thread_ts: "100.000100" }));
+      await drain(handle);
+      await answerAll(session?.id);
+    }
+    await deliver(
+      fixture,
+      botMention("100.000204", { thread_ts: "100.000100" }),
+    );
+    await drain(handle);
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+    expect(threadNotices).toHaveLength(1);
+
+    await deliver(fixture, mention("100.000205", { thread_ts: "100.000100" }));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    const turns = await turnsOf(session?.id);
+    expect(turns).toHaveLength(5);
+    expect(turns.at(-1)?.message).toBe("summarize the thread");
+    expect(threadNotices).toHaveLength(1);
+  });
+
+  test("a person's mention received before the bot turns and handled after them still takes its turn, with no line", async () => {
+    const fixture = await agentInSlack();
+    await allowBots(fixture, [REVIEW_BOT]);
+    const { handle, threadNotices } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    await answerAll(session?.id);
+    for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+      await deliver(fixture, botMention(ts, { thread_ts: "100.000100" }));
+      await drain(handle);
+      await answerAll(session?.id);
+    }
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+
+    // The talk counts a person's post from when it was received, so a mention
+    // handled late (a failed first try, an expired lease) is older than the
+    // bot turns that ended meanwhile.
+    await deliver(fixture, mention("100.000205", { thread_ts: "100.000100" }));
+    await db.execute(sql`
+      UPDATE slack_inbound_events SET received_at = (
+        SELECT min(created_at) - interval '1 second' FROM turns
+        WHERE session_id = ${session?.id ?? ""}::uuid
+          AND requester_kind = 'slack_bot')
+      WHERE payload->'event'->>'ts' = '100.000205'`);
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    const turns = await turnsOf(session?.id);
+    expect(turns).toHaveLength(5);
+    expect(turns.at(-1)?.message).toBe("summarize the thread");
+    expect(threadNotices).toEqual([]);
   });
 });
 
@@ -6443,7 +6571,7 @@ describe.each(ENGINES)(
           idempotencyKey: "late",
           payloadHash: "late",
           message: "and add the risks",
-          limits: { queuedInputLimitPerSession: 10, storageLimitBytes: 1e9 },
+          limits: { storageLimitBytes: 1e9 },
           conversationTurnId: turn.turn_id,
         });
       expect(late).toEqual({ outcome: "conflict" });
