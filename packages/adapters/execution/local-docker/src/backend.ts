@@ -47,6 +47,7 @@ import {
   type VolumeInspect,
 } from "./docker-client.ts";
 import {
+  apiAtLeast,
   assertOnlyOn,
   onlyOnProblem,
   strangersIn,
@@ -1987,17 +1988,6 @@ function contractVerdictOf(
 /** The fingerprint label, or null on a container from before the label. */
 function credentialFingerprintOf(container: ContainerInspect): string | null {
   return container.Config.Labels?.[LABELS.bootstrapFingerprint] ?? null;
-}
-
-/** `"1.48"` against `[1, 48]`; anything unparsable is not at least. */
-function apiAtLeast(
-  version: string,
-  [major, minor]: readonly [number, number],
-): boolean {
-  const match = /^(\d+)\.(\d+)$/.exec(version ?? "");
-  if (match === null) return false;
-  const found = [Number(match[1]), Number(match[2])] as const;
-  return found[0] > major || (found[0] === major && found[1] >= minor);
 }
 
 /** Docker container status → the platform's execution state. */
