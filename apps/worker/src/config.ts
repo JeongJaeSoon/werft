@@ -2,10 +2,7 @@ import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
-import {
-  DEFAULT_WORKSPACE_QUOTA_MB,
-  workerMaxTurnToolCallsOf,
-} from "@werft-ai/contracts/execution";
+import { DEFAULT_WORKSPACE_QUOTA_MB } from "@werft-ai/contracts/execution";
 import {
   integerSetting,
   positiveNumberSetting,
@@ -24,9 +21,9 @@ import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
  * the execution backends inject (`ENV` in
  * `packages/contracts/src/shared/execution.ts`), object store included; the
  * rest are the installation limits a launcher sets: `WORKER_MAX_TURN_SEC`,
- * `WORKER_PROVIDER_MAX_RETRIES`, `WORKER_IDLE_TIMEOUT_SEC` and
- * `WORKER_MAX_TURN_TOOL_CALLS`. The other timers are `WORKER_TIMEOUTS`. What the engine
- * runs — model, tools, permission mode, provider — is not here: the claim
+ * `WORKER_PROVIDER_MAX_RETRIES` and `WORKER_IDLE_TIMEOUT_SEC`. The other
+ * timers are `WORKER_TIMEOUTS`. What the engine runs — model, tools,
+ * permission mode, provider — is not here: the claim
  * carries it, resolved by the server from the session's spec.
  */
 export type WorkerEnvironment = WorkerObjectStoreEnvironment & {
@@ -50,7 +47,6 @@ export type WorkerEnvironment = WorkerObjectStoreEnvironment & {
 
   WORKER_IDLE_TIMEOUT_SEC?: string | undefined;
   WORKER_MAX_TURN_SEC?: string | undefined;
-  WORKER_MAX_TURN_TOOL_CALLS?: string | undefined;
   WORKER_PROVIDER_MAX_RETRIES?: string | undefined;
 };
 
@@ -183,8 +179,6 @@ export type WorkerConfig = {
   objectStore: WorkerObjectStoreConfig;
   runtime: WorkerRuntimeSettings;
   timeouts: WorkerTimeouts;
-  /** The tool calls one turn may make; the call past it ends the turn. */
-  maxTurnToolCalls?: number;
   /** How long and how large one attached repository's fetch may get. */
   attachLimits?: AttachLimits;
 };
@@ -255,7 +249,6 @@ export function workerConfigFromEnv(
       questionTimeoutMs: QUESTION_TIMEOUT_MS,
       ...(stopGraceMs === undefined ? {} : { stopGraceMs }),
     },
-    maxTurnToolCalls: workerMaxTurnToolCallsOf(environment),
     attachLimits: DEFAULT_ATTACH_LIMITS,
   };
   const evidence = workspaceEvidenceFromEnv(environment);

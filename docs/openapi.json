@@ -16013,7 +16013,8 @@
               "erase_memory_revision",
               "delete_inactive_session",
               "restore_inactive_session",
-              "purge_inactive_session"
+              "purge_inactive_session",
+              "defer_inactive_session"
             ]
           },
           "target_ref": {

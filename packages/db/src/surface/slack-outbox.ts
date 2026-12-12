@@ -9,7 +9,6 @@ import {
   type SlackNoticeVersionEntry,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
-  type TaskProposalState,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
   withStoredNeutralFields,
@@ -171,7 +170,7 @@ import {
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
-import { promptCardOf } from "./slack-prompt-card.ts";
+import { promptCardOf, proposalCardOf } from "./slack-prompt-card.ts";
 import { ms, type Raw, released } from "./slack-shared.ts";
 import {
   createPostgresSlackThreadStatusStore,
@@ -528,8 +527,8 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
 // An input notice's request still waits on a person: a card's own request,
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
-// A task proposal's [Start] stays up until its proposal expired; how it
-// started is not drawn here.
+// A task proposal's [Start] stays up until its proposal expired; a started
+// one's post is marked by the start itself, once its session opened.
 const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   const row = outboxRow(alias);
   return sql`(
@@ -755,13 +754,7 @@ function createPostgresSlackCardSettleStore(
       return Boolean(row?.waits);
     },
 
-    async proposalState(claim) {
-      const [row] = await rowsOf<Raw>(
-        await db.execute(sql`SELECT ${taskProposalStateOfTurn(sql`o.conversation_turn_id`)} AS state
-          FROM slack_outbox o WHERE o.id = ${claim.id} AND o.kind = 'task_proposal'`),
-      );
-      return (row?.state as TaskProposalState | null | undefined) ?? null;
-    },
+    proposal: (claim) => proposalCardOf(db, claim.id),
 
     async beginSend(fence, minLeaseLeftMs) {
       const [row] = await rowsOf<Raw>(

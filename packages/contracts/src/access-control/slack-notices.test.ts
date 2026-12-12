@@ -385,6 +385,23 @@ describe("the line in a hidden session's thread", () => {
   });
 });
 
+describe("the line of a session whose cleanup was put off", () => {
+  test("says a decision is still open and the cleanup was put off, in every locale, and nothing of the decision", () => {
+    const said = (key: "cleanupDeferredTask" | "cleanupDeferredSession") =>
+      USER_LOCALE_VALUES.map((locale) => SLACK_NOTICE_MESSAGES[locale][key]);
+    expect(said("cleanupDeferredTask")).toEqual([
+      "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
+      "この作業セッションには決めることが残っているため、整理を延期しました。",
+      "This task session still has something to decide, so its cleanup was put off.",
+    ]);
+    expect(said("cleanupDeferredSession")).toEqual([
+      "이 세션은 정할 일이 남아 정리를 미뤘어요.",
+      "このセッションには決めることが残っているため、整理を延期しました。",
+      "This session still has something to decide, so its cleanup was put off.",
+    ]);
+  });
+});
+
 describe("cost notices send people to a workspace admin", () => {
   const KEYS = [
     "unknownPriceTokens",
