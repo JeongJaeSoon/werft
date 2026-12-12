@@ -2154,12 +2154,8 @@ export type WorkerSources = InputSources &
 export function createPostgresWorkerUnitOfWork(
   db: Database,
   sources: WorkerSources,
-  options: {
-    logger?: StructuredLogger;
-    // The heartbeat's own connections: see heartbeatLane.
-    heartbeatDb?: Database;
-    // A lane made outside, so its caller can read how many beats wait;
-    // without one it is made here from heartbeatDb.
+  options: Parameters<typeof heartbeatLane>[1] & {
+    // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
   } = {},
 ): WorkerUnitOfWork {

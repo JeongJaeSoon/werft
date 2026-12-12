@@ -2272,10 +2272,9 @@ const slackInteractions = wireSlackInteractions({
 });
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
+const listener = { logger, tracer, storagePressure };
 const app = createApiApp({
-  logger,
-  tracer,
-  storagePressure,
+  ...listener,
   keyStore: new DatabaseApiKeyStore(db),
   identity,
   authorization,
@@ -2499,9 +2498,7 @@ logger.info("API listening", { port: server.port });
 // Workers and the conversation runtime call /internal here, through the
 // egress proxy; the public listener above has no /internal route at all.
 const internalApp = createInternalApiApp({
-  logger,
-  tracer,
-  storagePressure,
+  ...listener,
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers,
