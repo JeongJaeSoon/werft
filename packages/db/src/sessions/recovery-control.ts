@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  ControlAcceptedResponse,
-  RecoveryDecisionResult as RecoveryDecisionReceiptResult,
-  RecoveryDecisionRequest,
-  ResumeReceiptResult,
+import {
+  type ControlAcceptedResponse,
+  LOST_WORKER_TURN_REASONS,
+  type RecoveryDecisionResult as RecoveryDecisionReceiptResult,
+  type RecoveryDecisionRequest,
+  type ResumeReceiptResult,
 } from "@werft-ai/contracts";
 import type {
   CallerLimitDimension,
@@ -12,11 +13,7 @@ import type {
   ResumeSessionInput,
   ResumeSessionResult,
 } from "@werft-ai/platform";
-import {
-  publicStatus,
-  receiptActorOf,
-  WORKER_OWNERSHIP_LOST_REASON,
-} from "@werft-ai/platform";
+import { publicStatus, receiptActorOf } from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
@@ -46,7 +43,12 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { contextCoverage, contextGap, ranAfter } from "./context-gap.ts";
+import {
+  contextCoverage,
+  contextGap,
+  distinctFromEach,
+  ranAfter,
+} from "./context-gap.ts";
 import {
   controlClock,
   earliestUnknownTurn,
@@ -683,7 +685,7 @@ export async function startFreshAvailable(
  * takes no decision. The plan refuses more than this reads (a workspace
  * being reclaimed, a live execution, pins, the session's admission).
  */
-export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
+export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ${distinctFromEach(sql`ran.terminal_reason`, LOST_WORKER_TURN_REASONS)}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
 
 /**
  * An unknown turn start_fresh runs again: it ends cancelled and its input
