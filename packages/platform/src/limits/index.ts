@@ -27,11 +27,13 @@ export {
 } from "./limits-service.ts";
 export { meteredCallReserve } from "./metered-calls.ts";
 export {
+  type CallNetwork,
+  chargedOn,
+  chargeSettledUsage,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
   priceJudgmentUsage,
-  priceSettledUsage,
 } from "./model-prices.ts";
 export type { BudgetAmount } from "./ports/budget-ledger.ts";
 export type { LimitsReader } from "./ports/limits-reader.ts";

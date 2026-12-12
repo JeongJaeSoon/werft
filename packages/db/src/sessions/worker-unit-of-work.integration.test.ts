@@ -1539,7 +1539,10 @@ integration("worker gateway on PostgreSQL", () => {
       principalOf(claimed),
       scopeOf(claimed),
     );
-    expect(again.input).toEqual(input);
+    // Only the first hand-out says when the turn was queued.
+    const { queued_at: queuedAt, ...first } = input;
+    expect(queuedAt).toBeDefined();
+    expect(again.input).toEqual(first);
   });
 
   test("heartbeat extends the lease and answers 409 LEASE_EXPIRED once the TTL passed", async () => {
@@ -1562,7 +1565,7 @@ integration("worker gateway on PostgreSQL", () => {
     expect(extended).toBeGreaterThanOrEqual(floor + LEASE_TTL_MS);
     expect(extended).toBeLessThanOrEqual(ceiling + LEASE_TTL_MS);
     expect(extended).toBeGreaterThan(before);
-    // The answer stopped echoing auth_revision (94S-1038); the row holds it.
+    // The answer does not echo auth_revision; the row holds it.
     expect(beat).not.toHaveProperty("auth_revision");
     const [attempt] = await db
       .select()
@@ -3863,7 +3866,7 @@ integration("worker gateway on PostgreSQL", () => {
       ...scopeOf(second),
       attempt_state: "running",
     });
-    // The answer stopped echoing auth_revision (94S-1038); the row holds it.
+    // The answer does not echo auth_revision; the row holds it.
     expect(beat).not.toHaveProperty("auth_revision");
     const [renewed] = await db
       .select({ authRevision: attempts.authRevision })

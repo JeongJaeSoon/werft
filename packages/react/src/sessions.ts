@@ -50,9 +50,10 @@ import { useWerft } from "./provider.tsx";
  * looks.
  */
 
-// Events kept on screen; older ones drop off so a long session does not
-// grow the page without bound.
-/** The most events the session screen keeps; older ones drop off. */
+/**
+ * The most events the session screen keeps; older ones drop off so a long
+ * session does not grow the page without bound.
+ */
 export const EVENT_WINDOW = 200;
 
 export function useSessions() {

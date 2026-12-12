@@ -270,6 +270,9 @@ describe("the release jobs of a main run", () => {
       ".github/scripts/release-auto.sh main-chain",
       ".github/scripts/release-auto.sh conformance",
       ".github/scripts/release-auto.sh k8s-smoke",
+      undefined,
+      "scripts/bun-install.sh --frozen-lockfile",
+      "bun .github/scripts/bundle-size.ts",
       ".github/scripts/release-auto.sh free",
     ]);
     expect(
@@ -902,7 +905,7 @@ esac
     // The version publish-main builds its images as. Promoting keeps the
     // bytes, so the run that makes a release builds as its tag: the push that
     // adds the heading, and the manual retry of a release whose push failed
-    // (v0.6.0 shipped saying its commit, 94S-2639).
+    // (v0.6.0 shipped saying its commit).
     describe("image-version", () => {
       /** Commits each tree in turn and asks for the image version of the last. */
       const imageVersion = (

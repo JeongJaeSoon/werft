@@ -93,7 +93,7 @@ export async function syncHandOffClosing(
 }
 /**
  * Whether the conversation turn that hands an input on has ended other than
- * handed: such a turn hands nothing on (v1-b/E4).
+ * handed: such a turn hands nothing on.
  */
 export async function handOffTurnEnded(
   tx: Database,
@@ -111,7 +111,7 @@ export async function handOffTurnEnded(
 
 /**
  * The input a task session's first turn took its Slack message as, for the
- * task's request (G6): read after that input is taken.
+ * task's request: read after that input is taken.
  */
 export async function taskRequestInput(
   tx: Database,

@@ -1,6 +1,7 @@
 export * from "./achievements.ts";
 export * from "./agent-github.ts";
 export * from "./answer.ts";
+export * from "./checkpoints.ts";
 export * from "./control.ts";
 export * from "./direct-message-writes.ts";
 export * from "./direct-messages.ts";
@@ -30,6 +31,7 @@ export * from "./skill-repositories.ts";
 export * from "./skills.ts";
 export * from "./takeovers.ts";
 export * from "./timeline.ts";
+export * from "./tool-call-lines.ts";
 export * from "./tool-names.ts";
 export * from "./turn.ts";
 export * from "./usage.ts";

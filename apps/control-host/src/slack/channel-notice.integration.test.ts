@@ -38,7 +38,7 @@ import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 
-// The channel notice's sweep (a1/N4) over the real outbox store: the pass
+// The channel notice's sweep over the real outbox store: the pass
 // the `slack` role's drain runs, given the notice versions it reads.
 
 const TEXT = {

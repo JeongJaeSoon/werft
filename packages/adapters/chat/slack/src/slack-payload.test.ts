@@ -1,4 +1,4 @@
-// L1: pins what leaves for Slack, byte for byte, so a file move or a port
+// Pins what leaves for Slack, byte for byte, so a file move or a port
 // seam under access-control/slack-*.ts must pass without touching __fixtures__.
 // To regenerate after an intended copy change:
 //   UPDATE_SLACK_PAYLOADS=1 bun test packages/adapters/chat/slack/src/slack-payload.test.ts
@@ -775,8 +775,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
     aiLabel: { requestedBy: "Ada" },
   };
 
-  // Before 94S-2007 no post carried message metadata; now a web input's
-  // mirror alone does, naming its request.
+  // Only a web input's mirror carries message metadata, naming its request.
   test("only a web input's mirror sends message metadata", async () => {
     const posts = async (row: SurfaceOutboxClaim) =>
       (await sent(row, []))

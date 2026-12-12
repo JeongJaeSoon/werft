@@ -171,7 +171,6 @@ function harness(
     ...(options.providerWork ? { providerWork: options.providerWork } : {}),
   };
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore: {
       find: async (hash) =>

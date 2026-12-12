@@ -23,6 +23,7 @@
     "./pglite": "./src/pglite.ts",
     "./postgres": "./src/postgres.ts",
     "./property": "./src/property.ts",
+    "./secret-shapes": "./src/secret-shapes.ts",
     "./skill-marketplace-fixtures": "./src/skill-marketplace-fixtures.ts",
     "./tls-client-hello": "./src/tls-client-hello.ts",
     "./workspace": "./src/workspace.ts"

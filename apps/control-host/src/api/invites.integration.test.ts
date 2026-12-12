@@ -85,7 +85,6 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       store: inviteStore,
     });
     app = createApiApp({
-      authMode: "api-key",
       keyStore: new DatabaseApiKeyStore(db),
       identity,
       registerPublicRoutes: (router) => {
