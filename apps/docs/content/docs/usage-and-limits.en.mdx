@@ -51,6 +51,7 @@ The **Execution limits** apply to every workspace of this installation. They use
 - **Session token limit**: With 0 there is no token limit, only the cost limit.
 - A save applies within 10 seconds. A lowered limit stops a running session's next model call; a raised one reaches it the next time it gets a worker.
 - A session on a connection that declared no billing (`billing: none`) has no cost limit, only the token limit ([Model connections](/run-server/self-hosting/model-connections)).
+- A session that counts no cost pauses between turns each time it uses another 10,000,000 tokens past where it last paused. It is not a failure: a person's message or a resume carries it on ([Waiting for approval and resuming](/sessions/waiting-and-resume)). 10,000,000 is fixed, with no setting. When the **session token limit** is reached first, the session stops as above instead of pausing. A session paused past its limits does not carry on for a person's message; it carries on once an admin raises the limit it reached.
 
 There is no monthly cost limit per member. The **Limits** tab says so too: "No monthly cost limit per member".
 
