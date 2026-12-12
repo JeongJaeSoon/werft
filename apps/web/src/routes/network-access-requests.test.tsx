@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { EgressAllowRequest } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import type { ReactNode } from "react";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
+  fakeApi,
   json,
   me,
   memberMe,
@@ -11,7 +13,16 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { renderAt, renderHook, screen, waitFor, within } = await appHarness();
+// After the DOM: these pull in the UI.
+const { QueryClient, QueryClientProvider } = await import(
+  "@tanstack/react-query"
+);
+const { createApiClient } = await import("@werft-ai/client");
+const { QueryScopeProvider, WerftProvider } = await import("@werft-ai/react");
+const { useOpenEgressRequestCount } = await import(
+  "./egress-allow-requests-data.ts"
+);
 
 const PAGE = "/settings/workspace/network-access";
 const REQUESTS = "/v1/workspace/egress-allow-requests";
@@ -283,8 +294,42 @@ describe("열린 주소 요청 수", () => {
     const { api } = renderAt("/", {
       ...routes([OPEN], [], memberMe()),
     });
-    await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await within(rail).findByRole("link", { name: "에이전트" });
     expect(api.calls.filter((call) => call.path === REQUESTS)).toEqual([]);
+  });
+
+  // The menu hides the count's item from a member, so only the hook itself
+  // shows that it never asks on its own.
+  test("[보안] 요청 수 훅은 관리자에게만 묻고, 구성원에게는 0을 낸다", async () => {
+    const count = async (signedIn: ReturnType<typeof me>) => {
+      const api = fakeApi(routes([OPEN], [], signedIn));
+      const client = createApiClient({
+        baseUrl: "https://console.test",
+        fetch: api.fetch,
+      });
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={new QueryClient()}>
+          <WerftProvider client={client} locale="ko" renderLink={() => null}>
+            <QueryScopeProvider scope={{ actor: "user:u-1", workspace: "w-1" }}>
+              {children}
+            </QueryScopeProvider>
+          </WerftProvider>
+        </QueryClientProvider>
+      );
+      const hook = renderHook(() => useOpenEgressRequestCount(), { wrapper });
+      await waitFor(() =>
+        expect(api.calls.some((call) => call.path === "/v1/auth/me")).toBe(
+          true,
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const asked = api.calls.filter((call) => call.path === REQUESTS);
+      const shown = hook.result.current;
+      hook.unmount();
+      return { asked: asked.length, shown };
+    };
+    expect(await count(memberMe())).toEqual({ asked: 0, shown: 0 });
+    expect(await count(me())).toEqual({ asked: 1, shown: 1 });
   });
 });
