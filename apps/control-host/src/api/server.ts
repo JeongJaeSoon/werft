@@ -302,7 +302,7 @@ import {
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { workerEgressHosts } from "./egress/egress-allowlist.ts";
+import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -1830,7 +1830,7 @@ const skillReader = wireGitHubSkillReader({ logger });
 const skillGate = {
   runner: skillGateProcess(),
   secrets: gitleaksScanner(),
-  allowedHosts: () => workerEgressHosts(process.env),
+  allowedHosts: skillGateHosts(db, process.env),
 };
 const skillBundles =
   skillObjects === undefined
