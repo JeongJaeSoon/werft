@@ -110,6 +110,17 @@ export const installationLimitsResponseSchema = z
         sessions_in_line: countSchema.optional(),
         sessions_waiting_after_slot_return: countSchema.optional(),
         queued_input_count: countSchema,
+        // Slack mentions and DMs still waiting for a runtime two minutes
+        // after they came in, each thread told its answer runs late, and
+        // when the oldest came in (null with none). Absent from an older
+        // server.
+        mentions_waiting: z
+          .object({
+            count: countSchema,
+            oldest_received_at: timestampSchema.nullable(),
+          })
+          .strict()
+          .optional(),
         storage: z
           .object({
             used_bytes: countSchema,

@@ -123,7 +123,7 @@
 
 #### 시간 park
 
-park할 수 있는 요청은 늘 park 시각을 받는다. 끄는 설정은 없다. 옛 설치 키 `timed_park_enabled`는 API가 받아 저장하지만 어디에도 쓰지 않으며, 다음 릴리스에서 지운다.
+park할 수 있는 요청은 늘 park 시각을 받는다. 끄는 설정은 없다. 옛 설치 키 `timed_park_enabled`는 지워졌다. 그 키를 담은 `PATCH /v1/installation-config`는 400이고, 전에 저장한 행은 DB에 남지만 읽는 곳이 없다.
 
 - 등록 때(`timedParkTerms`): worker가 `timed_park`를 알렸고 그 요청에 승인 대기 checkpoint가 있으면 `park_at` = 등록 시각 + `pending_request_park_after_sec`(기본 300초), `parked_expires_at` = 등록 시각 + `parked_request_ttl_sec`(기본 7일)이다. `expires_at`은 지금처럼 live 대기(`pending_request_ttl_sec`)의 끝이고, park되기 전의 답은 그때까지만 받는다. 세션의 `permission_wait`는 둘 다 줄이기만 한다. 사람이 요청하지 않은 turn(API 키, Slack 봇, 에이전트)은 `park_at` = 등록 시각이다. park 대기가 live 대기보다 짧지 않거나 park 뒤 수명이 live 대기보다 짧으면 둘 다 주지 않는다.
 - pass(`timedParkDecision`): park 시각이 지났고 live 대기는 아직 끝나지 않았고, 세션이 `active`이며 사람의 pause가 없고, 요청을 낸 attempt가 그 turn을 열어 둔 채 lease를 쥐고 있고, 그 turn에 정산되지 않은 답과 interrupt가 없고, 요청의 승인 대기 checkpoint가 무효가 되지 않았을 때만 park를 연다. checkpoint가 무효면 park 시각과 park 뒤 수명을 지운다.
@@ -141,7 +141,7 @@ park할 수 있는 요청은 늘 park 시각을 받는다. 끄는 설정은 없�
 | --- | --- | --- |
 | 답이 오는 중인 turn을 시간 park | 열지 않는다 | `packages/db/src/timed-park.test.ts`의 `an answer already taken for the turn holds the park off` |
 | 사람이 pause한 세션을 시간 park | 열지 않는다 | 같은 파일의 `a session someone paused is not parked by the clock` |
-| 저장된 `timed_park_enabled: false`가 park를 끈다 | 끄지 않는다. park 조건을 늘 넘기고, 시각이 된 요청을 park한다 | `apps/control-host/src/wiring/installation-config.test.ts`의 `a request that can park is always given its park terms: nothing saved, the retired switch saved false, or the waits saved`, `packages/db/src/timed-park.test.ts`의 `a false saved for the retired switch holds no park back: a due request parks` |
+| 지워진 `timed_park_enabled`가 남긴 `false` 행이 park를 끈다 | 끄지 않는다. 행이 없을 때와 같이 park 조건을 늘 넘기고, 시각이 된 요청을 park한다 | `apps/control-host/src/wiring/installation-config.test.ts`의 `a request that can park is always given its park terms: nothing saved, a false left by the removed switch, or the waits saved`, `packages/db/src/timed-park.test.ts`의 `a due request parks, with no row for the removed switch and with the false or true row it left` |
 | `timed_park`가 없는 worker나 checkpoint 없는 요청에 park 시각 | 쓰지 않는다 | `packages/db/src/timed-park.test.ts`의 `from a worker that does not park on a timer: the live wait alone`, `without an approval-wait checkpoint: the live wait alone` |
 | 자리가 남거나 줄 선 세션이 없는데 park 시각을 당긴다 | 당기지 않는다 | `packages/platform/src/scheduler/session-scheduler.test.ts`의 `a free slot or nobody in line brings no park forward` |
 | 이미 돌아오는 자리가 있는데 그만큼 더 당긴다 | 돌아오는 자리를 먼저 센다 | 같은 파일의 `room already on its way is counted first: an idle worker asked this pass, a park already open`, `parks brought forward, with the slots already on their way back, never pass the sessions that would launch` |
@@ -159,7 +159,7 @@ park할 수 있는 요청은 늘 park 시각을 받는다. 끄는 설정은 없�
 | 사람이 연 pause 중 worker가 죽은 turn을 장애 park | 하지 않는다. 결과를 모르는 turn | `packages/db/src/crash-park.integration.test.ts`의 `a worker killed while a person's pause is open leaves the turn unknown, as before` |
 | 지나가는 막힘의 `not_now`를 끝없이 | 다섯 번 뒤 `checkpoint_unavailable` | `apps/worker/src/worker-host-park.test.ts`의 `is declined not_now to a server that took timed_park, five times, then for good` |
 | 사람이 넘겨받은 pause의 묶음이 만료로 이어 감 | 잇지 않는다. 사람의 resume을 기다린다 | `packages/db/src/timed-park.test.ts`의 `a park a person took over stays paused when its requests expire` |
-| 답 없이 모두 만료된 시스템 park가 거절로 이어 가 자리를 다시 청한다 | 잇지 않는다. 멈춘 채 사람을 기다린다. 저장된 `timed_park_enabled: false`도 바꾸지 못한다 | 같은 파일의 `stays paused for a person: the request expires, nothing is carried on, and no grant is made`, `whatever is saved for the retired switch, an all-expired system park stays paused`, `packages/db/src/parked-input.test.ts`의 `stays paused: nothing is carried on, no slot is held or asked for, and its request is listed as expired yet answerable` |
+| 답 없이 모두 만료된 시스템 park가 거절로 이어 가 자리를 다시 청한다 | 잇지 않는다. 멈춘 채 사람을 기다린다. 지워진 `timed_park_enabled`가 남긴 행도 바꾸지 못한다 | 같은 파일의 `stays paused for a person: the request expires, nothing is carried on, and no grant is made`, `with no row for the removed switch, or whatever row it left, an all-expired system park stays paused`, `packages/db/src/parked-input.test.ts`의 `stays paused: nothing is carried on, no slot is held or asked for, and its request is listed as expired yet answerable` |
 | 만료로 멈춘 요청의 늦은 답을 `REQUEST_EXPIRED`로 거절 | 받는다. 허용은 도구를 돌리고, 거절은 그 거절로 잇는다 | `packages/db/src/parked-input.test.ts`의 `an allow after its expiry runs the call: the turn goes on with the grant and the session resumes`, `a denial after its expiry carries the turn on with it` |
 | 사람이 아닌 입력(API 키, Slack 봇)이 만료로 멈춘 세션을 깨움 | 깨우지 않는다. 받아 두기만 한다 | 같은 파일의 `input that is no person's (a key's) does not wake it: it waits queued and the session stays paused`. 봇은 `packages/db/src/sessions/queue-keys.ts`의 `personTurn`이 사람으로 치지 않는다 |
 | 늦은 답과 사람의 입력이 함께 와 두 번 깨움 | 세션 행 잠금을 먼저 잡은 쪽만 깨운다. 입력이 먼저면 답은 `REQUEST_EXPIRED`, 답이 먼저면 입력은 `resuming` 세션에 온 입력처럼 409 `SESSION_RESUMING`이다 | `packages/db/src/parked-requests.integration.test.ts`의 `a late answer and a person's input reaching an expired park at once wake it once: the other meets a session already carried on` |
@@ -234,7 +234,7 @@ HTTP 답(202와 409)은 `apps/control-host/src/api/sessions.integration.test.ts`
 | --- | --- | --- |
 | 같은 사람에게 같은 단계를 두 번 | 한 번만 보낸다 | `packages/db/src/approval-reminders.test.ts`의 `the park tells its requester, four hours on its agent's admin, each day after and the day before expiry both: each once, in a DM, to no one else` |
 | 놓친 단계를 몰아서 | 지금 단계와 park 줄만 보낸다 | 같은 파일의 `a pass after an outage sends the stage it finds and the park's line, not the stages it missed`, `packages/platform/src/sessions/approval-reminders.test.ts`의 `a late pass sends the stage it finds, not the ones it missed, and the park's line if it never went` |
-| 저장된 `timed_park_enabled: false`가 알림과 만료 줄을 끈다 | 끄지 않는다 | `packages/db/src/approval-reminders.test.ts`의 `a false saved for the retired switch stops no reminder`, `whatever is saved for the retired switch, no group held at its expiry is left untold: the requester is told it is paused` |
+| 지워진 `timed_park_enabled`가 남긴 `false` 행이 알림과 만료 줄을 끈다 | 끄지 않는다. 행이 없을 때와 같다 | `packages/db/src/approval-reminders.test.ts`의 `a park is reminded with`(행 없음·`false`·`true` 세 경우), `for the removed switch, no group held at its expiry is left untold: the requester is told it is paused`(행 없음·`true` 두 경우) |
 | park 시각이 없는 묶음에 알림 | 보내지 않는다 | 같은 파일의 `a group the clock did not park (no park time) is not reminded` |
 | 모든 요청에 답한 뒤 다음 단계 | 쓰지 않고, 아직 보내지 않은 행은 `not_addressed`로 닫는다 | 같은 파일의 `an answer to every request: no later stage is told, and a row not yet sent is closed unsent` |
 | 사람이 resume했거나 직접 pause한 세션에 알림 | 쓰지 않고, 아직 보내지 않은 행은 닫는다 | 같은 파일의 `a person who took the pause over (resumed, or paused it themselves) stops the reminders` |
@@ -1240,7 +1240,7 @@ Slack 멘션 턴이 결정 없이(`no_decision`) 끝나면, slack 역할의 턴 
 "밖으로 나간 것"은 다음 가운데 하나다. 나간 것이 있는 시도는 다시 하지 않는다. 같은 말이나 도구 효과가 두 번 나갈 수 있어서다.
 
 - turn에 결정이나 작업 효과(`decision`, `task_effect`)가 적혔다.
-- 그 turn의 `slack_outbox` 줄이 있다(키가 `mention_retry_notice:`로 시작하는 줄, 곧 다시 시도 안내 줄과 기다림 안내 줄은 뺀다).
+- 그 turn의 `slack_outbox` 줄이 있다(키가 `mention_retry_notice:`로 시작하는 줄, 곧 다시 시도 안내 줄, 기다림 안내 줄, 늦음 안내 줄, 이어 감 줄은 뺀다).
 - 그 turn의 provider 호출의 끝 보고가 turn이 끝난 뒤 기다림 상한(30초) 안에 오지 않았다. 아직 `in_flight`이거나, 상한이 지난 뒤에 왔다. 정산된 호출은 적힌 끝 시각(`ended_at`)이 상한 뒤면 상한 뒤에 온 것으로 읽는다(그 시각이 상한 전인데 커밋이 상한 뒤인 경우는 알려진 한계).
 
 provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는다. 시도마다 자기 호출과 원장 줄을 따로 잡는다.
@@ -1257,6 +1257,8 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | M8 | 시도가 `no_decision`으로 끝남, permit의 거절이 `concurrency`(topic 1에 자리가 없음) | 자리 기다림: 같은 글의 다음 시도를 `MENTION_TURN_PLACE_RETRY_MS`(5초) 뒤에 쓴다. 이 시도는 시도 수에 넣지 않고(`countedTries`), 그 시도가 쥔 시간은 M15의 30분에도 넣지 않는다. 다시 시도 안내는 M1과 같이 글 하나에 한 번. 다시 쓴 시도는 큐에서 topic의 자리를 기다린다(3절 "턴 큐"의 `queued` → `leased` 조건). 기다린 시간으로는 끝나지 않고, 실패 문구도 나지 않는다 | 나간 것이 없음 | 턴 끝내기 pass |
 | M9 | 시도가 큐에서 runtime이나 자리를 기다림(`queued`), 또는 runtime이 쥐고 돌림(`leased`) | 그대로. pass는 그 시도를 집지 않고(`due`), 집었더라도 끝내지 않는다. 스레드는 처리 중 그대로 | 기다린 시간과 상관없음. 끝은 큐가 낸다(`not_taken`, `lease_expired`, runtime의 보고). 부른 멘션의 시도는 runtime이 없으면 받을 시간(`PERSON_TURN_TAKE_MS`, 30분)이 지나야 `not_taken`으로 끝난다 | 턴 끝내기 pass |
 | M10 | 멘션·DM의 시도가 큐에서 기다림(`queued`), 그 글을 받은 때(첫 시도를 쓴 때)부터 `MENTION_TURN_WAIT_LINE_MS`(10초)가 지남. 다시 쓴 시도도 첫 시도부터 잰다 | 스레드에 기다림 안내 한 줄(`mentionWaiting`, 글 하나에 한 번), 시도는 `queued` 그대로, 스레드는 처리 중 그대로 | 그 글에 기다림 안내도 다시 시도 안내도 아직 없음, 같은 스레드에서 기다림 안내를 받은 다른 글이 아직 큐에 있거나 돌고 있지 않음, 줄을 쓸 때도 시도가 `queued`, 긴급 정지가 아님. 참여 스레드 답글, 들은 글, 운영자 턴은 멘션 engagement가 없어 해당하지 않는다 | 턴 끝내기 pass(끝낸 시도를 다 본 뒤) |
+| M10b | M10과 같은 시도가 그 글을 받은 때부터 `MENTION_TURN_LATE_LINE_MS`(2분)가 지나도 아직 `queued`. runtime이 있어 차례를 기다리든 runtime이 없든 같다 | 스레드에 늦음 안내 한 줄(`mentionLate`, 키 `mention_retry_notice:late:<input_id>`, 글 하나에 한 번), 시도는 `queued` 그대로, 스레드는 처리 중 그대로. 확인 버튼은 없다. 그 뒤로 설치 관리자의 홈에 알림이 보인다(아래) | 그 글에 늦음 안내도 다시 시도 안내도 아직 없음, 같은 스레드에서 늦음 안내를 받은 다른 글이 아직 큐에 있거나 돌고 있지 않음, 줄을 쓸 때도 시도가 `queued`, 긴급 정지가 아님, 멘션 engagement가 있음. 10초 안내가 나갔는지와 상관없음 | 턴 끝내기 pass(M10 뒤) |
+| M10c | 그 글에 늦음 안내가 나간 시도를 runtime이 받음(`queued` → `leased`) | 스레드에 이어 감 줄 한 줄(`mentionResumed`, 키 `mention_retry_notice:resumed:<input_id>`, 글 하나에 한 번), 시도는 `leased` 그대로 | 이어 감 줄이 아직 없음, 줄을 쓸 때도 시도가 `leased`, 결정이나 작업 효과가 아직 적히지 않음, 그 시도의 `slack_outbox` 줄(안내 줄 말고)이 아직 없음(답이 먼저 쌓였으면 답이 이어 감을 말한다), 긴급 정지가 아님. 10초 안내만 나간 글에는 달지 않는다 | 턴 끝내기 pass(M10b 뒤) |
 | M11 | 시도가 받을 시간을 다 기다리고 `not_taken`으로 끝남(`take_ms >= PERSON_TURN_TAKE_MS`, `ended_at >= take_by`) | 끝냄 줄 한 줄(`mentionExpired`, 키 `conversation_reply:<turn_id>`), 입력 사본 7일 남김(MP5), 스레드 active. 다음 시도 없음, 다시 시도 안내 없음 | 긴급 정지가 아님, 글이 지워지지 않음, 멘션이 이 시도의 것. 시도 수와 상관없음, 안내 줄이 나갔는지와 상관없음(이 갈래는 "나간 것" 검사 앞이다) | 턴 끝내기 pass |
 | M12 | 시도가 `no_decision`으로 끝남, 모델 회사를 기다리다 끝남(permit의 `waited_on_provider`) | M8과 같다: 같은 글의 다음 시도를 5초 뒤에 쓰고, 이 시도는 시도 수에 넣지 않는다. 다음 시도의 호출은 모델 회사의 줄에서 그 글이 처음 선 자리로 돌아간다 | 나간 것이 없음, 예산 거절이 아님, M11이 아님, M13이 아님 | 턴 끝내기 pass |
 | M13 | 시도가 `no_decision`으로 끝남, 그 호출이 모델 회사가 1분에 주는 양보다 큼(permit의 `call_too_large`) | "요청이 이 모델의 한도보다 커서 처리할 수 없다"는 문구 한 줄, 스레드 active. 다시 시도하지 않는다 | 예산 거절이 아님. 시도 횟수, 나간 것과 상관없음 | 턴 끝내기 pass |
@@ -1266,7 +1268,9 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 
 M15의 30분은 첫 센 시도(자리 거절도 모델 회사 기다림도 아닌 첫 시도)를 큐에 넣은 때부터 잰다. 시도를 넣은 때는 큐 줄의 `created_at`이다. 큐는 넣을 때 그 칸에 쓴 쪽의 시계(`take_by`를 정한 `now`)를 적고 다시 쓰지 않는다. 끝난 때와 다음 시도의 때도 같은 시계이기 때문이다. `take_by`에서 `take_ms`를 뺀 때로는 읽지 않는다: runtime이 있는 동안 sweep이 기다리는 줄의 `take_by`를 다시 쓰므로(TQP8), 오래 기다린 시도는 그때가 뒤로 밀린다. 자리 거절된 시도와 모델 회사를 기다리다 끝난 시도(M8, M12)는 큐에 넣은 때부터 그 다음 시도를 넣은 때까지 자리를 쥐었다고 보고, 첫 센 시도 뒤의 것만 30분에서 뺀다. 모델 밖 시도가 셋을 쓰지 않으므로, 모델 안의 끝은 그 사이에 섞여도 여전히 셋까지다.
 
-부른 시도는 runtime이 있는 동안 기다린 시간으로 끝나지 않는다. M10의 한 줄 뒤에도 차례가 오면 돌고, 120초 같은 끝은 없다. 끝은 지금처럼 큐가 낸다(M9). runtime이 없으면 받을 시간 30분 뒤에 큐가 끝내고, 그 시도는 M11로 간다.
+부른 시도는 runtime이 있는 동안 기다린 시간으로 끝나지 않는다. M10·M10b의 줄 뒤에도 차례가 오면 돌고(M10c), 120초 같은 끝은 없다. M10b의 2분은 줄만 단다.
+
+설치 관리자의 홈 알림은 상태 전이가 아니라 읽기다. `GET /v1/limits`의 `usage.mentions_waiting`이 지금 `queued`인 멘션·DM의 시도 가운데 그 글을 받은 때부터 `MENTION_TURN_LATE_LINE_MS`가 지난 것의 수와 그중 가장 오래된 글을 받은 때를 준다(M10b와 같은 상수, 데이터베이스의 시계). 수가 0이 아니면 홈에 알림이 보이고, runtime이 받거나 M11로 끝나면 수에서 빠진다. 끝은 지금처럼 큐가 낸다(M9). runtime이 없으면 받을 시간 30분 뒤에 큐가 끝내고, 그 시도는 M11로 간다.
 
 `waited_on_provider`는 그 시도의 호출이 마지막으로 겪은 일이 기다림일 때 참이다. 줄에서 기다리라는 답을 받았거나, 모델 회사가 초 단위 `retry-after`가 붙은 429로 답했을 때 참이 되고, 그 시도의 호출 하나가 모델 회사로 나가면 거짓으로 돌아간다. 그래서 기다린 뒤 호출이 나갔다가 다른 까닭으로 실패한 시도는 시도 수에 든다. `retry-after`가 없는 429(월 지출 한도)는 기다림으로 보지 않는다.
 
@@ -1288,6 +1292,7 @@ egress proxy가 엔진에 넘기지 않고 다시 물은 429의 호출(`conversa
 | `MENTION_TURN_PLACE_RETRY_MS` | 5초 | M8에서 자리 거절된 시도, M12에서 모델 회사를 기다리다 끝난 시도를 다시 쓰기 전 간격 |
 | `MENTION_TURN_CALL_SETTLE_WAIT_MS` | 30초 | M5의 기다림 상한. 주제는 호출을 하나만 받으므로, 앞 호출이 남은 채 다시 시도하면 동시성 거절이 난다 |
 | `MENTION_TURN_WAIT_LINE_MS` | 10초 | M10에서 큐에서 기다린 시도의 스레드에 기다림 안내를 다는 때. 시도를 끝내지는 않는다 |
+| `MENTION_TURN_LATE_LINE_MS` | 2분 | M10b에서 아직 큐에서 기다리는 시도의 스레드에 늦음 안내를 다는 때, 그리고 홈 알림이 세는 기준. 시도를 끝내지는 않는다 |
 | `PERSON_TURN_TAKE_MS` | 30분 | 사람의 글(부른 멘션·DM, 웹 DM 입력, 관여한 스레드의 답글)이 runtime 없이 큐에서 기다리는 시간. 다시 쓴 시도도 같다. runtime이 있는 동안 칸을 기다리는 것은 끊지 않는다(TQ5) |
 
 ### 멘션 턴의 시도: 막을 전이와 성질

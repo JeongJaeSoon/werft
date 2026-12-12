@@ -10,6 +10,12 @@ export type InstallationUsage = {
   /** Of those, the ones that gave a slot back with work still queued. */
   sessionsAfterSlotReturn: number;
   queuedInputCount: number;
+  /**
+   * Mention tries still in their queue `MENTION_TURN_LATE_LINE_MS` after
+   * their mention came in, and when the oldest's came in (null with none).
+   */
+  mentionsWaiting: number;
+  mentionsWaitingSince: Date | null;
   storageUsedBytes: number;
   /** null until the storage counter row exists. */
   storageUpdatedAt: Date | null;

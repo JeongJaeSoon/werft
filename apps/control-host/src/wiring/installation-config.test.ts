@@ -421,7 +421,7 @@ describe("createInstallationConfigSource", () => {
     expect(source.loaded()).toBe(true);
   });
 
-  test("a request that can park is always given its park terms: nothing saved, the retired switch saved false, or the waits saved", async () => {
+  test("a request that can park is always given its park terms: nothing saved, a false left by the removed switch, or the waits saved", async () => {
     const terms = (saved: Record<string, unknown>) =>
       sourceOver(memoryStore(saved)).source.timedPark();
     const defaults = { parkAfterMs: 300_000, parkedTtlMs: 604_800_000 };
@@ -436,20 +436,37 @@ describe("createInstallationConfigSource", () => {
     ).toEqual({ parkAfterMs: 60_000, parkedTtlMs: 86_400_000 });
   });
 
-  test("the retired timed_park_enabled is still taken and read back: false with nothing saved, then what was saved", async () => {
-    const memory = memoryStore();
-    const { source } = sourceOver(memory);
-    expect(await source.get("timed_park_enabled")).toBe(false);
-    expect((await source.view()).timed_park_enabled).toEqual({
-      value: false,
-      default: false,
-      saved: false,
-      blocked: false,
+  // Rows are never deleted, so an installation that saved either key keeps
+  // its row, a valid value or one migrate could not carry in.
+  for (const left of [
+    { queue_long_share_percent: 60, timed_park_enabled: true },
+    { queue_long_share_percent: 60, timed_park_enabled: false },
+    {
+      queue_long_share_percent: { refused_env: "QUEUE_LONG_SHARE" },
+      timed_park_enabled: "yes",
+    },
+  ]) {
+    test(`rows the long-share and timed-park keys left (${JSON.stringify(left)}) are read past: not shown, blocking nothing, parks still on`, async () => {
+      const { source } = sourceOver(memoryStore(left));
+      const view = await source.view();
+      expect(Object.keys(view)).not.toContain("queue_long_share_percent");
+      expect(Object.keys(view)).not.toContain("timed_park_enabled");
+      expect(
+        Object.entries(view)
+          .filter(([, entry]) => entry.blocked)
+          .map(([key]) => key),
+      ).toEqual([]);
+      expect(await source.timedPark()).toEqual({
+        parkAfterMs: 300_000,
+        parkedTtlMs: 604_800_000,
+      });
+      expect(await source.sessionLimits()).toEqual({
+        storageLimitBytes: 1_073_741_824,
+        sessionCostLimitUsd: 25,
+        sessionTokenLimit: null,
+      });
     });
-    memory.saved.timed_park_enabled = true;
-    const { source: saved } = sourceOver(memory);
-    expect(await saved.get("timed_park_enabled")).toBe(true);
-  });
+  }
 
   describe("conversation_cells, once called conversation_slots", () => {
     const cellsOf = async (saved: Record<string, unknown>) => {

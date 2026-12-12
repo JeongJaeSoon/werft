@@ -403,10 +403,6 @@ const chatChannels = scenario.chat
 if (scenario.chat) log(`chat: ${chatChannels.length} channels set up`);
 
 // ---- run
-// Timed parks are an installation setting: set it each scene, the stack is reused.
-await call(owner, "PATCH", "/v1/installation-config", {
-  timed_park_enabled: scenario.timed_park === true,
-});
 const hostStart = await host();
 const sessions: Record<string, SessionInfo & { key: string }> = {};
 let apiErrors = 0;
@@ -826,7 +822,6 @@ const result = {
       project,
       slots: scenario.slots,
       worker_idle_timeout_sec: idleTimeout,
-      timed_park_enabled: scenario.timed_park === true,
       fake_messages_latency: process.env.FAKE_MESSAGES_LATENCY ?? "",
       fake_messages_bucket: bucketNow,
       slack: scenario.chat !== undefined,
