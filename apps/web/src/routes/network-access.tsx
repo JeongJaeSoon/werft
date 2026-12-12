@@ -1,6 +1,13 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { type ApiClient, unwrap } from "@werft-ai/client";
-import type { EgressDestination } from "@werft-ai/contracts";
+import type {
+  EgressDestination,
+  ListEgressDenialSummariesResponse,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
@@ -23,6 +30,10 @@ import {
   RowList,
   RowListItem,
   Skeleton,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Text,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
@@ -31,6 +42,7 @@ import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -147,55 +159,70 @@ function NetworkAccess() {
         </Button>
       }
     >
-      <div className="flex flex-col gap-[var(--werft-space-block)]">
-        <OutcomeLine outcome={outcome} live />
-        {destinations.isPending ? (
-          <Skeleton width="60%" label={t("status.loading.title")} />
-        ) : destinations.isError ? (
-          <LoadFailure
-            error={destinations.error}
-            onRetry={() => void destinations.refetch()}
-          />
-        ) : items.length === 0 ? (
-          <EmptyState framed title={t("networkAccess.empty")} />
-        ) : (
-          <>
-            <Field className="max-w-sm">
-              <FieldLabel>{t("networkAccess.filter")}</FieldLabel>
-              <Input
-                type="search"
-                value={filter}
-                onChange={(event) => setFilter(event.currentTarget.value)}
-                autoComplete="off"
-                spellCheck={false}
+      <Tabs defaultValue="allowed">
+        <TabsList variant="line" aria-label={t("networkAccess.title")}>
+          <TabsTrigger value="allowed">
+            {t("networkAccess.tab.allowed")}
+          </TabsTrigger>
+          <TabsTrigger value="denied">
+            {t("networkAccess.tab.denied")}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="denied">
+          <RefusedAddresses names={names} />
+        </TabsContent>
+        <TabsContent value="allowed">
+          <div className="flex flex-col gap-[var(--werft-space-block)]">
+            <OutcomeLine outcome={outcome} live />
+            {destinations.isPending ? (
+              <Skeleton width="60%" label={t("status.loading.title")} />
+            ) : destinations.isError ? (
+              <LoadFailure
+                error={destinations.error}
+                onRetry={() => void destinations.refetch()}
               />
-            </Field>
-            {shown.length === 0 ? (
-              <Text variant="sub">{t("networkAccess.noMatch")}</Text>
+            ) : items.length === 0 ? (
+              <EmptyState framed title={t("networkAccess.empty")} />
             ) : (
-              <RowList
-                // The settings layout zeroes the row inset; a framed list needs it.
-                className="[--werft-row-padding-x:var(--werft-space-4)]"
-                aria-label={t("networkAccess.title")}
-              >
-                {shown.map((destination) => (
-                  <DestinationRow
-                    key={destination.id}
-                    destination={destination}
-                    agentName={
-                      destination.agent_id === null
-                        ? null
-                        : (names.get(destination.agent_id) ??
-                          destination.agent_id)
-                    }
-                    onOutcome={setOutcome}
+              <>
+                <Field className="max-w-sm">
+                  <FieldLabel>{t("networkAccess.filter")}</FieldLabel>
+                  <Input
+                    type="search"
+                    value={filter}
+                    onChange={(event) => setFilter(event.currentTarget.value)}
+                    autoComplete="off"
+                    spellCheck={false}
                   />
-                ))}
-              </RowList>
+                </Field>
+                {shown.length === 0 ? (
+                  <Text variant="sub">{t("networkAccess.noMatch")}</Text>
+                ) : (
+                  <RowList
+                    // The settings layout zeroes the row inset; a framed list needs it.
+                    className="[--werft-row-padding-x:var(--werft-space-4)]"
+                    aria-label={t("networkAccess.title")}
+                  >
+                    {shown.map((destination) => (
+                      <DestinationRow
+                        key={destination.id}
+                        destination={destination}
+                        agentName={
+                          destination.agent_id === null
+                            ? null
+                            : (names.get(destination.agent_id) ??
+                              destination.agent_id)
+                        }
+                        onOutcome={setOutcome}
+                      />
+                    ))}
+                  </RowList>
+                )}
+              </>
             )}
-          </>
-        )}
-      </div>
+          </div>
+        </TabsContent>
+      </Tabs>
       <AddDestination
         open={adding}
         onOpenChange={setAdding}
@@ -290,6 +317,78 @@ function DestinationRow({
         onConfirm={() => remove.mutate(undefined)}
       />
     </RowListItem>
+  );
+}
+
+/**
+ * What the egress proxy refused the workspace's sessions, one line per agent,
+ * host and port, the latest refused first. Read only.
+ */
+function RefusedAddresses({
+  names,
+}: {
+  readonly names: ReadonlyMap<string, string>;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const lines = useInfiniteQuery({
+    queryKey: scopedKey(client, "egress-denials"),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/workspace/egress-denials", {
+          params: { query: pageParam ? { cursor: pageParam } : {} },
+        }),
+      ) as Promise<ListEgressDenialSummariesResponse>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    retry: false,
+  });
+  if (lines.isPending)
+    return <Skeleton width="60%" label={t("status.loading.title")} />;
+  if (lines.isError && lines.data === undefined)
+    return (
+      <LoadFailure error={lines.error} onRetry={() => void lines.refetch()} />
+    );
+  const items = lines.data.pages.flatMap((page) => page.items);
+  return (
+    <div className="flex flex-col gap-[var(--werft-space-block)]">
+      <Text variant="sub">{t("networkAccess.denied.description")}</Text>
+      {items.length === 0 ? (
+        <EmptyState framed title={t("networkAccess.denied.empty")} />
+      ) : (
+        <RowList
+          className="[--werft-row-padding-x:var(--werft-space-4)]"
+          aria-label={t("networkAccess.tab.denied")}
+        >
+          {items.map((line) => (
+            <RowListItem key={`${line.agent_id}:${line.host}:${line.port}`}>
+              <RowLines>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Text as="span" weight="medium" className="wrap-anywhere">
+                    <Code size="inherit">{addressOf(line)}</Code>
+                  </Text>
+                  <Badge>
+                    {line.agent_id === null
+                      ? t("networkAccess.denied.noAgent")
+                      : t("networkAccess.scope.agent", {
+                          name: names.get(line.agent_id) ?? line.agent_id,
+                        })}
+                  </Badge>
+                </div>
+                <Text as="span" variant="meta">
+                  {t("networkAccess.denied.summary", {
+                    count: String(line.denied_turns),
+                    first: formatTimestamp(line.first_denied_at, locale),
+                    last: formatTimestamp(line.last_denied_at, locale),
+                  })}
+                </Text>
+              </RowLines>
+            </RowListItem>
+          ))}
+        </RowList>
+      )}
+      <PagedListFooter list={lines} />
+    </div>
   );
 }
 

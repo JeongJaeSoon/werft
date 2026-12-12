@@ -103,11 +103,6 @@ async function mention(appended: {
         linkedAccount: { id: "la-1" },
       }),
     },
-    botTurns: {
-      reset: async () => {},
-      claim: async () => ({ outcome: "counted" as const }),
-      release: async () => {},
-    },
     sessionLinks: {
       find: async () => link,
       closedSessions: async () => [],

@@ -87,7 +87,7 @@ API がこの設定を受け付けるのは、`INSTALLATION_PROFILE=test`（char
 <a id="저장량" />
 ### 保存量
 
-checkpoint が書くバイトは実行上限の保存量に数えません。`locked` ではすべての version に hold が掛かっているため、GC が hold を外して削除するまでは lifecycle 規則でも減りません。保存量は週次の checkpoint GC と bucket サイズの観察で管理します。
+checkpoint が書くバイトは実行の設定の保存量の上限に数えません。`locked` ではすべての version に hold が掛かっているため、GC が hold を外して削除するまでは lifecycle 規則でも減りません。保存量は週次の checkpoint GC と bucket サイズの観察で管理します。
 
 <a id="확인" />
 ## 確認

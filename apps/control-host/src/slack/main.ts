@@ -41,7 +41,6 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
-  createPostgresSlackThreadBotTurnStore,
   createPostgresSurfaceBindingStore,
   createPostgresTurnInterrupts,
   type Database,
@@ -268,7 +267,6 @@ export function slackSessionHandler(deps: {
       getSettings: (workspaceId, agentId) =>
         getSlackAppSettings(db, workspaceId, agentId),
     },
-    botTurns: createPostgresSlackThreadBotTurnStore(db),
     sessionLinks: createPostgresSessionLinkStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),

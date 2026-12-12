@@ -184,6 +184,8 @@ import {
   listCredentialBindingsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  listEgressDenialSummariesQuerySchema,
+  listEgressDenialSummariesResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
   listInvitesResponseSchema,
@@ -519,6 +521,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
+  ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListDmTopicsQuery: listDmTopicsQuerySchema,
   ReadDmTopicQuery: readDmTopicQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
@@ -698,6 +701,7 @@ const responseComponents = {
   SessionGitHubAttribution: sessionGitHubAttributionSchema,
   ListSessionGitHubRefusalsResponse: listSessionGitHubRefusalsResponseSchema,
   ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
+  ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
   ListSessionAchievementsResponse: listSessionAchievementsResponseSchema,
   RejudgeSessionResponse: rejudgeSessionResponseSchema,
@@ -1030,7 +1034,7 @@ export const OPENAPI_TAGS = [
   {
     name: "Installation settings",
     description:
-      "Provider connections, repository credentials and the remote MCP server catalog of the whole installation, the settings document that exports and imports them, where Slack's events enter, and the execution limits every workspace runs under. A workspace admin, signed in. API keys are refused.",
+      "Provider connections, repository credentials and the remote MCP server catalog of the whole installation, the settings document that exports and imports them, where Slack's events enter, and the execution settings every workspace runs under. A workspace admin, signed in. API keys are refused.",
   },
   {
     name: "Slack callbacks",
@@ -1339,6 +1343,16 @@ const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
+const EGRESS_DENIAL_LINES =
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Only the host and port are kept, never a path. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
+const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
+  agent_id: EXAMPLE_AGENT_ID,
+  host: "api.example.com",
+  port: 443,
+  first_denied_at: "2026-12-08T09:12:44.000Z",
+  last_denied_at: "2026-12-11T02:40:05.000Z",
+  denied_turns: 3,
+};
 const EXAMPLE_EGRESS_DESTINATION_ID = "3e7b1c90-4d2a-4f6e-9a58-c0d1e2f3a4b5";
 const EXAMPLE_EGRESS_DESTINATION = {
   id: EXAMPLE_EGRESS_DESTINATION_ID,
@@ -3967,7 +3981,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/installation-config",
     operationId: "getInstallationConfig",
     tag: "Installation settings",
-    summary: "Execution limits for the whole installation",
+    summary: "Execution settings for the whole installation",
     description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. \`timed_park_enabled\` is still taken and saved but read nowhere: no setting turns parks off, and the key is removed in the next release. The values apply to every workspace of the installation.`,
     auth: "session",
     success: {
@@ -3983,7 +3997,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/installation-config",
     operationId: "updateInstallationConfig",
     tag: "Installation settings",
-    summary: "Save execution limits",
+    summary: "Save execution settings",
     description: `${SETTINGS_MANAGERS} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
     auth: "session",
     body: "UpdateInstallationConfigRequest",
@@ -6853,6 +6867,58 @@ export const API_ROUTE_DECLARATIONS = [
       example: { items: [EXAMPLE_EGRESS_DESTINATION] },
     },
     errors: [401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-destinations",
+    operationId: "listAgentEgressDestinations",
+    tag: "Agents",
+    summary: "Network access: the allowed addresses that apply to the agent",
+    description:
+      "The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "EgressDestinationList",
+      description: "The addresses that apply to the agent.",
+      example: { items: [EXAMPLE_EGRESS_DESTINATION] },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-denials",
+    operationId: "listWorkspaceEgressDenials",
+    tag: "Workspace settings",
+    summary: "Network access: the destinations the egress proxy refused",
+    description: `The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: \`agent_id\` (null for sessions without an agent), \`first_denied_at\`, \`last_denied_at\` and \`denied_turns\`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so \`denied_turns\` and \`last_denied_at\` go by what was recorded). ${EGRESS_DENIAL_LINES} Owners and admins (\`egress_denial.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressDenialSummariesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressDenialSummariesResponse",
+      description: "A page of the workspace's refused destinations.",
+      example: { items: [EXAMPLE_EGRESS_DENIAL_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-denials",
+    operationId: "listAgentEgressDenials",
+    tag: "Agents",
+    summary:
+      "Network access: the destinations the egress proxy refused the agent",
+    description: `The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. ${EGRESS_DENIAL_LINES} Owners, admins and the agent's admins (\`egress_denial.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressDenialSummariesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressDenialSummariesResponse",
+      description: "A page of the agent's refused destinations.",
+      example: { items: [EXAMPLE_EGRESS_DENIAL_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
   },
   {
     method: "post",

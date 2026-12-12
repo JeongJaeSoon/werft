@@ -4152,6 +4152,54 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     );
   });
 
+  test("each channel's deferred judgments are a column of their own, read from its reasons; the judgment count stays every record", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          channels: [
+            {
+              ...JUDGMENTS.channels[0],
+              judgments: 8,
+              speak: 2,
+              reasons: [
+                { reason: "needs_agent", count: 5 },
+                { reason: "concurrency_limited", count: 3 },
+              ],
+            },
+            {
+              ...JUDGMENTS.channels[0],
+              channel_id: "C456",
+              judgments: 2,
+              speak: 0,
+              reasons: [{ reason: "human_conversation", count: 2 }],
+            },
+          ],
+        }),
+    });
+    const table = await screen.findByRole("table", { name: "채널별 판단" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["채널", "판단 수", "미룸", "끼어들기 비율", "이유 코드"]);
+    const counts = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) =>
+        within(row)
+          .getAllByRole("cell")
+          .slice(1, 3)
+          .map((cell) => cell.textContent),
+      );
+    // Each cell carries its column's card label, hidden from screen readers.
+    expect(counts).toEqual([
+      ["판단 수8", "미룸3"],
+      ["판단 수2", "미룸0"],
+    ]);
+  });
+
   test("the judgments' note names the listening setting, the instructions and the team's monthly budget, with no hourly limit", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
