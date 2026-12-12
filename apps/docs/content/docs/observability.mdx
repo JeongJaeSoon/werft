@@ -16,7 +16,7 @@ Werft는 설정하기 전까지 OpenTelemetry trace를 내보내지 않는다(�
 | 비용과 token | `GET /v1/sessions/{id}/usage`([상태와 수명](/sessions/lifecycle#사용량)) |
 | 서버 상태 | `GET /readyz`, API·worker의 stdout JSON 로그 |
 
-이벤트는 DB에 저장된 정본이다. 엔진 메시지의 비밀처럼 보이는 값은 저장 전에 `[REDACTED]`로 가려진다. 이벤트는 그 세션을 볼 수 있는 `sessions:read` 주체만 읽는다.
+이벤트는 DB에 저장된 정본이다. 엔진 메시지의 비밀처럼 보이는 값은 저장 전에 로그와 같은 규칙으로 `[REDACTED]`로 가려진다. 그 값만 바뀌고 앞뒤 글은 남는다. 이벤트는 그 세션을 볼 수 있는 `sessions:read` 주체만 읽는다.
 
 ```bash
 curl -sS -w '\n' "$API/readyz"
