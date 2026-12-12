@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerAgentCallerLimitsRoutes } from "./agent-caller-limits.ts";
 
 const createApiApp = recordRouteErrors(
@@ -49,7 +50,6 @@ const refusal =
 
 function app(service: Partial<AgentCallerLimitsService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerAgentCallerLimitsRoutes(
         router,
@@ -67,7 +67,7 @@ function call(
   return api.request(PATH, {
     method,
     headers: {
-      "X-Owner-Id": WORKSPACE,
+      Authorization: bearerFor(WORKSPACE),
       "Content-Type": "application/json",
       ...headers,
     },

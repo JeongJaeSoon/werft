@@ -114,6 +114,31 @@ export function decodeAuditCursor(value: string): AuditCursor {
   );
 }
 
+// The cleanup's admin list pages on (at, session id), `at` as the audit
+// cursor writes it, or `infinity` for a notice whose time is not set yet.
+// The list it was minted for comes with it.
+export type SessionCleanupCursor = { list: string; at: string; id: string };
+
+export function encodeSessionCleanupCursor(
+  cursor: SessionCleanupCursor,
+): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeSessionCleanupCursor(
+  value: string,
+  list: string,
+): SessionCleanupCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    parsed.list === list &&
+    typeof parsed.at === "string" &&
+    (parsed.at === "infinity" || AUDIT_AT_TEXT.test(parsed.at)) &&
+    uuidSchema.safeParse(parsed.id).success
+      ? (parsed as SessionCleanupCursor)
+      : undefined,
+  );
+}
+
 // The timeline pages several tables on (at, kind, id), newest first, `at` as
 // the audit cursor writes it. Each table's id is its own kind of text (a
 // session's uuid, a turn's number, a request's id), compared byte-wise.
@@ -248,6 +273,25 @@ export function decodeTurnCursor(value: string): TurnCursor {
     parsed.sequence >= 1 &&
     parsed.sequence <= SEQUENCE_MAX
       ? { sequence: parsed.sequence }
+      : undefined,
+  );
+}
+
+// A session's checkpoints page newest first; the cursor is the last
+// revision a page showed.
+export type CheckpointCursor = { revision: number };
+
+export function encodeCheckpointCursor(cursor: CheckpointCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeCheckpointCursor(value: string): CheckpointCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.revision === "number" &&
+    Number.isInteger(parsed.revision) &&
+    parsed.revision >= 0 &&
+    parsed.revision <= SEQUENCE_MAX
+      ? { revision: parsed.revision }
       : undefined,
   );
 }

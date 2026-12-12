@@ -50,7 +50,7 @@ import {
   strangersIn,
   workerNetworkProblem,
 } from "./network-checks.ts";
-import { addressPoolRoomError, assertNetworkRoom } from "./network-room.ts";
+import { addressPoolRoomError, NetworkRoom } from "./network-room.ts";
 import {
   applyInodeLimit,
   removeStrayInodeHelpers,
@@ -156,9 +156,9 @@ export { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
  * egress proxy, so workers no longer reach one another.
  * 6: that network gives the host no address on it, so a host process
  * listening on a wildcard address is out of reach too.
- * 7: the workspace volume carries an inode ceiling beside its byte one
- * . A version, not only the fingerprint, so a host rolled back
- *    past it reads these workers as newer and leaves them be.
+ * 7: the workspace volume carries an inode ceiling beside its byte one.
+ * A version, not only the fingerprint, so a host rolled back past it reads
+ * these workers as newer and leaves them be.
  *
  * Each bump records in isolation-contract.test.ts whether it needs the
  * worker image's cooperation.
@@ -252,7 +252,6 @@ const STRAY_PROBE_REQUEST_TIMEOUTS = 20;
 const NO_QUOTA_SUPPORT = "no quota support";
 // Docker: [a-zA-Z0-9][a-zA-Z0-9_.-]*
 const SAFE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
-
 /**
  * Deterministic per intent, so a retried create collides instead of
  * doubling. Container, network and volume names are daemon-global, so all
@@ -266,7 +265,6 @@ export function containerNameFor(
 ): string {
   return `${CONTAINER_NAME_PREFIX}${installationId}-${safeExecutionId(ref)}-g${ref.generation}`;
 }
-
 /**
  * The execution's own network, named after the same launch as its container.
  * A replacement of the same launch comes back to it; the next generation
@@ -291,7 +289,6 @@ function safeExecutionId(ref: ExecutionRef): string {
   }
   return ref.executionId;
 }
-
 /**
  * The prefix every one of this session's workspace volumes carries.
  *
@@ -472,6 +469,7 @@ export class LocalDockerBackend implements ExecutionBackend {
    * by the next process rather than from a note this one left.
    */
   private readonly replacementWorkspaces = new Map<string, string>();
+  private readonly room: NetworkRoom;
 
   constructor(config: LocalDockerBackendConfig, client?: DockerClient) {
     this.config = validateLocalDockerConfig(config);
@@ -480,6 +478,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       new DockerClient(config.dockerHost, config.apiVersion, {
         timeoutMs: config.requestTimeoutMs,
       });
+    this.room = new NetworkRoom(this.client, this.config);
   }
 
   capabilities(): ExecutionBackendCapabilities {
@@ -657,29 +656,26 @@ export class LocalDockerBackend implements ExecutionBackend {
     return { outcome: "removed" };
   }
 
-  async ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+  ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+    return this.room.during(intent, () => this.ensure(intent));
+  }
+  private async ensure(intent: LaunchIntent): Promise<EnsureExecutionResult> {
     const name = containerNameFor(intent, this.config.installationId);
     const proxy = await this.egressProxy();
     // A tag is mutable: the image inspected here and the image a later create
     // resolves need not be the same one. Creating from the id that was
     // actually inspected closes that window.
     const image = await this.inspectedImage(intent.image);
-    // Before the volume, so a launch that has to wait leaves nothing behind.
-    await assertNetworkRoom(this.client, intent, {
-      name: networkNameFor(
+    // Room first, so a launch that has to wait leaves nothing behind; the
+    // volume, then the network.
+    const { network, volume } = await this.room.enter(intent, async () => ({
+      volume: await this.ensureWorkspaceVolume(intent.sessionId),
+      network: await this.ensureWorkerNetwork(
         intent,
-        this.config.installationId,
-        this.config.sharedNetwork,
+        proxy,
+        await this.launchedContainer(intent),
       ),
-      installation: this.config.installationId,
-      limit: this.config.networkLimit,
-    });
-    const volume = await this.ensureWorkspaceVolume(intent.sessionId);
-    const network = await this.ensureWorkerNetwork(
-      intent,
-      proxy,
-      await this.launchedContainer(intent),
-    );
+    }));
     // Two passes at most. The second is the one that follows a lost create
     // race, and it judges the winner by the same rules — a container that
     // appeared out of a race is not more trustworthy than one that was
@@ -946,9 +942,9 @@ export class LocalDockerBackend implements ExecutionBackend {
    * Removes the worker networks whose container is gone and gives the proxy
    * back to the ones whose container is still there. The container, not a
    * launch row, is what a network is judged by: it exists for exactly one
-   * container name, and a launch the scheduler still means to run has had its
-   * container re-ensured by the time this runs. A proxy recreated by
-   * `compose up` comes back attached to none of them, which is the repair.
+   * container name; one an ensure is still building is left to the next pass
+   * (`NetworkRoom.during`). A proxy recreated by `compose up` comes back
+   * attached to none of them, which is the repair.
    *
    * A live network is held to the same shape it was created with, every
    * pass: a stranger that joined, a same-named container that is not ours,
@@ -988,7 +984,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       try {
         // A listing leaves out the members; only an inspect has them.
         const network = await this.client.inspectNetwork(listed.Id);
-        if (network === null) continue;
+        if (network === null || this.room.builds(network.Name)) continue;
         const labels = network.Labels ?? {};
         if (labels[LABELS.sharedNetwork] === "true") {
           // Kept while the setting is on; once it is off, gone with its last worker.
@@ -1749,8 +1745,8 @@ export class LocalDockerBackend implements ExecutionBackend {
    * Starts a container nothing has run in yet. A start the daemon answered
    * with a refusal — an OCI runtime error, a mount it cannot make — leaves a
    * `created` container that every retry would adopt and be refused on the
-   * same way, so it is removed, by id, and the next attempt creates afresh
-   * . A start whose answer never came may have taken: that
+   * same way, so it is removed, by id, and the next attempt creates afresh.
+   * A start whose answer never came may have taken: that
    * container is left in place, and the caller's timeout surfaces as
    * `LaunchOutcomeUnknownError`, which the scheduler does not count as a
    * failure — the next pass inspects it and adopts or starts it.

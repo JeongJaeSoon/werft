@@ -50,9 +50,10 @@ import { useWerft } from "./provider.tsx";
  * looks.
  */
 
-// Events kept on screen; older ones drop off so a long session does not
-// grow the page without bound.
-/** The most events the session screen keeps; older ones drop off. */
+/**
+ * The most events the session screen keeps; older ones drop off so a long
+ * session does not grow the page without bound.
+ */
 export const EVENT_WINDOW = 200;
 
 export function useSessions() {
@@ -544,6 +545,13 @@ const EVENT_STALES: Partial<
 
 export type EventStreamState = StreamState;
 
+/**
+ * `resting`: the server let this tab's stream rest for the person's busier
+ * ones; `resuming`: the tab was seen again and the stream is reopening after
+ * its last event.
+ */
+export type EventStreamRest = "awake" | "resting" | "resuming";
+
 /** One event as the client delivers it, a tool result's call named. */
 export interface SessionEventFrame extends ClientEventFrame {
   /** A tool result's call, named when the result arrived. */
@@ -602,8 +610,16 @@ export function useSessionEvents(id: string, enabled: boolean) {
   const [state, setState] = useState<EventStreamState>("connecting");
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [generation, setGeneration] = useState(0);
+  const [rest, setRest] = useState<EventStreamRest>("awake");
   const resume = useRef<Resume | undefined>(undefined);
   const reconnect = useCallback(() => setGeneration((n) => n + 1), []);
+  // For the screen to call once its tab is seen again, and not sooner: back
+  // at once, the stream would put another of the person's to rest, and that
+  // one this one again.
+  const wake = useCallback(() => {
+    setRest("resuming");
+    reconnect();
+  }, [reconnect]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -624,10 +640,15 @@ export function useSessionEvents(id: string, enabled: boolean) {
           shown: new Set(),
         };
     resume.current = here;
-    if (!byHand) setEvents([]);
+    if (!byHand) {
+      setEvents([]);
+      setRest("awake");
+    }
     setState("connecting");
     setFailedAttempts(0);
     const stop = new AbortController();
+    // The subscription ends after a rest; the screen keeps what it showed.
+    let resting = false;
     const { callNames, shown } = here;
     // The replay on connect and a busy turn deliver events in bursts, every
     // frame of a read in one go; a burst refetches each stale query once.
@@ -675,14 +696,20 @@ export function useSessionEvents(id: string, enabled: boolean) {
       },
       // The old subscription closes after the next one started.
       onState: (next) => {
-        if (stop.signal.aborted) return;
+        if (stop.signal.aborted || resting) return;
         setState(next);
         if (next !== "open") return;
+        setRest("awake");
         setFailedAttempts(0);
         retryFailedReads(queryClient, client, id);
       },
       onRetry: (failed) => {
         if (!stop.signal.aborted) setFailedAttempts(failed);
+      },
+      onRested: () => {
+        if (stop.signal.aborted) return;
+        resting = true;
+        setRest("resting");
       },
       onError: (error) => {
         if (isApiError(error, "UNAUTHORIZED")) onUnauthorized?.();
@@ -703,5 +730,5 @@ export function useSessionEvents(id: string, enabled: boolean) {
     generation,
   ]);
 
-  return { events, state, failedAttempts, reconnect };
+  return { events, state, failedAttempts, reconnect, rest, wake };
 }

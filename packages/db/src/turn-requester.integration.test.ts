@@ -39,11 +39,11 @@ import {
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
-// AUTH_MODE=none and keys from before workspaces partition on this.
+// Keys from before workspaces partition on this.
 const LEGACY_OWNER = "00000000-0000-4000-8000-00000000000a";
 const SCOPES: SessionScope[] = ["sessions:read", "sessions:write"];
 
-// 94S-1945: every turn a caller queues records the credential its requester
+// Every turn a caller queues records the credential its requester
 // came in on, beside the requester columns, and the turn read shows both.
 integration("turn requester credential on PostgreSQL", () => {
   let database: TempDatabase;
@@ -240,10 +240,10 @@ integration("turn requester credential on PostgreSQL", () => {
     ]);
   });
 
-  test("an operator key is a service key; AUTH_MODE=none is unauthenticated", async () => {
+  test("an operator key is a service key; a caller without a key row is unauthenticated", async () => {
     const releaseId = await fixtureRelease(db);
     const service = await key(null, "operator", {});
-    const none = callerFor(
+    const unstored = callerFor(
       {
         kind: "api_key",
         id: LEGACY_OWNER,
@@ -262,7 +262,7 @@ integration("turn requester credential on PostgreSQL", () => {
         auth: { method: "service_key" },
       },
     ]);
-    const unauthenticated = await start(none, releaseId);
+    const unauthenticated = await start(unstored, releaseId);
     expect(await recorded(unauthenticated)).toEqual([
       { kind: null, id: null, auth: { method: "unauthenticated" } },
     ]);

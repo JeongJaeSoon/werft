@@ -6,6 +6,7 @@ import {
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import {
+  callerFor,
   createAuthorizationPolicy,
   createSessionService,
   type IdentityStore,
@@ -17,10 +18,12 @@ import {
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { hashWebSessionToken } from "../../auth.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import type { SessionEventWakeup } from "../../session-notifier.ts";
 import { createShutdown } from "../../shutdown.ts";
-import { registerEventRoutes, SSE_KEEPALIVE_MS } from "./events.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
+import { personOf, registerEventRoutes, SSE_KEEPALIVE_MS } from "./events.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/events.test.ts");
 
@@ -47,6 +50,7 @@ const unusedControls: SessionControl = {
 };
 
 const SESSION = "019a0000-0000-7000-8000-000000000001";
+const QUIET_SESSION = "019a0000-0000-7000-8000-000000000002";
 const OWNER = "owner-a";
 const KEY = {
   id: "key-a",
@@ -92,7 +96,10 @@ class FakeStore {
     return async (ownerId, sessionId, query) => {
       this.reads.push(query);
       await this.hold?.(query);
-      if (ownerId !== this.owner || sessionId !== SESSION) return null;
+      if (ownerId !== this.owner) return null;
+      // A session of the owner where nothing ever happens.
+      if (sessionId === QUIET_SESSION) return { items: [], more: false };
+      if (sessionId !== SESSION) return null;
       if (query.after !== undefined && !/^ev_[0-9a-z]+$/.test(query.after)) {
         throw new InvalidCursorError();
       }
@@ -159,10 +166,13 @@ function harness(
     keepaliveMs?: number;
     batchSize?: number;
     batchMaxBytes?: number;
-    maxStreams?: number;
-    maxStreamsPerOwner?: number;
+    concurrentReplays?: number;
+    noLongerRead?: readonly string[];
     stopWaiting?: AbortSignal;
-    logger?: { info(message: string, fields?: object): void; warn(): void };
+    logger?: {
+      info(message: string, fields?: object): void;
+      warn(...line: unknown[]): void;
+    };
     store?: FakeStore;
   } = {},
 ) {
@@ -206,7 +216,6 @@ function harness(
   });
   let handle: ReturnType<typeof registerEventRoutes> | undefined;
   const app = createApiApp({
-    authMode: "none",
     registerRoutes: (router) => {
       handle = registerEventRoutes(router, service, {
         wakeup,
@@ -227,6 +236,10 @@ class FrameReader {
   #buffer = "";
   #frames: Frame[] = [];
   #done = false;
+  // Kept past a timeout, so the chunk it brings is read by the next call.
+  #pending:
+    | ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>
+    | undefined;
 
   constructor(response: Response) {
     if (!response.body) throw new Error("no body");
@@ -238,10 +251,14 @@ class FrameReader {
     while (this.#frames.length === 0 && !this.#done) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error("timed out waiting for a frame");
+      const pending = this.#pending ?? this.#reader.read();
+      this.#pending = pending;
       const chunk = await Promise.race([
-        this.#reader.read(),
-        Bun.sleep(remaining).then(() => ({ done: false, value: undefined })),
+        pending,
+        Bun.sleep(remaining).then(() => null),
       ]);
+      if (chunk === null) continue;
+      this.#pending = undefined;
       if (chunk.done) {
         this.#done = true;
         break;
@@ -293,7 +310,7 @@ function open(
   init: RequestInit = {},
 ) {
   return app.request(`/v1/sessions/${SESSION}/events`, {
-    headers: { "X-Owner-Id": OWNER, ...headers },
+    headers: { Authorization: bearerFor(OWNER), ...headers },
     ...init,
   });
 }
@@ -375,7 +392,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     store.append(event(1));
     const response = await app.request(
       `/v1/sessions/${SESSION.toUpperCase()}/events`,
-      { headers: { "X-Owner-Id": OWNER } },
+      { headers: { Authorization: bearerFor(OWNER) } },
     );
     expect(response.status).toBe(200);
     const frames = new FrameReader(response);
@@ -474,7 +491,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -624,7 +640,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -686,7 +701,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return { ...KEY, scopes };
@@ -769,7 +783,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return revoked ? silent : KEY;
@@ -854,7 +867,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     });
     let handle: ReturnType<typeof registerEventRoutes> | undefined;
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -932,7 +944,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -1010,7 +1021,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     });
     let handle: ReturnType<typeof registerEventRoutes> | undefined;
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           return valid ? KEY : null;
@@ -1087,7 +1097,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         find() {
           lookups += 1;
@@ -1192,7 +1201,6 @@ describe("GET /v1/sessions/{id}/events", () => {
       },
     });
     const app = createApiApp({
-      authMode: "api-key",
       keyStore: {
         async find() {
           lookups += 1;
@@ -1216,33 +1224,325 @@ describe("GET /v1/sessions/{id}/events", () => {
     expect(lookups).toBe(2);
   });
 
-  test("admission caps per owner and per process answer 429 before any read", async () => {
-    const { app, store, handle } = harness({
-      maxStreams: 3,
-      maxStreamsPerOwner: 2,
+  test("a removed stream count setting still set is named in one warning each, never its value", () => {
+    const warned: unknown[][] = [];
+    harness({
+      noLongerRead: ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"],
+      logger: {
+        info() {},
+        warn: (...line: unknown[]) => warned.push(line),
+      },
     });
+    expect(warned).toEqual([
+      ["SSE_MAX_STREAMS is no longer read; remove it"],
+      ["SSE_MAX_STREAMS_PER_OWNER is no longer read; remove it"],
+    ]);
+  });
+
+  test("a person's ninth stream opens and the one that sent its last event longest ago rests", async () => {
+    const { app, store, wakeup, handle } = harness();
     store.append(event(1));
     const controllers: AbortController[] = [];
-    const openFor = async (owner: string) => {
+    const openOn = async (
+      session: string,
+      headers: Record<string, string> = {},
+    ) => {
       const controller = new AbortController();
       controllers.push(controller);
-      return open(app, { "X-Owner-Id": owner }, { signal: controller.signal });
+      const response = await app.request(`/v1/sessions/${session}/events`, {
+        headers: { Authorization: bearerFor(OWNER), ...headers },
+        signal: controller.signal,
+      });
+      expect(response.status).toBe(200);
+      return new FrameReader(response);
     };
-    expect((await openFor(OWNER)).status).toBe(200);
-    expect((await openFor(OWNER)).status).toBe(200);
-    const reads = store.reads.length;
-    const third = await openFor(OWNER);
-    expect(third.status).toBe(429);
-    expect(third.headers.get("Retry-After")).toBe("15");
-    expect(apiErrorResponseSchema.parse(await third.json()).error.code).toBe(
-      "RATE_LIMITED",
+    // Opened first, and the only one an event reaches later.
+    const busy = await openOn(SESSION, { "Last-Event-ID": "ev_1" });
+    await Bun.sleep(2);
+    // Opened after it, and never sends anything.
+    const idlest = await openOn(QUIET_SESSION);
+    await Bun.sleep(2);
+    const quiet: FrameReader[] = [];
+    for (let i = 3; i <= 8; i += 1) quiet.push(await openOn(QUIET_SESSION));
+    await Bun.sleep(2);
+    store.append(event(2));
+    wakeup.notify(SESSION);
+    expect((await busy.next())?.id).toBe("ev_2");
+    expect(handle.activeStreams()).toBe(8);
+
+    const ninth = await openOn(SESSION);
+    expect((await ninth.next())?.id).toBe("ev_1");
+    expect(await idlest.next()).toEqual({ comment: "rested" });
+    expect(await idlest.ended()).toBe(true);
+    for (let i = 0; i < 100 && handle.activeStreams() > 8; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle.activeStreams()).toBe(8);
+    // The others stay open: the next event reaches the first and the ninth.
+    store.append(event(3));
+    wakeup.notify(SESSION);
+    expect((await busy.next())?.id).toBe("ev_3");
+    expect((await ninth.next())?.id).toBe("ev_2");
+    expect((await ninth.next())?.id).toBe("ev_3");
+    await expect(quiet[0]?.next(50)).rejects.toThrow("timed out");
+    for (const controller of controllers) controller.abort();
+    for (let i = 0; i < 100 && handle.activeStreams() > 0; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle.activeStreams()).toBe(0);
+  });
+
+  test("a rested stream reopened with its last id gets what came meanwhile, once and in order", async () => {
+    const { app, store } = harness();
+    store.append(event(1));
+    const controllers: AbortController[] = [];
+    const openAfter = async (lastEventId?: string) => {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const response = await open(
+        app,
+        lastEventId === undefined ? {} : { "Last-Event-ID": lastEventId },
+        { signal: controller.signal },
+      );
+      expect(response.status).toBe(200);
+      return new FrameReader(response);
+    };
+    const first = await openAfter();
+    expect((await first.next())?.id).toBe("ev_1");
+    for (let i = 2; i <= 9; i += 1) await openAfter("ev_1");
+    expect(await first.next()).toEqual({ comment: "rested" });
+    expect(await first.ended()).toBe(true);
+
+    store.append(event(2), event(3), event(4));
+    const back = await openAfter("ev_1");
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i += 1) ids.push((await back.next())?.id ?? "");
+    expect(ids).toEqual(["ev_2", "ev_3", "ev_4"]);
+    await expect(back.next(100)).rejects.toThrow("timed out");
+    for (const controller of controllers) controller.abort();
+  });
+
+  test("another person of the same workspace opening a ninth stream rests one of theirs, never mine", async () => {
+    // Two people signed in to the same workspace.
+    const workspaceId = crypto.randomUUID();
+    const logins = new Map<string, ResolvedWebSession>();
+    const signIn = (displayName: string) => {
+      const token = crypto.randomUUID();
+      logins.set(Buffer.from(hashWebSessionToken(token)).toString("hex"), {
+        sessionId: crypto.randomUUID(),
+        userId: crypto.randomUUID(),
+        email: `${displayName.toLowerCase()}@example.com`,
+        displayName,
+        locale: null,
+        workspaceId,
+        role: "admin",
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      });
+      return `${WEB_SESSION_COOKIE_NAME}=${token}`;
+    };
+    const identity = {
+      resolveWebSession: async (tokenHash: Uint8Array) =>
+        logins.get(Buffer.from(tokenHash).toString("hex")) ?? null,
+      renewWebSession: async () => null,
+    } as unknown as IdentityStore;
+    const read = new FakeStore().reader();
+    const service = {
+      readEvents: (
+        _caller: unknown,
+        sessionId: string,
+        query: ReadEventsQuery,
+      ) => read(OWNER, sessionId, query),
+    } as unknown as SessionService;
+    let handle: ReturnType<typeof registerEventRoutes> | undefined;
+    const app = createApiApp({
+      identity,
+      keyStore: { find: async () => null },
+      registerRoutes: (router) => {
+        handle = registerEventRoutes(router, service, {
+          wakeup: new FakeWakeup(),
+          logger: { info() {}, warn() {} },
+        });
+      },
+    });
+    const mine = signIn("Ana");
+    const theirs = signIn("Ben");
+    const controllers: AbortController[] = [];
+    const openAs = async (cookie: string) => {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const response = await app.request(
+        `/v1/sessions/${QUIET_SESSION}/events`,
+        { headers: { Cookie: cookie }, signal: controller.signal },
+      );
+      expect(response.status).toBe(200);
+      return new FrameReader(response);
+    };
+    // Mine are opened first, so any count across the workspace would pick
+    // one of them to rest.
+    const myStreams: FrameReader[] = [];
+    for (let i = 0; i < 8; i += 1) myStreams.push(await openAs(mine));
+    const theirStreams: FrameReader[] = [];
+    for (let i = 0; i < 9; i += 1) theirStreams.push(await openAs(theirs));
+
+    expect(await theirStreams[0]?.next()).toEqual({ comment: "rested" });
+    expect(await theirStreams[0]?.ended()).toBe(true);
+    for (let i = 0; i < 100 && (handle?.activeStreams() ?? 0) > 16; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle?.activeStreams()).toBe(16);
+    for (const stream of myStreams) {
+      await expect(stream.next(30)).rejects.toThrow("timed out");
+    }
+    for (const stream of theirStreams.slice(1)) {
+      await expect(stream.next(30)).rejects.toThrow("timed out");
+    }
+    for (const controller of controllers) controller.abort();
+  });
+
+  test("a stream put to rest while its first page is read ends as rested, not 401", async () => {
+    const { app, store, handle } = harness();
+    store.append(event(1));
+    let releaseRead: (() => void) | undefined;
+    store.hold = () => {
+      if (releaseRead !== undefined) return undefined;
+      return new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+    };
+    const controllers: AbortController[] = [];
+    const first = new AbortController();
+    controllers.push(first);
+    const pending = open(app, {}, { signal: first.signal });
+    for (let i = 0; i < 100 && releaseRead === undefined; i += 1) {
+      await Bun.sleep(5);
+    }
+    // Eight more of the same person's: the one still reading is the idlest.
+    for (let i = 0; i < 8; i += 1) {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const response = await app.request(
+        `/v1/sessions/${QUIET_SESSION}/events`,
+        {
+          headers: { Authorization: bearerFor(OWNER) },
+          signal: controller.signal,
+        },
+      );
+      expect(response.status).toBe(200);
+    }
+    releaseRead?.();
+    const response = await pending;
+    expect(response.status).toBe(200);
+    const frames = new FrameReader(response);
+    expect(await frames.next()).toEqual({ comment: "rested" });
+    expect(await frames.ended()).toBe(true);
+    for (const controller of controllers) controller.abort();
+    for (let i = 0; i < 100 && handle.activeStreams() > 0; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle.activeStreams()).toBe(0);
+  });
+
+  test("a closed stream leaves its person's count: eight open after a close rest none, a ninth rests the idlest", async () => {
+    const { app, handle } = harness();
+    const controllers: AbortController[] = [];
+    const openQuiet = async () => {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const response = await app.request(
+        `/v1/sessions/${QUIET_SESSION}/events`,
+        {
+          headers: { Authorization: bearerFor(OWNER) },
+          signal: controller.signal,
+        },
+      );
+      expect(response.status).toBe(200);
+      return new FrameReader(response);
+    };
+    const streams: FrameReader[] = [];
+    for (let i = 0; i < 8; i += 1) streams.push(await openQuiet());
+    // The newest closes, not the idlest: only a count that still held it
+    // would rest someone when the next one opens.
+    controllers[7]?.abort();
+    for (let i = 0; i < 100 && handle.activeStreams() > 7; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle.activeStreams()).toBe(7);
+
+    await openQuiet();
+    for (const stream of streams.slice(0, 7)) {
+      await expect(stream.next(30)).rejects.toThrow("timed out");
+    }
+
+    await openQuiet();
+    expect(await streams[0]?.next()).toEqual({ comment: "rested" });
+    expect(await streams[0]?.ended()).toBe(true);
+    for (let i = 0; i < 100 && handle.activeStreams() > 8; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle.activeStreams()).toBe(8);
+    for (const controller of controllers) controller.abort();
+  });
+
+  test("a first page refused with 404 gives its replay place back: 33 unknown sessions later a stream still opens", async () => {
+    const { app, store } = harness();
+    store.append(event(1));
+    // One more than the 32 replay places.
+    for (let i = 0; i < 33; i += 1) {
+      const refused = await Promise.race([
+        app.request(`/v1/sessions/${crypto.randomUUID()}/events`, {
+          headers: { Authorization: bearerFor(OWNER) },
+        }),
+        Bun.sleep(1_000).then(() => null),
+      ]);
+      expect(refused?.status).toBe(404);
+    }
+    const controller = new AbortController();
+    const response = await Promise.race([
+      open(app, {}, { signal: controller.signal }),
+      Bun.sleep(1_000).then(() => null),
+    ]);
+    expect(response?.status).toBe(200);
+    if (response) {
+      const frames = new FrameReader(response);
+      expect((await frames.next())?.id).toBe("ev_1");
+    }
+    controller.abort();
+  });
+
+  test("replays wait their place: no more pages are read at once than there are places, and every stream reaches the end", async () => {
+    const { app, store, handle } = harness({
+      concurrentReplays: 2,
+      batchSize: 1,
+    });
+    for (let i = 1; i <= 5; i += 1) store.append(event(i));
+    let reading = 0;
+    let most = 0;
+    store.hold = async () => {
+      reading += 1;
+      most = Math.max(most, reading);
+      await Bun.sleep(5);
+      reading -= 1;
+    };
+    const controllers = Array.from({ length: 6 }, () => new AbortController());
+    const responses = await Promise.all(
+      controllers.map((controller) =>
+        open(app, {}, { signal: controller.signal }),
+      ),
     );
-    expect(store.reads).toHaveLength(reads);
-    // Another owner still gets the last process-wide slot, then nothing.
-    store.owner = "owner-b";
-    expect((await openFor("owner-b")).status).toBe(200);
-    expect((await openFor("owner-b")).status).toBe(429);
-    expect(handle.activeStreams()).toBe(3);
+    const received = await Promise.all(
+      responses.map(async (response) => {
+        expect(response.status).toBe(200);
+        const frames = new FrameReader(response);
+        const ids: string[] = [];
+        for (let i = 0; i < 5; i += 1)
+          ids.push((await frames.next())?.id ?? "");
+        return ids;
+      }),
+    );
+    for (const ids of received) {
+      expect(ids).toEqual(["ev_1", "ev_2", "ev_3", "ev_4", "ev_5"]);
+    }
+    expect(most).toBe(2);
     for (const controller of controllers) controller.abort();
     for (let i = 0; i < 100 && handle.activeStreams() > 0; i += 1) {
       await Bun.sleep(5);
@@ -1283,7 +1583,7 @@ describe("GET /v1/sessions/{id}/events", () => {
   test("answers 404 for a session of another owner", async () => {
     const { app, store } = harness();
     store.append(event(1));
-    const response = await open(app, { "X-Owner-Id": "owner-b" });
+    const response = await open(app, { Authorization: bearerFor("owner-b") });
     expect(response.status).toBe(404);
     expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
       "NOT_FOUND",
@@ -1428,7 +1728,7 @@ describe("GET /v1/sessions/{id}/events on shutdown", () => {
       const frames = new FrameReader(
         await fetch(
           `http://127.0.0.1:${server.port}/v1/sessions/${SESSION}/events`,
-          { headers: { "X-Owner-Id": OWNER } },
+          { headers: { Authorization: bearerFor(OWNER) } },
         ),
       );
       expect((await frames.next())?.id).toBe("ev_1");
@@ -1500,7 +1800,6 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
       ) => read(OWNER, sessionId, query),
     } as unknown as SessionService;
     const app = createApiApp({
-      authMode: "api-key",
       identity,
       keyStore: { find: async () => null },
       registerRoutes: (router) => {
@@ -1526,9 +1825,15 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
     };
   }
 
+  // The cookie alone: `open` would add a key, which authenticates first.
+  const openSignedIn = (app: ReturnType<typeof createApiApp>, cookie: string) =>
+    app.request(`/v1/sessions/${SESSION}/events`, {
+      headers: { Cookie: cookie },
+    });
+
   test("a wake for its sign-in holds every frame until the re-check answers; a no ends the stream with none sent", async () => {
     const { app, store, wakeup, login, waitFor, answers, cookie } = signedIn();
-    const response = await open(app, { Cookie: cookie });
+    const response = await openSignedIn(app, cookie);
     expect(response.status).toBe(200);
     const frames = new FrameReader(response);
     await waitFor(() =>
@@ -1548,7 +1853,7 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
 
   test("a wake whose re-check says yes lets the held frame out and keeps watching the sign-in", async () => {
     const { app, store, wakeup, login, waitFor, answers, cookie } = signedIn();
-    const frames = new FrameReader(await open(app, { Cookie: cookie }));
+    const frames = new FrameReader(await openSignedIn(app, cookie));
     await waitFor(() =>
       wakeup.waiters.some((item) => item.sessionId === login.sessionId),
     );
@@ -1573,7 +1878,7 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
     // The timed check first starts at half a keepalive.
     const { app, store, wakeup, login, waitFor, answers, cookie } =
       signedIn(1_000);
-    const frames = new FrameReader(await open(app, { Cookie: cookie }));
+    const frames = new FrameReader(await openSignedIn(app, cookie));
     await waitFor(() => answers.length === 1, 400);
     // The sign-in ends and a check after it starts, while the first is out.
     wakeup.notify(login.sessionId);
@@ -1587,5 +1892,52 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
 
     answers[1]?.(false);
     expect(await frames.ended()).toBe(true);
+  });
+});
+
+describe("personOf", () => {
+  test("streams count per person, not per workspace, and an agent's key on its own", () => {
+    const workspaceId = crypto.randomUUID();
+    const ana = crypto.randomUUID();
+    const ben = crypto.randomUUID();
+    const signedIn = (id: string) =>
+      callerFor(
+        {
+          kind: "user",
+          id,
+          workspace_id: workspaceId,
+          role: "admin",
+          scopes: ["sessions:read"],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      );
+    const key = (id: string) => ({
+      kind: "api_key" as const,
+      id,
+      owner_id: workspaceId,
+      workspace_id: workspaceId,
+      scopes: ["sessions:read" as const],
+    });
+    // The partition the old count used is the same for both.
+    expect(signedIn(ana).ownerId).toBe(signedIn(ben).ownerId);
+    expect(personOf(signedIn(ana))).not.toBe(personOf(signedIn(ben)));
+    const personalKey = crypto.randomUUID();
+    expect(
+      personOf(
+        callerFor(key(personalKey), { kind: "api" }, crypto.randomUUID(), {
+          creatorId: ana,
+        }),
+      ),
+    ).toBe(personOf(signedIn(ana)));
+    const agentKey = crypto.randomUUID();
+    expect(
+      personOf(
+        callerFor(key(agentKey), { kind: "api" }, crypto.randomUUID(), {
+          creatorId: ana,
+          agentId: crypto.randomUUID(),
+        }),
+      ),
+    ).toBe(`key:${agentKey}`);
   });
 });

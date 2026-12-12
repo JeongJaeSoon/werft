@@ -1023,22 +1023,18 @@ integration("API server on PostgreSQL", () => {
     "refuses to start on API settings that used to become defaults, naming each",
     async () => {
       const refused = await refusedStart({
-        AUTH_MODE: "none",
-        EGRESS_AUTHORIZER_PORT: "0",
-        EGRESS_AUTHORIZER_TOKEN: "t".repeat(32),
         HEARTBEAT_TTL_SEC: "10",
         LOG_LEVEL: "inf0",
-        SSE_MAX_STREAMS: "25O",
+        SSE_REPLAY_MAX_BYTES: "25O",
       });
       expect(refused.exitCode, refused.stderr).not.toBe(0);
       expect(refused.stderr).toContain(
         "Refusing to start: API settings are invalid",
       );
       for (const name of [
-        "AUTH_MODE=none",
         "HEARTBEAT_TTL_SEC",
         "LOG_LEVEL",
-        "SSE_MAX_STREAMS",
+        "SSE_REPLAY_MAX_BYTES",
       ]) {
         expect(refused.stderr).toContain(name);
       }

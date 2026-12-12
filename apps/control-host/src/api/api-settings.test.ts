@@ -19,8 +19,6 @@ type ListedSetting =
   | { name: string; kind: "header" };
 
 const LISTED: readonly ListedSetting[] = [
-  { name: "SSE_MAX_STREAMS", kind: "integer", min: 1 },
-  { name: "SSE_MAX_STREAMS_PER_OWNER", kind: "integer", min: 1 },
   { name: "SSE_REPLAY_MAX_BYTES", kind: "integer", min: 1 },
   {
     name: "LOGIN_ACCOUNT_FAILURE_LIMIT",
@@ -310,7 +308,7 @@ const OLD_REPRODUCTIONS: [SettingValue[]][] = [
   [
     [
       {
-        name: "SSE_MAX_STREAMS",
+        name: "SSE_REPLAY_MAX_BYTES",
         value: "25O",
         form: "letter in digits",
         refused: true,
@@ -320,7 +318,7 @@ const OLD_REPRODUCTIONS: [SettingValue[]][] = [
   [
     [
       {
-        name: "SSE_MAX_STREAMS",
+        name: "SSE_REPLAY_MAX_BYTES",
         value: "0",
         form: "under the minimum",
         refused: true,
@@ -330,7 +328,7 @@ const OLD_REPRODUCTIONS: [SettingValue[]][] = [
   [
     [
       {
-        name: "SSE_MAX_STREAMS_PER_OWNER",
+        name: "SSE_REPLAY_MAX_BYTES",
         value: "-8",
         form: "negative",
         refused: true,
@@ -521,19 +519,32 @@ describe("apiSettingsFromEnv", () => {
     );
   });
 
+  test("the removed stream count settings start the API, passed on by name alone", () => {
+    const environment = {
+      SSE_MAX_STREAMS: "25O",
+      SSE_MAX_STREAMS_PER_OWNER: "16",
+    };
+    expect(apiSettingsProblems(environment)).toEqual([]);
+    expect(apiSettingsFromEnv(environment)).toEqual({
+      ...apiSettingsFromEnv({}),
+      sse: { noLongerRead: ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"] },
+    });
+    expect(apiSettingsFromEnv({ SSE_REPLAY_MAX_BYTES: "1" }).sse).toEqual({
+      batchMaxBytes: 1,
+    });
+  });
+
   test("reads what is set", () => {
     expect(
       apiSettingsFromEnv({
         HEARTBEAT_TTL_SEC: "45",
         LOG_LEVEL: "debug",
-        SSE_MAX_STREAMS: "512",
-        SSE_MAX_STREAMS_PER_OWNER: "16",
         SSE_REPLAY_MAX_BYTES: "65536",
       }),
     ).toEqual({
       leaseTtlMs: 45_000,
       logLevel: "debug",
-      sse: { batchMaxBytes: 65_536, maxStreams: 512, maxStreamsPerOwner: 16 },
+      sse: { batchMaxBytes: 65_536 },
       signIn: {
         rules: {
           accountFailures: { limit: 5, windowMs: 900_000 },
@@ -575,23 +586,9 @@ describe("apiSettingsFromEnv", () => {
     });
   });
 
-  test("AUTH_MODE=none is refused where workers can reach the API", () => {
-    expect(() =>
-      apiSettingsFromEnv({ AUTH_MODE: "none", EGRESS_AUTHORIZER_PORT: "3100" }),
-    ).toThrow("AUTH_MODE=none cannot run with the egress authorizer on");
-    // Without the authorizer no worker reaches a provider, so none do run.
-    expect(apiSettingsFromEnv({ AUTH_MODE: "none" }).leaseTtlMs).toBe(30_000);
-    expect(
-      apiSettingsFromEnv({
-        AUTH_MODE: "api-key",
-        EGRESS_AUTHORIZER_PORT: "3100",
-      }).leaseTtlMs,
-    ).toBe(30_000);
-  });
-
   test("names every problem at once", () => {
     const environment = {
-      SSE_MAX_STREAMS: "25O",
+      SSE_REPLAY_MAX_BYTES: "25O",
       LOG_LEVEL: "loud",
     };
     let thrown: unknown;
@@ -603,7 +600,7 @@ describe("apiSettingsFromEnv", () => {
     expect(thrown).toBeInstanceOf(ApiSettingsError);
     expect(apiSettingsProblems(environment)).toEqual([
       'LOG_LEVEL must be one of debug|info|warn|error, got "loud"',
-      "SSE_MAX_STREAMS must be a positive integer",
+      "SSE_REPLAY_MAX_BYTES must be a positive integer",
     ]);
     expect(apiSettingsProblems({})).toEqual([]);
   });

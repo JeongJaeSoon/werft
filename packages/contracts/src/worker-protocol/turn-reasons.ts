@@ -9,9 +9,9 @@ export const TURN_BUDGET_EXCEEDED_REASON = "budget_exceeded";
 export const TURN_WORKSPACE_QUOTA_EXCEEDED_REASON = "workspace_quota_exceeded";
 
 /**
- * The terminal reason of a turn its worker cut at the call one past
- * `WORKER_MAX_TURN_TOOL_CALLS`. Only the turn ends: the session takes its
- * next input as after any failed turn.
+ * The terminal reason of a turn a worker of an earlier release cut for its
+ * tool call count. No worker ends a turn with it now; it is kept so those
+ * turns still read and show as they did.
  */
 export const TURN_TOOL_CALL_LIMIT_REASON = "tool_call_limit";
 

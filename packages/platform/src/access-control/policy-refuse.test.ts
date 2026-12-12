@@ -3,7 +3,7 @@ import type { AuthorizationRequest } from "@werft-ai/contracts";
 import { createAuthorizationPolicy } from "./policy.ts";
 import type { DecisionEntry } from "./ports/decision-log.ts";
 
-// 94S-2538: a refusal decided before the policy is kept as its own deny.
+// A refusal decided before the policy is kept as its own deny.
 
 const request: AuthorizationRequest = {
   subject: {

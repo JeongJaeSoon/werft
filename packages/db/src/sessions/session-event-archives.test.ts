@@ -377,6 +377,12 @@ describe("session event archiving", () => {
       );
     expect(flat(withTail)).toHaveLength(340);
     expect(flat(fromLastArchived)).toEqual(flat(withTail).slice(300));
+    // A stream resumed from an event inside the archive goes on through the
+    // archive's rest into the table's tail, nothing missed or repeated.
+    const insideArchive = archivedPages.flatMap((page) => page.items)[149]?.id;
+    expect(flat(await allPages(id, store, insideArchive))).toEqual(
+      flat(withTail).slice(150),
+    );
 
     await client.query(
       `UPDATE sessions SET last_turn_at = now() - interval '200 days' WHERE id = $1`,
@@ -463,6 +469,40 @@ describe("session event archiving", () => {
         ),
       ).toEqual([]);
     }
+  });
+
+  test("leaves a session deleted as long unused, or being purged, as it is, and archives one restored", async () => {
+    await projectionsCaughtUp();
+    const deleted = await session();
+    const purging = await session();
+    const restored = await session();
+    for (const [id, state] of [
+      [deleted, "deleted"],
+      [purging, "purging"],
+      [restored, "restored"],
+    ] as const) {
+      await seedEvents(id, 20);
+      await client.query(
+        `INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+           last_used_at, notified_at, slack_notice, deleted_at, purge_after,
+           purge_claimed_at, restored_at)
+         VALUES ($1, $2, gen_random_uuid(), 30, now(), now(), 'sent', now(),
+           now(), now(), now())`,
+        [id, state],
+      );
+    }
+
+    const store = memoryBucket();
+    expect(await archive(store)).toMatchObject({ sessions: 1, events: 20 });
+
+    // No object is written for a session whose purge may already have
+    // listed what it owns.
+    expect([...store.objects.keys()]).toEqual([
+      expect.stringContaining(`${SESSION_ARCHIVE_PREFIX}${restored}/`),
+    ]);
+    expect(await eventRows(deleted)).toHaveLength(20);
+    expect(await eventRows(purging)).toHaveLength(20);
+    expect(await eventRows(restored)).toEqual([]);
   });
 
   test("a dry run counts what would move and changes nothing; zero days does nothing at all", async () => {
@@ -704,5 +744,95 @@ describe("archived event cache", () => {
     await cache.lines(chunk("b", 2));
     await cache.lines(chunk("a", 1));
     expect(reads).toEqual(["a", "a", "b"]);
+  });
+});
+
+describe("one turn's events", () => {
+  /** Turn 2's calls, between turn 1's events: `count` Read calls. */
+  async function seedSecondTurn(sessionId: string, count: number) {
+    await client.query(
+      `INSERT INTO events (session_id, type, payload, turn_id, attempt_id,
+                           source_sequence, occurred_at)
+       SELECT $1, 'tool_use',
+              jsonb_build_object('type', 'assistant', 'message',
+                jsonb_build_object('content', jsonb_build_array(jsonb_build_object(
+                  'type', 'tool_use', 'id', 't2-' || e, 'name', 'Read',
+                  'input', jsonb_build_object('file_path', 'f' || e))))),
+              (SELECT id FROM turns WHERE session_id = $1 AND sequence = 2),
+              'att2-' || $1, e,
+              now() - interval '250 days' + e * interval '1 second'
+       FROM generate_series(1, $2::int) e`,
+      [sessionId, count],
+    );
+  }
+
+  /** Every page of the turn's events, as the tool call lines read them. */
+  async function turnPages(
+    sessionId: string,
+    turnId: string,
+    store?: ArchiveObjectStore,
+  ) {
+    const items = [];
+    let after: string | undefined;
+    for (;;) {
+      const page = await reader(store).readEvents(OWNER, sessionId, {
+        ...(after === undefined ? {} : { after }),
+        limit: 4,
+        maxBytes: 9_000,
+        turnId,
+      });
+      if (!page) return null;
+      items.push(...page.items);
+      const last = page.items.at(-1);
+      if (!page.more || last === undefined) break;
+      after = last.id;
+    }
+    return items;
+  }
+
+  test("a page holds the turn's events alone, the same from the table and from the archive", async () => {
+    await projectionsCaughtUp();
+    const id = await session();
+    await seedEvents(id, 60);
+    await seedSecondTurn(id, 9);
+    await seedEvents(id, 60, 61);
+    const stored = await rows<{ id: string; sequence: number | null }>(
+      `SELECT e.id::text AS id, t.sequence FROM events e
+       LEFT JOIN turns t ON t.id = e.turn_id
+       WHERE e.session_id = $1 ORDER BY e.id`,
+      [id],
+    );
+    const idsOf = (sequence: number) =>
+      stored
+        .filter((row) => row.sequence === sequence)
+        .map((row) => encodeEventCursor(Number(row.id)));
+
+    const second = await turnPages(id, "2");
+    const first = await turnPages(id, "1");
+    expect(second?.map((frame) => frame.id)).toEqual(idsOf(2));
+    expect(second?.every((frame) => frame.data.turn_id === "2")).toBe(true);
+    expect(first?.map((frame) => frame.id)).toEqual(idsOf(1));
+    expect(idsOf(2)).toHaveLength(9);
+    expect(idsOf(1).length).toBeGreaterThan(80);
+
+    const store = memoryBucket();
+    expect((await archive(store)).events).toBe(stored.length);
+    expect(await eventRows(id)).toEqual([]);
+    expect(JSON.stringify(await turnPages(id, "2", store))).toBe(
+      JSON.stringify(second),
+    );
+    expect(JSON.stringify(await turnPages(id, "1", store))).toBe(
+      JSON.stringify(first),
+    );
+  });
+
+  test("a turn the session does not have reads as nothing to see", async () => {
+    const id = await session();
+    await seedEvents(id, 5);
+    for (const turnId of ["3", "0", "x"]) {
+      expect(await turnPages(id, turnId)).toBeNull();
+    }
+    const other = await session();
+    expect(await turnPages(other, "1")).toEqual([]);
   });
 });

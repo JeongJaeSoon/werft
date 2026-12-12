@@ -126,6 +126,7 @@ import {
   SecretKey,
   type SessionCatalog,
   SessionServiceError,
+  type StoredSourceSet,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
@@ -455,6 +456,8 @@ async function deliver(
     eventId?: string;
     // As intake reads a stop word; left out, as an older image wrote it.
     stopWord?: true;
+    // The events request's traceparent; left out, as an older image wrote it.
+    traceContext?: string;
   } = {},
 ) {
   eventCounter += 1;
@@ -478,6 +481,9 @@ async function deliver(
         ? null
         : slackConversationKey(fixture.slackAppId, event),
     ...(options.stopWord ? { stopWord: true } : {}),
+    ...(options.traceContext === undefined
+      ? {}
+      : { traceContext: options.traceContext }),
   });
 }
 
@@ -628,6 +634,7 @@ async function claimSideBySide(
           (install) =>
             install.appId === row.appId && install.teamId === row.teamId,
         )?.status ?? null,
+      traceContext: row.traceContext,
     }));
 }
 
@@ -891,6 +898,35 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     )) as unknown as { rows: { session_link_id: string; due: boolean }[] };
     expect(due).toEqual([{ session_link_id: link?.id ?? "", due: true }]);
     expect(notices).toEqual([]);
+  });
+
+  test("each turn keeps its event row's traceparent as its trace context; a row recorded with none makes a turn with none", async () => {
+    const fixture = await agentInSlack();
+    const { handle } = handler();
+    const traceparent = () =>
+      `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+    const opening = traceparent();
+    const third = traceparent();
+    await deliver(fixture, mention("100.000100"), { traceContext: opening });
+    // An older image's row: no trace context.
+    await deliver(fixture, message("100.000200", { thread_ts: "100.000100" }));
+    await deliver(fixture, message("100.000300", { thread_ts: "100.000100" }), {
+      traceContext: third,
+    });
+    expect(await drain(handle)).toMatchObject({ processed: 3 });
+
+    const [session] = await sessionsOf(fixture);
+    expect(
+      await db
+        .select({ sequence: turns.sequence, traceContext: turns.traceContext })
+        .from(turns)
+        .where(eq(turns.sessionId, session?.id ?? ""))
+        .orderBy(asc(turns.sequence)),
+    ).toEqual([
+      { sequence: 1, traceContext: opening },
+      { sequence: 2, traceContext: null },
+      { sequence: 3, traceContext: third },
+    ]);
   });
 
   test("a mention asks Slack conversations.info once: the channel's kind and whether it is shared come in one answer, and the binding records it", async () => {
@@ -4611,6 +4647,41 @@ describe.each(ENGINES)(
       expect(await conversationRepliesOf(fixture)).toEqual([]);
     });
 
+    const spawnedWith = async (traceContext?: string) => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(
+        fixture,
+        mention("100.000100"),
+        traceContext === undefined ? {} : { traceContext },
+      );
+      await drain(handler().handle);
+      const turn = await spawnDecided();
+      expect(await endings()).toMatchObject({ ended: 1, spawned: 1 });
+      const [kept] = await db
+        .select({ traceContext: schema.conversationTurns.traceContext })
+        .from(schema.conversationTurns)
+        .where(eq(schema.conversationTurns.id, turn.turn_id));
+      const [session, ...others] = await sessionsOf(fixture);
+      expect(others).toEqual([]);
+      const [first] = await db
+        .select({ traceContext: turns.traceContext })
+        .from(turns)
+        .where(eq(turns.sessionId, session?.id ?? ""));
+      return { turn: kept?.traceContext, task: first?.traceContext };
+    };
+
+    test("a mention ending in spawn_task hands its event row's traceparent through its turn to the task's first turn", async () => {
+      const traceContext = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+      expect(await spawnedWith(traceContext)).toEqual({
+        turn: traceContext,
+        task: traceContext,
+      });
+    });
+
+    test("a mention whose event row has no traceparent, as an older image wrote it, opens its task with none", async () => {
+      expect(await spawnedWith()).toEqual({ turn: null, task: null });
+    });
+
     test("a mention in an approved private channel ending in spawn_task opens a private_channel task, its share written with it", async () => {
       const fixture = await agentInSlack("main", {
         rollout: "on",
@@ -6449,7 +6520,10 @@ describe.each(ENGINES)(
           .sort(),
       ).toEqual(["100.000150", "100.000200"]);
       expect(await endings()).toMatchObject({ routed: 1 });
-      const handed = (await taskTurns(task))[1]?.sources;
+      const handed = (await taskTurns(task))[1]?.sources as
+        | StoredSourceSet
+        | null
+        | undefined;
       const handedTs = [
         ...(handed?.direct ?? []),
         ...(handed?.inherited ?? []),
@@ -6485,7 +6559,10 @@ describe.each(ENGINES)(
       expect(await endings()).toMatchObject({ spawned: 1 });
       const link = (await links()).find((row) => row.threadId === "100.000100");
       if (!link?.sessionId) throw new Error("no task");
-      const first = (await taskTurns(link.sessionId))[0]?.sources;
+      const first = (await taskTurns(link.sessionId))[0]?.sources as
+        | StoredSourceSet
+        | null
+        | undefined;
       expect(
         [...(first?.direct ?? []), ...(first?.inherited ?? [])]
           .map((key) => key.ts)
@@ -14677,6 +14754,111 @@ describe.each(ENGINES)(
       );
     });
 
+    describe("work paused for heavy token use (T14)", () => {
+      const OVER_BUDGET =
+        "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.";
+      /** Paused at ten million tokens, its spend `costUsd` (the limit is 25). */
+      const tokenPaused = async (
+        sessionId: string,
+        state: { admission?: "paused" | "pausing"; costUsd?: number } = {},
+      ) =>
+        db
+          .update(sessions)
+          .set({
+            admissionState: state.admission ?? "paused",
+            pauseReason: "heavy_token_use",
+            unmetered: true,
+            providerTokens: 10_000_000,
+            tokenPauseBase: 10_000_000,
+            costUsd: state.costUsd ?? 0,
+          })
+          .where(eq(sessions.id, sessionId));
+
+      test("an unmentioned reply is no turn and wakes nothing: its thread is told once a pause that a line carries it on", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await tokenPaused(sessionId);
+        await deliver(fixture, reply(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        await deliver(fixture, reply(2, "anyone there?"));
+        await drain(handle);
+        expect(await told(fixture)).toEqual([
+          inThread(
+            "This work has used a lot of tokens. Reply here to keep going.",
+          ),
+        ]);
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect((await rowOf(sessionId)).admission).toBe("paused");
+      });
+
+      test("a person's mention within its limits wakes it and is its next turn: resuming, and no line", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await tokenPaused(sessionId);
+        await deliver(fixture, call(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        expect((await rowOf(sessionId)).admission).toBe("resuming");
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "and the next step",
+        ]);
+        expect(await told(fixture)).toEqual([]);
+      });
+
+      test("an allowed bot's mention is kept as its turn and wakes nothing: still paused, and no line", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await allowBots(fixture, [REVIEW_BOT]);
+        await tokenPaused(sessionId);
+        await deliver(fixture, botMention(at(1), { thread_ts: THREAD }));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        expect((await rowOf(sessionId)).admission).toBe("paused");
+        expect(await messagesOf(sessionId)).toHaveLength(2);
+        expect(await told(fixture)).toEqual([]);
+      });
+
+      test("past its cost limit a person's mention is kept and wakes nothing; they are told why, alone, once a pause however often they call", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await tokenPaused(sessionId, { costUsd: 30 });
+        await deliver(fixture, call(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        await deliver(fixture, call(2, "please go on"));
+        await drain(handle);
+        expect((await rowOf(sessionId)).admission).toBe("paused");
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "and the next step",
+          "please go on",
+        ]);
+        expect(await told(fixture)).toEqual([alone(OVER_BUDGET)]);
+      });
+
+      test("while the pause still drains a person's mention past the limit only waits: kept, and no line", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await tokenPaused(sessionId, { admission: "pausing", costUsd: 30 });
+        await deliver(fixture, call(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        expect((await rowOf(sessionId)).admission).toBe("pausing");
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "and the next step",
+        ]);
+        expect(await told(fixture)).toEqual([]);
+      });
+    });
+
     test("a mention of stopped work a resume cannot bring back (no checkpoint) is told, with no turn", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await db
@@ -14918,9 +15100,12 @@ describe.each(ENGINES)(
         .from(schema.turns)
         .where(eq(schema.turns.sessionId, sessionId))
         .orderBy(asc(schema.turns.sequence));
-      expect(
-        (carriedTurn?.sources?.direct ?? []).map((source) => source.ts).sort(),
-      ).toEqual([at(1), at(2), at(4)]);
+      const kept = carriedTurn?.sources as StoredSourceSet | null | undefined;
+      expect((kept?.direct ?? []).map((source) => source.ts).sort()).toEqual([
+        at(1),
+        at(2),
+        at(4),
+      ]);
 
       slack.threads.get(SLACK_THREAD)?.push({
         ts: at(5),
@@ -15467,6 +15652,168 @@ describe.each(ENGINES)(
       expect(stopNow).toBeNull();
       expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
       expect(await told(fixture)).toEqual([inThread(LINES.workStopped)]);
+    });
+
+    // A session the cleanup hides: its thread's posts reach no
+    // turn of any kind; the thread is told once a deletion.
+    const PURGE_AFTER = "2026-12-20T09:30:41.500Z";
+    const UNTIL =
+      "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
+    /** Hidden as the cleanup's deletion hides it; the line it is told. */
+    const hide = async (
+      sessionId: string,
+      state: "deleted" | "purging" = "deleted",
+    ) => {
+      await db.execute(sql`
+        INSERT INTO session_cleanups (session_id, state, notice_id,
+          period_days, last_used_at, notified_at, slack_notice,
+          notice_settled_at, delete_after, deleted_at, purge_after,
+          purge_claimed_at)
+        VALUES (${sessionId}::uuid, ${state}, ${randomUUID()}::uuid, 30,
+          now(), now(), 'sent', now(), now(), now(), ${PURGE_AFTER}::timestamptz,
+          ${state === "purging" ? sql`now()` : sql`NULL`})`);
+      const [row] = await db
+        .select({ task: sessions.taskClosing })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      return inThread(
+        (row?.task == null
+          ? LINES.cleanupHiddenSession
+          : LINES.cleanupHiddenTask
+        ).replace("{time}", UNTIL),
+      );
+    };
+    const restore = (sessionId: string) =>
+      db.execute(sql`
+        UPDATE session_cleanups SET state = 'restored', restored_at = now()
+        WHERE session_id = ${sessionId}::uuid`);
+    /** What a conversation turn has of the agent's threads. */
+    const conversationRows = async () => ({
+      queued: await db
+        .select({
+          unanswered: schema.conversationTurnQueue.inputUnansweredAt,
+        })
+        .from(schema.conversationTurnQueue),
+      turns: (
+        await db
+          .select({ id: schema.conversationTurns.id })
+          .from(schema.conversationTurns)
+      ).length,
+    });
+
+    const mentionHeardByNone = async (work: "open" | "closed") => {
+      const { fixture, handle, sessionId } = await workThread();
+      if (work === "closed") {
+        await db
+          .update(sessions)
+          .set({ admissionState: "closed" })
+          .where(eq(sessions.id, sessionId));
+        await db.execute(sql`
+          UPDATE session_links SET closed_at = now(),
+            closed_reason = 'completed'
+          WHERE session_id = ${sessionId}::uuid`);
+      }
+      const line = await hide(sessionId);
+      const before = await conversationRows();
+      await deliver(fixture, call(1, "and the next step"));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      const after = await conversationRows();
+      expect(after).toEqual(before);
+      expect(after.queued.filter((row) => row.unanswered !== null)).toEqual([]);
+      expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+      expect(await judgments()).toEqual([]);
+      expect(await told(fixture)).toEqual([line]);
+    };
+
+    test("a mention in a hidden session's thread leaves no unanswered mark and makes no turn (work open)", async () => {
+      await mentionHeardByNone("open");
+    });
+
+    test("a mention in a hidden session's thread leaves no unanswered mark and makes no turn (work closed)", async () => {
+      await mentionHeardByNone("closed");
+    });
+
+    test("two posts in a hidden session's thread get one line, marked from the earlier", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      const line = await hide(sessionId);
+      await deliver(fixture, reply(2, "ignore the lint job"));
+      await drain(handle);
+      await deliver(fixture, call(1, "are you there?"));
+      await drain(handle);
+      expect(await told(fixture)).toEqual([line]);
+      const marks = (
+        await db
+          .select({ body: schema.slackOutbox.body })
+          .from(schema.slackOutbox)
+          .where(eq(schema.slackOutbox.sessionId, sessionId))
+      ).map((row) => [
+        row.body.held_from_ts,
+        row.body.held_turns,
+        row.body.held_kind,
+      ]);
+      expect(marks).toEqual([[at(1), 1, "hidden"]]);
+      expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+    });
+
+    test("a mention in the thread of a session being purged is told the same line, and makes no turn", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      const line = await hide(sessionId, "purging");
+      await deliver(fixture, call(1, "and the next step"));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      expect(await told(fixture)).toEqual([line]);
+      expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+      expect(await judgments()).toEqual([]);
+    });
+
+    test.each([
+      ["muted", sql`muted = true`],
+      ["told of no turns", sql`report_mode = 'none'`],
+    ])(
+      "the thread of a hidden session, %s, is told the line once, and the line is claimed",
+      async (_how, silenced) => {
+        const { fixture, handle, sessionId } = await workThread();
+        await db.execute(sql`
+        UPDATE session_links SET ${silenced}
+        WHERE session_id = ${sessionId}::uuid`);
+        const line = await hide(sessionId);
+        await deliver(fixture, call(1, "and the next step"));
+        await drain(handle);
+        await deliver(fixture, reply(2, "anyone there?"));
+        await drain(handle);
+        expect(await told(fixture)).toEqual([line]);
+        const claimed = await schema
+          .createPostgresSlackOutboxStore(db)
+          .claim({ limit: 10, leaseMs: 60_000 });
+        expect(claimed.map((row) => row.kind)).toEqual(["failure_notice"]);
+      },
+    );
+
+    test("the first turn after a restore reads the posts from the hidden days again from Slack, the mentions among them", async () => {
+      // No wait for M1: the work takes its replies as before.
+      const { fixture, handle, sessionId } = await workThread({ waitMs: 0 });
+      await hide(sessionId);
+      await deliver(fixture, reply(1, "the staging one is flaky"));
+      await drain(handle);
+      await deliver(fixture, call(2, "are you there?"));
+      await drain(handle);
+      await restore(sessionId);
+      slack.threads.set(SLACK_THREAD, [
+        ROOT,
+        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
+        { ts: at(2), user: PERSON, text: `<@${BOT_USER}> are you there?` },
+        { ts: at(3), user: PERSON, text: `<@${BOT_USER}> carry on` },
+      ]);
+      await deliver(fixture, call(3, "carry on"));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      const [, turn] = await messagesOf(sessionId);
+      expect(turn).toBe(
+        withHeld("carry on", [
+          { ts: at(1), body: "the staging one is flaky" },
+          { ts: at(2), body: `<@${BOT_USER}> are you there?` },
+        ]).text,
+      );
+      expect(turn).toContain(": the staging one is flaky");
+      expect(turn).toContain(`: <@${BOT_USER}> are you there?`);
     });
   },
 );

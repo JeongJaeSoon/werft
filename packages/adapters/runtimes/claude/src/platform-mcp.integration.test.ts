@@ -143,8 +143,6 @@ describe("a platform MCP server against the actual SDK", () => {
     expect(calls).toBe(1);
   }, 90_000);
 
-  // Unlike the Codex engine, which tells the model of a server only once it
-  // shows a tool of it.
   test("a server with nothing to serve yet still has its instructions with the model", async () => {
     const { requests } = await turn({ bare: true });
     expect(requests).toHaveLength(1);

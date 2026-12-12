@@ -30,7 +30,6 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { StoredSourceSet } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -67,6 +66,17 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { attempts } from "./schema-executions.ts";
+
+/**
+ * As much of a turn's stored source set as the session runtime knows: its
+ * two lists and the overflow mark. The conversations side owns the keys and
+ * reads them with `isStoredSourceSet`.
+ */
+type TurnSourceSet = {
+  direct: unknown[];
+  inherited: unknown[];
+  overflow?: true | undefined;
+};
 
 /**
  * Installation settings an owner keeps in the console, one row per key. A
@@ -272,6 +282,12 @@ export const sessions = pgTable(
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()
       .default(0),
+    // provider_tokens when the session was last paused for heavy token use,
+    // written as that pause opens, not when it is lifted: a session that
+    // counts no cost pauses again once it has used that many more since.
+    tokenPauseBase: bigint("token_pause_base", { mode: "number" })
+      .notNull()
+      .default(0),
     // Whether the last status event the stream carries about input said
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
@@ -306,7 +322,9 @@ export const sessions = pgTable(
     // launch's, so a claim never moves a session to another pool.
     partition: text().notNull().default("default"),
     // Why the session is pausing or paused when the system, not a person,
-    // asked: 'awaiting_input' is a park on unanswered requests. Null for a
+    // asked: 'awaiting_input' is a park on unanswered requests,
+    // 'heavy_token_use' a session that counts no cost using another
+    // UNMETERED_PAUSE_EVERY_TOKENS since token_pause_base. Null for a
     // person's pause. A trigger (migration await_park) clears it whenever
     // admission_state leaves pausing and paused, on every write path.
     pauseReason: text("pause_reason"),
@@ -349,17 +367,18 @@ export const sessions = pgTable(
     // run rules applied. Nothing writes or reads it any more; kept with the
     // rows written then.
     engineSettingsStart: jsonb("engine_settings_start").$type<unknown>(),
-    // The user variables the session took when it was accepted
-    // (`envStartSchema`). A plain entry keeps its value so claims, retries and
-    // restores replay it; a trigger drops the values when the session closes.
-    // Null on a session that declared no variable.
+    // The user variables an older build copied into the session at accept
+    // (`{entries, skipped, captured_at}`). Nothing writes or hands one out any
+    // more; the memory masking reads its plain values, and a trigger at close
+    // and the purge after ENV_START_RETENTION_MS drop them. Null on a session
+    // that took none.
     envStart: jsonb("env_start").$type<unknown>(),
     extensions: jsonb("extensions").$type<unknown>(),
     // The run configs (`RuntimeConfig[]`, newest first, at most
     // MAX_RESTORE_CONFIGS) the session's checkpoints were made under before
-    // its model moved. A claim offers them as restore_runtime_configs, so an
-    // older checkpoint still hashes to a digest a worker can match. Null
-    // while the session ran one config only.
+    // it was pinned to another config (`earlierConfigs`). A claim offers them
+    // as restore_runtime_configs, so an older checkpoint still hashes to a
+    // digest a worker can match. Null while the session ran one config only.
     legacyRuntimeConfigs: jsonb("legacy_runtime_configs").$type<unknown>(),
     // The people whose personal memory this session has read. Only its owner
     // may share or hand it over, and what it produces carries them as taint.
@@ -577,7 +596,7 @@ export const turns = pgTable(
     callerLimitDigest: text("caller_limit_digest"),
     // What the turn came from (`StoredSourceSet`): Slack places and input
     // ids, never text. Null for none and before 0324.
-    sources: jsonb().$type<StoredSourceSet>(),
+    sources: jsonb().$type<TurnSourceSet>(),
     // How the agent's memory folder reaches this turn (`MEMORY_ACCESS_VALUES`),
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.

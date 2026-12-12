@@ -4,7 +4,7 @@ name: main failure
 # the commit list: its pull request is already merged, and main-push-run.yml
 # looks for runs that are missing, not for red ones. This opens an issue, or
 # appends to the open one, naming the commit, its pull request and the failed
-# jobs. It reverts nothing. The daily conformance run gets an issue of its own.
+# jobs. It reverts nothing. The daily suite runs get an issue of their own.
 #
 # workflow_run reads this file from the default branch, so a pull request
 # cannot change what runs here. No concurrency group: a second pending run
@@ -58,12 +58,14 @@ jobs:
           .github/scripts/upsert-ci-issue.sh ci-main-failure \
             "CI: a push run on main failed" body.md
 
-  # The daily conformance run (conformance-daily.yml): a manual CI run whose
-  # actor is github-actions[bot], also when a person re-runs it or starts the
-  # scheduler by hand. The actor does not name the workflow that dispatched:
-  # conformance-daily.yml is the only one that dispatches CI with the token, and
-  # another would land in this issue too. Its own issue; it holds no merge or queue.
-  conformance-daily:
+  # The daily suite runs (daily-suites.yml): a manual CI run whose actor is
+  # github-actions[bot], also when a person re-runs it or starts the scheduler
+  # by hand. The actor does not name the workflow that dispatched:
+  # daily-suites.yml is the only one that dispatches CI with the token, and
+  # another would land in this issue too. Its own issue, under the label the
+  # daily conformance run had before the other suites joined it; it holds no
+  # merge or queue.
+  daily-suites:
     if: >-
       github.event.workflow_run.name == 'CI'
       && github.event.workflow_run.event == 'workflow_dispatch'
@@ -82,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Open or update the daily conformance failure issue
+      - name: Open or update the daily suite failure issue
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -90,12 +92,19 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           .github/scripts/main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md
+          # The suite of each failed job line, `- [<job>](<url>)`: one a line.
+          suites=$(sed -nE 's/^- \[(conformance|e2e|quickstart|workspace-quota)[] (].*/\1/p' main.md | sort -u)
           {
             echo "<!-- ci-conformance-daily-failure -->"
-            echo "The daily conformance run on main's head (conformance-daily.yml) did not pass. Reproduce with \`gh workflow run ci.yml --ref main -f only=conformance\`."
+            echo "A daily suite run on main's head (daily-suites.yml) did not pass."
+            echo
+            for suite in $suites; do
+              echo "- failed: \`${suite}\`; reproduce with \`gh workflow run ci.yml --ref main -f only=${suite}\`"
+            done
+            [ -n "$suites" ] || echo "- failed: no suite job listed; see the failed jobs below"
             echo
             # The body's own marker line names the push-run signal.
             sed 1d main.md
           } >body.md
           .github/scripts/upsert-ci-issue.sh ci-conformance-daily-failure \
-            "CI: daily conformance failed on main" body.md
+            "CI: a daily suite failed on main" body.md

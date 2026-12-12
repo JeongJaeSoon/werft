@@ -106,7 +106,7 @@ export type SummaryFoldWrite =
 
 /**
  * Where a fold holds and writes the summary it folds; it reads it through
- * the context assembler (summaryFoldContexts, G1).
+ * the context assembler (summaryFoldContexts).
  */
 export interface SummaryFoldStore {
   /**

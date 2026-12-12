@@ -44,6 +44,7 @@ import {
   findingText,
   gateFindingsOf,
   isGateIssue,
+  issuesOf,
 } from "./skill-repositories-data.ts";
 import {
   MODE_LABEL,
@@ -317,21 +318,6 @@ export function skillRefusalText(
 }
 
 const ISSUES_SHOWN = 5;
-
-export type SkillIssue = { path: string; code: string; message: string };
-
-export function issuesOf(error: ApiError): SkillIssue[] {
-  const issues = (error.details as { issues?: unknown } | null)?.issues;
-  if (!Array.isArray(issues)) return [];
-  return issues.filter((issue: unknown): issue is SkillIssue => {
-    const fields = issue as Partial<Record<keyof SkillIssue, unknown>> | null;
-    return (
-      typeof fields?.path === "string" &&
-      typeof fields.code === "string" &&
-      typeof fields.message === "string"
-    );
-  });
-}
 
 function registeredText(t: Translate, answer: RegisterSkillResponse): string {
   const vars = {

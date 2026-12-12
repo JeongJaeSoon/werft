@@ -23,6 +23,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 
 type EventRow = {
   kind: TimelineEventKind;
@@ -64,8 +65,9 @@ const turnOutcome = sql`CASE t.status WHEN 'completed' THEN 'succeeded' WHEN 'in
 /**
  * The sessions an event may come from: the reader sees the session as the
  * session list shows it, it is no preview, and it was not asked for in a
- * private channel or a DM. Those are left out for every reader, a member of
- * the channel and an admin too: the home timeline shows none of them.
+ * private channel or a DM, and the cleanup of unused sessions did not hide it.
+ * Those are left out for every reader, a member of the channel and an admin
+ * too: the home timeline shows none of them.
  */
 function sessionsShown(
   db: Database,
@@ -75,6 +77,7 @@ function sessionsShown(
   return sql`${sessions.workspaceId} = ${window.workspaceId}::uuid
     AND NOT ${sessions.preview}
     AND ${sessionVisibleTo(db, window.viewer)}
+    AND NOT ${sessionCleanedUp(sessions.id)}
     AND NOT ${behindPrivateChannel}
     AND NOT ${places.linkedOutsidePublicChannel(sql`${sessions.id}`)}
     AND NOT ${places.conversationIsDm(sql`${sessions.parentConversationId}`)}
