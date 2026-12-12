@@ -15,11 +15,11 @@ import {
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
 import {
   answerSurfaceOf,
   createPostgresPendingRequests,
 } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 /**
  * A posted card's request as stored, for its redraw: in the card's own
