@@ -2182,3 +2182,86 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     });
   }
 });
+
+describe("updateAgent without a release, when the store answers stale", () => {
+  // A save that never ends would starve the timer behind the test timeout, so
+  // the store itself gives up on a call far beyond any sane retry.
+  const RUNAWAY = 25;
+
+  /**
+   * `movedBy`: the revision the first stale answer moves; null moves none. The
+   * second answer is stale too, so only a read that differs from the first
+   * keeps the save going; the third is the one that lands.
+   */
+  function staleStore(
+    movedBy: null | "behavior_revision" | "activation_revision",
+  ) {
+    const memory = memoryStore();
+    let behavior = 0;
+    let activation = -1;
+    const calls = { update: 0 };
+    const store: AgentStore = {
+      ...memory.store,
+      get: async () => ({
+        ...detail,
+        behavior_revision: behavior,
+        agent: { ...detail.agent, activation_revision: activation },
+      }),
+      update: async () => {
+        calls.update += 1;
+        if (calls.update > RUNAWAY) throw new Error("the save never ended");
+        if (movedBy !== null && calls.update === 1) {
+          if (movedBy === "behavior_revision") behavior = 1;
+          else activation = 0;
+        }
+        return movedBy === null || calls.update < 3
+          ? { outcome: "stale" }
+          : { outcome: "updated", detail, saved: null };
+      },
+    };
+    return { store, calls };
+  }
+
+  test("stale on an agent read unchanged ends in a conflict, not a loop", async () => {
+    const { store, calls } = staleStore(null);
+    const error = await serviceOver(store)
+      .updateAgent(owner, AGENT, { name: "x" })
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(SessionServiceError);
+    const conflict = error as SessionServiceError;
+    expect({
+      code: conflict.code,
+      status: API_ERROR_DEFINITIONS[conflict.code].status,
+      message: conflict.message,
+      details: conflict.details,
+    }).toEqual({
+      code: "REVISION_CONFLICT",
+      status: 409,
+      message:
+        "The save is out of date and the agent has not changed since; try the save again",
+      details: null,
+    });
+    expect(calls.update).toBe(2);
+  }, 2000);
+
+  test("stale, then only behavior_revision changed, saves again", async () => {
+    const { store, calls } = staleStore("behavior_revision");
+    const answer = await serviceOver(store).updateAgent(owner, AGENT, {
+      name: "x",
+    });
+    expect(answer.release.status).toBe("unchanged");
+    expect(calls.update).toBe(3);
+  }, 2000);
+
+  test("stale, then only activation_revision changed, saves again", async () => {
+    const { store, calls } = staleStore("activation_revision");
+    const answer = await serviceOver(store).updateAgent(owner, AGENT, {
+      name: "x",
+    });
+    expect(answer.release.status).toBe("unchanged");
+    expect(calls.update).toBe(3);
+  }, 2000);
+});

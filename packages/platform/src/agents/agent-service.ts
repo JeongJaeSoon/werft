@@ -823,6 +823,7 @@ export function createAgentService(deps: {
     };
     const asked =
       fields.card !== undefined || fields.connection_id !== undefined;
+    let staleOn: string | undefined;
     for (let attempt = 1; ; attempt++) {
       const record = await store.get(caller.ownerId, agentId);
       if (!record) throw NOT_FOUND();
@@ -870,7 +871,18 @@ export function createAgentService(deps: {
             ...nothing,
             version_id: versionOfCard(result.detail, fields.card),
           });
-        if (result.outcome === "stale") continue;
+        if (result.outcome === "stale") {
+          // The two revisions are what the store judges a save stale by: read
+          // again unchanged, asking again gets the same answer.
+          const revisions = `${record.behavior_revision}:${record.agent.activation_revision}`;
+          if (revisions === staleOn)
+            throw new SessionServiceError(
+              "REVISION_CONFLICT",
+              "The save is out of date and the agent has not changed since; try the save again",
+            );
+          staleOn = revisions;
+          continue;
+        }
         // An outcome the store does not name is taken as a lost right.
         throw OUTRANKED();
       }
