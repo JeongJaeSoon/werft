@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
   CONNECTION_ENDPOINT_DEFAULTS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
@@ -575,16 +576,12 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ]);
       // Unhealthy alone never restarts a container; the loop exits instead.
       expect(service?.restart).toBe("unless-stopped");
-      // Compose's defaults are the loop's own, so neither drifts alone.
-      for (const [suffix, value] of [
-        ["INTERVAL_SEC", loop.intervalSec],
-        ["PASS_TIMEOUT_SEC", loop.passTimeoutSec],
-        ["MAX_CONSECUTIVE_FAILURES", loop.maxConsecutiveFailures],
-        ["HEALTH_STALE_SEC", loop.healthStaleSec],
-      ] as const) {
-        const name = `${loop.prefix}_${suffix}`;
-        expect(service?.environment?.[name]).toBe(`$` + `{${name}:-${value}}`);
-      }
+      // The loop's timers are code values: compose passes none of them.
+      expect(
+        REMOVED_TIMER_SETTINGS.filter(
+          (name) => service?.environment?.[name] !== undefined,
+        ),
+      ).toEqual([]);
       // Docker waits for the pass in flight to stop before killing the loop.
       const graceSeconds = Number(
         String(service?.stop_grace_period).match(/^(\d+)s$/)?.[1],
@@ -892,10 +889,8 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(script).toContain("apps/control-host/src/cli/checkpoint-gc.ts");
     expect(script).toContain("apps/control-host/src/cli/session-archive.ts");
     // A restart keeps the weekly slot instead of starting a fresh week.
-    expect(script).toMatch(/% \$\$\{MAINTENANCE_INTERVAL_SEC\}/);
-    expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toEndWith(
-      ":-604800}",
-    );
+    expect(script).toContain("$$(( 604800 - $$(date +%s) % 604800 ))");
+    expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toBeUndefined();
     // The archive's days and dry run are the console's; migrate carries a
     // value set the old way in, and a blank one is unset.
     for (const key of [
