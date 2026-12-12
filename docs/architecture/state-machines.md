@@ -220,7 +220,7 @@ HTTP 답(202와 409)은 `apps/control-host/src/api/sessions.integration.test.ts`
 - pass가 늦으면 지금 단계 하나만 보내고 건너뛴 단계는 보내지 않는다. `parked`는 아직 보내지 않았으면 함께 보낸다.
 - 받는 사람은 승인자 표(`approversOf`)가 그 자리에서 답할 수 있다고 한 사람 가운데 요청자와 그 에이전트의 관리자다. 둘 다 아닌 작업 공간 관리자는 받지 않는다. 요청자이면서 관리자인 사람은 요청자로 한 번 받는다.
 - 요청자는 세션의 Slack 스레드가 있으면 그 스레드에 한 줄을 받고, 없으면 연결된 Slack 계정으로 DM(`approval_dm`)을 받는다. 에이전트 관리자는 DM으로 받는다. 연결된 Slack 계정이 없는 사람에게는 Slack으로 보내지 않는다. 비공개 채널 자리의 DM은 채널 멤버 캐시가 멤버라고 확인한 사람에게만 간다.
-- 줄은 묶음의 가장 이른 만료를 Slack 날짜로 적어 받는 사람의 시간대로 보이고, 그때까지 답이 없으면 거절로 본다고 말한다. `parked`와 `last` 줄은 작업이 열려 있어 이어 말할 수 있다고 덧붙이며, 이어 말할 곳은 요청한 자리로 나뉜다. Slack(공개·비공개 채널, DM)에서 한 요청은 같은 스레드, 콘솔·API·예약 실행은 웹의 세션이다(`approvalWaitText`, `packages/contracts/src/access-control/slack-notices.ts`. 시험은 `slack-notices.test.ts`의 `approvalWaitText`).
+- 줄은 묶음의 가장 이른 만료를 Slack 날짜로 적어 받는 사람의 시간대로 보이고, 그때까지 답이 없으면 거절로 본다고 말한다. `parked`와 `last` 줄은 작업이 열려 있어 이어 말할 수 있다고 덧붙이며, 이어 말할 곳은 요청한 자리로 나뉜다. Slack(공개·비공개 채널, DM)에서 한 요청은 같은 스레드, 콘솔·API·예약 실행은 웹의 세션이다(`approvalWaitText`, `packages/contracts/src/domain/slack-notices.ts`. 시험은 `slack-notices.test.ts`의 `approvalWaitText`).
 - 관리자 홈 '지금 할 일'의 멈춘 세션 건수(`parked_wait_count`, `agentSummaries`)는 보는 사람이 관리하는 에이전트의 세션 가운데 그 묶음을 보는 사람이 승인할 수 있는 것만 센다. 판정은 알림 받는 사람을 정하는 `approversOf`와 같다. 그래서 Slack DM에서 한 요청은 요청자에게만 세고, 비공개 채널에서 한 요청은 아무에게도 세지 않는다. 비공개 채널의 멤버는 Slack에 물어야 알 수 있는데(멤버 캐시는 TTL 동안만 남는다) 홈을 그릴 때는 묻지 않기 때문이다. 시험은 `packages/db/src/approval-reminders.test.ts`의 `a request asked in %s counts for the agent's admins who may approve it there, and no other`(콘솔, 공개 채널, 비공개 채널, DM)다.
 - 한 사람은 한 단계를 한 번만 받는다. dedupe 키는 `approval_wait:<turn 행 id>:<단계>:<사람>`이고, 스레드 줄은 `:<link id>`를 더한다.
 - 보내기 직전(outbox claim)에 묶음이 아직 열려 있는지(답 없는 park 요청이 남았는지)와 세션이 `paused(awaiting_input)`인지 다시 본다. DM은 받는 사람이 아직 그 작업 공간의 활성 사용자인지, 그 Slack 계정 연결이 살아 있는지, 요청자이거나 아직 에이전트 관리자인지도 본다. 하나라도 아니면 보내지 않고 `not_addressed`로 닫는다.
@@ -239,7 +239,7 @@ HTTP 답(202와 409)은 `apps/control-host/src/api/sessions.integration.test.ts`
 | 모든 요청에 답한 뒤 다음 단계 | 쓰지 않고, 아직 보내지 않은 행은 `not_addressed`로 닫는다 | 같은 파일의 `an answer to every request: no later stage is told, and a row not yet sent is closed unsent` |
 | 사람이 resume했거나 직접 pause한 세션에 알림 | 쓰지 않고, 아직 보내지 않은 행은 닫는다 | 같은 파일의 `a person who took the pause over (resumed, or paused it themselves) stops the reminders` |
 | 관리자 자리를 잃었거나 Slack 연결을 끊은 사람에게 이미 쓴 DM | 보내지 않는다 | 같은 파일의 `an admin who is the agent's admin no more, or unlinked the account, is not sent the DM written before` |
-| 다른 kind의 행이 Slack 사용자 id를 채널로 | 거절한다 | 같은 파일의 `an approval wait's DM may name a Slack user as its channel; no other kind may`, `packages/contracts/src/access-control/slack-outbox-channel.test.ts`의 `refuses a Slack user id as the channel, but for an approval wait's direct message` |
+| 다른 kind의 행이 Slack 사용자 id를 채널로 | 거절한다 | 같은 파일의 `an approval wait's DM may name a Slack user as its channel; no other kind may`, `packages/contracts/src/surface/slack/slack-outbox-channel.test.ts`의 `refuses a Slack user id as the channel, but for an approval wait's direct message` |
 
 요청을 만드는 것은 둘이다.
 
