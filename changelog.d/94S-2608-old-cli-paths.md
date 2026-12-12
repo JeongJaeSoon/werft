@@ -1,6 +1,6 @@
 ### 운영자가 할 일
 
-- **운영자 CLI의 옛 경로 `apps/control-host/src/api/<명령>.ts`를 지운다. 옛 경로로 부르던 스크립트, cron, runbook, 고쳐 쓴 Compose 파일과 Helm 값은 이 릴리스에서 깨지니 새 경로로 바꾼다**(JeongJaeSoon/werft#3140에서 예고한 일). 명령의 인자와 동작은 그대로이고, 경로의 `api/`만 `cli/`로 바뀐다. 옛 경로에서 `bun run`이나 `bun`으로 돌리면 파일이 없다는 오류가 난다.
+- **운영자 CLI의 옛 경로 `apps/control-host/src/api/<명령>.ts`를 지운다. 옛 경로로 부르던 스크립트, cron, runbook, 고쳐 쓴 Compose 파일과 Helm 값은 이 릴리스에서 깨지니 새 경로로 바꾼다**(JeongJaeSoon/werft#3209, JeongJaeSoon/werft#3140에서 예고한 일). 명령의 인자와 동작은 그대로이고, 경로의 `api/`만 `cli/`로 바뀐다. 옛 경로에서 `bun run`이나 `bun`으로 돌리면 파일이 없다는 오류가 난다.
   - 바뀌는 경로 16개는 다음과 같다. 앞에 오는 `apps/control-host/src/`는 생략했다. 같은 이름의 `cli/` 파일이 새 경로다.
   | 옛 경로 | 새 경로 |
   | --- | --- |
