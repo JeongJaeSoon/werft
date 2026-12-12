@@ -47,6 +47,11 @@ describe("다른 언어의 불러오는 중 표시", () => {
       placeholders: 1,
     },
     {
+      path: "/settings/workspace/network-access",
+      reads: ["GET /v1/workspace/egress-destinations", "GET /v1/agents"],
+      placeholders: 1,
+    },
+    {
       path: "/settings/workspace/login",
       reads: ["GET /v1/login-providers", "GET /v1/login-settings"],
       placeholders: 2,
