@@ -11,7 +11,7 @@ The egress proxy asks this list about every connection to an address that is not
 
 ## Who changes it
 
-A workspace admin signed in to the console reads, adds and removes addresses with their own session. Other members and API keys get 403.
+A workspace admin signed in to the console reads, adds and removes addresses with their own session. Other members and API keys get 403. An agent's admins read only the addresses that apply to their agent (see [Agent detail](#agent-detail) below).
 
 ## Console screen
 
@@ -43,6 +43,22 @@ Send the address to `POST /v1/workspace/egress-destinations`.
 
 - `GET /v1/workspace/egress-destinations`: the whole workspace's addresses first, then each agent's, by host and port.
 - `DELETE /v1/workspace/egress-destinations/{id}`: removes that row and leaves a receipt (`remove_egress_destination`). Another workspace's id is 404.
+
+## Refused addresses
+
+The addresses refused because they are not listed are read folded into one line per agent and `host:port`. Each line has when it was first and last refused and the number of recorded turns it was refused in. An address refused many times within one turn counts once. When the same attempt is refused the same address again within 5 seconds of an earlier refusal's answer, the egress proxy remembers that refusal and answers it without asking, so it is recorded once. The turn count and the last refused time therefore go by what was recorded, and may be lower or earlier than the turns actually refused. The latest refused line comes first, 50 lines a page (up to 100 with `limit`), and `next_cursor` reads the next page. Only the host and port are kept, never a path. A line goes once its last refusal is past the workspace's audit retention period.
+
+- The **Refused addresses** tab of the console's Allowed addresses screen, `GET /v1/workspace/egress-denials`: every agent's lines in the workspace. A line of sessions that ran without an agent has `agent_id` null. Admins only; other members get 403.
+- `GET /v1/agents/{id}/egress-denials`: that agent's lines alone. Admins and the agent's admins read them. An agent this workspace does not have, or a deleted one, is 404.
+
+API keys read neither.
+
+## Agent detail
+
+The Access tab of an agent's detail shows **Allowed addresses** and **Refused addresses**, read only. Only those who manage the agent (admins and the agent's admins) see them.
+
+- Allowed addresses are read with `GET /v1/agents/{id}/egress-destinations`: the whole workspace's addresses and the agent's own. Another agent's addresses do not appear. It is read only from a signed-in console session; API keys get 403. Changing them is still the workspace admins' Allowed addresses screen.
+- Refused addresses are the one-agent read above.
 
 ## Read next
 

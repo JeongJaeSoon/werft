@@ -404,3 +404,77 @@ describe("허용 주소 화면", () => {
     await waitFor(() => expect(document.activeElement === opener).toBe(true));
   });
 });
+
+describe("막힌 주소 탭", () => {
+  const DENIALS = "/v1/workspace/egress-denials";
+  const line = (
+    agentId: string | null,
+    host: string,
+    port: number,
+    turns: number,
+  ) => ({
+    agent_id: agentId,
+    host,
+    port,
+    first_denied_at: AT,
+    last_denied_at: "2026-12-02T09:00:00.000Z",
+    denied_turns: turns,
+  });
+  const denialReads = <C extends Call>(calls: readonly C[]) =>
+    calls.filter((call) => call.method === "GET" && call.path === DENIALS);
+
+  test("에이전트와 주소마다 한 줄: 에이전트 이름, 막힌 turn 수, 다음 쪽은 더 보기로 읽는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([PUBLIC]),
+      [`GET ${DENIALS}`]: (request: Request) =>
+        new URL(request.url).searchParams.get("cursor") === "next"
+          ? json(200, {
+              items: [line(null, "loose.example.com", 443, 1)],
+              next_cursor: null,
+            })
+          : json(200, {
+              items: [line(AGENT, "fd00::15", 8443, 3)],
+              next_cursor: "next",
+            }),
+    });
+    await list();
+    expect(denialReads(api.calls)).toEqual([]);
+    const user = await setupUser();
+    await user.click(screen.getByRole("tab", { name: "막힌 주소" }));
+    const rows = await screen.findByRole("list", { name: "막힌 주소" });
+    await waitFor(() =>
+      expect(rows.textContent).toContain("에이전트: backend-fixer"),
+    );
+    expect(rows.textContent).toContain("[fd00::15]:8443");
+    expect(rows.textContent).toContain("turn 3개에서 막힘");
+    await user.click(screen.getByRole("button", { name: "더 보기" }));
+    expect(
+      await within(rows).findByText("loose.example.com:443"),
+    ).toBeDefined();
+    expect(rows.textContent).toContain("에이전트 없는 세션");
+    expect(denialReads(api.calls).map((call) => call.search)).toEqual([
+      "",
+      "?cursor=next",
+    ]);
+  });
+
+  test("막힌 주소가 없으면 그렇다고 쓴다", async () => {
+    renderAt(PAGE, {
+      ...routes([PUBLIC]),
+      [`GET ${DENIALS}`]: () => json(200, { items: [], next_cursor: null }),
+    });
+    await list();
+    const user = await setupUser();
+    await user.click(screen.getByRole("tab", { name: "막힌 주소" }));
+    expect(await screen.findByText("막힌 주소가 없습니다.")).toBeDefined();
+  });
+
+  test("[보안] workspace.manage가 없는 member는 막힌 주소도 읽지 않는다", async () => {
+    const { api } = renderAt(PAGE, routes([PUBLIC], memberMe()));
+    expect(
+      await screen.findByText("이 화면을 볼 권한이 없습니다"),
+    ).toBeDefined();
+    expect(screen.queryByRole("tab", { name: "막힌 주소" })).toBe(null);
+    expect(denialReads(api.calls)).toEqual([]);
+  });
+});
