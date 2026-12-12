@@ -21,11 +21,11 @@ import {
   DEFAULT_EXCHANGE_TIMEOUT_MS,
   DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
   DEFAULT_MAX_EXCHANGES,
-  DEFAULT_MAX_EXCHANGES_PER_CLIENT,
   DEFAULT_REGRANT_GRACE_MS,
   DEFAULT_REGRANT_INTERVAL_MS,
   DEFAULT_UNDECIDED_HOLD_MS,
   DEFAULT_USAGE_REPORT_BACKOFF_MS,
+  EGRESS_EXCHANGES_AT_ONCE,
   LEDGER_TIMEOUT_MS,
   MAX_ERROR_BODY_BYTES,
   MAX_OBJECT_BODY_BYTES,
@@ -251,6 +251,7 @@ export {
   DEFAULT_AUTHORIZE_TIMEOUT_MS,
   DEFAULT_CREDENTIAL_PORT,
   DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
+  EGRESS_EXCHANGES_AT_ONCE,
 } from "./credential-constants.ts";
 export {
   addressKeys,
@@ -424,8 +425,7 @@ export function startCredentialProxy(
   // away; only the wait room in all is, as the forward proxy's is.
   const clientSlots = createAdmission({
     total: Number.POSITIVE_INFINITY,
-    perClient:
-      options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
+    perClient: options.maxExchangesPerClient ?? EGRESS_EXCHANGES_AT_ONCE,
     waitRoom: options.waitRoom ?? connectionsFor(openFileLimitAtStart()),
   });
   const idleSeconds = options.idleSeconds ?? UNAUTHORIZED_IDLE_SECONDS;
