@@ -1,10 +1,20 @@
 import {
   BEFORE_INPUT_TURN_REASONS,
   CUT_OFF_TURN_REASONS,
+  LOST_WORKER_TURN_REASONS,
   type SessionAttention,
 } from "@werft-ai/contracts";
-import { WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/platform";
-import { and, eq, gt, inArray, isNotNull, max, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  max,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   checkpoints,
@@ -92,6 +102,20 @@ export async function contextCoverage(
 }
 
 /**
+ * `column` is none of `values`, a null column included: one IS DISTINCT FROM
+ * per value, joined by AND without parentheses, so it belongs in an AND chain.
+ */
+export function distinctFromEach(
+  column: SQLWrapper,
+  values: readonly string[],
+): SQL {
+  return sql.join(
+    values.map((value) => sql`${column} IS DISTINCT FROM ${value}`),
+    sql` AND `,
+  );
+}
+
+/**
  * Whether a turn after `sequence` ran, the way contextCoverage counts one:
  * what a context reset there did not write off.
  */
@@ -109,7 +133,7 @@ export async function ranAfter(
         gt(turns.sequence, sequence),
         inArray(turns.status, RAN_TURN_STATUSES),
         isNotNull(turns.deliveryStartedAt),
-        sql`${turns.terminalReason} IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}`,
+        distinctFromEach(turns.terminalReason, LOST_WORKER_TURN_REASONS),
         sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
           BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
           sql`, `,

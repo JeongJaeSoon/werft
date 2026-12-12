@@ -146,6 +146,93 @@ const SELF_REVIEW = () =>
     { reason_code: "self_review" },
   );
 
+// What each refusal a skill write answers becomes, whichever write answered
+// it. Not here: `archived` (archiving answers it when it succeeds),
+// `baseline_changed` (an upload's is a bug, an approval's a conflict), and
+// what names the skill: `blocked` and an upload's name refusals.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  bundle_not_found: NOT_FOUND,
+  agent_not_found: NOT_FOUND,
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+  self_review: SELF_REVIEW,
+  gate_unavailable: GATE_UNAVAILABLE,
+  not_approved: () =>
+    refused(
+      "version_not_approved",
+      "Only an approved version is attached; forbidding a name needs none",
+    ),
+  unavailable: (result: { availability: string }) =>
+    refused(
+      "skill_unavailable",
+      result.availability === "withdrawn"
+        ? "The skill's repository was removed; it is only taken back or forbidden"
+        : "The skill is switched off in its repository; it is only taken back or forbidden",
+      { availability: result.availability },
+    ),
+  repository_skill_workspace: () =>
+    refused(
+      "repository_skill_workspace",
+      "A skill of a registered repository is attached to an agent, not to the workspace",
+    ),
+  attached: () =>
+    refused(
+      "version_attached",
+      "A version a workspace or agent attaches is not archived; take it back first",
+    ),
+  in_use: () =>
+    refused("version_in_use", "A session that has not ended runs this version"),
+  current: () =>
+    refused(
+      "version_current",
+      "The skill's current version is not archived; revert or reject it first",
+    ),
+  no_previous_version: () =>
+    refused(
+      "no_previous_version",
+      "No approved version that is not archived comes before the current one",
+    ),
+  repository_skill: () =>
+    REPOSITORY_SKILL(
+      "This skill follows its repository, so a step back would be undone by the next check; reject the current version instead",
+    ),
+  not_latest: () =>
+    APPROVAL_CONFLICT(
+      "not_latest",
+      "Only the one version of this skill waiting for approval can be approved",
+    ),
+  repository_changed: () =>
+    APPROVAL_CONFLICT(
+      "repository_changed",
+      "The repository or the skill's switch changed since its automatic check passed this version; check the repository again",
+    ),
+  repository_unreadable: () =>
+    APPROVAL_CONFLICT(
+      "repository_unreadable",
+      "GitHub no longer answers for the repository as it was registered, or the skill is switched off or gone from it; nothing of it is approved",
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
+
+// Narrowed by outcome, not by member: `{ outcome: "self_review" | "archived" }`
+// comes back as `archived` alone.
+type Accepted<R extends { outcome: string }> = R & {
+  outcome: Exclude<R["outcome"], Refusal>;
+};
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Accepted<R> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])(result as never);
+  }
+  return result as Accepted<R>;
+}
+
 // Registration order: two uploads in flight can take their numbers in the
 // other order from their `registered_at` (each is its transaction's start).
 const byVersion = (a: ExtensionBundle, b: ExtensionBundle) =>
@@ -272,36 +359,11 @@ export function createSkillService(deps: SkillServiceDeps) {
   function attachmentRefusal(
     result: Exclude<AttachmentReceiptResult, { outcome: "recorded" }>,
   ): never {
-    switch (result.outcome) {
-      case "bundle_not_found":
-      case "agent_not_found":
-        throw NOT_FOUND();
-      case "actor_inactive":
-        throw ACTOR_INACTIVE();
-      case "outranked":
-        throw OUTRANKED();
-      case "not_approved":
-        throw refused(
-          "version_not_approved",
-          "Only an approved version is attached; forbidding a name needs none",
-        );
+    switch (accepted(result).outcome) {
       case "archived":
         throw refused(
           "version_archived",
           "An archived version is not attached",
-        );
-      case "unavailable":
-        throw refused(
-          "skill_unavailable",
-          result.availability === "withdrawn"
-            ? "The skill's repository was removed; it is only taken back or forbidden"
-            : "The skill is switched off in its repository; it is only taken back or forbidden",
-          { availability: result.availability },
-        );
-      case "repository_skill_workspace":
-        throw refused(
-          "repository_skill_workspace",
-          "A skill of a registered repository is attached to an agent, not to the workspace",
         );
       case "not_attached":
         throw new Error("a detach outcome reached the attach path");
@@ -481,13 +543,15 @@ export function createSkillService(deps: SkillServiceDeps) {
       await requirePermitted(authorization, caller, "workspace.manage", {
         ...workspace(caller),
       });
-      const result = await deps.defaultInstalls.set({
-        workspaceId: caller.ownerId,
-        name,
-        defaultInstall: request.default_install,
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-      });
+      const result = accepted(
+        await deps.defaultInstalls.set({
+          workspaceId: caller.ownerId,
+          name,
+          defaultInstall: request.default_install,
+          principal: caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        }),
+      );
       switch (result.outcome) {
         case "saved":
           return {
@@ -495,12 +559,6 @@ export function createSkillService(deps: SkillServiceDeps) {
             default_install: request.default_install,
             receipt_id: result.receiptId,
           };
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
       }
     },
 
@@ -519,14 +577,16 @@ export function createSkillService(deps: SkillServiceDeps) {
         mode: file.executable === true ? 0o755 : 0o644,
         bytes: new Uint8Array(Buffer.from(file.content_base64, "base64")),
       }));
-      const result = await bundles.register({
-        principal: caller,
-        slug: request.name,
-        files,
-        label: request.name,
-        source: "upload",
-        skill: true,
-      });
+      const result = accepted(
+        await bundles.register({
+          principal: caller,
+          slug: request.name,
+          files,
+          label: request.name,
+          source: "upload",
+          skill: true,
+        }),
+      );
       switch (result.outcome) {
         case "rejected":
           throw refused("skill_invalid", "The skill did not pass the checks", {
@@ -561,14 +621,8 @@ export function createSkillService(deps: SkillServiceDeps) {
             undefined,
             { reason_code: "name_retired" },
           );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
         case "blocked":
           throw GATE_BLOCKED(request.name, result.blocks);
-        case "gate_unavailable":
-          throw GATE_UNAVAILABLE();
         case "lease_lost":
         case "withheld":
         case "stale":
@@ -670,14 +724,16 @@ export function createSkillService(deps: SkillServiceDeps) {
       await requirePermitted(authorization, caller, "workspace.manage", {
         ...workspace(caller),
       });
-      const result = await bundles.review({
-        principal: caller,
-        bundleId: id,
-        review: request.decision,
-        ...(request.checked_at === undefined
-          ? {}
-          : { checkedAt: request.checked_at }),
-      });
+      const result = accepted(
+        await bundles.review({
+          principal: caller,
+          bundleId: id,
+          review: request.decision,
+          ...(request.checked_at === undefined
+            ? {}
+            : { checkedAt: request.checked_at }),
+        }),
+      );
       switch (result.outcome) {
         case "reviewed":
           return {
@@ -689,14 +745,6 @@ export function createSkillService(deps: SkillServiceDeps) {
             version: skillVersionViewOf(result.bundle),
             receipt_id: null,
           };
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        case "self_review":
-          throw SELF_REVIEW();
         case "archived":
           throw refused(
             "version_archived",
@@ -707,27 +755,10 @@ export function createSkillService(deps: SkillServiceDeps) {
             "baseline_changed",
             "The version before it is no longer the one its automatic check compared it with; check the repository again, then approve the version that check leaves waiting",
           );
-        case "not_latest":
-          throw APPROVAL_CONFLICT(
-            "not_latest",
-            "Only the one version of this skill waiting for approval can be approved",
-          );
-        case "repository_changed":
-          throw APPROVAL_CONFLICT(
-            "repository_changed",
-            "The repository or the skill's switch changed since its automatic check passed this version; check the repository again",
-          );
-        case "repository_unreadable":
-          throw APPROVAL_CONFLICT(
-            "repository_unreadable",
-            "GitHub no longer answers for the repository as it was registered, or the skill is switched off or gone from it; nothing of it is approved",
-          );
         case "blocked": {
           const version = await store.find(caller.ownerId, id);
           throw GATE_BLOCKED(version?.name ?? "", result.blocks);
         }
-        case "gate_unavailable":
-          throw GATE_UNAVAILABLE();
       }
     },
 
@@ -739,47 +770,22 @@ export function createSkillService(deps: SkillServiceDeps) {
       await requirePermitted(authorization, caller, "workspace.manage", {
         ...workspace(caller),
       });
-      const result = await store.archive({
-        receiptId: newId(),
-        workspaceId: caller.ownerId,
-        bundleId: id,
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-      });
+      const result = accepted(
+        await store.archive({
+          receiptId: newId(),
+          workspaceId: caller.ownerId,
+          bundleId: id,
+          principal: caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        }),
+      );
       switch (result.outcome) {
         case "archived":
-          return {
-            version: skillVersionViewOf(result.bundle),
-            receipt_id: result.receiptId,
-          };
         case "unchanged":
           return {
             version: skillVersionViewOf(result.bundle),
-            receipt_id: null,
+            receipt_id: result.outcome === "archived" ? result.receiptId : null,
           };
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        case "self_review":
-          throw SELF_REVIEW();
-        case "attached":
-          throw refused(
-            "version_attached",
-            "A version a workspace or agent attaches is not archived; take it back first",
-          );
-        case "in_use":
-          throw refused(
-            "version_in_use",
-            "A session that has not ended runs this version",
-          );
-        case "current":
-          throw refused(
-            "version_current",
-            "The skill's current version is not archived; revert or reject it first",
-          );
       }
     },
 
@@ -789,13 +795,15 @@ export function createSkillService(deps: SkillServiceDeps) {
       await requirePermitted(authorization, caller, "workspace.manage", {
         ...workspace(caller),
       });
-      const result = await store.revert({
-        receiptId: newId(),
-        workspaceId: caller.ownerId,
-        name,
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-      });
+      const result = accepted(
+        await store.revert({
+          receiptId: newId(),
+          workspaceId: caller.ownerId,
+          name,
+          principal: caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        }),
+      );
       switch (result.outcome) {
         case "reverted":
           return {
@@ -804,21 +812,6 @@ export function createSkillService(deps: SkillServiceDeps) {
             to: skillVersionViewOf(result.to),
             receipt_id: result.receiptId,
           };
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        case "no_previous_version":
-          throw refused(
-            "no_previous_version",
-            "No approved version that is not archived comes before the current one",
-          );
-        case "repository_skill":
-          throw REPOSITORY_SKILL(
-            "This skill follows its repository, so a step back would be undone by the next check; reject the current version instead",
-          );
       }
     },
 
