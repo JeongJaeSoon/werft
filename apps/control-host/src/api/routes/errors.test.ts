@@ -13,7 +13,7 @@ import { ApiHttpError, createInternalApiApp } from "../app.ts";
 import { buildOpenApiDocument } from "../openapi.ts";
 import { mapped } from "./errors.ts";
 
-describe("the variable errors a session start can answer", () => {
+describe("the variable error a session start can answer", () => {
   test("a name that has no value is 409 VARIABLE_UNRESOLVED, and the details pass through as they are", async () => {
     const details = {
       reason_code: "variable_unresolved",
@@ -35,19 +35,6 @@ describe("the variable errors a session start can answer", () => {
       status: 409,
       code: "VARIABLE_UNRESOLVED",
       details,
-    });
-  });
-
-  test("a card that declares a name the platform sets itself is 400 VARIABLE_NAME_RESERVED", async () => {
-    const error = await mapped(async () => {
-      throw new SessionServiceError(
-        "VARIABLE_NAME_RESERVED",
-        "The card declares PATH, a name the platform sets itself",
-      );
-    }).catch((caught: unknown) => caught);
-    expect(error).toMatchObject({
-      status: 400,
-      code: "VARIABLE_NAME_RESERVED",
     });
   });
 });
@@ -143,9 +130,6 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   REQUEST_STALE: 409,
   REVISION_CONFLICT: 409,
   SCOPE_NOT_GRANTABLE: 403,
-  SECRET_ACK_REQUIRED: 400,
-  SECRET_ENV_UNSUPPORTED: 400,
-  SECRET_GRANT_ALL_FORBIDDEN: 400,
   SELF_PROTECTED: 403,
   SESSION_CLOSED: 409,
   SESSION_CLOSING: 409,
@@ -166,11 +150,7 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   TEAM_MANAGES_AGENTS: 409,
   TURN_NOT_STARTED: 409,
   UNSUPPORTED_CAPABILITY: 422,
-  VARIABLE_NAME_INVALID: 400,
-  VARIABLE_NAME_RESERVED: 400,
   VARIABLE_UNRESOLVED: 409,
-  VARIABLE_VALUE_INVALID: 400,
-  VARIABLE_VALUE_TOO_LARGE: 400,
   VERSION_MISMATCH: 412,
   // No service error carries these codes on a /v1 route: they are answered
   // elsewhere (a status written where the error is made, the app itself) or
@@ -187,7 +167,6 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   REQUEST_TIMEOUT: 408,
   STALE_EPOCH: 409,
   UNAUTHORIZED: 401,
-  VARIABLE_QUOTA_EXCEEDED: 409,
   // Session event codes, never an HTTP answer: 500 as before.
   NO_CAPACITY: 500,
   PAUSE_CANCELLED: 500,
@@ -241,7 +220,7 @@ const bodyOf = (
 
 describe("the answer to each service error code, pinned byte for byte", () => {
   test("the table names every code once", () => {
-    expect(Object.keys(STATUS_TODAY)).toHaveLength(104);
+    expect(Object.keys(STATUS_TODAY)).toHaveLength(96);
   });
 
   test.each(Object.entries(STATUS_TODAY))(

@@ -270,6 +270,9 @@ describe("the release jobs of a main run", () => {
       ".github/scripts/release-auto.sh main-chain",
       ".github/scripts/release-auto.sh conformance",
       ".github/scripts/release-auto.sh k8s-smoke",
+      undefined,
+      "scripts/bun-install.sh --frozen-lockfile",
+      "bun .github/scripts/bundle-size.ts",
       ".github/scripts/release-auto.sh free",
     ]);
     expect(

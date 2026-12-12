@@ -485,6 +485,7 @@ domains:
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/architecture.
+      - tests/bundle-total.
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
