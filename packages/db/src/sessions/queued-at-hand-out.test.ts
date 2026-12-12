@@ -6,9 +6,9 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
-import { turns } from "../schema.ts";
+import { turns, workerLaunches } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
@@ -63,6 +63,53 @@ test("the first hand-out says when the turn was queued; a redelivery does not", 
   ).toBe(true);
   expect(again.input?.turn_id).toBe(first.input?.turn_id);
   expect(again.input?.queued_at).toBeUndefined();
+});
+
+// The executions row is written by the claim itself, so its created_at would
+// draw a bar of almost nothing; the launch row is written when the slot is.
+test("the claim says when its launch was reserved", async () => {
+  const { claimed, executionId } = await sessionClaim(db, gateway, OWNER);
+  const [launch] = await db
+    .select({ createdAt: workerLaunches.createdAt })
+    .from(workerLaunches)
+    .where(eq(workerLaunches.executionId, executionId));
+  expect(claimed.launched_at).toBe(launch?.createdAt.toISOString());
+});
+
+test("the claim says when it took its launch, on the database clock", async () => {
+  const skewed = testWorkerGateway(db, CATALOG, {
+    options: {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      leaseTtlMs: 60_000,
+      sleep: async () => {},
+      now: () => new Date(Date.now() - 3_600_000),
+    },
+  });
+  const before = Date.now();
+  const { claimed } = await sessionClaim(db, skewed, OWNER);
+  const claimedAt = Date.parse(claimed.claimed_at ?? "");
+  expect(claimedAt).toBeGreaterThanOrEqual(before - 1_000);
+  expect(claimedAt).toBeLessThanOrEqual(Date.now() + 1_000);
+});
+
+// No other clock stands in for the claim's: a bar with a guessed end is worse
+// than none.
+test("a claim whose launch row takes no update says no claim time", async () => {
+  await client.exec(`
+    CREATE FUNCTION skip_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.claimed_attempt_id IS DISTINCT FROM OLD.claimed_attempt_id THEN
+        RETURN NULL;
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER skip_claim BEFORE UPDATE ON worker_launches
+      FOR EACH ROW EXECUTE FUNCTION skip_claim();
+  `);
+  const { claimed } = await sessionClaim(db, gateway, OWNER);
+  const wire = JSON.parse(JSON.stringify(claimed));
+  expect(wire.launched_at).toBeDefined();
+  expect("claimed_at" in wire).toBe(false);
 });
 
 for (const skewMs of [-60_000, 60_000]) {

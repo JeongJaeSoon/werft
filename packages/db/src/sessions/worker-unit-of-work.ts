@@ -125,7 +125,7 @@ import {
   parseTurnSequence,
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
-import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
+import { DB_NOW, DB_NOW_EPOCH_MS, dbNow, fromDbNow } from "../db-clock.ts";
 import { pinnedPluginSourcesOf } from "../extensions/index.ts";
 import { sessionGitHubMcpOf } from "../github/index.ts";
 import {
@@ -237,6 +237,7 @@ import {
 import { recordFirstReply } from "./first-reply.ts";
 import { leaseRemainingMs } from "./heartbeat.ts";
 import { heartbeatLane } from "./heartbeat-batch.ts";
+import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
@@ -1602,33 +1603,6 @@ async function drainRequested(
   return launch?.drainRequestedAt != null;
 }
 
-function launchRuntimeOf(
-  launch: typeof workerLaunches.$inferSelect,
-): ImageRuntime | undefined {
-  if (
-    launch.runtimeEngine === null ||
-    launch.runtimeSdkVersion === null ||
-    launch.runtimeCliVersion === null ||
-    launch.runtimeProfileScheme === null
-  ) {
-    return undefined;
-  }
-  return {
-    engine: launch.runtimeEngine,
-    sdkVersion: launch.runtimeSdkVersion,
-    cliVersion: launch.runtimeCliVersion,
-    profileDigestScheme: launch.runtimeProfileScheme,
-  };
-}
-
-function withLaunchRuntime(
-  binding: WorkerBinding,
-  launch: typeof workerLaunches.$inferSelect,
-): WorkerBinding {
-  const launchRuntime = launchRuntimeOf(launch);
-  return launchRuntime === undefined ? binding : { ...binding, launchRuntime };
-}
-
 /**
  * Records the refusal and gives the launch's slot back the way a kill does:
  * the bootstrap door shut and the execution asked to go. Its failure count
@@ -2543,10 +2517,11 @@ export function createPostgresWorkerUnitOfWork(
             },
           });
         await issueCredentials(tx, input, attempt.id, session);
-        await tx
+        const [claimed] = await tx
           .update(workerLaunches)
           .set({ claimedAttemptId: attempt.id })
-          .where(eq(workerLaunches.executionId, launch.executionId));
+          .where(eq(workerLaunches.executionId, launch.executionId))
+          .returning({ epochMs: DB_NOW_EPOCH_MS });
         await tx
           .delete(unassignedSessions)
           .where(eq(unassignedSessions.sessionId, session.id));
@@ -2557,9 +2532,11 @@ export function createPostgresWorkerUnitOfWork(
           server: await retiredCatalogServerOfSession(tx, session),
           now: input.now,
         });
+        // No row, no claim time: the launch bar is left out, not guessed.
+        const claimedAt = claimed && new Date(Number(claimed.epochMs));
         return {
           outcome: "claimed",
-          binding: withLaunchRuntime(binding, launch),
+          binding: withLaunchRuntime({ ...binding, claimedAt }, launch),
         };
       });
     },

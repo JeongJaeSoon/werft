@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 
 import type { ContentPolicy } from "./content.ts";
-import { SpanEmitter, type TurnStart } from "./turn-spans.ts";
+import { type Launch, SpanEmitter, type TurnStart } from "./turn-spans.ts";
 
 const FULL: ContentPolicy = { mode: "full", maxBytes: 32768 };
 const ENDED = { status: "completed", reason: null, usage: undefined } as const;
@@ -20,8 +20,11 @@ type Finished = {
 const ms = ([seconds, nanos]: [number, number]) =>
   seconds * 1000 + Math.round(nanos / 1e6);
 
-/** Runs one turn that starts as `start` says and returns the spans it ended. */
-async function turnSpans(start: TurnStart): Promise<Finished[]> {
+/** Runs the turns in order after `launch` is noted; returns the spans ended. */
+async function turnSpans(
+  start: TurnStart | TurnStart[],
+  launch?: Launch,
+): Promise<Finished[]> {
   const finished: Finished[] = [];
   const tracer = createOtelTracer({
     serviceName: "werft-worker",
@@ -50,7 +53,8 @@ async function turnSpans(start: TurnStart): Promise<Finished[]> {
     masker: { mask: (text) => text },
     scope: { sessionId: crypto.randomUUID(), attemptId: "attempt-1" },
   });
-  emitter.beginTurn(start, FULL).end(ENDED);
+  if (launch !== undefined) emitter.noteLaunch(launch);
+  for (const one of [start].flat()) emitter.beginTurn(one, FULL).end(ENDED);
   await tracer.forceFlush();
   return finished;
 }
@@ -116,5 +120,57 @@ describe("werft.queue_wait", () => {
     const wait = spans.find((span) => span.name === "werft.queue_wait");
     expect(wait?.startMs).toBe(QUEUED_AT);
     expect(wait?.endMs).toBe(QUEUED_AT);
+  });
+});
+
+describe("werft.worker_launch", () => {
+  const launch: Launch = {
+    start: QUEUED_AT,
+    end: DELIVERED_AT,
+    executionId: "exec-1",
+  };
+
+  test("is a child of the first turn only, from the reservation to the claim", async () => {
+    const spans = await turnSpans(
+      [
+        { turnId: "1", message: "one" },
+        { turnId: "2", message: "two" },
+      ],
+      launch,
+    );
+
+    const launches = spans.filter(
+      (span) => span.name === "werft.worker_launch",
+    );
+    const first = spans.find(
+      (span) =>
+        span.name === "werft.turn" && span.attributes["werft.turn_id"] === 1,
+    );
+    expect(launches).toHaveLength(1);
+    expect(launches[0]?.parentSpanId).toBe(first?.spanId);
+    expect(launches[0]?.startMs).toBe(QUEUED_AT);
+    expect(launches[0]?.endMs).toBe(DELIVERED_AT);
+    expect(launches[0]?.attributes).toEqual({
+      "werft.attempt_id": "attempt-1",
+      "werft.execution_id": "exec-1",
+    });
+  });
+
+  // Times from the wire can still disagree or fail to parse: such a pair draws
+  // nothing rather than a bar of negative length.
+  test("is not drawn when the end comes before the start, or a time does not parse", async () => {
+    for (const bad of [
+      { ...launch, start: DELIVERED_AT, end: QUEUED_AT },
+      { ...launch, start: Number.NaN },
+    ]) {
+      const spans = await turnSpans({ turnId: "1", message: "one" }, bad);
+      expect(names(spans)).toEqual(["werft.turn"]);
+    }
+  });
+
+  test("is not drawn without a launch, as with an older control host", async () => {
+    expect(names(await turnSpans({ turnId: "1", message: "one" }))).toEqual([
+      "werft.turn",
+    ]);
   });
 });

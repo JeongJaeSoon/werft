@@ -56,7 +56,12 @@ type Finished = {
   parentSpanId: string | undefined;
   attributes: Record<string, unknown>;
   resource: Record<string, unknown>;
+  startMs: number;
+  endMs: number;
 };
+
+const ms = ([seconds, nanos]: [number, number]) =>
+  seconds * 1000 + Math.round(nanos / 1e6);
 
 function recording() {
   const finished: Finished[] = [];
@@ -82,6 +87,8 @@ function recording() {
               parentSpanId: span.parentSpanContext?.spanId,
               attributes: { ...span.attributes },
               resource: { ...span.resource.attributes },
+              startMs: ms(span.startTime),
+              endMs: ms(span.endTime),
             });
           }
           done({ code: 0 });
@@ -462,6 +469,47 @@ describe("WorkerHost spans", () => {
     expect(waits[0]?.traceId).toBe(turnTraceId(SESSION, 1));
   });
 
+  test("a claim's launched_at and claimed_at draw the launch under the attempt's first turn only", async () => {
+    const run = checkpointingRun();
+    answerEvery(run);
+    const { factory, finished } = recording();
+    const { gateway, worker } = build(run, ON, factory);
+    const reservedAt = Date.now() - 60_000;
+    gateway.launchedAt = new Date(reservedAt).toISOString();
+    gateway.claimedAt = new Date(reservedAt + 700).toISOString();
+    gateway.enqueue("one");
+    gateway.enqueue("two");
+    await worker.runLoop();
+    await Bun.sleep(20);
+    const launches = named(finished, "werft.worker_launch");
+    expect(launches).toHaveLength(1);
+    const first = named(finished, "werft.turn").find(
+      (root) => root.attributes["werft.turn_id"] === 1,
+    );
+    expect(launches[0]?.parentSpanId).toBe(first?.spanId);
+    expect(launches[0]?.attributes["werft.execution_id"]).toBe("exec-1");
+    expect(launches[0]?.startMs).toBe(reservedAt);
+    // Ends where the database saw the claim, not where this host heard back.
+    expect(launches[0]?.endMs).toBe(reservedAt + 700);
+  });
+
+  for (const missing of ["launchedAt", "claimedAt"] as const) {
+    test(`a claim without ${missing} draws no launch`, async () => {
+      const run = checkpointingRun();
+      answerEvery(run);
+      const { factory, finished } = recording();
+      const { gateway, worker } = build(run, ON, factory);
+      gateway.launchedAt = new Date(Date.now() - 60_000).toISOString();
+      gateway.claimedAt = new Date().toISOString();
+      gateway[missing] = undefined;
+      gateway.enqueue("one");
+      await worker.runLoop();
+      await Bun.sleep(20);
+      expect(named(finished, "werft.turn")).toHaveLength(1);
+      expect(named(finished, "werft.worker_launch")).toEqual([]);
+    });
+  }
+
   test("the production factory posts the adapter's own events with their content", async () => {
     const run = new ScriptedRun();
     answerEvery(run, "from the adapter");
@@ -494,6 +542,7 @@ describe("WorkerHost spans", () => {
         return {
           emitter: {
             noteEngineStart: boom,
+            noteLaunch: boom,
             beginTurn: (start, policy) =>
               session.emitter.beginTurn(start, policy),
           },
