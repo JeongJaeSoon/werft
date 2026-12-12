@@ -178,6 +178,39 @@ describe("control host executable", () => {
     TIMEOUT_MS,
   );
 
+  test("the scheduler loop names a removed turn tool call count once, not once per pass", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "control-host-scheduler-"));
+    try {
+      // Nothing answers on the address: every pass fails, and the loop
+      // gives up after a few of them.
+      const seen = await runUntil(
+        ["scheduler"],
+        {
+          AWS_REGION: "ap-northeast-1",
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
+          EXECUTION_INSTALLATION_ID: "main-test",
+          S3_BUCKET: "claude-sessions",
+          SCHEDULER_STATUS_FILE: join(dir, "scheduler.json"),
+          WORKER_GATEWAY_URL: "http://127.0.0.1:1",
+          WORKER_IMAGE: "werft-worker:main-test",
+          WORKER_MAX_TURN_TOOL_CALLS: "4646",
+        },
+        "giving up after consecutive failed passes",
+        35_000,
+      );
+      expect(seen).toContain("giving up after consecutive failed passes");
+      expect(seen.split(" pass failed").length - 1).toBeGreaterThan(1);
+      expect(
+        seen.split("Ignored removed settings: WORKER_MAX_TURN_TOOL_CALLS")
+          .length - 1,
+      ).toBe(1);
+      expect(seen).not.toContain("4646");
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  }, 45_000);
+
   test(
     "the api warns of the removed timer settings before its own settings, without their values",
     async () => {
