@@ -183,7 +183,7 @@ test.each(["session_archive_after_days", "session_archive_dry_run"])(
     expect(log.lines.at(-1)).toEqual({
       message: "Session archive refused: its settings cannot be read",
       fields: {
-        error: `${key} has no value this release accepts; save it in Settings > Workspace > Execution limits`,
+        error: `${key} has no value this release accepts; save it in Settings > Workspace > Execution settings`,
         setting: key,
       },
     });

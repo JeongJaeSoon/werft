@@ -68,7 +68,7 @@ describe("ToolAuditCollector", () => {
   test("hashes the input after this worker's secrets are removed from it", () => {
     const { collector, sent } = rig();
     collector.observe(decision({ input: { command: `echo ${SECRET}` } }));
-    const scrubbed = canonicalJson({ command: "echo <redacted>" });
+    const scrubbed = canonicalJson({ command: "echo [REDACTED]" });
     expect(sent[0]?.report.input_sha256).toBe(
       createHash("sha256").update(scrubbed).digest("hex"),
     );

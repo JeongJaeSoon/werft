@@ -389,7 +389,7 @@ describe("a version of a registered repository's skill", () => {
             return { kind: "scanned", findings: state.findings };
           },
         },
-        allowedHosts: () => new Set(),
+        allowedHosts: async () => new Set(),
       },
     });
     const check = (
@@ -532,6 +532,110 @@ describe("a version of a registered repository's skill", () => {
     await check();
     expect(state.runs).toBe(3);
     expect(seen.at(-1)?.git?.repository?.gate).toBeNull();
+  });
+
+  describe("judged against its own workspace's hosts", () => {
+    const ALLOWED: Record<string, string[]> = {
+      [WS_A]: ["api.example.com"],
+      [WS_B]: ["docs.example.com"],
+    };
+
+    function perWorkspace() {
+      const { store, rows } = fakeStore();
+      const seen: Array<Parameters<ExtensionBundleStore["register"]>[0]> = [];
+      const write = store.register;
+      store.register = async (input) => {
+        seen.push(input);
+        return write(input);
+      };
+      const given: string[][] = [];
+      const service = createExtensionBundleService({
+        store,
+        objects: createMemoryCheckpointObjectStore(),
+        hosts: plainTextHostExtractor,
+        gate: {
+          runner: {
+            async run(input) {
+              given.push([...input.allowedHosts]);
+              return { kind: "judged", result: gateSkillVersion(input) };
+            },
+          },
+          secrets: {
+            async scan() {
+              return { kind: "scanned", findings: [] };
+            },
+          },
+          allowedHosts: async (workspaceId) => {
+            const hosts = ALLOWED[workspaceId];
+            if (hosts === undefined) throw new Error("no such workspace");
+            return new Set(hosts);
+          },
+        },
+      });
+      return { service, rows, seen, given };
+    }
+
+    test("an upload, and its approval while it waits", async () => {
+      const { service, given } = perWorkspace();
+      for (const workspace of [WS_A, WS_B]) {
+        const result = await register(service, clean(), workspace);
+        if (result.outcome !== "registered") throw new Error(result.outcome);
+        // Judged again on approval; the fake store then finds no row.
+        expect(
+          await service.review({
+            principal: principal(workspace),
+            bundleId: result.bundle.id,
+            review: "approved",
+          }),
+        ).toEqual({ outcome: "not_found" });
+      }
+      expect(given).toEqual([
+        ALLOWED[WS_A],
+        ALLOWED[WS_A],
+        ALLOWED[WS_B],
+        ALLOWED[WS_B],
+      ] as string[][]);
+    });
+
+    test("a repository version: a script's host passes in the workspace that allows it and is flagged in the one that does not", async () => {
+      const { service, seen, given } = perWorkspace();
+      for (const workspace of [WS_A, WS_B]) {
+        const result = await service.register({
+          principal: principal(workspace),
+          slug: "research",
+          files: [
+            file("skills/research/SKILL.md", skill),
+            file(
+              "skills/research/scripts/fetch.sh",
+              "#!/bin/sh\ncurl https://api.example.com/v1\n",
+            ),
+          ],
+          label: "research",
+          source: "github",
+          skill: true,
+          git: {
+            location: {
+              repositoryId: 7,
+              path: "skills/research",
+              ref: "main",
+              commit: "a".repeat(40),
+            },
+            trigger: { kind: "register", deliveryId: null, userId: null },
+            checkedAt: new Date(0),
+            repository: basis,
+          },
+        });
+        expect(result.outcome).toBe("registered");
+      }
+      expect(given).toEqual([ALLOWED[WS_A], ALLOWED[WS_B]] as string[][]);
+      expect(
+        seen.map((input) =>
+          (input.git?.repository?.gate?.warnings ?? [])
+            .filter((warning) => warning.rule === "host_not_allowlisted")
+            .flatMap((warning) => warning.samples),
+        ),
+      ).toEqual([[], ["api.example.com"]]);
+    });
   });
 
   test("is refused by a service that was given no gate, and so is an upload", async () => {

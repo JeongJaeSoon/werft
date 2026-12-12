@@ -385,6 +385,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.audit_read",
   // Every session's metadata, none of its content.
   "session.admin_list",
+  // Bringing back, as it was, a session the cleanup of unused sessions hid.
+  "session.cleanup_restore",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -410,6 +412,12 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Destinations the egress proxy refused an agent's sessions: the same
   // readers as judgment.read.
   "egress_denial.read",
+  // The allowed addresses that apply to one agent, read only: the same
+  // readers as egress_denial.read. Changing them stays workspace.manage.
+  "egress_destination.read",
+  // Asking owners and admins to allow an address one agent was refused: the
+  // same people as egress_denial.read. Deciding stays workspace.manage.
+  "egress_request.create",
   // The installation's connections, repositories and remote MCP servers,
   // and the settings document that exports and imports them.
   "installation.settings.manage",
@@ -469,6 +477,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.rename": new Set(["session"]),
   "session.audit_read": new Set(["session", "conversation"]),
   "session.admin_list": new Set(["workspace"]),
+  "session.cleanup_restore": new Set(["workspace"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),
@@ -478,6 +487,8 @@ const ACTION_RESOURCE_KINDS: Record<
   "judgment.read": new Set(["agent"]),
   "conversation_turn.read": new Set(["workspace", "agent"]),
   "egress_denial.read": new Set(["workspace", "agent"]),
+  "egress_destination.read": new Set(["agent"]),
+  "egress_request.create": new Set(["agent"]),
   "installation.settings.manage": new Set(["workspace"]),
   "achievement_rule.manage": new Set(["workspace"]),
   "achievement.review": new Set(["agent"]),
@@ -626,6 +637,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // the channel's current members see it, and a key is no member. Answered
   // as not_found, so the session's existence stays hidden.
   "private_channel_key",
+  // A session the cleanup of unused sessions hid or purged. Answered as
+  // not_found; one who could have seen it is told when it was cleaned up.
+  "cleaned_up",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
   // admin stays; the emergency admin stays an enabled admin; a key holds no
@@ -1033,6 +1047,11 @@ export const authorizationDecisionSchema = z
      * it a session-wide allow.
      */
     requester_left: z.literal(true).optional(),
+    /**
+     * With `cleaned_up`, to one who could have seen the session: when the
+     * cleanup hid it.
+     */
+    cleaned_up_at: timestampSchema.optional(),
   })
   .strict()
   .superRefine((decision, ctx) => {

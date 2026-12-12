@@ -35,7 +35,7 @@ import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
  */
 
 const OWNER = testCaller(crypto.randomUUID());
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const NEWER = "claude-sonnet-5-5";
 // Past any generation the database holds: only a host that has read the
 // settings gives a session up.

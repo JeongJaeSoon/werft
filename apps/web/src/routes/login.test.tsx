@@ -381,6 +381,24 @@ describe("로그인 화면 안내", () => {
     expect(screen.queryByText(/첫 어드민을 만들었습니다/)).toBeNull();
   });
 
+  test.each([
+    [401, "UNAUTHORIZED", "이메일 또는 비밀번호가 맞지 않습니다."],
+    [429, "RATE_LIMITED", "시도가 너무 많습니다 — 잠시 뒤 다시 시도하세요."],
+  ] as const)(
+    "로그인 폼의 %i은 방금 넣은 비밀번호 탓으로 읽힌다",
+    async (status, code, text) => {
+      renderAt("/login", {
+        ...methods(),
+        "POST /v1/auth/login": () => apiError(status, code, "refused"),
+      });
+      const user = await setupUser();
+      await user.type(await screen.findByLabelText("이메일"), "a@example.com");
+      await user.type(screen.getByLabelText("비밀번호"), "wrong-wrong-wrong");
+      await user.click(screen.getByRole("button", { name: "로그인" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(text);
+    },
+  );
+
   test("이미 로그인했으면 폼 없이 홈으로 바꿔 간다", async () => {
     const { history } = renderAt("/login", {
       ...methods(),

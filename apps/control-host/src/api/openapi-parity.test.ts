@@ -24,6 +24,7 @@ import type {
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
+  EgressAllowRequestService,
   EgressDenialReadService,
   EgressDestinationService,
   EnvVariableService,
@@ -47,6 +48,7 @@ import type {
   PushRequestService,
   SessionAchievementService,
   SessionAttributionService,
+  SessionCleanupAdminService,
   SessionOutcomeService,
   SessionOutputService,
   SessionService,
@@ -64,8 +66,8 @@ import type {
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
+import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
-import type { InstallationStatusReader } from "./installation-status.ts";
 import type { LoginSettingsAdmin } from "./login-settings.ts";
 import type { LostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { buildOpenApiDocument, DOCUMENTED_ROUTE_SCOPES } from "./openapi.ts";
@@ -139,6 +141,7 @@ import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
+import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
@@ -157,6 +160,7 @@ import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
+import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
 import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
 import type { SlackNoticeService } from "./slack-notice-service.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
@@ -179,7 +183,6 @@ function apiApp() {
     passwords: new PasswordChecks(),
   };
   return createApiApp({
-    authMode: "none",
     registerPublicRoutes: (router) => {
       registerPublicAuthRoutes(router, auth);
       registerPublicInviteRoutes(router, {
@@ -206,6 +209,7 @@ function apiApp() {
         {} as SessionShareService,
         {} as SessionService,
       );
+      registerSessionCleanupRoutes(router, {} as SessionCleanupAdminService);
       registerReceiptRoutes(router, {} as SessionService);
       registerPendingRoutes(router, {} as PendingRequestService);
       registerPushRequestRoutes(router, {} as PushRequestService);
@@ -248,6 +252,7 @@ function apiApp() {
       registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
+      registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
       registerSkillRoutes(router, {} as SkillService);
       registerSkillRepositoryRoutes(router, {} as SkillRepositoryService);
       registerPauseRoutes(router, {} as SessionService);

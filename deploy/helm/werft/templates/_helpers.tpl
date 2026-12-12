@@ -117,7 +117,7 @@ imagePullSecrets:
       key: {{ .key | quote }}
 {{- end -}}
 
-{{/* The checkpoint object store settings the api and its two object store jobs share. */}}
+{{/* The checkpoint object store settings the api and its object store jobs share. */}}
 {{- define "ap.checkpointEnv" -}}
 - name: AWS_REGION
   value: {{ .Values.config.aws.region | quote }}
@@ -159,7 +159,7 @@ by the env names earlier releases read. No role reads them now: the migrate
 Job carries one an earlier release set in, once, while it has nothing saved.
 */}}
 {{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC QUEUED_INPUT_LIMIT_PER_SESSION STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC
+PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC
 {{- end -}}
 
 {{/* config.limits as a role reads them: the carried settings left out. */}}
@@ -239,7 +239,7 @@ images than the scheduler launches.
 
 {{/*
 Fails when a values-named variable is one the object store reads. The api, its
-checkpoint-gc and session-archive jobs and the scheduler must read one store,
+object store jobs and the scheduler must read one store,
 mode and signer, and only ap.checkpointEnv reaches all of them; an extraEnv
 reaches one role. Every AWS_ name counts: with no endpoint or keys set, the
 SDK reads its own (AWS_ENDPOINT_URL_S3, AWS_ROLE_ARN, AWS_PROFILE, ...).

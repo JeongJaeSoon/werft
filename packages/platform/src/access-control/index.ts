@@ -9,7 +9,7 @@ export {
   consoleSessionRequired,
   consoleUserOf,
 } from "./console-session.ts";
-export { sentIfMatchOf } from "./env-variable-service.ts";
+export { sentIfMatchOf } from "./if-match.ts";
 export {
   type AgentAuthority,
   type AuthorizationPolicy,

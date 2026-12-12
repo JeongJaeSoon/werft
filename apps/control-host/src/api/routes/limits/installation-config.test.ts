@@ -8,6 +8,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import type { InstallationConfigAdmin } from "../../installation-config.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerInstallationConfigRoutes } from "./installation-config.ts";
 
 const createApiApp = recordRouteErrors(
@@ -32,7 +33,6 @@ const CONFIG: InstallationConfig = {
     saved: true,
     blocked: false,
   },
-  queued_input_limit_per_session: unsaved(20),
   storage_limit_bytes: unsaved(1_073_741_824),
   session_cost_limit_usd: {
     value: 25,
@@ -49,17 +49,14 @@ const CONFIG: InstallationConfig = {
   workspace_stopped_ttl_sec: unsaved(86_400),
   workspace_paused_ttl_sec: unsaved(86_400),
   checkpoint_workspace_limit_bytes: unsaved(10_737_418_240),
-  judgment_buffer_limit_per_channel: unsaved(100),
   pending_request_park_after_sec: unsaved(300),
   parked_request_ttl_sec: unsaved(604_800),
-  timed_park_enabled: unsaved(false),
   slack_events_global_per_minute: unsaved(1000),
   slack_events_agent_per_minute: unsaved(600),
   slack_events_bot_per_minute: unsaved(120),
   turn_stall_after_sec: unsaved(1800),
   queue_owner_share_percent: unsaved(25),
   queue_slot_hold_sec: unsaved(90),
-  queue_long_share_percent: unsaved(60),
   queue_long_turn_sec: unsaved(240),
   queue_long_session_sec: unsaved(1200),
   turn_yield_enabled: unsaved(true),
@@ -76,7 +73,6 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerInstallationConfigRoutes(
         router,
@@ -84,7 +80,10 @@ function request(
       ),
   }).request(PATH, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
@@ -145,7 +144,6 @@ describe("installation config routes", () => {
     [{ pending_request_ttl_sec: 1.5 }, "pending_request_ttl_sec"],
     [{ pending_request_ttl_sec: "3600" }, "pending_request_ttl_sec"],
     [{ pending_request_ttl_sec: null }, "pending_request_ttl_sec"],
-    [{ queued_input_limit_per_session: 0 }, "queued_input_limit_per_session"],
     [{ storage_limit_bytes: 0 }, "storage_limit_bytes"],
     [{ session_cost_limit_usd: 0 }, "session_cost_limit_usd"],
     [{ session_token_limit: -1 }, "session_token_limit"],
@@ -165,8 +163,6 @@ describe("installation config routes", () => {
     ],
     [{ slack_events_bot_per_minute: 0 }, "slack_events_bot_per_minute"],
     [{ slack_events_bot_per_minute: "120" }, "slack_events_bot_per_minute"],
-    [{ queue_long_share_percent: 0 }, "queue_long_share_percent"],
-    [{ queue_long_share_percent: 101 }, "queue_long_share_percent"],
     [{ queue_long_turn_sec: 0 }, "queue_long_turn_sec"],
     [{ queue_long_turn_sec: 1.5 }, "queue_long_turn_sec"],
     [{ queue_long_session_sec: 86_401 }, "queue_long_session_sec"],
@@ -184,6 +180,12 @@ describe("installation config routes", () => {
     // The key it was called before is no longer taken: a saved row under it
     // is read, a request naming it is refused.
     [{ conversation_slots: 8 }, ""],
+    // Removed keys are refused like any unknown key, even with a value the
+    // release before took.
+    [{ queued_input_limit_per_session: 20 }, ""],
+    [{ judgment_buffer_limit_per_channel: 100 }, ""],
+    [{ queue_long_share_percent: 70 }, ""],
+    [{ timed_park_enabled: true }, ""],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.
@@ -204,6 +206,7 @@ describe("installation config routes", () => {
       expect(response.status).toBe(400);
       expect(called).toBe(false);
       const { error } = apiErrorResponseSchema.parse(await response.json());
+      expect(error.code).toBe("BAD_REQUEST");
       expect(
         (error.details as { issues: { path: string }[] }).issues.map(
           (issue) => issue.path,

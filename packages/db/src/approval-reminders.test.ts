@@ -40,9 +40,12 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { cleanupKeepOf } from "./sessions/cleanup-keep.ts";
+import { closeWithoutSurface } from "./sessions/close-participation.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
+import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -411,15 +414,17 @@ describe("a console session's parked turn", () => {
     );
   });
 
-  test("a false saved for the retired switch stops no reminder", async () => {
-    const w = await world({ channel: "web", thread: false });
-    await saveRetiredSwitch(false);
-    await w.parkedAgo(MINUTE);
-    expect(await remindParkedGroups(db, ON)).toEqual([w.sessionId]);
-    expect((await w.rows()).map((row) => row.dedupeKey)).toEqual([
-      w.keyOf("parked", w.requester),
-    ]);
-  });
+  for (const left of [null, false, true]) {
+    test(`a park is reminded with ${left === null ? "no row" : `a ${left} row`} for the removed switch`, async () => {
+      const w = await world({ channel: "web", thread: false });
+      await leaveRemovedSwitchRow(left);
+      await w.parkedAgo(MINUTE);
+      expect(await remindParkedGroups(db, ON)).toEqual([w.sessionId]);
+      expect((await w.rows()).map((row) => row.dedupeKey)).toEqual([
+        w.keyOf("parked", w.requester),
+      ]);
+    });
+  }
 
   test("a dry run names the session and writes nothing", async () => {
     const w = await world({ channel: "web", thread: false });
@@ -666,6 +671,32 @@ describe("the agent's summary for the admin home", () => {
       .where(eq(pendingRequests.sessionId, w.sessionId));
     expect(await count()).toBe(0);
   });
+
+  test("does not count a session the cleanup of unused sessions hid, and counts it again once restored", async () => {
+    const w = await world({ channel: "web", thread: false });
+    const count = async () =>
+      (
+        await agentSummaries(db, w.workspaceId, [w.agentId], {
+          userId: w.admin,
+          apiKeyId: null,
+        })
+      ).get(w.agentId)?.parked_wait_count;
+    expect(await count()).toBe(1);
+    for (const state of ["deleted", "purging", "purged"] as const) {
+      await seedSessionCleanup(db, {
+        sessionId: w.sessionId,
+        workspaceId: w.workspaceId,
+        state,
+      });
+      expect(await count(), state).toBe(0);
+    }
+    await seedSessionCleanup(db, {
+      sessionId: w.sessionId,
+      workspaceId: w.workspaceId,
+      state: "restored",
+    });
+    expect(await count()).toBe(1);
+  });
 });
 
 describe("who sees the admin home's parked count", () => {
@@ -837,8 +868,12 @@ describe("slack_outbox_channel_check", () => {
   });
 });
 
-/** Saves the retired switch, which nothing reads any more. */
-async function saveRetiredSwitch(value: boolean) {
+/**
+ * Leaves the row the removed `timed_park_enabled` key had in the table, which
+ * nothing reads; null leaves none.
+ */
+async function leaveRemovedSwitchRow(value: boolean | null) {
+  if (value === null) return;
   await db
     .insert(installationConfig)
     .values({ key: "timed_park_enabled", value })
@@ -869,13 +904,13 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
     await client.exec("SET session_replication_role = DEFAULT");
   };
 
-  test("a system park holds, whatever is saved for the retired switch; so does a person's pause; a drain park carries on", async () => {
+  test("a system park holds, with no row or whatever row the removed switch left; so does a person's pause; a drain park carries on", async () => {
     const w = await world({ channel: "web", thread: false });
     await w.parkedAgo(MINUTE);
     await asked(w.sessionId);
     const owner = w.workspaceId;
     expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
-    await saveRetiredSwitch(true);
+    await leaveRemovedSwitchRow(true);
     expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
     // A person took the pause over.
     await db
@@ -892,6 +927,39 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
       "carry_on",
       "carry_on",
     ]);
+  });
+
+  test("a request held past its expiry keeps no session from the cleanup, so the open lists leave it out while the cleanup hides its session", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(pendingRequests.sessionId, w.sessionId));
+    await asked(w.sessionId);
+    const owner = w.workspaceId;
+    const store = createPostgresPendingRequests(db);
+    const listed = async () => [
+      ((await store.listOpen(owner, w.sessionId)) ?? []).length,
+      (await store.listOpenAcross(owner, 10)).length,
+    ];
+    expect(await listed()).toEqual([2, 2]);
+    expect(await cleanupKeepOf(db, w.sessionId, closeWithoutSurface)).toBe(
+      "none",
+    );
+    for (const state of ["deleted", "purging", "purged"] as const) {
+      await seedSessionCleanup(db, {
+        sessionId: w.sessionId,
+        workspaceId: owner,
+        state,
+      });
+      expect(await listed(), state).toEqual([0, 0]);
+    }
+    await seedSessionCleanup(db, {
+      sessionId: w.sessionId,
+      workspaceId: owner,
+      state: "restored",
+    });
+    expect(await listed()).toEqual([2, 2]);
   });
 });
 
@@ -953,15 +1021,17 @@ describe("a parked group that lapses with no answer", () => {
     ).toEqual([["pending", null]]);
   });
 
-  test("whatever is saved for the retired switch, no group held at its expiry is left untold: the requester is told it is paused", async () => {
-    const w = await world({ channel: "slack", thread: true });
-    await saveRetiredSwitch(true);
-    await lapse(w.sessionId);
-    await expireParkedGroups(db, PASS);
-    expect(
-      (await w.rows())
-        .filter((row) => row.dedupeKey.includes(":expired:"))
-        .map((row) => [row.kind, row.dedupeKey]),
-    ).toEqual([["failure_notice", w.keyOf("expired", w.requester, true)]]);
-  });
+  for (const left of [null, true]) {
+    test(`with ${left === null ? "no row" : "a true row"} for the removed switch, no group held at its expiry is left untold: the requester is told it is paused`, async () => {
+      const w = await world({ channel: "slack", thread: true });
+      await leaveRemovedSwitchRow(left);
+      await lapse(w.sessionId);
+      await expireParkedGroups(db, PASS);
+      expect(
+        (await w.rows())
+          .filter((row) => row.dedupeKey.includes(":expired:"))
+          .map((row) => [row.kind, row.dedupeKey]),
+      ).toEqual([["failure_notice", w.keyOf("expired", w.requester, true)]]);
+    });
+  }
 });

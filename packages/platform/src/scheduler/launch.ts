@@ -68,7 +68,7 @@ export async function reensure(
   // fenced on it.
   replacementCount = execution.replacementCount,
 ): Promise<void> {
-  const { backend, intentOf, lock, logger, now, store, summary } = ctx;
+  const { lock, logger, store, summary } = ctx;
   const ref = refOf(execution);
   if (await killRequested(ctx, execution)) {
     // Asked to go while this pass was out at the provider: building it
@@ -118,10 +118,44 @@ export async function reensure(
     backingOff(ctx, execution);
     return;
   }
+  await ctx.starts.room();
+  if (ctx.starts.stopped) {
+    throw new Error("Another start threw this pass; none more goes out");
+  }
   lock.throwIfAborted();
   const attempt = await openAttempt(ctx, execution);
   if (attempt === null) return;
   lock.throwIfAborted();
+  // Every caller is done with the row once this returns: the rebuild goes
+  // on beside the next rows, and is reported for its row as reconcile would.
+  ctx.starts.send(
+    rebuild(ctx, execution, reason, replacementCount, stored, attempt).catch(
+      (error: unknown) => {
+        if (!lock.aborted) {
+          summary.reconcileFailed.push(ref);
+          logger.error("Reconciling execution failed; row left as is", {
+            ...fieldsOf(ref),
+            error: messageOf(error),
+            session_id: execution.sessionId,
+          });
+        }
+        throw error;
+      },
+    ),
+  );
+}
+
+/** `reensure` past its attempt: the start at the provider and its record. */
+async function rebuild(
+  ctx: PassContext,
+  execution: ActiveExecution,
+  reason: "missing" | ReplaceReason,
+  replacementCount: number,
+  stored: StoredLaunchIntent,
+  attempt: ActiveExecution,
+): Promise<void> {
+  const { backend, intentOf, lock, logger, now, store, summary } = ctx;
+  const ref = refOf(execution);
   let ensured: EnsureExecutionResult;
   try {
     ensured = await backend.ensureExecution(
@@ -495,7 +529,9 @@ export function backingOff(ctx: PassContext, execution: ActiveExecution): void {
  * Counts one failed attempt at the launch. The launch then waits out a
  * backoff with its slot held, or — at the limit — is given up on: the
  * store fails its queued input and writes its kill, and the kill is
- * carried out right here so the slot comes back in this same pass.
+ * carried out right here so the slot comes back in this same pass. A step 1
+ * rebuild's give-up may end after step 3 counted its slots: then the next
+ * pass fills it.
  */
 export async function launchFailed(
   ctx: PassContext,
@@ -560,9 +596,96 @@ export async function launchFailed(
   return outcome;
 }
 
+/** How a start ended, for the summary; null for neither a launch nor a failure. */
+type Started = "launched" | "failed" | null;
+
+/**
+ * Step 3 past a reservation: the start at the provider and what is recorded
+ * of it. Runs beside the reservations after it, so the summary's launched
+ * and failed lists are filled from its answer, in line order, by the caller.
+ */
+async function startOf(
+  ctx: PassContext,
+  stored: StoredLaunchIntent,
+  launch: StoredLaunchIntent & {
+    launchAttempts: number;
+    launchFailureCount: number;
+  },
+): Promise<Started> {
+  const { backend, intentOf, lock, logger, now, store } = ctx;
+  const { sessionId } = stored;
+  const ref = refOf(stored);
+  let ensured: EnsureExecutionResult;
+  try {
+    ensured = await backend.ensureExecution(
+      intentOf(stored, launch.launchAttempts),
+    );
+  } catch (error) {
+    lock.throwIfAborted();
+    await store.recordObservation(ref, failedEnsureObservation(error, now()));
+    if ((await store.desiredStateOf(ref)) === "terminated") {
+      await kill(ctx, { ...ref, sessionId });
+      return null;
+    }
+    if (error instanceof ExecutionRoomError) {
+      await waitForRoom(ctx, { ...ref, sessionId }, error);
+      // Reserved as it would be with room: the slot is held while it
+      // waits, as for a resource waiting on a node.
+      return null;
+    }
+    // The intent stays committed; step 1 of a later pass retries it once
+    // the backoff this failure starts allows.
+    logger.error("Launching execution failed; intent kept for retry", {
+      ...fieldsOf(ref),
+      error: messageOf(error),
+      session_id: sessionId,
+    });
+    if (countsAsLaunchFailure(error)) {
+      await launchFailed(ctx, launch, messageOf(error));
+    }
+    return "failed";
+  }
+  await store.recordObservation(ref, {
+    found: true,
+    observedAt: now(),
+    providerRef: ensured.providerRef,
+    state: ensured.state,
+  });
+  if (!isLaunched(ensured.state)) {
+    // Created, but already dead (bad image, crashing entrypoint). Not a
+    // success, so the process exits non-zero, and a failed attempt: the
+    // next pass clears the dead resource and retries after the backoff.
+    logger.error("Execution resource exited right after launch", {
+      ...fieldsOf(ref),
+      provider_ref: ensured.providerRef,
+      session_id: sessionId,
+      state: ensured.state,
+    });
+    await launchFailed(
+      ctx,
+      launch,
+      `resource was ${ensured.state} right after launch`,
+    );
+    return "failed";
+  }
+  logger.info("Execution launched", {
+    ...fieldsOf(ref),
+    created: ensured.created,
+    provider_ref: ensured.providerRef,
+    session_id: sessionId,
+  });
+  if ((await store.desiredStateOf(ref)) === "terminated") {
+    // A terminate that committed between the reservation and the
+    // resource coming up: this row was not in the pass's snapshot, so
+    // nothing else would kill it before the receipt's deadline.
+    await kill(ctx, { ...ref, sessionId });
+  }
+  return "launched";
+}
+
 /** Step 3: fill free slots. */
 export async function fillSlots(ctx: PassContext): Promise<void> {
-  const { backend, intentOf, lock, logger, now, options, store, summary } = ctx;
+  const { backend, lock, logger, now, options, store, summary } = ctx;
   // Read once, before anything is reserved: a pass that cannot read it
   // launches nothing rather than order the line by a threshold nobody chose.
   const ownerSharePercent = await readSetting(
@@ -786,136 +909,98 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   // pass that only passes sessions over launches nothing, and cut there it
   // would never reach the ones behind them.
   let launchingSince: number | undefined;
-  for await (const { sessionId, owner, source } of eligible()) {
-    if (free <= 0 && (await stillToCount()) <= 0) break;
-    if (
-      free > 0 &&
-      launchingSince !== undefined &&
-      options.passIntervalMs !== undefined &&
-      now().getTime() - launchingSince >=
-        LAUNCH_PASS_INTERVALS * options.passIntervalMs
-    ) {
-      // What exited while this pass launched still holds its slot, and a
-      // kill asked meanwhile waits: the next pass sees to both first.
-      summary.moreToLaunch = true;
-      logger.info(
-        "Launching stopped at the pass's time; the next pass goes on",
-        {
-          free,
-          launched_count: summary.launched.length,
-        },
-      );
-      break;
-    }
-    if (images === undefined) images = await pinnedImages();
-    if (images === null) break;
-    lock.throwIfAborted();
-    const chosen = await imageFor(sessionId, images, free > 0);
-    if (chosen === null) continue;
-    if (free <= 0) {
-      if (!returnedForRoom.has(sessionId)) blocked += 1;
-      continue;
-    }
-    const retractedImages =
-      images.retracted.length === 0
-        ? undefined
-        : (await retractedImagesOf(ctx)).pinned;
-    lock.throwIfAborted();
-    const stored = await store.reserveLaunch({
-      backend: backend.kind,
-      image: chosen.image,
-      ...(chosen.runtime === undefined ? {} : { imageRuntime: chosen.runtime }),
-      ...(retractedImages === undefined ? {} : { retractedImages }),
-      now: now(),
-      // Pinned to this pass's limits; the pass reserves nothing without them.
-      resources:
-        ctx.workerLimits === null
-          ? options.resources
-          : { ...options.resources, workerLimits: ctx.workerLimits },
-      sessionId,
-      queue: { owner, source },
-      slotLimit: options.slotLimit,
-    });
-    if (stored === null) continue;
-    free -= 1;
-    launchingSince ??= now().getTime();
-    const ref = refOf(stored);
-    lock.throwIfAborted();
-    const launch = await openAttempt(ctx, {
-      ...stored,
-      launchAttempts: 0,
-      launchFailureCount: 0,
-    });
-    if (launch === null) continue;
-    lock.throwIfAborted();
-    let ensured: EnsureExecutionResult;
-    try {
-      ensured = await backend.ensureExecution(
-        intentOf(stored, launch.launchAttempts),
-      );
-    } catch (error) {
+  // Reserved one at a time in line order; each start then goes out while the
+  // next is reserved, beside any of step 1's still out (`PassStarts`).
+  const starts: { ref: ExecutionRef; started: Promise<Started> }[] = [];
+  let cut = false;
+  let settled: PromiseSettledResult<Started>[] = [];
+  try {
+    for await (const { sessionId, owner, source } of eligible()) {
+      if (free <= 0 && (await stillToCount()) <= 0) break;
+      if (free > 0) await ctx.starts.room();
+      // A start that threw (the lock lost, a write failed), this step's or
+      // step 1's: nothing more is reserved under it.
+      if (ctx.starts.stopped) break;
+      // Checked after the wait for a start: that wait is launching time too.
+      if (
+        free > 0 &&
+        launchingSince !== undefined &&
+        options.passIntervalMs !== undefined &&
+        now().getTime() - launchingSince >=
+          LAUNCH_PASS_INTERVALS * options.passIntervalMs
+      ) {
+        // What exited while this pass launched still holds its slot, and a
+        // kill asked meanwhile waits: the next pass sees to both first.
+        summary.moreToLaunch = true;
+        cut = true;
+        break;
+      }
+      if (images === undefined) images = await pinnedImages();
+      if (images === null) break;
       lock.throwIfAborted();
-      await store.recordObservation(ref, failedEnsureObservation(error, now()));
-      if ((await store.desiredStateOf(ref)) === "terminated") {
-        await kill(ctx, { ...ref, sessionId });
+      const chosen = await imageFor(sessionId, images, free > 0);
+      if (chosen === null) continue;
+      if (free <= 0) {
+        if (!returnedForRoom.has(sessionId)) blocked += 1;
         continue;
       }
-      if (error instanceof ExecutionRoomError) {
-        await waitForRoom(ctx, { ...ref, sessionId }, error);
-        // Reserved as it would be with room: the slot is held while it
-        // waits, as for a resource waiting on a node.
-        continue;
-      }
-      // The intent stays committed; step 1 of a later pass retries it once
-      // the backoff this failure starts allows.
-      summary.failedLaunches.push(ref);
-      logger.error("Launching execution failed; intent kept for retry", {
-        ...fieldsOf(ref),
-        error: messageOf(error),
-        session_id: sessionId,
+      const retractedImages =
+        images.retracted.length === 0
+          ? undefined
+          : (await retractedImagesOf(ctx)).pinned;
+      lock.throwIfAborted();
+      const stored = await store.reserveLaunch({
+        backend: backend.kind,
+        image: chosen.image,
+        ...(chosen.runtime === undefined
+          ? {}
+          : { imageRuntime: chosen.runtime }),
+        ...(retractedImages === undefined ? {} : { retractedImages }),
+        now: now(),
+        // Pinned to this pass's limits; the pass reserves nothing without them.
+        resources:
+          ctx.workerLimits === null
+            ? options.resources
+            : { ...options.resources, workerLimits: ctx.workerLimits },
+        sessionId,
+        queue: { owner, source },
+        slotLimit: options.slotLimit,
       });
-      if (countsAsLaunchFailure(error)) {
-        await launchFailed(ctx, launch, messageOf(error));
-      }
-      continue;
-    }
-    await store.recordObservation(ref, {
-      found: true,
-      observedAt: now(),
-      providerRef: ensured.providerRef,
-      state: ensured.state,
-    });
-    if (!isLaunched(ensured.state)) {
-      // Created, but already dead (bad image, crashing entrypoint). Not a
-      // success, so the process exits non-zero, and a failed attempt: the
-      // next pass clears the dead resource and retries after the backoff.
-      summary.failedLaunches.push(ref);
-      logger.error("Execution resource exited right after launch", {
-        ...fieldsOf(ref),
-        provider_ref: ensured.providerRef,
-        session_id: sessionId,
-        state: ensured.state,
+      if (stored === null) continue;
+      free -= 1;
+      launchingSince ??= now().getTime();
+      lock.throwIfAborted();
+      const launch = await openAttempt(ctx, {
+        ...stored,
+        launchAttempts: 0,
+        launchFailureCount: 0,
       });
-      await launchFailed(
-        ctx,
-        launch,
-        `resource was ${ensured.state} right after launch`,
-      );
-      continue;
+      if (launch === null) continue;
+      lock.throwIfAborted();
+      const started = startOf(ctx, stored, launch);
+      ctx.starts.send(started);
+      starts.push({ ref: refOf(stored), started });
     }
-    summary.launched.push(ref);
-    logger.info("Execution launched", {
-      ...fieldsOf(ref),
-      created: ensured.created,
-      provider_ref: ensured.providerRef,
-      session_id: sessionId,
+  } finally {
+    // However the loop ended, every start out answers before the pass goes
+    // on or lets its lock go: none writes after the pass is over.
+    settled = await Promise.allSettled(starts.map(({ started }) => started));
+    settled.forEach((result, i) => {
+      const ref = starts[i]?.ref;
+      if (ref === undefined || result.status === "rejected") return;
+      if (result.value === "launched") summary.launched.push(ref);
+      if (result.value === "failed") summary.failedLaunches.push(ref);
     });
-    if ((await store.desiredStateOf(ref)) === "terminated") {
-      // A terminate that committed between the reservation and the
-      // resource coming up: this row was not in the pass's snapshot, so
-      // nothing else would kill it before the receipt's deadline.
-      await kill(ctx, { ...ref, sessionId });
-    }
+  }
+  for (const result of settled) {
+    if (result.status === "rejected") throw result.reason;
+  }
+  if (cut) {
+    // Once every start answered, so the count is the pass's own.
+    logger.info("Launching stopped at the pass's time; the next pass goes on", {
+      free,
+      launched_count: summary.launched.length,
+    });
   }
   const pressure = {
     slotLimit: options.slotLimit,

@@ -17,7 +17,7 @@ outcome: "入力形式、範囲、反映時点を調べます"
 <a id="설치-상한" />
 ## 設置上限
 
-API と scheduler は、下記の値がない、または形式が不正な場合、問題を一行にすべて記録し起動しません。両プロセスは同じ parser を使います。コードに既定値はなく、compose の `x-installation-limits` と chart の `config.limits` がローカル既定値を渡します。起動済み API の `/readyz` も同じ検証を `config` チェックで再実行します。セッションの入力の保管・費用・トークンの上限と、turn 時間・provider 再試行は env ではなく [Web で決める実行の上限](#웹에서-정하는-실행-한도) です。
+API と scheduler は、下記の値がない、または形式が不正な場合、問題を一行にすべて記録し起動しません。両プロセスは同じ parser を使います。コードに既定値はなく、compose の `x-installation-limits` と chart の `config.limits` がローカル既定値を渡します。起動済み API の `/readyz` も同じ検証を `config` チェックで再実行します。セッションの入力の保管・費用・トークンの上限と、turn 時間・provider 再試行は env ではなく [Web で決める実行の設定](#웹에서-정하는-실행-한도) です。
 
 | 変数 | 意味 | 超過時 |
 |---|---|---|
@@ -30,8 +30,8 @@ API は設置上限以外に次の値を起動時に一つの parser で読み�
 
 | 変数 | 既定値 | 許可範囲 |
 |---|---|---|
-| `HEARTBEAT_TTL_SEC` | 30 | 12 超、86400 以下。worker は lease 終了の 10 秒前に lease を手放し（`WORKER_LEASE_SAFETY_MARGIN_SEC`）、2 秒ごとに heartbeat を送ります（`WORKER_HEARTBEAT_INTERVAL_SEC`）。両値の合計以下なら、attempt は最初の heartbeat 頃に lease を失います。launcher は worker の両値を渡さないため、既定値で判定します。heartbeat が 403 を受けると worker はすぐに終了します。404 を受けると 1 秒後、その後は heartbeat 間隔（2 秒）ごとに送り直し、lease を手放す時刻までに受け付けられなければ終了します（既定値では送り直しは 9〜10 回）。送り直している間、worker は gateway のほかの呼び出しと checkpoint のアップロードを送らず、heartbeat が受け付けられると続きを送ります |
-| `SSE_MAX_STREAMS`・`SSE_MAX_STREAMS_PER_OWNER`・`SSE_REPLAY_MAX_BYTES` | 256・8・1 MiB | 正の整数 |
+| `HEARTBEAT_TTL_SEC` | 30 | 12 超、86400 以下。worker は lease 終了の 10 秒前に lease を手放し、2 秒ごとに heartbeat を送ります。両値はコードに固定されています。両値の合計以下なら、attempt は最初の heartbeat 頃に lease を失います。heartbeat が 403 を受けると worker はすぐに終了します。404 を受けると 1 秒後、その後は heartbeat 間隔（2 秒）ごとに送り直し、lease を手放す時刻までに受け付けられなければ終了します（既定値では送り直しは 9〜10 回）。送り直している間、worker は gateway のほかの呼び出しと checkpoint のアップロードを送らず、heartbeat が受け付けられると続きを送ります |
+| `SSE_REPLAY_MAX_BYTES` | 1 MiB | 正の整数。`SSE_MAX_STREAMS`・`SSE_MAX_STREAMS_PER_OWNER` はもう読みません。残っていれば名前だけの警告を一行出して起動します。ストリーム数の縛りは一人あたり起きているストリーム 8 本だけで、それを超えるとその人の最も長く静かなストリームが休止します |
 | `LOG_LEVEL` | `info` | `debug`・`info`・`warn`・`error`（大文字・小文字不問、空値は `info`）。scheduler・reconciler loop と egress-proxy も同じ規則で起動を拒否します。worker は scheduler の値を受け取ります |
 | `WEB_DIST_DIR` | なし（Web コンソールを配信しない）。control-host イメージは `/app/apps/web/dist` | `index.html` のある絶対パス。Web コンソール（`apps/web`）のビルド結果です |
 | `LOGIN_ACCOUNT_FAILURE_LIMIT` · `LOGIN_ACCOUNT_FAILURE_WINDOW_SEC` | 5 · 900 | 回数 1〜1,000,000、窓 1〜86400 秒。メールアドレス 1 つあたりのパスワード失敗数とその窓です |
@@ -47,9 +47,9 @@ terminate が既に消えた execution で即完了する、または scheduler/
 
 `WEB_DIST_DIR` があれば API が同一 origin で Web コンソールを配信します。`/v1`・`/internal` 外の GET・HEAD はそのディレクトリのファイルを返し、なければ `index.html` を返します（SPA fallback）。そのため `/login`・`/bootstrap` を再読込しても画面が開きます。`/v1`・`/internal` 配下は fallback しません。認証済みの `/v1/nope` は JSON の `404 NOT_FOUND` です。`/assets/` 配下のファイル名には content hash があるため `immutable` で cache し、存在しない asset にはページではなく 404 を返します。`index.html` は `no-cache` で、inline script を許可しない CSP（`script-src 'self'`）を付けます。control-host イメージは `web` build stage で `apps/web` をビルドし、`dist/` だけを含みます。別の web イメージはありません。ローカルで Web だけ変更するなら `bun run --cwd apps/web dev`（Vite、`/v1` を `VITE_API_TARGET`、既定 `http://127.0.0.1:3000` へ proxy）を使います。
 
-`AUTH_MODE=none` は egress authorizer（`EGRESS_AUTHORIZER_PORT`）と併用できません。authorizer が有効なら worker が proxy 経由でこの API に到達することを意味します。`none` では worker 内のコードが `X-Owner-Id` で任意の owner を名乗れるため、起動を拒否します。`AUTH_MODE` 自体（`none`|`api-key`）は readiness が判定します。
+`AUTH_MODE` は `api-key` だけを受け付けます。`/v1` は API key と Web のログインセッションだけを認証します。ほかの値（以前の `none` を含む）なら readiness が `config` 検査で 503 を返し、ログに `configuration: AUTH_MODE must be one of api-key` を残します。この変数は次のリリースでなくなります。
 
-worker も起動時に交差検査します。`WORKER_PROVIDER_MAX_RETRIES` がなければ起動しません。コード既定値のない設置上限で、scheduler が launch に固定された値を常に渡します。`WORKER_NEXT_INPUT_WAIT_SEC` が `WORKER_REQUEST_TIMEOUT_SEC` 以上でも起動しません。その設定ではすべての long poll が request timeout で切れるためです。scheduler と reconciler は空の `DATABASE_URL` を未設定と見なし、`QUEUE_DATABASE_URL` を使います。
+worker も起動時に交差検査します。`WORKER_PROVIDER_MAX_RETRIES` がなければ起動しません。コード既定値のない設置上限で、scheduler が launch に固定された値を常に渡します。scheduler と reconciler は空の `DATABASE_URL` を未設定と見なし、`QUEUE_DATABASE_URL` を使います。
 
 API と slack role は `WORKER_IMAGE_RUNTIME`・`WORKER_IMAGE_PREVIOUS_RUNTIME` から現在・直前の worker イメージの runtime の組み合わせを読みます。手入力せず、images.yml が出力した worker digest JSON の `runtime` をそのまま入れます（`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`）。`engine` は `claude` です。chart は他の名前を render 時に `images.worker.runtime.engine must be one of: claude` として拒否し、以前の `codex` はその設定ですることを添えて拒否します（`images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in`）。`images.workerPrevious` も同じ形で拒否し、`images.workers` は Codex の項目をすべて挙げて拒否します（`images.workers lists Codex images, which no control host installs any more (images.workers[0]): …`）。chart を使わず env で渡しても、このビルドが入れていないエンジンの runtime なら scheduler と API は起動しません。自前イメージにはその JSON がないため、images.yml と同じコマンドでイメージから読みます。
 
@@ -77,9 +77,9 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | `PACKAGES_MIN_RELEASE_AGE_DAYS` | `7` | 公開からこの日数に満たないバージョンは一覧から外れ、取得を拒否されます |
 
 <a id="웹에서-정하는-실행-한도" />
-## Web で決める実行の上限
+## Web で決める実行の設定
 
-次の値は env ではなく、admin が **設定 > ワークスペース > 実行の上限** で保存します（`PATCH /v1/installation-config`）。インストール全体で一つで、保存するとその API はすぐに、ほかの replica と scheduler・slack・metrics role は 10 秒以内に従います。保存した値がなければ既定値を使います。どの role も以前の env を読みません。migrate がアップグレード時に一度だけ移します（[Web に移した実行の上限](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)）。
+次の値は env ではなく、admin が **設定 > ワークスペース > 実行の設定** で保存します（`PATCH /v1/installation-config`）。インストール全体で一つで、保存するとその API はすぐに、ほかの replica と scheduler・slack・metrics role は 10 秒以内に従います。保存した値がなければ既定値を使います。どの role も以前の env を読みません。migrate がアップグレード時に一度だけ移します（[Web に移した実行の上限](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)）。
 
 | 画面の欄（以前の env） | 既定値 | 意味と許可範囲 | 超過時 |
 |---|---|---|---|
@@ -93,7 +93,7 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | 枠を保つ時間（`queue_slot_hold_sec`、以前の env なし） | 120 | 整数 0–86400 秒。slot がすべて埋まっているとき、slot を受け取ったセッションが turn の終わった後もその slot を保つ最長の時間です。slot を予約したときから数えます。0 にすると、turn が終わるたびに待っている他の仕事と順番を争います。休んでいる worker を切り離す時間とは別の設定です | この時間を過ぎて turn が終わったとき、順番が先のセッションが待っていれば worker が止まり、slot を渡します。渡したセッションの次の turn は `queued` のまま順番を待ち、checkpoint から続けます（次の応答は付け直す時間だけ遅れます）。動いている turn は止めません。値を読めない間は worker に新しい turn を渡しません（再試行できる 503） |
 | 長いターンの時間（`queue_long_turn_sec`、以前の env なし） | 300 | 整数 1–604800 秒。直近 24 時間のうちに最後に終わった turn がこれだけ動いたら、そのセッションを長い仕事として扱います。turn の終わりでも、列で待つときも同じです。ターンの譲りも、これを超えて動いた turn にだけ求めます。scheduler と api が同じ値を読みます | 長い仕事は、待っている短い仕事があるときだけその後ろに並びます。その turn は止めません。値を読めない間、scheduler は新しい worker を起動せず、api は worker に新しい turn を渡しません（再試行できる 503） |
 | ターンの譲り（`turn_yield_enabled`、以前の env なし） | オン（`true`） | `true`・`false`。オンにすると、slot がすべて埋まっているとき、長いターンの時間を超えて動いた turn が、10 秒を超えて待った他の所有者の短いセッションに slot を譲ります。slot が空けば順番で他の所有者のセッションが選ばれる場合にだけ求めます。オフのときは、どの turn にも求めません。slot が余っている環境では何も変わりません | 求められた turn は、送信中のモデルリクエストを終えてから次のツール呼び出しの前で止まり、`interrupted`（`slot_yielded`）で終わります。checkpoint を取り、worker が止まって、slot は待っていたセッションに渡ります。作業は、slot がまた空くと同じ所有者の新しい `queued` turn が人の操作なしに checkpoint から続けます。ツールを呼ばない turn、background task がある turn、checkpoint を取れない turn は止めません。枠を保つ時間（`queue_slot_hold_sec`）より早くは求めません。続きの turn は新しい turn なので、ターンの時間（`MAX_TURN_SECONDS`）は最初から数え直します。値を読めない間は、どの turn にも求めません |
-| 会話の枠（`conversation_cells`、以前の env なし） | 8 | 整数 2–1024。インストール全体で、会話の turn と判断（M1）が同時に開くモデル呼び出しの数です。空いた枠は、人がメンションや DM で呼んだ turn、人の返信の判断、チャンネル投稿のまとまりの判断、エージェントが自分で動かす turn が区別なく使います。取っておく枠はありません。枠が足りないときは、呼ばれた turn が次に空いた枠を先に受け取り、判断は待っている呼ばれた turn と、エージェントが割り込んだスレッドに人が付けた返信の turn の枠を残します。聞こえた投稿の turn には枠を残しません。1 人の turn がいくつあっても、枠が空いていればすべて動きます。枠が足りないときは、同じ等級の中で今動かしている turn が少ない人の turn が先に進みます。turn を渡す api と判断する api が同じ値を読みます。この設定は以前 `conversation_slots` という名前でした。その名前で保存した値は、`conversation_cells` に保存した値がない間そのまま使われ、両方保存されているときは `conversation_cells` が優先されます。ローリングアップグレード中は古い api プロセスが `conversation_cells` を読まないので、アップグレードが終わってから値を保存してください。以前の名前を送る API リクエストは拒否されます | 枠がすべて埋まっていると、新しい turn は列で、判断はバッファで枠が空くまで待ちます。動いている turn と判断は止めません。終わりのわからない呼び出し（lease 以内に使用量の報告がなかった呼び出し）も枠を 1 つ取ります。1 つの turn の呼び出しはいくつあっても枠 1 つで、turn が動いている間はその turn の枠に入ります。遅れた報告が来るか、運用者が解消するか、turn が終わり呼び出しを開いてから 1 時間が過ぎて reconciler が精算するまでです（[ストレージ](/run-server/self-hosting/reference/storage)の「終わりのわからない予算予約の解消」）。値を読めない間、api は runtime に新しい turn を渡さず（再試行できる 503）、判断もしません |
+| 会話の枠（`conversation_cells`、以前の env なし） | 8 | 読まれません。会話の turn をいくつ同時に動かすかは会話 runtime が自分のメモリに合わせて決め、判断（M1）は egress proxy の同時呼び出しの列と provider の列でだけ待ちます。このキーを送る API リクエストは受け付けられ（200）、何も変えません。画面にはこの欄がありません。次のリリースで契約から外れ、データベースに保存された値は 2 リリースの規則に従います。以前の名前 `conversation_slots` を送る API リクエストは引き続き拒否されます | なし。判断は会話の turn の数にかかわらず動き、会話の turn は判断の数にかかわらず runtime が空きができしだい受け取ります |
 | 入力の保管（`STORAGE_LIMIT_BYTES`） | 1073741824（1 GiB） | 整数 1–9007199254740991 bytes。環境全体が保持する入力 message の UTF-8 bytes。event・checkpoint object・worker ディスクは数えません（ディスクは workspace quota が担当） | `413 STORAGE_LIMIT_EXCEEDED`、`retryable:false` |
 | 作業領域の容量（`WORKSPACE_ENFORCE`） | `warn` | `warn`・`fail`・`off`。worker の workspace が quota を超えたときの動作です。worker は claim 時に値を受けるため、すでに動いている worker は受けた値を使い続けます | `warn` はログ `worker.turn.workspace_quota_exceeded` だけを残し、`fail` は超えた turn を止め、`off` は測りません。`EXECUTION_WORKSPACE_QUOTA=off` の Docker 設置の worker はこの値に関係なく `fail` で動きます |
 | チェックポイントの保存量（`checkpoint_workspace_limit_bytes`、以前の env なし） | 10737418240（10 GiB） | 整数 268435456（256 MiB）–1099511627776（1 TiB）bytes。一つの checkpoint が保持する作業領域の量です。git bundle の鎖とコミットしていないファイル（untracked）を合わせ、内容が同じファイルはパスが複数あっても、前の checkpoint がすでにアップロードしたものでも一度だけ数えます。`.gitignore` が無視するファイルは保存しません。worker は claim 時に値を受け、control plane は checkpoint を確定するときにその時点の値で測り直します | その checkpoint を保存しません。worker はセッションを手放さずに実行枠を使い続け、セッションの Slack スレッドに一度知らせます。コミットした内容の bundle が 256 MiB を超えたときも同じです。大きなファイルを削除するか作業スペースの外へ移し（大きなファイルをコミットした場合はそのコミットも取り消し）、次の checkpoint が保存されると解除されます |
@@ -109,9 +109,9 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | タスク提案が開いている時間（`task_proposal_open_sec`、画面にない） | 86400（1 日） | 整数 60–2592000 秒（30 日）。エージェントが Slack スレッドに出したタスク提案の **開始** ボタンを押せる時間です。提案を出すときに読むので、変えるとその後に出した提案から効きます | reconciler が提案を `expired` で閉じ、Slack role がその投稿から **開始** ボタンを外して期限切れの一行を付けます。まだ Slack に投稿できていない提案は投稿しません |
 | pass ごとに閉じるタスク提案（`task_proposals_closed_per_pass`、画面にない） | 50 | 整数 1–10000。reconciler が pass 一つ（10 秒ごと）で閉じる期限切れの提案の数です。pass ごとに読みます | 残りの提案は次の pass で閉じます。その間に **開始** を押すと期限切れと答えます |
 
-セッションは受けたメッセージをいくつでも、受けた順にそのセッションの列に並べます。前の turn が終わると次の turn が動きます。待っているメッセージが使う場所は入力の保管の上限が抑えます。古いキー `queued_input_limit_per_session`（古い env `QUEUED_INPUT_LIMIT_PER_SESSION`）は画面から外れました。API はこのキーを受けて保存しますが、どこにも使わず、次のリリースで削除します。
+セッションは受けたメッセージをいくつでも、受けた順にそのセッションの列に並べます。前の turn が終わると次の turn が動きます。待っているメッセージが使う場所は入力の保管の上限が抑えます。メッセージの数を抑えるキーはありません。古いキー `queued_input_limit_per_session` は削除しました。このキーを含む `PATCH /v1/installation-config` は `400 BAD_REQUEST` を受けます。以前に保存した値はデータベースに残りますが、読むところはありません。古い env `QUEUED_INPUT_LIMIT_PER_SESSION` も migrate がもう移さないので、設定から削除します。
 
-`queue_long_share_percent` も画面から外れました。長い仕事は待っている短い仕事があるときだけその後ろに並ぶので、この値を読むところはありません。API はこのキーを受けて保存し、二つ先のリリースで削除します。
+古いキー `queue_long_share_percent` は削除しました。長い仕事は待っている短い仕事があるときだけその後ろに並ぶので、この値を読むところはありませんでした。このキーを含む `PATCH /v1/installation-config` は `400 BAD_REQUEST` を受けます。以前に保存した値はデータベースに残りますが、読むところはありません。
 
 `queue_long_session_sec` と `turn_yield_after_sec` も画面から外れました。長い仕事は最後の turn 一つだけで分け、譲りは長いターンの時間を超えて動いた turn に求めるので、二つの値を読むところはありません。API は二つのキーを受けて保存し、二つ先のリリースで削除します。
 
@@ -121,9 +121,9 @@ park の二つのキーはまだ画面に欄がなく、`PATCH /v1/installation-
 
 park 時刻を受けられないリクエストは、人の応答の期間（既定 30 分）で拒否として閉じます。承認待ち checkpoint を残せなかったリクエスト、`auto` モードで分類器が拒否して人に尋ねる呼び出し、park を知らない古い worker のリクエストがそうです。worker が park を最後まで断った turn のリクエストも同じです。
 
-古いキー `timed_park_enabled` は park をオン・オフするキーでした。park は常にオンになり、オフにする設定はありません。API はこのキーを受け取って保存しますが、どこにも使わず、次のリリースで削除します。
+古いキー `timed_park_enabled` は park をオン・オフするキーでした。park は常にオンになり、オフにする設定はありません。このキーは削除しました。このキーを含む `PATCH /v1/installation-config` は `400 BAD_REQUEST` を受けます。以前に保存した値（`false` を含む）はデータベースに残りますが、読むところがないので park を止めることはありません。
 
-古いキー `judgment_buffer_limit_per_channel`（画面なし、既定 100）は、エージェントがチャンネルごとに判断バッファに置く、メンションのないメッセージの数でした。超えると古いメッセージから判断なしで消していました。今は数でも時間でも消しません。判断バッファのメッセージはいくつあっても、判断か追いつきが読むまで残ります。判断なしで消すのは、下の `JUDGMENT_BUFFER_DISK_MB` のディスクがいっぱいになったときだけです。API はこのキーを受け取って保存しますが、どこにも使いません。次のリリースでこのキーを削除し、その後のリリースで、消したメッセージの数を記録していたデータベースの表も削除します。
+古いキー `judgment_buffer_limit_per_channel`（画面なし、既定 100）は、エージェントがチャンネルごとに判断バッファに置く、メンションのないメッセージの数でした。超えると古いメッセージから判断なしで消していました。今は数でも時間でも消しません。判断バッファのメッセージはいくつあっても、判断か追いつきが読むまで残ります。判断なしで消すのは、下の `JUDGMENT_BUFFER_DISK_MB` のディスクがいっぱいになったときだけです。このキーは削除しました。このキーを含む `PATCH /v1/installation-config` は `400 BAD_REQUEST` を受けます。以前に保存した値はデータベースに残りますが、読むところはありません。消したメッセージの数を記録していたデータベースの表は、後のリリースで削除します。
 
 課金する接続（`billing: none` と宣言していない接続）では、単価が分からないモデルを呼び出しません。単価不明の呼び出しには金額を付けられず、費用の上限で数えられないためです（下の「使用量と費用の計測」）。セッションは単価不明のモデルで開こうとする呼び出しを `BUDGET_EXCEEDED` で拒否し、何も確保しません。要求したモデルの単価が分かっていても、応答が単価不明のモデルを名乗れば、その呼び出しは単価不明として記録し、そのセッションは次のモデル呼び出しから、単価が分かるモデルのものも含めて拒否します。判定は呼び出しを開くときに行うため、すでに開いている呼び出しはそのまま終わります。新しい turn の dispatch はこの判定では止めないので、こうして止まったセッションの turn は開始したあと最初の呼び出しで失敗します。単価が分かるモデルだけを呼び出し、単価不明と記録された呼び出しも単価不明のモデルで開いている予約もないセッションは、この判定で拒否されません。課金なしの接続の呼び出しは判定しません。この拒否は、費用・トークン上限による拒否とは別の理由としてセッション詳細に表示されます（`attention.session_limit`: `unknown_price_tokens`。費用・トークン上限は `spend`）。セッションが費用・トークン上限に達しているか、先に予算アカウントに拒否されていれば、セッション詳細はそちらを先に表示します。上げて解除する設定はありません。単価が分かるモデルで新しいセッションを始めるか、課金のない自前ホストのモデルなら、admin がコストを集計しない接続（[モデル接続](/run-server/self-hosting/model-connections)の `billing: none`）を追加して使います。
 
@@ -172,14 +172,11 @@ worker は claim 時に、実際に自分のイメージに含む組み合わせ
 | `WORKER_CPUS` | 1 | 一つの worker の CPU 割り当て。0.01 以上 |
 | `WORKER_MEMORY_MB` | 4608 | 一つの worker のメモリ上限（MiB）。非圧縮の 512MiB transcript を resume したエンジンが上限の半分未満に収まるよう決めた値です。開発用 `.env.example` の 2048 は基準を満たさないため、大きな transcript の復元試験では `WORKER_MEMORY_MB` の行を削除するか 4608 に変えます |
 | `WORKER_IDLE_TIMEOUT_SEC` | 1800 | 入力のない worker が終わるまで待つ秒数です。その間 worker は場所を確保したままです。60〜7200 の範囲外なら scheduler は起動しません。Kubernetes では、新しいセッションの worker Pod が場所不足で起動できないとき、この時間を待たずに最も長く休んでいる worker を一つずつ止めます。ターンが開いている worker は止めません。人の回答を待つターンも開いたターンです。止めたセッションは次の入力で新しい worker が checkpoint から続けます。 |
-| `WORKER_MAX_TURN_TOOL_CALLS` | 500 | セッションのターン一つが呼べるツール呼び出しの数です。サブエージェントの呼び出しも数えます。1〜100000 の範囲外なら scheduler は起動しません。scheduler が起動する worker に渡します。上限を超える呼び出しが来ると、worker はそのターンだけを止めて `failed(tool_call_limit)` で終えます。セッションはそのままで、次のメッセージで続けられます。Slack スレッドには通常の失敗案内の代わりにツールを呼びすぎて止めたという一行が残り、入力 receipt は `INTERNAL_ERROR`・message `tool_call_limit` で失敗します。すでに動いている worker は起動時に受けた値を使います |
 | `WORKER_PIDS_LIMIT` | 512 | 一つの worker の PID 上限。compose は渡しません |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | worker の数値 `uid[:gid]`。uid または gid が 0 なら起動拒否。worker イメージの `/workspace` 所有者と一致する必要があります |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs で mount する HOME。絶対パス |
 | `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | セッション volume の mount 先。絶対パスで HOME と異なり、空白・逆スラッシュは使えません。worker へは `WORKER_WORKSPACE_DIR` で渡します |
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | 256 | HOME と `/tmp` の各 tmpfs サイズ（MiB） |
-| `EXECUTION_DOCKER_STOP_TIMEOUT_SEC` | 120 | SIGTERM から SIGKILL までの猶予。30 未満なら起動拒否。worker へ `WORKER_STOP_GRACE_SEC` で渡し、worker はその範囲内で drain します |
-| `EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC` | 30 | Docker Engine API の一要求の期限 |
 | `EXECUTION_NETWORK_LIMIT` | なし | 一つの Docker daemon に同時に置ける worker ネットワークの数。この設置だけでなく daemon 上のすべての設置の worker ネットワークを数えます。上限に達すると新しい worker は作らず、次の pass で再び試します。その間も場所は確保したままで launch 失敗には数えません。休んでいる worker は止めないため、先の worker が終わると空きができます。daemon 全体で数えます（他の設置・プロジェクトの worker ネットワークを含む）。空きが出るまで待ち、待っていた入力は失敗しません。compose は渡しません |
 | `EXECUTION_DOCKER_COMMAND` | なし | イメージ entrypoint の代わりに実行するコマンド（空白で分割）。試験用です |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon アドレス |
@@ -200,7 +197,7 @@ egress-proxy と API の authorizer listener は次の値を読みます。一�
 | `EGRESS_BODY_ROOM_MODEL_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | モデル呼び出し本文の枠（MiB）。正の整数でなければ proxy 起動拒否。32 未満なら起動し警告ログ |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | それ以外の credential route（MCP、リポジトリ、パッケージ、judgment）本文の枠（MiB）。正の整数でなければ proxy 起動拒否。32 未満なら起動し警告ログ |
 | `LOG_LEVEL` | `info` | `config.logLevel` | ログレベル。API と同じ形式 |
-| `EGRESS_ALLOWLIST` | 空一覧 | `config.egress.allowlist` | forward public 宛先のカンマ区切り `host:port`。credential・redirect 一覧との重複禁止 |
+| `EGRESS_ALLOWLIST` | 空一覧 | `config.egress.allowlist` | forward public 宛先のカンマ区切り `host:port`。credential・redirect 一覧との重複禁止。migrate が一度だけ全ワークスペースの許可アドレスへ移します。次のリリースで proxy が読まなくなるため、それまでに消します([移すリリース](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)) |
 | `EGRESS_PRIVATE_ALLOWLIST` | Compose：`api:3200,host.docker.internal:3200`。chart：API internal Service（`<fullname>-api-internal`）の 3200 | `config.egress.privateAllowlist`（空なら API internal Service） | forward private 宛先。link-local・reserved アドレスは許可しません。両 forward 一覧が空なら proxy 起動拒否 |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | Compose（core・local）：`api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443`。単一サーバー（test-ops）：既定値なし、必須。chart：core・local と同じ既定値 | `config.egress.credentialAllowlist` | API・proxy の credential public 宛先。test-ops は未設定なら Compose が失敗します。既定値全体を置き換えるため、GitHub・checkpoint bucket host を追加する際は必要な全項目を再記入します。ワークスペース MCP サーバーの登録には必須ではありません（以前の proxy と混在すると呼び出しで読まれます） |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart・Compose core proxy：空一覧。Compose core API・local proxy layer：`fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566` | `config.egress.credentialPrivateAllowlist` | proxy 拒否、API のコンソール警告と既存の行を private へ移すのに使う private 宛先。test-ops LocalStack 経路には `localstack:4566` が必須で、例もこの値だけを使います。local-model overlay は API・proxy とも `fake-git:3000,localstack:4566,ollama.internal:11434,litellm:4000`。運用環境では試験 host を使いません |
@@ -209,7 +206,7 @@ egress-proxy と API の authorizer listener は次の値を読みます。一�
 | `INTERNAL_API_PORT` | 3200 | 個別 key なし | API の `/internal` listener ポート。worker と会話ランタイムが egress proxy を経由して呼びます。公開ポート（`PORT`、3000）には `/internal` route がありません。Compose はホストに割り当てず、chart は ClusterIP Service `<fullname>-api-internal` でだけ開き、NetworkPolicy で egress-proxy だけを通します |
 | `EGRESS_AUTHORIZER_HOST` | `0.0.0.0` | 個別 key なし | API authorizer listener アドレス |
 | `METRICS_PORT` | API コード：未設定なら listener なし。chart：`api.metrics.enabled` のとき `api.metrics.port`（9464） | 個別 key なし | API の `/metrics`・`/healthz` listener ポート。Slack イベント応答の counter（`werft_slack_event_responses_total`）を出します。公開ポートと `/internal` ポートには `/metrics` がありません。Compose は設定しません |
-| `EGRESS_AUTHORIZER_PORT` | API コード：未設定なら listener なし。Compose・chart：3100 | 自動生成 | API では token と両方設定するか両方省略。`AUTH_MODE=none` と併用すると起動拒否 |
+| `EGRESS_AUTHORIZER_PORT` | API コード：未設定なら listener なし。Compose・chart：3100 | 自動生成 | API では token と両方設定するか両方省略 |
 | `EGRESS_AUTHORIZER_URL` | proxy コード：なし。Compose：`http://api:3100`、chart：API authorizer Service | 自動生成 | http/https URL。proxy では token と両方設定するか両方省略。API listener ポートとの一致が必要です。proxy は forward 一覧にない宛先をこのアドレスに問い合わせ、ワークスペースの[許可するアドレス](/agents/network-access)の表で開きます。問い合わせられなければ `503` と `Retry-After: 1` です（[隔離](/run-server/self-hosting/explanation/isolation)）。値がなければ表を問い合わせません |
 | `EGRESS_AUTHORIZER_TOKEN` | 運用既定値なし | Secret の同名 key | API・proxy で共有する最小 32 文字の秘密。API では PORT、proxy では URL と対で必須。運用では環境ごとに生成し、ローカル試験値は使いません |
 | `INSTALLATION_PROXY_ADDRESSES_URL` | コード：なし。Compose：`http://egress-proxy:3129`、chart：すべての proxy Pod を答える headless Service（`<fullname>-proxy-pods`）の 3129 | 個別 key なし | API だけが読みます。デプロイが決める値で、運用者は変えません（chart は `extraEnv`・`config.limits` で渡すとレンダーを拒否します）。API はインストール自身のアドレス一覧を作るたびに、この名前が答えたすべての egress proxy プロセスへ、その時点の interface アドレスを尋ねます（`GET /own-addresses`、`EGRESS_AUTHORIZER_TOKEN`）。答えたアドレスはすべて、内部ネットワークとして登録した接続から閉じます。そのため、実行中の proxy にネットワークを追加しても（`docker network connect`）、そのアドレスは通知を待たずに最初のリクエストから閉じられ、追加する前に `EGRESS_PRIVATE_DENY_HOSTS` へ入れておく必要はありません(この名前がすべての proxy プロセスを答えるとき。下記)。proxy が一つでも答えない間（停止、2 秒以内に応答なし、この経路のない以前のイメージ）は、API は一覧を得られず、その一覧に頼るものはすべて閉じます。インストールのコンポーネントとして既に分かっている host は 400（`address_not_allowed`）になり、それ以外の内部ネットワーク接続の登録・discover のネットワーク判定は 503 になり（`installation_hosts_unavailable`。リクエストを送る段階では `provider_unreachable`、`mcp_unreachable`）、control-host は内部ネットワークの宛先へ直接送信せず、private の印を付けた grant は 503（`private_deny_unavailable`）になります。印を読むと知らせていない以前の proxy が受け取る grant には印がなく、この一覧を読まないため、運用者が `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` に書いた宛先にはこれまでどおり出ます。公開の宛先も最初の一覧の前と proxy が答えない間は 503 になります(`installation_hosts_pending`。上の `EGRESS_PRIVATE_DENY_HOSTS`)。答えない proxy を待つ間は、公開接続の登録・discover もその分（一覧を読むたびに最大 2 秒）遅くなります。値がなければ API は起動しますが、内部ネットワーク接続を開きません。インストール自身のアドレス一覧もできないため、公開の宛先の登録・discover、保存された公開接続への要求、公開モデル呼び出しも 503 `installation_hosts_pending` で失敗します。値があるのに `http://<名前>:<ポート>` の形でないか、その名前が `INSTALLATION_REPORTING_HOSTS` にないと(`INSTALLATION_REPORTING_HOSTS` が空のときを含む) API は起動しません。この名前はすべての proxy プロセスを答える必要があります（Compose は一つ、chart は headless Service）。一部だけを答える DNS では、API は答えに含まれない proxy に尋ねられないため、その proxy が取得したばかりのアドレスを通知が届くまで閉じられません。また、重なって処理されるリクエストが異なる答えを受け取ると、自分が尋ねていないアドレスを見た側はそのとき作っていた一覧を捨てます。最後まで一覧を得られなかったリクエストは、上記のとおり閉じます。内部ネットワーク接続の登録・discover、または private の印を付けた grant が繰り返し 503 になる場合は、この名前の DNS が proxy 全体を答えているか確認します。その DNS を直すまでは、proxy に接続する固定アドレスを `EGRESS_PRIVATE_DENY_HOSTS` に入れ、要求を受けるすべての API replica がその値で起動し直してから接続します。chart の NetworkPolicy は、この問い合わせのために API Pod を proxy の 3129 にだけ通します。アドレスを通知するプロセス（API、egress proxy、scheduler、reconciler、Slack）は、停止するとき（SIGTERM）に停止したことを通知します。そのプロセスのアドレスは最後の通知から 5 分間閉じたままで、その通知は同じアドレスで答える別のプロセスの代わりにはなりません。停止の通知を送ったものの届いたことを確認できなかったプロセスは `Stop not reported` をログに残します。そのため、API が名前で通知を待つコンポーネント（Compose ではこの五つすべて、chart では API と egress proxy）を再起動したり初めて起動したりすると、新しいプロセスの最初の通知が届くまで内部ネットワーク接続が開かないことがあります（API 自身のアドレスは通知がなくてもその API が把握しています）。その通知は通常 1 秒以内に届きます。通知先（egress proxy は API、ほかは DB）より先に起動したプロセス（Compose では egress proxy が API より先に起動することがよくあります）も、通知先が受け付けを始めてから 1 秒ほどで届きます。失敗した通知は 250 ms 後、500 ms 後、その後は 1 秒ごとに送り直します(各間隔は ±25% のランダム)。一度届いた後も、通知先が再起動している間はそうします(egress proxy は接続失敗・404・5xx のとき。それ以外の拒否は 5 秒後)。失敗が 1 分を超えて続くと 5 秒ごとに送ります。通知できずに終わったプロセス（SIGKILL、OOM）の通知は、これまでどおり最大 45 秒間そのアドレスの代わりになることがあります |
@@ -235,34 +232,39 @@ API コンテナのメモリは checkpoint bundle 検証によって決まりま
 
 compose の Postgres は `POSTGRES_USER`（`postgres`）・`POSTGRES_PASSWORD`（`dev`）・`POSTGRES_DB`（`sessions`）で作ります。この superuser で接続するのは migrate だけです。アプリ（api・scheduler・reconciler・slack・maintenance）は、migrate が作る role `werft_app` と `POSTGRES_APP_PASSWORD`（`dev-app`）で接続します（[アプリが接続する role](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。かっこ内はローカルスタックの既定値です。test-ops のインストールは二つのパスワードを env ファイルから受け取り、どちらかがなければ compose が止まります。
 
-worker は次も env から読みますが、scheduler が渡さないため運用ではコード既定値に固定です。`WORKER_ANSWER_POLL_SEC`（1）、`WORKER_ATTACH_FETCH_TIMEOUT_SEC`（300、セッション途中で追加した一つのリポジトリの取得時間）、`WORKER_ATTACH_FETCH_MAX_MB`（2048、そのリポジトリの scratch mirror サイズ）、`WORKER_CLAIM_TIMEOUT_SEC`（60）、`WORKER_DRAIN_TIMEOUT_SEC`（100、stop 猶予内に短縮）、`WORKER_HEARTBEAT_INTERVAL_SEC`（2）、`WORKER_LEASE_SAFETY_MARGIN_SEC`（10）、`WORKER_NEXT_INPUT_RETRY_SEC`（60）、`WORKER_NEXT_INPUT_WAIT_SEC`（20）、`WORKER_REQUEST_TIMEOUT_SEC`（30）、`WORKER_STARTUP_TIMEOUT_SEC`（3600）、`WORKER_CLAUDE_CONFIG_DIR`（`$HOME/.claude`）。
+worker の待ち時間と期限はコードに固定された値です。回答を見直す間隔 1 秒、セッション途中で追加した一つのリポジトリの取得時間 300 秒とその scratch mirror サイズ 2048 MiB、claim 60 秒、drain 100 秒（stop 猶予内に短縮）、heartbeat 2 秒、lease の余裕 10 秒、次の入力の再取得 60 秒、long poll 20 秒（要求期限 30 秒より短い）、要求 30 秒、起動 3600 秒です。Docker backend の SIGTERM から SIGKILL までの停止猶予は 120 秒で、worker へは `WORKER_STOP_GRACE_SEC` で渡り、worker はその範囲内で drain します。Docker Engine API の一要求の期限は 30 秒です。worker は `WORKER_CLAUDE_CONFIG_DIR`（`$HOME/.claude`）も env から読みますが、scheduler は渡しません。
+
+以前はこれらの値と下の監督ループの値を env で変えられました。今はその名前が env に残っていても読みません。api・scheduler・reconciler・slack・worker は起動時に残った名前だけを記した警告を一行（`Ignored removed settings: …`）残し、値は記さず、起動も拒否しません。
 
 <a id="감독-루프" />
 ## 監督ループ
 
+scheduler・reconciler・slack ループの周期と期限はコードに固定されています。
+
+| ループ | pass 間の待機 | pass 制限時間 | 連続失敗 | health 期限 |
+|---|---|---|---|---|
+| reconciler | 10 秒 | 60 秒 | 3 | 90 秒 |
+| scheduler | 5 秒 | 180 秒 | 3 | 200 秒 |
+| slack | 2 秒 | 60 秒 | 3 | 90 秒 |
+
+- **pass 制限時間**を超えた pass は SIGTERM、その 10 秒後に SIGKILL で終了し失敗に数えます。reconciler の 60 秒は、DB 停止時の pass が pool timeout で自ら終わる約 45 秒より大きい値です。scheduler の 180 秒は worker 一つの停止（Docker 停止猶予 120 秒 + 要求期限 30 秒、Kubernetes も 150 秒）より大きい値です。
+- **連続失敗**の回数だけ pass が失敗すると loop が exit 1 となり、`restart: unless-stopped` が再起動します。それ未満なら次の pass がすぐ再試行になります。
+- 最後に完了した pass が失敗、進行中 pass が期限超過、**health 期限**内に成功 pass がない場合に healthcheck が unhealthy となります。成功直後に止まった pass も制限時間で即 unhealthy になります。health 期限は待機と制限時間の合計より大きい値です。
+- scheduler の 1 回の pass は、最初の実行を起動してから 10 秒の間だけ新しい実行を起動します。残りの列は待機なしで始まる次の pass が続けて起動します。
+- reconciler pass の各段階（lease・interrupt 回収、期限超過 interrupt・terminate receipt の `unknown` 確定、入力待ち通知、provider 呼び出し台帳の精算確認・期限切れ警告・整理）は一度に 100 row まで処理します。scheduler の terminate 期限 sweep も毎 pass 100 件ずつです。残りは次の pass が処理します。
+- slack ループは 1 回の pass でメンションの turn と送る Slack 投稿をそれぞれ 10 件まで取り、送る投稿は 60 秒の lease で取ります。
+
 | 設定 | 既定値 | 意味 |
 |---|---|---|
-| `RECONCILER_INTERVAL_SEC` | 10 | pass 終了から次の pass までの待ち時間 |
-| `RECONCILER_PASS_TIMEOUT_SEC` | 60 | 超過した pass を SIGTERM、その 10 秒後に SIGKILL で終了し失敗に数えます。DB 停止時の pass が pool timeout で自ら終わる約 45 秒より大きくします |
-| `RECONCILER_MAX_CONSECUTIVE_FAILURES` | 3 | この回数連続で pass が失敗すると loop が exit 1 となり、`restart: unless-stopped` が再起動します。それ未満なら次の pass がすぐ再試行になります |
-| `RECONCILER_HEALTH_STALE_SEC` | 90 | 最後に完了した pass が失敗、進行中 pass が期限超過、この時間内に成功 pass がない場合に healthcheck が unhealthy となります。成功直後に止まった pass も制限時間で即 unhealthy になります。`RECONCILER_INTERVAL_SEC + RECONCILER_PASS_TIMEOUT_SEC` より大きくないと起動しません |
 | `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | loop が pass ごとに更新する状態（`lastSuccessAt`・`lastDegradedAt`・`lastFailureAt`・`lastFailureReason`・`consecutiveFailures`・`lastPassDurationMs`、進行中 pass の `passDeadlineAt`）。healthcheck が読みます |
-| `RECONCILER_BATCH_SIZE` | 100 | pass の各段階（lease・interrupt 回収、期限超過 interrupt・terminate receipt の `unknown` 確定、入力待ち通知、provider 呼び出し台帳の精算確認・期限切れ警告・整理）で一度に処理する row 数上限。残りは次の pass が処理します。scheduler の terminate 期限 sweep は読まず、毎 pass 固定上限 100 件ずつ処理します |
-
-| scheduler 設定 | 既定値 | 制約 |
-| --- | --- | --- |
-| `SCHEDULER_INTERVAL_SEC` | 5 | pass 終了後の待機。1 回の pass は最初の実行を起動してからこの値の 2 倍（既定 10 秒）の間だけ新しい実行を起動します。残りの列は待機なしで始まる次の pass が続けて起動します |
-| `SCHEDULER_PASS_TIMEOUT_SEC` | 180 | Docker stop+request timeout より大きいこと。Kubernetes は 150 秒超 |
-| `SCHEDULER_MAX_CONSECUTIVE_FAILURES` | 3 | 連続失敗後に loop 終了 |
-| `SCHEDULER_HEALTH_STALE_SEC` | 200 | interval+timeout より大きいこと |
-| `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | ディレクトリ全体が書き込み可能なこと |
+| `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | 同じ形。ディレクトリ全体が書き込み可能なこと |
 
 compose は `RECONCILER_STATUS_FILE`、`SCHEDULER_STATUS_FILE`、`RECONCILER_DRY_RUN` を渡しません。状態確認には各 status file と `--health` を使います。reconciler dry-run は[復旧作業](/run-server/self-hosting/recover-sessions)で直接一度実行します。`HEARTBEAT_TTL_SEC` は API だけが読み、reconciler に設定すると起動拒否します。
 
 <a id="kubernetes-env와-values" />
 ## Kubernetes env と values
 
-scheduler は `EXECUTION_BACKEND` で backend を選びます。値は `local_docker`（既定、空も同じ）と `kubernetes` の二つで、他の値ならその値を記したエラーで起動を拒否します。`kubernetes` では Docker 設定（`DOCKER_HOST`、`EXECUTION_DOCKER_*`、`EXECUTION_WORKSPACE_QUOTA`）を読まず、Docker socket も使いません。Docker 専用 preflight の egress proxy 隔離確認と workspace quota probe も実行しません。kubernetes の worker 隔離は chart の NetworkPolicy が担当し、workspace は PVC サイズを要求しますが実際の強制は保存先に依存します。停止・要求 timeout は固定値（120s + 30s）なので、`SCHEDULER_PASS_TIMEOUT_SEC` は 150 より大きくなければなりません。`migrate-workspace` は Docker volume 移行ツールのため `local_docker` だけで動きます。
+scheduler は `EXECUTION_BACKEND` で backend を選びます。値は `local_docker`（既定、空も同じ）と `kubernetes` の二つで、他の値ならその値を記したエラーで起動を拒否します。`kubernetes` では Docker 設定（`DOCKER_HOST`、`EXECUTION_DOCKER_*`、`EXECUTION_WORKSPACE_QUOTA`）を読まず、Docker socket も使いません。Docker 専用 preflight の egress proxy 隔離確認と workspace quota probe も実行しません。kubernetes の worker 隔離は chart の NetworkPolicy が担当し、workspace は PVC サイズを要求しますが実際の強制は保存先に依存します。停止・要求 timeout は Docker と同じ固定値（120s + 30s）で、scheduler の pass 制限時間 180 秒がそれより大きい値です。`migrate-workspace` は Docker volume 移行ツールのため `local_docker` だけで動きます。
 
 readOnlyRootFilesystem の Pod では、status file を書き込み可能なパスに置きます。既定の `/tmp/scheduler-status.json`・`/tmp/reconciler-status.json` は、`/tmp` に emptyDir を mount すれば使えます。別パスなら `SCHEDULER_STATUS_FILE`・`RECONCILER_STATUS_FILE` で変更します。loop は status file と同じディレクトリに一時ファイル（`<status file>.<pid>.tmp`）を書いてから rename します。scheduler は隣に `.quota-verified` 記録も置きます。そのため一つのファイルだけでなくディレクトリ全体が書き込み可能でなければなりません。
 
@@ -307,12 +309,10 @@ Helm chart（`deploy/helm/werft`、設置手順は [Kubernetes 設置（Helm cha
 | `EXECUTION_WORKSPACE_QUOTA_MB`、`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`、`EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`、`worker.workspace.gcMinAgeSec`、`worker.workspace.enforcedByStorage` | 要求サイズ・回収最小経過時間・設置全体の強制宣言 |
 | `WORKER_CPUS`、`WORKER_MEMORY_MB` | `worker.cpus`、`worker.memoryMb` | |
 | `WORKER_IDLE_TIMEOUT_SEC` | `worker.idleTimeoutSeconds` | 60〜7200 の範囲外なら chart は描画を拒否します |
-| `WORKER_MAX_TURN_TOOL_CALLS` | `worker.maxTurnToolCalls` | 1〜100000 の範囲外なら chart は描画を拒否します |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 1024 |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`。有効にすると chart は Node を読むだけの ClusterRole を scheduler に作成します。[起動時のノードサイズ警告](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택) |
 | 設置上限（`EXECUTION_SLOT_LIMIT` など） | `config.limits` | api と scheduler に同じ値 |
-| `SCHEDULER_*` | `scheduler.intervalSec` など | `SCHEDULER_PASS_TIMEOUT_SEC`（`scheduler.passTimeoutSec`、既定 180）は 150 より大きいこと |
-| `SLACK_ROLE_INTERVAL_SEC`、`SLACK_ROLE_PASS_TIMEOUT_SEC`、`SLACK_ROLE_MAX_CONSECUTIVE_FAILURES`、`SLACK_ROLE_HEALTH_STALE_SEC`、`SLACK_ROLE_BATCH_SIZE`、`SLACK_ROLE_LEASE_SEC`、`SLACK_ROLE_INPUT_HOLD_SEC` | `slack.intervalSec`、`slack.passTimeoutSec`、`slack.maxConsecutiveFailures`、`slack.healthStaleSec`、`slack.batchSize`、`slack.leaseSec`、`slack.inputHoldSec` | 既定は 2、60、3、90、10、60、3600。`SLACK_ROLE_INPUT_HOLD_SEC` は、Web 入力の Slack 投稿を待つ行が送らずに閉じるまでの秒数です。`slack.enabled: false` なら slack Deployment を生成しません |
+| `SLACK_ROLE_INPUT_HOLD_SEC` | `slack.inputHoldSec` | 既定は 3600。Web 入力の Slack 投稿を待つ行が送らずに閉じるまでの秒数です。`slack.enabled: false` なら slack Deployment を生成しません |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS`（slack） | `api.extraEnv` | slack は api と同じ catalog を読むため api の値に従います。`slack.extraEnv` に書けばそちらが優先します |
 | `SLACK_ROLE_CLOSE_LINKS`（slack） | `slack.extraEnv` | 既定は `true`。閉じたセッションの Slack スレッドの紐付けを最後の報告の行を入れたあとに閉じ、同じスレッドの次のメンションは新しいセッションになります。`false` にすると、閉じたセッションのスレッドは紐付けを持ったままです |
 | `SLACK_ROLE_TASK_REPLY_WAIT_SEC`（slack） | `slack.extraEnv` | 既定は 30。会話 rollout が `on` のとき、作業中のスレッドへの返信（メンションを含む）が M1 の判定を待つ秒数です。By The Way（尋ねるだけ）と判定された返信は、判定のあとこの時間だけ答えるターンをさらに待ち、その間にターンが作られなければ作業のセッションに渡します。待つのはそのスレッドのイベントと、チャンネル全体にかかるイベント（メンバー・名前・アーカイブ）で、チャンネルの他のスレッドは処理を続けます。ただし、そうしたチャンネル全体のイベントがチャンネルの列の先頭にあると、他のスレッドもその後ろで待ちます。この時間を過ぎると判定失敗とみなし、返信を作業のセッションに渡します（セッションが `paused`・`stopped` なら今と同じく受け取りません）。この時間の後に出た判定は記録に残るだけで、返信を作業から外せません。実際に渡るのは再確認の間隔（2 秒）、slack ロール・M1 判定の pass の周期、列で先に待つイベントの分だけさらに遅れることがあります。`0` なら待ちません |
@@ -325,12 +325,12 @@ Helm chart（`deploy/helm/werft`、設置手順は [Kubernetes 設置（Helm cha
 | コンポーネント | readiness | liveness | startup |
 | --- | --- | --- | --- |
 | api | `GET /readyz` | `GET /healthz` | `GET /healthz`（5 秒 × 24） |
-| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | 同じ | 同じ。失敗許容回数は `(intervalSec + passTimeoutSec + 39) / 10` |
-| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | 同じ | scheduler と同じ式 |
-| slack | `bun run apps/control-host/src/main.ts slack --health` | 同じ | scheduler と同じ式 |
+| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | 同じ | 同じ。10 秒間隔、失敗 22 回まで許容（待機 + pass 制限時間 + 39 秒） |
+| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | 同じ | 同じ式で失敗 10 回まで許容 |
+| slack | `bun run apps/control-host/src/main.ts slack --health` | 同じ | 同じ式で失敗 10 回まで許容 |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 同じ | なし |
 
-`/healthz` は HTTP を受け付けるかだけを見て DB を確認しません。そのため liveness に使い、DB・schema・設定を見る `/readyz` は readiness だけに使います。DB が一時的に切れても api Pod は再起動せず、トラフィックから外れるだけです。`/livez` はありません。scheduler・reconciler・slack の `--health` は loop が書く status file を読み、直前 pass が失敗または期限超過した、あるいは `SCHEDULER_HEALTH_STALE_SEC`・`RECONCILER_HEALTH_STALE_SEC`・`SLACK_ROLE_HEALTH_STALE_SEC` 内に完了 pass がなければ失敗します。startup probe は最初の pass の完了を待ちます。
+`/healthz` は HTTP を受け付けるかだけを見て DB を確認しません。そのため liveness に使い、DB・schema・設定を見る `/readyz` は readiness だけに使います。DB が一時的に切れても api Pod は再起動せず、トラフィックから外れるだけです。`/livez` はありません。scheduler・reconciler・slack の `--health` は loop が書く status file を読み、直前 pass が失敗または期限超過した、あるいは[監督ループ](#감독-루프)の health 期限内に完了 pass がなければ失敗します。startup probe は最初の pass の完了を待ちます。
 
 <a id="chart-리소스" />
 ## chart リソース
@@ -390,7 +390,7 @@ master key は `PLATFORM_SECRET_KEY` の代わりに、key を入れたファイ
 - 価格表はプラットフォームコードが管理します。model id 別に input、output、cache write（5 分は 1.25 倍、1 時間は 2 倍）、cache read の単価を設定します。項目ごとに[公式単価](https://platform.claude.com/docs/en/about-claude/pricing)を確認した日付があります。モデル追加や価格変更時はリリースと一緒に修正します。
   - fast mode はモデルの標準単価に fast 倍率を掛けて数えます。現在は Fable 5.2・Mythos 5.2（$16/$80）、Opus 5.5（$8/$40）、Opus 5・Opus 4.8（$10/$50）だけです。cache 倍率は fast 単価にそのまま掛けます。speed は応答の `usage.speed`、なければ要求の `speed` に従い、両方なければ `standard` です。
   - Claude の表にあるモデルの `fast` 応答に fast 倍率がない場合や、speed が定義名以外の値の場合は、モデル自身の単価（長い prompt の単価を含む）に両表を通じた最大の倍率（現在 6 倍、OpenAI の Ultrafast）を掛けて数えます。OpenAI の表が項目にない段階を数える方法と同じで、ledger には `priced_by=table` と記します。
-  - どちらの表にもないモデルは、リリースに含まれる LiteLLM の単価 snapshot で名前を探します。あればその単価で数え、ledger には `priced_by=litellm` と記します。snapshot を実行中に取得することはありません。受け取った名前のままでは単価が出ず、名前に `<provider>/` 接頭辞（`openai/`、`anthropic/` など）が付いていれば、最初の `/` までを外した名前で単価表と snapshot をもう一度探します。大文字・小文字や別名は合わせません。それでもなければ単価不明で、その呼び出しには金額を付けません。ほかのモデルの単価（最高単価を含む）で代用せず、セッションの費用・費用の上限・予算アカウントには何も加えません。authorizer が `Provider usage has no known price` 警告を記録し、ledger には `priced_by=unknown`、`cost_usd=0` と記します。この 0 は金額がないことを示し、0 ドルという意味ではありません（この値ができる前のリリースは、このような呼び出しを最高単価で数えて `fallback` と記していました。その row はそのまま残ります）。表に名前があるモデルでも、自分の項目の範囲を外れた呼び出し（4.6 より前の Claude モデルの 200K 超、長いコンテキストの単価が表にない OpenAI モデルの 272K 超）は snapshot を見ずに単価不明です。要求したモデルと応答が示すモデルが違い、どちらも単価が分かる場合は高いほうで数えます。どちらかが単価不明なら、その呼び出しは単価不明で金額がありません。課金する接続では単価不明のモデルの呼び出しを開かず、単価不明の呼び出しが生じたセッションは次の呼び出しから拒否します（[Web で決める実行の上限](#웹에서-정하는-실행-한도)）。要求したモデルの単価が分かればその金額で予約し、応答が単価不明のモデルを示すと、精算のときに金額なしで予約を返します。snapshot の単価で数えるモデルは OpenAI の呼び出しである可能性があります。そのため speed が `standard` でなければ、その単価に OpenAI の表がその段階に持つ最大の倍率を掛けます。`fast` は 2.5 倍、それ以外の段階は 6 倍です。snapshot に cache write の単価がなければ input 単価の 1.25 倍、長く保持する write は 2.5 倍（OpenAI の 12 時間 write）で数えます。Claude の表に名前があるモデルは、この倍率の代わりに自分の fast 倍率か上の最大の倍率と、Claude の cache write 倍率を使います。
+  - どちらの表にもないモデルは、リリースに含まれる LiteLLM の単価 snapshot で名前を探します。あればその単価で数え、ledger には `priced_by=litellm` と記します。snapshot を実行中に取得することはありません。受け取った名前のままでは単価が出ず、名前に `<provider>/` 接頭辞（`openai/`、`anthropic/` など）が付いていれば、最初の `/` までを外した名前で単価表と snapshot をもう一度探します。大文字・小文字や別名は合わせません。それでもなければ単価不明で、その呼び出しには金額を付けません。ほかのモデルの単価（最高単価を含む）で代用せず、セッションの費用・費用の上限・予算アカウントには何も加えません。authorizer が `Provider usage has no known price` 警告を記録し、ledger には `priced_by=unknown`、`cost_usd=0` と記します。この 0 は金額がないことを示し、0 ドルという意味ではありません（この値ができる前のリリースは、このような呼び出しを最高単価で数えて `fallback` と記していました。その row はそのまま残ります）。表に名前があるモデルでも、自分の項目の範囲を外れた呼び出し（4.6 より前の Claude モデルの 200K 超、長いコンテキストの単価が表にない OpenAI モデルの 272K 超）は snapshot を見ずに単価不明です。要求したモデルと応答が示すモデルが違い、どちらも単価が分かる場合は高いほうで数えます。どちらかが単価不明なら、その呼び出しは単価不明で金額がありません。課金する接続では単価不明のモデルの呼び出しを開かず、単価不明の呼び出しが生じたセッションは次の呼び出しから拒否します（[Web で決める実行の設定](#웹에서-정하는-실행-한도)）。要求したモデルの単価が分かればその金額で予約し、応答が単価不明のモデルを示すと、精算のときに金額なしで予約を返します。snapshot の単価で数えるモデルは OpenAI の呼び出しである可能性があります。そのため speed が `standard` でなければ、その単価に OpenAI の表がその段階に持つ最大の倍率を掛けます。`fast` は 2.5 倍、それ以外の段階は 6 倍です。snapshot に cache write の単価がなければ input 単価の 1.25 倍、長く保持する write は 2.5 倍（OpenAI の 12 時間 write）で数えます。Claude の表に名前があるモデルは、この倍率の代わりに自分の fast 倍率か上の最大の倍率と、Claude の cache write 倍率を使います。
   - OpenAI モデルは別に置いた OpenAI の単価表で数えます。項目ごとに[公式単価](https://developers.openai.com/api/docs/pricing)を確認した日付があります。speed 段階はモデルの標準単価に倍率を掛けます。`fast` はほとんどのモデルで 2 倍、`gpt-5.5` は 2.5 倍です。Ultrafast（`ultrafast`）は `gpt-6-astra` と `gpt-6.1-sol` にだけあり 6 倍です。モデルの項目にない段階は、名前にかかわらず表が知る最大の倍率（6 倍）で数えます。Pro モデル（`gpt-5.5-pro`、`gpt-5.4-pro`、`gpt-5.2-pro`、`gpt-5-pro`、`o3-pro`）は cache 割引がないため、cache read も input 単価で数えます。長いコンテキストの単価が表にないモデル（Pro モデルを含む）の 272K 超の呼び出しは単価不明です。
   - 応答の `usage.server_tool_use` の web search 一回ごとに $0.01（1,000 回 $10）を加算します。web fetch は token 以外の料金がありません。code execution は加算しません。web search・web fetch と併用すれば無料で、それ以外では呼び出し数でなくコンテナ時間で課金され、組織の無料時間もあるためです。三つの回数と speed は ledger（`provider_usage`）に記録します。
   - 4.6 以降のモデルが US 限定推論（`inference_geo: "us"`）の場合、token 単価すべて（fast・cache を含む）に 1.1 倍を掛けます。web search 料金には掛けません。geo は応答の `usage.inference_geo`、なければ要求の `inference_geo` に従い、両方なければ `unknown` です。workspace の既定値が `us` の場合があるためです。`global`・`us` 以外はモデル自身の単価に最大の geo 倍率（1.1 倍）を掛けて数えます（`priced_by=table`）。snapshot の単価で数えるモデルにも同じ geo 倍率を掛けます。geo は ledger の `inference_geo` に記録します。これを知らない以前の API はフィールド付き報告を `400` で拒否し、proxy はその交換を計測できません（`Provider usage went unreported`）。`v0.5.0` の API はこのフィールドを受け付けるため、`v0.5.0` 以降の環境はアップグレードの順序にそのまま従います。順序は [Compose アップグレード](/run-server/self-hosting/upgrade-compose#2-control-host--egress-proxy--worker-순서)と [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)に従います。新 API はこのフィールドがない以前の proxy の報告も受け付けます。
@@ -428,7 +428,7 @@ API だけが読む設定です。既定はオフで、キーを一つも設定�
 | `TRACE_TENANT_HEADERS_FILE` | なし | ワークスペースごとのヘッダーを書いた JSON ファイル。mode 600 でなければ起動しません。同じヘッダー名なら、このファイルが `TRACE_TENANT_HEADER` と `OTEL_EXPORTER_OTLP_HEADERS` より優先されます |
 | `TRACE_INGEST_URL` | なし | worker が span を送る API の ingest アドレス（`http`・`https`）。`otlp` なのになければ起動しません |
 | `TRACE_CONTENT_MODE` / `TRACE_CONTENT_MAX_BYTES` | `full` / `32768` | プロンプト・回答・ツールの入出力を span に載せるか（`full`・`metadata`）と、内容属性一つのバイト上限。設置全体に一つだけ適用されます |
-| `TRACE_INGEST_PORT` / `TRACE_INGEST_MAX_REQUEST_BYTES` / `TRACE_INGEST_MAX_BYTES_PER_MIN` / `TRACE_MAX_BYTES_PER_TRACE` / `TRACE_FENCED_GRACE_SEC` | `4319` / 4 MiB / 32 MiB / 20 MiB / `300` | ingest listener のポートと上限。0・負の値・数値でない値なら、キー名を示して起動しません |
+| `TRACE_INGEST_PORT` / `TRACE_INGEST_MAX_REQUEST_BYTES` / `TRACE_INGEST_MAX_BYTES_PER_MIN` / `TRACE_MAX_BYTES_PER_TRACE` | `4319` / 4 MiB / 32 MiB / 20 MiB | ingest listener のポートと上限。0・負の値・数値でない値なら、キー名を示して起動しません |
 
 `TRACE_TENANT_HEADERS_FILE` の形式です。値は秘密情報なので、リポジトリに置きません。
 
@@ -447,7 +447,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 - **Compose.** 上の値を compose を起動するシェルか `.env` に置くと、同じ名前で api コンテナに渡ります。worker が ingest に向かう経路も egress proxy を通るため、`EGRESS_PRIVATE_ALLOWLIST` の既定値 `api:3200,host.docker.internal:3200` に `api:<TRACE_INGEST_PORT>` を加えます。
 - **Kubernetes.** キーは `api.extraEnv` に渡します。ポートは Service と NetworkPolicy も知る必要があるため、`config.tracing.ingestPort`（既定 `4319`）でだけ変え、`TRACE_INGEST_PORT` は渡しません。`TRACE_INGEST_URL` は `http://<api Service 名>:4319` で、`config.egress.privateAllowlist` を `<api Service 名>-internal:3200,<api Service 名>:4319` に指定します。
-- worker は collector に直接接続しません。collector の host を `EGRESS_PRIVATE_ALLOWLIST` や `EGRESS_ALLOWLIST` に入れると、api が起動時に警告を残します。`OTEL_*` キーは worker とエンジンに渡りません。
+- worker は collector に直接接続しません。collector の host を `EGRESS_PRIVATE_ALLOWLIST` や `EGRESS_ALLOWLIST` に入れると、api が起動時に警告を残します。許可アドレスに collector の host を追加すると、ポートに関係なく 400 `trace_collector_host` で拒否します。`OTEL_*` キーは worker とエンジンに渡りません。
 
 **collector 側の条件.**
 

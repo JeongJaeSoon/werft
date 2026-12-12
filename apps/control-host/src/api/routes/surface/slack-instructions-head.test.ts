@@ -5,6 +5,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSlackInstructionsHeadRoutes } from "./slack-instructions-head.ts";
 
 const createApiApp = recordRouteErrors(
@@ -13,7 +14,7 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-0000000000b1";
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/agents/${AGENT}/slack/instructions-head`;
 const READ = { state: "read" as const, commit: "b".repeat(40), newer: true };
 
@@ -21,7 +22,6 @@ function app(
   getSlackInstructionsHead: InstructionsHeadService["getSlackInstructionsHead"],
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSlackInstructionsHeadRoutes(router, { getSlackInstructionsHead }),
   });

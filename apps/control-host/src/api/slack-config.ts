@@ -1,4 +1,5 @@
 import { SLACK_EVENTS_PUBLIC_URL_MAX } from "@werft-ai/contracts";
+import { refuseTestOnlyInProduction } from "../installation-profile.ts";
 import { SLACK_API_URL } from "../wiring/chat-slack.ts";
 
 const PLAIN_HTTP_HOSTS = new Set([
@@ -20,6 +21,10 @@ type Env = Record<string, string | undefined>;
  * stack points this anywhere else.
  */
 export function slackApiUrlFrom(env: Env): string {
+  // Every reader, the CLIs included, sends bot tokens to this address.
+  if (env.MOCK_SLACK_API_URL) {
+    refuseTestOnlyInProduction(env, ["MOCK_SLACK_API_URL"]);
+  }
   const value = (env.MOCK_SLACK_API_URL || SLACK_API_URL).replace(/\/+$/, "");
   let url: URL;
   try {
@@ -150,6 +155,7 @@ export function slackEnvWarnings(env: Env): string[] {
 /** Any value counts, whatever its host: only a test stack sets these. */
 function mockOverrides(env: Env, names: readonly string[]): string[] {
   const set = names.filter((name) => env[name]);
+  refuseTestOnlyInProduction(env, set);
   if (set.length === 0) return [];
   return [
     `Mock Slack override in use: ${set.join(", ")}. It is for the mock Slack test stack only; remove it from operational config`,

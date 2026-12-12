@@ -22,13 +22,18 @@
 //                                                        NUL-separated file, prose left out):
 //                                                        `domains=<JSON array>` and
 //                                                        `product=true|false` (selectDomains)
+//   integration-jobs.ts check [--root <dir>]             fails unless every test file of the suite
+//                                                        belongs to exactly one job (what `files`
+//                                                        and `verify` check, run once in the plan);
+//                                                        <dir> is the repository to check, this
+//                                                        one by default
 //   integration-jobs.ts files <domain> <shard>           the files that shard runs, one ./path per line
 //   integration-jobs.ts verify <domain> <shard> <junit>  fails unless the junit report ran exactly
 //                                                        those files and skipped only what the
 //                                                        domain declares for them
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { suiteFiles, TEST_FILE } from "./test-files.ts";
 
 export type DeclaredSkip = { file: string; test: string };
@@ -444,6 +449,21 @@ export function assign(
   return byDomain;
 }
 
+/**
+ * The declared jobs, every test file of the suite in the repository at `cwd`,
+ * and the assignment of one to the other. Throws what `assign` throws, so the
+ * plan (`check`) and each job (`files`, `verify`) judge by one rule.
+ */
+export function assignSuite(cwd: string): {
+  jobs: IntegrationJob[];
+  files: string[];
+  assigned: Map<string, string[]>;
+} {
+  const jobs = readJobs(readFileSync(join(cwd, DECLARATION), "utf8"));
+  const files = suiteFiles(cwd);
+  return { jobs, files, assigned: assign(files, jobs) };
+}
+
 const ENTITIES: Record<string, string> = {
   amp: "&",
   apos: "'",
@@ -565,17 +585,32 @@ function main(argv: string[]): void {
     !(
       (command === "matrix" && argv.length === 2) ||
       (command === "select" && argv.length === 2) ||
+      (command === "check" &&
+        (argv.length === 1 || (argv.length === 3 && domain === "--root"))) ||
       (command === "files" && argv.length === 3) ||
       (command === "verify" && argv.length === 4)
     )
   ) {
     console.error(
-      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
+      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | check [--root <dir>] | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
     );
     process.exit(2);
   }
 
-  const cwd = join(import.meta.dir, "..", "..");
+  const cwd =
+    command === "check" && shardArg
+      ? resolve(shardArg)
+      : join(import.meta.dir, "..", "..");
+  if (command === "check") {
+    try {
+      const { files, jobs } = assignSuite(cwd);
+      console.error(`${files.length} test files belong to ${jobs.length} jobs`);
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exit(1);
+    }
+    return;
+  }
   const declaration = readFileSync(join(cwd, DECLARATION), "utf8");
   if (command === "select") {
     try {
@@ -598,15 +633,14 @@ function main(argv: string[]): void {
     }
     return;
   }
-  const jobs = readJobs(declaration);
-  const files = suiteFiles(cwd);
-  let assigned: Map<string, string[]>;
+  let suite: ReturnType<typeof assignSuite>;
   try {
-    assigned = assign(files, jobs);
+    suite = assignSuite(cwd);
   } catch (error) {
     console.error((error as Error).message);
     process.exit(1);
   }
+  const { jobs, files, assigned } = suite;
   const job = jobs.find((candidate) => candidate.domain === domain);
   if (!job) {
     console.error(`no integration job named ${domain}`);

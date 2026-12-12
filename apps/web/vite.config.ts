@@ -32,9 +32,8 @@ function fontLicenses(): Plugin {
 
 /**
  * `--mode demo`: the read-only demo (src/demo/main.tsx) that answers from
- * fixtures. Relative asset paths let it sit under any static path.
- * DEMO_FIXTURES points the build at a fixture file, else the placeholder in
- * src/demo/fixtures.json.
+ * fixtures, for the dev server only. DEMO_FIXTURES points it at a fixture
+ * file, else the placeholder in src/demo/fixtures.json.
  */
 function demoEntry(): Plugin {
   const fixtures = process.env.DEMO_FIXTURES;
@@ -58,7 +57,6 @@ function demoEntry(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  base: mode === "demo" ? "./" : "/",
   plugins: [
     react(),
     tailwindcss(),
@@ -76,7 +74,6 @@ export default defineConfig(({ mode }) => ({
     ],
   },
   build: {
-    outDir: mode === "demo" ? "dist-demo" : "dist",
     emptyOutDir: true,
     license: { fileName: "THIRD_PARTY_NOTICES.md" },
   },

@@ -70,7 +70,6 @@ export type RunInput = {
 
 // The model's constants (seat_sim2.py).
 const PARK_AFTER = 300;
-const REPLY_TTL = 1800;
 const CACHE_LIFE = 300;
 
 /** The model's pct: the ceil(p·n)-th smallest. */
@@ -459,19 +458,7 @@ export function thetaOf(scenario: Scenario, openings: Opening[]) {
       ),
     ),
   );
-  const hw = openings.filter((o) => o.humanWait !== null);
-  if (hw.length > 0) {
-    const p90s = hw.map((o) => {
-      const w = o.humanWait?.wait;
-      if (!w) return 0;
-      return w.kind === "uniform"
-        ? w.min + 0.9 * (w.max - w.min)
-        : w.p50 * Math.exp(1.0 * Z90);
-    });
-    r += scenario.timed_park
-      ? PARK_AFTER
-      : Math.min(Math.max(...p90s), REPLY_TTL);
-  }
+  if (openings.some((o) => o.humanWait !== null)) r += PARK_AFTER;
   return {
     theta: a + r + d,
     parts: { a: round(a, 2), d: round(d, 2), R: round(r, 1), Q: 0 },

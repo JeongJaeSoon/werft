@@ -33,6 +33,7 @@ const ENV = {
   DATABASE_URL: "postgres://unused",
   CONSOLE_ORIGIN: "http://127.0.0.1:3000",
   MOCK_SLACK_API_URL: "http://127.0.0.1:9/api",
+  INSTALLATION_PROFILE: "test",
 };
 const ARGS = ["create", "--workspace", WORKSPACE, "--agent", AGENT];
 

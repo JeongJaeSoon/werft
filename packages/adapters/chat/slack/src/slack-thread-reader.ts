@@ -1,3 +1,4 @@
+import { messageTextSchema } from "@werft-ai/contracts";
 import type {
   ConversationThreadMessage,
   ConversationThreadReader,
@@ -24,6 +25,42 @@ const NOT_WRITTEN = new Set([
   "group_purpose",
   "group_name",
 ]);
+
+/**
+ * A person's own reply in a thread, read again as it is now, its text as a
+ * held reply's is taken; null when Slack gives no such post of theirs (it was
+ * deleted) or its text is none a turn takes. Slack's refusals are thrown.
+ */
+export async function readOwnReply(
+  slack: SlackThreadApi,
+  botToken: string,
+  reply: {
+    channelId: string;
+    threadTs: string;
+    ts: string;
+    slackUserId: string;
+  },
+): Promise<string | null> {
+  const { messages } = await slack.threadReplies(botToken, {
+    channelId: reply.channelId,
+    threadTs: reply.threadTs,
+    // The thread's first message comes with it.
+    limit: 2,
+    oldest: reply.ts,
+    latest: reply.ts,
+  });
+  const post = messages.find((each) => each.ts === reply.ts);
+  if (
+    post === undefined ||
+    post.user !== reply.slackUserId ||
+    post.botId !== undefined ||
+    (post.subtype !== undefined && post.subtype !== "thread_broadcast")
+  ) {
+    return null;
+  }
+  const text = unescapeSlackText(post.text);
+  return messageTextSchema.safeParse(text).success ? text : null;
+}
 
 /**
  * A conversation turn's thread read, with the agent's bot token. A channel

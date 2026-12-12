@@ -302,6 +302,30 @@ describe("a GitHub App connection", () => {
       calls.mockRestore();
     }
   });
+
+  test("sends the token ask, the REST calls and the one-shot reads through the fetch it is given", async () => {
+    const sent: string[] = [];
+    const send = Object.assign(
+      (input: string | URL | Request, init?: RequestInit) => {
+        sent.push(new URL(String(input)).pathname);
+        return fetch(input, init);
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const connection = createGitHubConnection({
+      apiBase: github.origin,
+      credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
+      paced: false,
+      fetch: send,
+    });
+    const { credential } = await connection.credential(repo, READ, "session");
+    const api = connection.api(repo, credential);
+    await api.getRepository();
+    await api.getPullRequest(1).catch(() => undefined);
+    expect(sent).toContain("/app/installations/202/access_tokens");
+    expect(sent).toContain("/repos/acme/app");
+    expect(sent).toContain("/repos/acme/app/pulls/1");
+  });
 });
 
 describe("connectionsOf", () => {

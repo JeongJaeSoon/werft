@@ -1366,7 +1366,6 @@ describe("tools/call", () => {
         caller: testCaller("owner-a"),
         principal: testCaller("owner-a").subject.principal as never,
         ownerId: "owner-a",
-        verified: true,
       },
       SESSION,
       { workflow: "ci.yml", ref: "main", inputs: { target: "x" } },

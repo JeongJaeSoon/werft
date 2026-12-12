@@ -5,8 +5,8 @@ import {
   NOT_FOUND,
   receiptActorOf,
   requirePermitted,
-  SessionServiceError,
 } from "../access-control/index.ts";
+import { githubFailureOf, githubUnavailable } from "../github/index.ts";
 import type { GitHubReleaseRead } from "../github/ports/github-gate.ts";
 import type { AgentStore } from "./ports/agent-store.ts";
 import { RELEASE_INSTRUCTIONS_READ_MS } from "./release-instructions.ts";
@@ -67,12 +67,15 @@ export function createInstructionsHeadService(deps: {
           timer = setTimeout(() => resolve("timeout"), timeoutMs);
         }),
       ])
-        .catch(() => "failed" as const)
+        .catch((error: unknown) => ({ kind: "failed" as const, error }))
         .finally(() => clearTimeout(timer));
-      if (read === "timeout" || read === "failed") {
-        throw new SessionServiceError(
-          "BACKEND_UNAVAILABLE",
+      if (read === "timeout" || read.kind === "failed") {
+        throw githubUnavailable(
+          read === "timeout"
+            ? { kind: "transient" }
+            : githubFailureOf(read.error),
           "GitHub could not be read",
+          new Date(),
         );
       }
       if (read.kind !== "head") return { state: "unread", reason: read.kind };

@@ -8,6 +8,7 @@ import type {
   SecretAudit,
   SecretSummary,
 } from "../../secrets/ports/secret-store.ts";
+import type { GitHubFailure } from "./github-gate.ts";
 
 /** The workspace's GitHub Packages settings as the console reads them. */
 export type GitHubPackagesSettings = {
@@ -113,6 +114,6 @@ export interface GitHubPackagesTokenVerifier {
   ): Promise<
     | { outcome: "ok"; facts: GitHubPackagesTokenFacts }
     | { outcome: "rejected"; reason: "invalid" | "scopes"; scopes: string[] }
-    | { outcome: "unavailable" }
+    | { outcome: "unavailable"; failure: GitHubFailure }
   >;
 }

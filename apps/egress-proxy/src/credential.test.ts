@@ -231,17 +231,17 @@ describe("mcpCallOf", () => {
 
 describe("bodyReservation", () => {
   const headers = (entries: Record<string, string>) => new Headers(entries);
-  test("reserves the declared length, and nothing yet for a chunked body, which reserves as it arrives", () => {
+  test("reserves the declared length, and the route's largest, 32 MiB, for a chunked body", () => {
     expect(bodyReservation(headers({}), "repository")).toEqual({ bytes: 0 });
     expect(
       bodyReservation(headers({ "content-length": "13" }), "provider"),
     ).toEqual({ bytes: 13 });
     expect(
       bodyReservation(headers({ "transfer-encoding": "chunked" }), "provider"),
-    ).toEqual({ bytes: 0, chunked: true });
+    ).toEqual({ bytes: 32 * 1024 * 1024 });
     expect(
       bodyReservation(headers({ "transfer-encoding": "chunked" }), "mcp"),
-    ).toEqual({ bytes: 0, chunked: true });
+    ).toEqual({ bytes: 32 * 1024 * 1024 });
   });
 
   test("refuses what could never fit, and an object body with no length", () => {
@@ -1169,6 +1169,39 @@ function sseBody(events: Array<Record<string, unknown>>): string {
 
 type Seen = { url: string; headers: Record<string, string>; body: string };
 
+type RefusalFields = {
+  code: string;
+  message: string;
+  retryable?: boolean;
+  receipt_id?: string;
+  details?: Record<string, unknown>;
+};
+
+// The `/v1` shape an authorizer of a later release refuses in: the fields
+// under `error`, the receipt id among the details.
+function inV1Shape(fields: RefusalFields): { error: Record<string, unknown> } {
+  const { receipt_id, details, retryable = false, ...rest } = fields;
+  const kept = {
+    ...details,
+    ...(receipt_id === undefined ? {} : { receipt_id }),
+  };
+  return {
+    error: {
+      ...rest,
+      retryable,
+      request_id: "0a1b2c3d-0000-4000-8000-00000000aaaa",
+      details: Object.keys(kept).length === 0 ? null : kept,
+    },
+  };
+}
+
+// Each refusal is asked in the shape the authorizer has always sent and in
+// the `/v1` shape; a proxy meets both while an upgrade rolls through.
+const SHAPES = [
+  ["old", (fields: RefusalFields): unknown => fields],
+  ["v1", inV1Shape],
+] as const;
+
 describe("startCredentialProxy", () => {
   let directory: string;
   let certificate: { cert: string; key: string };
@@ -1982,6 +2015,29 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
+    test("the ledger's budget refusal reads the same in either shape", async () => {
+      for (const [shape, said] of SHAPES) {
+        const up = upstream(() => answered());
+        const auth = authorizer(provider(up), undefined, () =>
+          Response.json(
+            said({ code: "BUDGET_EXCEEDED", message: "limit reached" }),
+            { status: 403 },
+          ),
+        );
+        const server = proxy(auth.url, up.port);
+        const refused = await messages(server.port);
+        const body = (await refused.json()) as {
+          error?: { details?: { error_code?: string } };
+        };
+        expect([
+          shape,
+          refused.status,
+          body.error?.details?.error_code,
+        ]).toEqual([shape, 403, "budget_exceeded"]);
+        expect(up.seen).toEqual([]);
+      }
+    });
+
     test("a call that ends while its open waits is released, never sent", async () => {
       const up = upstream(() => answered());
       const auth = authorizer(
@@ -2706,6 +2762,43 @@ describe("startCredentialProxy", () => {
       expect(await (await messages(other.port)).text()).toBe(
         "egress authorization unavailable; retry in a few seconds\n",
       );
+    });
+
+    test("an undecided answer reads the same in either shape: held, asked again, its reason kept", async () => {
+      for (const [shape, said] of SHAPES) {
+        const up = upstream(() => Response.json({ id: "msg_1" }));
+        const pending = () =>
+          Response.json(
+            said({
+              code: "BACKEND_UNAVAILABLE",
+              message: "The installation's own addresses could not be told",
+              retryable: true,
+              details: { reason_code: "installation_hosts_pending" },
+            }),
+            { status: 503, headers: { "retry-after": "1" } },
+          );
+        const answers = [pending];
+        const auth = authorizer(
+          (body) => answers.shift()?.() ?? grant(up.port)(body),
+        );
+        const server = proxy(auth.url, up.port, { undecidedHold: quick });
+        const granted = await messages(server.port);
+        expect([shape, granted.status, auth.asked.length]).toEqual([
+          shape,
+          200,
+          2,
+        ]);
+        await granted.body?.cancel();
+        const held = proxy(authorizer(pending).url, up.port, {
+          undecidedHold: { ms: 60, backoffMs: [10] },
+        });
+        const past = await messages(held.port);
+        expect([shape, past.status, await past.text()]).toEqual([
+          shape,
+          503,
+          expect.stringMatching(/^installation_hosts_pending: /),
+        ]);
+      }
     });
 
     test("a held call is judged afresh at each ask: refused then, it is refused at once and never sent", async () => {
@@ -3525,6 +3618,31 @@ describe("startCredentialProxy", () => {
       expect(ms).toBeLessThan(3_000);
       expect(up.seen).toEqual([]);
     });
+  });
+
+  test("a spent budget reads the same in either shape of the authorizer's refusal", async () => {
+    const up = upstream(() => new Response("ok"));
+    for (const [shape, said] of SHAPES) {
+      const spent = proxy(
+        authorizer(() =>
+          Response.json(
+            said({ code: "BUDGET_EXCEEDED", message: "limit reached" }),
+            { status: 403 },
+          ),
+        ).url,
+        up.port,
+      );
+      const refused = await messages(spent.port);
+      const body = (await refused.json()) as {
+        error?: { details?: { error_code?: string } };
+      };
+      expect([shape, refused.status, body.error?.details?.error_code]).toEqual([
+        shape,
+        403,
+        "budget_exceeded",
+      ]);
+    }
+    expect(up.seen).toEqual([]);
   });
 
   test("the authorizer's 409 and 403 pass through", async () => {
@@ -4602,8 +4720,6 @@ describe("startCredentialProxy", () => {
       const { up, letGo } = gatedUpstream();
       const auth = granted(up.port);
       const server = proxy(auth.url, up.port, {
-        // Not a model call's wait: that is its hold.
-        admissionWaitMs: 10_000,
         lineHoldMs: { first: 200, second: 200 },
         bodyRooms: { stored: 100, called: 100 },
         maxExchanges: 1,
@@ -4628,51 +4744,52 @@ describe("startCredentialProxy", () => {
       expect((await fits).status).toBe(200);
     });
 
-    test("a client's exchange past thirty-two is not refused, however long it waits past the wait set for others: it is served once one of its own ends", async () => {
+    test("a client's exchange past thirty-two waits for one of its own as long as the line holds it, and is then answered 503 with retry-after 1", async () => {
       const { up, letGo } = gatedUpstream();
       const auth = granted(up.port);
-      const server = proxy(auth.url, up.port, { admissionWaitMs: 200 });
+      const server = proxy(auth.url, up.port, {
+        lineHoldMs: { conversation: 200, first: 200, second: 200 },
+      });
       const held = Array.from({ length: 32 }, (_, n) =>
         call(server.port, `held-${n}`),
       );
       while (up.seen.length < 32) await Bun.sleep(5);
-      const next = call(server.port, "thirty-third");
-      const waited = Symbol("waited");
-      expect(
-        await Promise.race([next, Bun.sleep(600).then(() => waited)]),
-      ).toBe(waited);
-      expect(up.seen).toHaveLength(32);
-      await letGo("held-0", held[0] as Promise<Response>);
-      while (up.seen.length < 33) await Bun.sleep(5);
-      expect(await letGo("thirty-third", next)).toBe(200);
-      await Promise.all(
-        held.slice(1).map((one, n) => letGo(`held-${n + 1}`, one)),
+      const started = performance.now();
+      const next = await call(server.port, "thirty-third");
+      const waitedMs = performance.now() - started;
+
+      expect(next.status).toBe(503);
+      expect(next.headers.get("retry-after")).toBe("1");
+      expect(await next.text()).toBe(
+        "no slot came free while the exchange waited its turn; retry in a few seconds\n",
       );
+      expect(waitedMs).toBeGreaterThanOrEqual(170);
+      expect(waitedMs).toBeLessThan(2_000);
+      expect(up.seen).toHaveLength(32);
+      await Promise.all(held.map((one, n) => letGo(`held-${n}`, one)));
     }, 20_000);
 
-    test("exchanges waiting are held to the same counts, and past them the 503 is at once", async () => {
-      const { up, letGo } = gatedUpstream();
+    test("however many of one client's exchanges wait past its count, none is refused: they are served in arrival order", async () => {
+      const { up, models, letGo } = gatedUpstream();
       const auth = granted(up.port);
-      const server = proxy(auth.url, up.port, {
-        admissionWaitMs: 10_000,
-        maxExchangesPerClient: 1,
-      });
+      const server = proxy(auth.url, up.port, { maxExchangesPerClient: 1 });
       const held = call(server.port, "held");
       while (up.seen.length === 0) await Bun.sleep(5);
+      // Past the old refusal: as many waiting as may be open, and one more.
       const waiting = call(server.port, "waiting");
-      await Bun.sleep(50);
-      const started = performance.now();
-      const third = await call(server.port, "third");
-      expect(third.status).toBe(503);
-      expect(await third.text()).toBe("too many exchanges from this client\n");
-      expect(performance.now() - started).toBeLessThan(2_000);
+      await Bun.sleep(20);
+      const third = call(server.port, "third");
+      await Bun.sleep(100);
+      expect(up.seen).toHaveLength(1);
       await letGo("held", held);
       while (up.seen.length < 2) await Bun.sleep(5);
-      await letGo("waiting", waiting);
-      expect((await waiting).status).toBe(200);
+      expect(await letGo("waiting", waiting)).toBe(200);
+      while (up.seen.length < 3) await Bun.sleep(5);
+      expect(await letGo("third", third)).toBe(200);
+      expect(models()).toEqual(["held", "waiting", "third"]);
     });
 
-    test("one client that fills its place to wait as well does not hold back another client", async () => {
+    test("a client holding its count with sixty-four more waiting does not hold back another client", async () => {
       const { up, models, letGo } = gatedUpstream();
       const auth = granted(up.port);
       const server = proxy(auth.url, up.port, {
@@ -4681,22 +4798,21 @@ describe("startCredentialProxy", () => {
       });
       const mine = call(server.port, "mine");
       while (up.seen.length === 0) await Bun.sleep(5);
-      const mineWaiting = call(server.port, "mine-waiting");
-      await Bun.sleep(50);
-      // Its one place to wait is taken: its next is told no at once.
-      const minePast = await call(server.port, "mine-past");
-      expect(minePast.status).toBe(503);
-      expect(await minePast.text()).toBe(
-        "too many exchanges from this client\n",
+      const mineWaiting = Array.from({ length: 64 }, (_, n) =>
+        call(server.port, `mine-${n}`),
       );
+      await Bun.sleep(100);
+      expect(up.seen).toHaveLength(1);
       const theirs = call(server.port, "theirs", "[::1]");
       while (up.seen.length < 2) await Bun.sleep(5);
       expect(models()).toEqual(["mine", "theirs"]);
-      await letGo("theirs", theirs);
+      expect(await letGo("theirs", theirs)).toBe(200);
       await letGo("mine", mine);
-      while (up.seen.length < 3) await Bun.sleep(5);
-      await letGo("mine-waiting", mineWaiting);
-    });
+      for (const [n, one] of mineWaiting.entries()) {
+        while (up.seen.length < n + 3) await Bun.sleep(5);
+        expect(await letGo(`mine-${n}`, one)).toBe(200);
+      }
+    }, 20_000);
 
     test("a client that hangs up while waiting past its own count gives its place back at once", async () => {
       const { up, letGo } = gatedUpstream();
@@ -4895,7 +5011,11 @@ describe("startCredentialProxy", () => {
     expect(up.seen[0]?.headers["content-length"]).toBe("13");
   });
 
-  test("holds request bodies to one budget across exchanges, and frees it as each goes upstream", async () => {
+  /** "waiting" when `answer` has not settled after `ms`. */
+  const stillWaiting = (answer: Promise<unknown>, ms = 100) =>
+    Promise.race([answer, Bun.sleep(ms).then(() => "waiting")]);
+
+  test("holds request bodies to one budget across exchanges: one past it waits, and goes once the budget frees", async () => {
     const up = upstream(() => Response.json({ ok: true }));
     const auth = authorizer(
       granting(`http://upstream.test:${up.port}`, [
@@ -4914,23 +5034,17 @@ describe("startCredentialProxy", () => {
       body.slice(0, 2),
     );
     await Bun.sleep(50);
-    const over = await messages(server.port, {
+    const over = messages(server.port, {
       body: `{"model":"${"m".repeat(18)}"}`,
     });
-    expect(over.status).toBe(503);
-    expect(over.headers.get("retry-after")).toBe("1");
-    expect(await over.text()).toBe("too many request bytes in flight\n");
+    expect(await stillWaiting(over)).toBe("waiting");
     // Nothing of it reached the authorizer: only the held one was asked.
     expect(auth.asked).toHaveLength(1);
     held.socket.write(body.slice(2));
     expect(await held.answered()).toStartWith("HTTP/1.1 200");
     held.socket.end();
     // Its reservation goes with the exchange, once the answer has ended.
-    await Bun.sleep(50);
-    const next = await messages(server.port, {
-      body: `{"model":"${"m".repeat(18)}"}`,
-    });
-    expect(next.status).toBe(200);
+    expect((await over).status).toBe(200);
     expect(up.seen.map((seen) => seen.body.length)).toEqual([80, 30]);
   });
 
@@ -4966,14 +5080,13 @@ describe("startCredentialProxy", () => {
       body: `{"model":"${"m".repeat(68)}"}`,
     });
     expect(held.status).toBe(200);
-    const over = await messages(server.port, {
+    const over = messages(server.port, {
       body: `{"model":"${"m".repeat(18)}"}`,
     });
-    expect(over.status).toBe(503);
+    expect(await stillWaiting(over)).toBe("waiting");
     release();
     await held.text();
-    await Bun.sleep(50);
-    const next = await messages(server.port);
+    const next = await over;
     expect(next.status).toBe(200);
     await next.text();
   });
@@ -7558,6 +7671,31 @@ describe("startCredentialProxy", () => {
       const batch = await call(server.port, `[${TOOLS_CALL}]`);
       expect(batch.status).toBe(400);
       expect(auth.asked).toHaveLength(1);
+      expect(up.seen).toEqual([]);
+    });
+
+    test("a refusal's receipt reads the same in either shape", async () => {
+      const up = upstream(() => new Response("ok"));
+      const receipt = "0a1b2c3d-0000-5000-8000-000000000001";
+      for (const [shape, said] of SHAPES) {
+        const auth = authorizer(() =>
+          Response.json(
+            said({
+              code: "CREDENTIAL_UNBOUND",
+              message: "x",
+              receipt_id: receipt,
+            }),
+            { status: 403 },
+          ),
+        );
+        const server = proxy(auth.url, up.port);
+        const refused = await call(server.port, TOOLS_CALL);
+        expect([shape, refused.status, await refused.text()]).toEqual([
+          shape,
+          403,
+          `egress denied: credential_unbound (receipt ${receipt})\n`,
+        ]);
+      }
       expect(up.seen).toEqual([]);
     });
 

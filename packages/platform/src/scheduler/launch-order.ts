@@ -2,6 +2,7 @@ import {
   QUEUE_LONG_TURN_SEC_DEFAULT,
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  type RequesterKind,
   type SessionId,
   TURN_YIELD_ENABLED_DEFAULT,
 } from "@werft-ai/contracts";
@@ -56,6 +57,13 @@ export const SEAT_RULES = {
 } as const;
 
 /**
+ * The requester kind of a turn another app's bot started. No person waits
+ * on it, so its session stands in line as long work does: behind every turn
+ * a person or a key waits on, asking no running turn to yield.
+ */
+export const BOT_STARTED_REQUESTER_KIND = "slack_bot" satisfies RequesterKind;
+
+/**
  * The slots from which an owner counts as running many: at a turn's end its
  * session hands its slot at once to an owner running fewer.
  */
@@ -81,7 +89,10 @@ export type WaitingSession = {
    * the storage clock.
    */
   waitedMs: number;
-  /** Its last turn ran the long-turn time, within the window. */
+  /**
+   * Its last turn ran the long-turn time, within the window, or a bot
+   * started its first queued turn (`BOT_STARTED_REQUESTER_KIND`).
+   */
   long: boolean;
   /**
    * Its last launch gave its slot back after waiting for room, less than

@@ -108,6 +108,7 @@ function policy(
       async originOf() {
         throw new Error("not used");
       },
+      cleanedUp: async () => null,
       async privateChannels() {
         options.asked?.push("privateChannels");
         return [

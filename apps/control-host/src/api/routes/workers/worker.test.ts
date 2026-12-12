@@ -32,7 +32,7 @@ import {
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { formatTraceparent, turnTraceId } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
-import { createWorkerGateway } from "@werft-ai/platform";
+import { createWorkerGateway, type WorkerGateway } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, count, eq, isNotNull } from "drizzle-orm";
@@ -93,7 +93,6 @@ beforeEach(async () => {
     },
   });
   app = createApiApp({
-    authMode: "api-key",
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
   });
 });
@@ -104,7 +103,7 @@ afterEach(async () => {
 
 async function seedSession(extensions?: SessionExtension[]) {
   const result = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: TEST_OWNER },
     idempotencyKey: crypto.randomUUID(),
     payloadHash: "hash",
@@ -193,12 +192,122 @@ describe("/internal/worker", () => {
     }
   });
 
+  test("a waiting next-input is told when its caller leaves, and answers nobody once the gateway stops for it", async () => {
+    const told: Array<AbortSignal | undefined> = [];
+    const waiting = createApiApp({
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, {
+          authenticate: async () => ({
+            kind: "session",
+            sessionId: crypto.randomUUID(),
+            attemptId: "att_1",
+            leaseEpoch: 1,
+            executionGeneration: 1,
+            authRevision: 0,
+          }),
+          async nextInput(
+            _principal: unknown,
+            _body: unknown,
+            gone?: AbortSignal,
+          ) {
+            told.push(gone);
+            if (gone === undefined) throw new Error("not told");
+            await new Promise((resolve) =>
+              gone.addEventListener("abort", resolve, { once: true }),
+            );
+            throw gone.reason;
+          },
+        } as unknown as WorkerGateway),
+    });
+    const caller = new AbortController();
+    const answered = waiting.request("/internal/worker/next-input", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        session_id: crypto.randomUUID(),
+        turn_id: null,
+        attempt_id: "att_1",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        wait_ms: 20_000,
+      }),
+      signal: caller.signal,
+    });
+    while (told.length === 0) await Bun.sleep(1);
+    expect(told[0]?.aborted).toBe(false);
+    caller.abort();
+    const response = await Promise.race([
+      answered,
+      Bun.sleep(1_000).then(() => null),
+    ]);
+    expect(told[0]?.aborted).toBe(true);
+    // Not a 500 for a caller that is gone: an empty answer nobody reads.
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toBe("");
+  });
+
+  test("a next-input that fails with another error after its caller left is still an error", async () => {
+    let reached = false;
+    const waiting = createApiApp({
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, {
+          authenticate: async () => ({
+            kind: "session",
+            sessionId: crypto.randomUUID(),
+            attemptId: "att_1",
+            leaseEpoch: 1,
+            executionGeneration: 1,
+            authRevision: 0,
+          }),
+          async nextInput(
+            _principal: unknown,
+            _body: unknown,
+            gone: AbortSignal,
+          ) {
+            reached = true;
+            await new Promise((resolve) =>
+              gone.addEventListener("abort", resolve, { once: true }),
+            );
+            throw new Error("storage failed after the caller left");
+          },
+        } as unknown as WorkerGateway),
+    });
+    const caller = new AbortController();
+    const answered = waiting.request("/internal/worker/next-input", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        session_id: crypto.randomUUID(),
+        turn_id: null,
+        attempt_id: "att_1",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        wait_ms: 20_000,
+      }),
+      signal: caller.signal,
+    });
+    while (!reached) await Bun.sleep(1);
+    caller.abort();
+    const response = await Promise.race([
+      answered,
+      Bun.sleep(1_000).then(() => null),
+    ]);
+    expect(response?.status).toBe(500);
+  });
+
   test("a token the database cannot be asked about yet is a retryable 503, never 401", async () => {
     // What an API that restarted ahead of its database meets: PostgreSQL
     // answering that it is still starting up.
     const work = createPostgresWorkerUnitOfWork(db);
     const starting = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -246,7 +355,6 @@ describe("/internal/worker", () => {
       const { binding } = await claimed((await seedSession()).session_id);
       const work = createPostgresWorkerUnitOfWork(db);
       const conflicted = createApiApp({
-        authMode: "api-key",
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(
             router,
@@ -410,6 +518,7 @@ describe("/internal/worker", () => {
     // The seeded session's owner rides the claim as the checkpoint principal.
     expect(binding.principal).toEqual({ owner_scope: TEST_OWNER });
 
+    const sent = Date.now();
     const next = nextInputResponseSchema.parse(
       await (await post("next-input", token, scope(binding))).json(),
     );
@@ -419,7 +528,12 @@ describe("/internal/worker", () => {
       .select({ deliveryStartedAt: turns.deliveryStartedAt })
       .from(turns)
       .where(eq(turns.sessionId, seeded.session_id));
-    expect(turn?.deliveryStartedAt?.toISOString()).toBe(clock.toISOString());
+    // Stamped by the database, as the turn's created_at is, not by the API's
+    // clock: the queue wait runs from one to the other.
+    expect(turn?.deliveryStartedAt?.toISOString()).toBe(
+      next.input?.delivery_started_at,
+    );
+    expect(turn?.deliveryStartedAt?.getTime()).toBeGreaterThanOrEqual(sent);
 
     clock = new Date(clock.getTime() + 400);
     // PGlite runs in this process, so its clock is Date.now().
@@ -865,7 +979,6 @@ describe("/internal/worker", () => {
     const token = binding.session_credential;
     const protocolCalls: unknown[] = [];
     const withProtocol = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -1136,7 +1249,6 @@ describe("/internal/worker bundles", () => {
     });
     const traced = (using: typeof tracer) =>
       createApiApp({
-        authMode: "api-key",
         tracer: using,
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(router, gateway, new RequestTracing(using)),
@@ -1204,7 +1316,6 @@ describe("/internal/worker bundles", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       tracer,
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(router, gateway, new RequestTracing(tracer)),

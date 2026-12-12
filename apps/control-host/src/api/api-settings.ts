@@ -27,8 +27,8 @@ export type ApiSettings = {
   logLevel: LogLevel;
   sse: {
     batchMaxBytes?: number;
-    maxStreams?: number;
-    maxStreamsPerOwner?: number;
+    /** Removed settings still set, named in a warning when streams start. */
+    noLongerRead?: readonly string[];
   };
   webDistDir?: string;
   signIn: {
@@ -42,6 +42,9 @@ export type ApiSettings = {
 const MAX_AUTH_WINDOW_SEC = 86_400;
 const MAX_AUTH_LIMIT = 1_000_000;
 const HEADER_NAME = /^[A-Za-z0-9-]+$/;
+// No person's streams are refused any more; past eight awake ones the
+// idlest rests instead (routes/sessions/events.ts).
+const NO_LONGER_READ_SSE = ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"];
 
 export class ApiSettingsError extends Error {
   constructor(readonly problems: readonly string[]) {
@@ -68,10 +71,6 @@ export function apiSettingsFromEnv(
   const sse = {
     batchMaxBytes: read(() =>
       optionalInteger("SSE_REPLAY_MAX_BYTES", { min: 1 }),
-    ),
-    maxStreams: read(() => optionalInteger("SSE_MAX_STREAMS", { min: 1 })),
-    maxStreamsPerOwner: read(() =>
-      optionalInteger("SSE_MAX_STREAMS_PER_OWNER", { min: 1 }),
     ),
   };
   const rule = (
@@ -115,17 +114,6 @@ export function apiSettingsFromEnv(
       "CLIENT_IP_HEADER must be one header name (letters, digits and hyphens), such as CF-Connecting-IP",
     );
   }
-  // In `none` mode /v1 takes any X-Owner-Id as the caller. With the
-  // authorizer on, workers run beside this API and reach it through the
-  // proxy, so code inside any of them could act as any owner.
-  if (
-    environment.AUTH_MODE === "none" &&
-    environment.EGRESS_AUTHORIZER_PORT !== undefined
-  ) {
-    problems.push(
-      "AUTH_MODE=none cannot run with the egress authorizer on (EGRESS_AUTHORIZER_PORT): workers reach this API and would act as any owner",
-    );
-  }
   const webDistDir = environment.WEB_DIST_DIR;
   if (
     webDistDir !== undefined &&
@@ -143,6 +131,9 @@ export function apiSettingsFromEnv(
     ),
   );
   if (problems.length > 0) throw new ApiSettingsError(problems);
+  const noLongerRead = NO_LONGER_READ_SSE.filter(
+    (name) => environment[name] !== undefined,
+  );
   return {
     leaseTtlMs: leaseTtlMs as number,
     logLevel: logLevel as LogLevel,
@@ -150,10 +141,7 @@ export function apiSettingsFromEnv(
       ...(sse.batchMaxBytes === undefined
         ? {}
         : { batchMaxBytes: sse.batchMaxBytes }),
-      ...(sse.maxStreams === undefined ? {} : { maxStreams: sse.maxStreams }),
-      ...(sse.maxStreamsPerOwner === undefined
-        ? {}
-        : { maxStreamsPerOwner: sse.maxStreamsPerOwner }),
+      ...(noLongerRead.length === 0 ? {} : { noLongerRead }),
     },
     ...(webDistDir === undefined ? {} : { webDistDir }),
     signIn: {
@@ -179,14 +167,13 @@ export function apiSettingsProblems(
 }
 
 /**
- * What /readyz requires beyond the database. AUTH_MODE unset still fails
- * closed (every /v1 call is 401), which is a misconfiguration, not a serving
- * instance. app.ts treats anything but "none" as api-key mode, so a typo
- * would silently run authenticated; only the two spellings we document count.
+ * What /readyz requires beyond the database. /v1 takes API keys whatever
+ * AUTH_MODE says, so an install still set to the removed `none` mode must
+ * learn it here rather than from every call turning 401.
  */
 export const API_READINESS_REQUIRED_ENV = [
   "DATABASE_URL",
-  { name: "AUTH_MODE", allowed: ["none", "api-key"] },
+  { name: "AUTH_MODE", allowed: ["api-key"] },
 ] as const;
 
 /**

@@ -34,7 +34,12 @@ export const postSessionMessageResponseSchema = z.object({
   // Absent from a server older than it, and whenever the input woke nothing.
   resumed: z.literal(true).optional().meta({
     description:
-      "Present when this input woke a session paused on expired requests.",
+      "Present when this input woke a session paused on expired requests or for heavy token use.",
+  }),
+  // Absent from a server older than it, and whenever nothing held the input.
+  held_by: z.literal("session_limit").optional().meta({
+    description:
+      "Present when a person's input did not wake a session paused for heavy token use because its spend is past the session's cost or token limit: the input stays queued until an admin raises the limit.",
   }),
 });
 
