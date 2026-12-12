@@ -2447,7 +2447,6 @@ const app = createApiApp({
       authorization,
       network: connectionNetwork,
       listed: workspaceMcpHosts,
-      tracing: tracingSettings,
     })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {

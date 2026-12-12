@@ -1,5 +1,8 @@
 import { createPostgresEgressDestinationStore } from "@werft-ai/db";
-import type { TracingSettings } from "@werft-ai/observability";
+import {
+  parseTracingSettings,
+  type TracingSettings,
+} from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   createEgressDestinationService,
@@ -22,9 +25,14 @@ export function egressDestinationRoutes(deps: {
   authorization: AuthorizationPolicy;
   network: EgressDestinationNetworkCheck;
   listed: WorkspaceMcpHosts | null;
-  /** Its collector's host is never an allowed address; none with tracing off. */
-  tracing: TracingSettings | undefined;
+  /**
+   * Its collector's host is never an allowed address; none with tracing off.
+   * Left out, this process's own `OTEL_*` settings, which server startup has
+   * already parsed.
+   */
+  tracing?: TracingSettings | undefined;
 }): (router: ApiRouter) => void {
+  const tracing = deps.tracing ?? parseTracingSettings(process.env);
   const credential = egressCredentialRoutesOf(deps.db, deps.listed);
   const service = createEgressDestinationService({
     authorization: deps.authorization,
@@ -35,9 +43,9 @@ export function egressDestinationRoutes(deps: {
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),
     collectorHost:
-      deps.tracing === undefined
+      tracing === undefined
         ? null
-        : egressHostOf(new URL(deps.tracing.endpoint).hostname),
+        : egressHostOf(new URL(tracing.endpoint).hostname),
   });
   return (router) => registerEgressDestinationRoutes(router, service);
 }
