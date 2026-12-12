@@ -323,6 +323,49 @@ describe("carryEgressAllowlist", () => {
     expect(notes.join(" ")).not.toContain("example");
   });
 
+  test("the trace collector's host is left out on any port and named by its place, from the collector's address alone", async () => {
+    // Migrate gets the collector's address and none of the API's other trace
+    // settings: neither their absence nor a tenant headers file stops it.
+    for (const endpoint of [
+      { OTEL_EXPORTER_OTLP_ENDPOINT: "http://Collector.Example.com.:4318/" },
+      {
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+          "https://collector.example.com/v1/traces",
+      },
+    ]) {
+      const { given, store } = carrier();
+      const notes = await carryEgressAllowlist(
+        {
+          EGRESS_ALLOWLIST:
+            "a.example.com:443,collector.example.com:4318,COLLECTOR.example.com:443",
+          OTEL_TRACES_EXPORTER: "otlp",
+          TRACE_TENANT_HEADERS_FILE: "/nonexistent/tenant-headers.json",
+          ...endpoint,
+        },
+        store,
+      );
+      expect(given).toEqual([[{ host: "a.example.com", port: 443 }]]);
+      expect(notes[0]).toStartWith(
+        "EGRESS_ALLOWLIST entries 2, 3 name the trace collector's host and were not carried",
+      );
+      expect(notes).toHaveLength(2);
+      expect(notes.join(" ")).not.toContain("example");
+    }
+  });
+
+  test("with tracing off the collector's address is not read, and every entry is carried", async () => {
+    const { given, store } = carrier();
+    await carryEgressAllowlist(
+      {
+        EGRESS_ALLOWLIST: "collector.example.com:4318",
+        OTEL_TRACES_EXPORTER: "none",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+      },
+      store,
+    );
+    expect(given).toEqual([[{ host: "collector.example.com", port: 4318 }]]);
+  });
+
   test("with no entry left, the store is not asked, so a later fix still carries", async () => {
     const { given, store } = carrier();
     const notes = await carryEgressAllowlist(

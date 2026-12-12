@@ -2297,6 +2297,39 @@ for (const declaration of [undefined, false, true]) {
     }
   }
 }
+// The carry leaves the trace collector's host out of the allowed addresses:
+// migrate gets the collector's address from the api's extraEnv, and none of
+// its other trace settings.
+{
+  const collector = {
+    OTEL_TRACES_EXPORTER: "otlp",
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      "http://collector.example.com:4318/v1/traces",
+  };
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "--set-json",
+    `api.extraEnv=${JSON.stringify({ ...collector, TRACE_INGEST_URL: "http://api:4319" })}`,
+  ]);
+  const migrate = manifests.find(
+    (x) => componentOf(x) === "migrate" && podSpecOf(x) !== undefined,
+  );
+  const env: { name: string; value?: string }[] =
+    migrate === undefined ? [] : podSpecOf(migrate).containers[0].env;
+  const carried = new Map(env.map((e) => [e.name, e.value]));
+  for (const [name, value] of Object.entries(collector)) {
+    if (carried.get(name) !== value) {
+      errors.push(
+        `trace collector: migrate ${name} is ${carried.get(name)}, not ${value}`,
+      );
+    }
+  }
+  if (carried.has("TRACE_INGEST_URL")) {
+    errors.push("trace collector: migrate gets TRACE_INGEST_URL");
+  }
+}
 // The worker limits are carried as the scheduler read them, which started
 // the workers: its extraEnv over config.limits; the api's extraEnv never
 // reached a worker.

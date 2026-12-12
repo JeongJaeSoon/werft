@@ -33,7 +33,7 @@ env로 가리키던 자격 증명을 DB로 옮기는 릴리스(migration `0285_c
 
 외부 자격 증명 출처를 없앤 릴리스(migration `0288_remove_external_credentials`)로 올릴 때는 values에서 `secrets.catalogEnv`와 `config.aws.secretsManagerEndpointUrl`을 지운다. 남아 있으면 render가 멈춘다(`secrets.catalogEnv is removed: credentials are entered in the console…`, `config.aws.secretsManagerEndpointUrl is removed…`). Secret의 모델 key는 api에 가지 않으므로, 올리기 전에 콘솔에서 그 key를 넣는다. 사용 중지한 행, `needs_value`, 설정 문서는 [외부 자격 증명 출처를 없앤 릴리스](/run-server/self-hosting/upgrade-compose#외부-자격-증명-출처를-없앤-릴리스)를 따른다.
 
-`EGRESS_ALLOWLIST`를 허용 주소로 옮기는 릴리스로 올릴 때는 values를 그대로 넘긴다. chart가 `config.egress.allowlist`를 migrate Job에 넘기고, migrate가 한 번 모든 워크스페이스의 허용 주소로 옮긴다. egress proxy는 이 릴리스에서도 그 값을 읽고, 다음 릴리스에서 읽지 않으므로 그 전에 values에서 지운다([`EGRESS_ALLOWLIST`를 허용 주소로 옮기는 릴리스](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)).
+`EGRESS_ALLOWLIST`를 허용 주소로 옮기는 릴리스로 올릴 때는 values를 그대로 넘긴다. chart가 `config.egress.allowlist`를 migrate Job에 넘기고, migrate가 한 번 모든 워크스페이스의 허용 주소로 옮긴다. chart는 `api.extraEnv`의 `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`도 migrate Job에 넘기고, migrate는 trace 수집기 주소를 옮기지 않는다. egress proxy는 이 릴리스에서도 그 값을 읽고, 다음 릴리스에서 읽지 않으므로 그 전에 values에서 지운다([`EGRESS_ALLOWLIST`를 허용 주소로 옮기는 릴리스](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)).
 
 첫 admin을 일회용 설정 링크로 만드는 릴리스로 올릴 때는 values에서 `secrets.bootstrapToken`을 지우고, Secret의 `BOOTSTRAP_TOKEN`도 지운다. 남아 있으면 render가 멈춘다(`secrets.bootstrapToken is removed…`). admin이 있는 설치는 그 밖에 바뀌는 것이 없다. 살아 있는 admin을 모두 잃었을 때의 복구도 같은 설정 링크([첫 admin 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)의 `admin bootstrap-owner`)로 한다.
 

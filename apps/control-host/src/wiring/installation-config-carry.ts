@@ -7,7 +7,7 @@ import {
   createPostgresEgressDestinationStore,
   createPostgresInstallationConfigStore,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
+import { createLogger, traceCollectorEndpoint } from "@werft-ai/observability";
 import { egressHostOf } from "@werft-ai/platform";
 import { parseEgressAllowlist } from "../api/egress/egress-allowlist.ts";
 import { withJobDatabase } from "../job-database.ts";
@@ -22,8 +22,9 @@ type EgressAllowlistCarrier = Pick<
  * EGRESS_ALLOWLIST into every workspace's allowed addresses, once: the
  * egress proxy still reads the variable in this release, so what was open
  * stays open and nothing more opens. An entry that is no exact host:port
- * (a wildcard, a path) is left out and named by its place in the list.
- * The warnings never carry a host or the value.
+ * (a wildcard, a path) is left out and named by its place in the list, and
+ * so is the trace collector's host, which the console refuses as an allowed
+ * address. The warnings never carry a host or the value.
  */
 export async function carryEgressAllowlist(
   env: Record<string, string | undefined>,
@@ -34,13 +35,19 @@ export async function carryEgressAllowlist(
     .map((item) => item.trim())
     .filter((item) => item !== "");
   if (items.length === 0) return [];
+  const endpoint = traceCollectorEndpoint(env);
+  const collector =
+    endpoint === undefined ? null : egressHostOf(new URL(endpoint).hostname);
   const entries: { host: string; port: number }[] = [];
   const skipped: number[] = [];
+  const collectors: number[] = [];
   items.forEach((item, at) => {
     const [entry] = parseEgressAllowlist(item);
     const host = entry === undefined ? null : egressHostOf(entry.host);
     if (entry === undefined || host === null) {
       skipped.push(at + 1);
+    } else if (host === collector) {
+      collectors.push(at + 1);
     } else if (
       !entries.some((one) => one.host === host && one.port === entry.port)
     ) {
@@ -53,6 +60,11 @@ export async function carryEgressAllowlist(
       : [
           `EGRESS_ALLOWLIST entries ${skipped.join(", ")} are no exact host:port and were not carried into the allowed addresses; add what they should open in the console before the release that stops reading it`,
         ];
+  if (collectors.length > 0) {
+    warnings.push(
+      `EGRESS_ALLOWLIST entries ${collectors.join(", ")} name the trace collector's host and were not carried into the allowed addresses: agents send spans through the installation, never to the collector directly`,
+    );
+  }
   if (entries.length === 0) return warnings;
   const carry = await store.carryEnvAllowlist(entries);
   if (carry.outcome === "carried") {

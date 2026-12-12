@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { isIP } from "node:net";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
   parseEgressDestinationId,
   scopesForRole,
   type WorkspaceRole,
@@ -31,12 +33,16 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { errorOf } from "../../testing/api-error.ts";
+import { fakeWebSessions } from "../../testing/web-session.ts";
+import { createApiApp } from "../app.ts";
 import { connectionNetworkCheck } from "../installation/connection-network.ts";
 import { skillGateHosts } from "./egress-allowlist.ts";
 import {
   egressCredentialHosts,
   egressCredentialRoute,
 } from "./egress-credential-route.ts";
+import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
 // credential-route check; only name resolution is a table.
@@ -434,6 +440,52 @@ describe("what is never an allowed address", () => {
     // Another host is added as before.
     await traced.add(admin(), { host: "api.example.com" });
     expect(await rowCount()).toBe(1);
+  });
+
+  test("the trace collector's host, read from this process's settings when the server passes none", async () => {
+    // The server builds these routes with no tracing: they read OTEL_* here.
+    const TRACING = {
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+      TRACE_INGEST_URL: "http://api:4319",
+    };
+    const saved = Object.keys(TRACING).map(
+      (name) => [name, process.env[name]] as const,
+    );
+    Object.assign(process.env, TRACING);
+    let routes: ReturnType<typeof egressDestinationRoutes>;
+    try {
+      routes = egressDestinationRoutes({
+        db,
+        authorization: deps.authorization,
+        network: deps.network,
+        listed: null,
+      });
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+    const web = fakeWebSessions(ws.a);
+    const response = await createApiApp({
+      identity: web.identity,
+      keyStore: web.keyStore,
+      registerRoutes: routes,
+    }).request("/v1/workspace/egress-destinations", {
+      method: "POST",
+      headers: {
+        Cookie: web.cookieFor("admin", { userId: people.admin }),
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ host: "collector.example.com", port: 443 }),
+    });
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).details).toMatchObject({
+      reason_code: "trace_collector_host",
+    });
+    expect(await rowCount()).toBe(0);
   });
 
   test("an IP address a credential host answers at the same port", async () => {
