@@ -206,55 +206,63 @@ describe("bootstrap checklist", () => {
     expect(agent.id).toBe(AGENT_ID);
   });
 
-  test("만들기만 하고 활성화하지 않은 에이전트는 아직이다", async () => {
-    const server = agentServer();
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({
-            items: [owner, { ...owner, user_id: AGENT_ID }],
-            next_cursor: null,
-          }),
-        ),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "GET /v1/agents": server.routes["GET /v1/agents"],
-      ...noSessions,
-    });
-    const read = await states();
-    await waitFor(() =>
-      expect(read()).toEqual([
-        "done",
-        "done",
-        "done",
-        "done",
-        "pending",
-        "pending",
-      ]),
-    );
+  // An owner alone, no invites, no agents, no sessions, unless a row changes it.
+  const CHECKLIST_READS = [
+    {
+      name: "만들기만 하고 활성화하지 않은 에이전트는 아직이다",
+      routes: () => ({
+        "GET /v1/members": () =>
+          json(
+            200,
+            memberPage({
+              items: [owner, { ...owner, user_id: AGENT_ID }],
+              next_cursor: null,
+            }),
+          ),
+        "GET /v1/agents": agentServer().routes["GET /v1/agents"],
+      }),
+      states: ["done", "done", "done", "done", "pending", "pending"],
+    },
+    {
+      name: "구성원은 혼자인데 초대 조회가 실패하면 초대 단계는 모른다",
+      routes: () => ({
+        "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
+      }),
+      states: ["done", "done", "done", "unknown", "pending", "pending"],
+    },
+    {
+      name: "소유자에게는 내 세션이 하나라도 있으면 세션 단계가 완료다",
+      routes: () => ({
+        "GET /v1/sessions": () =>
+          json(200, { items: [oneSession], next_cursor: null }),
+      }),
+      states: ["done", "done", "done", "pending", "pending", "done"],
+    },
+    {
+      name: "세션 목록을 읽지 못하면 세션 단계는 모른다",
+      routes: () => ({
+        "GET /v1/sessions": () => apiError(500, "INTERNAL", "boom"),
+      }),
+      states: ["done", "done", "done", "pending", "pending", "unknown"],
+    },
+  ];
+
+  test("the checklist reads are four rows", () => {
+    expect(CHECKLIST_READS).toHaveLength(4);
   });
 
-  test("구성원은 혼자인데 초대 조회가 실패하면 초대 단계는 모른다", async () => {
+  test.each(CHECKLIST_READS)("$name", async ({ routes, states: expected }) => {
     renderAt("/", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
+      "GET /v1/invites": () => json(200, { items: [] }),
       "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
       ...noSessions,
+      ...routes(),
     });
     const read = await states();
-    await waitFor(() =>
-      expect(read()).toEqual([
-        "done",
-        "done",
-        "done",
-        "unknown",
-        "pending",
-        "pending",
-      ]),
-    );
+    await waitFor(() => expect(read()).toEqual(expected));
   });
 
   test("관리 권한이 없으면 시작하기를 보이지 않고 구성원·초대·에이전트 목록을 묻지 않는다", async () => {
@@ -309,51 +317,6 @@ describe("bootstrap checklist", () => {
     ).toEqual([]);
     expect(screen.queryByRole("region", { name: "시작하기" }) === null).toBe(
       true,
-    );
-  });
-
-  test("소유자에게는 내 세션이 하나라도 있으면 세션 단계가 완료다", async () => {
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/sessions": () =>
-        json(200, { items: [oneSession], next_cursor: null }),
-    });
-    const read = await states();
-    await waitFor(() =>
-      expect(read()).toEqual([
-        "done",
-        "done",
-        "done",
-        "pending",
-        "pending",
-        "done",
-      ]),
-    );
-  });
-
-  test("세션 목록을 읽지 못하면 세션 단계는 모른다", async () => {
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/sessions": () => apiError(500, "INTERNAL", "boom"),
-    });
-    const read = await states();
-    await waitFor(() =>
-      expect(read()).toEqual([
-        "done",
-        "done",
-        "done",
-        "pending",
-        "pending",
-        "unknown",
-      ]),
     );
   });
 

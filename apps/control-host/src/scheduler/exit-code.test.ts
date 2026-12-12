@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { SchedulerRunSummary } from "@werft-ai/platform";
+import {
+  LAUNCH_STARTS_AT_ONCE,
+  type SchedulerRunSummary,
+} from "@werft-ai/platform";
 import { PASS_DEGRADED_EXIT, PASS_SKIPPED_EXIT } from "../pass-loop/loop.ts";
-import { answerFor, exitCodeFor } from "./main.ts";
+import { answerFor, exitCodeFor, SCHEDULER_ROLE_POOL_MAX } from "./main.ts";
+
+test("the scheduler's pool has a client for its pass lock, one for the pass's own statements, and one for each start out at once", () => {
+  expect(SCHEDULER_ROLE_POOL_MAX).toBe(1 + 1 + LAUNCH_STARTS_AT_ONCE);
+});
 
 const clean: SchedulerRunSummary = {
   activeAfter: 0,

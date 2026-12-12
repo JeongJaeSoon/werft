@@ -94,6 +94,7 @@ import {
   type ConnectionNetwork,
   claimCatalogOf,
   connectionModels,
+  connectionNetworkOf,
   connectionOf,
   type EgressUpstream,
   type InstalledEngine,
@@ -142,6 +143,8 @@ import type { GitHubMcpStore } from "../github/ports/github-mcp.ts";
 import type { GitHubPackagesStore } from "../github/ports/github-packages.ts";
 import {
   budgetExceeded,
+  chargedOn,
+  chargeSettledUsage,
   type MeteredCallRefused,
   type MeteredCalls,
   meteredCallReserve,
@@ -149,7 +152,6 @@ import {
   type PricedBy,
   type ProviderUsage,
   priceJudgmentUsage,
-  priceSettledUsage,
   readSetting,
   type SessionBudget,
   type Setting,
@@ -243,6 +245,7 @@ import {
   heartbeatCall,
   rejected,
   tokenRefused,
+  unanswerable,
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
 
@@ -1926,11 +1929,12 @@ export function createWorkerGateway(deps: {
           return null;
         }
         const unmetered = connection.provider.billing === "none";
+        const network = connectionNetworkOf(connection);
         const reserve = meteredCallReserve(permit);
         return {
           reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
           unmetered,
-          pricedBy: unmetered ? "unmetered" : reserve.pricedBy,
+          pricedBy: chargedOn(reserve, { unmetered, network }).pricedBy,
         };
       },
     });
@@ -2251,7 +2255,6 @@ export function createWorkerGateway(deps: {
             "CATALOG_MISMATCH",
             "The session this launch was reserved for runs on a connection, model or repository this host's catalog no longer holds; the session was failed",
           );
-        case "user_env_unsupported":
         case "workspace_mcp_unsupported":
         case "workspace_mcp_wide_unsupported":
         case "workspace_mcp_ordered_unsupported":
@@ -2262,13 +2265,6 @@ export function createWorkerGateway(deps: {
             "BACKEND_UNAVAILABLE",
             UNCARRIED_CLAIMS[result.outcome],
             true,
-          );
-        // Not retryable, as above: the session was failed and the launch given up.
-        case "variables_refused":
-          throw new WorkerGatewayError(
-            409,
-            "VARIABLE_UNRESOLVED",
-            "A variable the session took when it was accepted is refused; the session was failed",
           );
         // Not retryable: this worker will never be the image it was launched
         // as. The session waits for a launch on a correctly configured one.
@@ -2316,10 +2312,7 @@ export function createWorkerGateway(deps: {
                   withMcp(run.runtime_config, mcp, mcpToken),
                   extensions,
                 ),
-                // Only for a worker that announced `user_env` (the claim
-                // refused otherwise), and absent when there are none.
-                ...(binding.env === undefined ? {} : { env: binding.env }),
-                // Likewise only for one that announced `workspace_mcp_ordered`.
+                // Only for a worker that announced `workspace_mcp_ordered`.
                 ...(binding.workspaceMcpLeftOut === undefined
                   ? {}
                   : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
@@ -2357,13 +2350,9 @@ export function createWorkerGateway(deps: {
               ? undefined
               : await attribution.store.attribution(binding.sessionId);
           const git =
-            attribution === undefined || record === undefined
-              ? undefined
-              : claimGitOf(
-                  record,
-                  attribution.consoleOrigin,
-                  binding.sessionId,
-                );
+            attribution && record !== undefined
+              ? claimGitOf(record, attribution.consoleOrigin, binding.sessionId)
+              : undefined;
           const gitAuthor = await gitAuthorOf(
             attribution,
             record,
@@ -2387,6 +2376,8 @@ export function createWorkerGateway(deps: {
             session_credential: sessionToken,
             lease_expires_at: binding.leaseExpiresAt.toISOString(),
             lease_remaining_ms: binding.leaseRemainingMs,
+            launched_at: binding.launchedAt?.toISOString(),
+            claimed_at: binding.claimedAt?.toISOString(),
             ...resolved,
             ...withRestoreSettingsNamedFor(
               withRestoreExtensions(
@@ -2646,11 +2637,9 @@ export function createWorkerGateway(deps: {
       // (`createMcpEgressRoute`).
       const decision = await decideMcpRoute(result, request);
       if (decision === null) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
+        throw unanswerable(
           "This gateway does not serve the MCP route",
-          true,
+          "mcp_route_unserved",
         );
       }
       if (decision.kind === "unavailable") {
@@ -2923,9 +2912,8 @@ export function createWorkerGateway(deps: {
           "The workspace has spent its judgment budget for the day",
         );
       }
-      // Read before the upstream is waited for, so both are of one
-      // snapshot: a connection disabled in between is not handed out
-      // without its mark.
+      // Read before the upstream is waited for, so both are of one snapshot: a
+      // connection disabled in between is not handed out without its mark.
       const network =
         result.connectionId === null
           ? undefined
@@ -2935,11 +2923,9 @@ export function createWorkerGateway(deps: {
           ? null
           : ((await deps.judgments.upstream?.(result.connectionId)) ?? null);
       if (upstream === null) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
+        throw unanswerable(
           "No judge is reachable for this workspace",
-          true,
+          "judge_unavailable",
         );
       }
       return {
@@ -2994,10 +2980,7 @@ export function createWorkerGateway(deps: {
       // may differ mid-rollout).
       const result = await work.recordProviderUsageAtomic({
         ...report,
-        priceFor: (session) =>
-          session.unmetered
-            ? { costUsd: 0, pricedBy: "unmetered" }
-            : priceSettledUsage(report.usage, session.requestModel),
+        priceFor: (session) => chargeSettledUsage(report.usage, session),
         priceVersion: PRICE_VERSION,
       });
       if (result.outcome === "unknown_attempt") {
@@ -3055,15 +3038,12 @@ export function createWorkerGateway(deps: {
       // answered, as a session's call settles. A replayed report prices
       // nothing: what its first settlement charged stands, and so does what
       // it stored as settling it (from the two models on a call an older
-      // image settled, which stored nothing).
+      // image settled, which stored nothing, as on a public network).
       const result = await deps.meteredCalls.settle({
         callId: report.callId,
         exchangeId: report.exchangeId,
         usage: report.usage,
-        priceFor: (call) =>
-          call.unmetered
-            ? { costUsd: 0, pricedBy: "unmetered" }
-            : priceSettledUsage(report.usage, call.model),
+        priceFor: (call) => chargeSettledUsage(report.usage, call),
       });
       switch (result.outcome) {
         case "unknown_call":
@@ -3079,9 +3059,11 @@ export function createWorkerGateway(deps: {
             costUsd: result.costUsd,
             pricedBy:
               result.pricedBy ??
-              (result.unmetered
-                ? "unmetered"
-                : priceSettledUsage(report.usage, result.model).pricedBy),
+              chargeSettledUsage(report.usage, {
+                unmetered: result.unmetered,
+                network: "public",
+                requestModel: result.model,
+              }).pricedBy,
           };
       }
     },
@@ -3152,6 +3134,7 @@ export function createWorkerGateway(deps: {
                       ...(result.input.traceContext === null
                         ? {}
                         : { trace_context: result.input.traceContext }),
+                      queued_at: result.input.queuedAt?.toISOString(),
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),

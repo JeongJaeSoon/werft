@@ -134,7 +134,6 @@ export type WorkerEnvironmentSettings = {
   homeDir: string;
   idleTimeoutSeconds?: number;
   logLevel?: string;
-  maxTurnToolCalls?: number;
   objectStore: { bucket: string; region: string };
   stopTimeoutSeconds: number;
   workerLimits?: WorkerLimits;
@@ -187,9 +186,6 @@ export function workerEnvironmentTail(
   ];
   if (settings.idleTimeoutSeconds !== undefined) {
     entries.push([ENV.idleTimeout, String(settings.idleTimeoutSeconds)]);
-  }
-  if (settings.maxTurnToolCalls !== undefined) {
-    entries.push([ENV.maxTurnToolCalls, String(settings.maxTurnToolCalls)]);
   }
   if (workerLimits !== undefined) {
     entries.push(
