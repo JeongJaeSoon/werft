@@ -6,6 +6,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import type { InstallationStatusReader } from "../../installation-status.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerInstallationStatusRoutes } from "./installation-status.ts";
 
 const createApiApp = recordRouteErrors(
@@ -16,11 +17,10 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 
 function request(read: InstallationStatusReader["read"]) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerInstallationStatusRoutes(router, { read }),
   }).request("/v1/installation-status", {
-    headers: { "X-Owner-Id": WORKSPACE },
+    headers: { Authorization: bearerFor(WORKSPACE) },
   });
 }
 

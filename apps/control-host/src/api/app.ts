@@ -63,7 +63,6 @@ interface ApiVariables {
   principal: Principal;
   // What every session service is called as.
   caller: Caller;
-  verified: boolean;
   // Present on the cookie path only.
   webSession?: ResolvedWebSession;
   requestId: string;
@@ -157,7 +156,6 @@ export function apiRoute(
 }
 
 export interface CreateApiAppOptions {
-  authMode?: string;
   keyStore?: ApiKeyStore;
   // Enables the cookie-session path of the /v1 middleware.
   identity?: IdentityStore;
@@ -593,17 +591,12 @@ export function createInternalApiApp(options: {
 }
 
 export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
-  const authMode = options.authMode ?? process.env.AUTH_MODE;
   const keyStore = options.keyStore ?? missingKeyStore;
   const logger = options.logger ?? createLogger();
   const app = new OpenAPIHono<ApiEnvironment>({ strict: false });
   const v1 = new OpenAPIHono<ApiEnvironment>({ strict: false });
   const tracing = new RequestTracing(options.tracer);
   useRequestLog(app, logger, tracing);
-
-  if (authMode === "none") {
-    logger.warn("API authentication is disabled", { auth_mode: "none" });
-  }
 
   // Probes sit outside /v1 so an orchestrator needs no API key to call them.
   registerOpenApiRoute(app, "getHealth", (context) =>
@@ -641,7 +634,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
   registerApiReferenceRoutes(app);
 
   const authenticator = createAuthenticator({
-    authMode,
     keyStore,
     logger,
     ...(options.identity ? { identity: options.identity } : {}),
@@ -736,7 +728,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     context.set("principal", authenticated.principal);
     context.set("ownerId", ownerScopeOf(authenticated.principal));
     context.set("caller", caller);
-    context.set("verified", authenticated.verified);
     context.set("reauthenticate", authenticated.reauthenticate);
     if (authenticated.webSession) {
       context.set("webSession", authenticated.webSession);
