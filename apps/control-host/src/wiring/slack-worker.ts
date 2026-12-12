@@ -56,6 +56,7 @@ export interface SlackInboundDeps {
     "createSession" | "appendMessage" | "resumeSession"
   >;
   stops: Param<typeof createSlackSessionHandler>["stops"];
+  botTalk: Param<typeof createSlackSessionHandler>["botTalk"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
   releaseRepositoryUnusable: Param<
     typeof createSlackSessionHandler
@@ -108,6 +109,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     }),
     buffer: deps.buffer,
     boundReplies: deps.boundReplies,
+    botTalk: deps.botTalk,
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),

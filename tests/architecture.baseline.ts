@@ -161,7 +161,7 @@ export const baseline: Baseline = {
     "apps/worker/src/worker-host.ts": 5426,
     "apps/worker/src/workspace.ts": 1517,
     "packages/adapters/chat/slack/src/slack-prompts.ts": 1547,
-    "packages/adapters/chat/slack/src/slack-session-handler.ts": 3209,
+    "packages/adapters/chat/slack/src/slack-session-handler.ts": 3202,
     "packages/adapters/execution/local-docker/src/backend.ts": 2022,
     "packages/adapters/forge/github/src/forge-github.ts": 2040,
     "packages/contracts/src/worker-protocol/index.ts": 1963,

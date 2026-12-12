@@ -4095,6 +4095,103 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
   });
 });
 
+describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
+  useDatabase(engine);
+  beforeEach(() => {
+    slack.users.clear();
+    slack.users.set(REVIEW_BOT, { isBot: true, name: "code-review" });
+  });
+
+  /** Ends the session's open turns, each with the same answer and no tool. */
+  const answerAll = (sessionId: string | undefined) =>
+    db.execute(sql`
+      WITH ended AS (
+        UPDATE turns SET status = 'completed', ended_at = clock_timestamp()
+        WHERE session_id = ${sessionId ?? ""}::uuid AND ended_at IS NULL
+        RETURNING id)
+      INSERT INTO events (session_id, type, payload, turn_id)
+      SELECT ${sessionId ?? ""}::uuid, 'assistant',
+        '{"type": "assistant", "text": "you are welcome"}'::jsonb, id
+      FROM ended`);
+
+  test("the same bot talk three times stops the next bot mention with one Werft line; a person's post lets the bot go on", async () => {
+    const fixture = await agentInSlack();
+    await allowBots(fixture, [REVIEW_BOT]);
+    const { handle, threadNotices } = handler();
+    const inThread = (ts: string) =>
+      botMention(ts, { thread_ts: "100.000100" });
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    await answerAll(session?.id);
+    for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+      await deliver(fixture, inThread(ts));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      await answerAll(session?.id);
+    }
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+    expect(threadNotices).toEqual([]);
+
+    await deliver(fixture, inThread("100.000204"));
+    await deliver(fixture, inThread("100.000205"));
+    expect(await drain(handle)).toMatchObject({ processed: 2 });
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+    expect(threadNotices).toHaveLength(1);
+    expect(threadNotices[0]).toMatchObject({
+      channelId: CHANNEL,
+      threadTs: "100.000100",
+      sessionId: session?.id,
+      notice: { message: "botTalkWaitsForPerson" },
+    });
+
+    await deliver(
+      fixture,
+      message("100.000300", { thread_ts: "100.000100", text: "go on" }),
+    );
+    await drain(handle);
+    await answerAll(session?.id);
+    const before = (await turnsOf(session?.id)).length;
+    await deliver(fixture, inThread("100.000301"));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    const after = await turnsOf(session?.id);
+    expect(after).toHaveLength(before + 1);
+    expect(after.at(-1)).toMatchObject({
+      message: "review this",
+      actorId: null,
+    });
+    expect(threadNotices).toHaveLength(1);
+  });
+
+  test("a person's mention takes its turn on the same talk a bot's mention waits on, with no line", async () => {
+    const fixture = await agentInSlack();
+    await allowBots(fixture, [REVIEW_BOT]);
+    const { handle, threadNotices } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    await answerAll(session?.id);
+    for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+      await deliver(fixture, botMention(ts, { thread_ts: "100.000100" }));
+      await drain(handle);
+      await answerAll(session?.id);
+    }
+    await deliver(
+      fixture,
+      botMention("100.000204", { thread_ts: "100.000100" }),
+    );
+    await drain(handle);
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+    expect(threadNotices).toHaveLength(1);
+
+    await deliver(fixture, mention("100.000205", { thread_ts: "100.000100" }));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    const turns = await turnsOf(session?.id);
+    expect(turns).toHaveLength(5);
+    expect(turns.at(-1)?.message).toBe("summarize the thread");
+    expect(threadNotices).toHaveLength(1);
+  });
+});
+
 describe.each(ENGINES)(
   "Slack mentions as conversation turns on %s",
   (engine) => {
