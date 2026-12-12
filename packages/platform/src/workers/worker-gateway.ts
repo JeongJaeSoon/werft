@@ -2350,13 +2350,9 @@ export function createWorkerGateway(deps: {
               ? undefined
               : await attribution.store.attribution(binding.sessionId);
           const git =
-            attribution === undefined || record === undefined
-              ? undefined
-              : claimGitOf(
-                  record,
-                  attribution.consoleOrigin,
-                  binding.sessionId,
-                );
+            attribution && record
+              ? claimGitOf(record, attribution.consoleOrigin, binding.sessionId)
+              : undefined;
           const gitAuthor = await gitAuthorOf(
             attribution,
             record,
@@ -2380,6 +2376,8 @@ export function createWorkerGateway(deps: {
             session_credential: sessionToken,
             lease_expires_at: binding.leaseExpiresAt.toISOString(),
             lease_remaining_ms: binding.leaseRemainingMs,
+            launched_at: binding.launchedAt?.toISOString(),
+            claimed_at: binding.claimedAt?.toISOString(),
             ...resolved,
             ...withRestoreSettingsNamedFor(
               withRestoreExtensions(

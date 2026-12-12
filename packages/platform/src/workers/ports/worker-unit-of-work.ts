@@ -79,6 +79,11 @@ export type WorkerBinding = {
   // The lease left on the database clock at an instant read after the claim
   // arrived; what the worker tracks, on its own monotonic clock.
   leaseRemainingMs: number;
+  // When the scheduler reserved the launch the attempt claimed, and when the
+  // claim took it: both on the database clock. A replayed claim has no
+  // claimedAt, since the time it first took the launch is not kept.
+  launchedAt?: Date;
+  claimedAt?: Date | undefined;
   // The session's spec, verified against its digests: what the claim runs.
   spec: SpecSource;
   specDigest: string;
@@ -130,7 +135,7 @@ export type WorkerBinding = {
   // The combination the launch was reserved under; absent when it assumed
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
-  launchRuntime?: ImageRuntime;
+  launchRuntime?: ImageRuntime | undefined;
 };
 
 export type ClaimInput = {

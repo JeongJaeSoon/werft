@@ -779,19 +779,15 @@ export class WorkerHost {
       ...(this.options.secrets ?? []),
     ]);
     if (claim.telemetry?.enabled === true && this.options.telemetry) {
-      const { telemetry } = claim;
-      const build = this.options.telemetry;
-      this.tracing = protectSession(() =>
-        build({
-          telemetry,
-          claim,
-          execution: {
-            id: this.options.execution.id,
-            generation: this.options.execution.generation,
-          },
-          masker: { mask: (text) => this.scrubber.scrub(text) },
-        }),
-      );
+      this.tracing = protectSession(this.options.telemetry, {
+        telemetry: claim.telemetry,
+        claim,
+        execution: {
+          id: this.options.execution.id,
+          generation: this.options.execution.generation,
+        },
+        masker: { mask: (text) => this.scrubber.scrub(text) },
+      });
       if (this.tracing !== undefined) {
         this.options.gateway.useTraceparent?.(() =>
           this.turn?.spans.traceparent(),

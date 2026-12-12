@@ -18,6 +18,7 @@ type RoomConfig = Pick<
  */
 export class NetworkRoom {
   private last: Promise<unknown> = Promise.resolve();
+  private readonly building = new Set<string>();
   private readonly client: RoomClient;
   private readonly config: RoomConfig;
 
@@ -40,6 +41,27 @@ export class NetworkRoom {
     const built = this.last.then(turn);
     this.last = built.catch(() => undefined);
     return built;
+  }
+
+  /**
+   * Runs a whole ensure with its worker network known as being built. From
+   * the network's create to its container's, the network has no container,
+   * which is what `reconcileNetworks` removes one for; the scheduler runs
+   * that step while a rebuild's start is still out.
+   */
+  async during<T>(ref: ExecutionRef, ensure: () => Promise<T>): Promise<T> {
+    const name = networkNameFor(ref, this.config.installationId);
+    this.building.add(name);
+    try {
+      return await ensure();
+    } finally {
+      this.building.delete(name);
+    }
+  }
+
+  /** Whether an ensure of this backend is building the named network. */
+  builds(name: string): boolean {
+    return this.building.has(name);
   }
 }
 

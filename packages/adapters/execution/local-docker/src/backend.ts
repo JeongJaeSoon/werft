@@ -252,7 +252,6 @@ const STRAY_PROBE_REQUEST_TIMEOUTS = 20;
 const NO_QUOTA_SUPPORT = "no quota support";
 // Docker: [a-zA-Z0-9][a-zA-Z0-9_.-]*
 const SAFE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
-
 /**
  * Deterministic per intent, so a retried create collides instead of
  * doubling. Container, network and volume names are daemon-global, so all
@@ -266,7 +265,6 @@ export function containerNameFor(
 ): string {
   return `${CONTAINER_NAME_PREFIX}${installationId}-${safeExecutionId(ref)}-g${ref.generation}`;
 }
-
 /**
  * The execution's own network, named after the same launch as its container.
  * A replacement of the same launch comes back to it; the next generation
@@ -291,7 +289,6 @@ function safeExecutionId(ref: ExecutionRef): string {
   }
   return ref.executionId;
 }
-
 /**
  * The prefix every one of this session's workspace volumes carries.
  *
@@ -659,7 +656,10 @@ export class LocalDockerBackend implements ExecutionBackend {
     return { outcome: "removed" };
   }
 
-  async ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+  ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+    return this.room.during(intent, () => this.ensure(intent));
+  }
+  private async ensure(intent: LaunchIntent): Promise<EnsureExecutionResult> {
     const name = containerNameFor(intent, this.config.installationId);
     const proxy = await this.egressProxy();
     // A tag is mutable: the image inspected here and the image a later create
@@ -942,9 +942,9 @@ export class LocalDockerBackend implements ExecutionBackend {
    * Removes the worker networks whose container is gone and gives the proxy
    * back to the ones whose container is still there. The container, not a
    * launch row, is what a network is judged by: it exists for exactly one
-   * container name, and a launch the scheduler still means to run has had its
-   * container re-ensured by the time this runs. A proxy recreated by
-   * `compose up` comes back attached to none of them, which is the repair.
+   * container name; one an ensure is still building is left to the next pass
+   * (`NetworkRoom.during`). A proxy recreated by `compose up` comes back
+   * attached to none of them, which is the repair.
    *
    * A live network is held to the same shape it was created with, every
    * pass: a stranger that joined, a same-named container that is not ours,
@@ -984,7 +984,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       try {
         // A listing leaves out the members; only an inspect has them.
         const network = await this.client.inspectNetwork(listed.Id);
-        if (network === null) continue;
+        if (network === null || this.room.builds(network.Name)) continue;
         const labels = network.Labels ?? {};
         if (labels[LABELS.sharedNetwork] === "true") {
           // Kept while the setting is on; once it is off, gone with its last worker.

@@ -3,6 +3,7 @@
 export const SPAN_NAMES = {
   turn: "werft.turn",
   queueWait: "werft.queue_wait",
+  workerLaunch: "werft.worker_launch",
   engineStart: "werft.engine_start",
   llmRequest: "werft.llm_request",
   tool: "werft.tool",
