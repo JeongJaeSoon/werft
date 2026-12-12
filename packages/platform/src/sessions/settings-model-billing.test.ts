@@ -187,6 +187,28 @@ describe("an operator sets one model's charge", () => {
     expect(writes).toEqual([]);
   });
 
+  test("a connection stored as public is refused none, though its endpoint's name looks internal", async () => {
+    const stored = row("stored-public", {
+      network: "public",
+      models: ["claude-sonnet-5"],
+    });
+    const { settings, writes } = service([stored]);
+    expect(
+      await refusal(
+        settings.setConnectionModelBilling(admin, "stored-public", {
+          model: "claude-sonnet-5",
+          billing: "none",
+        }),
+      ),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      message:
+        "connections.stored-public.model_billing.claude-sonnet-5: billing none needs an endpoint on the internal network",
+      reason_code: "invalid_entry",
+    });
+    expect(writes).toEqual([]);
+  });
+
   test("the achievement judge's connection is always priced", async () => {
     const judge = row("judge", {
       network: "public",

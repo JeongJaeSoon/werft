@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole } from "@werft-ai/contracts";
 import {
   admitsReservations,
+  type BudgetChoice,
   callerFor,
   chargeSettledUsage,
   PRICE_VERSION,
@@ -24,8 +25,10 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
+  budgetReservations,
   memberships,
   providerConnections,
+  providerExchanges,
   providerUsage,
   receipts,
   sessions,
@@ -334,6 +337,88 @@ describe("an operator sets one model of a connection to cost nothing (T5, T6b)",
     ).toEqual({ outcome: "conflict", reason: "model_not_listed" });
     expect(await overrides("lite-internal")).toEqual({});
     expect(await receiptsOf("set_connection_model_billing")).toEqual([]);
+  });
+});
+
+describe("each open call is held by the word its own model opened under", () => {
+  const ledgerUnder = (limitUsd: number) =>
+    createProviderExchangeLedger(db, {
+      admits: async () =>
+        admitsReservations({ costUsd: limitUsd, tokens: null }),
+    });
+  const zeroSonnet = async (models: string[]) => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models,
+    });
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: "claude-sonnet-5", billing: "none" },
+      owner,
+    );
+  };
+
+  test("a budgeted call of a model set to none holds its reservation as free, and the same open again is that open", async () => {
+    await zeroSonnet(["claude-sonnet-5"]);
+    const who = await sessionOn("lite-internal", false);
+    const budget: BudgetChoice = {
+      rootKind: "user",
+      owner: { kind: "user", userId: owner.userId },
+    };
+    const exchangeId = randomUUID();
+    const open = () =>
+      ledgerUnder(25).open({
+        exchangeId,
+        ...who,
+        reserve: callU("claude-sonnet-5"),
+        budget,
+      });
+    expect(await open()).toEqual({ outcome: "created" });
+    const [held] = await db
+      .select({ unmetered: budgetReservations.unmetered })
+      .from(budgetReservations)
+      .where(eq(budgetReservations.callId, exchangeId));
+    expect(held?.unmetered).toBe(true);
+    expect(await open()).toEqual({ outcome: "open" });
+  });
+
+  test("an open call of a model set to none counts nothing toward the session's limit when a priced call opens", async () => {
+    await zeroSonnet(["claude-sonnet-5", "claude-sonnet-5-5"]);
+    const who = await sessionOn("lite-internal", false);
+    for (const model of ["claude-sonnet-5", "claude-sonnet-5-5"]) {
+      expect(
+        await ledgerUnder(7).open({
+          exchangeId: randomUUID(),
+          ...who,
+          reserve: callU(model),
+        }),
+      ).toEqual({ outcome: "created" });
+    }
+  });
+
+  test("an open call an older API wrote with no word counts as the session was accepted, not as the new call's model", async () => {
+    await zeroSonnet(["claude-sonnet-5"]);
+    const who = await sessionOn("lite-internal", false);
+    await db.insert(providerExchanges).values({
+      exchangeId: randomUUID(),
+      ...who,
+      reserve: callU("claude-sonnet-5"),
+      leaseExpiresAt: new Date(Date.now() + 300_000),
+    });
+    expect(
+      await ledgerUnder(4).open({
+        exchangeId: randomUUID(),
+        ...who,
+        reserve: callU("claude-sonnet-5"),
+      }),
+    ).toEqual({
+      outcome: "budget_exceeded",
+      by: "session",
+      limit: "spend",
+      accountId: null,
+      owner: null,
+    });
   });
 });
 

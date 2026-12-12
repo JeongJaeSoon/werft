@@ -144,6 +144,14 @@ describe("a settings document's model_billing", () => {
     expect(
       await refused(relay({ model_billing: { "claude-sonnet-5": "free" } })),
     ).toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      await refused({
+        kind: "openai_decisions",
+        auth: { kind: "api_key", stored: true },
+        models: ["gpt-5"],
+        model_billing: { "gpt-5": "per_token" },
+      }),
+    ).toEqual(invalid(": a judgment is always priced"));
     expect(asked).toEqual([]);
   });
 });

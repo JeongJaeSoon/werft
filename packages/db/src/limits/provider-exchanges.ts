@@ -464,9 +464,10 @@ export function createProviderExchangeLedger(
               FROM ${providerUsage}
               WHERE ${providerUsage.sessionId} = ${sessions.id}
                 AND ${providerUsage.priceUnknown})`.mapWith(Number),
-            // Each with the word its call opened under.
+            // Each with the word its call opened under. A one-table select
+            // names no table, so the session's column is named by hand.
             reserves: sql<HeldSpend["reserves"]>`COALESCE((
-              SELECT json_agg(${providerExchanges.reserve} || jsonb_build_object('unmetered', COALESCE(${providerExchanges.unmetered}, ${sessions.unmetered})))
+              SELECT json_agg(${providerExchanges.reserve} || jsonb_build_object('unmetered', COALESCE(${providerExchanges.unmetered}, ${sessions}.unmetered)))
               FROM ${providerExchanges}
               WHERE ${providerExchanges.sessionId} = ${sessions.id}
                 AND ${providerExchanges.releasedAt} IS NULL), '[]'::json)`,

@@ -204,7 +204,7 @@ export const setConnectionModelsRequestSchema = z
   .strict();
 
 /**
- * PUT /v1/settings/connections/{id}/model-billing: one model's charge.
+ * POST /v1/installation/settings/connections/{id}/model-billing: one model's charge.
  * `none` only inside the operator's network; `per_token` only for a model
  * the price tables price.
  */
