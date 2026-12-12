@@ -4,7 +4,7 @@ import {
   type DatabaseServerAddressesProblem,
 } from "@werft-ai/db";
 import { connectionHost } from "@werft-ai/db/pool";
-import { hostKey } from "./oidc/registered-network.ts";
+import { hostKey } from "../oidc/registered-network.ts";
 
 const bare = (host: string) => host.replace(/^\[|\]$/g, "");
 

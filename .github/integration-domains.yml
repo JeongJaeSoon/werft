@@ -354,6 +354,7 @@ domains:
       - tests/release-versions.
       - tests/regen-only-check.
       - tests/schema-subset.
+      - tests/select-observe.
       - tests/sdk-release.
       - tests/stack-cleanup.
       - tests/supply-chain.

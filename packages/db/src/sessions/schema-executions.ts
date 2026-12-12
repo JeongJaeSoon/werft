@@ -732,7 +732,7 @@ export const workspaceEgressDestinations = pgTable(
 // one. A row per process, replaced by that process alone and read for five
 // minutes after its last report; nothing a report says takes another row
 // away. Held off every upstream registered as on the internal network
-// (apps/control-host/src/api/installation-hosts.ts). `stopped_at` is set
+// (apps/control-host/src/api/installation/installation-hosts.ts). `stopped_at` is set
 // by a process on its way out: its addresses stay held off, and the row no
 // longer stands for whatever answers at them. `inspected` is no process's
 // own: what the scheduler read of the containers that report nothing.
