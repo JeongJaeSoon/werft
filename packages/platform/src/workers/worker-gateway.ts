@@ -2972,24 +2972,17 @@ export function createWorkerGateway(deps: {
       }
     },
 
-    /**
-     * Once `gone` (the caller left) is aborted, the poll hands out nothing
-     * and rejects with its reason: the worker would never run input handed to
-     * a connection it closed.
-     */
     async nextInput(
       principal: WorkerPrincipal,
       request: NextInputRequest,
       gone?: AbortSignal,
     ): Promise<NextInputResponse> {
       const fence = requireScope(principal, request);
-      const stop = deps.options.stopWaiting;
+      const halts = [deps.options.stopWaiting, gone].flatMap((s) => s ?? []);
+      const stop = AbortSignal.any(halts);
       const deadline =
         now().getTime() + Math.min(request.wait_ms ?? 0, maxWaitMs);
-      const due = () =>
-        stop?.aborted === true ||
-        gone?.aborted === true ||
-        now().getTime() >= deadline;
+      const due = () => stop.aborted || now().getTime() >= deadline;
       const ask = async (budget: SessionBudget) =>
         work.nextInputPending({ fence, budget });
       // The first read is the fenced one, and so is every read a poll
@@ -3000,16 +2993,13 @@ export function createWorkerGateway(deps: {
         // Armed before the read, so a notification that lands between the
         // read and the wait still ends the wait.
         const waiting = new AbortController();
-        const cut = () => waiting.abort();
-        stop?.addEventListener("abort", cut, { once: true });
-        gone?.addEventListener("abort", cut, { once: true });
-        const notified = deps.wakeup?.wait(fence.sessionId, waiting.signal);
+        const woken = AbortSignal.any([waiting.signal, stop]);
+        const notified = deps.wakeup?.wait(fence.sessionId, woken);
         try {
           const budget = await budgetNow();
           const pending = first || due() || (await ask(budget));
           if (pending) {
-            // Read before anything is handed out, so a failure leaves the
-            // input where it was.
+            // Read first: a failure leaves the input where it was.
             const stallAfterSec = await turnSettings.stallAfterSec();
             const seats = await turnSettings.seats();
             if (gone?.aborted === true) throw gone.reason;
@@ -3081,12 +3071,10 @@ export function createWorkerGateway(deps: {
               held ? shortPollIntervalMs : pollIntervalMs(),
               deadline - now().getTime(),
             ),
-            waiting.signal,
+            woken,
           );
           await (notified === undefined ? nap : Promise.race([nap, notified]));
         } finally {
-          stop?.removeEventListener("abort", cut);
-          gone?.removeEventListener("abort", cut);
           waiting.abort();
         }
       }
