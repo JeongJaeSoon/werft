@@ -2254,7 +2254,6 @@ export function createWorkerGateway(deps: {
             "CATALOG_MISMATCH",
             "The session this launch was reserved for runs on a connection, model or repository this host's catalog no longer holds; the session was failed",
           );
-        case "user_env_unsupported":
         case "workspace_mcp_unsupported":
         case "workspace_mcp_wide_unsupported":
         case "workspace_mcp_ordered_unsupported":
@@ -2265,13 +2264,6 @@ export function createWorkerGateway(deps: {
             "BACKEND_UNAVAILABLE",
             UNCARRIED_CLAIMS[result.outcome],
             true,
-          );
-        // Not retryable, as above: the session was failed and the launch given up.
-        case "variables_refused":
-          throw new WorkerGatewayError(
-            409,
-            "VARIABLE_UNRESOLVED",
-            "A variable the session took when it was accepted is refused; the session was failed",
           );
         // Not retryable: this worker will never be the image it was launched
         // as. The session waits for a launch on a correctly configured one.
@@ -2319,10 +2311,7 @@ export function createWorkerGateway(deps: {
                   withMcp(run.runtime_config, mcp, mcpToken),
                   extensions,
                 ),
-                // Only for a worker that announced `user_env` (the claim
-                // refused otherwise), and absent when there are none.
-                ...(binding.env === undefined ? {} : { env: binding.env }),
-                // Likewise only for one that announced `workspace_mcp_ordered`.
+                // Only for a worker that announced `workspace_mcp_ordered`.
                 ...(binding.workspaceMcpLeftOut === undefined
                   ? {}
                   : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
