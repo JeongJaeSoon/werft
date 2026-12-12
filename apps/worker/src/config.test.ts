@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 
 import {
   SHUTDOWN_RESERVE_MS,
+  WORKER_TIMEOUTS,
   type WorkerEnvironment,
   workerConfigFromEnv,
 } from "./config.ts";
@@ -112,6 +114,10 @@ describe("workerConfigFromEnv", () => {
       requestTimeoutMs: 30_000,
       startupTimeoutMs: 3_600_000,
     });
+    expect(workerConfigFromEnv(launched).attachLimits).toEqual({
+      maxBytes: 2_147_483_648,
+      timeoutMs: 300_000,
+    });
   });
 
   test("takes the turn tool call limit the scheduler passed, 500 otherwise", () => {
@@ -198,18 +204,20 @@ describe("workerConfigFromEnv", () => {
     expect(config.timeouts.questionTimeoutMs).toBe(1_800_000);
   });
 
-  test("refuses a long poll the request timeout would always abort", () => {
-    const poll = (wait: string, timeout: string) => () =>
-      workerConfigFromEnv({
-        ...launched,
-        WORKER_NEXT_INPUT_WAIT_SEC: wait,
-        WORKER_REQUEST_TIMEOUT_SEC: timeout,
-      });
-
-    expect(poll("30", "30")).toThrow(
-      "WORKER_NEXT_INPUT_WAIT_SEC must be less than WORKER_REQUEST_TIMEOUT_SEC",
+  test("the long poll for the next input ends before the request timeout would abort it", () => {
+    expect(WORKER_TIMEOUTS.nextInputWaitMs).toBe(20_000);
+    expect(WORKER_TIMEOUTS.requestTimeoutMs).toBe(30_000);
+    expect(WORKER_TIMEOUTS.nextInputWaitMs).toBeLessThan(
+      WORKER_TIMEOUTS.requestTimeoutMs,
     );
-    expect(poll("40", "30")).toThrow("WORKER_NEXT_INPUT_WAIT_SEC");
-    expect(poll("29", "30")()).toBeDefined();
+  });
+
+  test("the removed timer settings are ignored, however they are set", () => {
+    const set = Object.fromEntries(
+      REMOVED_TIMER_SETTINGS.map((name) => [name, "0"]),
+    );
+    expect(
+      workerConfigFromEnv({ ...launched, ...set } as WorkerEnvironment),
+    ).toEqual(workerConfigFromEnv(launched));
   });
 });
