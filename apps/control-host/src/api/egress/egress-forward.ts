@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
@@ -16,6 +17,7 @@ import {
   hashToken,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { listenerProblem } from "../listener-problem.ts";
 import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
@@ -67,15 +69,6 @@ const startSchema = z
   .object({ token: tokenSchema, client: clientSchema, start: z.literal(true) })
   .strict();
 
-function problem(
-  status: number,
-  code: string,
-  message: string,
-  headers: Record<string, string> = {},
-): Response {
-  return Response.json({ error: { code, message } }, { status, headers });
-}
-
 /**
  * The security audit's line for a revoked token: both addresses, which the
  * owner's receipt leaves out as the installation's own network.
@@ -97,9 +90,6 @@ export function egressTokenRevokedLine(
   ];
 }
 
-const unavailable = (message: string): Response =>
-  problem(503, "BACKEND_UNAVAILABLE", message, { "retry-after": "1" });
-
 export function createEgressForwardHandler(deps: {
   service: EgressForwardService;
   logger: StructuredLogger;
@@ -108,6 +98,12 @@ export function createEgressForwardHandler(deps: {
 }): (request: Request) => Promise<Response> {
   const expected = hashToken(`Bearer ${deps.token}`);
   const deadlineMs = deps.deadlineMs ?? ANSWER_DEADLINE_MS;
+  const problem = (status: number, code: ApiErrorCode, message: string) =>
+    listenerProblem(deps.logger, status, code, message);
+  const unavailable = (message: string): Response =>
+    listenerProblem(deps.logger, 503, "BACKEND_UNAVAILABLE", message, {
+      "retry-after": "1",
+    });
 
   async function answerStart(
     question: z.output<typeof startSchema>,
@@ -146,7 +142,7 @@ export function createEgressForwardHandler(deps: {
 
   return async (request) => {
     if (request.method !== "POST") {
-      return problem(405, "METHOD_NOT_ALLOWED", "POST only");
+      return problem(405, "BAD_REQUEST", "POST only");
     }
     // Compared as digests, as the authorizer does.
     if (
@@ -169,13 +165,13 @@ export function createEgressForwardHandler(deps: {
     try {
       body = JSON.parse(text);
     } catch {
-      return problem(400, "VALIDATION_ERROR", "Body is not JSON");
+      return problem(400, "BAD_REQUEST", "Body is not JSON");
     }
     const start = startSchema.safeParse(body);
     if (start.success) return answerStart(start.data);
     const parsed = questionSchema.safeParse(body);
     if (!parsed.success) {
-      return problem(400, "VALIDATION_ERROR", "Not a forward question");
+      return problem(400, "BAD_REQUEST", "Not a forward question");
     }
     const { token, host, port, client } = parsed.data;
     const started = performance.now();
