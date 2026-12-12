@@ -11,6 +11,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
+import {
+  NOTICE_LOCALE_CASES,
+  seedCardRelease,
+  seedRequester,
+} from "../testing/notice-locale-cases.ts";
 import { createPostgresConversationProposals } from "./conversation-proposals.ts";
 import {
   conversationReplyDedupeKey,
@@ -166,33 +171,33 @@ describe("a conversation turn's reply decision", () => {
   });
 
   test("its AI line reads the thread's notice language: the agent card's, else the requester's", async () => {
-    const cardLanguage = async (language: "en" | "ja" | null) => {
-      const releaseId = `rel-${crypto.randomUUID()}`;
+    const read: (string | undefined)[] = [];
+    try {
+      for (const one of NOTICE_LOCALE_CASES) {
+        const releaseId = `rel-${crypto.randomUUID()}`;
+        await seedCardRelease(client, {
+          releaseId,
+          agentId: AGENT,
+          card: one.card,
+        });
+        await client.query(
+          "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+          [AGENT, releaseId],
+        );
+        await seedRequester(client, { userId: PERSON, locale: one.requester });
+        const turnId = await turnOf({ threadTs: nextTs() });
+        await replies().post(turnId);
+        read.push((await rowsOfTurn(turnId))[0]?.body.locale);
+      }
+    } finally {
+      await seedRequester(client, { userId: PERSON, locale: "ko" });
       await client.query(
-        `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
-           connection_id, runtime_config_snapshot, effective_tools, runtime_spec,
-           spec_source, spec_source_digest, spec_digest)
-         VALUES ($1, $2, gen_random_uuid(), 'c1', 'c1', $3::jsonb, '[]'::jsonb,
-           '{}'::jsonb, '{}'::jsonb, 'c1', 'c1')`,
-        [releaseId, AGENT, JSON.stringify(language === null ? {} : { language })],
+        "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
+        [AGENT],
       );
-      await client.query(
-        "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
-        [AGENT, releaseId],
-      );
-    };
-    const localeOf = async () => {
-      const turnId = await turnOf({ threadTs: nextTs() });
-      await replies().post(turnId);
-      return (await rowsOfTurn(turnId))[0]?.body.locale;
-    };
-    // PERSON's Werft language is ko.
-    await cardLanguage("en");
-    expect(await localeOf()).toBe("en");
-    await cardLanguage("ja");
-    expect(await localeOf()).toBe("ja");
-    await cardLanguage(null);
-    expect(await localeOf()).toBe("ko");
+    }
+    // None where neither the card nor the person has one: a reader says English.
+    expect(read).toEqual(["en", "ja", "ko", undefined]);
   });
 
   test("goes to the turn's thread whatever channel the answer names (G3)", async () => {

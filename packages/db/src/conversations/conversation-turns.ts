@@ -259,8 +259,6 @@ export type TurnThread = {
   installationId: string;
   channelId: string;
   threadTs: string;
-  /** The release the turn ran on; null for one not started. */
-  releaseId: string | null;
 };
 
 /**
@@ -281,14 +279,12 @@ export async function turnThreads(
     installation_id: string;
     channel_id: string;
     thread_ts: string;
-    release_id: string | null;
   }>(
     await db.execute(sql`
       SELECT DISTINCT ON (t.slack_installation_id, tp.slack_channel_id, tp.slack_thread_ts)
         t.id::text AS turn_id, t.workspace_id, t.agent_id, t.sources,
         t.slack_installation_id AS installation_id,
-        tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts,
-        t.release_id
+        tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts
       FROM conversation_turns t
       JOIN conversation_topics tp ON tp.id = t.topic_id
       WHERE t.id IN (${sql.join(
@@ -308,6 +304,5 @@ export async function turnThreads(
     installationId: row.installation_id,
     channelId: row.channel_id,
     threadTs: row.thread_ts,
-    releaseId: row.release_id,
   }));
 }

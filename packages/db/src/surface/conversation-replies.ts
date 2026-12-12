@@ -11,7 +11,7 @@ import { dmTopicLinkedSince } from "../access-control/index.ts";
 import { replyAwaitsMirror } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { turnNoticeLocale } from "./notice-locale.ts";
 import {
   agentAppInstallJoin,
   slackDmTurnedOff,
@@ -64,10 +64,7 @@ export function createPostgresConversationReplies(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
             u.display_name AS requester_name,
-            ${noticeLocale(
-              sql`coalesce(t.release_id, (SELECT a.active_release_id FROM agents a WHERE a.id = t.agent_id))`,
-              sql`u.locale`,
-            )} AS locale,
+            ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
             ${replyAwaitsMirror(sql`t`)} AS awaits_mirror
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
