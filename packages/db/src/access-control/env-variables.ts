@@ -1,23 +1,5 @@
-import { randomUUID } from "node:crypto";
-import {
-  ENV_SESSION_VALUES_MAX_BYTES,
-  type EnvRefusal,
-  type EnvStart,
-  envNameProblem,
-  type ReceiptActor,
-} from "@werft-ai/contracts";
 import type { EnvVariableScope, EnvVariableStore } from "@werft-ai/platform";
-import {
-  and,
-  count,
-  eq,
-  inArray,
-  isNull,
-  ne,
-  type SQL,
-  sql,
-} from "drizzle-orm";
-import { dbNow } from "../db-clock.ts";
+import { and, count, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -26,14 +8,14 @@ import {
   envVariables,
   sessions,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
-// What is left of user variables: deleting one, and the copy a session took
-// when it was accepted, read at its claims. Nothing registers a variable any
-// more, but a value that leaked can still be cleared.
+// What is left of user variables: deleting one, and reading the copy an
+// earlier build stored with a session, which is cleared, never handed to a
+// worker. Nothing registers or copies a variable any more, but a value that
+// leaked can still be cleared.
 
 function scopeWhere(scope: EnvVariableScope): SQL {
   return sql`${eq(envVariables.workspaceId, scope.workspaceId)} AND ${
@@ -160,28 +142,17 @@ export function createPostgresEnvVariableStore(db: Database): EnvVariableStore {
   };
 }
 
-export type EnvStartCapture =
-  | { outcome: "none" }
-  | { outcome: "resolved"; envStart: EnvStart & { captured_at: string } }
-  | { outcome: "refused"; reason: EnvRefusal };
-
-const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
-
 /**
- * How long a session that has not closed keeps the values it copied at accept.
- * A paused or stopped session that outlives it can still be resumed, but its
- * next claim is refused: the values are gone and the variables may have
- * changed, so it must be started again rather than run without them.
+ * How long a session that has not closed keeps the values an earlier build
+ * copied at accept, before the purge clears them.
  */
 export const ENV_START_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type StoredEntry = { name: string; kind: string; value: string | undefined };
 
-// Reads the shape only, and strictly: every field the accept writes must be
+// Reads the shape only, and strictly: every field the accept wrote must be
 // there, a secret must hold no value, and a plain entry must hold one. Fields
-// a later build adds are let through. `envStartSchema` is not used because it
-// refuses a reserved name while parsing, and the claim must tell that apart
-// from a snapshot it cannot read.
+// a later build adds are let through.
 function storedEntries(envStart: unknown): StoredEntry[] | null {
   if (typeof envStart !== "object" || envStart === null) return null;
   const { entries, skipped, captured_at } = envStart as Record<string, unknown>;
@@ -217,9 +188,10 @@ function storedEntries(envStart: unknown): StoredEntry[] | null {
 }
 
 /**
- * The plain values a session's snapshot hands the engine, by name; undefined
- * when there are none. A secret entry holds no value and is not read here.
- * Call it after `envStartRefusal` said null: an unreadable snapshot gives none.
+ * The plain values a session's snapshot holds, by name; undefined when there
+ * are none or the snapshot cannot be read. A secret entry holds no value and
+ * is not read here. Only the memory masking reads them now: a turn an older
+ * worker ran may have been handed them.
  */
 export function plainEnvOf(
   envStart: unknown,
@@ -233,234 +205,6 @@ export function plainEnvOf(
     }
   }
   return Object.keys(env).length === 0 ? undefined : env;
-}
-
-/**
- * The refusal a snapshot's own contents earn, whoever wrote it, or null.
- * `now` is the database's clock: retention is judged where it was stamped.
- */
-export function envStartRefusal(
-  envStart: unknown,
-  now: Date,
-): EnvRefusal | null {
-  if (envStart === null || envStart === undefined) return null;
-  const entries = storedEntries(envStart);
-  // Fail closed: a snapshot this build cannot read is not run blind.
-  if (entries === null) return "unresolved";
-  const capturedAt = Date.parse(
-    (envStart as { captured_at: string }).captured_at,
-  );
-  if (now.getTime() - capturedAt > ENV_START_RETENTION_MS) return "unresolved";
-  let bytes = 0;
-  for (const entry of entries) {
-    // Judged again at every claim, so a name added to the reserved list later
-    // also stops a value registered before it.
-    if (envNameProblem(entry.name) !== null) return "reserved_name";
-    if (entry.kind === "plain") {
-      if (entry.value === undefined) return "unresolved";
-      bytes += utf8Bytes(entry.value);
-    }
-  }
-  return bytes > ENV_SESSION_VALUES_MAX_BYTES ? "too_large" : null;
-}
-
-/**
- * Resolves the names a release's card declares into the snapshot a new session
- * keeps, inside the transaction that creates it. The rows it reads are locked
- * FOR SHARE, so a write waits for the session to exist instead of landing
- * between this read and the insert. Per name the agent's own value wins; a
- * workspace value counts only for an agent it is granted to. With no names it
- * reads nothing, so a session without variables is accepted as before.
- */
-export async function captureEnvStart(
-  tx: Database,
-  input: { workspaceId: string; releaseId: string; names: readonly string[] },
-): Promise<EnvStartCapture> {
-  const names = [...new Set(input.names)].sort();
-  if (names.length === 0) return { outcome: "none" };
-  if (names.some((name) => envNameProblem(name) !== null)) {
-    return { outcome: "refused", reason: "reserved_name" };
-  }
-  const [release] = await tx
-    .select({ agentId: agentReleases.agentId })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, input.releaseId))
-    .limit(1);
-  if (!release) throw new Error("A session names no stored release");
-  const rows = await tx
-    .select()
-    .from(envVariables)
-    .where(
-      and(
-        eq(envVariables.workspaceId, input.workspaceId),
-        inArray(envVariables.name, names),
-        sql`(${envVariables.agentId} IS NULL OR ${envVariables.agentId} = ${release.agentId})`,
-        notDeleted(envVariables),
-      ),
-    )
-    .for("share");
-  const workspaceRows = rows.filter((row) => row.agentId === null);
-  const granted =
-    workspaceRows.length === 0
-      ? []
-      : await tx
-          .select({ variableId: envVariableGrants.variableId })
-          .from(envVariableGrants)
-          .where(
-            and(
-              eq(envVariableGrants.agentId, release.agentId),
-              inArray(
-                envVariableGrants.variableId,
-                workspaceRows.map((row) => row.id),
-              ),
-            ),
-          )
-          .for("share");
-  const grantedIds = new Set(granted.map((grant) => grant.variableId));
-
-  const entries: EnvStart["entries"] = [];
-  let bytes = 0;
-  for (const name of names) {
-    const own = rows.find((row) => row.agentId !== null && row.name === name);
-    const shared = workspaceRows.find((row) => row.name === name);
-    if (!own && !shared) return { outcome: "refused", reason: "unresolved" };
-    if (!own && shared && !shared.grantAll && !grantedIds.has(shared.id)) {
-      return { outcome: "refused", reason: "not_granted" };
-    }
-    const row = own ?? shared;
-    if (!row) return { outcome: "refused", reason: "unresolved" };
-    const scope = own ? ("agent" as const) : ("workspace" as const);
-    if (row.kind === "secret") {
-      // Marked for delivery or not at all; the value is read at claim, never copied.
-      if (!row.engineDelivery)
-        return { outcome: "refused", reason: "unresolved" };
-      entries.push({ name, scope, kind: "secret", version: row.version });
-      continue;
-    }
-    if (row.value === null) return { outcome: "refused", reason: "unresolved" };
-    bytes += utf8Bytes(row.value);
-    entries.push({
-      name,
-      scope,
-      kind: "plain",
-      version: row.version,
-      value: row.value,
-    });
-  }
-  if (bytes > ENV_SESSION_VALUES_MAX_BYTES) {
-    return { outcome: "refused", reason: "too_large" };
-  }
-  return {
-    outcome: "resolved",
-    envStart: {
-      entries,
-      skipped: [],
-      captured_at: (await dbNow(tx)).toISOString(),
-    },
-  };
-}
-
-/**
- * The receipt of a session that took variables: names, scopes, kinds and
- * versions. A version comes from one global counter, so it names a value
- * exactly without the receipt holding it.
- */
-export async function recordEnvResolution(
-  tx: Database,
-  input: {
-    ownerId: string;
-    actor: ReceiptActor | null;
-    requestId: string | null;
-    sessionId: string;
-    envStart: EnvStart;
-  },
-): Promise<string> {
-  const id = randomUUID();
-  await insertPrincipalReceipt(tx, input, {
-    id,
-    ownerId: input.ownerId,
-    actor: input.actor,
-    operation: "resolve_session_env",
-    targetRef: {
-      session_id: input.sessionId,
-      turn_id: null,
-      request_id: null,
-    },
-    status: "succeeded",
-    result: {
-      entries: input.envStart.entries.map(({ name, scope, kind, version }) => ({
-        name,
-        scope,
-        kind,
-        version,
-      })),
-      skipped: input.envStart.skipped,
-    },
-  });
-  return id;
-}
-
-/**
- * The failed receipt of a session that was not created, or of a launch that
- * was given up on, because its variables were refused. It names the cause, not
- * the variable: whoever reads it is told whom to ask, not what is missing.
- */
-export async function recordEnvRefusal(
-  tx: Database,
-  input: {
-    ownerId: string;
-    actor: ReceiptActor | null;
-    requestId: string | null;
-    reason: EnvRefusal;
-    /** The session that already exists, or the agent of the release a new one would belong to. */
-    target:
-      | { sessionId: string }
-      | { releaseId: string; idempotencyKey: string };
-  },
-): Promise<{ receiptId: string }> {
-  let targetRef: Record<string, unknown>;
-  let result: Record<string, unknown>;
-  if ("sessionId" in input.target) {
-    targetRef = {
-      session_id: input.target.sessionId,
-      turn_id: null,
-      request_id: null,
-    };
-    result = { reason: input.reason };
-  } else {
-    const [release] = await tx
-      .select({ agentId: agentReleases.agentId })
-      .from(agentReleases)
-      .where(eq(agentReleases.id, input.target.releaseId))
-      .limit(1);
-    if (!release) throw new Error("A refused input names no stored release");
-    targetRef = {
-      resource: { kind: "agent", id: release.agentId },
-      workspace_id: input.ownerId,
-    };
-    result = {
-      reason: input.reason,
-      agent_id: release.agentId,
-      release_id: input.target.releaseId,
-      idempotency_key: input.target.idempotencyKey,
-    };
-  }
-  const receiptId = randomUUID();
-  await insertPrincipalReceipt(tx, input, {
-    id: receiptId,
-    ownerId: input.ownerId,
-    actor: input.actor,
-    operation: "reject_session_env",
-    targetRef,
-    status: "failed",
-    result,
-    error: {
-      code: "VARIABLE_UNRESOLVED",
-      message:
-        "A variable this agent's card declares did not reach the session",
-    },
-  });
-  return { receiptId };
 }
 
 /**
