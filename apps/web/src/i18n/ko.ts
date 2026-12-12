@@ -31,6 +31,7 @@ import { loginSessionsKo } from "./login-sessions.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
+import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
 import { sessionListKo } from "./session-list.ts";
@@ -479,6 +480,7 @@ export const ko = {
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceMcpKo,
+  ...networkAccessKo,
   ...skillLibraryKo,
   ...skillRepositoriesKo,
   ...skillRepositoryKo,
