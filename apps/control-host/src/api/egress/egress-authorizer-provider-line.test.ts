@@ -17,8 +17,8 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { testCatalog } from "../testing/catalog.ts";
-import { claimed } from "../testing/claims.ts";
+import { testCatalog } from "../../testing/catalog.ts";
+import { claimed } from "../../testing/claims.ts";
 import {
   createEgressAuthorizer,
   EGRESS_ASK_AGAIN_HEADER,

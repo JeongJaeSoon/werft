@@ -31,7 +31,7 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { connectionNetworkCheck } from "./connection-network.ts";
+import { connectionNetworkCheck } from "../connection-network.ts";
 import {
   egressCredentialHosts,
   egressCredentialRoute,
