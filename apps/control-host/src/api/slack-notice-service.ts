@@ -34,9 +34,7 @@ const refused = (
 
 /**
  * An agent's conversation switch on its Slack tab. Whoever reads the agent's
- * settings sees it; only workspace admins change it. The Slack
- * notice approval that once came before it is retired, with its response
- * fields and its approve and revoke routes.
+ * settings sees it; only workspace admins change it.
  */
 export function createSlackNoticeService(deps: {
   authorization: AuthorizationPolicy;

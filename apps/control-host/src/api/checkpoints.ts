@@ -113,8 +113,8 @@ export function createApiCheckpointService(
  * Smallest cap accepted: twice what the largest bundle a worker writes may
  * need. What git needs follows the largest file, a little over its size
  * (one incompressible 120 MiB file: refused at 96 MiB, verified at 128 MiB),
- * and workers now write bundles up to the service's 256 MiB ceiling
- * so a single 250 MiB file needs ~256 MiB. A cap below what
+ * and workers write bundles up to the service's 256 MiB ceiling, so a
+ * single 250 MiB file needs ~256 MiB. A cap below what
  * ordinary bundles need fails every verification, so no checkpoint would
  * ever commit; refusing to start says that once instead of on every turn.
  */

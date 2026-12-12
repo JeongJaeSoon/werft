@@ -67,7 +67,7 @@ export function requestDeadline(options: RequestDeadlineOptions) {
     // The response is decided, and is what the client gets even if the timer
     // was merely late: a handler that finished has nothing left to cancel.
     // Anything that keeps running for the response (an SSE stream) runs on
-    // its own clocks, as it did before the deadline existed.
+    // its own clocks.
     deadline.finish();
     // An audit export can sit between pages, or wait its turn, longer than
     // the default idle clock; its credential watchdog and stalled-write
