@@ -138,6 +138,17 @@ export async function refusalBody(response: Response): Promise<unknown> {
   return refusalOf(await response.json().catch(() => null));
 }
 
+export const RECEIPT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function receiptOf(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  const { receipt_id } = body as { receipt_id?: unknown };
+  return typeof receipt_id === "string" && RECEIPT_ID.test(receipt_id)
+    ? receipt_id
+    : null;
+}
+
 /** Whether the authorizer's 503 says it could not decide. */
 export function isUndecided(body: unknown): boolean {
   if (typeof body !== "object" || body === null) return false;

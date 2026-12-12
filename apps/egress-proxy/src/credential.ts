@@ -85,6 +85,8 @@ import {
   lineWait,
   PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
+  RECEIPT_ID,
+  receiptOf,
   refusalBody,
   refusalOf,
   requestTooLargeReply,
@@ -1450,17 +1452,6 @@ export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
   | Refused
   | Undecided;
-
-const RECEIPT_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-function receiptOf(body: unknown): string | null {
-  if (typeof body !== "object" || body === null) return null;
-  const { receipt_id } = body as { receipt_id?: unknown };
-  return typeof receipt_id === "string" && RECEIPT_ID.test(receipt_id)
-    ? receipt_id
-    : null;
-}
 
 type PackagesOff = { agentId: string | null; cause: string | null };
 
