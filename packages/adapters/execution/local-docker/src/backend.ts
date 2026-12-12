@@ -7,6 +7,7 @@ import {
   type ExecutionObservation,
   type ExecutionRef,
   hashWorkerToken,
+  isolationNetworkOf,
   isolationStampOf,
   isolationVerdictOf,
   type LaunchIntent,
@@ -19,6 +20,7 @@ import {
   type NetworkReconcileResult,
   outcomeUnknownOnTimeout,
   readLogTail,
+  staleOf,
   type TerminateExecutionResult,
   type TerminateOptions,
   WORKER_LIMITS_PINNED,
@@ -45,6 +47,7 @@ import {
   type VolumeInspect,
 } from "./docker-client.ts";
 import {
+  apiAtLeast,
   assertOnlyOn,
   onlyOnProblem,
   strangersIn,
@@ -73,6 +76,7 @@ export const LABELS = {
   generation: "werft.generation",
   /** Which isolation contract the container was created under. */
   isolation: "werft.isolation",
+  isolationNetwork: "werft.isolation-network",
   /** Which control host owns the container; two installations may share a daemon. */
   installation: "werft.installation",
   /**
@@ -444,10 +448,10 @@ export class ExecutionConflictError extends Error {
 export class IsolationContractError extends Error {
   constructor(
     readonly ref: ExecutionRef,
-    readonly found: string,
+    readonly found: string | undefined,
   ) {
     super(
-      `Container for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found}, newer than this control host's ${ISOLATION_CONTRACT}; roll forward or remove it deliberately`,
+      `Container for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found ?? "<none>"}, newer than this control host's ${ISOLATION_CONTRACT}; roll forward or remove it deliberately`,
     );
     this.name = "IsolationContractError";
   }
@@ -784,14 +788,12 @@ export class LocalDockerBackend implements ExecutionBackend {
     // installation, other generation, other execution) must never be
     // reported as this execution's healthy resource.
     this.assertOwned(ref, container);
-    const verdict = contractVerdictOf(container.Config.Labels, this.config);
+    const labels = container.Config.Labels ?? {};
+    const verdict = contractVerdictOf(labels, this.config);
     if (verdict === "newer") {
       // Neither healthy nor ours to replace. Throwing leaves the row live and
       // the pass non-zero, which is the only honest answer.
-      throw new IsolationContractError(
-        ref,
-        container.Config.Labels?.[LABELS.isolation] ?? "<none>",
-      );
+      throw new IsolationContractError(ref, labels[LABELS.isolation]);
     }
     const state = stateOf(container.State.Status);
     const failed = state === "terminated" && container.State.ExitCode !== 0;
@@ -804,12 +806,12 @@ export class LocalDockerBackend implements ExecutionBackend {
       ...(logTail === undefined ? {} : { logTail }),
       credentialFingerprint: credentialFingerprintOf(container),
       found: true,
-      launchSpec: container.Config.Labels?.[LABELS.launchSpec] ?? null,
+      launchSpec: labels[LABELS.launchSpec] ?? null,
       observedAt,
       providerRef: container.Id,
       state,
       workerLimits: workerLimitsOfContainer(container),
-      ...(verdict === "current" ? {} : { stale: true }),
+      ...staleOf(verdict),
     };
   }
 
@@ -1831,6 +1833,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         [LABELS.generation]: String(intent.generation),
         [LABELS.installation]: config.installationId,
         [LABELS.isolation]: isolationStampFor(config),
+        [LABELS.isolationNetwork]: isolationNetworkOf(config),
         ...(intent.launchSpec === null
           ? {}
           : { [LABELS.launchSpec]: intent.launchSpec }),
@@ -1973,28 +1976,18 @@ function workerLimitsOfContainer(
 function contractVerdictOf(
   labels: Record<string, string> | null | undefined,
   config: LocalDockerBackendConfig,
-): "current" | "newer" | "stale" {
+): ReturnType<typeof isolationVerdictOf> {
   return isolationVerdictOf(
     labels?.[LABELS.isolation],
     ISOLATION_CONTRACT,
     isolationStampFor(config),
+    [labels?.[LABELS.isolationNetwork], isolationNetworkOf(config)],
   );
 }
 
 /** The fingerprint label, or null on a container from before the label. */
 function credentialFingerprintOf(container: ContainerInspect): string | null {
   return container.Config.Labels?.[LABELS.bootstrapFingerprint] ?? null;
-}
-
-/** `"1.48"` against `[1, 48]`; anything unparsable is not at least. */
-function apiAtLeast(
-  version: string,
-  [major, minor]: readonly [number, number],
-): boolean {
-  const match = /^(\d+)\.(\d+)$/.exec(version ?? "");
-  if (match === null) return false;
-  const found = [Number(match[1]), Number(match[2])] as const;
-  return found[0] > major || (found[0] === major && found[1] >= minor);
 }
 
 /** Docker container status → the platform's execution state. */
