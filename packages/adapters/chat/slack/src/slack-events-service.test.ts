@@ -1001,8 +1001,8 @@ describe("Slack events service", () => {
   });
 
   test("a channel made private or public is kept without its text, even while its binding waits for approval", async () => {
-    // Before 94S-2001 both were dropped as message_subtype, so the binding
-    // and the channel's sessions never heard of the change.
+    // Both must reach the binding and the channel's sessions, not be dropped
+    // as message_subtype.
     const w = world();
     await w.install();
     w.readyChannels.set("C0CHAN", "public_channel");

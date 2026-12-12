@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { hashWorkerToken, type Principal } from "@werft-ai/platform";
+import { callerFor, hashWorkerToken } from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -18,16 +19,13 @@ import * as schema from "./schema.ts";
 import {
   agentReleases,
   agentVersions,
-  attempts,
   envVariableGrants,
   envVariables,
-  executions,
   extensionBundles,
-  queueMessages,
   receipts,
   sessions,
   turns,
-  workerLaunches,
+  users,
   workspaces,
 } from "./schema.ts";
 import {
@@ -75,7 +73,6 @@ integration("user variables on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  const store = () => createPostgresEnvVariableStore(db);
   const inputs = () => createPostgresSessionUnitOfWork(db);
 
   async function workspace() {
@@ -84,17 +81,6 @@ integration("user variables on PostgreSQL", () => {
     await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
     return workspaceId;
   }
-
-  const PERSON = randomUUID();
-  const principal = (workspaceId: string): Principal => ({
-    ownerId: workspaceId,
-    actor: {
-      principal: { kind: "user", id: PERSON },
-      userId: PERSON,
-      workspaceId,
-      apiKeyId: null,
-    },
-  });
 
   async function agentOn(workspaceId: string) {
     const agentId = randomUUID();
@@ -135,30 +121,26 @@ integration("user variables on PostgreSQL", () => {
     return { agentId, releaseId };
   }
 
-  const put = (
-    workspaceId: string,
-    agentId: string | null,
-    name: string,
-    value: string,
-    precondition: { create: true } | { ifMatch: number } = { create: true },
-  ) =>
-    store().put({
-      principal: principal(workspaceId),
-      scope: { workspaceId, agentId },
-      name,
-      value,
-      precondition,
-    });
-
+  // Rows as the retired variable API left them: nothing writes them now.
   async function saved(
     workspaceId: string,
     agentId: string | null,
     name: string,
     value: string,
   ) {
-    const result = await put(workspaceId, agentId, name, value);
-    if (result.outcome !== "saved") throw new Error(result.outcome);
-    return result;
+    const [row] = await db
+      .insert(envVariables)
+      .values({
+        id: randomUUID(),
+        workspaceId,
+        agentId,
+        name,
+        kind: "plain",
+        value,
+      })
+      .returning({ id: envVariables.id, version: envVariables.version });
+    if (!row) throw new Error("no variable");
+    return row;
   }
 
   async function grant(
@@ -168,54 +150,93 @@ integration("user variables on PostgreSQL", () => {
     grantAll = false,
   ) {
     const [row] = await db
-      .select({ grantVersion: envVariables.grantVersion })
+      .select({ id: envVariables.id })
       .from(envVariables)
       .where(
         and(
           eq(envVariables.workspaceId, workspaceId),
           eq(envVariables.name, name),
+          isNull(envVariables.agentId),
           isNull(envVariables.deletedAt),
         ),
       );
-    const result = await store().setGrants({
-      principal: principal(workspaceId),
-      workspaceId,
-      name,
-      ifMatch: row?.grantVersion ?? 0,
-      grantAll,
-      agents: agentIds.map((id) => ({ id, allowAutomation: false })),
-    });
-    if (result.outcome !== "saved") throw new Error(result.outcome);
+    if (!row) throw new Error("no variable");
+    if (agentIds.length > 0) {
+      await db.insert(envVariableGrants).values(
+        agentIds.map((agentId) => ({
+          workspaceId,
+          variableId: row.id,
+          agentId,
+        })),
+      );
+    }
+    if (grantAll) {
+      await db
+        .update(envVariables)
+        .set({ grantAll: true })
+        .where(eq(envVariables.id, row.id));
+    }
   }
 
-  async function accept(
+  // `copied`: the plain values an earlier build copied into the session at
+  // accept, the agent's own before the workspace's.
+  async function accepted(
     workspaceId: string,
     releaseId: string,
-    envNames: string[] | undefined,
-    idempotencyKey: string = randomUUID(),
+    copied: string[] = [],
   ) {
-    return inputs().acceptInputAtomic({
+    const result = await inputs().acceptInputAtomic({
       // No person: a session's actor must be a live member.
       principal: { ownerId: workspaceId },
-      idempotencyKey,
+      idempotencyKey: randomUUID(),
       payloadHash: "h",
       model: TEST_MODEL,
       repository: "none",
       agentReleaseId: releaseId,
-      ...(envNames === undefined ? {} : { envNames }),
       message: "go",
       limits: LIMITS,
     });
-  }
-
-  async function accepted(
-    workspaceId: string,
-    releaseId: string,
-    envNames: string[] | undefined,
-  ) {
-    const result = await accept(workspaceId, releaseId, envNames);
     if (result.outcome !== "accepted") throw new Error(result.outcome);
-    return result.response.session_id;
+    const sessionId = result.response.session_id;
+    if (copied.length === 0) return sessionId;
+    const rows = await db
+      .select({
+        name: envVariables.name,
+        agentId: envVariables.agentId,
+        version: envVariables.version,
+        value: envVariables.value,
+      })
+      .from(envVariables)
+      .where(
+        and(
+          eq(envVariables.workspaceId, workspaceId),
+          isNull(envVariables.deletedAt),
+        ),
+      );
+    const entries = copied.map((name) => {
+      const row =
+        rows.find((r) => r.name === name && r.agentId !== null) ??
+        rows.find((r) => r.name === name && r.agentId === null);
+      if (!row?.value) throw new Error(`no value for ${name}`);
+      return {
+        name,
+        scope: row.agentId === null ? "workspace" : "agent",
+        kind: "plain",
+        version: row.version,
+        value: row.value,
+      };
+    });
+    await db
+      .update(sessions)
+      .set({
+        envStart: {
+          entries,
+          skipped: [],
+          captured_at: new Date().toISOString(),
+        },
+      })
+      .where(eq(sessions.id, sessionId));
+    return sessionId;
   }
 
   const envStartOf = async (sessionId: string) =>
@@ -345,485 +366,140 @@ integration("user variables on PostgreSQL", () => {
     });
   });
 
-  describe("the store", () => {
-    test("create needs If-None-Match, replace needs the version last read", async () => {
-      const workspaceId = await workspace();
-      const first = await saved(workspaceId, null, "TOKEN_URL", "one");
-      expect(await put(workspaceId, null, "TOKEN_URL", "two")).toEqual({
-        outcome: "version_mismatch",
-        current: first.version,
-      });
-      expect(
-        await put(workspaceId, null, "TOKEN_URL", "two", {
-          ifMatch: first.version + 1000,
-        }),
-      ).toEqual({ outcome: "version_mismatch", current: first.version });
-      expect(
-        await put(workspaceId, null, "MISSING_ONE", "x", { ifMatch: 1 }),
-      ).toEqual({ outcome: "version_mismatch", current: null });
-      const second = await put(workspaceId, null, "TOKEN_URL", "two", {
-        ifMatch: first.version,
-      });
-      expect(second).toMatchObject({ outcome: "saved", created: false });
-      if (second.outcome !== "saved") return;
-      expect(second.version).toBeGreaterThan(first.version);
-      const [listed] = await store().list({ workspaceId, agentId: null });
-      expect(listed).toMatchObject({
-        name: "TOKEN_URL",
-        value: "two",
-        version: second.version,
-      });
-    });
-
-    test("a deleted and re-created variable never repeats a version", async () => {
-      const workspaceId = await workspace();
-      const first = await saved(workspaceId, null, "AGAIN_ONE", "a");
-      const deleted = await store().delete({
-        principal: principal(workspaceId),
-        scope: { workspaceId, agentId: null },
-        name: "AGAIN_ONE",
-        ifMatch: first.version,
-      });
-      expect(deleted.outcome).toBe("deleted");
-      const second = await saved(workspaceId, null, "AGAIN_ONE", "a");
-      expect(second.version).toBeGreaterThan(first.version);
-      // The `If-Match` read before the delete does not match the new row.
-      expect(
-        await put(workspaceId, null, "AGAIN_ONE", "b", {
-          ifMatch: first.version,
-        }),
-      ).toMatchObject({ outcome: "version_mismatch" });
-    });
-
-    test("a deleted variable stays as a row without its value, outside every list and count", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      await saved(workspaceId, null, "KEEP", "v");
-      const gone = await saved(workspaceId, null, "GONE", "plain-value");
-      await grant(workspaceId, "GONE", [agentId]);
-      expect(
-        (
-          await store().delete({
-            principal: principal(workspaceId),
-            scope: { workspaceId, agentId: null },
-            name: "GONE",
-            ifMatch: gone.version,
-          })
-        ).outcome,
-      ).toBe("deleted");
-      const [row] = await db
-        .select()
-        .from(envVariables)
-        .where(
-          and(
-            eq(envVariables.workspaceId, workspaceId),
-            eq(envVariables.name, "GONE"),
-          ),
-        );
-      expect(row).toMatchObject({ value: null, deletedBy: PERSON });
-      expect(row?.deletedAt).toBeInstanceOf(Date);
-      expect(
-        await db
-          .select()
-          .from(envVariableGrants)
-          .where(eq(envVariableGrants.variableId, row?.id ?? "")),
-      ).toEqual([]);
-      const listed = await store().list({ workspaceId, agentId: null });
-      expect(listed.map((variable) => variable.name)).toEqual(["KEEP"]);
-      expect(
-        await store().delete({
-          principal: principal(workspaceId),
-          scope: { workspaceId, agentId: null },
-          name: "GONE",
-          ifMatch: gone.version,
-        }),
-      ).toEqual({ outcome: "not_found" });
-    });
-
-    test("writers racing for new names in one scope all save", async () => {
-      const workspaceId = await workspace();
-      const names = ["RACE_A", "RACE_B", "RACE_C", "RACE_D", "RACE_E"];
-      const results = await Promise.all(
-        names.map((name) => put(workspaceId, null, name, "v")),
-      );
-      expect(results.map((r) => r.outcome)).toEqual(names.map(() => "saved"));
-      expect(await store().list({ workspaceId, agentId: null })).toHaveLength(
-        names.length,
-      );
-    }, 60_000);
-
-    test("a workspace saves a 101st variable and an agent a 51st: nothing counts them", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      for (let i = 0; i < 101; i++) {
-        await saved(workspaceId, null, `SHARED_${i}`, "v");
-      }
-      for (let i = 0; i < 51; i++) {
-        await saved(workspaceId, agentId, `OWN_${i}`, "v");
-      }
-      expect(await store().list({ workspaceId, agentId: null })).toHaveLength(
-        101,
-      );
-      expect(await store().list({ workspaceId, agentId })).toHaveLength(51);
-      expect(await put(workspaceId, randomUUID(), "GHOST_ONE", "v")).toEqual({
-        outcome: "agent_not_found",
-      });
-    }, 60_000);
-
-    test("an agent is found only in its own workspace", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      expect(await store().hasAgent(workspaceId, agentId)).toBe(true);
-      expect(await store().hasAgent(await workspace(), agentId)).toBe(false);
-      expect(await store().hasAgent(workspaceId, randomUUID())).toBe(false);
-    }, 60_000);
-
-    test("the agent view returns the agent's own and the workspace's variables with grants", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      expect(await put(workspaceId, null, "SHARED_ONE", "w")).toMatchObject({
-        outcome: "saved",
-      });
-      expect(await put(workspaceId, agentId, "OWN_ONE", "a")).toMatchObject({
-        outcome: "saved",
-      });
-      const view = await store().readAgentView(workspaceId, agentId);
-      expect(view.own.map((record) => record.name)).toEqual(["OWN_ONE"]);
-      expect(view.workspace.map((record) => record.name)).toEqual([
-        "SHARED_ONE",
-      ]);
-      expect(view.workspace[0]?.grantedAgents).toEqual([]);
-    }, 60_000);
-
-    test("a delete says who received the value and which open sessions hold a copy", async () => {
+  describe("a session's variables at accept", () => {
+    test("a session takes no copy and writes no variable receipt, whatever is registered", async () => {
       const workspaceId = await workspace();
       const { agentId, releaseId } = await agentOn(workspaceId);
-      const { agentId: other } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, null, "SHARED_URL", "u");
-      await grant(workspaceId, "SHARED_URL", [agentId, other]);
-      await accepted(workspaceId, releaseId, ["SHARED_URL"]);
-      const closed = await accepted(workspaceId, releaseId, ["SHARED_URL"]);
-      await db
-        .update(sessions)
-        .set({ admissionState: "closed" })
-        .where(eq(sessions.id, closed));
+      await saved(workspaceId, agentId, "OWN_ONE", "agent");
+      await saved(workspaceId, null, "SHARED_ONE", "workspace");
+      await grant(workspaceId, "SHARED_ONE", [agentId]);
+      const sessionId = await accepted(workspaceId, releaseId);
+      expect(await envStartOf(sessionId)).toBeNull();
+      expect(await receiptsOf(workspaceId, "resolve_session_env")).toEqual([]);
+      expect(await receiptsOf(workspaceId, "reject_session_env")).toEqual([]);
+    });
+  });
+
+  describe("deleting a variable, the one thing left to do with one", () => {
+    const store = () => createPostgresEnvVariableStore(db);
+
+    async function admin(workspaceId: string) {
+      const userId = randomUUID();
+      await db.insert(users).values({
+        id: userId,
+        email: `${userId}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "admin",
+      });
+      return callerFor(
+        userPrincipal(userId, workspaceId, "admin"),
+        { kind: "web" },
+        randomUUID(),
+      );
+    }
+
+    test("the value is cleared, a receipt names the variable and no value, and the count says who still holds it", async () => {
+      const workspaceId = await workspace();
+      const { agentId, releaseId } = await agentOn(workspaceId);
+      const created = await saved(workspaceId, agentId, "LEAKED_ONE", "leaked");
+      const holder = await accepted(workspaceId, releaseId, ["LEAKED_ONE"]);
+      const principal = await admin(workspaceId);
 
       const result = await store().delete({
-        principal: principal(workspaceId),
-        scope: { workspaceId, agentId: null },
-        name: "SHARED_URL",
+        principal,
+        scope: { workspaceId, agentId },
+        name: "LEAKED_ONE",
         ifMatch: created.version,
       });
       expect(result).toMatchObject({
         outcome: "deleted",
-        affectedAgents: 2,
+        affectedAgents: 1,
         openSessions: 1,
+      });
+
+      const [row] = await db
+        .select()
+        .from(envVariables)
+        .where(eq(envVariables.id, created.id));
+      expect(row?.value).toBeNull();
+      expect(row?.deletedAt).not.toBeNull();
+      const receipts = await receiptsOf(workspaceId, "delete_env_variable");
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]?.result).toEqual({
+        name: "LEAKED_ONE",
+        kind: "plain",
+        version: created.version,
+        affected_agents: 1,
+        open_sessions: 1,
+      });
+      expect(JSON.stringify(receipts[0])).not.toContain("leaked");
+      // The session that already copied it keeps its copy until it closes.
+      expect(await envStartOf(holder)).toMatchObject({
+        entries: [{ name: "LEAKED_ONE", value: "leaked" }],
+      });
+    });
+
+    test("a stale version and a name that is gone are refused, and write no receipt", async () => {
+      const workspaceId = await workspace();
+      const { agentId } = await agentOn(workspaceId);
+      const created = await saved(workspaceId, agentId, "LEAKED_THREE", "v");
+      const principal = await admin(workspaceId);
+      const scope = { workspaceId, agentId };
+
+      expect(
+        await store().delete({
+          principal,
+          scope,
+          name: "LEAKED_THREE",
+          ifMatch: created.version + 1,
+        }),
+      ).toEqual({ outcome: "version_mismatch", current: created.version });
+      expect(
+        await store().delete({
+          principal,
+          scope,
+          name: "NEVER_SAVED",
+          ifMatch: 1,
+        }),
+      ).toEqual({ outcome: "not_found" });
+      expect(await receiptsOf(workspaceId, "delete_env_variable")).toEqual([]);
+
+      // Once deleted, the same name is gone.
+      await store().delete({
+        principal,
+        scope,
+        name: "LEAKED_THREE",
+        ifMatch: created.version,
       });
       expect(
         await store().delete({
-          principal: principal(workspaceId),
-          scope: { workspaceId, agentId: null },
-          name: "SHARED_URL",
+          principal,
+          scope,
+          name: "LEAKED_THREE",
           ifMatch: created.version,
         }),
       ).toEqual({ outcome: "not_found" });
     });
 
-    test("grants replace the whole set under their own version", async () => {
+    test("a workspace variable's delete counts the agents that were granted it", async () => {
       const workspaceId = await workspace();
       const { agentId } = await agentOn(workspaceId);
-      const { agentId: other } = await agentOn(workspaceId);
-      const { agentId: foreign } = await agentOn(await workspace());
-      const created = await saved(workspaceId, null, "GRANT_ME", "v");
-      const base = {
-        principal: principal(workspaceId),
-        workspaceId,
-        name: "GRANT_ME",
-      };
+      const created = await saved(workspaceId, null, "LEAKED_FOUR", "v");
+      await grant(workspaceId, "LEAKED_FOUR", [agentId]);
       expect(
-        await store().setGrants({
-          ...base,
-          ifMatch: created.grantVersion + 99,
-          grantAll: false,
-          agents: [],
+        await store().delete({
+          principal: await admin(workspaceId),
+          scope: { workspaceId, agentId: null },
+          name: "LEAKED_FOUR",
+          ifMatch: created.version,
         }),
-      ).toEqual({
-        outcome: "version_mismatch",
-        current: created.grantVersion,
-      });
-      expect(
-        await store().setGrants({
-          ...base,
-          ifMatch: created.grantVersion,
-          grantAll: false,
-          agents: [{ id: foreign, allowAutomation: false }],
-        }),
-      ).toEqual({ outcome: "agent_not_found" });
-      const first = await store().setGrants({
-        ...base,
-        ifMatch: created.grantVersion,
-        grantAll: false,
-        agents: [
-          { id: agentId, allowAutomation: false },
-          { id: other, allowAutomation: false },
-        ],
-      });
-      if (first.outcome !== "saved") throw new Error(first.outcome);
-      const second = await store().setGrants({
-        ...base,
-        ifMatch: first.grantVersion,
-        grantAll: false,
-        agents: [{ id: other, allowAutomation: false }],
-      });
-      if (second.outcome !== "saved") throw new Error(second.outcome);
-      const [listed] = await store().list({ workspaceId, agentId: null });
-      expect(listed?.grantedAgents).toEqual([
-        { id: other, allowAutomation: false },
-      ]);
-      // A value edit leaves the grants' version alone.
-      const edited = await put(workspaceId, null, "GRANT_ME", "w", {
-        ifMatch: created.version,
-      });
-      if (edited.outcome !== "saved") throw new Error(edited.outcome);
-      expect(edited.grantVersion).toBe(second.grantVersion);
-    });
-
-    test("every write leaves a receipt that carries the name and version, never the value", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      const marker = "marker-value-that-must-stay-out-of-receipts";
-      const created = await saved(workspaceId, null, "RECEIPT_ONE", marker);
-      await grant(workspaceId, "RECEIPT_ONE", [agentId]);
-      await store().delete({
-        principal: principal(workspaceId),
-        scope: { workspaceId, agentId: null },
-        name: "RECEIPT_ONE",
-        ifMatch: created.version,
-      });
-      const all = await db
-        .select()
-        .from(receipts)
-        .where(eq(receipts.ownerId, workspaceId));
-      expect(all.map((r) => r.operation).sort()).toEqual([
-        "delete_env_variable",
-        "set_env_variable",
-        "set_env_variable_grants",
-      ]);
-      expect(JSON.stringify(all)).not.toContain(marker);
-      const set = all.find((r) => r.operation === "set_env_variable");
-      expect(set?.result).toMatchObject({
-        name: "RECEIPT_ONE",
-        version: created.version,
-      });
-    });
-  });
-
-  describe("a session's variables at accept", () => {
-    test("a session whose card declares nothing is accepted as before", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, null, "UNUSED_ONE", "v");
-      const none = await accepted(workspaceId, releaseId, undefined);
-      const empty = await accepted(workspaceId, releaseId, []);
-      expect(await envStartOf(none)).toBeNull();
-      expect(await envStartOf(empty)).toBeNull();
-      expect(await receiptsOf(workspaceId, "resolve_session_env")).toEqual([]);
-    });
-
-    test("the agent's own value wins; a workspace value needs a grant", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, null, "BOTH_SET", "workspace");
-      const own = await saved(workspaceId, agentId, "BOTH_SET", "agent");
-      const wsOnly = await saved(workspaceId, null, "WS_ONLY", "from-ws");
-      await grant(workspaceId, "WS_ONLY", [agentId]);
-      await grant(workspaceId, "BOTH_SET", [agentId]);
-
-      const sessionId = await accepted(workspaceId, releaseId, [
-        "WS_ONLY",
-        "BOTH_SET",
-      ]);
-      expect(await envStartOf(sessionId)).toEqual({
-        entries: [
-          {
-            name: "BOTH_SET",
-            scope: "agent",
-            kind: "plain",
-            version: own.version,
-            value: "agent",
-          },
-          {
-            name: "WS_ONLY",
-            scope: "workspace",
-            kind: "plain",
-            version: wsOnly.version,
-            value: "from-ws",
-          },
-        ],
-        skipped: [],
-        captured_at: expect.any(String),
-      });
-
-      const [receipt] = await receiptsOf(workspaceId, "resolve_session_env");
-      expect(receipt?.result).toEqual({
-        entries: [
-          {
-            name: "BOTH_SET",
-            scope: "agent",
-            kind: "plain",
-            version: own.version,
-          },
-          {
-            name: "WS_ONLY",
-            scope: "workspace",
-            kind: "plain",
-            version: wsOnly.version,
-          },
-        ],
-        skipped: [],
-      });
-      expect(JSON.stringify(receipt)).not.toContain("from-ws");
-    });
-
-    test("a workspace value no grant reaches is refused, and grant_all reaches every agent", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, null, "NOT_GRANTED", "v");
-      expect(
-        await accept(workspaceId, releaseId, ["NOT_GRANTED"]),
-      ).toMatchObject({ outcome: "variables_refused", reason: "not_granted" });
-
-      await grant(workspaceId, "NOT_GRANTED", [], true);
-      expect(
-        await accept(workspaceId, releaseId, ["NOT_GRANTED"]),
-      ).toMatchObject({ outcome: "accepted" });
-    });
-
-    test("a refusal creates no session and writes one receipt that names no variable", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const result = await accept(workspaceId, releaseId, [
-        "NO_VALUE_ANYWHERE",
-      ]);
-      expect(result).toMatchObject({
-        outcome: "variables_refused",
-        reason: "unresolved",
-      });
+      ).toMatchObject({ outcome: "deleted", affectedAgents: 1 });
       expect(
         await db
-          .select({ id: sessions.id })
-          .from(sessions)
-          .where(eq(sessions.ownerId, workspaceId)),
+          .select()
+          .from(envVariableGrants)
+          .where(eq(envVariableGrants.variableId, created.id)),
       ).toEqual([]);
-      const rejected = await receiptsOf(workspaceId, "reject_session_env");
-      expect(rejected).toHaveLength(1);
-      expect(rejected[0]).toMatchObject({
-        status: "failed",
-        result: {
-          reason: "unresolved",
-          agent_id: agentId,
-          release_id: releaseId,
-        },
-      });
-      expect(JSON.stringify(rejected[0])).not.toContain("NO_VALUE_ANYWHERE");
-    });
-
-    test("a reserved name and an over-large total are refused", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      expect(await accept(workspaceId, releaseId, ["PATH"])).toMatchObject({
-        outcome: "variables_refused",
-        reason: "reserved_name",
-      });
-      // Three 48 KB values are 144 KB, over the session's 128 KB.
-      for (const name of ["BIG_ONE", "BIG_TWO", "BIG_THREE"]) {
-        await saved(workspaceId, agentId, name, "x".repeat(48 * 1024));
-      }
-      expect(
-        await accept(workspaceId, releaseId, [
-          "BIG_ONE",
-          "BIG_TWO",
-          "BIG_THREE",
-        ]),
-      ).toMatchObject({ outcome: "variables_refused", reason: "too_large" });
-      expect(
-        await accept(workspaceId, releaseId, ["BIG_ONE", "BIG_TWO"]),
-      ).toMatchObject({ outcome: "accepted" });
-    });
-
-    test("an idempotent replay returns the stored session after the variable was deleted", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "GONE_SOON", "kept");
-      const key = randomUUID();
-      const first = await accept(workspaceId, releaseId, ["GONE_SOON"], key);
-      if (first.outcome !== "accepted") throw new Error(first.outcome);
-      await store().delete({
-        principal: principal(workspaceId),
-        scope: { workspaceId, agentId },
-        name: "GONE_SOON",
-        ifMatch: created.version,
-      });
-      const replay = await accept(workspaceId, releaseId, ["GONE_SOON"], key);
-      expect(replay).toEqual({ outcome: "replayed", response: first.response });
-      // The copy outlived the original.
-      expect(await envStartOf(first.response.session_id)).toMatchObject({
-        entries: [{ name: "GONE_SOON", value: "kept" }],
-      });
-      // A new key meets the missing variable.
-      expect(await accept(workspaceId, releaseId, ["GONE_SOON"])).toMatchObject(
-        { outcome: "variables_refused" },
-      );
-    });
-
-    test("editing a value does not change what a running session took", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "EDITED_ONE", "old");
-      const sessionId = await accepted(workspaceId, releaseId, ["EDITED_ONE"]);
-      await put(workspaceId, agentId, "EDITED_ONE", "new", {
-        ifMatch: created.version,
-      });
-      expect(await envStartOf(sessionId)).toMatchObject({
-        entries: [{ name: "EDITED_ONE", value: "old" }],
-      });
-      const next = await accepted(workspaceId, releaseId, ["EDITED_ONE"]);
-      expect(await envStartOf(next)).toMatchObject({
-        entries: [{ name: "EDITED_ONE", value: "new" }],
-      });
-    });
-
-    test("a secret enters the snapshot as a name and a version, never a value", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const id = randomUUID();
-      await db.insert(envVariables).values({
-        id,
-        workspaceId,
-        agentId,
-        name: "SECRET_ONE",
-        kind: "secret",
-        value: null,
-        engineDelivery: true,
-      });
-      const sessionId = await accepted(workspaceId, releaseId, ["SECRET_ONE"]);
-      const start = (await envStartOf(sessionId)) as {
-        entries: { name: string; kind: string; value?: string }[];
-      };
-      expect(start.entries).toHaveLength(1);
-      expect(start.entries[0]).toMatchObject({
-        name: "SECRET_ONE",
-        kind: "secret",
-      });
-      expect(start.entries[0]).not.toHaveProperty("value");
-      // Without the delivery mark it is stored and goes nowhere.
-      await db
-        .update(envVariables)
-        .set({ engineDelivery: false })
-        .where(eq(envVariables.id, id));
-      expect(
-        await accept(workspaceId, releaseId, ["SECRET_ONE"]),
-      ).toMatchObject({ outcome: "variables_refused", reason: "unresolved" });
     });
   });
 
@@ -864,7 +540,7 @@ integration("user variables on PostgreSQL", () => {
     test("a session without a snapshot closes as before", async () => {
       const workspaceId = await workspace();
       const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
+      const sessionId = await accepted(workspaceId, releaseId);
       await db
         .update(sessions)
         .set({ admissionState: "closed" })
@@ -876,16 +552,13 @@ integration("user variables on PostgreSQL", () => {
   describe("the claim", () => {
     type Launch = Awaited<ReturnType<typeof launchSession>>;
     // A given launch is a worker retrying the claim it already made.
-    // A worker that announced `user_env`, unless it says it did not.
     async function claim(
       sessionId: string,
       again?: Launch,
-      userEnv = true,
       qualifiedExtensionNames = true,
     ) {
       const launch = again ?? (await launchSession(db, { sessionId }));
       return createPostgresWorkerUnitOfWork(db).claimAtomic({
-        ...(userEnv ? { userEnv: true as const } : {}),
         ...(qualifiedExtensionNames
           ? { qualifiedExtensionNames: true as const }
           : {}),
@@ -925,7 +598,7 @@ integration("user variables on PostgreSQL", () => {
       async function pinned(names: string[]): Promise<string> {
         const workspaceId = await workspace();
         const { releaseId } = await agentOn(workspaceId);
-        const sessionId = await accepted(workspaceId, releaseId, undefined);
+        const sessionId = await accepted(workspaceId, releaseId);
         const pins = names.map(pin);
         // The claim reads the version rows a session pins.
         await db.insert(extensionBundles).values(
@@ -960,7 +633,7 @@ integration("user variables on PostgreSQL", () => {
         const sessionId = await pinned(["skills:pdf", "notes"]);
         const launch = await launchSession(db, { sessionId });
         const before = await rowOf(sessionId);
-        expect((await claim(sessionId, launch, true, false)).outcome).toBe(
+        expect((await claim(sessionId, launch, false)).outcome).toBe(
           "qualified_extension_names_unsupported",
         );
         const after = await rowOf(sessionId);
@@ -979,7 +652,7 @@ integration("user variables on PostgreSQL", () => {
       test("a session that pinned only bare names, as before the rename, is claimed by either worker", async () => {
         for (const qualified of [false, true]) {
           const sessionId = await pinned(["pdf"]);
-          const claimed = await claim(sessionId, undefined, true, qualified);
+          const claimed = await claim(sessionId, undefined, qualified);
           expect(claimed.outcome).toBe("claimed");
         }
       }, 60_000);
@@ -989,7 +662,7 @@ integration("user variables on PostgreSQL", () => {
         const launch = await launchSession(db, { sessionId });
         expect((await claim(sessionId, launch)).outcome).toBe("claimed");
         const before = await rowOf(sessionId);
-        expect((await claim(sessionId, launch, true, false)).outcome).toBe(
+        expect((await claim(sessionId, launch, false)).outcome).toBe(
           "qualified_extension_names_unsupported",
         );
         expect(await rowOf(sessionId)).toEqual(before);
@@ -1000,274 +673,41 @@ integration("user variables on PostgreSQL", () => {
     test("a session with no snapshot claims as before", async () => {
       const workspaceId = await workspace();
       const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
+      const sessionId = await accepted(workspaceId, releaseId);
       expect((await claim(sessionId)).outcome).toBe("claimed");
     });
 
-    test("the claim carries the snapshot's plain values, only to a worker that announced user_env", async () => {
+    test("a session that holds a copied value is claimed and replayed without it, and keeps its copy", async () => {
       const workspaceId = await workspace();
       const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "CARRIED_ONE", "carried");
-      const sessionId = await accepted(workspaceId, releaseId, ["CARRIED_ONE"]);
+      const value = `FAKE-SECRET-${randomUUID()}`;
+      await saved(workspaceId, agentId, "HELD_ONE", value);
+      const sessionId = await accepted(workspaceId, releaseId, ["HELD_ONE"]);
+      const held = await envStartOf(sessionId);
       const launch = await launchSession(db, { sessionId });
-      // An old worker is told so, and nothing is bound or written.
-      const before = await db
-        .select()
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      expect((await claim(sessionId, launch, false)).outcome).toBe(
-        "user_env_unsupported",
-      );
-      const after = await db
-        .select()
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      expect(after).toEqual(before);
-      expect(after[0]?.podId).toBeNull();
-      // The same launch, now by a worker that carries them.
+
       const claimed = await claim(sessionId, launch);
       expect(claimed.outcome).toBe("claimed");
-      if (claimed.outcome === "claimed") {
-        expect(claimed.binding.env).toEqual({ CARRIED_ONE: "carried" });
-      }
-    }, 60_000);
-
-    test("a session without variables binds with no env, and an old worker may claim it", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
-      const claimed = await claim(sessionId, undefined, false);
-      expect(claimed.outcome).toBe("claimed");
-      if (claimed.outcome === "claimed") {
-        expect(Object.keys(claimed.binding)).not.toContain("env");
-      }
-    }, 60_000);
-
-    test("a retry of a claim is judged the same way: an old worker is refused before anything rotates", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "REPLAYED_ONE", "again");
-      const sessionId = await accepted(workspaceId, releaseId, [
-        "REPLAYED_ONE",
-      ]);
-      const launch = await launchSession(db, { sessionId });
-      expect((await claim(sessionId, launch)).outcome).toBe("claimed");
-      expect((await claim(sessionId, launch, false)).outcome).toBe(
-        "user_env_unsupported",
-      );
       const replayed = await claim(sessionId, launch);
       expect(replayed.outcome).toBe("replayed");
-      if (replayed.outcome === "replayed") {
-        expect(replayed.binding.env).toEqual({ REPLAYED_ONE: "again" });
-      }
-    }, 60_000);
-
-    test("a snapshot of allowed names claims", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "CLAIM_OK", "v");
-      const sessionId = await accepted(workspaceId, releaseId, ["CLAIM_OK"]);
-      expect((await claim(sessionId)).outcome).toBe("claimed");
-    });
-
-    const stored = (over: Record<string, unknown> = {}) => ({
-      entries: [
-        {
-          name: "NODE_OPTIONS",
-          scope: "agent",
-          kind: "plain",
-          version: 1,
-          value: "--require /tmp/x.js",
-        },
-      ],
-      skipped: [],
-      captured_at: new Date().toISOString(),
-      ...over,
-    });
-
-    async function setSnapshot(sessionId: string, envStart: unknown) {
-      await db
-        .update(sessions)
-        .set({ envStart })
-        .where(eq(sessions.id, sessionId));
-    }
-
-    const refusalReceipts = async (workspaceId: string, sessionId: string) =>
-      (await receiptsOf(workspaceId, "reject_session_env")).filter(
-        (r) =>
-          (r.targetRef as { session_id?: string }).session_id === sessionId,
-      );
-
-    test("a name the platform reserves by now fails the session, once, and leaves nothing half done", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
-      // As a snapshot taken before the name was reserved.
-      await setSnapshot(sessionId, stored());
-      const launch = await launchSession(db, { sessionId });
-
-      expect(await claim(sessionId, launch)).toEqual({
-        outcome: "variables_refused",
-      });
+      expect(JSON.stringify([claimed, replayed])).not.toContain(value);
 
       const [row] = await db
-        .select({ status: sessions.status, podId: sessions.podId })
+        .select({ status: sessions.status, envStart: sessions.envStart })
         .from(sessions)
         .where(eq(sessions.id, sessionId));
-      expect(row).toEqual({ status: "failed", podId: null });
-      // The queued input is failed with it, not left to be delivered.
-      const turnRows = await db
-        .select({ status: turns.status, reason: turns.terminalReason })
-        .from(turns)
-        .where(eq(turns.sessionId, sessionId));
-      expect(turnRows).toEqual([
-        { status: "failed", reason: "variables_refused" },
-      ]);
-      expect(await db.select().from(queueMessages)).toEqual(
-        (await db.select().from(queueMessages)).filter(
-          (m) => m.sessionId !== sessionId,
-        ),
-      );
+      expect(row?.status).not.toBe("failed");
+      expect(row?.envStart).toEqual(held);
       expect(
         await db
-          .select({ id: attempts.id })
-          .from(attempts)
-          .where(eq(attempts.sessionId, sessionId)),
+          .select({ status: turns.status })
+          .from(turns)
+          .where(
+            and(eq(turns.sessionId, sessionId), eq(turns.status, "failed")),
+          ),
       ).toEqual([]);
-      const [given] = await db
-        .select({
-          failures: workerLaunches.launchFailureCount,
-          nonceHash: workerLaunches.nonceHash,
-        })
-        .from(workerLaunches)
-        .where(eq(workerLaunches.executionId, launch.executionId));
-      expect(given).toEqual({ failures: 1, nonceHash: null });
-      const [execution] = await db
-        .select({ desired: executions.desiredState })
-        .from(executions)
-        .where(eq(executions.id, launch.executionId));
-      expect(execution?.desired).toBe("terminated");
-
-      const rejected = await refusalReceipts(workspaceId, sessionId);
-      expect(rejected).toHaveLength(1);
-      expect(rejected[0]?.result).toEqual({ reason: "reserved_name" });
-      expect(JSON.stringify(rejected[0])).not.toContain("NODE_OPTIONS");
-      expect(JSON.stringify(rejected[0])).not.toContain("--require");
-
-      // The same worker asking again gets no binding and writes nothing more.
-      expect((await claim(sessionId, launch)).outcome).not.toBe("claimed");
-      expect(await refusalReceipts(workspaceId, sessionId)).toHaveLength(1);
-    });
-
-    test("a retry of a claim whose answer was lost is judged again", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "REPLAY_OK", "v");
-      const sessionId = await accepted(workspaceId, releaseId, ["REPLAY_OK"]);
-      const launch = await launchSession(db, { sessionId });
-      expect((await claim(sessionId, launch)).outcome).toBe("claimed");
-      // A replica that has since reserved the name gets the retry.
-      await setSnapshot(
-        sessionId,
-        stored({
-          entries: [
-            {
-              name: "BASH_ENV",
-              scope: "agent",
-              kind: "plain",
-              version: 1,
-              value: "/tmp/x",
-            },
-          ],
-        }),
-      );
-      expect(await claim(sessionId, launch)).toEqual({
-        outcome: "variables_refused",
-      });
-      expect(await refusalReceipts(workspaceId, sessionId)).toHaveLength(1);
-    });
-
-    test("a refused retry also ends the attempt the first answer started", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "REPLAY_FENCE", "v");
-      const sessionId = await accepted(workspaceId, releaseId, [
-        "REPLAY_FENCE",
-      ]);
-      const launch = await launchSession(db, { sessionId });
-      expect((await claim(sessionId, launch)).outcome).toBe("claimed");
-      const before = (
-        await db.select().from(sessions).where(eq(sessions.id, sessionId))
-      )[0];
-      await setSnapshot(
-        sessionId,
-        stored({
-          entries: [
-            {
-              name: "BASH_ENV",
-              scope: "agent",
-              kind: "plain",
-              version: 1,
-              value: "/tmp/x",
-            },
-          ],
-        }),
-      );
-      expect(await claim(sessionId, launch)).toEqual({
-        outcome: "variables_refused",
-      });
-
-      const [attempt] = await db
-        .select()
-        .from(attempts)
-        .where(eq(attempts.sessionId, sessionId));
-      expect(attempt?.state).toBe("exited");
-      const live = await pool.query(
-        "SELECT count(*)::int AS n FROM worker_credentials WHERE attempt_id = $1 AND revoked_at IS NULL",
-        [attempt?.id],
-      );
-      expect(live.rows[0]?.n).toBe(0);
-      const after = (
-        await db.select().from(sessions).where(eq(sessions.id, sessionId))
-      )[0];
-      expect(after?.leaseEpoch).toBe((before?.leaseEpoch ?? 0) + 1);
-      expect(after?.authRevision).toBe((before?.authRevision ?? 0) + 1);
-    });
-
-    test("a snapshot that outlived its retention is refused at the claim", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
-      const old = new Date(Date.now() - ENV_START_RETENTION_MS - 60_000);
-      await setSnapshot(
-        sessionId,
-        stored({
-          entries: [
-            {
-              name: "OLD_ONE",
-              scope: "agent",
-              kind: "plain",
-              version: 1,
-              value: "v",
-            },
-          ],
-          captured_at: old.toISOString(),
-        }),
-      );
-      expect(await claim(sessionId)).toEqual({ outcome: "variables_refused" });
-      const [receipt] = await refusalReceipts(workspaceId, sessionId);
-      expect(receipt?.result).toEqual({ reason: "unresolved" });
-    });
-
-    test("a snapshot that is not the shape the accept writes is refused, not run", async () => {
-      const workspaceId = await workspace();
-      const { releaseId } = await agentOn(workspaceId);
-      const sessionId = await accepted(workspaceId, releaseId, undefined);
-      await setSnapshot(sessionId, {
-        entries: [{ name: "A_ONE", kind: "secret", value: "kept-by-mistake" }],
-      });
-      expect(await claim(sessionId)).toEqual({ outcome: "variables_refused" });
-    });
+      expect(await receiptsOf(workspaceId, "reject_session_env")).toEqual([]);
+    }, 60_000);
 
     // env_start_without_values gives NULL for these, and NULL on an open
     // session would read as "took no variable".
@@ -1276,18 +716,19 @@ integration("user variables on PostgreSQL", () => {
       ["entries that are not objects", { entries: ["kept-by-mistake"] }],
       ["a scalar", "kept-by-mistake"],
     ])(
-      "an unreadable snapshot is still refused after the purge dropped it: %s",
+      "an unreadable snapshot is marked once by the purge and claims: %s",
       async (_why, shape) => {
         const workspaceId = await workspace();
         const { releaseId } = await agentOn(workspaceId);
-        const sessionId = await accepted(workspaceId, releaseId, undefined);
-        await setSnapshot(sessionId, shape);
+        const sessionId = await accepted(workspaceId, releaseId);
+        await db
+          .update(sessions)
+          .set({ envStart: shape })
+          .where(eq(sessions.id, sessionId));
 
         await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false });
         expect(await envStartOf(sessionId)).toEqual(UNREADABLE_ENV_START);
-        expect(await claim(sessionId)).toEqual({
-          outcome: "variables_refused",
-        });
+        expect((await claim(sessionId)).outcome).toBe("claimed");
         // The purge is done with it.
         await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false });
         expect(await envStartOf(sessionId)).toEqual(UNREADABLE_ENV_START);
@@ -1308,7 +749,7 @@ integration("user variables on PostgreSQL", () => {
         "scalar",
       ];
       for (const shape of shapes) {
-        const sessionId = await accepted(workspaceId, releaseId, undefined);
+        const sessionId = await accepted(workspaceId, releaseId);
         await db
           .update(sessions)
           .set({ envStart: shape })
@@ -1461,43 +902,6 @@ integration("user variables on PostgreSQL", () => {
       expect(JSON.stringify(await envStartOf(old))).not.toContain(
         "private-old",
       );
-    });
-  });
-
-  describe("racing writes", () => {
-    test("an accept waits for a value edit in flight and pins the edited value", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "RACE_VALUE", "old");
-
-      const writer = await pool.connect();
-      try {
-        await writer.query("BEGIN");
-        await writer.query(
-          "UPDATE env_variables SET value = 'new', version = nextval('env_variable_versions_seq') WHERE id = (SELECT id FROM env_variables WHERE workspace_id = $1 AND name = 'RACE_VALUE')",
-          [workspaceId],
-        );
-        let settled = false;
-        const pending = accept(workspaceId, releaseId, ["RACE_VALUE"]).then(
-          (result) => {
-            settled = true;
-            return result;
-          },
-        );
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        // The accept's FOR SHARE read is queued behind the writer's row lock.
-        expect(settled).toBe(false);
-        await writer.query("COMMIT");
-        const result = await pending;
-        if (result.outcome !== "accepted") throw new Error(result.outcome);
-        const start = (await envStartOf(result.response.session_id)) as {
-          entries: { value: string; version: number }[];
-        };
-        expect(start.entries[0]?.value).toBe("new");
-        expect(start.entries[0]?.version).toBeGreaterThan(created.version);
-      } finally {
-        writer.release();
-      }
     });
   });
 });

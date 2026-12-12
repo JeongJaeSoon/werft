@@ -152,8 +152,8 @@ const oldestFirst = (a: PendingRequest, b: PendingRequest) =>
 /**
  * Hands every open request of the session, oldest first, to its handler once.
  * The answers go with the client's key: a workspace key (personal or agent)
- * gets 403 (`reason_code: role`), so only callers outside a workspace (the
- * operator key, `AUTH_MODE=none`) answer this way.
+ * gets 403 (`reason_code: role`), so only a caller outside a workspace (the
+ * operator key) answers this way.
  */
 export async function answerPending(
   client: Werft,
@@ -178,8 +178,8 @@ export interface WaitForTurnOptions {
   signal?: AbortSignal;
   /**
    * Answers with the client's key: a workspace key (personal or agent) gets
-   * 403 (`reason_code: role`), so only callers outside a workspace (the
-   * operator key, `AUTH_MODE=none`) answer this way.
+   * 403 (`reason_code: role`), so only a caller outside a workspace (the
+   * operator key) answers this way.
    */
   onRequest?: PendingRequestHandlers;
   onAnswer?(outcome: AnswerOutcome): void;

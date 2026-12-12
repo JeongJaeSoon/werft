@@ -63,6 +63,10 @@ import { sessionPackagesSwitch } from "../sessions/package-holds.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {
+  clearSessionCleanup,
+  seedSessionCleanup,
+} from "../testing/session-cleanups.ts";
+import {
   releaseSpecColumns,
   sessionPinColumns,
   TEST_CONNECTION_ID,
@@ -1168,7 +1172,10 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       creator: ownerId,
       asking: true,
     });
-    await session(busy.releaseId, { status: "running", creator: ownerId });
+    const hidden = await session(busy.releaseId, {
+      status: "running",
+      creator: ownerId,
+    });
     await session(busy.releaseId, { status: "running", creator: memberId });
     // The owner's private ones: the member cannot list them.
     await session(busy.releaseId, {
@@ -1200,6 +1207,21 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       [idle.agentId, 0, 0],
       [busy.agentId, 2, 3],
     ]);
+    // One the cleanup of unused sessions hid is not counted until restored.
+    await seedSessionCleanup(db, {
+      sessionId: hidden,
+      workspaceId,
+      state: "deleted",
+    });
+    expect(
+      counts(
+        await agentsService.listAgents(owner, { ...PAGE, include: "summary" }),
+      ),
+    ).toEqual([
+      [idle.agentId, 0, 0],
+      [busy.agentId, 2, 2],
+    ]);
+    await clearSessionCleanup(db, hidden);
 
     // A member outside the agents lists neither; as one of its admins, the
     // agent and its card.

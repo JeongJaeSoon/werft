@@ -72,7 +72,7 @@ const channels = async () =>
     )
   ).rows.map((row) => row.channel_id);
 
-// Design v3 decision 45: the agent never opens a direct message first.
+// The agent never opens a direct message first.
 describe("enqueueing an outbox row whose channel is a Slack user id", () => {
   for (const channelId of ["U0PERSON", "W0GRIDPERSON"]) {
     test(`refuses a reply to ${channelId} and stores nothing`, async () => {
@@ -97,8 +97,6 @@ describe("enqueueing an outbox row whose channel is a Slack user id", () => {
     expect(await channels()).toEqual([]);
   });
 
-  // Before 94S-2040 the store took a model notice to a person: it was the
-  // one direct message there was. It goes to the session's thread now.
   test("refuses a model notice too", async () => {
     const outbox = createPostgresSlackOutboxStore(db);
     await expect(
@@ -108,7 +106,7 @@ describe("enqueueing an outbox row whose channel is a Slack user id", () => {
   });
 
   // The image before this one still writes one in the transaction of a model
-  // cut; refusing it there would roll the cut back (94S-2224 drops this).
+  // cut; refusing it there would roll the cut back.
   test("the table still takes a model notice written around the store", async () => {
     const entry = entryOf("model_notice", "U0PERSON");
     await db.insert(slackOutbox).values(rowOf(entry));

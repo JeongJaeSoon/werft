@@ -396,7 +396,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
       )
     ).rows[0];
     // The pin's old actions edits workflows and reads CI; direct runs and
-    // their allow-list start off (94S-2406).
+    // their allow-list start off.
     expect(features).toEqual({
       features: {
         ...PIN.features,

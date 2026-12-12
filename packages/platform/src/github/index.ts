@@ -7,4 +7,8 @@ export {
   createGitHubConnectionResolver,
   type GitHubConnectionResolver,
 } from "./service/github-connection-resolver.ts";
+export {
+  githubFailureOf,
+  githubUnavailable,
+} from "./service/github-failure.ts";
 export { githubSignatureMatches } from "./service/webhook-signature.ts";

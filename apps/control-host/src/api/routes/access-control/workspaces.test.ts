@@ -83,7 +83,6 @@ const webFetchPreflight: WebFetchPreflightSettingStore = {
 };
 
 const app = createApiApp({
-  authMode: "api-key",
   identity,
   registerRoutes: (router) =>
     registerWorkspaceRoutes(router, {

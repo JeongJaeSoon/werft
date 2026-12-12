@@ -433,7 +433,6 @@ function search(scenario: Scenario) {
           requestedAt: at(slot.turnStart),
           yieldedRecently: false,
         })),
-        perPassCap: scenario.slots,
         now: at(tick),
       });
       for (const slot of running) {

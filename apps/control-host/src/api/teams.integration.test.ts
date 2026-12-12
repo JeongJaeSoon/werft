@@ -91,7 +91,6 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       decisions: createPostgresDecisionLog(db),
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,

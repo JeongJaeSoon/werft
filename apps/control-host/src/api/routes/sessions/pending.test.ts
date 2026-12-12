@@ -17,6 +17,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerPendingRoutes } from "./pending.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/pending.test.ts");
@@ -40,7 +41,6 @@ function app(overrides: Partial<PendingRequestStore> = {}) {
     },
   });
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) => registerPendingRoutes(router, service),
   });
 }
@@ -64,7 +64,7 @@ function answer(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Owner-Id": "owner-a",
+      Authorization: bearerFor("owner-a"),
       ...headers,
     },
     body: JSON.stringify(body),
@@ -99,7 +99,7 @@ describe("pending-request routes", () => {
             ]
           : null,
     }).request(`/v1/sessions/${SESSION}/pending-requests`, {
-      headers: { "X-Owner-Id": "owner-a" },
+      headers: { Authorization: bearerFor("owner-a") },
     });
     expect(response.status).toBe(200);
     const body = listPendingRequestsResponseSchema.parse(await response.json());
@@ -130,7 +130,7 @@ describe("pending-request routes", () => {
         ];
       },
     }).request("/v1/pending-requests", {
-      headers: { "X-Owner-Id": "owner-a" },
+      headers: { Authorization: bearerFor("owner-a") },
     });
     expect(response.status).toBe(200);
     const body = listAnswerablePendingRequestsResponseSchema.parse(
@@ -157,7 +157,7 @@ describe("pending-request routes", () => {
     expect(
       await errorOf(
         app().request(`/v1/sessions/${SESSION}/pending-requests`, {
-          headers: { "X-Owner-Id": "owner-a" },
+          headers: { Authorization: bearerFor("owner-a") },
         }),
       ),
     ).toEqual({ status: 404, code: "NOT_FOUND" });

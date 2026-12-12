@@ -11,7 +11,6 @@ import {
   type ReleaseRequest,
   type RuntimeConfig,
   TURN_BUDGET_EXCEEDED_REASON,
-  TURN_TOOL_CALL_LIMIT_REASON,
   type WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
@@ -104,7 +103,6 @@ function harness(
     gateway?: FakeWorkerGateway;
     imageRuntime?: ImageRuntime;
     logger?: WorkerLogger;
-    maxTurnToolCalls?: number;
     placeInstructions?: WorkerHostOptions["placeInstructions"];
     /** Input uuids the engine session a resumed run opens already holds. */
     resumedTranscript?: string[];
@@ -160,9 +158,6 @@ function harness(
     ...(overrides.placeInstructions === undefined
       ? {}
       : { placeInstructions: overrides.placeInstructions }),
-    ...(overrides.maxTurnToolCalls === undefined
-      ? {}
-      : { maxTurnToolCalls: overrides.maxTurnToolCalls }),
   });
   return {
     budgets,
@@ -197,13 +192,13 @@ function toolUseMessage(
 }
 
 /**
- * A run that speaks a second engine's event contract, as the Codex adapter
- * did: each tool item is a public
- * `tool_use` event then its `tool.called`, a turn ends with a public
+ * A run that speaks a second engine's event contract: each tool item is a
+ * public `tool_use` event then its `tool.called`, a turn ends with a public
  * `result` and `turn.ended`, and an interrupt ends it `interrupted`.
- * `calls[n]` is how many tool items the n-th turn starts.
+ * `calls[n]` is how many tool items the n-th turn starts; `settleMs[turn]` is
+ * how long that turn, if not interrupted, waits before it succeeds (50 by
+ * default).
  */
-/** settleMs[turn]: how long that turn, if not interrupted, waits before it succeeds (50 by default). */
 function codexShaped(
   base: AgentRun,
   calls: number[],
@@ -323,118 +318,51 @@ function codexShaped(
   };
 }
 
-describe("WorkerHost turn tool call limit", () => {
-  test("the call past the limit ends only that turn tool_call_limit, and the next turn runs from zero", async () => {
-    const { gateway, host, runtime } = harness(
-      [
-        { type: "await-input" },
-        { type: "emit", message: toolUseMessage(["t1", "t2"]) },
-        { type: "emit", message: toolUseMessage(["t3"]) },
-        // A subagent's call counts toward its turn.
-        { type: "emit", message: toolUseMessage(["t4"], "t3") },
-        // Parallel calls in one message count one by one.
-        { type: "emit", message: toolUseMessage(["t5", "t6"]) },
-        { type: "delay", delayMs: 10_000 },
-        { type: "emit", message: resultMessage(uuidForTurn(1)) },
-        { type: "await-input" },
-        {
-          type: "emit",
-          message: toolUseMessage(["u1", "u2", "u3", "u4", "u5"]),
-        },
-        { type: "emit", message: assistantMessage("done") },
-        { type: "emit", message: resultMessage(uuidForTurn(2)) },
-        { type: "await-input" },
-      ],
-      { maxTurnToolCalls: 5 },
-    );
+describe("WorkerHost turn with many tool calls", () => {
+  // Past the 500 calls a worker of an earlier release cut a turn at.
+  const MANY = 501;
+  const ids = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, call) => `${prefix}${call}`);
+
+  test("a turn that makes more tool calls than the old default of 500 ends as the engine says, and the next turn runs", async () => {
+    const { gateway, host, runtime } = harness([
+      { type: "await-input" },
+      { type: "emit", message: toolUseMessage(ids("t", 300)) },
+      // A subagent's calls are the turn's too.
+      { type: "emit", message: toolUseMessage(ids("s", MANY - 300), "t0") },
+      { type: "emit", message: assistantMessage("done") },
+      { type: "emit", message: resultMessage(uuidForTurn(1)) },
+      { type: "await-input" },
+      { type: "emit", message: toolUseMessage(ids("u", MANY)) },
+      { type: "emit", message: resultMessage(uuidForTurn(2)) },
+      { type: "await-input" },
+    ]);
     gateway.enqueue("loop on a tool");
     gateway.enqueue("go on");
 
     const summary = await host.runLoop();
 
     expect(summary.turns).toEqual([
-      { turnId: "1", status: "failed", reason: TURN_TOOL_CALL_LIMIT_REASON },
+      { turnId: "1", status: "completed", reason: null },
       { turnId: "2", status: "completed", reason: null },
     ]);
     expect(summary.outcome).toBe("idle");
     expect(gateway.finalized.map((f) => f.terminal.reason)).toEqual([
-      "tool_call_limit",
+      null,
       null,
     ]);
     expect(runtime.inputs).toHaveLength(2);
   });
 
-  test("a turn that makes exactly the limit's calls ends as the engine says", async () => {
-    const { gateway, host } = harness(
-      [
-        { type: "await-input" },
-        { type: "emit", message: toolUseMessage(["t1", "t2", "t3"]) },
-        { type: "emit", message: toolUseMessage(["t4", "t5"]) },
-        { type: "emit", message: assistantMessage("done") },
-        { type: "emit", message: resultMessage(uuidForTurn(1)) },
-        { type: "await-input" },
-      ],
-      { maxTurnToolCalls: 5 },
-    );
-    gateway.enqueue("five calls");
-
-    const summary = await host.runLoop();
-
-    expect(summary.turns).toEqual([
-      { turnId: "1", status: "completed", reason: null },
-    ]);
-  });
-
-  test("a call the engine names twice counts once", async () => {
-    const { gateway, host } = harness(
-      [
-        { type: "await-input" },
-        { type: "emit", message: toolUseMessage(["t1", "t2", "t3", "t4"]) },
-        { type: "emit", message: toolUseMessage(["t4", "t5"]) },
-        { type: "emit", message: resultMessage(uuidForTurn(1)) },
-        { type: "await-input" },
-      ],
-      { maxTurnToolCalls: 5 },
-    );
-    gateway.enqueue("a repeated block");
-
-    const summary = await host.runLoop();
-
-    expect(summary.turns).toEqual([
-      { turnId: "1", status: "completed", reason: null },
-    ]);
-  });
-
-  test("a Codex run is cut at the same call, and its next turn runs", async () => {
-    const { gateway, host } = harness([{ type: "await-input" }], {
-      maxTurnToolCalls: 3,
-      wrap: (run) => codexShaped(run, [10, 3]),
-    });
-    gateway.enqueue("loop on a command");
-    gateway.enqueue("go on");
-
-    const summary = await host.runLoop();
-
-    expect(summary.turns).toEqual([
-      { turnId: "1", status: "failed", reason: TURN_TOOL_CALL_LIMIT_REASON },
-      { turnId: "2", status: "completed", reason: null },
-    ]);
-    expect(summary.outcome).toBe("idle");
-  });
-  test("a user's interrupt after the cut leaves the turn to the limit", async () => {
-    const held: Array<() => void> = [];
-    let free = false;
+  test("a Codex run past the old default of 500 calls is not cut either", async () => {
     let interrupts = 0;
     const { gateway, host } = harness([{ type: "await-input" }], {
-      maxTurnToolCalls: 3,
       wrap: (run) => {
-        // Only an interrupt ends turn 1, so the control lands while it is open.
-        const codex = codexShaped(run, [10, 1], [10_000]);
+        const codex = codexShaped(run, [MANY, 1]);
         return {
           ...codex,
           interrupt: async () => {
             interrupts += 1;
-            if (!free) await new Promise<void>((resolve) => held.push(resolve));
             return codex.interrupt();
           },
         };
@@ -442,75 +370,14 @@ describe("WorkerHost turn tool call limit", () => {
     });
     gateway.enqueue("loop on a command");
     gateway.enqueue("go on");
-    const running = host.runLoop();
-    await waitFor(() => interrupts === 1, "the limit's interrupt");
-    const polls = () =>
-      gateway.calls.filter((call) => call === "pendingControl").length;
-    const before = polls();
-    gateway.control = {
-      kind: "interrupt",
-      control_id: "interrupt-after-cut",
-      target_turn_id: "1",
-      issued_at: new Date().toISOString(),
-    };
-    await waitFor(() => polls() > before + 1, "the control");
-    gateway.control = null;
-    free = true;
-    for (const release of held) release();
-
-    const summary = await running;
-
-    expect(summary.turns).toEqual([
-      { turnId: "1", status: "failed", reason: TURN_TOOL_CALL_LIMIT_REASON },
-      { turnId: "2", status: "completed", reason: null },
-    ]);
-    expect(interrupts).toBe(1);
-  });
-
-  test("an approval asked after the cut is refused, not registered", async () => {
-    const gateway = new FakeWorkerGateway();
-    const register = gateway.registerPending.bind(gateway);
-    gateway.registerPending = async (request) => ({
-      ...(await register(request)),
-      expires_in_ms: 20,
-    });
-    const { host, runtime } = harness(
-      [
-        { type: "await-input" },
-        { type: "emit", message: toolUseMessage(["t1", "t2", "t3"]) },
-        {
-          type: "permissions",
-          requests: [
-            {
-              input: { command: "ls" },
-              requestId: "req-late",
-              tool: "Bash",
-              toolUseId: "t3",
-            },
-          ],
-        },
-        { type: "emit", message: resultMessage(uuidForTurn(1)) },
-        { type: "await-input" },
-      ],
-      {
-        gateway,
-        maxTurnToolCalls: 2,
-        // An engine slow to take the interrupt asks first.
-        wrap: (run) =>
-          Object.assign(Object.create(run) as AgentRun, {
-            interrupt: async () => {},
-          }),
-      },
-    );
-    gateway.enqueue("loop on a tool");
 
     const summary = await host.runLoop();
 
     expect(summary.turns).toEqual([
-      { turnId: "1", status: "failed", reason: TURN_TOOL_CALL_LIMIT_REASON },
+      { turnId: "1", status: "completed", reason: null },
+      { turnId: "2", status: "completed", reason: null },
     ]);
-    expect(gateway.questions()).toHaveLength(0);
-    expect(runtime.permissionDecisions[0]?.behavior).toBe("deny");
+    expect(interrupts).toBe(0);
   });
 });
 
@@ -533,6 +400,15 @@ describe("WorkerHost workspace quota", () => {
     baseline = 50,
     overrides: Parameters<typeof harness>[1] = {},
     hostEnforce?: "fail",
+    steps: ScriptedStep[] = [
+      { type: "await-input" },
+      { type: "delay", delayMs: 100 },
+      { type: "emit", message: resultMessage(uuidForTurn(1)) },
+      { type: "await-input" },
+      { type: "delay", delayMs: 100 },
+      { type: "emit", message: resultMessage(uuidForTurn(2)) },
+      { type: "await-input" },
+    ],
   ) {
     let listener:
       | ((usage: WorkspaceMeasurement, mode: WorkspaceLimitMode) => void)
@@ -557,26 +433,15 @@ describe("WorkerHost workspace quota", () => {
       ...(await claim(request)),
       ...(enforce === undefined ? {} : { workspace_enforce: enforce }),
     });
-    const result = harness(
-      [
-        { type: "await-input" },
-        { type: "delay", delayMs: 100 },
-        { type: "emit", message: resultMessage(uuidForTurn(1)) },
-        { type: "await-input" },
-        { type: "delay", delayMs: 100 },
-        { type: "emit", message: resultMessage(uuidForTurn(2)) },
-        { type: "await-input" },
-      ],
-      {
-        ...overrides,
-        gateway,
-        workspaceQuota: {
-          observer,
-          limits: { bytes: 100, inodes: 10 },
-          ...(hostEnforce === undefined ? {} : { enforce: hostEnforce }),
-        },
+    const result = harness(steps, {
+      ...overrides,
+      gateway,
+      workspaceQuota: {
+        observer,
+        limits: { bytes: 100, inodes: 10 },
+        ...(hostEnforce === undefined ? {} : { enforce: hostEnforce }),
       },
-    );
+    });
     return {
       ...result,
       snapshot: () => stale,
@@ -601,6 +466,144 @@ describe("WorkerHost workspace quota", () => {
     );
     h.late(999);
     expect(h.gateway.finalized).toHaveLength(1);
+  });
+
+  test("a user's interrupt after the cut leaves the turn to the limit", async () => {
+    const held: Array<() => void> = [];
+    let free = false;
+    let sent = 0;
+    let interrupts = 0;
+    const h = quotaHarness("fail", 50, {
+      wrap: (run) => {
+        // Only an interrupt ends turn 1, so the control lands while it is open.
+        const codex = codexShaped(run, [1, 1], [10_000]);
+        return {
+          ...codex,
+          send: (input) => {
+            sent += 1;
+            codex.send(input);
+          },
+          interrupt: async () => {
+            interrupts += 1;
+            if (!free) await new Promise<void>((resolve) => held.push(resolve));
+            return codex.interrupt();
+          },
+        };
+      },
+    });
+    h.gateway.enqueue("write a large file");
+    h.gateway.enqueue("go on");
+    const running = h.host.runLoop();
+    await waitFor(() => sent === 1, "the input");
+    h.emit(101);
+    await waitFor(() => interrupts === 1, "the limit's interrupt");
+    const polls = () =>
+      h.gateway.calls.filter((call) => call === "pendingControl").length;
+    const before = polls();
+    h.gateway.control = {
+      kind: "interrupt",
+      control_id: "interrupt-after-cut",
+      target_turn_id: "1",
+      issued_at: new Date().toISOString(),
+    };
+    await waitFor(() => polls() > before + 1, "the control");
+    h.gateway.control = null;
+    free = true;
+    for (const release of held) release();
+
+    const summary = await running;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "failed", reason: "workspace_quota_exceeded" },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    expect(interrupts).toBe(1);
+  });
+
+  test("an approval asked after the cut is refused, not registered", async () => {
+    const h = quotaHarness(
+      "fail",
+      50,
+      {
+        // An engine slow to take the interrupt asks first.
+        wrap: (run) =>
+          Object.assign(Object.create(run) as AgentRun, {
+            interrupt: async () => {},
+          }),
+      },
+      undefined,
+      [
+        { type: "await-input" },
+        { type: "emit", message: toolUseMessage(["t1"]) },
+        { type: "delay", delayMs: 200 },
+        {
+          type: "permissions",
+          requests: [
+            {
+              input: { command: "ls" },
+              requestId: "req-late",
+              tool: "Bash",
+              toolUseId: "t1",
+            },
+          ],
+        },
+        { type: "emit", message: resultMessage(uuidForTurn(1)) },
+        { type: "await-input" },
+      ],
+    );
+    const register = h.gateway.registerPending.bind(h.gateway);
+    h.gateway.registerPending = async (request) => ({
+      ...(await register(request)),
+      expires_in_ms: 20,
+    });
+    h.gateway.enqueue("write a large file");
+    const running = h.host.runLoop();
+    await waitFor(() => h.runtime.inputs.length === 1, "the input");
+    h.emit(101);
+
+    const summary = await running;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "failed", reason: "workspace_quota_exceeded" },
+    ]);
+    expect(h.gateway.questions()).toHaveLength(0);
+    expect(h.runtime.permissionDecisions[0]?.behavior).toBe("deny");
+  });
+
+  test("a turn the quota is already ending is left to it, not stalled", async () => {
+    const h = quotaHarness(
+      "fail",
+      50,
+      {
+        // The cut's interrupt is taken only after the stall time has passed.
+        wrap: (run) =>
+          Object.assign(Object.create(run) as AgentRun, {
+            interrupt: async () => {
+              await Bun.sleep(400);
+              return run.interrupt();
+            },
+          }),
+      },
+      undefined,
+      [
+        { type: "await-input" },
+        { type: "emit", message: toolUseMessage(["t1"]) },
+        { type: "delay", delayMs: 10_000 },
+        { type: "emit", message: resultMessage(uuidForTurn(1)) },
+        { type: "await-input" },
+      ],
+    );
+    h.gateway.stallAfterSec = 0.1;
+    h.gateway.enqueue("write a large file");
+    const running = h.host.runLoop();
+    await waitFor(() => h.runtime.inputs.length === 1, "the input");
+    h.emit(101);
+
+    const summary = await running;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "failed", reason: "workspace_quota_exceeded" },
+    ]);
   });
 
   test.each([undefined, "warn", "off"] as const)(
@@ -981,7 +984,7 @@ describe("WorkerHost turn loop", () => {
   test("finalizes at the terminal even when the engine keeps talking after it", async () => {
     const gateway = new FakeWorkerGateway();
     // A slow capture leaves room for a frame to land between the flush and
-    // the finalize, which is where a late frame used to move the stream's end.
+    // the finalize, which is where a late frame could move the stream's end.
     const checkpoints: WorkerCheckpointPort = {
       restorePlan: async () => ({ mode: "new" }),
       capture: async () => {
@@ -2626,7 +2629,7 @@ describe("WorkerHost before the engine starts", () => {
     expect(summary.outcome).toBe("failed");
     const text = logged.join("\n");
     expect(text).toContain("worker.failed");
-    expect(text).toContain("<redacted>");
+    expect(text).toContain("[REDACTED]");
     for (const held of [providerValue, repositoryValue, "wln_test"]) {
       expect(text).not.toContain(held);
     }
@@ -4890,7 +4893,7 @@ describe("secrets in what the engine prints", () => {
     expect(summary.turns).toHaveLength(1);
     const stored = JSON.stringify(gateway.events);
     expect(stored).toContain("tool_result");
-    expect(stored).toContain("<redacted>");
+    expect(stored).toContain("[REDACTED]");
     // Nothing that is not a secret is lost with them.
     expect(stored).toContain("https://git.example.test/sample.git");
     for (const held of [
