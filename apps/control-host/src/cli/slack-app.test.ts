@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { SecretDecryptError, SecretKey } from "@werft-ai/platform";
+import { SecretDecryptError, SecretKey, UsageError } from "@werft-ai/platform";
 import {
   parseSlackAppCommand,
   runSlackApp,
   SLACK_APP_EXIT,
   type SlackAppIo,
-  SlackAppUsageError,
 } from "./slack-app.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -110,7 +109,7 @@ describe("slack-app command line", () => {
       ],
       ["finalize", "--agent", AGENT, "--bot", "U0REVIEW"],
     ]) {
-      expect(() => parseSlackAppCommand(argv)).toThrow(SlackAppUsageError);
+      expect(() => parseSlackAppCommand(argv)).toThrow(UsageError);
     }
   });
 
@@ -172,7 +171,7 @@ describe("slack-app command line", () => {
     [["create", "--workspace", WORKSPACE, "--agent"]],
     [[...ARGS, "--token", "x"]],
   ])("refuses %j as usage", (argv) => {
-    expect(() => parseSlackAppCommand(argv)).toThrow(SlackAppUsageError);
+    expect(() => parseSlackAppCommand(argv)).toThrow(UsageError);
   });
 
   test.each([

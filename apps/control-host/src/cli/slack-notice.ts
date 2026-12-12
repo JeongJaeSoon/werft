@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import { type Database, setConversationRollout } from "@werft-ai/db";
+import { UsageError } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 import {
@@ -37,15 +38,12 @@ Output: one line of JSON on stdout, ids and values only.
 Exit codes: 0 done (set-rollout also when unchanged); 1 unexpected error; 2 usage; 3 no such agent;
             4 set-rollout refused: reason_code rollout_on_requires_shadow (on asked from off)`;
 
-export class SlackNoticeUsageError extends Error {}
-
 export type SlackNoticeCommand =
   | { command: "show"; agentId: string }
   | { command: "set-rollout"; agentId: string; rollout: ConversationRollout };
 
 export function parseSlackNoticeCommand(argv: string[]): SlackNoticeCommand {
-  const usage = (message?: string) =>
-    new SlackNoticeUsageError(withUsage(USAGE, message));
+  const usage = (message?: string) => new UsageError(withUsage(USAGE, message));
   const parsed = readArgs(
     argv,
     { agent: { type: "string" }, rollout: { type: "string" } },
@@ -145,7 +143,6 @@ export async function runSlackNotice(
   return runDatabaseCommand(argv, io, {
     name: "slack-notice",
     exit: SLACK_NOTICE_EXIT,
-    usageError: SlackNoticeUsageError,
     parse: parseSlackNoticeCommand,
     run,
   });

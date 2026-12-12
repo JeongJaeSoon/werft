@@ -5,6 +5,7 @@ import {
   normalizeEmail,
 } from "@werft-ai/contracts";
 import { type Database, deleteConversationRecords } from "@werft-ai/db";
+import { UsageError } from "@werft-ai/platform";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 import {
   type DatabaseCommandIo,
@@ -36,8 +37,6 @@ Output: one line of JSON on stdout.
 Exit codes: 0 done (also when nothing was left to delete); 1 unexpected error; 2 usage;
             3 no such conversation; 4 refused: a DM conversation, or --by is not an admin`;
 
-export class ConversationRecordsUsageError extends Error {}
-
 export type ConversationRecordsCommand = {
   command: "delete";
   conversationId: ConversationId;
@@ -48,8 +47,7 @@ export type ConversationRecordsCommand = {
 export function parseConversationRecordsCommand(
   argv: string[],
 ): ConversationRecordsCommand {
-  const usage = (message?: string) =>
-    new ConversationRecordsUsageError(withUsage(USAGE, message));
+  const usage = (message?: string) => new UsageError(withUsage(USAGE, message));
   const parsed = readArgs(
     argv,
     {
@@ -121,7 +119,6 @@ export async function runConversationRecords(
   return runDatabaseCommand(argv, io, {
     name: "conversation-records",
     exit: CONVERSATION_RECORDS_EXIT,
-    usageError: ConversationRecordsUsageError,
     parse: parseConversationRecordsCommand,
     run,
   });

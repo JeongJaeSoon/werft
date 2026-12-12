@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AppError, OutsideError } from "./app-error.ts";
+import { AppError, OutsideError, UsageError } from "./app-error.ts";
 
 class StoreGoneError extends AppError {
   constructor(cause: unknown) {
@@ -34,4 +34,14 @@ test("an outside failure says where it came from and is of the outside kind", ()
   expect(error.source).toBe("git");
   expect(error.message).toBe("git fetch failed (exit 128)");
   expect(error.cause).toBe(cause);
+});
+
+test("a command line that does not read is a usage error of the invalid request kind", () => {
+  const error = new UsageError("--agent must be a UUID\nusage: x");
+  expect(error).toBeInstanceOf(AppError);
+  expect([error.name, error.category, error.message]).toEqual([
+    "UsageError",
+    "invalid_request",
+    "--agent must be a UUID\nusage: x",
+  ]);
 });

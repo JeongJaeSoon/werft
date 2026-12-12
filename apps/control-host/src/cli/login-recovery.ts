@@ -13,6 +13,7 @@ import {
   loginProviders,
   notDeleted,
 } from "@werft-ai/db";
+import { UsageError } from "@werft-ai/platform";
 import { asc } from "drizzle-orm";
 import {
   generatePasswordResetToken,
@@ -53,8 +54,6 @@ Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usag
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export class LoginRecoveryUsageError extends Error {}
-
 export type LoginRecoveryCommand =
   | { command: "status" | "enable-password" }
   | { command: "disable-provider"; target: { id: string } | "all" }
@@ -63,8 +62,7 @@ export type LoginRecoveryCommand =
 export function parseLoginRecoveryCommand(
   argv: string[],
 ): LoginRecoveryCommand {
-  const usage = (message?: string) =>
-    new LoginRecoveryUsageError(withUsage(USAGE, message));
+  const usage = (message?: string) => new UsageError(withUsage(USAGE, message));
   const parsed = readArgs(
     argv,
     {
@@ -193,7 +191,6 @@ export async function runLoginRecovery(
   return runDatabaseCommand(argv, io, {
     name: "login-recovery",
     exit: LOGIN_RECOVERY_EXIT,
-    usageError: LoginRecoveryUsageError,
     parse: parseLoginRecoveryCommand,
     run,
   });

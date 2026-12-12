@@ -5,7 +5,7 @@ import {
   type SlackInstallationStatus,
   verifySlackInstallation,
 } from "@werft-ai/db";
-import { messageOf, OutsideError } from "@werft-ai/platform";
+import { messageOf, OutsideError, UsageError } from "@werft-ai/platform";
 import { SlackConfigError, slackApiUrlFrom } from "../api/slack-config.ts";
 import { readArgs, unreadableByCode, withUsage } from "./cli-args.ts";
 import { type DatabaseCommandIo, runIoCommand } from "./database-command.ts";
@@ -38,8 +38,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const APP_ID = /^A[A-Z0-9]+$/;
 const SLACK_ID = /^[A-Z0-9]+$/;
 
-export class SlackInstallUsageError extends Error {}
-
 export type SlackInstallCommand = {
   command: "register";
   workspaceId: string;
@@ -50,8 +48,7 @@ export function parseSlackInstallCommand(argv: string[]): SlackInstallCommand {
   const parsed = readArgs(
     argv,
     { workspace: { type: "string" }, "app-id": { type: "string" } },
-    (error) =>
-      new SlackInstallUsageError(withUsage(USAGE, unreadableByCode(error))),
+    (error) => new UsageError(withUsage(USAGE, unreadableByCode(error))),
   );
   const { workspace, "app-id": appId } = parsed.values;
   if (
@@ -60,15 +57,13 @@ export function parseSlackInstallCommand(argv: string[]): SlackInstallCommand {
     workspace === undefined ||
     appId === undefined
   ) {
-    throw new SlackInstallUsageError(USAGE);
+    throw new UsageError(USAGE);
   }
   if (!UUID.test(workspace)) {
-    throw new SlackInstallUsageError(`--workspace must be a UUID\n${USAGE}`);
+    throw new UsageError(`--workspace must be a UUID\n${USAGE}`);
   }
   if (!APP_ID.test(appId)) {
-    throw new SlackInstallUsageError(
-      `--app-id must be a Slack app id (A…)\n${USAGE}`,
-    );
+    throw new UsageError(`--app-id must be a Slack app id (A…)\n${USAGE}`);
   }
   return {
     command: "register",
@@ -253,7 +248,7 @@ function apiUrlFrom(env: Record<string, string | undefined>): string {
     return slackApiUrlFrom(env);
   } catch (error) {
     if (error instanceof SlackConfigError) {
-      throw new SlackInstallUsageError(error.message);
+      throw new UsageError(error.message);
     }
     throw error;
   }
@@ -345,7 +340,7 @@ export async function runSlackInstall(
         return SLACK_INSTALL_EXIT.verified;
     }
   } catch (error) {
-    if (error instanceof SlackInstallUsageError) {
+    if (error instanceof UsageError) {
       return fail(SLACK_INSTALL_EXIT.usage, error.message);
     }
     if (error instanceof SlackAuthTestError) {
