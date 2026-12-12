@@ -299,7 +299,7 @@ export type InstallationHostsWatch = {
 
 /**
  * Every key a call read on its way, for `InstallationHostsWatch.known`:
- * kept apart from the list, which is weighed as before without it.
+ * kept apart from the list, which is weighed without it.
  */
 type Seen = Set<string>;
 

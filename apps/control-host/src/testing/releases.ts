@@ -50,7 +50,7 @@ export async function workspaceRelease(
   return { workspaceId, releaseId };
 }
 
-/** The owner id tests used to name freely: now a workspace's, so a uuid. */
+/** The owner id of tests' default workspace, so a uuid. */
 export const TEST_OWNER = "0a0a0a0a-0000-4000-8000-00000000000a";
 
 /** A release in `workspaceId`'s workspace (TEST_OWNER's by default). */
