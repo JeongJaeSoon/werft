@@ -632,6 +632,61 @@ describe("a worker that went away with no word, where no person asked for the st
     });
   });
 
+  test("an interrupt waiting on another session's turn is no stop of this one: the turn fails as gone", async () => {
+    const worker = await runningTurn();
+    const other = await runningTurn();
+    const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: other.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "interrupt",
+      targetTurnId: "1",
+    });
+    expect(asked.outcome).toBe("accepted");
+
+    expect(await seenGone(worker.executionId)).toEqual(RELEASED);
+
+    const after = await stateOf(worker.sessionId);
+    expect(after.turns).toEqual([GONE_TURN]);
+    expect(after.session).toEqual(KEPT);
+  });
+
+  test("an interrupt of an earlier turn, settled as that turn completed, is no stop of the next: the turn fails as gone", async () => {
+    const worker = await runningTurn();
+    await append(worker.sessionId, "second input");
+    const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "interrupt",
+      targetTurnId: "1",
+    });
+    expect(asked.outcome).toBe("accepted");
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      finalize_key: `${worker.attemptId}:1`,
+      final_source_sequence: 0,
+      // The turn was done before the interrupt took.
+      terminal: {
+        status: "completed",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next.input?.turn_id).toBe("2");
+
+    await seenGone(worker.executionId);
+
+    expect((await stateOf(worker.sessionId)).turns).toEqual([
+      { status: "completed", reason: null, unknown: false },
+      GONE_TURN,
+    ]);
+  });
+
   // The stops a person asked for: nobody can say what the turn did, so each
   // leaves it unknown, as before.
   const ASKED = [
