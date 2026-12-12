@@ -20,7 +20,9 @@ import { join } from "node:path";
  *   `pick(environment, ["X", "Y"])`;
  * - `const { X } = process.env`;
  * - a constant that holds names: `const X_ENV = "X"`, `const ENV = { a: "X" }`;
- * - the old name in a table of carried settings: `{ key: "k", env: "X" }`.
+ * - the old name in the table migrate carries settings from,
+ *   `{ key: "k", env: "X" }`, in `CARRIED_TABLE` only: in any other file an
+ *   `env:` is a label (the settings screen's table), not a read.
  *
  * What it does not see, by design:
  * - A lower-case name (`https_proxy`): the scan reads upper-case names only.
@@ -28,9 +30,17 @@ import { join } from "node:path";
  *   form ends at `=`, and a type between the braces and `=` breaks it.
  * - A name built at run time, such as ``environment[`${prefix}_X`]``: no
  *   text holds the whole name. Such names are listed in `UNSEEN`.
+ * - Forms no product code has: an alias (`const e = environment; e.X`),
+ *   `"X" in environment`, a cast or spread argument (`helper(process.env as
+ *   …)`, `helper({ ...process.env })`), a line starting with `//` inside a
+ *   template string (read as a comment), `Object.entries(environment).find(…)`.
  * A file that indexes the environment by a variable (`environment[name]`)
- * can read any name, so those files are listed in `INDEXES_BY_NAME`: a file
- * that starts to, or stops, fails until the list says so.
+ * can read any name, so each such file is listed in `INDEXES_BY_NAME` with
+ * the number of places it does so: a file that gains a place, starts to, or
+ * stops fails until the list says so. In those files an identifier passed
+ * after the environment (`pick(environment, NAMES)`) must be a held-names
+ * constant (`*_ENV`, `*_SETTINGS`, `*_VARIABLES`), which the scan reads, or
+ * be listed in `NOT_NAMES_PASSED` as a value that holds no names.
  *
  * The test is a ratchet: a name read outside the lists fails, and so does a
  * listed name no longer read, so the lists only shrink. A new name goes in
@@ -54,19 +64,29 @@ const FORMS = [
     "g",
   ),
   new RegExp(String.raw`\(\s*${ENVIRONMENT}\s*,\s*${quoted(NAME)}`, "g"),
-  new RegExp(String.raw`\benv\s*:\s*${quoted(NAME)}`, "g"),
   new RegExp(
     String.raw`\b(?:const|let)\s+[A-Z][A-Z0-9_]*_(?:ENV|SETTING|VARIABLE)\b[^=\n]*=\s*${quoted(NAME)}`,
     "g",
   ),
 ];
+/** The table migrate carries settings from; its `env: "X"` is the old name. */
+export const CARRIED_TABLE =
+  "packages/contracts/src/api/installation-config.ts";
+const CARRIED = new RegExp(String.raw`\benv\s*:\s*${quoted(NAME)}`, "g");
 const ARGUMENT_LIST = new RegExp(
   String.raw`\(\s*${ENVIRONMENT}\s*,\s*\[([^\]]*)\]`,
   "g",
 );
 /** A name read by indexing the environment with a variable, not a quoted name. */
 const INDEXES =
-  /\b(?:env|environment|processEnv|runtimeEnv)\??\.?\[\s*[^\s"'`\]]/;
+  /\b(?:env|environment|processEnv|runtimeEnv)\??\.?\[\s*[^\s"'`\]]/g;
+/** An identifier handed over after the environment, in place of quoted names. */
+const IDENTIFIER_ARGUMENT = new RegExp(
+  String.raw`\(\s*${ENVIRONMENT}\s*,\s*([A-Za-z_$][\w$]*)\b`,
+  "g",
+);
+/** A constant the scan reads: `X_ENV`, `X_SETTINGS`, `X_VARIABLES` (or `ENV` alone). */
+const HELD_NAME = /^(?:[A-Z][A-Z0-9_]*_)?(?:ENV|SETTINGS?|VARIABLES?)$/;
 const HELD =
   /\b(?:const|let)\s+(?:[A-Z][A-Z0-9_]*_)?(?:ENV|SETTINGS|VARIABLES)\b[^=\n]*=\s*[[{]([^\]}]*)[\]}]/g;
 const DESTRUCTURE =
@@ -93,19 +113,30 @@ export function withoutComments(text: string): string {
     .replace(/^[ \t]*\/\/.*$/gm, "");
 }
 
-/** Whether `text` indexes the environment by a variable, so it can read any name. */
-export function indexesByName(text: string): boolean {
-  return INDEXES.test(withoutComments(text));
+/** How many places in `text` index the environment by a variable, each able to read any name. */
+export function indexSites(text: string): number {
+  return [...withoutComments(text).matchAll(INDEXES)].length;
 }
 
-/** The environment variable names `text` reads, in the forms above. */
-export function namesRead(source: string): Set<string> {
+/** The identifiers `text` hands over after the environment that are not a held-names constant, once each. */
+export function unreadIdentifiers(text: string): string[] {
+  return [
+    ...new Set(
+      [...withoutComments(text).matchAll(IDENTIFIER_ARGUMENT)]
+        .map((match) => match[1] ?? "")
+        .filter((identifier) => !HELD_NAME.test(identifier)),
+    ),
+  ].sort();
+}
+
+/** The environment variable names the file `path` reads, in the forms above. */
+export function namesRead(source: string, path = ""): Set<string> {
   const text = withoutComments(source);
   const names = new Set<string>();
   const add = (name = "") => {
     if (name.length >= 3) names.add(name);
   };
-  for (const form of FORMS)
+  for (const form of path === CARRIED_TABLE ? [...FORMS, CARRIED] : FORMS)
     for (const match of text.matchAll(form)) add(match[1]);
   for (const match of text.matchAll(ARGUMENT_LIST))
     for (const given of (match[1] ?? "").matchAll(
@@ -172,14 +203,24 @@ export function againstBaseline(
   };
 }
 
-/** The files that index the environment by a variable, against the list of them. */
+/** The places each file indexes the environment by a variable, against the list of them. */
 export function againstIndexList(
-  indexing: readonly string[],
-  listed: readonly string[],
-): { added: string[]; gone: string[] } {
+  indexing: Readonly<Record<string, number>>,
+  listed: Readonly<Record<string, number>>,
+): { added: string[]; gone: string[]; changed: string[] } {
   return {
-    added: indexing.filter((path) => !listed.includes(path)).sort(),
-    gone: listed.filter((path) => !indexing.includes(path)).sort(),
+    added: Object.keys(indexing)
+      .filter((path) => !(path in listed))
+      .sort(),
+    gone: Object.keys(listed)
+      .filter((path) => !(path in indexing))
+      .sort(),
+    changed: Object.keys(listed)
+      .filter((path) => path in indexing && indexing[path] !== listed[path])
+      .sort()
+      .map(
+        (path) => `${path}: listed ${listed[path]}, found ${indexing[path]}`,
+      ),
   };
 }
 
@@ -447,35 +488,62 @@ const UNSEEN: Readonly<Record<string, string>> = {
 const ADDED: Readonly<Record<string, string>> = {};
 
 /**
- * Service files that index the environment by a variable, so each can read a
- * name no text shows. A file reads through a constant (`X_ENV`) or a helper
- * argument where it can; a new file that indexes fails until it is listed
- * here, with the reason in the pull request.
+ * Service files that index the environment by a variable, each with the
+ * number of places that do, so each can read a name no text shows. A file
+ * reads through a constant (`X_ENV`) or a helper argument where it can; a
+ * file with one more place fails until it is listed here, with the reason in
+ * the pull request.
  */
-const INDEXES_BY_NAME: readonly string[] = [
-  "apps/control-host/src/api/api-settings.ts",
-  "apps/control-host/src/api/catalog-config.ts",
-  "apps/control-host/src/api/installation/installation-hosts.ts",
-  "apps/control-host/src/api/readiness.ts",
-  "apps/control-host/src/api/slack-config.ts",
-  "apps/control-host/src/api/tracing-startup.ts",
-  "apps/control-host/src/reconciler/main.ts",
-  "apps/control-host/src/scheduler/config.ts",
-  "apps/control-host/src/scheduler/main.ts",
-  "apps/control-host/src/wiring/installation-config.ts",
-  "apps/egress-proxy/src/config.ts",
-  "apps/worker/src/conversation/config.ts",
-  "apps/worker/src/workspace.ts",
-  "packages/adapters/execution/kubernetes/src/config.ts",
-  "packages/adapters/execution/local-docker/src/config.ts",
-  "packages/adapters/runtimes/claude/src/profile.ts",
-  "packages/contracts/src/shared/settings.ts",
-  "packages/db/src/access-control/env-variables.ts",
-  "packages/observability/src/tracing/config.ts",
-  "packages/observability/src/tracing/otel-tracer.ts",
-  "packages/platform/src/extensions/builtin/version.ts",
-  "packages/platform/src/scheduler/worker-images.ts",
-];
+const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
+  "apps/control-host/src/api/api-settings.ts": 1,
+  "apps/control-host/src/api/catalog-config.ts": 4,
+  "apps/control-host/src/api/installation/installation-hosts.ts": 2,
+  "apps/control-host/src/api/readiness.ts": 1,
+  "apps/control-host/src/api/slack-config.ts": 2,
+  "apps/control-host/src/api/tracing-startup.ts": 1,
+  "apps/control-host/src/reconciler/main.ts": 1,
+  "apps/control-host/src/scheduler/config.ts": 1,
+  "apps/control-host/src/scheduler/main.ts": 1,
+  "apps/control-host/src/wiring/installation-config.ts": 2,
+  "apps/egress-proxy/src/config.ts": 2,
+  "apps/worker/src/conversation/config.ts": 1,
+  "apps/worker/src/workspace.ts": 5,
+  "packages/adapters/execution/kubernetes/src/config.ts": 2,
+  "packages/adapters/execution/local-docker/src/config.ts": 1,
+  "packages/adapters/runtimes/claude/src/profile.ts": 2,
+  "packages/contracts/src/shared/settings.ts": 2,
+  "packages/db/src/access-control/env-variables.ts": 1,
+  "packages/observability/src/tracing/config.ts": 1,
+  "packages/observability/src/tracing/otel-tracer.ts": 3,
+  "packages/platform/src/extensions/builtin/version.ts": 1,
+  "packages/platform/src/scheduler/worker-images.ts": 3,
+};
+
+/**
+ * What the listed files hand over after the environment that is not a
+ * held-names constant (`(environment, installedDescriptors)`): each is a value
+ * (an object, a parameter, a call), not a list of names. A name list passed
+ * this way is invisible to the scan, so a new identifier fails until it is
+ * listed here, or the names move into an `X_ENV`/`X_SETTINGS` constant.
+ */
+const NOT_NAMES_PASSED: Readonly<Record<string, readonly string[]>> = {
+  "apps/control-host/src/api/api-settings.ts": ["installedDescriptors"],
+  "apps/control-host/src/api/installation/installation-hosts.ts": [
+    "components",
+  ],
+  "apps/control-host/src/api/slack-config.ts": ["set"],
+  "apps/control-host/src/scheduler/config.ts": [
+    "docker",
+    "installedDescriptors",
+  ],
+  "apps/worker/src/conversation/config.ts": ["name"],
+  "apps/worker/src/workspace.ts": ["extra", "transport"],
+  "packages/adapters/runtimes/claude/src/profile.ts": [
+    "assertGitEnvironment",
+    "new",
+  ],
+  "packages/contracts/src/shared/settings.ts": ["name"],
+};
 
 const root = join(import.meta.dir, "..");
 
@@ -488,7 +556,9 @@ describe("environment variable names", () => {
       .split("\n")
       .filter(isServiceFile);
     const texts = files.map((path) => readFileSync(join(root, path), "utf8"));
-    const found = new Set(texts.flatMap((text) => [...namesRead(text)]));
+    const found = new Set(
+      texts.flatMap((text, at) => [...namesRead(text, files[at])]),
+    );
     expect(
       againstBaseline(found, {
         seen: SEEN,
@@ -497,12 +567,23 @@ describe("environment variable names", () => {
         text: texts.join("\n"),
       }),
     ).toEqual({ added: [], gone: [], nowSeen: [], noReason: [] });
-    expect(
-      againstIndexList(
-        files.filter((_, at) => indexesByName(texts[at] ?? "")),
-        INDEXES_BY_NAME,
-      ),
-    ).toEqual({ added: [], gone: [] });
+    const indexing: Record<string, number> = {};
+    files.forEach((path, at) => {
+      const sites = indexSites(texts[at] ?? "");
+      if (sites > 0) indexing[path] = sites;
+    });
+    expect(againstIndexList(indexing, INDEXES_BY_NAME)).toEqual({
+      added: [],
+      gone: [],
+      changed: [],
+    });
+    const passing: Record<string, string[]> = {};
+    files.forEach((path, at) => {
+      const identifiers = unreadIdentifiers(texts[at] ?? "");
+      if (path in INDEXES_BY_NAME && identifiers.length > 0)
+        passing[path] = identifiers;
+    });
+    expect(passing).toEqual(NOT_NAMES_PASSED);
   }, 60_000);
 
   test("each read form gives its name", () => {
@@ -527,7 +608,18 @@ describe("environment variable names", () => {
         "A_SIXTEEN B_SIXTEEN",
     };
     for (const [code, names] of Object.entries(forms))
-      expect([...namesRead(code)].sort()).toEqual(names.split(" ").sort());
+      expect([...namesRead(code, CARRIED_TABLE)].sort()).toEqual(
+        names.split(" ").sort(),
+      );
+  });
+
+  test("an `env:` label is a read in the table migrate carries from, and in no other file", () => {
+    const code = '{ key: "k", env: "A_ONE" }';
+    expect([...namesRead(code, CARRIED_TABLE)]).toEqual(["A_ONE"]);
+    expect([
+      ...namesRead(code, "apps/web/src/routes/execution-limits.tsx"),
+    ]).toEqual([]);
+    expect([...namesRead(code)]).toEqual([]);
   });
 
   test("a capitalized word in a string or a property of another object is not a name", () => {
@@ -563,14 +655,19 @@ describe("environment variable names", () => {
     ).toEqual(["A_FIVE", "A_FOUR"]);
   });
 
-  test("indexing the environment by a variable is seen; a quoted name, a template and another object are not", () => {
+  test("indexing the environment by a variable is counted; a quoted name, a template and another object are not", () => {
     for (const code of [
       "const v = environment[name];",
       "const v = process.env[name] ?? '';",
       "const v = env?.[key];",
       "env[entry.name] = entry.value;",
     ])
-      expect(indexesByName(code)).toBe(true);
+      expect(indexSites(code)).toBe(1);
+    expect(
+      indexSites(
+        "const optionalInteger = (name: string) => environment[name];\nconst b = env[key];",
+      ),
+    ).toBe(2);
     for (const code of [
       'const v = environment["A_ONE"];',
       "const v = env[`A_TWO`];",
@@ -578,7 +675,30 @@ describe("environment variable names", () => {
       "const v = settings[name];",
       "// environment[name] is how it was",
     ])
-      expect(indexesByName(code)).toBe(false);
+      expect(indexSites(code)).toBe(0);
+  });
+
+  test("an identifier handed over after the environment must be a held-names constant", () => {
+    expect(
+      unreadIdentifiers(
+        [
+          "setVariables(environment, ROLE_VARIABLES);",
+          "pick(process.env, WORKER_SETTINGS);",
+          "load(env, ENV);",
+          'seconds(environment, "A_ONE", 20);',
+          'pick(environment, ["A_TWO"]);',
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+    expect(
+      unreadIdentifiers(
+        [
+          "setVariables(environment, VL_ROLE_NAMES);",
+          "seconds(environment, name, 20);",
+          "// pick(environment, NAMES);",
+        ].join("\n"),
+      ),
+    ).toEqual(["VL_ROLE_NAMES", "name"]);
   });
 
   test("test, fixture, testkit, docs and generated files are not read; service files are", () => {
@@ -687,18 +807,24 @@ describe("environment variable names", () => {
     expect(appearsIn("VL_ZZ_ELEVEN", "VL_ZZ")).toBe(false);
   });
 
-  test("a service file that begins or stops indexing the environment by a variable fails", () => {
-    expect(againstIndexList(["a.ts"], ["a.ts"])).toEqual({
-      added: [],
-      gone: [],
-    });
-    expect(againstIndexList(["a.ts", "b.ts"], ["a.ts"])).toEqual({
+  test("a service file that begins, stops or adds a place indexing the environment by a variable fails", () => {
+    const clean = { added: [], gone: [], changed: [] };
+    expect(againstIndexList({ "a.ts": 2 }, { "a.ts": 2 })).toEqual(clean);
+    expect(againstIndexList({ "a.ts": 2, "b.ts": 1 }, { "a.ts": 2 })).toEqual({
+      ...clean,
       added: ["b.ts"],
-      gone: [],
     });
-    expect(againstIndexList(["a.ts"], ["a.ts", "b.ts"])).toEqual({
-      added: [],
+    expect(againstIndexList({ "a.ts": 2 }, { "a.ts": 2, "b.ts": 1 })).toEqual({
+      ...clean,
       gone: ["b.ts"],
+    });
+    expect(againstIndexList({ "a.ts": 3 }, { "a.ts": 2 })).toEqual({
+      ...clean,
+      changed: ["a.ts: listed 2, found 3"],
+    });
+    expect(againstIndexList({ "a.ts": 1 }, { "a.ts": 2 })).toEqual({
+      ...clean,
+      changed: ["a.ts: listed 2, found 1"],
     });
   });
 });
