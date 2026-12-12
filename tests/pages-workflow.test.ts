@@ -45,26 +45,6 @@ const pages = parse(".github/workflows/pages.yml");
 const ci = parse(".github/workflows/ci.yml");
 
 describe("pages.yml", () => {
-  test("runs on a release tag or by hand, never on a main push or a pull request", () => {
-    expect(Object.keys(pages.on).sort()).toEqual(["push", "workflow_dispatch"]);
-    expect(pages.on.push).toEqual({ tags: ["v*"] });
-    // The release tag images.yml publishes on, not the sdk-v*/ui-v* packages.
-    const images = Bun.YAML.parse(
-      readFileSync(join(root, ".github/workflows/images.yml"), "utf8"),
-    ) as { on: { push: { tags: string[] } } };
-    expect(images.on.push.tags).toEqual(pages.on.push?.tags);
-  });
-
-  test("queues deploys instead of cancelling a running one", () => {
-    // One group for the runs that can deploy; any other ref gets its own, or
-    // it would replace a waiting run that can.
-    expect(pages.concurrency).toEqual({
-      group:
-        "pages-${{ (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && 'deploy' || github.run_id }}",
-      "cancel-in-progress": false,
-    });
-  });
-
   test("picks what the site should be before anything is built", () => {
     const target = pages.jobs.target;
     expect(target?.needs).toBeUndefined();

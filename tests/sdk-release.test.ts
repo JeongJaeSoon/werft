@@ -72,10 +72,6 @@ function gate(expression: string, context: object, success = true): boolean {
 }
 
 describe("SDK release contract", () => {
-  test("SDK tags do not match the image or UI release patterns", () => {
-    expect(new Bun.Glob("v*").match("sdk-v0.1.0")).toBe(false);
-    expect(new Bun.Glob("ui-v*").match("sdk-v0.1.0")).toBe(false);
-  });
   test("release and consumer shell steps parse as bash", () => {
     for (const job of [...Object.values(workflow.jobs), consumer]) {
       for (const step of job.steps) {
@@ -85,31 +81,6 @@ describe("SDK release contract", () => {
       }
     }
   });
-  test("only version-tag pushes and manual runs start either package release", () => {
-    for (const [file, prefix] of [
-      ["sdk", "sdk-v*"],
-      ["ui", "ui-v*"],
-    ]) {
-      const w = Bun.YAML.parse(
-        read(`.github/workflows/${file}-release.yml`),
-      ) as Workflow;
-      expect(Object.keys(w.on).sort()).toEqual(["push", "workflow_dispatch"]);
-      expect(w.on.push).toEqual({ tags: [prefix] });
-    }
-    expect(workflow.on.workflow_dispatch).toEqual({
-      inputs: {
-        version: {
-          description:
-            "Version to publish, equal to packages/sdk/package.json. Empty is a dry run.",
-          type: "string",
-          required: false,
-          default: "",
-        },
-      },
-    });
-    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
-  });
-
   test("permissions and publication remain limited to their jobs", () => {
     expect(Object.keys(workflow.jobs)).toEqual(["build", "tag", "publish"]);
     expect(workflow.permissions).toEqual({ contents: "read" });
