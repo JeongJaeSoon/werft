@@ -170,12 +170,12 @@ export const baseline: Baseline = {
     "packages/db/src/extensions/bundles/extension-bundles.ts": 1589,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
     "packages/db/src/sessions/postgres-unit-of-work.ts": 2578,
-    "packages/db/src/sessions/worker-unit-of-work.ts": 4291,
+    "packages/db/src/sessions/worker-unit-of-work.ts": 4290,
     "packages/db/src/surface/slack-outbox.ts": 2854,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1578,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2331,
     "packages/platform/src/sessions/session-service.ts": 1865,
-    "packages/platform/src/workers/worker-gateway.ts": 3973,
+    "packages/platform/src/workers/worker-gateway.ts": 3972,
   },
 };
 
