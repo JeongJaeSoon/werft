@@ -144,6 +144,38 @@ async function endTurn(
   });
 }
 
+/** The turn runs past its time and is interrupted with a checkpoint: its continuation is queued. */
+async function endRanLong(
+  gateway: WorkerGateway,
+  worker: Worker,
+  turnId: string,
+  tokens: number,
+) {
+  await db
+    .update(sessions)
+    .set({ providerTokens: tokens })
+    .where(eq(sessions.id, worker.sessionId));
+  await gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: turnId,
+    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: {
+      status: "interrupted",
+      reason: "ran_long",
+      result: null,
+      usage: null,
+    },
+    checkpoint: {
+      revision: 0,
+      manifest_ref: `manifests/${worker.sessionId}/0`,
+      manifest_sha256: createHash("sha256")
+        .update(randomBytes(16))
+        .digest("hex"),
+    },
+  });
+}
+
 /** The worker takes the pause pendingControl hands it, and its execution goes. */
 async function drained(gateway: WorkerGateway, worker: Worker) {
   const { control } = await gateway.pendingControl(worker.principal, {
@@ -530,6 +562,96 @@ describe("a session that counts no cost, at a turn's end", () => {
       pauseReason: "heavy_token_use",
       base: 10_000_001,
     });
+  });
+
+  test("the limit comes first where it meets ten million: a token limit of ten million, the turn ends at ten million: no pause, BUDGET_EXCEEDED", async () => {
+    const budget = { costUsd: 1_000, tokens: 10_000_000 };
+    const { gateway, worker, turnId } = await running({ budget });
+    await send(worker.sessionId, "after the limit");
+    await endTurn(gateway, worker, turnId, 10_000_000, 0);
+
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "active",
+      pauseReason: null,
+      base: 0,
+    });
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next).toMatchObject({ input: null, reason: "BUDGET_EXCEEDED" });
+  });
+
+  test("the limit comes first when the turn overshoots both: a token limit of five million, the turn ends at twelve million: no pause", async () => {
+    const budget = { costUsd: 1_000, tokens: 5_000_000 };
+    const { gateway, worker, turnId } = await running({ budget });
+    await endTurn(gateway, worker, turnId, 12_000_000, 0);
+
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "active",
+      pauseReason: null,
+      base: 0,
+    });
+  });
+
+  test("usage that lands after the turn's end pauses it at the next poll, which hands nothing over", async () => {
+    const { gateway, worker, turnId } = await running();
+    await send(worker.sessionId, "queued");
+    await endTurn(gateway, worker, turnId, 9_999_999, 0);
+    expect((await row(worker.sessionId)).admission).toBe("active");
+
+    await db
+      .update(sessions)
+      .set({ providerTokens: 10_000_000 })
+      .where(eq(sessions.id, worker.sessionId));
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next.input).toBeNull();
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: "heavy_token_use",
+      base: 10_000_000,
+    });
+  });
+
+  test("a person's pause that is draining is not taken over by a token pause at the turn's end", async () => {
+    const { gateway, worker, turnId } = await running();
+    await db
+      .update(sessions)
+      .set({ admissionState: "pausing", pauseReason: null })
+      .where(eq(sessions.id, worker.sessionId));
+    await endTurn(gateway, worker, turnId, 10_000_000, 0);
+
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: null,
+      base: 0,
+    });
+  });
+
+  test("a ran_long turn that ends at ten million stops before its continuation runs: pausing for heavy token use, the continuation queued, the turn succeeded", async () => {
+    const { gateway, worker, turnId } = await running();
+    await endRanLong(gateway, worker, turnId, 10_000_000);
+
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: "heavy_token_use",
+      base: 10_000_000,
+    });
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next.input).toBeNull();
+
+    await drained(gateway, worker);
+    expect((await row(worker.sessionId)).admission).toBe("paused");
+    expect(await turnStatuses(worker.sessionId)).toEqual([
+      [1, "interrupted"],
+      [2, "queued"],
+    ]);
+    expect(await turnReceipt(worker.sessionId, turnId)).toBe("succeeded");
+  });
+
+  test("a ran_long turn that ends one token short of ten million carries on: its continuation is handed over", async () => {
+    const { gateway, worker, turnId } = await running();
+    await endRanLong(gateway, worker, turnId, 9_999_999);
+
+    expect((await row(worker.sessionId)).admission).toBe("active");
+    expect(await handOut(gateway, worker)).toBe("2");
   });
 });
 
