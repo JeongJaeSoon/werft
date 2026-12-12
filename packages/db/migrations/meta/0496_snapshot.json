@@ -1,6 +1,6 @@
 {
-  "id": "73b1100b-e030-4ef3-9757-7270eeba2d97",
-  "prevId": "f898b629-0617-4491-a898-dc7ed4c5dde3",
+  "id": "2d0da576-30d7-4cea-a7b9-eeba99257499",
+  "prevId": "73b1100b-e030-4ef3-9757-7270eeba2d97",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5704,6 +5704,30 @@
         "outputs_digest": {
           "name": "outputs_digest",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_files": {
+          "name": "changed_files",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lines_added": {
+          "name": "lines_added",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lines_deleted": {
+          "name": "lines_deleted",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }
@@ -20249,6 +20273,101 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.checkpoint_file_changes": {
+      "name": "checkpoint_file_changes",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous_path": {
+          "name": "previous_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "additions": {
+          "name": "additions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletions": {
+          "name": "deletions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "binary": {
+          "name": "binary",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "untracked": {
+          "name": "untracked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "checkpoint_file_changes_checkpoint_fk": {
+          "name": "checkpoint_file_changes_checkpoint_fk",
+          "tableFrom": "checkpoint_file_changes",
+          "tableTo": "checkpoints",
+          "columnsFrom": ["session_id", "revision"],
+          "columnsTo": ["session_id", "revision"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "checkpoint_file_changes_session_id_revision_position_pk": {
+          "name": "checkpoint_file_changes_session_id_revision_position_pk",
+          "columns": ["session_id", "revision", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "checkpoint_file_changes_position_check": {
+          "name": "checkpoint_file_changes_position_check",
+          "value": "\"checkpoint_file_changes\".\"position\" >= 0 AND \"checkpoint_file_changes\".\"position\" < 200"
+        },
+        "checkpoint_file_changes_path_check": {
+          "name": "checkpoint_file_changes_path_check",
+          "value": "char_length(\"checkpoint_file_changes\".\"path\") BETWEEN 1 AND 512 AND (\"checkpoint_file_changes\".\"previous_path\" IS NULL OR char_length(\"checkpoint_file_changes\".\"previous_path\") BETWEEN 1 AND 512)"
+        },
+        "checkpoint_file_changes_counts_check": {
+          "name": "checkpoint_file_changes_counts_check",
+          "value": "(\"checkpoint_file_changes\".\"additions\" IS NULL) = (\"checkpoint_file_changes\".\"deletions\" IS NULL) AND (\"checkpoint_file_changes\".\"additions\" IS NULL OR (\"checkpoint_file_changes\".\"additions\" >= 0 AND \"checkpoint_file_changes\".\"deletions\" >= 0 AND NOT \"checkpoint_file_changes\".\"binary\" AND NOT \"checkpoint_file_changes\".\"untracked\"))"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.checkpoint_output_objects": {
