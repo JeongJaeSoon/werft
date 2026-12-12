@@ -64,13 +64,13 @@ integration("Slack notice service on PostgreSQL", () => {
   });
 
   const service = () =>
-    createConversationRolloutAdmin({
-      authorization: createAuthorizationPolicy({
+    createConversationRolloutAdmin(
+      createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
       }),
-      store: createPostgresConversationRolloutStore(db),
-    });
+      createPostgresConversationRolloutStore(db),
+    );
 
   async function person(
     workspaceId: string,

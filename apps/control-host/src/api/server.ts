@@ -26,7 +26,6 @@ import {
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
-  createPostgresConversationRolloutStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
@@ -590,7 +589,7 @@ await startupWait(
   isStorageUnavailable,
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
-const { db, heartbeatDb } = databases;
+const { db, heartbeatDb, rollouts } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -1009,10 +1008,7 @@ void slackApps
       error_name: error instanceof Error ? error.name : typeof error,
     }),
   );
-const slackNotices = createConversationRolloutAdmin({
-  authorization,
-  store: createPostgresConversationRolloutStore(db),
-});
+const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,

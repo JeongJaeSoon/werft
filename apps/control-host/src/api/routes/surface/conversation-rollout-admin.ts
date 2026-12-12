@@ -31,12 +31,12 @@ const refused = (
  * An agent's conversation switch on its Slack tab. Whoever reads the agent's
  * settings sees it; only workspace admins change it.
  */
-export function createConversationRolloutAdmin(deps: {
-  authorization: AuthorizationPolicy;
-  store: ConversationRolloutStore;
-}) {
+export function createConversationRolloutAdmin(
+  authorization: AuthorizationPolicy,
+  store: ConversationRolloutStore,
+) {
   async function reader(caller: Caller, agentId: string) {
-    await requirePermitted(deps.authorization, caller, "agent.settings_read", {
+    await requirePermitted(authorization, caller, "agent.settings_read", {
       kind: "agent",
       id: agentId,
     });
@@ -57,8 +57,8 @@ export function createConversationRolloutAdmin(deps: {
     userId: string,
   ): Promise<GetSlackNoticeResponse> {
     const [manages, rollout] = await Promise.all([
-      deps.store.manages(place.workspaceId, userId),
-      deps.store.rolloutOf(place),
+      store.manages(place.workspaceId, userId),
+      store.rolloutOf(place),
     ]);
     if (rollout === null) throw NOT_FOUND();
     return { rollout, can_approve: manages };
@@ -84,10 +84,10 @@ export function createConversationRolloutAdmin(deps: {
       body: SetConversationRolloutRequest,
     ) {
       const { place, userId } = await reader(caller, agentId);
-      if (!(await deps.store.manages(place.workspaceId, userId))) {
+      if (!(await store.manages(place.workspaceId, userId))) {
         throw NOT_ADMIN_ROLLOUT();
       }
-      const result = await deps.store.set({
+      const result = await store.set({
         ...place,
         rollout: body.rollout,
         by: { userId },

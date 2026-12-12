@@ -1,5 +1,9 @@
 import * as schema from "@werft-ai/db";
-import { CommitNoticeSender, sendNoticesAfterCommit } from "@werft-ai/db";
+import {
+  CommitNoticeSender,
+  createPostgresConversationRolloutStore,
+  sendNoticesAfterCommit,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
@@ -27,10 +31,12 @@ export function apiDatabases(
   void notices.start();
   const open = (from: Pool) =>
     sendNoticesAfterCommit(drizzle(from, { schema }), notices);
+  const db = open(pool);
   return {
-    db: open(pool),
+    db,
     // Heartbeats on connections of their own (see createBeatPool).
     heartbeatDb: open(createBeatPool(connectionString, logger)),
+    rollouts: createPostgresConversationRolloutStore(db),
     open,
     notices,
   };
