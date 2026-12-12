@@ -51,7 +51,6 @@ import {
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
-  attemptIdSchema,
   epochSchema,
   executionIdSchema,
   INT4_MAX,
@@ -59,7 +58,6 @@ import {
   requestIdSchema,
   requiredUnknownSchema,
   revisionSchema,
-  sessionIdSchema,
   sha256HexSchema,
   timestampSchema,
   turnIdSchema,
@@ -71,21 +69,12 @@ import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
+import { workerScopeSchema } from "./worker-scope.ts";
 
 export * from "./capabilities.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
-
-// Every post-claim call carries the fenced identity the gateway verifies in
-// the same transaction as the write.
-export const workerScopeSchema = z.object({
-  session_id: sessionIdSchema,
-  turn_id: turnIdSchema.nullable(),
-  attempt_id: attemptIdSchema,
-  lease_epoch: epochSchema,
-  execution_generation: epochSchema,
-  auth_revision: epochSchema,
-});
+export * from "./worker-scope.ts";
 
 // An object store version id (S3 VersionId): opaque UTF-8, at most 1024
 // bytes. "null" is S3's name for the replaceable unversioned slot, so it
