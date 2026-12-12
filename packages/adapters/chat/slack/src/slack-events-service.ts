@@ -31,7 +31,7 @@ import {
 } from "@werft-ai/platform";
 import { unescapeSlackText } from "./slack-entities.ts";
 import {
-  SLACK_PERSON_RESET_SUBTYPES,
+  SLACK_PERSON_ACTIVITY_SUBTYPES,
   slackConversationKey,
 } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
@@ -639,10 +639,10 @@ export function createSlackEventsService(deps: {
         event.subtype !== undefined &&
         !ACCEPTED_SUBTYPES.has(event.subtype) &&
         !CONVERSION_SUBTYPES.has(event.subtype) &&
-        // A person's file or /me line in a thread starts the bots' count
-        // there over.
+        // A person's file or /me line in a thread is kept: their activity
+        // there, though no turn.
         !(
-          SLACK_PERSON_RESET_SUBTYPES.has(event.subtype) &&
+          SLACK_PERSON_ACTIVITY_SUBTYPES.has(event.subtype) &&
           typeof event.thread_ts === "string" &&
           event.bot_id === undefined
         )
