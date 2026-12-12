@@ -31,6 +31,8 @@ const app = createApiApp({
             sessionsInLine: 0,
             sessionsAfterSlotReturn: 0,
             queuedInputCount: 0,
+            mentionsWaiting: 0,
+            mentionsWaitingSince: null,
             storageUsedBytes: 0,
             storageUpdatedAt: null,
             outputsUsedBytes: 0,

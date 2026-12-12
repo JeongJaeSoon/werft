@@ -35,6 +35,7 @@ import type { M1Speaker } from "./m1-judgments.ts";
 import {
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  MENTION_TURN_LATE_LINE_MS,
   MENTION_TURN_OUTSIDE_REASONS,
   MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
@@ -782,6 +783,10 @@ export type MentionTurnEndings = {
   placedAgain: number;
   /** Mention tries still waiting for a cell whose thread was told so. */
   waiting: number;
+  /** Mention tries still waiting past the late line's time whose thread was told so. */
+  late: number;
+  /** Mention tries taken after their thread was told they run late, told so. */
+  resumed: number;
   /** Mention turns tried again, their next try queued. */
   retried: number;
   /** Web input tries their writer never queued, queued again. */
@@ -894,6 +899,8 @@ export async function endMentionTurns(deps: {
     reacted: 0,
     placedAgain: 0,
     waiting: 0,
+    late: 0,
+    resumed: 0,
     retried: 0,
     requeued: 0,
     unfinished: 0,
@@ -1233,22 +1240,33 @@ export async function endMentionTurns(deps: {
   if (Date.now() >= deps.deadline) return result;
   // After the endings: a try this pass ended is no longer waiting. Each line
   // is keyed by its input, so a pass beside this one adds none.
-  for (const turnId of await deps.retries.waitedPast(
-    MENTION_TURN_WAIT_LINE_MS,
-    deps.limit,
-    now(),
-  )) {
+  const lines = [
+    [
+      "waiting",
+      () =>
+        deps.retries.waitedPast(MENTION_TURN_WAIT_LINE_MS, deps.limit, now()),
+    ],
+    [
+      "late",
+      () => deps.retries.latePast(MENTION_TURN_LATE_LINE_MS, deps.limit, now()),
+    ],
+    ["resumed", () => deps.retries.takenAfterLate(deps.limit)],
+  ] as const;
+  for (const [line, due] of lines) {
     if (Date.now() >= deps.deadline) return result;
-    try {
-      if ((await deps.retries.tell(turnId, "waiting")) === "enqueued") {
-        result.waiting += 1;
+    for (const turnId of await due()) {
+      if (Date.now() >= deps.deadline) return result;
+      try {
+        if ((await deps.retries.tell(turnId, line)) === "enqueued") {
+          result[line] += 1;
+        }
+      } catch (error) {
+        result.failed += 1;
+        deps.logger.warn(`Mention turn ${line} line failed; tried again`, {
+          turn_id: turnId,
+          error_name: error instanceof Error ? error.name : "UnknownError",
+        });
       }
-    } catch (error) {
-      result.failed += 1;
-      deps.logger.warn("Mention turn waiting line failed; tried again", {
-        turn_id: turnId,
-        error_name: error instanceof Error ? error.name : "UnknownError",
-      });
     }
   }
   if (Date.now() >= deps.deadline) return result;

@@ -66,6 +66,7 @@ import {
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import {
   type RecentAchievementRow,
@@ -864,6 +865,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             .select({ count: sql`count(*)` })
             .from(turns)
             .where(eq(turns.status, "queued"))})`.mapWith(Number),
+          ...mentionsWaitingLate(),
           storageUsedBytes:
             sql<number>`coalesce(${storageUsage.bytes}, 0)`.mapWith(Number),
           storageUpdatedAt: storageUsage.updatedAt,

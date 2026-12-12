@@ -114,6 +114,7 @@ import {
   type M1Spoken,
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  MENTION_TURN_LATE_LINE_MS,
   MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
@@ -7072,8 +7073,8 @@ describe.each(ENGINES)(
       expect(await queuedOf(fixture)).toEqual([
         { state: "queued", keptUntil: null },
       ]);
-      // The waiting line alone, written at its 10 s.
-      expect(await conversationRepliesOf(fixture)).toHaveLength(1);
+      // The waiting line at its 10 s and the late line at its 2 min alone.
+      expect(await conversationRepliesOf(fixture)).toHaveLength(2);
       expect(statusesOf("100.000100")).toEqual(["processing"]);
 
       const past = new Date(cameIn + PERSON_TURN_TAKE_MS + 1_000);
@@ -7106,6 +7107,7 @@ describe.each(ENGINES)(
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        line(SLACK_NOTICE_MESSAGES.en.mentionLate),
         line(SLACK_NOTICE_MESSAGES.en.mentionExpired),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -7122,7 +7124,7 @@ describe.each(ENGINES)(
 
       expect(
         await endings(new Date(start + PERSON_TURN_TAKE_MS + 1_000)),
-      ).toMatchObject({ waiting: 0, retried: 0, gaveUp: 1 });
+      ).toMatchObject({ waiting: 0, late: 0, retried: 0, gaveUp: 1 });
 
       slack.messages.length = 0;
       await sendOutbox();
@@ -7168,14 +7170,70 @@ describe.each(ENGINES)(
 
       slack.messages.length = 0;
       await sendOutbox();
+      // Answered before a pass saw it taken: the answer says it was picked up.
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        line(SLACK_NOTICE_MESSAGES.en.mentionLate),
         expect.stringContaining("Here it is."),
       ]);
       expect((await mentionTurnsOf(fixture)).map((row) => row.state)).toEqual([
         "decided",
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
+    });
+
+    test("a mention still waiting 2 min after it came in is told once it runs late, two passes at once or not; once a runtime takes it, once that it is picked up, then its answer", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const start = await cameIn(fixture);
+      await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100));
+      expect(
+        await endings(new Date(start + MENTION_TURN_LATE_LINE_MS - 1_000)),
+      ).toMatchObject({ waiting: 0, late: 0 });
+
+      const late = new Date(start + MENTION_TURN_LATE_LINE_MS + 100);
+      const passes = await Promise.all([endings(late), endings(late)]);
+      expect(passes.map((pass) => pass.late).sort()).toEqual([0, 1]);
+      expect(await endings(new Date(late.getTime() + MINUTE_MS))).toMatchObject(
+        { late: 0, resumed: 0, gaveUp: 0 },
+      );
+
+      const back = new Date(late.getTime() + 2 * MINUTE_MS);
+      const turn = await queue().lease({
+        runtimeId: RUNTIME,
+        now: back,
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+      });
+      if (turn === null) throw new Error("the waiting mention was not taken");
+      const taken = await Promise.all([endings(back), endings(back)]);
+      expect(taken.map((pass) => pass.resumed).sort()).toEqual([0, 1]);
+      expect(await decide(turn, "Here it is.")).toMatchObject({
+        outcome: "recorded",
+      });
+      await queue().report({
+        turnId: turn.turn_id,
+        leaseId: conversationTurnLeaseIdSchema.parse(turn.lease_id),
+        runtimeId: RUNTIME,
+        result: {
+          outcome: "completed",
+          text: "Here it is.",
+          decision: { tool: "reply", body: "Here it is.", reason: "asked" },
+        },
+        now: new Date(back.getTime() + 10_000),
+      });
+      expect(await endings(new Date(back.getTime() + MINUTE_MS))).toMatchObject(
+        { replied: 1, resumed: 0, gaveUp: 0 },
+      );
+
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        line(SLACK_NOTICE_MESSAGES.en.mentionLate),
+        line(SLACK_NOTICE_MESSAGES.en.mentionResumed),
+        expect.stringContaining("Here it is."),
+      ]);
     });
 
     test("two passes at once write one line to call again and no next try", async () => {

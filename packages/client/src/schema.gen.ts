@@ -6066,7 +6066,7 @@ export interface paths {
         };
         /**
          * Installation limits and installation-wide usage
-         * @description Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.
+         * @description Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced. `usage.mentions_waiting` counts the Slack mentions and DMs still waiting for a conversation runtime two minutes after they came in, each thread told its answer runs late, with when the oldest came in (null with none); they wait on, up to 30 minutes with no runtime there. A server older than it leaves it out.
          *
          *     `execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.
          *
@@ -11904,6 +11904,10 @@ export interface components {
                 sessions_in_line?: number;
                 sessions_waiting_after_slot_return?: number;
                 queued_input_count: number;
+                mentions_waiting?: {
+                    count: number;
+                    oldest_received_at: string | null;
+                };
                 storage: {
                     used_bytes: number;
                     accounted_content: "input_messages"[];
@@ -61032,6 +61036,10 @@ export interface operations {
                      *         "sessions_in_line": 2,
                      *         "sessions_waiting_after_slot_return": 1,
                      *         "queued_input_count": 3,
+                     *         "mentions_waiting": {
+                     *           "count": 1,
+                     *           "oldest_received_at": "2026-10-11T08:11:02Z"
+                     *         },
                      *         "storage": {
                      *           "used_bytes": 524288,
                      *           "accounted_content": [

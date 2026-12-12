@@ -45,6 +45,9 @@ export const homeKo = {
   "home.glance.keyExpires": "{when} 만료",
   "home.glance.attentionFooter": "답은 담당자가, 조치는 관리자가 합니다",
   "home.glance.toWaiting": "대기 세션 보기",
+  "home.mentionsWaiting.title": "부른 글이 답을 기다리고 있습니다",
+  "home.mentionsWaiting.body":
+    "Slack에서 에이전트를 부른 글 {count}개가 2분 넘게 답을 기다리고 있습니다. 가장 오래된 글은 {since}에 받았습니다. 대화 런타임이 돌고 있는지 확인하세요.",
   "home.glance.mine": "내 사용량",
   "home.glance.mineTitle": "내가 시작한 세션 기준",
   "home.glance.runTime": "실행 시간",
@@ -154,6 +157,9 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.glance.keyExpires": "Expires {when}",
   "home.glance.attentionFooter": "Assignees answer; admins take action",
   "home.glance.toWaiting": "Waiting sessions",
+  "home.mentionsWaiting.title": "Mentions are waiting for an answer",
+  "home.mentionsWaiting.body":
+    "{count} Slack posts that mention an agent have waited over 2 minutes for an answer. The oldest came in {since}. Check that the conversation runtime is running.",
   "home.glance.mine": "My usage",
   "home.glance.mineTitle": "Sessions you started",
   "home.glance.runTime": "Run time",
@@ -267,6 +273,9 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.glance.keyExpires": "{when}に期限切れ",
   "home.glance.attentionFooter": "回答は担当者、対応は管理者が行います",
   "home.glance.toWaiting": "待機中のセッション",
+  "home.mentionsWaiting.title": "呼ばれた投稿が回答を待っています",
+  "home.mentionsWaiting.body":
+    "Slack でエージェントを呼んだ投稿 {count} 件が、2 分以上回答を待っています。最も古い投稿は{since}に届きました。会話ランタイムが動いているか確認してください。",
   "home.glance.mine": "自分の使用量",
   "home.glance.mineTitle": "自分が開始したセッションが対象",
   "home.glance.runTime": "実行時間",
