@@ -118,7 +118,6 @@ export const baseline: Baseline = {
     "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
-    "packages/db/src/limits/budget-unknown.ts -> packages/db/src/conversations/schema.ts",
     "packages/db/src/limits/schema.ts -> packages/db/src/conversations/schema.ts",
     "packages/db/src/sessions/schema.ts -> packages/db/src/conversations/schema.ts",
     "packages/db/src/sessions/schema.ts -> packages/platform/src/conversations/source-sets.ts",
