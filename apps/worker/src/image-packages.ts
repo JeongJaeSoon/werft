@@ -10,7 +10,7 @@ import {
   imagePackagesSchema,
 } from "@werft-ai/contracts";
 import { messageOf as describe } from "./message-of.ts";
-import { within } from "./within.ts";
+import { within } from "./worker-host-types.ts";
 
 /** The image's package list file, as read at start. */
 export type ImagePackagesFile = { digest: ImagePackagesDigest; text: string };

@@ -1,4 +1,5 @@
 import { GITHUB_API_BASE } from "@werft-ai/platform";
+import { refuseTestOnlyInProduction } from "../installation-profile.ts";
 
 const PLAIN_HTTP_HOSTS = new Set([
   "localhost",
@@ -43,6 +44,7 @@ export function githubAppApiBaseFrom(env: Env): string {
 export function githubApiEnvWarnings(env: Env): string[] {
   // Any value counts, whatever its host: only a test stack sets it.
   if (!env.MOCK_GITHUB_API_URL) return [];
+  refuseTestOnlyInProduction(env, ["MOCK_GITHUB_API_URL"]);
   return [
     "Mock GitHub override in use: MOCK_GITHUB_API_URL. It is for the fake GitHub test stack only; remove it from operational config",
   ];

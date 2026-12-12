@@ -8,7 +8,7 @@ import type {
 import { sseEventSchema } from "@werft-ai/contracts";
 // biome-ignore lint/style/noRestrictedImports: the schemas entry is where the core may name zod; the root entry still may not.
 import type { ZodType } from "zod";
-import { responseSchemas } from "./responses.ts";
+import { responseSchemas } from "./responses.gen.ts";
 
 /** Every object field name declared anywhere inside `schema`. */
 function declaredKeys(schema: ZodType): Set<string> {

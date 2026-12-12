@@ -1,5 +1,7 @@
+import type { UserId } from "@werft-ai/contracts";
 import type { TeamActor } from "../../access-control/ports/team-store.ts";
 import type { ConnectionNetwork } from "../../catalog/index.ts";
+import type { ModelBilling } from "../../limits/index.ts";
 import type {
   SettingsEntries,
   SettingsImportAdd,
@@ -16,6 +18,11 @@ export type SettingsImportResult =
       outcome: "applied" | "dry_run" | "refused";
       /** One per added row; empty when no workspace exists to keep them under. */
       receipt_ids: string[];
+      /**
+       * By added connection: its models the price data prices that it
+       * charges nothing for. Absent when none is.
+       */
+      zeroed_models?: Record<string, string[]>;
     })
   | { outcome: "actor_inactive" };
 
@@ -133,6 +140,17 @@ export interface SettingsDocumentStore {
     models: { models: readonly string[] },
     actor: TeamActor,
   ): Promise<SettingsConsoleResult>;
+  /**
+   * One listed model's charge, beside the definition as the models are: an
+   * entry the same as the definition's `billing` is dropped. The caller
+   * checked the value against the connection's network and the price data;
+   * a model the connection no longer lists is `model_not_listed`.
+   */
+  setConnectionModelBilling(
+    id: string,
+    set: { model: string; billing: ModelBilling },
+    actor: TeamActor,
+  ): Promise<SettingsConsoleResult>;
   /** For a repository: removed. Never undone; the id stays taken. */
   disable(
     owner: { kind: SettingsKind; id: string },
@@ -163,10 +181,30 @@ export type SettingsRow = {
   network?: ConnectionNetwork | null;
   /** A connection's models; absent on the other kinds. */
   models?: readonly string[];
+  /** A connection's per-model charges an operator set; absent, none. */
+  billingOverrides?: Readonly<Record<string, StoredModelBilling>>;
+};
+
+/**
+ * One model's charge as an operator set it, who and when: `changed_by` null
+ * when the operator's CLI or seed imported it, with no person to name.
+ */
+export type StoredModelBilling = {
+  billing: ModelBilling;
+  changed_by: UserId | null;
+  changed_at: string;
 };
 
 export type SettingsConsoleResult =
-  | { outcome: "done"; receiptId: string }
+  | {
+      outcome: "done";
+      receiptId: string;
+      /**
+       * The connection's models the price data prices that the write
+       * leaves charging nothing; absent or empty when none.
+       */
+      zeroedModels?: string[];
+    }
   /** The actor lost the role the write needs after the policy's check. */
   | { outcome: "actor_inactive" }
   | { outcome: "not_found" }
@@ -191,5 +229,6 @@ export type SettingsConsoleResult =
         | "not_disabled"
         | "definition_active"
         | "needs_value"
-        | "kind_unsupported";
+        | "kind_unsupported"
+        | "model_not_listed";
     };

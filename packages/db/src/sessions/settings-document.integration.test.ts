@@ -372,8 +372,13 @@ integration("settings document import and export", () => {
     for (const row of written) {
       expect(row.actor).toBeNull();
       expect(row.ownerId).toBe(actor.workspaceId);
+      // An unbilled connection says so as well.
+      const unbilled =
+        (row.result as { billing?: string }).billing === "none"
+          ? ["billing"]
+          : [];
       expect(Object.keys(row.result as object).sort()).toEqual(
-        fields[row.operation] ?? [],
+        [...unbilled, ...(fields[row.operation] ?? [])].sort(),
       );
     }
     // The destination of each connection, its host:port with the scheme's
@@ -401,6 +406,7 @@ integration("settings document import and export", () => {
         endpoint: "http://10.0.0.5:4000",
         host_port: "10.0.0.5:4000",
         credential_source: "stored",
+        billing: "none",
       },
     ]);
     // The names are the rows' own, not just present.

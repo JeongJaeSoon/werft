@@ -370,6 +370,8 @@ const NOT_SETTINGS: Record<string, string> = {
     "reports the local backend's validated quota mode",
   WORKER_WORKSPACE_ENFORCED_BY_STORAGE:
     "derived from the Kubernetes backend's operator declaration",
+  WERFT_VERSION:
+    "baked into each image by its Dockerfile from the release build, not set by an operator",
   K8S_BACKEND_TEST: "tests only",
   K8S_BACKEND_TEST_IMAGE: "tests only",
   K8S_BACKEND_TEST_KEEP: "tests only",
