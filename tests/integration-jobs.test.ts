@@ -460,6 +460,11 @@ describe("integration-jobs.ts", () => {
       expect(() => assignSuite(dir)).toThrow(
         "apps/web/b.test.ts belongs to no integration job",
       );
+      const missing = await run(["check", "--root", dir]);
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stderr).toContain(
+        "apps/web/b.test.ts belongs to no integration job",
+      );
 
       await declare(
         `${api}          - domain: web
@@ -474,6 +479,9 @@ describe("integration-jobs.ts", () => {
         ["api", ["apps/api/a.test.ts"]],
         ["web", ["apps/web/b.test.ts"]],
       ]);
+      const fixed = await run(["check", "--root", dir]);
+      expect(fixed.exitCode).toBe(0);
+      expect(fixed.stderr).toContain("2 test files belong to 2 jobs");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -482,6 +490,7 @@ describe("integration-jobs.ts", () => {
     expect(repoCheck.exitCode).toBe(0);
     expect(repoCheck.lines).toEqual([]);
     expect((await run(["check", "db"])).exitCode).toBe(2);
+    expect((await run(["check", "--root"])).exitCode).toBe(2);
   });
 
   test("reads bun's own junit report, skipped cases and escaped names included", async () => {

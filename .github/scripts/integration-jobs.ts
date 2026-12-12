@@ -22,16 +22,18 @@
 //                                                        NUL-separated file, prose left out):
 //                                                        `domains=<JSON array>` and
 //                                                        `product=true|false` (selectDomains)
-//   integration-jobs.ts check                            fails unless every test file of the suite
+//   integration-jobs.ts check [--root <dir>]             fails unless every test file of the suite
 //                                                        belongs to exactly one job (what `files`
-//                                                        and `verify` check, run once in the plan)
+//                                                        and `verify` check, run once in the plan);
+//                                                        <dir> is the repository to check, this
+//                                                        one by default
 //   integration-jobs.ts files <domain> <shard>           the files that shard runs, one ./path per line
 //   integration-jobs.ts verify <domain> <shard> <junit>  fails unless the junit report ran exactly
 //                                                        those files and skipped only what the
 //                                                        domain declares for them
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { suiteFiles, TEST_FILE } from "./test-files.ts";
 
 export type DeclaredSkip = { file: string; test: string };
@@ -583,18 +585,22 @@ function main(argv: string[]): void {
     !(
       (command === "matrix" && argv.length === 2) ||
       (command === "select" && argv.length === 2) ||
-      (command === "check" && argv.length === 1) ||
+      (command === "check" &&
+        (argv.length === 1 || (argv.length === 3 && domain === "--root"))) ||
       (command === "files" && argv.length === 3) ||
       (command === "verify" && argv.length === 4)
     )
   ) {
     console.error(
-      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | check | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
+      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | check [--root <dir>] | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
     );
     process.exit(2);
   }
 
-  const cwd = join(import.meta.dir, "..", "..");
+  const cwd =
+    command === "check" && shardArg
+      ? resolve(shardArg)
+      : join(import.meta.dir, "..", "..");
   if (command === "check") {
     try {
       const { files, jobs } = assignSuite(cwd);
