@@ -631,8 +631,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     409,
     { reason_code: "not_pending" },
   );
-  // A kind outside every result type, and a name every object inherits.
-  const ODD = ["mystery", "toString"];
+  // A kind outside every result type, and names every object inherits.
+  const ODD = ["mystery", "toString", "constructor", "__proto__"];
 
   type Method = "approve" | "reject" | "set" | "emergencyStop" | "reenable";
   type Row = [Method, Record<string, unknown>, unknown];
