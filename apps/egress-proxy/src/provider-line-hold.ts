@@ -146,9 +146,10 @@ export function isUndecided(body: unknown): boolean {
 }
 
 /**
- * The reason of an authorizer's 503 that says asking again changes nothing:
- * `retryable: false` with a reason code. An older authorizer never says so,
- * and its 503 stays an outage. Null for any other answer.
+ * What a worker is told of an authorizer's 503 that says asking again
+ * changes nothing: `retryable: false` with a reason code. An older
+ * authorizer never says so, and its 503 stays an outage. Null for any other
+ * answer.
  */
 export function unanswerableOf(status: number, body: unknown): string | null {
   if (status !== 503 || typeof body !== "object" || body === null) return null;
@@ -160,13 +161,9 @@ export function unanswerableOf(status: number, body: unknown): string | null {
   return retryable === false &&
     typeof reason_code === "string" &&
     REASON_CODE.test(reason_code)
-    ? reason_code
+    ? `${reason_code}: egress authorization refused, so the call was not sent; asking again does not change it`
     : null;
 }
-
-/** What a worker is told of a call the authorizer refused for good. */
-export const unanswerableMessage = (reasonCode: string): string =>
-  `${reasonCode}: egress authorization refused, so the call was not sent; asking again does not change it`;
 
 /**
  * An undecided answer as the proxy keeps it: its reason, when it is one a
