@@ -706,12 +706,11 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // one checkpoint may pin of the workspace. Absent from an older API; the
   // worker then holds to the setting's default.
   checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
-  // The answers the turn this attempt resumes was parked on, as allows it
-  // may apply once each: a permission request of that turn whose tool and
-  // input hash match a grant is answered allow_once without asking, and the
-  // grant is spent. `request_id` is the parked request the grant answers.
-  // Absent when there are none; a worker older than the field drops it and
-  // asks again.
+  // The answers the turn this attempt resumes was parked on, as allows it may
+  // apply once each: a permission request of that turn whose tool and input
+  // hash match a grant is answered allow_once without asking, and the grant is
+  // spent. `request_id` is the parked request the grant answers. Absent when
+  // there are none; a worker older than the field drops it and asks again.
   grants: z.array(permissionGrantSchema).min(1).optional(),
   // What the platform's commit-msg hook adds to each commit the session
   // makes, read fresh at every claim: the starter's GitHub co-author when
@@ -786,6 +785,8 @@ export const nextInputResponseSchema = z.object({
         .string()
         .regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/)
         .optional(),
+      // When the turn was queued: on its first hand-out only, absent before.
+      queued_at: timestampSchema.optional(),
       // How much content this turn's spans may carry, read again every turn
       // because the workspace can change it between turns. Never above the
       // installation's ceiling. Absent while tracing is off and from a
@@ -1652,9 +1653,8 @@ export const finalizeRequestSchema = workerScopeSchema
       usage: z.unknown().nullable(),
       // What the engine says this turn cost, in USD; an estimate, not a bill.
       // Kept on the turn; the session's spend is what the egress proxy
-      // metered. Absent or null when it gave no usable figure: the
-      // turn reads as unreported. A turn known to have cost
-      // nothing sends 0.
+      // metered. Absent or null when it gave no usable figure: the turn reads
+      // as unreported. A turn known to have cost nothing sends 0.
       cost_usd: z
         .number()
         .nonnegative()

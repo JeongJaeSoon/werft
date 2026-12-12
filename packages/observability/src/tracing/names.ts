@@ -1,0 +1,12 @@
+// Every `werft.*` span name in one place, so a move to a stable convention's
+// names is one edit. HTTP spans are named by the HTTP convention instead.
+export const SPAN_NAMES = {
+  turn: "werft.turn",
+  queueWait: "werft.queue_wait",
+  engineStart: "werft.engine_start",
+  llmRequest: "werft.llm_request",
+  tool: "werft.tool",
+  permissionWait: "werft.permission_wait",
+  questionWait: "werft.question_wait",
+  checkpoint: "werft.checkpoint",
+} as const;
