@@ -85,6 +85,7 @@ import {
   lineWait,
   PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
+  refusalBody,
   refusalOf,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
@@ -1724,11 +1725,7 @@ export function startCredentialProxy(
     if (response.status !== 200) {
       // Its reasons stay with it: the worker learns only that it was refused,
       // and whether the session's budget is spent, which its turn reports.
-      const refusal: unknown = refusalOf(
-        response.status === 403 || response.status === 503
-          ? await response.json().catch(() => null)
-          : await response.body?.cancel(),
-      );
+      const refusal = await refusalBody(response);
       if (response.status === 503 && isUndecided(refusal)) {
         const undecided = undecidedOf(refusal, response.headers);
         // A call told to wait its turn is decided; each ask of it says so.
@@ -1874,7 +1871,7 @@ export function startCredentialProxy(
           signal,
         ]),
       });
-      const answer: unknown = await response.json().catch(() => null);
+      const answer = refusalOf(await response.json().catch(() => null));
       const state =
         typeof answer === "object" && answer !== null
           ? (answer as { state?: unknown }).state
@@ -1885,9 +1882,7 @@ export function startCredentialProxy(
       ) {
         return "open";
       }
-      if (response.status === 403 && isBudgetRefusal(refusalOf(answer))) {
-        return "budget";
-      }
+      if (response.status === 403 && isBudgetRefusal(answer)) return "budget";
       logger.warn("Exchange ledger did not open the call", {
         status: response.status,
         state: typeof state === "string" ? state : null,

@@ -31,4 +31,6 @@ export async function expectRefusal(
     error.request_id,
     { status, code },
   ]);
+  // A 4xx, a 429 among them, is a refusal and no failure: info, not warn.
+  expect([code, line?.level]).toEqual([code, status >= 500 ? "warn" : "info"]);
 }
