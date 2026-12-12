@@ -11966,6 +11966,15 @@ export interface components {
                 call_count: number;
                 token_count: number;
             };
+            admin_zeroed?: {
+                call_count: number;
+                token_count: number;
+                models: {
+                    model: string;
+                    call_count: number;
+                    token_count: number;
+                }[];
+            };
             run_seconds: number;
             basis: {
                 /** @constant */
@@ -12346,6 +12355,15 @@ export interface components {
             unknown_price: {
                 call_count: number;
                 token_count: number;
+            };
+            admin_zeroed?: {
+                call_count: number;
+                token_count: number;
+                models: {
+                    model: string;
+                    call_count: number;
+                    token_count: number;
+                }[];
             };
             budget_exceeded: boolean;
             queued_input_count: number;
