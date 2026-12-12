@@ -159,6 +159,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_settings_credential: "설정 자격 증명 값 바꾸기",
   set_connection_auto_mode: "모델 연결 자동 모드 판정",
   set_connection_models: "모델 연결의 모델 목록 변경",
+  set_connection_model_billing: "모델 연결의 모델별 과금 변경",
   disable_connection: "모델 연결 사용 중지",
   enable_connection: "모델 연결 다시 사용",
   disable_mcp_server: "MCP 서버 사용 중지",

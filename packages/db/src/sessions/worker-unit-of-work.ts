@@ -4057,7 +4057,7 @@ export async function recordProviderUsageIn(
     tx,
     input,
   );
-  const priced = input.priceFor({ unmetered: pair.unmetered, ...reserved });
+  const priced = input.priceFor(reserved);
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4089,7 +4089,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
-      adminZeroed: pair.unmetered,
+      adminZeroed: reserved.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })

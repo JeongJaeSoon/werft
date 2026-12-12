@@ -95,7 +95,10 @@ export function admitsReservations(
       !held.unmetered &&
       held.network === "public";
     for (const reserve of held.reserves) {
-      const priced = chargedOn(priceReservation(reserve), held);
+      const priced = chargedOn(priceReservation(reserve), {
+        unmetered: reserve.unmetered ?? held.unmetered,
+        network: held.network,
+      });
       costUsd += priced.costUsd;
       if (priced.pricedBy === "unknown") unknownPrice = true;
       providerTokens += reservationTokens(reserve);

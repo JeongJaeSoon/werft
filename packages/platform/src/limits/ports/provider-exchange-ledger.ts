@@ -51,10 +51,15 @@ export type HeldSpend = {
   costUsd: number;
   providerTokens: number;
   unknownPriceCalls: number;
+  /** The operator's word on the new call's model: it costs nothing. */
   unmetered: boolean;
   /** The session's connection's network, as its stored row says. */
   network: CallNetwork;
-  reserves: readonly ProviderUsage[];
+  /**
+   * Each with the word its call opened under; one without, the new call's,
+   * takes `unmetered`.
+   */
+  reserves: readonly (ProviderUsage & { unmetered?: boolean })[];
 };
 
 export type ProviderExchangeOpenResult =
