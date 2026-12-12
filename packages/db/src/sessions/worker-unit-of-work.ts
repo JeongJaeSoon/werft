@@ -3,7 +3,6 @@ import {
   BEFORE_INPUT_TURN_REASONS,
   type CheckpointBlockReason,
   type CheckpointRef,
-  catalogMcpSkippedEventDataSchema,
   checkpointBlockReasonSchema,
   ENDED_ATTEMPT_STATES,
   MODEL_NOT_ALLOWED_EVENT_CODE,
@@ -154,7 +153,6 @@ import {
   providerUsage,
   queueMessages,
   receipts,
-  retiredCatalogMcpNotices,
   sessions,
   settingsGeneration,
   turnContinuations,
@@ -250,6 +248,7 @@ import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
+import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -1633,39 +1632,6 @@ async function refuseWorkerImage(
 
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
-
-// The first claim that leaves a retired catalog server out says so in the
-// session's events; the notice row keeps a claim again from saying it twice.
-// The claim holds the session row, as every events writer must.
-async function noteRetiredCatalogMcp(
-  tx: Database,
-  input: {
-    sessionId: string;
-    attemptId: string;
-    server: string | null;
-    now: Date;
-  },
-): Promise<void> {
-  if (input.server === null) return;
-  const [noted] = await tx
-    .insert(retiredCatalogMcpNotices)
-    .values({ sessionId: input.sessionId, server: input.server })
-    .onConflictDoNothing()
-    .returning({ sessionId: retiredCatalogMcpNotices.sessionId });
-  if (noted === undefined) return;
-  await recordEvent(tx, {
-    sessionId: input.sessionId,
-    type: "system",
-    payload: catalogMcpSkippedEventDataSchema.parse({
-      type: "system",
-      subtype: "catalog_mcp_skipped",
-      server: input.server,
-    }),
-    turnRowId: null,
-    attemptId: input.attemptId,
-    now: input.now,
-  });
-}
 
 async function bindingOf(
   tx: Database,
