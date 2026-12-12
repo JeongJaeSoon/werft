@@ -5,4 +5,4 @@
   - 결과는 migrate 로그의 `note:` 줄로 본다. 워크스페이스가 없으면 옮기지 않고 첫 워크스페이스 뒤의 migrate가 옮긴다. 정확한 `host:port`가 아닌 항목은 옮기지 않고 순번만 적는다.
   - 다음 릴리스에서 egress proxy가 `EGRESS_ALLOWLIST`를 읽지 않는다. 그 전에 옮기지 않은 항목을 콘솔에서 더하거나 `EGRESS_PRIVATE_ALLOWLIST`로 옮기고, `EGRESS_ALLOWLIST`(Compose env, Helm `config.egress.allowlist`)를 지운다.
   - 스킬 관문의 "허용 목록에 없는 host" 경고는 그 스킬의 워크스페이스 허용 주소(워크스페이스 전체 행)와 `EGRESS_PRIVATE_ALLOWLIST`로 판정한다. 허용 주소에 trace 수집기 host를 더하면 `400 trace_collector_host`로 거절한다.
-  - migration은 `0504` 하나이고 상수 기본값 칸을 더해 표를 다시 쓰지 않는다. 되돌리면 옮긴 행은 평범한 허용 주소로 남고 env도 그대로라 열리는 주소는 같다.
+  - migration은 `0505` 하나이고 상수 기본값 칸을 더해 표를 다시 쓰지 않는다. 되돌리면 옮긴 행은 평범한 허용 주소로 남고 env도 그대로라 열리는 주소는 같다.

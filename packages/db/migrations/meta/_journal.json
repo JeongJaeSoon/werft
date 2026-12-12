@@ -2871,6 +2871,13 @@
       "when": 1797079195080,
       "tag": "0504_worker_image_packages",
       "breakpoints": true
+    },
+    {
+      "idx": 505,
+      "version": "7",
+      "when": 1797087871789,
+      "tag": "0505_egress_destination_source",
+      "breakpoints": true
     }
   ]
 }
