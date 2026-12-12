@@ -249,7 +249,12 @@ function ConnectionRow({
   const zeroed = item.model_billing?.filter(zeroedByAdmin).length ?? 0;
   const detail =
     item.model_billing === undefined
-      ? `${item.kind} · ${t(CONNECTION_BILLING_TEXT[item.billing])}`
+      ? `${item.kind} · ${t(
+          // A newer API's value reaches here; production only warns.
+          Object.hasOwn(CONNECTION_BILLING_TEXT, item.billing)
+            ? CONNECTION_BILLING_TEXT[item.billing]
+            : "settings.connections.billing.unknown",
+        )}`
       : zeroed === 0
         ? item.kind
         : `${item.kind} · ${t("settings.connections.adminZeroed", { count: zeroed })}`;

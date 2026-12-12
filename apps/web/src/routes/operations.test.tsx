@@ -2095,6 +2095,31 @@ describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
     expect(await within(agents).findByText("slack-helper")).toBeTruthy();
   });
 
+  test("관리자가 0원으로 바꾼 호출이 0건이면 구역을 그리지 않는다", async () => {
+    setSystemTime(NOW);
+    let read = false;
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...withZeroed,
+      "GET /v1/usage/summary": () => {
+        read = true;
+        return json(200, {
+          ...SUMMARY,
+          admin_zeroed: { call_count: 0, token_count: 0, models: [] },
+        });
+      },
+    });
+    const agents = await screen.findByRole("table", { name: "에이전트별" });
+    expect(await within(agents).findByText("slack-helper")).toBeTruthy();
+    await waitFor(() => expect(read).toBe(true));
+    // Let the answer settle into the page before looking for the section.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      screen.queryByRole("heading", { name: "관리자가 0원으로 바꾼 모델" }),
+    ).toBeNull();
+  });
+
   test("member는 자기 범위(scope=me)의 합계를 읽는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {

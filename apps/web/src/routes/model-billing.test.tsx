@@ -222,6 +222,158 @@ describe("모델별 비용", () => {
     expect(dialog.isConnected).toBe(true);
   });
 
+  test("둘째 모델 저장이 거절되면 설정을 다시 읽어 첫째는 저장된 값으로 보이고 둘째만 바뀐 것으로 남는다", async () => {
+    const held: Record<string, SettingsModelBilling> = {
+      "claude-sonnet-5": charge("claude-sonnet-5", "per_token", "table"),
+      "claude-opus-5": charge("claude-opus-5", "per_token", "table"),
+    };
+    let opusTries = 0;
+    const { api } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal(Object.values(held)),
+          models: Object.keys(held),
+        }),
+      [`POST ${BILLING}`]: async (request: Request) => {
+        const body = (await request.json()) as { model: string };
+        if (body.model === "claude-opus-5" && opusTries++ === 0) {
+          return apiError(409, "CONFLICT", "changed meanwhile", false);
+        }
+        held[body.model] = charge(body.model, "none", "admin");
+        return json(200, {
+          id: "lite-internal",
+          receipt_id: RECEIPT_ID,
+          warning: "paid_model_zeroed",
+          zeroed_models: [body.model],
+        });
+      },
+    });
+    const { user, table, dialog } = await openCharges();
+    await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
+    await user.selectOptions(select(dialog, "claude-opus-5"), "none");
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+
+    await waitFor(() =>
+      expect(rowText(table)).toContain("litellm · 관리자가 0원으로 바꿈 1개"),
+    );
+    expect(dialog.isConnected).toBe(true);
+    expect(
+      select(dialog, "claude-sonnet-5").closest('[data-slot="field"]')
+        ?.textContent,
+    ).toContain("관리자가 0원으로 바꿈");
+    expect(
+      select(dialog, "claude-opus-5")
+        .closest('[data-slot="field"]')
+        ?.textContent?.includes("관리자가 0원으로 바꿈"),
+    ).toBe(false);
+    expect(select(dialog, "claude-opus-5").value).toBe("none");
+    expect(within(dialog).getByRole("status").textContent).toStartWith(
+      "단가표가 아는 모델을 0원으로 바꿉니다: claude-opus-5.",
+    );
+
+    // Saving again sends only what is still unsaved.
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+    await screen.findByText(
+      "lite-internal의 모델별 비용을 저장했습니다. 단가표가 아는 모델 claude-opus-5의 호출은 이제 0원으로 셉니다.",
+    );
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      { model: "claude-sonnet-5", billing: "none" },
+      { model: "claude-opus-5", billing: "none" },
+      { model: "claude-opus-5", billing: "none" },
+    ]);
+  });
+
+  test("두 모델을 함께 0원으로 바꾸면 저장 알림이 두 모델을 모두 적는다", async () => {
+    const { api } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal([
+            charge("claude-sonnet-5", "per_token", "table"),
+            charge("claude-opus-5", "per_token", "litellm"),
+          ]),
+          models: ["claude-sonnet-5", "claude-opus-5"],
+        }),
+      // Each answer names only the model its own request zeroed.
+      [`POST ${BILLING}`]: async (request: Request) => {
+        const body = (await request.json()) as { model: string };
+        return json(200, {
+          id: "lite-internal",
+          receipt_id: RECEIPT_ID,
+          warning: "paid_model_zeroed",
+          zeroed_models: [body.model],
+        });
+      },
+    });
+    const { user, dialog } = await openCharges();
+    await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
+    await user.selectOptions(select(dialog, "claude-opus-5"), "none");
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+    await screen.findByText(
+      "lite-internal의 모델별 비용을 저장했습니다. 단가표가 아는 모델 claude-sonnet-5, claude-opus-5의 호출은 이제 0원으로 셉니다.",
+    );
+    expect(writes(api.calls)).toHaveLength(2);
+  });
+
+  test("이 콘솔이 모르는 근거(basis)가 와도 대화상자가 뜨고 중립 문구를 보인다", async () => {
+    // Production only warns on a value the contract lacks.
+    renderAt(
+      PAGE,
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${CONNECTIONS}`]: () =>
+          listed(
+            internal([
+              charge(
+                "claude-sonnet-5",
+                "per_token",
+                "future_basis" as SettingsModelBilling["basis"],
+              ),
+              charge("qwen3-coder", "none", "private_unlisted"),
+            ]),
+          ),
+      },
+      "ko",
+      "warn",
+    );
+    const { dialog } = await openCharges();
+    const field = select(dialog, "claude-sonnet-5").closest(
+      '[data-slot="field"]',
+    );
+    expect(field?.textContent).toContain(
+      "이 콘솔이 모르는 근거로 정한 값입니다.",
+    );
+    expect(field?.textContent?.includes("future_basis")).toBe(false);
+    expect(
+      screen.queryByText("처리하지 못했습니다 — 잠시 뒤 다시 시도하세요."),
+    ).toBeNull();
+  });
+
+  test("이 콘솔이 모르는 연결 billing이 와도 목록이 뜨고 중립 문구를 보인다", async () => {
+    renderAt(
+      PAGE,
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${CONNECTIONS}`]: () =>
+          listed({
+            ...internal(undefined),
+            billing: "future_billing" as SettingsConnection["billing"],
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const table = await screen.findByRole("table", { name: "모델 연결" });
+    expect(rowText(table)).toContain(
+      "litellm · 이 콘솔이 모르는 비용 집계 방식",
+    );
+    expect(rowText(table).includes("future_billing")).toBe(false);
+    expect(
+      screen.queryByText("처리하지 못했습니다 — 잠시 뒤 다시 시도하세요."),
+    ).toBeNull();
+  });
+
   test("모델별 과금을 모르는 옛 API에서는 메뉴가 없고 연결의 비용 집계를 그대로 보인다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),

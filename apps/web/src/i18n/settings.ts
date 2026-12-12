@@ -85,6 +85,7 @@ export const settingsKo = {
     "litellm에는 기본 주소가 없습니다. 엔드포인트를 입력하세요.",
   "settings.connections.billing.per_token": "토큰당 비용 집계",
   "settings.connections.billing.none": "비용 집계 안 함",
+  "settings.connections.billing.unknown": "이 콘솔이 모르는 비용 집계 방식",
   "settings.connections.authKind": "인증 방식",
   "settings.connections.changeCredential": "{kind} 설정",
   "settings.connections.changeCredentialFor": "{id}의 {kind} 설정",
@@ -171,6 +172,7 @@ export const settingsKo = {
   "settings.billing.basis.admin": "관리자가 정한 값입니다.",
   "settings.billing.basis.admin_carried":
     "연결을 만들 때 비용 집계를 하지 않도록 둔 값입니다.",
+  "settings.billing.basis.unknown": "이 콘솔이 모르는 근거로 정한 값입니다.",
   "settings.billing.zeroWarning":
     "단가표가 아는 모델을 0원으로 바꿉니다: {models}. 이 모델의 호출은 비용과 비용 한도에 들어가지 않고, 사용량에 '관리자가 0원으로 바꿈'으로 따로 셉니다.",
   "settings.billing.empty": "고른 모델이 없습니다. 먼저 모델 목록을 정하세요.",
@@ -265,6 +267,8 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "litellm has no default address. Enter an endpoint.",
   "settings.connections.billing.per_token": "Per-token cost tracking",
   "settings.connections.billing.none": "No cost tracking",
+  "settings.connections.billing.unknown":
+    "Cost tracking this console doesn't know",
   "settings.connections.authKind": "Authentication",
   "settings.connections.changeCredential": "Set {kind}",
   "settings.connections.changeCredentialFor": "Set {kind} for {id}",
@@ -352,6 +356,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.billing.basis.admin": "Set by an admin.",
   "settings.billing.basis.admin_carried":
     "Set when the connection was made without cost tracking.",
+  "settings.billing.basis.unknown": "Set on a basis this console doesn't know.",
   "settings.billing.zeroWarning":
     "This sets a model the price tables know to no cost: {models}. Its calls stay out of the cost and the cost limit, and usage counts them apart as “Set to no cost by an admin”.",
   "settings.billing.empty": "No models are picked. Pick the model list first.",
@@ -446,6 +451,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "litellm には既定のアドレスがありません。エンドポイントを入力してください。",
   "settings.connections.billing.per_token": "トークン単位で集計",
   "settings.connections.billing.none": "集計しない",
+  "settings.connections.billing.unknown": "このコンソールが知らない集計方法",
   "settings.connections.authKind": "認証方式",
   "settings.connections.changeCredential": "{kind}を設定",
   "settings.connections.changeCredentialFor": "{id} の{kind}を設定",
@@ -532,6 +538,8 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.billing.basis.admin": "管理者が決めた値です。",
   "settings.billing.basis.admin_carried":
     "接続を作成したときに、コストを集計しないとした値です。",
+  "settings.billing.basis.unknown":
+    "このコンソールが知らない根拠で決めた値です。",
   "settings.billing.zeroWarning":
     "単価表が知っているモデルを0円にします: {models}。このモデルの呼び出しは費用と費用上限に含まれず、使用量では「管理者が0円に変更」として別に数えます。",
   "settings.billing.empty":

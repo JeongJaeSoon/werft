@@ -237,7 +237,14 @@ function ModelBillingField({
           <Badge variant="amber">{t("settings.billing.adminZeroed")}</Badge>
         ) : null}
         {locked ? <Badge>{t("settings.billing.unlisted")}</Badge> : null}
-        <span>{t(BASIS_TEXT[entry.basis])}</span>
+        <span>
+          {/* Production only warns on a value the contract lacks, so a newer API's basis reaches here. */}
+          {t(
+            Object.hasOwn(BASIS_TEXT, entry.basis)
+              ? BASIS_TEXT[entry.basis]
+              : "settings.billing.basis.unknown",
+          )}
+        </span>
       </FieldDescription>
     </Field>
   );
