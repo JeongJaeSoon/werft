@@ -55,7 +55,7 @@ Agentは、Docker socketとcontainer log directoryをread-onlyでmountし、host
 
 ## シグナルと初期monitor
 
-構造化loggerの元のrecordは、`timestamp`、`level`、機械が読む`event`、人が読む`message`、任意の`fields`、context(`session_id`など)です。log pipelineはJSONをparseし、以前のrecordに`event`がないときだけ`message`をfallbackとして使います。詳細な値は`fields.*`の下にあります。queryのmetric名は、[`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json)とPostgreSQL custom queryが作る名前です。
+構造化loggerの元のrecordは、`timestamp`、`level`、機械が読む`event`、人が読む`message`、任意の`fields`、context(`session_id`など)です。workerとegress-proxyの行も同じ形で、imageがbuildされたWerftの`version`が`level`の後に付きます。log pipelineはJSONをparseし、以前のrecordに`event`がないときだけ`message`をfallbackとして使います。詳細な値は`fields.*`の下にあります。queryのmetric名は、[`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json)とPostgreSQL custom queryが作る名前です。
 
 | リスク | 現在のシグナル(ログevent・フィールド、DB query、readyz) | Datadog monitor(query・しきい値・ウィンドウ) | アラート時の対応runbook | 計測の空白 |
 | --- | --- | --- | --- | --- |
