@@ -282,6 +282,12 @@ export const sessions = pgTable(
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()
       .default(0),
+    // provider_tokens when the session was last paused for heavy token use,
+    // written as that pause opens, not when it is lifted: a session that
+    // counts no cost pauses again once it has used that many more since.
+    tokenPauseBase: bigint("token_pause_base", { mode: "number" })
+      .notNull()
+      .default(0),
     // Whether the last status event the stream carries about input said
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
@@ -316,7 +322,9 @@ export const sessions = pgTable(
     // launch's, so a claim never moves a session to another pool.
     partition: text().notNull().default("default"),
     // Why the session is pausing or paused when the system, not a person,
-    // asked: 'awaiting_input' is a park on unanswered requests. Null for a
+    // asked: 'awaiting_input' is a park on unanswered requests,
+    // 'heavy_token_use' a session that counts no cost using another
+    // UNMETERED_PAUSE_EVERY_TOKENS since token_pause_base. Null for a
     // person's pause. A trigger (migration await_park) clears it whenever
     // admission_state leaves pausing and paused, on every write path.
     pauseReason: text("pause_reason"),

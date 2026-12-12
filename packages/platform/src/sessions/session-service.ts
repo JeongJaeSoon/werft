@@ -88,6 +88,7 @@ import { payloadHash } from "../payload-hash.ts";
 import { adminContactsFrom } from "./admin-contacts.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
+import { readInputLimits } from "./input-limits.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
   RecoveryDecisionResult,
@@ -103,7 +104,6 @@ import type {
   AppendMessageResult,
   EventPage,
   InputAcceptance,
-  InputLimits,
   ReadEventsQuery,
   SessionDetailRecord,
   SessionInputOrigin,
@@ -330,22 +330,7 @@ export function createSessionService(deps: {
   now?: () => Date;
 }) {
   const { authorization, inputs, controls, reader, catalog } = deps;
-  // Read before the transaction; a limit that cannot be read refuses only a
-  // new input, so a replay of one already taken still answers.
-  async function inputLimits(): Promise<() => InputLimits> {
-    try {
-      const limits = await readSetting(deps.limits);
-      const read: InputLimits = {
-        storageLimitBytes: limits.storageLimitBytes,
-      };
-      return () => read;
-    } catch (error) {
-      if (!(error instanceof InstallationConfigUnavailableError)) throw error;
-      return () => {
-        throw error;
-      };
-    }
-  }
+  const inputLimits = () => readInputLimits(deps.limits);
   // Names only the limits reached: an unmetered session spends no dollars,
   // so its message never shows a dollar limit it cannot reach.
   function reachedLimits(spend: SessionSpend, budget: SessionBudget): string {
@@ -1574,6 +1559,7 @@ export function createSessionService(deps: {
         payloadHash: payloadHash(input.body),
         expectedRevision: input.body.expected_revision,
         now: now(),
+        limits: await inputLimits(),
       });
       switch (result.outcome) {
         case "conflict":
@@ -1587,6 +1573,11 @@ export function createSessionService(deps: {
         case "rejected":
           throw new SessionServiceError(
             ...RESUME_REJECTIONS[result.admissionState],
+          );
+        case "budget_exceeded":
+          throw new SessionServiceError(
+            "BUDGET_EXCEEDED",
+            "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
           );
         case "recovery_required":
           throw new SessionServiceError(

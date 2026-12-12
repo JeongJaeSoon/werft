@@ -1,7 +1,6 @@
 import {
   AFTER_TURN_FIELD,
   BEFORE_INPUT_TURN_REASONS,
-  budgetEndedTerminal,
   type CheckpointBlockReason,
   type CheckpointRef,
   catalogMcpSkippedEventDataSchema,
@@ -173,6 +172,7 @@ import {
   endedAtBoundary,
   recordYieldResumed,
 } from "./boundary-stop.ts";
+import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
@@ -260,6 +260,7 @@ import {
 } from "./session-events.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
+import { pauseForTokensIfDue } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -1379,23 +1380,6 @@ export function runnableCondition(runnable: ClaimCatalog): SQL {
       ? sql`${sessions.repositoryMode} = 'none'`
       : sql`(${sessions.repositoryMode} = 'none' OR (${sessions.repositoryMode} = 'repository' AND (${sessions.repositoryId}, ${sessions.repoUrl}, ${sessions.branch}) IN (${sql.join(repositories, sql`, `)})))`;
   return sql`(${onConnection} AND ${onRuntime} AND ${onRepository})`;
-}
-
-/**
- * The proxy refuses a spent session's calls, and the engine reports that as
- * whatever the refusal looked like to it: a 403 it calls an authentication
- * failure, or a connection error when the regrant cut the exchange. The
- * session's own spend is what says the budget ended the turn, so the reason
- * and the receipt follow it.
- */
-function budgetEnded(
-  terminal: FinalizeInput["terminal"],
-  session: SessionRow,
-  budget: SessionBudget,
-): FinalizeInput["terminal"] {
-  return budgetExceeded(session, budget)
-    ? budgetEndedTerminal(terminal)
-    : terminal;
 }
 
 function versionUnknownHere(
@@ -2751,6 +2735,7 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
+        if (await pauseForTokensIfDue(tx, fenced, input, now)) return none;
         if (!head) return none;
         const { message, turn } = head;
 
@@ -3469,6 +3454,7 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
+        await pauseForTokensIfDue(tx, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {
