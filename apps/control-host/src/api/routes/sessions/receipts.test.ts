@@ -10,6 +10,7 @@ import {
   type SessionReader,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerReceiptRoutes } from "./receipts.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/receipts.test.ts");
@@ -88,7 +89,6 @@ function app(
     },
   });
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) => registerReceiptRoutes(router, service),
   });
 }
@@ -99,7 +99,7 @@ function get(
   owner: string | null = "owner-a",
 ) {
   return api.request(`/v1/receipts/${id}`, {
-    headers: owner ? { "X-Owner-Id": owner } : {},
+    headers: owner ? { Authorization: bearerFor(owner) } : {},
   });
 }
 

@@ -10,6 +10,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerMemoryRefusalRoutes } from "./memory-refusals.ts";
 
 const createApiApp = recordRouteErrors("routes/memory/memory-refusals.test.ts");
@@ -18,7 +19,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f2";
 const AGENT = "019a0000-0000-7000-8000-0000000000b2";
 const DOCUMENT = "019a0000-0000-7000-8000-0000000000d2";
 const SESSION = "019a0000-0000-7000-8000-0000000000e2";
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/agents/${AGENT}/memory/refusals`;
 const heldPath = `/v1/agents/${AGENT}/memory/held`;
 const indexPath = `/v1/agents/${AGENT}/memory/index`;
@@ -70,7 +71,6 @@ const unused = async (): Promise<never> => {
 
 function app(service: Partial<Service>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerMemoryRefusalRoutes(router, {
         listMemoryHarvestRefusals: unused,

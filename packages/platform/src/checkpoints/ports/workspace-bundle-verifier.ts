@@ -1,6 +1,42 @@
 export type WorkspaceBundleVerdict =
-  | { readonly status: "restorable" }
+  | {
+      /**
+       * Only when `diffFrom` was asked: what the commit changed, or null
+       * when git could not say (a base the bundles lack, a failure, the
+       * time ran out). Never a reason to refuse the bundle.
+       */
+      readonly diff?: WorkspaceDiff | null;
+      readonly status: "restorable";
+    }
   | { readonly reason: string; readonly status: "unusable" };
+
+/**
+ * What to count the commit's changes against: a commit the bundles carry,
+ * or the commit the branch's upstream ref shares with it.
+ */
+export type WorkspaceDiffBase =
+  | { readonly commit: string }
+  | { readonly upstream: true };
+
+/** One path of `git diff --numstat -M`; counts null for a binary file. */
+export type WorkspaceDiffFile = {
+  readonly additions: number | null;
+  readonly binary: boolean;
+  readonly deletions: number | null;
+  readonly path: string;
+  readonly previousPath: string | null;
+};
+
+/**
+ * The totals count every path; `files` may hold fewer when git's listing
+ * ran past what a verifier keeps of its output.
+ */
+export type WorkspaceDiff = {
+  readonly additions: number;
+  readonly deletions: number;
+  readonly files: readonly WorkspaceDiffFile[];
+  readonly filesChanged: number;
+};
 
 /**
  * Decides whether a stored git bundle can put a workspace back on a commit.
@@ -47,6 +83,8 @@ export interface WorkspaceBundleVerifier {
     /** The file's size, already checked against the manifest and the store. */
     readonly bytes: number;
     readonly commit: string;
+    /** Finalize only: count what `commit` changed against this base. */
+    readonly diffFrom?: WorkspaceDiffBase;
     readonly key: string;
     readonly path: string;
     /**

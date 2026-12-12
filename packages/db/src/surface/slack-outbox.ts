@@ -1159,7 +1159,7 @@ export function createPostgresSlackOutboxStore(
           channelId: sessionLinks.channelId,
           threadTs: sessionLinks.threadId,
           turnId: joinedTurns.sequence,
-          sources: joinedTurns.sources,
+          sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
           channel: joinedTurns.channel,
           message: joinedTurns.message,
           senderName: users.displayName,
@@ -1339,7 +1339,7 @@ export function createPostgresSlackOutboxStore(
           threadTs: sessionLinks.threadId,
           turnRowId: joinedTurns.id,
           turnId: joinedTurns.sequence,
-          sources: joinedTurns.sources,
+          sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
           status: joinedTurns.status,
           terminalReason: joinedTurns.terminalReason,
           sessionPaused,
@@ -1962,7 +1962,7 @@ export function createPostgresSlackOutboxStore(
           ...target,
           requesterSlackUserId: linkedAccounts.externalUserId,
           requestId: joinedRequests.requestId,
-          sources: joinedTurns.sources,
+          sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
           sourcesTurn: joinedTurns.sequence,
           payload: joinedRequests.payload,
           expiresAt: joinedRequests.expiresAt,

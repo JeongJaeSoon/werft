@@ -55,7 +55,9 @@ import {
   SURFACE_KIND_VALUES,
   SURFACE_MEMBERSHIP_STATE_VALUES,
   type SurfaceMembershipState,
+  TASK_PROPOSAL_START_RESULT_VALUES,
   TASK_REPLY_KIND_VALUES,
+  type TaskProposalStartResult,
   type TaskReplyKind,
 } from "@werft-ai/contracts";
 import type {
@@ -840,6 +842,9 @@ export const conversationJudgments = pgTable(
     targetTs: text("target_ts"),
     // An `m1_to_task` speak's alone; null otherwise, and before it (`tell`).
     taskReplyKind: text("task_reply_kind").$type<TaskReplyKind>(),
+    // What starting the thread's proposal came to, for a `start` reply; null
+    // before the start is tried.
+    startResult: text("start_result").$type<TaskProposalStartResult>(),
     // The agent's unasked turn made of it once the rollout was on: at most one.
     turnId: uuid("turn_id").$type<ConversationTurnId>(),
     // What became of it then: the turn's end, or why no turn was made.
@@ -936,9 +941,15 @@ export const conversationJudgments = pgTable(
       "conversation_judgments_answer_check",
       sql`(${table.targetTs} IS NULL OR (${table.outcome} = 'judged' AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
     ),
+    // `btw` and `tell` are a reply of work going on's; `start`, a reply of a
+    // thread with an open proposal, the agent's took-part grade.
     check(
       "conversation_judgments_task_reply_kind_check",
-      sql`${table.taskReplyKind} IS NULL OR (${table.taskReplyKind} IN (${sql.raw(sqlList(TASK_REPLY_KIND_VALUES))}) AND ${table.grade} = 'm1_to_task' AND ${table.outcome} = 'judged' AND ${table.decision} = 'speak')`,
+      sql`${table.taskReplyKind} IS NULL OR (${table.taskReplyKind} IN (${sql.raw(sqlList(TASK_REPLY_KIND_VALUES))}) AND (${table.taskReplyKind} = 'start') = (${table.grade} = 'm1_engaged') AND ${table.grade} IN ('m1_to_task', 'm1_engaged') AND ${table.outcome} = 'judged' AND ${table.decision} = 'speak')`,
+    ),
+    check(
+      "conversation_judgments_start_result_check",
+      sql`${table.startResult} IS NULL OR (${table.startResult} IN (${sql.raw(sqlList(TASK_PROPOSAL_START_RESULT_VALUES))}) AND ${table.taskReplyKind} IS NOT DISTINCT FROM 'start')`,
     ),
     // One unasked turn per judgment.
     uniqueIndex("conversation_judgments_turn_uniq")
