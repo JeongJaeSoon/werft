@@ -7,6 +7,7 @@ import {
   type ExecutionObservation,
   type ExecutionRef,
   hashWorkerToken,
+  isolationNetworkOf,
   isolationStampOf,
   isolationVerdictOf,
   type LaunchIntent,
@@ -74,6 +75,7 @@ export const LABELS = {
   generation: "werft.generation",
   /** Which isolation contract the container was created under. */
   isolation: "werft.isolation",
+  isolationNetwork: "werft.isolation-network",
   /** Which control host owns the container; two installations may share a daemon. */
   installation: "werft.installation",
   /**
@@ -1830,6 +1832,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         [LABELS.generation]: String(intent.generation),
         [LABELS.installation]: config.installationId,
         [LABELS.isolation]: isolationStampFor(config),
+        [LABELS.isolationNetwork]: isolationNetworkOf(config),
         ...(intent.launchSpec === null
           ? {}
           : { [LABELS.launchSpec]: intent.launchSpec }),
@@ -1977,6 +1980,7 @@ function contractVerdictOf(
     labels?.[LABELS.isolation],
     ISOLATION_CONTRACT,
     isolationStampFor(config),
+    [labels?.[LABELS.isolationNetwork], isolationNetworkOf(config)],
   );
 }
 

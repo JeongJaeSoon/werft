@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash, randomBytes } from "node:crypto";
 import {
   type ExecutionResources,
   ExecutionRoomError,
   hashWorkerToken,
+  isolationNetworkOf,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
@@ -1147,6 +1149,7 @@ describe("LocalDockerBackend.ensureExecution", () => {
       [LABELS.generation]: "1",
       [LABELS.installation]: "test-a",
       [LABELS.isolation]: isolationStampFor(configFor(docker.host)),
+      [LABELS.isolationNetwork]: isolationNetworkOf(configFor(docker.host)),
       [LABELS.managed]: "true",
       [LABELS.operationId]: "op-1",
       [LABELS.sessionId]: intent.sessionId,
@@ -1732,6 +1735,116 @@ describe("LocalDockerBackend.inspect", () => {
       settingsOnly: true,
       stale: true,
     });
+  });
+
+  // The stamp and the network label of a container built under `moved`, on
+  // a host that now runs `configFor`.
+  async function builtUnder(
+    moved: Partial<LocalDockerBackendConfig>,
+  ): Promise<LaunchIntent> {
+    const intent = intentFor();
+    const body = await createBodyOf(intent);
+    const config = { ...configFor(docker.host), ...moved };
+    body.Labels[LABELS.isolation] = isolationStampFor(config);
+    body.Labels[LABELS.isolationNetwork] = isolationNetworkOf(config);
+    docker.add(containerNameFor(intent, "test-a"), body);
+    return intent;
+  }
+
+  test.each([
+    [
+      "the egress proxy's address",
+      { egressProxyUrl: "http://egress-proxy-2:3128" },
+    ],
+    ["the egress credential port", { egressCredentialPort: 3130 }],
+  ] as const)(
+    "a container whose %s alone moved under this contract is stale for its network",
+    async (_, moved) => {
+      const intent = await builtUnder(moved);
+      const observed = await backend.inspect(intent);
+      expect(observed).toMatchObject({ networkMoved: true, stale: true });
+      expect(observed.settingsOnly).toBeUndefined();
+    },
+  );
+
+  test.each([
+    [
+      "the bucket",
+      { objectStore: { bucket: "other", region: "ap-northeast-1" } },
+    ],
+    [
+      "the region",
+      { objectStore: { bucket: "claude-sessions", region: "us-east-1" } },
+    ],
+    ["the tmpfs size", { tmpfsSizeBytes: 1 }],
+    [
+      "the workspace capacity",
+      {
+        workspaceQuota: {
+          helperImage: "worker:test",
+          inodes: QUOTA_INODES + 1,
+          mode: "enforced",
+          sizeBytes: QUOTA_BYTES * 2,
+        },
+      },
+    ],
+  ] as const)(
+    "a container whose %s alone moved is stale for its settings, and its network value is the same",
+    async (_, moved) => {
+      const intent = await builtUnder(moved);
+      const observed = await backend.inspect(intent);
+      expect(observed).toMatchObject({ settingsOnly: true, stale: true });
+      expect(observed.networkMoved).toBeUndefined();
+      expect(isolationNetworkOf({ ...configFor(docker.host), ...moved })).toBe(
+        isolationNetworkOf(configFor(docker.host)),
+      );
+    },
+  );
+
+  test("a container from before the network label, whose bucket alone moved, is stale as an older contract is", async () => {
+    // Nothing tells its moved settings from a moved proxy, so it reads as the
+    // safe side: stale with a deadline, neither settings nor network.
+    const intent = await builtUnder({
+      objectStore: { bucket: "other", region: "ap-northeast-1" },
+    });
+    const name = containerNameFor(intent, "test-a");
+    delete docker.containers.get(name)?.body.Labels[LABELS.isolationNetwork];
+    const observed = await backend.inspect(intent);
+    expect(observed).toMatchObject({ stale: true });
+    expect(observed.settingsOnly).toBeUndefined();
+    expect(observed.networkMoved).toBeUndefined();
+  });
+
+  test("a container from before the network label whose stamp is today's is current", async () => {
+    const intent = await builtUnder({});
+    const name = containerNameFor(intent, "test-a");
+    delete docker.containers.get(name)?.body.Labels[LABELS.isolationNetwork];
+    expect(await backend.inspect(intent)).not.toHaveProperty("stale");
+  });
+
+  test("the network label holds a sha256 prefix of the proxy and credential port, and nothing of the URL", async () => {
+    const body = await createBodyOf(intentFor());
+    const label = body.Labels[LABELS.isolationNetwork];
+    expect(label).toBe(
+      createHash("sha256")
+        .update(JSON.stringify(["http://egress-proxy:3128/", null, 3129]))
+        .digest("hex")
+        .slice(0, 16),
+    );
+    expect(Object.values(body.Labels).join("\n")).not.toContain("egress-proxy");
+  });
+
+  test("a proxy URL with a userinfo hashes as it does without, and the hash holds neither", () => {
+    const user = randomBytes(6).toString("hex");
+    const password = randomBytes(6).toString("hex");
+    const base = configFor(docker.host);
+    const withUserinfo = {
+      ...base,
+      egressProxyUrl: `http://${user}:${password}@egress-proxy:3128`,
+    };
+    expect(isolationNetworkOf(withUserinfo)).toBe(isolationNetworkOf(base));
+    expect(isolationNetworkOf(withUserinfo)).not.toContain(user);
+    expect(isolationNetworkOf(withUserinfo)).not.toContain(password);
   });
 
   test("a contract-5 container, whose network gives the host an address, is stale", async () => {
@@ -4245,6 +4358,7 @@ describe("LocalDockerBackend volume naming settings", () => {
         generation: LABELS.generation,
         installation: LABELS.installation,
         isolation: LABELS.isolation,
+        isolationNetwork: LABELS.isolationNetwork,
         managed: LABELS.managed,
         operationId: LABELS.operationId,
         sessionId: LABELS.sessionId,

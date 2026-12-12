@@ -5,6 +5,7 @@ import {
   type ExecutionBackendCapabilities,
   type ExecutionObservation,
   type ExecutionRef,
+  isolationNetworkOf,
   isolationVerdictOf,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
@@ -817,6 +818,10 @@ export class KubernetesBackend implements ExecutionBackend {
       pod.metadata.annotations?.[ANNOTATIONS.isolation],
       ISOLATION_CONTRACT,
       isolationStampFor(this.config, proxyAddress),
+      [
+        pod.metadata.annotations?.[ANNOTATIONS.isolationNetwork],
+        isolationNetworkOf(this.config, proxyAddress),
+      ],
     );
   }
 }

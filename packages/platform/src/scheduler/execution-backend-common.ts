@@ -78,31 +78,43 @@ export function withoutSecrets(
  * `newer` is neither: the stamp says a control host we do not know built the
  * worker, and nothing here can tell whether its network and proxy are the
  * ones this host would demand. Both adopting it and replacing it are wrong.
- * `settings` is stale too, under this very contract: only the settings it
- * was built under moved. A stamp of any other shape is `stale`. Only an
- * older contract cuts a running turn at a deadline, so a change a worker
- * must not keep running under raises the contract, not only the stamp.
+ * `settings` and `network` are stale too, under this very contract: only
+ * the settings it was built under moved, or the proxy's address or the
+ * credential port did, which a worker cannot keep running without. A moved
+ * stamp on a resource with no network fingerprint to tell the two apart is
+ * `stale`: not knowing is the safe side. So is a stamp of any other shape.
+ * Only an older contract, a moved network or a retracted image cuts a
+ * running turn at a deadline, so any other change a worker must not keep
+ * running under raises the contract, not only the stamp.
+ *
+ * `network` is the fingerprint the resource was labelled with, if any, and
+ * the one this host computes now.
  */
 export function isolationVerdictOf(
   stamp: string | undefined,
   contract: number,
   current: string,
-): "current" | "newer" | "settings" | "stale" {
+  network: readonly [labelled: string | undefined, current: string],
+): "current" | "network" | "newer" | "settings" | "stale" {
   if (stamp === undefined) return "stale";
   const version = Number(stamp.split(":")[0]);
   if (!Number.isInteger(version) || version < 1) return "stale";
   if (version > contract) return "newer";
   if (stamp === current) return "current";
-  return version === contract && /^[1-9]\d*:[0-9a-f]{16}$/.test(stamp)
-    ? "settings"
-    : "stale";
+  if (version !== contract || !/^[1-9]\d*:[0-9a-f]{16}$/.test(stamp)) {
+    return "stale";
+  }
+  const [labelled, now] = network;
+  if (labelled === undefined) return "stale";
+  return labelled === now ? "settings" : "network";
 }
 
 /** What an inspect reports of a resource's isolation verdict. */
 export function staleOf(
-  verdict: "current" | "settings" | "stale",
-): Pick<ExecutionObservation, "settingsOnly" | "stale"> {
+  verdict: "current" | "network" | "settings" | "stale",
+): Pick<ExecutionObservation, "networkMoved" | "settingsOnly" | "stale"> {
   if (verdict === "current") return {};
+  if (verdict === "network") return { networkMoved: true, stale: true };
   return verdict === "settings"
     ? { settingsOnly: true, stale: true }
     : { stale: true };

@@ -646,6 +646,7 @@ async function reconcile(
 
 type Outdated =
   | "isolation_contract"
+  | "isolation_network"
   | "isolation_settings"
   | "retracted_image"
   | "worker_limits";
@@ -653,6 +654,7 @@ type Outdated =
 /** What a worker is not left to run past its turn time for. */
 const CUT_AT_DEADLINE: ReadonlySet<Outdated> = new Set([
   "isolation_contract",
+  "isolation_network",
   "retracted_image",
 ]);
 
@@ -681,9 +683,11 @@ async function outdatedBy(
       state: observed.state,
     });
     outdated.push(
-      observed.settingsOnly === true
-        ? "isolation_settings"
-        : "isolation_contract",
+      observed.networkMoved === true
+        ? "isolation_network"
+        : observed.settingsOnly === true
+          ? "isolation_settings"
+          : "isolation_contract",
     );
     if (!execution.claimed) return outdated;
   }
@@ -725,10 +729,10 @@ async function outdatedBy(
  * turn unknown for an operator. Its worker is asked to take no
  * new turn instead, and it goes once the one it runs has ended. True when
  * the teardown may go ahead now: nothing is left open, or the deadline
- * passed first. Only an older contract or a retracted image sets one, the
- * worker's own turn time, so a host whose turn limit was lowered since does
- * not cut a longer turn short; any other reason waits for the turn however
- * long it runs. The deadline counts from the first request, also when the
+ * passed first. Only an older contract, a moved proxy address or credential
+ * port, or a retracted image sets one, the worker's own turn time, so a host
+ * whose turn limit was lowered since does not cut a longer turn short; any
+ * other reason waits for the turn however long it runs. The deadline counts from the first request, also when the
  * reason that sets it came later.
  */
 async function drained(

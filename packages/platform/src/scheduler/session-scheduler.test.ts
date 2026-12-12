@@ -966,6 +966,7 @@ class FakeBackend implements ExecutionBackend {
   staleFor = new Set<string>();
   /** Of those, the ones on this host's contract whose settings moved. */
   settingsOnlyFor = new Set<string>();
+  networkMovedFor = new Set<string>();
   /** Session ids whose replacement the provider says it could not create. */
   refuseReplacementFor = new Set<string>();
   mismatchTerminateFor = new Set<string>();
@@ -1143,6 +1144,7 @@ class FakeBackend implements ExecutionBackend {
       ...(container.exited ? (container.failure ?? { exitCode: 0 }) : {}),
       ...(this.staleFor.has(nameOf(ref)) ? { stale: true } : {}),
       ...(this.settingsOnlyFor.has(nameOf(ref)) ? { settingsOnly: true } : {}),
+      ...(this.networkMovedFor.has(nameOf(ref)) ? { networkMoved: true } : {}),
       // Labelled the way the real backend labels: from the nonce it was
       // created with, and nothing on a hand-seeded container.
       credentialFingerprint: fingerprintOf(container.nonce),
@@ -2722,11 +2724,12 @@ describe("runScheduler", () => {
     );
 
     test.each([
-      ["an older isolation contract", true, undefined],
-      ["a retracted image", false, "sha256:worker:previous"],
+      ["an older isolation contract", true, false, undefined],
+      ["a moved proxy address or credential port", true, true, undefined],
+      ["a retracted image", false, false, "sha256:worker:previous"],
     ] as const)(
       "a claimed launch on %s is cut once its own turn time and 5 minutes have passed",
-      async (_, stale, image) => {
+      async (_, stale, networkMoved, image) => {
         const { backend, records, run, store } = harness(10, {
           resources: current,
           retractedImages: RETRACTED,
@@ -2737,6 +2740,7 @@ describe("runScheduler", () => {
           resources: current,
         });
         if (stale) backend.staleFor.add("exec-1#1");
+        if (networkMoved) backend.networkMovedFor.add("exec-1#1");
         store.busySessions.add(sessionId);
         expect((await run()).draining).toEqual([ref]);
 
@@ -2806,6 +2810,50 @@ describe("runScheduler", () => {
           reasons,
           session_id: sessionId,
         });
+      },
+    );
+
+    test.each([
+      [
+        "a moved proxy address or credential port",
+        "isolation_network",
+        900_000,
+      ],
+      ["settings such as a capacity alone", "isolation_settings", null],
+    ] as const)(
+      "the draining line of a launch on %s names that reason and its deadline, and no address",
+      async (_, reason, deadlineMs) => {
+        const { backend, records, run, store } = harness(10, {
+          resources: current,
+        });
+        const { sessionId } = running(store, backend, {
+          claimed: true,
+          resources: current,
+        });
+        backend.staleFor.add("exec-1#1");
+        if (reason === "isolation_network") {
+          backend.networkMovedFor.add("exec-1#1");
+        } else {
+          backend.settingsOnlyFor.add("exec-1#1");
+        }
+        store.busySessions.add(sessionId);
+        await run();
+        store.elapse(899_999);
+        await run();
+        const lines = records.filter((r) =>
+          r.message.startsWith("Claimed execution draining"),
+        );
+        expect(lines.map((r) => r.fields)).toEqual(
+          [0, 899_999].map((drainingFor) => ({
+            deadline_ms: deadlineMs,
+            draining_for_ms: drainingFor,
+            execution_id: "exec-1",
+            generation: 1,
+            reasons: [reason],
+            session_id: sessionId,
+          })),
+        );
+        expect(JSON.stringify(records)).not.toContain("://");
       },
     );
 

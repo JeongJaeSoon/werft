@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   isolationVerdictOf,
   LOG_TAIL_READ_BYTES,
@@ -8,10 +8,12 @@ import {
   withoutSecrets,
   workerEnvironmentTail,
 } from "./execution-backend-common.ts";
+import { isolationNetworkOf } from "./ports/execution-backend.ts";
 
 test("only a stamp made for this contract with other settings reads as settings that moved; no stamp, or any other, as an older contract", () => {
   const current = `7:${randomBytes(8).toString("hex")}`;
   const other = randomBytes(8).toString("hex");
+  const network = randomBytes(8).toString("hex");
   const verdicts = [
     undefined,
     "x:ab",
@@ -22,7 +24,7 @@ test("only a stamp made for this contract with other settings reads as settings 
     `7:${other}`,
     current,
     `8:${other}`,
-  ].map((stamp) => isolationVerdictOf(stamp, 7, current));
+  ].map((stamp) => isolationVerdictOf(stamp, 7, current, [network, network]));
   expect(verdicts).toEqual([
     "stale",
     "stale",
@@ -35,8 +37,75 @@ test("only a stamp made for this contract with other settings reads as settings 
     "newer",
   ]);
   expect(
-    (["current", "settings", "stale"] as const).map((v) => staleOf(v)),
-  ).toEqual([{}, { settingsOnly: true, stale: true }, { stale: true }]);
+    (["current", "network", "settings", "stale"] as const).map((v) =>
+      staleOf(v),
+    ),
+  ).toEqual([
+    {},
+    { networkMoved: true, stale: true },
+    { settingsOnly: true, stale: true },
+    { stale: true },
+  ]);
+});
+
+test("a moved stamp reads as a moved network when the proxy's fingerprint moved with it, as settings when it did not, and as an older contract when the resource has none", () => {
+  const current = `7:${randomBytes(8).toString("hex")}`;
+  const moved = `7:${randomBytes(8).toString("hex")}`;
+  const network = randomBytes(8).toString("hex");
+  const otherNetwork = randomBytes(8).toString("hex");
+  const verdictOf = (labelled: string | undefined) =>
+    isolationVerdictOf(moved, 7, current, [labelled, network]);
+  expect(verdictOf(otherNetwork)).toBe("network");
+  expect(verdictOf(network)).toBe("settings");
+  expect(verdictOf(undefined)).toBe("stale");
+  // A label that is no fingerprint of ours is a network that moved, not a pass.
+  expect(verdictOf("")).toBe("network");
+  // A stamp that did not move is current whatever the label says.
+  expect(isolationVerdictOf(current, 7, current, [undefined, network])).toBe(
+    "current",
+  );
+  // An older contract is an older contract, labelled or not.
+  expect(
+    isolationVerdictOf(`6:${randomBytes(8).toString("hex")}`, 7, current, [
+      otherNetwork,
+      network,
+    ]),
+  ).toBe("stale");
+});
+
+test("the network fingerprint is a sha256 prefix of the proxy URL without its userinfo, the address and the credential port", () => {
+  const host = `proxy-${randomBytes(4).toString("hex")}.test`;
+  const user = randomBytes(6).toString("hex");
+  const password = randomBytes(6).toString("hex");
+  const plain = {
+    egressCredentialPort: 8081,
+    egressProxyUrl: `http://${host}:3128`,
+  };
+  const expected = createHash("sha256")
+    .update(JSON.stringify([`http://${host}:3128/`, "10.0.0.1", 8081]))
+    .digest("hex")
+    .slice(0, 16);
+  expect(isolationNetworkOf(plain, "10.0.0.1")).toBe(expected);
+  const withUserinfo = isolationNetworkOf(
+    {
+      ...plain,
+      egressProxyUrl: `http://${user}:${password}@${host}:3128`,
+    },
+    "10.0.0.1",
+  );
+  expect(withUserinfo).toBe(expected);
+  expect(withUserinfo).toMatch(/^[0-9a-f]{16}$/);
+  // What does move it: the host, the address, the port.
+  const moved = [
+    isolationNetworkOf(
+      { ...plain, egressProxyUrl: `http://other-${host}:3128` },
+      "10.0.0.1",
+    ),
+    isolationNetworkOf(plain, "10.0.0.2"),
+    isolationNetworkOf(plain),
+    isolationNetworkOf({ ...plain, egressCredentialPort: 8082 }, "10.0.0.1"),
+  ];
+  expect(new Set([expected, ...moved]).size).toBe(5);
 });
 
 const bytes = (text: string) => new TextEncoder().encode(text);
