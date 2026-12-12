@@ -146,7 +146,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.form.pending": "追加しています…",
   "networkAccess.plaintext":
     "このポートは暗号化されていない接続によく使われます。やり取りする内容が保護されない場合があります。",
-  "networkAccess.private.title": "プライベートアドレスを許可しますか?",
+  "networkAccess.private.title": "プライベートアドレスを許可しますか？",
   "networkAccess.private.body":
     "このアドレスはプライベートネットワークのアドレスです。許可すると、このエージェントは内部ネットワーク上のこのアドレスに接続できます。",
   "networkAccess.private.confirm": "プライベートアドレスを許可",

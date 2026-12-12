@@ -343,6 +343,24 @@ describe("허용 주소 화면", () => {
     expect(within(dialog).queryByText(warning)).toBe(null);
   });
 
+  test("평문 포트 경고는 21, 23, 25, 80, 110, 143, 8080 일곱 곳에서 모두 보이고 그 밖에서는 보이지 않는다", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, dialog } = await openForm();
+    const warning =
+      "이 포트는 암호화되지 않은 연결에 자주 쓰입니다. 주고받는 내용이 보호되지 않을 수 있습니다.";
+    const port = within(dialog).getByLabelText("포트") as HTMLInputElement;
+    for (const plain of ["21", "23", "25", "80", "110", "143", "8080"]) {
+      await user.clear(port);
+      await user.type(port, plain);
+      expect(within(dialog).queryByText(warning)).not.toBe(null);
+    }
+    for (const other of ["22", "443", "993", "8443"]) {
+      await user.clear(port);
+      await user.type(port, other);
+      expect(within(dialog).queryByText(warning)).toBe(null);
+    }
+  });
+
   test("더하기 창을 취소로 닫으면 연 버튼으로 초점이 돌아온다", async () => {
     renderAt(PAGE, routes([]));
     const { user, dialog } = await openForm();
