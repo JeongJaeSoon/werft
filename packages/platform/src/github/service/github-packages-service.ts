@@ -129,6 +129,7 @@ export function createGitHubPackagesService(deps: {
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
           "GitHub could not be asked about the token; try again",
+          { afterSeconds: 5 },
         );
       }
       if (verified.outcome === "rejected") {
