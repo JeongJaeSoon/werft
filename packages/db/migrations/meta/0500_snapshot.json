@@ -1,5 +1,5 @@
 {
-  "id": "a1a96488-8274-40fb-9562-f74cb64e2fc7",
+  "id": "3ce98eb0-bd9f-4704-a235-33a1a6966c4d",
   "prevId": "38aaf368-9639-4bd5-bbf5-2806b3847964",
   "version": "7",
   "dialect": "postgresql",
@@ -7732,12 +7732,6 @@
         "requeued_at": {
           "name": "requeued_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trace_context": {
-          "name": "trace_context",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -16940,6 +16934,13 @@
           "notNull": true,
           "default": 0
         },
+        "token_pause_base": {
+          "name": "token_pause_base",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "input_announced": {
           "name": "input_announced",
           "type": "boolean",
@@ -17372,7 +17373,7 @@
         },
         "sessions_pause_reason_check": {
           "name": "sessions_pause_reason_check",
-          "value": "\"sessions\".\"pause_reason\" IS NULL OR (\"sessions\".\"pause_reason\" IN ('awaiting_input', 'emergency_stopped') AND \"sessions\".\"admission_state\" IN ('pausing', 'paused'))"
+          "value": "\"sessions\".\"pause_reason\" IS NULL OR (\"sessions\".\"pause_reason\" IN ('awaiting_input', 'emergency_stopped', 'heavy_token_use') AND \"sessions\".\"admission_state\" IN ('pausing', 'paused'))"
         },
         "sessions_channel_check": {
           "name": "sessions_channel_check",
@@ -24211,12 +24212,6 @@
         "answer_wait_until": {
           "name": "answer_wait_until",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trace_context": {
-          "name": "trace_context",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
