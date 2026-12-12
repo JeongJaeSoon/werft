@@ -184,6 +184,8 @@ import {
   listCredentialBindingsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  listEgressDenialSummariesQuerySchema,
+  listEgressDenialSummariesResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
   listInvitesResponseSchema,
@@ -519,6 +521,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
+  ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListDmTopicsQuery: listDmTopicsQuerySchema,
   ReadDmTopicQuery: readDmTopicQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
@@ -698,6 +701,7 @@ const responseComponents = {
   SessionGitHubAttribution: sessionGitHubAttributionSchema,
   ListSessionGitHubRefusalsResponse: listSessionGitHubRefusalsResponseSchema,
   ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
+  ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
   ListSessionAchievementsResponse: listSessionAchievementsResponseSchema,
   RejudgeSessionResponse: rejudgeSessionResponseSchema,
@@ -1339,6 +1343,16 @@ const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
+const EGRESS_DENIAL_LINES =
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Only the host and port are kept, never a path. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
+const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
+  agent_id: EXAMPLE_AGENT_ID,
+  host: "api.example.com",
+  port: 443,
+  first_denied_at: "2026-12-08T09:12:44.000Z",
+  last_denied_at: "2026-12-11T02:40:05.000Z",
+  denied_turns: 3,
+};
 const EXAMPLE_EGRESS_DESTINATION_ID = "3e7b1c90-4d2a-4f6e-9a58-c0d1e2f3a4b5";
 const EXAMPLE_EGRESS_DESTINATION = {
   id: EXAMPLE_EGRESS_DESTINATION_ID,
@@ -6854,6 +6868,58 @@ export const API_ROUTE_DECLARATIONS = [
       example: { items: [EXAMPLE_EGRESS_DESTINATION] },
     },
     errors: [401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-destinations",
+    operationId: "listAgentEgressDestinations",
+    tag: "Agents",
+    summary: "Network access: the allowed addresses that apply to the agent",
+    description:
+      "The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "EgressDestinationList",
+      description: "The addresses that apply to the agent.",
+      example: { items: [EXAMPLE_EGRESS_DESTINATION] },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-denials",
+    operationId: "listWorkspaceEgressDenials",
+    tag: "Workspace settings",
+    summary: "Network access: the destinations the egress proxy refused",
+    description: `The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: \`agent_id\` (null for sessions without an agent), \`first_denied_at\`, \`last_denied_at\` and \`denied_turns\`, the turns it was refused in (each turn and destination counts once, however often within it). ${EGRESS_DENIAL_LINES} Owners and admins (\`egress_denial.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressDenialSummariesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressDenialSummariesResponse",
+      description: "A page of the workspace's refused destinations.",
+      example: { items: [EXAMPLE_EGRESS_DENIAL_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-denials",
+    operationId: "listAgentEgressDenials",
+    tag: "Agents",
+    summary:
+      "Network access: the destinations the egress proxy refused the agent",
+    description: `The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. ${EGRESS_DENIAL_LINES} Owners, admins and the agent's admins (\`egress_denial.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressDenialSummariesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressDenialSummariesResponse",
+      description: "A page of the agent's refused destinations.",
+      example: { items: [EXAMPLE_EGRESS_DENIAL_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
   },
   {
     method: "post",
