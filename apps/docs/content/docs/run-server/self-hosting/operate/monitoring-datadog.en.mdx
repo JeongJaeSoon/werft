@@ -55,7 +55,7 @@ The Agent mounts the Docker socket and the container log directory read-only and
 
 ## Signals and initial monitors
 
-The original record of the structured logger is `timestamp`, `level`, the machine-readable `event`, the human-readable `message`, the optional `fields`, and context (`session_id` and so on). The log pipeline parses the JSON and uses `message` as a fallback only when an older record has no `event`. Detailed values are under `fields.*`. The metric names in the queries are the names made by [`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json) and the PostgreSQL custom queries.
+The original record of the structured logger is `timestamp`, `level`, the machine-readable `event`, the human-readable `message`, the optional `fields`, and context (`session_id` and so on). Worker and egress-proxy lines have the same shape, with the Werft `version` the image was built as after `level`. The log pipeline parses the JSON and uses `message` as a fallback only when an older record has no `event`. Detailed values are under `fields.*`. The metric names in the queries are the names made by [`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json) and the PostgreSQL custom queries.
 
 | Risk | Current signal (log event and fields, DB query, readyz) | Datadog monitor (query, threshold, window) | Runbook on alert | Instrumentation gap |
 | --- | --- | --- | --- | --- |

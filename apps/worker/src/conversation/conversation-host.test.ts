@@ -159,7 +159,7 @@ function harness(options: {
       lines
         .map((line) => JSON.parse(line))
         .filter((line) => line.event === "conversation_turn.started")
-        .map((line) => line.in_flight),
+        .map((line) => line.fields.in_flight),
   };
 }
 
@@ -297,9 +297,11 @@ describe("ConversationHost", () => {
       .find((entry) => entry.event === "conversation_runtime.poll_refused");
     expect(line).toMatchObject({
       level: "error",
-      status: 401,
-      code: "UNAUTHORIZED",
-      action: "permanent error, exiting",
+      fields: {
+        status: 401,
+        code: "UNAUTHORIZED",
+        action: "permanent error, exiting",
+      },
     });
     expect(h.sessions.size).toBe(0);
     expect(h.events()).not.toContain("conversation_runtime.poll_failed");
@@ -377,11 +379,9 @@ describe("ConversationHost", () => {
     expect(JSON.parse(lines[0] as string)).toMatchObject({
       level: "error",
       event: "conversation_runtime.exited",
-      reason: "영구 오류라 종료",
-      status: 403,
-      code: "FORBIDDEN",
+      fields: { reason: "영구 오류라 종료", status: 403, code: "FORBIDDEN" },
     });
-    expect(JSON.parse(lines[0] as string).stack).toContain("Error");
+    expect(JSON.parse(lines[0] as string).fields.stack).toContain("Error");
   });
 
   test("a poll that failed the way an outage does is asked again: 429, 5xx, a lost socket and an unknown error", async () => {
@@ -469,7 +469,8 @@ describe("ConversationHost", () => {
     expect(
       h.lines
         .map((line) => JSON.parse(line))
-        .find((line) => line.event === "conversation_turn.reported")?.reported,
+        .find((line) => line.event === "conversation_turn.reported")?.fields
+        .reported,
     ).toBe("refused");
   });
 

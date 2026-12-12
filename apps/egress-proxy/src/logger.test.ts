@@ -40,6 +40,46 @@ describe("the proxy's log", () => {
     });
   });
 
+  test("writes an Error given as the error field as the record's masked error", () => {
+    const failure = () =>
+      Object.assign(new TypeError("connect refused for Bearer abc123"), {
+        code: "ECONNREFUSED",
+      });
+    const lineAt = (level: "info" | "debug") => {
+      const lines: string[] = [];
+      createProxyLogger(level, (line) => lines.push(line)).error(
+        "proxy.probe",
+        { error: failure(), host: "fake-git" },
+      );
+      return lines;
+    };
+
+    const info = lineAt("info");
+    const record = JSON.parse(info[0] ?? "{}");
+    expect(record.error).toEqual({
+      kind: "TypeError",
+      message: "connect refused for Bearer [REDACTED]",
+      code: "ECONNREFUSED",
+    });
+    expect(record.fields).toEqual({ host: "fake-git" });
+    expect(info.join("\n")).not.toContain("abc123");
+
+    const debug = JSON.parse(lineAt("debug")[0] ?? "{}");
+    expect(debug.error.stack).toContain("TypeError");
+    expect(JSON.stringify(debug)).not.toContain("abc123");
+  });
+
+  test("a string error stays under fields", () => {
+    const lines: string[] = [];
+    createProxyLogger("info", (line) => lines.push(line)).warn("proxy.probe", {
+      error: "refused",
+    });
+
+    const record = JSON.parse(lines[0] ?? "{}");
+    expect(record.fields).toEqual({ error: "refused" });
+    expect(record).not.toHaveProperty("error");
+  });
+
   test("still leaves out what is below its level", () => {
     const lines: string[] = [];
     const logger = createProxyLogger("warn", (line) => lines.push(line));

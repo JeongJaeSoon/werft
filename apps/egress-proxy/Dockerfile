@@ -32,9 +32,10 @@ RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-pa
 USER 1000:1000
 ENV NODE_ENV=production
 # The Werft version this image is (images.yml: a release tag or a commit) as
-# its version label, not the bun base image's. After every RUN, so a new
-# commit misses no cached layer.
+# its version label, not the bun base image's, and as the `version` of every
+# log line. After every RUN, so a new commit misses no cached layer.
 ARG WERFT_VERSION=
+ENV WERFT_VERSION=${WERFT_VERSION}
 LABEL org.opencontainers.image.version=${WERFT_VERSION:-0.0.0-unknown}
 EXPOSE 3128
 CMD ["bun", "run", "src/main.ts"]
