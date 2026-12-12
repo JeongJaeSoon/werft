@@ -882,6 +882,18 @@ test("a try a runtime holds whose mention was told it runs late is named for the
     line: MENTION_LATE_NOTICE_KEY_PREFIX,
   });
   await lineOf(answered.turn, conversationReplyDedupeKey(answered.turn));
+  // Decided to say nothing: no line of it goes out, yet it was picked up.
+  const silent = await tryOf({
+    ageMs: 300_000,
+    state: "leased",
+    line: MENTION_LATE_NOTICE_KEY_PREFIX,
+  });
+  await client.query(
+    `UPDATE conversation_turns
+       SET state = 'decided', decision = 'no_reply', ended_at = now()
+     WHERE id = $1`,
+    [silent.turn],
+  );
 
   expect(await retriesOf().takenAfterLate(10)).toEqual([taken.turn]);
 });
