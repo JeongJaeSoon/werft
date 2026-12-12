@@ -993,7 +993,7 @@ describe("API key", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "키 만들기" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "내가 가진 것보다 많은 권한을 키에 줄 수 없습니다.",
+      "발급하는 사람이 지금 가진 권한보다 넓은 key는 만들 수 없고, 에이전트 key는 승인 권한을 갖지 못합니다 — scope를 줄여 다시 발급하세요.",
     );
   });
 

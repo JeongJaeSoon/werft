@@ -50,7 +50,7 @@ import {
   strangersIn,
   workerNetworkProblem,
 } from "./network-checks.ts";
-import { addressPoolRoomError, assertNetworkRoom } from "./network-room.ts";
+import { addressPoolRoomError, NetworkRoom } from "./network-room.ts";
 import {
   applyInodeLimit,
   removeStrayInodeHelpers,
@@ -472,6 +472,7 @@ export class LocalDockerBackend implements ExecutionBackend {
    * by the next process rather than from a note this one left.
    */
   private readonly replacementWorkspaces = new Map<string, string>();
+  private readonly room: NetworkRoom;
 
   constructor(config: LocalDockerBackendConfig, client?: DockerClient) {
     this.config = validateLocalDockerConfig(config);
@@ -480,6 +481,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       new DockerClient(config.dockerHost, config.apiVersion, {
         timeoutMs: config.requestTimeoutMs,
       });
+    this.room = new NetworkRoom(this.client, this.config);
   }
 
   capabilities(): ExecutionBackendCapabilities {
@@ -664,22 +666,16 @@ export class LocalDockerBackend implements ExecutionBackend {
     // resolves need not be the same one. Creating from the id that was
     // actually inspected closes that window.
     const image = await this.inspectedImage(intent.image);
-    // Before the volume, so a launch that has to wait leaves nothing behind.
-    await assertNetworkRoom(this.client, intent, {
-      name: networkNameFor(
+    // Room first, so a launch that has to wait leaves nothing behind; the
+    // volume, then the network.
+    const { network, volume } = await this.room.enter(intent, async () => ({
+      volume: await this.ensureWorkspaceVolume(intent.sessionId),
+      network: await this.ensureWorkerNetwork(
         intent,
-        this.config.installationId,
-        this.config.sharedNetwork,
+        proxy,
+        await this.launchedContainer(intent),
       ),
-      installation: this.config.installationId,
-      limit: this.config.networkLimit,
-    });
-    const volume = await this.ensureWorkspaceVolume(intent.sessionId);
-    const network = await this.ensureWorkerNetwork(
-      intent,
-      proxy,
-      await this.launchedContainer(intent),
-    );
+    }));
     // Two passes at most. The second is the one that follows a lost create
     // race, and it judges the winner by the same rules — a container that
     // appeared out of a race is not more trustworthy than one that was

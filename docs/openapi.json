@@ -49426,6 +49426,7 @@
                               "type": "string",
                               "enum": [
                                 "started",
+                                "ignored",
                                 "expired",
                                 "completed",
                                 "failed"
@@ -49488,6 +49489,7 @@
                       "type": "string",
                       "enum": [
                         "started",
+                        "ignored",
                         "expired",
                         "completed",
                         "failed"
@@ -50467,6 +50469,7 @@
                         "type": "string",
                         "enum": [
                           "started",
+                          "ignored",
                           "expired",
                           "completed",
                           "failed"

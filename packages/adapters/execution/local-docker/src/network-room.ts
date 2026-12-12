@@ -1,6 +1,47 @@
 import { type ExecutionRef, ExecutionRoomError } from "@werft-ai/platform";
-import { LABELS } from "./backend.ts";
+import { LABELS, networkNameFor } from "./backend.ts";
+import type { LocalDockerBackendConfig } from "./config.ts";
 import { DockerApiError, type DockerClient } from "./docker-client.ts";
+
+type RoomClient = Pick<DockerClient, "inspectNetwork" | "listNetworks">;
+type RoomConfig = Pick<
+  LocalDockerBackendConfig,
+  "installationId" | "networkLimit" | "sharedNetwork"
+>;
+
+/**
+ * A backend's way through `assertNetworkRoom`. With `networkLimit` set, one
+ * launch at a time goes from the check to `build` having created its
+ * network: the scheduler sends several launches at once, and two that both
+ * counted before either created would both be let in on one count. Without
+ * it nothing is counted and nothing waits.
+ */
+export class NetworkRoom {
+  private last: Promise<unknown> = Promise.resolve();
+  private readonly client: RoomClient;
+  private readonly config: RoomConfig;
+
+  constructor(client: RoomClient, config: RoomConfig) {
+    this.client = client;
+    this.config = config;
+  }
+
+  enter<T>(ref: ExecutionRef, build: () => Promise<T>): Promise<T> {
+    const { installationId, networkLimit, sharedNetwork } = this.config;
+    const turn = async () => {
+      await assertNetworkRoom(this.client, ref, {
+        name: networkNameFor(ref, installationId, sharedNetwork),
+        installation: installationId,
+        limit: networkLimit,
+      });
+      return build();
+    };
+    if (networkLimit === undefined) return turn();
+    const built = this.last.then(turn);
+    this.last = built.catch(() => undefined);
+    return built;
+  }
+}
 
 /**
  * The daemon's words for a network create that found every predefined
@@ -36,7 +77,8 @@ export function addressPoolRoomError(
  * `limit` worker networks, of any installation. Every one is a bridge the
  * daemon (on macOS, its VM's vmnet too) sets up and tears down, and a daemon
  * fed them faster than it removes them stops answering. One that is already
- * there — a replacement coming back to it — costs nothing more. Only checked
+ * there — a replacement coming back to it — costs nothing more. A host
+ * takes its launches through it one at a time (`NetworkRoom`). Only checked
  * here, so two hosts on one daemon can each pass it before either creates:
  * the ceiling may be passed by as many hosts as share it, never by one. The
  * reason says how many are this installation's, so an operator can tell a

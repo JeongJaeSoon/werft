@@ -262,6 +262,8 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.tools.title": "도구 권한",
   "agentCard.forbiddenMcp":
     "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+  "agentCard.unsupportedCapability":
+    "카드 모델을 이 연결이 제공하지 않거나, 연결이 켜져 있지 않거나, 이 연결을 돌릴 런타임이 없습니다.",
   "agentWorkspaceMcp.tools.list": "{name}의 도구",
   "agentWorkspaceMcp.tools.hint":
     "에이전트에서는 막기만 더할 수 있습니다. 워크스페이스에서 막은 도구는 어드민이 설정 > MCP 서버에서 허용합니다.",
@@ -543,6 +545,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.tools.title": "Tool access",
   "agentCard.forbiddenMcp":
     "A card cannot block MCP tools. In Settings > MCP servers, open the server and block each tool under Tool access.",
+  "agentCard.unsupportedCapability":
+    "The connection does not offer the card's model, the connection is not enabled, or no runtime serves it.",
   "agentWorkspaceMcp.tools.list": "Tools of {name}",
   "agentWorkspaceMcp.tools.hint":
     "An agent can only add blocks. A tool the workspace blocks is allowed by an admin in Settings > MCP servers.",
@@ -826,6 +830,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.tools.title": "ツールの権限",
   "agentCard.forbiddenMcp":
     "カードでは MCP ツールをブロックできません。設定 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
+  "agentCard.unsupportedCapability":
+    "カードのモデルをこの接続が提供していないか、接続が有効でないか、この接続を動かすランタイムがありません。",
   "agentWorkspaceMcp.tools.list": "{name} のツール",
   "agentWorkspaceMcp.tools.hint":
     "エージェントではブロックを足すことだけができます。ワークスペースでブロックしたツールは、管理者が設定 > MCP サーバーで許可します。",

@@ -52,7 +52,9 @@ export function agentRefusal(
     });
   if (namesIssue(error, FORBIDDEN_MCP_ISSUE))
     return t("agentCard.forbiddenMcp");
-  if (error.code === "UNSUPPORTED_CAPABILITY" || error.code === "BAD_REQUEST")
+  if (error.code === "UNSUPPORTED_CAPABILITY")
+    return `${t("agentCard.unsupportedCapability")} ${error.message}`;
+  if (error.code === "BAD_REQUEST")
     return `${t(errorKey(error.code))} ${error.message}`;
   return t(errorKey(error.code));
 }
