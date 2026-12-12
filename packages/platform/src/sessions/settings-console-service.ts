@@ -539,7 +539,7 @@ export function createSettingsConsoleService(deps: {
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
           `${id}'s credential is not resolved on this server yet; try again`,
-          undefined,
+          { afterSeconds: 5 },
           { reason_code: "credential_unresolved" },
         );
       }

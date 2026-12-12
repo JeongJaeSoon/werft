@@ -105,6 +105,7 @@ export {
   createPostgresTaskProposalStore,
   taskProposalStateOfTurn,
   turnProposal,
+  withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

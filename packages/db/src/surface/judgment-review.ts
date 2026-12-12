@@ -32,6 +32,7 @@ type ProposalColumns = {
   effect: StoredTaskProposal["effect"];
   state: StoredTaskProposal["state"];
   task_closed_reason: StoredTaskProposal["taskClosedReason"];
+  unanswered: boolean;
 };
 
 // A voided record has no result to show: its decision went with the message it
@@ -196,6 +197,7 @@ export function createPostgresJudgmentReviewStore(
             effect: row.proposal.effect,
             state: row.proposal.state,
             taskClosedReason: row.proposal.task_closed_reason,
+            unanswered: row.proposal.unanswered,
           },
           judgedAt: row.judgedAt,
         });
@@ -207,19 +209,22 @@ export function createPostgresJudgmentReviewStore(
       const rows = rowsOf<{
         state: TaskProposalTallyRow["state"];
         task_closed_reason: TaskProposalTallyRow["taskClosedReason"];
+        unanswered: boolean;
         count: number;
       }>(
         await db.execute(sql`
           SELECT proposal.state, proposal.task_closed_reason,
-            count(*)::int AS count
+            proposal.unanswered, count(*)::int AS count
           FROM ${conversationJudgments}
           CROSS JOIN LATERAL ${turnProposal(sql`${conversationJudgments.turnId}`)} proposal
           WHERE ${judged(input)} AND proposal.state IS NOT NULL
-          GROUP BY proposal.state, proposal.task_closed_reason`),
+          GROUP BY proposal.state, proposal.task_closed_reason,
+            proposal.unanswered`),
       );
       return rows.map((row) => ({
         state: row.state,
         taskClosedReason: row.task_closed_reason,
+        unanswered: row.unanswered,
         count: Number(row.count),
       }));
     },

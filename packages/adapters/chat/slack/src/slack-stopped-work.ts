@@ -134,6 +134,9 @@ export function stoppedWorkNotice(stopped: StoppedWork): SlackNoticeMessage {
   if (stopped.pauseReason === "emergency_stopped") {
     return "workPausedEmergencyStop";
   }
+  if (stopped.pauseReason === "heavy_token_use") {
+    return "workPausedHeavyTokenUse";
+  }
   return "workPaused";
 }
 
@@ -164,8 +167,10 @@ export function stoppedWorkLocale(stopped: StoppedWork): {
  * none is a turn but a `resume` that takes and a `take`. `resume`: the
  * session's resume is asked for whoever called, and one it refuses (no right
  * to control it, nothing to restore) is `tell_alone`. `take`: the work is
- * parked for a person's answer and the call is kept as its turn, run once
- * the answer carries the work on. The one place the branches are.
+ * parked for a person's answer, or paused for heavy token use, and the call
+ * is kept as its turn: a person's wakes a park whose requests all lapsed and
+ * a token pause within the session's limits, a bot's wakes neither, and the
+ * session judges which. The one place the branches are.
  */
 export type StoppedWorkHandling =
   | "resume"
@@ -187,7 +192,9 @@ export function stoppedWorkHandling(post: {
   // unsaid once the channel is on again.
   if (post.emergencyStopHolds) return "nothing";
   // Set only while the work is pausing or paused.
-  const parked = post.pauseReason === "awaiting_input";
+  const parked =
+    post.pauseReason === "awaiting_input" ||
+    post.pauseReason === "heavy_token_use";
   // A bot reads no line and resumes nothing.
   if (post.fromBot) return parked && post.called ? "take" : "nothing";
   if (!post.called) return "tell_thread";
@@ -199,12 +206,52 @@ export function stoppedWorkHandling(post: {
 
 /**
  * The thread line's once-key: one line a stop (`episode`) for its kind, so a
- * stop and a pause in one episode each have theirs.
+ * stop and a pause in one episode each have theirs. `held`: the line a call
+ * the session's limits hold gets (stoppedWorkKeptNotice).
  */
 export function stoppedWorkLineKey(
   place: { installationId: string; surfaceRef: string; sessionId: string },
   episode: string,
-  kind: "stopped" | "paused",
+  kind: "stopped" | "paused" | "held",
 ): string {
   return `${place.installationId}:${place.surfaceRef}:stopped_work:${place.sessionId}:${episode}:${kind}`;
+}
+
+/**
+ * The line a person's call kept as the turn of paused work gets, to them
+ * alone, by what the session said of it (`appended`), with its once-key;
+ * null for none. Parked for an answer: told it was kept, once a post. Paused
+ * for heavy token use: told nothing when the call woke the work, or when it
+ * only waits (the pause still drains, the workspace is reclaimed, or a
+ * server older than `held_by` took it); held past the session's limits, told
+ * why, once a pause in the thread, however often it is called again. The
+ * one place it is chosen.
+ */
+export function stoppedWorkKeptNotice(
+  stopped: Pick<StoppedWork, "pauseReason" | "episode">,
+  appended: {
+    resumed?: true | undefined;
+    held_by?: "session_limit" | undefined;
+  },
+  post: {
+    installationId: string;
+    surfaceRef: string;
+    sessionId: string;
+    slackUserId: string;
+    ts: string;
+  },
+): { message: SlackNoticeMessage; onceKey: string } | null {
+  if (appended.resumed) return null;
+  if (stopped.pauseReason !== "heavy_token_use") {
+    return {
+      message: "workPausedInputHeld",
+      onceKey: `${post.installationId}:${post.surfaceRef}:${post.slackUserId}:stopped_work:${post.ts}`,
+    };
+  }
+  return appended.held_by === "session_limit"
+    ? {
+        message: "workPausedOverBudget",
+        onceKey: stoppedWorkLineKey(post, stopped.episode, "held"),
+      }
+    : null;
 }

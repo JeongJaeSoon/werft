@@ -55,6 +55,16 @@ export type UnknownPriceUsageRecord = {
   tokens: number;
 };
 
+/**
+ * The calls marked as set to nothing by the operator (`admin_zeroed`) among
+ * the sessions' calls their token count adds up; a conversation call keeps
+ * its mark but is not counted. Each model is the one the request named,
+ * most tokens first.
+ */
+export type AdminZeroedUsageRecord = UnknownPriceUsageRecord & {
+  models: (UnknownPriceUsageRecord & { model: string })[];
+};
+
 /** Sessions created in [since, until), read in one statement. */
 export type UsageSummaryRecord = {
   readAt: Date;
@@ -401,6 +411,12 @@ export interface UsageReader extends LimitsReader {
       | { sessionId: string }
       | { filter: UsageTotalsFilter; period: { since: Date; until: Date } },
   ): Promise<UnknownPriceUsageRecord>;
+  /** Of the same sessions unknownPriceUsage reads, see AdminZeroedUsageRecord. */
+  adminZeroedUsage(
+    of:
+      | { sessionId: string }
+      | { filter: UsageTotalsFilter; period: { since: Date; until: Date } },
+  ): Promise<AdminZeroedUsageRecord>;
   usageOutcomes(
     filter: UsageTotalsFilter,
     period: { since: Date; until?: Date },
