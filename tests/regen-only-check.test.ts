@@ -47,6 +47,13 @@ const without = (state: State, ...paths: string[]): State =>
     Object.entries(state).filter(([path]) => !paths.includes(path)),
   );
 
+// A state value that fixture() commits as a submodule (gitlink) at that path.
+const link = (sha: string) => `gitlink:${sha}`;
+const submodule = "sub";
+const [subOld, subNew] = [randomBytes(20), randomBytes(20)].map((bytes) =>
+  bytes.toString("hex"),
+);
+
 const auth = "function f() {\n  a();\n  b();\n  c();\n  d();\n}\n";
 // Three functions with the same body, so a line moved between them keeps
 // the same three lines of context above and below.
@@ -75,6 +82,7 @@ const routes = (deleteAll = keep, readOne = keep, other = keep) =>
 const base = withApi(
   {
     "src/other.txt": "x\n",
+    [submodule]: link(subOld as string),
     "src/auth.ts": auth,
     [routesPath]: routes(),
     "src/blob.bin": "a\0b\n",
@@ -126,6 +134,8 @@ interface Case {
   main: State;
   next: State;
   dirty?: boolean;
+  /** Paths committed non-executable on the old head although they start with "#!". */
+  plainOnOld?: string[];
   pass: boolean;
   reasons: RegExp[];
 }
@@ -541,6 +551,47 @@ const cases: [string, Case][] = [
       ],
     },
   ],
+  [
+    "브랜치가 더한 파일의 mode가 두 head에서 다름 FAIL",
+    {
+      old: { ...old, "src/n.sh": "#!/bin/sh\necho\n" },
+      main: mainApi,
+      next: { ...regenerated, "src/n.sh": "#!/bin/sh\necho\n" },
+      plainOnOld: ["src/n.sh"],
+      pass: false,
+      reasons: [
+        /^src\/n\.sh: the branch's own change differs between the heads \(the added file differs between the heads\)$/,
+      ],
+    },
+  ],
+  [
+    "main이 새로 더한 파일을 새 head가 지움 FAIL",
+    {
+      main: { ...mainApi, "src/main-only.ts": "main\n" },
+      next: regenerated,
+      pass: false,
+      reasons: [
+        /^src\/main-only\.ts: the branch's own change differs between the heads \(the new head deletes a file only main adds\)$/,
+      ],
+    },
+  ],
+  [
+    "submodule 하나와 다른 사유 파일 하나가 각자 파일 단위로 나옴 FAIL",
+    {
+      old: { ...old, [submodule]: link(subNew as string) },
+      main: mainApi,
+      next: {
+        ...regenerated,
+        [submodule]: link(subNew as string),
+        "src/other.txt": "x\ny\n",
+      },
+      pass: false,
+      reasons: [
+        /^src\/other\.txt: the branch's own change differs between the heads \(replaying it onto the new base gives other bytes\)$/,
+        /^sub: the branch's own change differs between the heads \(a submodule is not judged\)$/,
+      ],
+    },
+  ],
 ];
 
 const repos: string[] = [];
@@ -548,7 +599,13 @@ afterAll(() => {
   for (const repo of repos) rmSync(repo, { recursive: true, force: true });
 });
 
-function fixture(main: State, next: State, dirty: boolean, before = old) {
+function fixture(
+  main: State,
+  next: State,
+  dirty: boolean,
+  before = old,
+  plainOnOld: string[] = [],
+) {
   const repo = mkdtempSync(join(tmpdir(), "regen-only-"));
   repos.push(repo);
   const git = (...args: string[]) => {
@@ -559,25 +616,36 @@ function fixture(main: State, next: State, dirty: boolean, before = old) {
     if (result.exitCode !== 0) throw new Error(result.stderr.toString());
     return result.stdout.toString().trim();
   };
-  const commit = (state: State, message: string) => {
+  const commit = (state: State, message: string, plain: string[] = []) => {
     for (const path of git("ls-files", "-z").split("\0").filter(Boolean)) {
-      rmSync(join(repo, path));
+      rmSync(join(repo, path), { recursive: true, force: true });
     }
+    const submodules: [string, string][] = [];
     for (const [path, content] of Object.entries(state)) {
+      const sha = content.match(/^gitlink:([0-9a-f]{40})$/)?.[1];
+      if (sha) {
+        submodules.push([path, sha]);
+        continue;
+      }
       mkdirSync(dirname(join(repo, path)), { recursive: true });
       // A file that starts with "#!" is committed executable.
       writeFileSync(join(repo, path), content, {
-        mode: content.startsWith("#!") ? 0o755 : 0o644,
+        mode: content.startsWith("#!") && !plain.includes(path) ? 0o755 : 0o644,
       });
     }
     git("add", "-A");
+    // An uninitialized submodule is an empty directory in the working tree.
+    for (const [path, sha] of submodules) {
+      git("update-index", "--add", "--cacheinfo", `160000,${sha},${path}`);
+      mkdirSync(join(repo, path), { recursive: true });
+    }
     git("commit", "-q", "--allow-empty", "-m", message);
     return git("rev-parse", "HEAD");
   };
   git("init", "-q", "-b", "main");
   commit(base, "base");
   git("switch", "-q", "-c", "pr");
-  const oldHead = commit(before, "old head");
+  const oldHead = commit(before, "old head", plainOnOld);
   git("switch", "-q", "main");
   commit(main, "main moved");
   git("switch", "-q", "pr");
@@ -591,12 +659,13 @@ function fixture(main: State, next: State, dirty: boolean, before = old) {
 describe("regen-only check", () => {
   test.each(cases)(
     "%s",
-    async (_, { old, main, next, dirty, pass, reasons }) => {
+    async (_, { old, main, next, dirty, plainOnOld, pass, reasons }) => {
       const { repo, oldHead, newHead } = fixture(
         main,
         next,
         dirty ?? false,
         old,
+        plainOnOld,
       );
       const verdict = await judge({
         cwd: repo,

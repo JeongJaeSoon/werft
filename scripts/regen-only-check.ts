@@ -8,6 +8,8 @@
 // Run from a clean checkout of the new head:
 //   bun scripts/regen-only-check.ts <old head> [<new head, default HEAD>] [--base <ref, default origin/main>]
 // Exit 0 on PASS, 1 on FAIL. Writes only temporary files for git merge-file.
+// A file the branch gives a different mode (or a submodule) fails even when
+// both heads keep it: the four modes must match and a submodule is not judged.
 // A stacked PR fails once the PR below it lands on main with a migration or
 // a file it adds (the safe side); review that push's diff by hand instead.
 
@@ -205,6 +207,8 @@ function replayProblem(
   if (!current) return "main deletes the file the branch changes";
   const present = [current, ancestor, branch, next];
   if (new Set(present.map(({ mode }) => mode)).size > 1) return "mode changes";
+  // A gitlink's "blob" is a commit in another repository.
+  if (current.mode === "160000") return "a submodule is not judged";
   const contents = present.map(({ blob }) =>
     git.bytes("cat-file", "blob", blob),
   );
