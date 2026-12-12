@@ -2270,12 +2270,30 @@ export async function impurities(
 /**
  * The view-model files R6 reads: contracts surface/, and the one in shared/
  * that every surface and the session API word a waiting request with.
+ * surface/slack/ is not read: it holds the zod contracts of what crosses to
+ * Slack. A view-model sits directly under surface/ or in a subfolder other
+ * than slack/.
  */
-export async function surfaceImpurities(repo: string): Promise<string[]> {
-  return impurities(repo, [
-    ...(await productSourcesIn(join(contractsSrc(repo), "surface"))),
+export async function surfaceViewModelFiles(repo: string): Promise<string[]> {
+  const surface = join(contractsSrc(repo), "surface");
+  return [
+    ...(await productSourcesIn(surface)).filter(
+      (file) => !slashed(relative(surface, file)).startsWith("slack/"),
+    ),
     join(contractsSrc(repo), "shared", "present-action.ts"),
-  ]);
+  ];
+}
+
+export async function surfaceImpurities(repo: string): Promise<string[]> {
+  return impurities(repo, await surfaceViewModelFiles(repo));
+}
+
+/** A `present-*` file under surface/slack/ would be a view-model R6 never reads. */
+export async function slackViewModels(repo: string): Promise<string[]> {
+  const slack = join(contractsSrc(repo), "surface", "slack");
+  return (await productSourcesIn(slack))
+    .map((file) => slashed(relative(repo, file)))
+    .filter((path) => /(^|\/)present-[^/]*$/.test(path));
 }
 
 /** R7: platform reaches outside services through a port, never `fetch`. Counts per file. */
@@ -2623,7 +2641,7 @@ const outboxKindTableHome =
   "packages/platform/src/ports/surface-outbox-store.ts";
 const outboxKindListsAllowed = new Set([
   // contracts sits under platform and cannot read its table.
-  "packages/contracts/src/access-control/slack-outbox-channel.ts",
+  "packages/contracts/src/surface/slack/slack-outbox-channel.ts",
 ]);
 
 export async function outboxKindLists(repo: string): Promise<string[]> {
@@ -5351,6 +5369,55 @@ describe("architecture", () => {
     ]);
   });
 
+  test("R6 reads present-turn-event.ts and shared/present-action.ts, so the slack/ exclusion cannot empty the list", async () => {
+    expect(
+      (await surfaceViewModelFiles(root)).map((file) =>
+        slashed(relative(root, file)),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "packages/contracts/src/surface/present-turn-event.ts",
+        "packages/contracts/src/shared/present-action.ts",
+      ]),
+    );
+  });
+
+  test("R6 skips surface/slack/ and still reads a surface/ file in another subfolder", async () => {
+    const surface = "packages/contracts/src/surface";
+    expect(
+      await inFixture(
+        {
+          [`${surface}/slack/schema.ts`]: 'import { z } from "zod";',
+          [`${surface}/view/model.ts`]: 'import { z } from "zod";',
+          [`${surface}/top.ts`]: "export const t = new Date();",
+          "packages/contracts/src/shared/present-action.ts":
+            "export const ok = 1;",
+        },
+        surfaceImpurities,
+      ),
+    ).toEqual([
+      `${surface}/top.ts -> Date`,
+      `${surface}/view/model.ts -> import zod`,
+    ]);
+  });
+
+  test("surface/slack/ holds no present-* view-model, which R6 would never read", async () => {
+    expect(await slackViewModels(root)).toEqual([]);
+    const slack = "packages/contracts/src/surface/slack";
+    expect(
+      await inFixture(
+        {
+          [`${slack}/present-notice.ts`]: "export const a = 1;",
+          [`${slack}/slack-events.ts`]: "export const b = 1;",
+          [`${slack}/deep/present-card.ts`]: "export const c = 1;",
+          "packages/contracts/src/surface/present-turn-event.ts":
+            "export const d = 1;",
+        },
+        slackViewModels,
+      ),
+    ).toEqual([`${slack}/deep/present-card.ts`, `${slack}/present-notice.ts`]);
+  });
+
   test("R7: platform calls no outside service directly, and the fetch references only shrink", async () => {
     expect(
       baselineRatchet(
@@ -5656,7 +5723,7 @@ describe("architecture", () => {
           ].join("\n"),
           "packages/adapters/chat/slack/src/sender.test.ts":
             'const notices = ["notice", "failure_notice"];',
-          "packages/contracts/src/access-control/slack-outbox-channel.ts":
+          "packages/contracts/src/surface/slack/slack-outbox-channel.ts":
             'const top = new Set(["notice", "failure_notice"]);',
         },
         outboxKindLists,

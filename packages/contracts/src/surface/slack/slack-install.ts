@@ -1,11 +1,14 @@
 import { z } from "zod";
 
 import {
+  agentIdentitySchema,
+  slackIdSchema,
+} from "../../access-control/agent-identities.ts";
+import {
   agentIdSchema,
   receiptIdSchema,
   timestampSchema,
-} from "../shared/index.ts";
-import { agentIdentitySchema, slackIdSchema } from "./agent-identities.ts";
+} from "../../shared/index.ts";
 import { slackAppSchema } from "./slack-apps.ts";
 
 /**

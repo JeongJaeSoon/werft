@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { instructionsCommitSchema } from "../agents/agents.ts";
-import { m1JudgmentsPerHourSchema } from "../agents/surfaces.ts";
+import { instructionsCommitSchema } from "../../agents/agents.ts";
+import { m1JudgmentsPerHourSchema } from "../../agents/surfaces.ts";
 import {
   taskProposalResultSchema,
   taskProposalViewSchema,
-} from "../conversations/task-proposals.ts";
+} from "../../conversations/task-proposals.ts";
 import {
   conversationJudgmentIdSchema,
   JUDGMENT_ANSWER_VALUES,
@@ -12,8 +12,8 @@ import {
   JUDGMENT_OUTCOME_VALUES,
   JUDGMENT_REASON_VALUES,
   M1_DECISION_VALUES,
-} from "../domain/conversation.ts";
-import { timestampSchema } from "../shared/index.ts";
+} from "../../domain/conversation.ts";
+import { timestampSchema } from "../../shared/index.ts";
 
 // What an agent's admins see of M1's shadow judgments in its Slack channels:
 // counts, codes, and where each judged message is, never its text.

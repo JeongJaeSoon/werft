@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { agentIdSchema } from "../shared/index.ts";
+import { agentIdSchema } from "../../shared/index.ts";
 
 /** Slack sends a modal's whole state on submit; the same bound as events. */
 export const SLACK_INTERACTIONS_BODY_MAX_BYTES = 256 * 1024;

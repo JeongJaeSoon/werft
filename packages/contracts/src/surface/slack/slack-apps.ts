@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-import { agentIdSchema, timestampSchema } from "../shared/index.ts";
-import { slackIdSchema } from "./agent-identities.ts";
+import { slackIdSchema } from "../../access-control/agent-identities.ts";
 import {
   type SECRET_PURPOSE_VALUES,
   slackSecretSummarySchema,
-} from "./slack-secrets.ts";
-import { workspaceParamsSchema } from "./workspaces.ts";
+} from "../../access-control/slack-secrets.ts";
+import { workspaceParamsSchema } from "../../access-control/workspaces.ts";
+import { agentIdSchema, timestampSchema } from "../../shared/index.ts";
 
 /**
  * The bot scopes every agent app is created with and the authorize URL asks

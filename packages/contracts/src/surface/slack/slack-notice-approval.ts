@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { conversationRolloutSchema } from "../agents/surfaces.ts";
+import { conversationRolloutSchema } from "../../agents/surfaces.ts";
 
 export const getSlackNoticeResponseSchema = z
   .object({
