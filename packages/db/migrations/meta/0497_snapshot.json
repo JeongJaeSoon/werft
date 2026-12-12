@@ -1,6 +1,6 @@
 {
-  "id": "2d0da576-30d7-4cea-a7b9-eeba99257499",
-  "prevId": "73b1100b-e030-4ef3-9757-7270eeba2d97",
+  "id": "50e46b9c-9c21-4540-b7af-97402bd95084",
+  "prevId": "2d0da576-30d7-4cea-a7b9-eeba99257499",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12695,6 +12695,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "admin_zeroed": {
+          "name": "admin_zeroed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "unknown_at": {
           "name": "unknown_at",
           "type": "timestamp with time zone",
@@ -21441,6 +21448,13 @@
         },
         "price_unknown": {
           "name": "price_unknown",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "admin_zeroed": {
+          "name": "admin_zeroed",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

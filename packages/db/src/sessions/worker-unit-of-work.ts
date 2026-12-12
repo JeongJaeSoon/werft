@@ -4127,6 +4127,9 @@ export async function recordProviderUsageIn(
       requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
+      // The session's connection declared `billing: none`: the operator's
+      // choice, unlike a private model nothing prices.
+      adminZeroed: pair.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })

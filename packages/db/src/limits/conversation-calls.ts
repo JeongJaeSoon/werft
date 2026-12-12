@@ -674,7 +674,7 @@ export function createPostgresCallLedger(
           if (adjusted === "adjusted") {
             await tx
               .update(conversationCalls)
-              .set({ pricedBy: priced.pricedBy })
+              .set({ pricedBy: priced.pricedBy, adminZeroed: unmetered })
               .where(eq(conversationCalls.id, input.callId));
             return {
               outcome: "settled",
@@ -723,6 +723,9 @@ export function createPostgresCallLedger(
             costUsd,
             tokens,
             pricedBy: priced.pricedBy,
+            // The reservation's connection declared `billing: none`: the
+            // operator's choice, unlike a private model nothing prices.
+            adminZeroed: unmetered,
             endedAt: DB_NOW,
             unknownAt: null,
           })
