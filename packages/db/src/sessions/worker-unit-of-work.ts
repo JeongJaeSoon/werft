@@ -4053,13 +4053,11 @@ export async function recordProviderUsageIn(
     .for("update");
   if (!pair) return { outcome: "unknown_attempt" };
   // What the call's open reserved for, read before the settlement deletes it.
-  // The operator's word as the call opened under it; the session's without.
   const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(
     tx,
     input,
   );
-  const unmetered = reserved.unmetered ?? pair.unmetered;
-  const priced = input.priceFor({ ...reserved, unmetered });
+  const priced = input.priceFor(reserved);
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4091,7 +4089,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
-      adminZeroed: unmetered,
+      adminZeroed: reserved.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })

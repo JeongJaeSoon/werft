@@ -100,8 +100,11 @@ export async function reservedCallOf(
   requestModel: string | null;
   priceVersion: string | null;
   network: CallNetwork;
-  /** The operator's word the call opened under; null without one. */
-  unmetered: boolean | null;
+  /**
+   * The operator's word the call opened under; the session's without one,
+   * an open by an older API among them.
+   */
+  unmetered: boolean;
 }> {
   const [row] = await tx
     .select({
@@ -109,7 +112,7 @@ export async function reservedCallOf(
         string | null
       >`${providerExchanges.reserve} ->> 'model'`,
       priceVersion: providerExchanges.priceVersion,
-      unmetered: providerExchanges.unmetered,
+      unmetered: sql<boolean>`COALESCE(${providerExchanges.unmetered}, ${sessions.unmetered})`,
       ...sessionConnectionNetwork(),
     })
     .from(sessions)
@@ -128,7 +131,7 @@ export async function reservedCallOf(
     requestModel,
     priceVersion: requestModel === null ? null : (row?.priceVersion ?? null),
     network: row === undefined ? "public" : networkOf(row),
-    unmetered: row?.unmetered ?? null,
+    unmetered: row?.unmetered ?? false,
   };
 }
 
