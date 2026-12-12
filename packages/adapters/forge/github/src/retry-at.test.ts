@@ -94,4 +94,26 @@ describe("when GitHub's rate limit lets a request through again", () => {
       });
     }
   });
+
+  test("a 403 with a retry-after is a secondary limit to both, whatever the primary one has left", () => {
+    for (const headers of [
+      { "retry-after": "30" },
+      { "retry-after": "30", "x-ratelimit-remaining": "4990" },
+    ]) {
+      expect([
+        githubRetryAt({ status: 403, response: { headers } }, NOW),
+        githubRetryAtOf(403, new Headers(headers), NOW),
+      ]).toEqual([
+        new Date("2026-12-09T00:00:30.000Z"),
+        new Date("2026-12-09T00:00:30.000Z"),
+      ]);
+    }
+    expect(
+      githubRetryAtOf(
+        403,
+        new Headers({ "x-ratelimit-remaining": "4990" }),
+        NOW,
+      ),
+    ).toBeNull();
+  });
 });

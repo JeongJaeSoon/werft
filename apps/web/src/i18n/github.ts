@@ -104,7 +104,7 @@ export const githubKo = {
   "github.saveUnreachable":
     "GitHub에 연결하지 못해 저장하지 않았습니다. 잠시 뒤 다시 시도하세요.",
   "github.saveRefused":
-    "GitHub가 App 확인을 거절해 저장하지 않았습니다. App의 키와 권한, GitHub의 IP allow list를 확인하세요.",
+    "GitHub가 App 확인 요청을 거절해 저장하지 않았습니다. 다시 해도 낫지 않습니다. App의 키와 권한, GitHub의 IP allow list 등을 확인하세요.",
   "github.saveApiBase":
     "GitHub가 App을 찾지 못해 저장하지 않았습니다. 설치의 GitHub API 주소와 그 App에 대한 접근 권한을 확인하세요.",
   "github.newApp": "새 App 만들기",
@@ -441,7 +441,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.saveUnreachable":
     "GitHub could not be reached, so nothing was saved. Try again shortly.",
   "github.saveRefused":
-    "GitHub refused to check the App, so nothing was saved. Check the App's key and permissions, and GitHub's IP allow list.",
+    "GitHub refused the request to check the App, so nothing was saved. Trying again does not help. Check the App's key and permissions, GitHub's IP allow list and the like.",
   "github.saveApiBase":
     "GitHub did not find the App, so nothing was saved. Check this installation's GitHub API address and the access to that App.",
   "github.newApp": "Create a new App",
@@ -783,7 +783,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.saveUnreachable":
     "GitHub に接続できなかったため、保存しませんでした。しばらくしてから再試行してください。",
   "github.saveRefused":
-    "GitHub が App の確認を拒否したため、保存しませんでした。App の鍵と権限、GitHub の IP allow list を確認してください。",
+    "GitHub が App の確認要求を拒否したため、保存しませんでした。再試行しても解決しません。App の鍵と権限、GitHub の IP allow list などを確認してください。",
   "github.saveApiBase":
     "GitHub が App を見つけられなかったため、保存しませんでした。このインストールの GitHub API アドレスと、その App へのアクセス権限を確認してください。",
   "github.newApp": "新しい App を作成",

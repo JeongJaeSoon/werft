@@ -307,7 +307,7 @@ export const slackEn = {
   "slack.judgments.instructionsNewer":
     "The repository has newer instructions. A new release picks them up.",
   "slack.judgments.headRefused":
-    "GitHub refused to read the repository, so whether it has newer instructions is unknown. Check the GitHub App's repository permissions and GitHub's IP allow list.",
+    "GitHub refused the request to read the repository, so whether it has newer instructions is unknown. Trying again does not help. Check the GitHub App's permissions, the repository's state, GitHub's IP allow list and the like.",
   "slack.judgments.headApiBase":
     "GitHub did not find the repository, so whether it has newer instructions is unknown. Check this installation's GitHub API address and the GitHub App's access to the repository.",
   "slack.judgments.reason.not_for_agent": "Not for the agent",

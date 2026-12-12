@@ -311,7 +311,7 @@ export const slackKo = {
   "slack.judgments.instructionsNewer":
     "저장소에 더 새 지침이 있습니다. 새 릴리스를 만들면 반영됩니다.",
   "slack.judgments.headRefused":
-    "GitHub가 저장소 읽기를 거절해 더 새 지침이 있는지 모릅니다. GitHub App의 저장소 권한과 GitHub의 IP allow list를 확인하세요.",
+    "GitHub가 저장소 읽기 요청을 거절해 더 새 지침이 있는지 모릅니다. 다시 해도 낫지 않습니다. GitHub App의 권한, 저장소 상태, GitHub의 IP allow list 등을 확인하세요.",
   "slack.judgments.headApiBase":
     "GitHub가 저장소를 찾지 못해 더 새 지침이 있는지 모릅니다. 설치의 GitHub API 주소와 GitHub App의 저장소 접근 권한을 확인하세요.",
   "slack.judgments.reason.not_for_agent": "에이전트에게 한 말이 아님",

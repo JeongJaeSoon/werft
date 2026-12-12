@@ -29,6 +29,7 @@ describe("a failed GitHub call, by whether asking again can mend it", () => {
       expect(refused.retry).toBeUndefined();
       expect(refused.details).toEqual({ reason_code: "github_refused" });
       expect(refused.message).toContain("access");
+      expect(refused.message).toContain("asking again does not change it");
     }
   });
 

@@ -7,7 +7,8 @@ import { GitHubCallError, type GitHubFailure } from "../ports/github-gate.ts";
  * GitHub's rate limit is asked again once it lets the next request through.
  * No answer, a 5xx or our own timeout may mend by itself. A 404 is a wrong
  * API address or a repository or App the credential may not see; any other
- * refusal (a 401, a 403 without a rate-limit signal) waits on a person too.
+ * refusal (a 401, a 403 without a rate-limit signal, any other 4xx) waits
+ * on a person too.
  * No answer at all may also be a mistyped address: it is not told apart.
  */
 export function githubFailureOf(error: unknown): GitHubFailure {
@@ -38,14 +39,20 @@ export function githubAnswerFailure(
  * When GitHub's rate limit lets the next request through, read from its
  * answer's headers as forge-github's `githubRetryAt` reads them: the primary
  * limit's reset or a `retry-after`, whichever is later, and a minute when
- * neither is named. Null when the answer is no rate-limit refusal.
+ * neither is named. A rate-limit refusal is a 429, a spent primary limit,
+ * or a 403 with a `retry-after` (a secondary limit, whatever the primary
+ * one has left); null for any other answer.
  */
 export function githubRetryAtOf(
   status: number,
   headers: Headers,
   now: Date,
 ): Date | null {
-  if (status !== 429 && headers.get("x-ratelimit-remaining") !== "0") {
+  if (
+    status !== 429 &&
+    headers.get("x-ratelimit-remaining") !== "0" &&
+    !(status === 403 && headers.has("retry-after"))
+  ) {
     return null;
   }
   const reset = headerNumber(headers, "x-ratelimit-reset");
@@ -92,7 +99,7 @@ export function githubUnavailable(
 
 const PERMANENT = {
   github_refused:
-    "GitHub refused it; check the GitHub App's or the token's access",
+    "GitHub refused the request (its access, a repository's state or the like); asking again does not change it",
   github_api_base:
     "GitHub did not find it; check the GitHub API address and the access to what was asked",
 } as const;

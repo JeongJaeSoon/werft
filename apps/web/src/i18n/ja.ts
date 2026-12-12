@@ -308,7 +308,7 @@ export const slackJa = {
   "slack.judgments.instructionsNewer":
     "リポジトリにより新しい指示があります。新しいリリースを作ると反映されます。",
   "slack.judgments.headRefused":
-    "GitHub がリポジトリの読み取りを拒否したため、より新しい指示があるか分かりません。GitHub App のリポジトリ権限と GitHub の IP allow list を確認してください。",
+    "GitHub がリポジトリの読み取り要求を拒否したため、より新しい指示があるか分かりません。再試行しても解決しません。GitHub App の権限、リポジトリの状態、GitHub の IP allow list などを確認してください。",
   "slack.judgments.headApiBase":
     "GitHub がリポジトリを見つけられなかったため、より新しい指示があるか分かりません。このインストールの GitHub API アドレスと、GitHub App のリポジトリへのアクセス権限を確認してください。",
   "slack.judgments.reason.not_for_agent": "エージェント宛てではない",

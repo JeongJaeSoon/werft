@@ -3,6 +3,7 @@ import {
   OutboundRefusedError,
   type OutboundRequest,
 } from "../../ports/outbound-http.ts";
+import { githubUnavailable } from "./github-failure.ts";
 import {
   createGitHubPackagesTokenVerifier,
   expiryOf,
@@ -115,6 +116,31 @@ describe("the GitHub Packages token verifier", () => {
         "x-ratelimit-remaining": "4999",
       }).verifier.verify("x"),
     ).toMatchObject({ outcome: "rejected", reason: "invalid" });
+  });
+
+  test("a secondary rate limit (a 403 with a retry-after, the primary limit not spent) is no invalid token: a 503 asked again after GitHub's 60 seconds", async () => {
+    const now = new Date();
+    const verified = await verifierAnswering(
+      403,
+      { "retry-after": "60", "x-ratelimit-remaining": "4990" },
+      {
+        message:
+          "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.",
+      },
+    ).verifier.verify("x");
+    if (
+      verified.outcome !== "unavailable" ||
+      verified.failure.kind !== "rate_limited"
+    ) {
+      throw new Error(`not a rate limit: ${JSON.stringify(verified)}`);
+    }
+    const waits = (verified.failure.retryAt?.getTime() ?? 0) - now.getTime();
+    expect(waits).toBeGreaterThanOrEqual(59_000);
+    expect(waits).toBeLessThanOrEqual(61_000);
+    const answered = githubUnavailable(verified.failure, "m", now);
+    expect(answered.code).toBe("BACKEND_UNAVAILABLE");
+    expect(answered.retry?.afterSeconds).toBeGreaterThanOrEqual(59);
+    expect(answered.retry?.afterSeconds).toBeLessThanOrEqual(60);
   });
 
   test("scopes and expiry headers are read as GitHub writes them", () => {

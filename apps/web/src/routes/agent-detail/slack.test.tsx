@@ -4657,7 +4657,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
   for (const [reason, line] of [
     [
       "github_refused",
-      "GitHub가 저장소 읽기를 거절해 더 새 지침이 있는지 모릅니다. GitHub App의 저장소 권한과 GitHub의 IP allow list를 확인하세요.",
+      "GitHub가 저장소 읽기 요청을 거절해 더 새 지침이 있는지 모릅니다. 다시 해도 낫지 않습니다. GitHub App의 권한, 저장소 상태, GitHub의 IP allow list 등을 확인하세요.",
     ],
     [
       "github_api_base",
