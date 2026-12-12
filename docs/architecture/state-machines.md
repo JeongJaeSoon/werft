@@ -605,13 +605,15 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 
 세션의 모델 호출은 나가기 전에 예약을 연다(`packages/db/src/limits/provider-exchanges.ts`의 open). 예약은 세션의 금액·토큰 한도와 예산 계정에 더해, 과금하는 세션이면 **단가 미상 모델인지**로도 판정한다. 단가 미상은 자체 단가표와 LiteLLM snapshot 어느 쪽도 이름을 모르는 모델이다. 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출도 단가 미상으로 센다. 다만 예약은 proxy가 요청 바이트를 토큰으로 세어 실제보다 크므로, 모델의 카드가 매기는 가장 긴 프롬프트(옛 Claude 카드는 200,000 token, OpenAI 카드는 그 카드의 길이)를 넘는 추정은 그 길이로 값을 매기고 열 때 거절하지 않는다. 쓴 토큰이 범위를 넘었으면 정산이 미상으로 표시한다. 이런 호출에는 금액을 붙이지 않는다. 다른 모델의 단가나 최고 단가를 대신 쓰지 않으므로 금액 한도와 예산 계정이 그 호출을 세지 못한다. 그래서 과금하는 세션은 단가 미상 모델을 부르지 않는다. 이 판정을 끄거나 늦추는 설정은 없다. 과금 없음(`billing: none`) 세션은 이 판정을 받지 않는다.
 
+사설망 연결의 세션도 미상 모델 호출로는 거절되지 않는다. 그 호출은 운영자가 직접 띄운 모델이라 목록 단가가 없으므로 0원(`unmetered`)으로 열고 정산하며 토큰만 센다. 단가를 아는 모델의 호출은 사설망에서도 그 단가로 센다. 사설망인지는 세션 spec이 가리키는 연결의 저장된 행에서 읽는다: 등록 때 적힌 `provider_connections.network`, 그것이 없는 옛 행은 endpoint host가 `billing: none`의 host 규칙에 드는지. 그 행은 가리키는 곳이 바뀌지 않으므로 replica마다 같은 답이 나온다. 행이 없으면 공개로 본다.
+
 세션이 미상을 안다는 것은 다음 가운데 하나다. 정산된 호출 가운데 미상으로 표시된 것(`provider_usage.price_unknown`)이 하나라도 있다(보고한 토큰이 0이어도 센다). 미상 모델로 열려 있는 예약이 있다(옛 API가 연 것). 지금 여는 호출이 미상 모델이다. 판정은 미상을 금액·토큰 한도보다 먼저 본다. 거절의 `limit`은 `unknown_price_tokens`이고(옛 상한 때의 이름을 그대로 쓴다), 금액·토큰 한도의 `spend`와 구별된다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
-| 예약 없음 | 예약 열림 | 금액·토큰 한도와 예산 계정이 받아들이고, 세션이 미상을 모른다. 과금 없음 세션은 미상 모델도 연다 | proxy의 exchange open |
-| 예약 없음 | 거절(403 `BUDGET_EXCEEDED`, 세션 축, `limit: unknown_price_tokens`), 아무것도 잡지 않음 | 과금하는 세션이 미상을 안다. 단가를 아는 모델의 호출도 거절한다 | 같음 |
-| 예약 열림 | 정산됨 | usage 보고가 왔다. 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽으로 금액을 센다. 둘 중 하나라도 미상이면 금액 없이 정산하고(예약이 잡은 금액은 돌려준다) 그 호출을 미상으로 표시한다. 그 세션의 다음 open부터 거절된다 | proxy의 usage 보고 |
+| 예약 없음 | 예약 열림 | 금액·토큰 한도와 예산 계정이 받아들이고, 세션이 미상을 모른다. 과금 없음 세션과 사설망 연결의 세션은 미상 모델도 연다(행의 `priced_by`는 `unmetered`, 금액 없음). 사설망 연결의 세션은 미상 표시가 있어도 미상을 모르는 것으로 본다 | proxy의 exchange open |
+| 예약 없음 | 거절(403 `BUDGET_EXCEEDED`, 세션 축, `limit: unknown_price_tokens`), 아무것도 잡지 않음 | 공개 주소 연결의 과금하는 세션이 미상을 안다. 단가를 아는 모델의 호출도 거절한다 | 같음 |
+| 예약 열림 | 정산됨 | usage 보고가 왔다. 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽으로 금액을 센다. 공개 주소 연결에서는 둘 중 하나라도 미상이면 금액 없이 정산하고(예약이 잡은 금액은 돌려준다) 그 호출을 미상으로 표시한다. 그 세션의 다음 open부터 거절된다. 사설망 연결에서는 단가를 아는 쪽 이름으로 세고(중계의 별칭), 둘 다 미상일 때만 0원(`unmetered`)으로 정산하며 표시하지 않는다 | proxy의 usage 보고 |
 | 예약 열림 | 풀림 | 호출이 나가지 않아 proxy가 release했다. 미상 모델의 예약이었으면 더는 미상으로 치지 않는다 | proxy의 release |
 | 예약 열림 | 그대로(끝을 모름) | 보고도 release도 없이 lease가 끝났다. 예약은 풀리지 않고 남는다. 이 변경 전과 같다 | 없음(시간) |
 
@@ -619,12 +621,14 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 
 | # | 막을 전이 | 거절하는 시험 |
 | --- | --- | --- |
-| UR1 | 과금하는 세션이 미상 모델의 예약을 여는 것 | `packages/platform/src/limits/reservations.test.ts`의 `a metered session opens no call that names an unpriced model, however far under its limits`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a metered session's call to it is refused, however far under its limits, and nothing is held`, `apps/control-host/src/api/egress/egress-authorizer.test.ts`의 `an open for a model nothing prices answers 403 BUDGET_EXCEEDED, however far under the session's limits; a priced model's does not` |
+| UR1 | 과금하는 세션이 미상 모델의 예약을 여는 것 | `packages/platform/src/limits/reservations.test.ts`의 `a metered session opens no call that names an unpriced model, however far under its limits`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a metered session's call to it is refused, however far under its limits, and nothing is held`, `apps/control-host/src/api/egress/egress-authorizer.test.ts`의 `an open for a model nothing prices answers 403 BUDGET_EXCEEDED, however far under the session's limits; a priced model's does not`, `packages/platform/src/workers/worker-gateway-turn-call-price.test.ts`의 `on a public connection a turn's call for a model nothing prices is refused for its price, and nothing is held` |
 | UR2 | 미상을 모르는 세션이 이 판정으로 거절되는 것(요청 바이트가 모델 카드의 가장 긴 프롬프트를 넘는 큰 요청 포함) | `a session that never named an unpriced model is never refused for one`, `packages/platform/src/limits/reservations.test.ts`의 `a request whose bytes overrun the longest prompt its model's card prices is priced at that prompt, not refused for its size` |
 | UR3 | 요청은 단가를 아는 모델로 하고 답은 미상 모델로 받아 판정을 비켜 가는 것(그 호출을 0원으로 세는 것) | `once an answer was marked as of unknown price, the session's next call is refused, priced or not`, `an answer that names an unpriced model is marked, never counted as $0 spend, and the session's next call is refused, priced or not`, `a call the proxy estimated is marked too, and refuses the next`, `a report is priced with the model its open reserved for, and the call is marked when either model is unpriced`, `an answer that names an unpriced model and reports no tokens still refuses the session's next call` |
 | UR4 | 과금 없음(`billing: none`) 세션의 호출이 거절되거나 미상으로 세어지는 것 | `an unmetered session (billing: none) calls an unpriced model as before`, `a session on a connection declared free (billing: none) calls it as before`, UR1의 셋째 시험 |
 | UR5 | 미상 거절이 금액·토큰 한도의 거절과 섞이는 것 | `the refusal is told apart from the cost limit, whatever the spend`, `a model nothing prices is refused for its price, whether or not the session's spend reached its cost limit` |
-| UR6 | 미상 호출이 금액을 얻는 것(다른 모델의 단가나 최고 단가가 대신 들어가는 것) | `packages/platform/src/limits/model-prices.test.ts`의 `a model nothing prices has no amount, whatever the call used`, `a settlement has no amount when nothing prices either model, whatever the other one costs`, `apps/control-host/src/api/egress/egress-authorizer.test.ts`의 `a call opened for a priced model and answered by one nothing prices settles with no amount and holds nothing after` |
+| UR6 | 공개 주소 연결의 미상 호출이 금액을 얻는 것(다른 모델의 단가나 최고 단가가 대신 들어가는 것) | `packages/platform/src/limits/model-prices.test.ts`의 `a call nothing prices has no amount, a priced one pays no less for more tokens, and a settlement is the dearer of two priced models or has none`, `on a public endpoint one unpriced name leaves the call without a price`, `apps/control-host/src/api/egress/egress-authorizer.test.ts`의 `a call opened for a priced model and answered by one nothing prices settles with no amount and holds nothing after`, `packages/db/src/limits/provider-exchanges.test.ts`의 `on a public endpoint an answer under a name nothing prices leaves the call unpriced, and the next is refused` |
+| UR7 | 사설망 연결의 미상 모델 호출이 거절되거나 미상으로 표시되는 것 | `packages/db/src/limits/provider-exchanges.test.ts`의 `no priced name costs nothing inside the operator's network, and the next call opens`, `an older per_token connection with no network stored is inside the operator's network by its host, and a model nothing prices there costs nothing`, `an answer an older image marked as of unknown price refuses no call inside the operator's network`, `packages/platform/src/limits/reservations.test.ts`의 `a call to an unpriced model opens at no amount`, `packages/platform/src/workers/worker-gateway-turn-call-price.test.ts`의 `on a private connection a turn's call for a model nothing prices is issued as unmetered` |
+| UR8 | 사설망 연결에서 단가를 아는 모델의 호출이 0원으로 세어지는 것(요청이나 답이 별칭인 때 포함) | `packages/db/src/limits/provider-exchanges.test.ts`의 `a priced model called through a relay inside the operator's network is charged its price`, `an alias the relay is asked for is charged as the priced model that answered`, `an alias the relay answers with is charged as the priced model asked for`, `packages/platform/src/limits/reservations.test.ts`의 `a call to a priced model is charged its price, on the cost limit as anywhere` |
 
 지킬 성질:
 
@@ -632,7 +636,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 | --- | --- | --- |
 | UP1 | 허용 전이마다 성공이 있다. 단가를 아는 모델의 호출은 이 판정과 무관하게 열리고, 과금 없음 세션은 미상 모델도 연다 | `a session that never named an unpriced model is never refused for one`, `a session on a connection declared free (billing: none) calls it as before` |
 | UP2 | 거절된 open은 exchange 행을 남기지 않는다 | `a metered session's call to it is refused, however far under its limits, and nothing is held` |
-| UP3 | 정산은 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽이고, 하나라도 미상이면 금액이 없다. 자기 exchange 행을 찾지 못한 보고는 답 모델만으로 센다 | `packages/platform/src/workers/worker-gateway.test.ts`의 `a billed call settles at the dearer of two priced models, and with no amount when nothing prices either`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a report that finds no exchange row of its own is priced by the model that answered alone` |
+| UP3 | 정산은 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽이고, 공개 주소 연결에서는 하나라도 미상이면 금액이 없다. 자기 exchange 행을 찾지 못한 보고는 답 모델만으로 센다. 과금 없음 연결은 단가를 아는 모델도 0원이다 | `packages/platform/src/workers/worker-gateway.test.ts`의 `a billed call settles at the dearer of two priced models, and with no amount when nothing prices either`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a report that finds no exchange row of its own is priced by the model that answered alone`, `two priced names are charged the dearer, inside the operator's network or not`, `a connection that declared billing: none still charges nothing, a priced model included` |
 | UP4 | 단가 출처를 적지 않은 옛 API가 연 미상 예약도 예약 내용으로 다시 판정한다 | `a reserve an older API opened for an unpriced model, with no price source on its row, refuses the next call` |
 | UP5 | 미상 모델의 예약은 금액을 잡지 않는다 | `packages/platform/src/limits/reservations.test.ts`의 `a reserve for an unpriced model holds no amount` |
 
@@ -1569,7 +1573,7 @@ M1은 `speak`인 `m1_to_task` 답글이 By The Way(묻기만 하는 글, `btw`)�
 
 ### 대화 호출과 턴 호출의 예약: 단가 미상 모델 거절
 
-대화 호출(M1 판정, 채널 요약 접기)은 발급할 때, 대화 턴의 호출은 proxy가 새 exchange로 물을 때 예산 계정에 예약한다. 단가 미상 모델의 호출은 금액이 없어 계정의 금액 한도가 세지 못하므로, 과금하는 연결에서는 부르지 않는다. 요청 모델이 미상이면 거절하고, **예약이 잡히는 예산 계정 × UTC 월**에 미상인 호출이 있으면 단가를 아는 모델의 호출도 거절한다. owner가 없어 계정 없이 잡히는 호출(팀이 없는 에이전트의 key·slack_bot 호출)은 **에이전트 × UTC 월**로 본다. `conversation_calls.agent_id`는 NOT NULL이라 둘 다에 들지 않는 호출은 없다. 과금 없음(`billing: none`) 연결의 호출은 판정하지 않는다.
+대화 호출(M1 판정, 채널 요약 접기)은 발급할 때, 대화 턴의 호출은 proxy가 새 exchange로 물을 때 예산 계정에 예약한다. 단가 미상 모델의 호출은 금액이 없어 계정의 금액 한도가 세지 못하므로, 과금하는 연결에서는 부르지 않는다. 요청 모델이 미상이면 거절하고, **예약이 잡히는 예산 계정 × UTC 월**에 미상인 호출이 있으면 단가를 아는 모델의 호출도 거절한다. owner가 없어 계정 없이 잡히는 호출(팀이 없는 에이전트의 key·slack_bot 호출)은 **에이전트 × UTC 월**로 본다. `conversation_calls.agent_id`는 NOT NULL이라 둘 다에 들지 않는 호출은 없다. 과금 없음(`billing: none`) 연결의 호출은 판정하지 않는다. 사설망 연결(세션 쪽과 같은 규칙, 발급 때는 catalog의 연결, 정산 때는 `conversation_calls.connection_id`의 저장된 행)에서 요청 모델이 미상인 호출도 판정하지 않고 `reserve_priced_by: unmetered`로 발급한다. 그 정산은 세션 쪽과 같다: 단가를 아는 쪽 이름으로 세고, 둘 다 미상이면 0원(`unmetered`)이다.
 
 표시는 두 칸이다(값은 `table`·`litellm`·`unknown`·`unmetered`, NULL 허용). `conversation_calls.reserve_priced_by`는 발급·승인 때 요청 모델의 단가 출처를, `priced_by`는 새 image가 정산(닫힌 호출의 늦은 보고 조정 포함)할 때 정산한 출처를 적는다. 한 호출이 미상인지는 이렇게 읽는다.
 
@@ -1604,6 +1608,7 @@ M1은 `speak`인 `m1_to_task` 답글이 By The Way(묻기만 하는 글, `btw`)�
 | CR5 | 계정 없이 잡히는 호출이 상한 밖에 남는 것 | `a call held on no account counts against its agent alone, by month` |
 | CR6 | 옛 image가 발급한 행(두 표시 NULL)이 미상으로 세어지는 것, 옛 image가 미상 모델로 잡아 둔 호출이 빠지는 것 | `a reserve an older image held for a model nothing prices refuses the next call, and a row it wrote with no mark is read as priced` |
 | CR7 | 새 image가 발급하고 옛 image가 정산한 호출(답이 미상 모델)이 세기에서 빠지는 것 | `a call an older image settled stores no label: issued for a priced model, it counts when the report came to no amount, and not when it came to one`, `a call an older image settled at no amount with no tokens, as a failed call leaves, is not counted` |
+| CR8 | 사설망 연결의 미상 모델 호출이 거절되거나 미상으로 세어지는 것, 별칭으로 부른 단가 아는 모델이 0원으로 세어지는 것 | `packages/db/src/conversation-calls-unknown-price.test.ts`의 `a relay inside the operator's network calls a model nothing prices at no amount, again and again`, `on a relay inside the operator's network, an alias answered by a priced model is charged as that model` |
 
 지킬 성질:
 
