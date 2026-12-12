@@ -14684,6 +14684,111 @@ describe.each(ENGINES)(
       );
     });
 
+    describe("work paused for heavy token use (T14)", () => {
+      const OVER_BUDGET =
+        "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.";
+      /** Paused at ten million tokens, its spend `costUsd` (the limit is 25). */
+      const tokenPaused = async (
+        sessionId: string,
+        state: { admission?: "paused" | "pausing"; costUsd?: number } = {},
+      ) =>
+        db
+          .update(sessions)
+          .set({
+            admissionState: state.admission ?? "paused",
+            pauseReason: "heavy_token_use",
+            unmetered: true,
+            providerTokens: 10_000_000,
+            tokenPauseBase: 10_000_000,
+            costUsd: state.costUsd ?? 0,
+          })
+          .where(eq(sessions.id, sessionId));
+
+      test("an unmentioned reply is no turn and wakes nothing: its thread is told once a pause that a line carries it on", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await tokenPaused(sessionId);
+        await deliver(fixture, reply(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        await deliver(fixture, reply(2, "anyone there?"));
+        await drain(handle);
+        expect(await told(fixture)).toEqual([
+          inThread(
+            "This work has used a lot of tokens. Reply here to keep going.",
+          ),
+        ]);
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect((await rowOf(sessionId)).admission).toBe("paused");
+      });
+
+      test("a person's mention within its limits wakes it and is its next turn: resuming, and no line", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await tokenPaused(sessionId);
+        await deliver(fixture, call(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        expect((await rowOf(sessionId)).admission).toBe("resuming");
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "and the next step",
+        ]);
+        expect(await told(fixture)).toEqual([]);
+      });
+
+      test("an allowed bot's mention is kept as its turn and wakes nothing: still paused, and no line", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await allowBots(fixture, [REVIEW_BOT]);
+        await tokenPaused(sessionId);
+        await deliver(fixture, botMention(at(1), { thread_ts: THREAD }));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        expect((await rowOf(sessionId)).admission).toBe("paused");
+        expect(await messagesOf(sessionId)).toHaveLength(2);
+        expect(await told(fixture)).toEqual([]);
+      });
+
+      test("past its cost limit a person's mention is kept and wakes nothing; they are told why, alone, once a pause however often they call", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await tokenPaused(sessionId, { costUsd: 30 });
+        await deliver(fixture, call(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        await deliver(fixture, call(2, "please go on"));
+        await drain(handle);
+        expect((await rowOf(sessionId)).admission).toBe("paused");
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "and the next step",
+          "please go on",
+        ]);
+        expect(await told(fixture)).toEqual([alone(OVER_BUDGET)]);
+      });
+
+      test("while the pause still drains a person's mention past the limit only waits: kept, and no line", async () => {
+        const { fixture, handle, sessionId } = await workThread();
+        await tokenPaused(sessionId, { admission: "pausing", costUsd: 30 });
+        await deliver(fixture, call(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+        });
+        expect((await rowOf(sessionId)).admission).toBe("pausing");
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "and the next step",
+        ]);
+        expect(await told(fixture)).toEqual([]);
+      });
+    });
+
     test("a mention of stopped work a resume cannot bring back (no checkpoint) is told, with no turn", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await db

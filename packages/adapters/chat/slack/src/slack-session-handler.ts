@@ -104,6 +104,7 @@ import {
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
   stoppedWorkHandling,
+  stoppedWorkKeptNotice,
   stoppedWorkLineKey,
   stoppedWorkLocale,
   stoppedWorkNotice,
@@ -1835,8 +1836,10 @@ export function createSlackSessionHandler(
       return true;
     };
 
-    // Says the call was kept for parked work; set by `stoppedWorkEnds`.
-    let tellKept: (() => Promise<unknown>) | undefined;
+    // Says what became of a call kept for paused work; set by `stoppedWorkEnds`.
+    let tellKept:
+      | ((appended: Parameters<typeof stoppedWorkKeptNotice>[1]) => unknown)
+      | undefined;
     /**
      * A post in the thread of work that is stopped or paused: no
      * turn is made of it. An unmentioned reply has a line enqueued for its
@@ -1906,19 +1909,28 @@ export function createSlackSessionHandler(
         notice: { message: stoppedWorkNotice(stopped) },
         ...stoppedWorkLocale(stopped),
       };
-      // Kept as the parked work's turn: a person is told so, alone, once the
-      // session took it. A call the session already refused is not asked of
-      // it again.
+      // Kept as the paused work's turn: a person is told what became of it,
+      // alone, once the session took it. A call the session already refused
+      // is not asked of it again.
       if (handling === "take" && resume) {
         if (!fromBot) {
-          tellKept = () =>
-            deps.notices.record({
+          tellKept = async (appended) => {
+            const kept = stoppedWorkKeptNotice(stopped, appended, {
+              installationId: agent.installationId,
+              surfaceRef,
+              sessionId,
+              slackUserId: event.user,
+              ts: event.ts,
+            });
+            if (kept === null) return;
+            await deps.notices.record({
               ...line,
-              notice: { message: "workPausedInputHeld" },
+              notice: { message: kept.message },
               slackUserId: event.user,
               reason: "work_stopped",
-              onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stopped_work:${event.ts}`,
+              onceKey: kept.onceKey,
             });
+          };
         }
         return false;
       }
@@ -2947,7 +2959,7 @@ export function createSlackSessionHandler(
                 }),
           }),
         });
-        if (joined === sessionId && !appended.resumed) await tellKept?.();
+        if (joined === sessionId) await tellKept?.(appended);
         if (sent.kept > 0) {
           deps.logger.info("Slack turn takes the replies a stop left unheard", {
             ...ids,
