@@ -1,6 +1,6 @@
 {
-  "id": "6e012868-1755-46af-8fdb-cadc1883cf8b",
-  "prevId": "3ce98eb0-bd9f-4704-a235-33a1a6966c4d",
+  "id": "1ab7f04d-724a-4471-82c3-0ee76d87ff7c",
+  "prevId": "6e012868-1755-46af-8fdb-cadc1883cf8b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20251,6 +20251,12 @@
         },
         "model": {
           "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_release_id": {
+          "name": "agent_release_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
