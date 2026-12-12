@@ -367,6 +367,7 @@ describe("the built-in werft server's egress route", () => {
       status: 503,
       code: "BACKEND_UNAVAILABLE",
       retryable: false,
+      reasonCode: "mcp_route_unserved",
     });
     expect(asked).toEqual([]);
   });
@@ -382,6 +383,7 @@ describe("the built-in werft server's egress route", () => {
       code: "BACKEND_UNAVAILABLE",
       message: "This gateway does not serve the MCP route",
       retryable: false,
+      reasonCode: "mcp_route_unserved",
     });
   });
 });

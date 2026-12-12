@@ -154,6 +154,7 @@ describe("judgment requests on the judgment route", () => {
         code: "BACKEND_UNAVAILABLE",
         message: "No judge is reachable for this workspace",
         retryable: false,
+        reasonCode: "judge_unavailable",
       });
     }
   });

@@ -246,6 +246,7 @@ import {
   heartbeatCall,
   rejected,
   tokenRefused,
+  unanswerable,
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
 
@@ -2640,10 +2641,9 @@ export function createWorkerGateway(deps: {
       // (`createMcpEgressRoute`).
       const decision = await decideMcpRoute(result, request);
       if (decision === null) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
+        throw unanswerable(
           "This gateway does not serve the MCP route",
+          "mcp_route_unserved",
         );
       }
       if (decision.kind === "unavailable") {
@@ -2927,10 +2927,9 @@ export function createWorkerGateway(deps: {
           ? null
           : ((await deps.judgments.upstream?.(result.connectionId)) ?? null);
       if (upstream === null) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
+        throw unanswerable(
           "No judge is reachable for this workspace",
+          "judge_unavailable",
         );
       }
       return {
