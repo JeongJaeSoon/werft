@@ -165,8 +165,19 @@ export const runtimeEnvSchema = z
   .record(envVariableNameSchema, valueSchema)
   .refine((env) => Object.keys(env).length > 0, "env must not be empty");
 
-// The path parameters of the retired variable routes, which answer 410 until
-// they are removed and are still documented.
+export const deleteEnvVariableResponseSchema = z
+  .object({
+    /** Agents that received the value and sessions not closed yet. */
+    affected_agents: z.number().int().nonnegative(),
+    open_sessions: z.number().int().nonnegative(),
+  })
+  .strict();
+export type DeleteEnvVariableResponse = z.infer<
+  typeof deleteEnvVariableResponseSchema
+>;
+
+// The path parameters of the variable routes, which answer 410 until they are
+// removed (the deletes still clear a value) and are still documented.
 const variableNameParam = z.string().min(1);
 export const workspaceVariableParamsSchema = z.object({
   name: variableNameParam,

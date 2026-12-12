@@ -56,7 +56,7 @@ export const agentSettingsKo = {
   "agent.save.superseded":
     "더 나중의 저장이 먼저 적용되어 이 저장은 반영되지 않았습니다. 카드는 저장되어 있습니다.",
   "agent.save.envUnused":
-    "이 카드의 capabilities.env는 더는 쓰이지 않습니다. 그대로 저장되지만 세션에 변수는 전달되지 않습니다.",
+    "이 카드의 capabilities.env는 더는 쓰이지 않습니다. 그대로 저장되지만 새 세션에 변수는 전달되지 않습니다.",
   "agent.save.reason.credential_unbound": "자격 증명이 연결되지 않았습니다",
   "agent.save.reason.release_refused":
     "연결이나 저장소 조건을 만족하지 못했습니다",
@@ -172,7 +172,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.save.superseded":
     "A later save was applied first, so this one did not take effect. The card is saved.",
   "agent.save.envUnused":
-    "This card's capabilities.env is no longer used. It is saved as written, but no variable reaches a session.",
+    "This card's capabilities.env is no longer used. It is saved as written, but no variable reaches a new session.",
   "agent.save.reason.credential_unbound": "a credential is not connected",
   "agent.save.reason.release_refused":
     "the connection or repository conditions are not met",
@@ -287,7 +287,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.save.superseded":
     "後の保存が先に適用されたため、この保存は反映されていません。カードは保存されています。",
   "agent.save.envUnused":
-    "このカードの capabilities.env はもう使われません。そのまま保存されますが、変数はセッションに渡されません。",
+    "このカードの capabilities.env はもう使われません。そのまま保存されますが、変数は新しいセッションに渡されません。",
   "agent.save.reason.credential_unbound": "認証情報が接続されていません",
   "agent.save.reason.release_refused":
     "接続またはリポジトリの条件を満たしていません",

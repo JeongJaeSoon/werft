@@ -41,6 +41,7 @@ import {
   createSlackAppResponseSchema,
   deleteAgentResponseSchema,
   deleteEgressDestinationResponseSchema,
+  deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
   deleteSlackAppResponseSchema,
   deleteSlackSecretResponseSchema,
@@ -484,6 +485,7 @@ export const responseSchemas = {
     createCredentialBindingResponseSchema,
   "DELETE /v1/agents/{id}/credential-bindings/{binding_id}":
     revokeCredentialBindingResponseSchema,
+  "DELETE /v1/workspace/variables/{name}": deleteEnvVariableResponseSchema,
   "GET /v1/workspace/egress-destinations": egressDestinationListSchema,
   "POST /v1/workspace/egress-destinations": egressDestinationSchema,
   "DELETE /v1/workspace/egress-destinations/{id}":
@@ -538,6 +540,7 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/skills": agentSkillListSchema,
   "PUT /v1/agents/{id}/skills/{name}": skillAttachmentResponseSchema,
   "DELETE /v1/agents/{id}/skills/{name}": skillAttachmentResponseSchema,
+  "DELETE /v1/agents/{id}/variables/{name}": deleteEnvVariableResponseSchema,
   "GET /v1/agents/{id}/identities": listAgentIdentitiesResponseSchema,
   "POST /v1/agents/{id}/identities": linkAgentIdentityResponseSchema,
   "DELETE /v1/agents/{id}/identities/{identity_id}":

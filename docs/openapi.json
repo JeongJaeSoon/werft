@@ -37349,6 +37349,26 @@
         ],
         "additionalProperties": false
       },
+      "DeleteEnvVariableResponse": {
+        "type": "object",
+        "properties": {
+          "affected_agents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "open_sessions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "affected_agents",
+          "open_sessions"
+        ],
+        "additionalProperties": false
+      },
       "WorkspaceMcpServer": {
         "type": "object",
         "properties": {
@@ -99344,7 +99364,7 @@
           "Variables"
         ],
         "summary": "Retired: the workspace's own variables",
-        "description": "Retired with user variables: nothing registers or reads one, sessions run without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope.",
+        "description": "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope.",
         "deprecated": true,
         "security": [
           {
@@ -99474,7 +99494,7 @@
           "Variables"
         ],
         "summary": "Retired: create or replace a workspace variable",
-        "description": "Retired with user variables: nothing registers or reads one, sessions run without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "deprecated": true,
         "security": [
           {
@@ -99729,8 +99749,8 @@
         "tags": [
           "Variables"
         ],
-        "summary": "Retired: delete a workspace variable",
-        "description": "Retired with user variables: nothing registers or reads one, sessions run without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "summary": "Delete a workspace variable (delete only)",
+        "description": "Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "deprecated": true,
         "security": [
           {
@@ -99743,6 +99763,16 @@
             "in": "path",
             "required": true,
             "description": "The variable's name.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The `version` last read, as a number (an entity tag's quotes are allowed). A different one answers `412 VERSION_MISMATCH`; none answers `428 PRECONDITION_REQUIRED`.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -99762,6 +99792,60 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "How many agents received the value and sessions still hold it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "affected_agents": 3,
+                  "open_sessions": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteEnvVariableResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "401": {
             "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
             "headers": {
@@ -99832,6 +99916,41 @@
               }
             }
           },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "408": {
             "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
             "headers": {
@@ -99867,8 +99986,8 @@
               }
             }
           },
-          "410": {
-            "description": "- `ENDPOINT_RETIRED`: The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it.",
+          "412": {
+            "description": "- `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -99890,7 +100009,42 @@
                             "code": {
                               "type": "string",
                               "enum": [
-                                "ENDPOINT_RETIRED"
+                                "VERSION_MISMATCH"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "- `PRECONDITION_REQUIRED`: The write sent no `If-Match`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PRECONDITION_REQUIRED"
                               ]
                             }
                           }
@@ -99953,7 +100107,7 @@
           "Variables"
         ],
         "summary": "Retired: replace the agents that may receive a workspace variable",
-        "description": "Retired with user variables: nothing registers or reads one, sessions run without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "deprecated": true,
         "security": [
           {
@@ -111349,7 +111503,7 @@
           "Variables"
         ],
         "summary": "Retired: the variables an agent has",
-        "description": "Retired with user variables: nothing registers or reads one, sessions run without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope.",
+        "description": "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope.",
         "deprecated": true,
         "security": [
           {
@@ -111526,7 +111680,7 @@
           "Variables"
         ],
         "summary": "Retired: create or replace an agent's own variable",
-        "description": "Retired with user variables: nothing registers or reads one, sessions run without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "deprecated": true,
         "security": [
           {
@@ -111827,8 +111981,8 @@
         "tags": [
           "Variables"
         ],
-        "summary": "Retired: delete an agent's own variable",
-        "description": "Retired with user variables: nothing registers or reads one, sessions run without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "summary": "Delete an agent's own variable (delete only)",
+        "description": "Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "deprecated": true,
         "security": [
           {
@@ -111858,6 +112012,16 @@
             }
           },
           {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The `version` last read, as a number (an entity tag's quotes are allowed). A different one answers `412 VERSION_MISMATCH`; none answers `428 PRECONDITION_REQUIRED`.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
             "name": "X-Requested-With",
             "in": "header",
             "required": false,
@@ -111871,6 +112035,60 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "How many agents received the value and sessions still hold it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "affected_agents": 3,
+                  "open_sessions": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteEnvVariableResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "401": {
             "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
             "headers": {
@@ -112011,8 +112229,8 @@
               }
             }
           },
-          "410": {
-            "description": "- `ENDPOINT_RETIRED`: The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it.",
+          "412": {
+            "description": "- `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -112034,7 +112252,42 @@
                             "code": {
                               "type": "string",
                               "enum": [
-                                "ENDPOINT_RETIRED"
+                                "VERSION_MISMATCH"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "- `PRECONDITION_REQUIRED`: The write sent no `If-Match`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PRECONDITION_REQUIRED"
                               ]
                             }
                           }

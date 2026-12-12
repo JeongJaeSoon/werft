@@ -93,6 +93,7 @@ import {
   credentialBindingParamsSchema,
   deleteAgentResponseSchema,
   deleteEgressDestinationResponseSchema,
+  deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
   deleteSlackAppResponseSchema,
   deleteSlackSecretResponseSchema,
@@ -860,6 +861,7 @@ const responseComponents = {
   CreateCredentialBindingResponse: createCredentialBindingResponseSchema,
   ListCredentialBindingsResponse: listCredentialBindingsResponseSchema,
   RevokeCredentialBindingResponse: revokeCredentialBindingResponseSchema,
+  DeleteEnvVariableResponse: deleteEnvVariableResponseSchema,
   WorkspaceMcpServer: workspaceMcpServerSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
   DiscoverWorkspaceMcpServerRequest: discoverWorkspaceMcpServerRequestSchema,
@@ -1158,8 +1160,8 @@ export type RouteDeclaration = {
   errorNotes?: Partial<Record<ApiErrorCode, string>>;
   lastEventId?: boolean;
   // Optimistic concurrency: `If-Match` names the version the caller read, the
-  // resource's `revision`.
-  ifMatch?: "revision";
+  // resource's `revision`, or a variable's `version`.
+  ifMatch?: "version" | "revision";
   // An `If-Match` checked only when it is sent, described in these words.
   ifMatchSent?: string;
   // The service checks `scope` itself, so it can record the refusal; the
@@ -1257,7 +1259,9 @@ const EXAMPLE_GITHUB_CONNECTION = {
 const EXAMPLE_USER_ID = "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35";
 const EXAMPLE_AGENT_ID = "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d";
 const VARIABLES_RETIRED =
-  "Retired with user variables: nothing registers or reads one, sessions run without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
+  "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
+const VARIABLE_DELETE_ONLY =
+  "Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.";
 const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
@@ -6689,12 +6693,22 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/variables/{name}",
     operationId: "deleteWorkspaceVariable",
     tag: "Variables",
-    summary: "Retired: delete a workspace variable",
-    description: VARIABLES_RETIRED,
+    summary: "Delete a workspace variable (delete only)",
+    description: VARIABLE_DELETE_ONLY,
     auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 410, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
+    success: {
+      status: 200,
+      schema: "DeleteEnvVariableResponse",
+      description:
+        "How many agents received the value and sessions still hold it.",
+      example: { affected_agents: 3, open_sessions: 1 },
+    },
+    errors: [400, 401, 403, 404, 412, 428, 503],
+    errorCodes: {
+      412: ["VERSION_MISMATCH"],
+      428: ["PRECONDITION_REQUIRED"],
+    },
+    ifMatch: "version",
     idempotent: false,
     deprecated: true,
   },
@@ -7690,12 +7704,22 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/agents/{id}/variables/{name}",
     operationId: "deleteAgentVariable",
     tag: "Variables",
-    summary: "Retired: delete an agent's own variable",
-    description: VARIABLES_RETIRED,
+    summary: "Delete an agent's own variable (delete only)",
+    description: VARIABLE_DELETE_ONLY,
     auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 404, 410, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
+    success: {
+      status: 200,
+      schema: "DeleteEnvVariableResponse",
+      description:
+        "How many agents received the value and sessions still hold it.",
+      example: { affected_agents: 3, open_sessions: 1 },
+    },
+    errors: [400, 401, 403, 404, 412, 428, 503],
+    errorCodes: {
+      412: ["VERSION_MISMATCH"],
+      428: ["PRECONDITION_REQUIRED"],
+    },
+    ifMatch: "version",
     idempotent: false,
     deprecated: true,
   },

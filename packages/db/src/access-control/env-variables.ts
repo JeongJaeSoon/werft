@@ -6,16 +6,159 @@ import {
   envNameProblem,
   type ReceiptActor,
 } from "@werft-ai/contracts";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import type { EnvVariableScope, EnvVariableStore } from "@werft-ai/platform";
+import {
+  and,
+  count,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, envVariableGrants, envVariables } from "../schema.ts";
+import {
+  agentReleases,
+  agents,
+  envVariableGrants,
+  envVariables,
+  sessions,
+} from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
-import { notDeleted } from "../soft-delete.ts";
+import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
-// What is left of user variables: the copy a session took when it was
-// accepted, read at its claims. Nothing registers a variable any more.
+// What is left of user variables: deleting one, and the copy a session took
+// when it was accepted, read at its claims. Nothing registers a variable any
+// more, but a value that leaked can still be cleared.
+
+function scopeWhere(scope: EnvVariableScope): SQL {
+  return sql`${eq(envVariables.workspaceId, scope.workspaceId)} AND ${
+    scope.agentId === null
+      ? isNull(envVariables.agentId)
+      : eq(envVariables.agentId, scope.agentId)
+  } AND ${notDeleted(envVariables)}`;
+}
+
+/**
+ * Held until the transaction ends. It serializes the deletes of one scope,
+ * which is what a delete's affected counts need to stay true.
+ */
+async function lockEnvVariableScope(
+  tx: Database,
+  scope: EnvVariableScope,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`env_variables:${scope.workspaceId}:${scope.agentId ?? "workspace"}`}, 0))`,
+  );
+}
+
+/**
+ * Sessions not closed yet that took `name` from this scope when they were
+ * accepted. Their copy outlives the variable, so a delete tells the caller
+ * how many there are.
+ */
+async function openSessionsHolding(
+  tx: Database,
+  scope: EnvVariableScope,
+  name: string,
+): Promise<number> {
+  const entryScope = scope.agentId === null ? "workspace" : "agent";
+  const [row] = await tx
+    .select({ n: count() })
+    .from(sessions)
+    .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(
+      and(
+        // `owner_id` is the workspace, as the accept's credential check reads it.
+        eq(sessions.ownerId, scope.workspaceId),
+        ne(sessions.admissionState, "closed"),
+        scope.agentId === null
+          ? undefined
+          : eq(agentReleases.agentId, scope.agentId),
+        sql`jsonb_path_exists(${sessions.envStart}, '$.entries[*] ? (@.name == $n && @.scope == $s)', ${JSON.stringify({ n: name, s: entryScope })}::jsonb)`,
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+export function createPostgresEnvVariableStore(db: Database): EnvVariableStore {
+  return {
+    delete(input) {
+      const { scope, name, principal } = input;
+      return db.transaction(async (tx) => {
+        await lockEnvVariableScope(tx, scope);
+        const [existing] = await tx
+          .select()
+          .from(envVariables)
+          .where(and(scopeWhere(scope), eq(envVariables.name, name)))
+          .limit(1)
+          .for("update");
+        if (!existing) return { outcome: "not_found" as const };
+        if (existing.version !== input.ifMatch) {
+          return {
+            outcome: "version_mismatch" as const,
+            current: existing.version,
+          };
+        }
+        let affectedAgents = 1;
+        if (scope.agentId === null) {
+          if (existing.grantAll) {
+            const [all] = await tx
+              .select({ n: count() })
+              .from(agents)
+              .where(
+                and(
+                  eq(agents.workspaceId, scope.workspaceId),
+                  eq(agents.status, "active"),
+                ),
+              );
+            affectedAgents = all?.n ?? 0;
+          } else {
+            const [granted] = await tx
+              .select({ n: count() })
+              .from(envVariableGrants)
+              .where(eq(envVariableGrants.variableId, existing.id));
+            affectedAgents = granted?.n ?? 0;
+          }
+        }
+        const openSessions = await openSessionsHolding(tx, scope, name);
+        // The row stays without its value; its grants go with it.
+        await tx
+          .delete(envVariableGrants)
+          .where(eq(envVariableGrants.variableId, existing.id));
+        await tx
+          .update(envVariables)
+          .set({ value: null, ...deletedBy(principal.actor) })
+          .where(eq(envVariables.id, existing.id));
+        const receiptId = await writeSucceededReceipt(tx, principal, {
+          operation: "delete_env_variable",
+          resource:
+            scope.agentId === null
+              ? { kind: "workspace", id: scope.workspaceId }
+              : { kind: "agent", id: scope.agentId },
+          workspaceId: scope.workspaceId,
+          result: {
+            name,
+            kind: existing.kind,
+            version: existing.version,
+            affected_agents: affectedAgents,
+            open_sessions: openSessions,
+          },
+        });
+        return {
+          outcome: "deleted" as const,
+          affectedAgents,
+          openSessions,
+          receiptId,
+        };
+      });
+    },
+  };
+}
 
 export type EnvStartCapture =
   | { outcome: "none" }

@@ -113,7 +113,7 @@ describe("runUpgradeCheck", () => {
         registered: 3,
         openSessionsWithValues: 2,
         notice:
-          "User variables are retired: the 3 registered variable(s) are no longer used, and the 2 session(s) not closed that hold a copied value run without it from their next turn. Note down any value still needed before upgrading; a later release deletes them.",
+          "User variables are retired: new sessions run without them, so the 3 registered variable(s) are no longer used by a new session. The 2 session(s) not closed that hold a copied value still carry it until they close. Note down any value still needed before upgrading; a later release deletes them.",
       });
     });
 

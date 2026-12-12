@@ -26,6 +26,7 @@ import type {
   DmSettingsService,
   EgressDenialReadService,
   EgressDestinationService,
+  EnvVariableService,
   GitHubAppService,
   GitHubRepositoryService,
   GitHubSettingsService,
@@ -247,7 +248,7 @@ function apiApp() {
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
-      registerEnvVariableRoutes(router);
+      registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerSkillRoutes(router, {} as SkillService);

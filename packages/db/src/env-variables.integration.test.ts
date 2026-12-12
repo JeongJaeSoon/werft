@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { hashWorkerToken } from "@werft-ai/platform";
+import { callerFor, hashWorkerToken } from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -9,7 +10,10 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { ENV_START_RETENTION_MS } from "./access-control/env-variables.ts";
+import {
+  createPostgresEnvVariableStore,
+  ENV_START_RETENTION_MS,
+} from "./access-control/env-variables.ts";
 import { createPostgresWorkerUnitOfWork } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -24,6 +28,7 @@ import {
   receipts,
   sessions,
   turns,
+  users,
   workerLaunches,
   workspaces,
 } from "./schema.ts";
@@ -542,6 +547,151 @@ integration("user variables on PostgreSQL", () => {
       expect(
         await accept(workspaceId, releaseId, ["SECRET_ONE"]),
       ).toMatchObject({ outcome: "variables_refused", reason: "unresolved" });
+    });
+  });
+
+  describe("deleting a variable, the one thing left to do with one", () => {
+    const store = () => createPostgresEnvVariableStore(db);
+
+    async function admin(workspaceId: string) {
+      const userId = randomUUID();
+      await db.insert(users).values({
+        id: userId,
+        email: `${userId}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "admin",
+      });
+      return callerFor(
+        userPrincipal(userId, workspaceId, "admin"),
+        { kind: "web" },
+        randomUUID(),
+      );
+    }
+
+    test("the value is cleared, a receipt names the variable and no value, and the count says who still holds it", async () => {
+      const workspaceId = await workspace();
+      const { agentId, releaseId } = await agentOn(workspaceId);
+      const created = await saved(workspaceId, agentId, "LEAKED_ONE", "leaked");
+      const holder = await accepted(workspaceId, releaseId, ["LEAKED_ONE"]);
+      const principal = await admin(workspaceId);
+
+      const result = await store().delete({
+        principal,
+        scope: { workspaceId, agentId },
+        name: "LEAKED_ONE",
+        ifMatch: created.version,
+      });
+      expect(result).toMatchObject({
+        outcome: "deleted",
+        affectedAgents: 1,
+        openSessions: 1,
+      });
+
+      const [row] = await db
+        .select()
+        .from(envVariables)
+        .where(eq(envVariables.id, created.id));
+      expect(row?.value).toBeNull();
+      expect(row?.deletedAt).not.toBeNull();
+      const receipts = await receiptsOf(workspaceId, "delete_env_variable");
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]?.result).toEqual({
+        name: "LEAKED_ONE",
+        kind: "plain",
+        version: created.version,
+        affected_agents: 1,
+        open_sessions: 1,
+      });
+      expect(JSON.stringify(receipts[0])).not.toContain("leaked");
+      // The session that already copied it keeps its copy until it closes.
+      expect(await envStartOf(holder)).toMatchObject({
+        entries: [{ name: "LEAKED_ONE", value: "leaked" }],
+      });
+    });
+
+    test("a session accepted after the delete takes no value for that name", async () => {
+      const workspaceId = await workspace();
+      const { agentId, releaseId } = await agentOn(workspaceId);
+      const created = await saved(workspaceId, agentId, "LEAKED_TWO", "leaked");
+      await store().delete({
+        principal: await admin(workspaceId),
+        scope: { workspaceId, agentId },
+        name: "LEAKED_TWO",
+        ifMatch: created.version,
+      });
+
+      expect(
+        await accept(workspaceId, releaseId, ["LEAKED_TWO"]),
+      ).toMatchObject({ outcome: "variables_refused", reason: "unresolved" });
+      expect(
+        await db
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.ownerId, workspaceId)),
+      ).toEqual([]);
+    });
+
+    test("a stale version and a name that is gone are refused, and write no receipt", async () => {
+      const workspaceId = await workspace();
+      const { agentId } = await agentOn(workspaceId);
+      const created = await saved(workspaceId, agentId, "LEAKED_THREE", "v");
+      const principal = await admin(workspaceId);
+      const scope = { workspaceId, agentId };
+
+      expect(
+        await store().delete({
+          principal,
+          scope,
+          name: "LEAKED_THREE",
+          ifMatch: created.version + 1,
+        }),
+      ).toEqual({ outcome: "version_mismatch", current: created.version });
+      expect(
+        await store().delete({
+          principal,
+          scope,
+          name: "NEVER_SAVED",
+          ifMatch: 1,
+        }),
+      ).toEqual({ outcome: "not_found" });
+      expect(await receiptsOf(workspaceId, "delete_env_variable")).toEqual([]);
+
+      // Once deleted, the same name is gone.
+      await store().delete({
+        principal,
+        scope,
+        name: "LEAKED_THREE",
+        ifMatch: created.version,
+      });
+      expect(
+        await store().delete({
+          principal,
+          scope,
+          name: "LEAKED_THREE",
+          ifMatch: created.version,
+        }),
+      ).toEqual({ outcome: "not_found" });
+    });
+
+    test("a workspace variable's delete counts the agents that were granted it", async () => {
+      const workspaceId = await workspace();
+      const { agentId } = await agentOn(workspaceId);
+      const created = await saved(workspaceId, null, "LEAKED_FOUR", "v");
+      await grant(workspaceId, "LEAKED_FOUR", [agentId]);
+      expect(
+        await store().delete({
+          principal: await admin(workspaceId),
+          scope: { workspaceId, agentId: null },
+          name: "LEAKED_FOUR",
+          ifMatch: created.version,
+        }),
+      ).toMatchObject({ outcome: "deleted", affectedAgents: 1 });
+      expect(
+        await db
+          .select()
+          .from(envVariableGrants)
+          .where(eq(envVariableGrants.variableId, created.id)),
+      ).toEqual([]);
     });
   });
 

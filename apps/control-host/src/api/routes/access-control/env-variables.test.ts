@@ -4,8 +4,13 @@ import {
   apiErrorResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
+  deleteEnvVariableResponseSchema,
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
+import {
+  type EnvVariableService,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { refuseDeletedAgents } from "../agents/agents.ts";
@@ -32,8 +37,15 @@ const routesOf = (agent: string) =>
     ["DELETE", `/v1/agents/${agent}/variables/REGION`],
   ] as const;
 const ROUTES = routesOf(AGENT);
+// The two deletes are not retired: they still clear a value.
+const RETIRED_ROUTES = ROUTES.filter(([method]) => method !== "DELETE");
+const DELETE_ROUTES = ROUTES.filter(([method]) => method === "DELETE");
 
-function appWith() {
+const unreached = (): never => {
+  throw new Error("a retired route reached the service");
+};
+
+function appWith(service: Partial<EnvVariableService> = {}) {
   const app = createApiApp({
     authMode: "api-key",
     identity,
@@ -41,7 +53,11 @@ function appWith() {
     registerRoutes: (router) => {
       // As the server registers it, ahead of every route under an agent.
       refuseDeletedAgents(router, async (_workspace, id) => id === DELETED);
-      registerEnvVariableRoutes(router);
+      registerEnvVariableRoutes(router, {
+        deleteWorkspace: unreached,
+        deleteAgent: unreached,
+        ...service,
+      });
     },
   });
   return async (
@@ -75,9 +91,9 @@ const RETIRED = {
 const error = (json: unknown) => apiErrorResponseSchema.parse(json).error;
 
 describe("the retired user variable API", () => {
-  test("each of the seven routes answers 410 to a console session, whoever asks", async () => {
+  test("each of the five retired routes answers 410 to a console session, whoever asks", async () => {
     const call = appWith();
-    for (const [method, path] of ROUTES) {
+    for (const [method, path] of RETIRED_ROUTES) {
       for (const role of ["admin", "member"] as const) {
         const answer = await call(method, path, { cookie: cookieFor(role) });
         expect([method, path, answer.status]).toEqual([method, path, 410]);
@@ -93,7 +109,7 @@ describe("the retired user variable API", () => {
       { grant_all: true, agents: [] },
       { nothing: "it ever took" },
     ];
-    for (const [method, path] of ROUTES) {
+    for (const [method, path] of RETIRED_ROUTES) {
       if (method === "GET") continue;
       for (const body of bodies) {
         const answer = await call(method, path, {
@@ -108,7 +124,7 @@ describe("the retired user variable API", () => {
 
   test("an API key is told the same", async () => {
     const call = appWith();
-    for (const [method, path] of ROUTES) {
+    for (const [method, path] of RETIRED_ROUTES) {
       const answer = await call(method, path, { key: true });
       expect([method, path, answer.status]).toEqual([method, path, 410]);
       expect(error(answer.json)).toMatchObject(RETIRED);
@@ -137,6 +153,80 @@ describe("the retired user variable API", () => {
     for (const [method, path] of routesOf(DELETED).slice(4)) {
       const answer = await call(method, path, { cookie: cookieFor("admin") });
       expect([method, path, answer.status]).toEqual([method, path, 404]);
+    }
+  });
+});
+
+const fail = (code: ConstructorParameters<typeof SessionServiceError>[0]) => {
+  throw new SessionServiceError(code, "no");
+};
+
+describe("the two deletes still clear a value", () => {
+  test("each hands the name, the agent and the If-Match it was sent to the service, and answers its counts", async () => {
+    const asked: unknown[] = [];
+    const app = createApiApp({
+      authMode: "api-key",
+      identity,
+      keyStore,
+      registerRoutes: (router) =>
+        registerEnvVariableRoutes(router, {
+          deleteWorkspace: async (_caller, name, ifMatch) => {
+            asked.push(["workspace", name, ifMatch]);
+            return { affected_agents: 3, open_sessions: 1 };
+          },
+          deleteAgent: async (_caller, agentId, name, ifMatch) => {
+            asked.push(["agent", agentId, name, ifMatch]);
+            return { affected_agents: 1, open_sessions: 0 };
+          },
+        }),
+    });
+    const send = async (path: string) => {
+      const response = await app.request(path, {
+        method: "DELETE",
+        headers: {
+          Cookie: cookieFor("admin"),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "If-Match": "7",
+        },
+      });
+      return [
+        response.status,
+        deleteEnvVariableResponseSchema.parse(await response.json()),
+      ];
+    };
+    expect(await send("/v1/workspace/variables/REGION")).toEqual([
+      200,
+      { affected_agents: 3, open_sessions: 1 },
+    ]);
+    expect(await send(`/v1/agents/${AGENT}/variables/REGION`)).toEqual([
+      200,
+      { affected_agents: 1, open_sessions: 0 },
+    ]);
+    expect(asked).toEqual([
+      ["workspace", "REGION", "7"],
+      ["agent", AGENT, "REGION", "7"],
+    ]);
+  });
+
+  test("the service's refusals keep their codes and statuses", async () => {
+    for (const [method, path] of DELETE_ROUTES) {
+      for (const [code, status] of [
+        ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+        ["VERSION_MISMATCH", 412],
+        ["PRECONDITION_REQUIRED", 428],
+      ] as const) {
+        const call = appWith({
+          deleteWorkspace: async () => fail(code),
+          deleteAgent: async () => fail(code),
+        });
+        const answer = await call(method, path, {
+          cookie: cookieFor("admin"),
+        });
+        expect([method, path, answer.status]).toEqual([method, path, status]);
+        expect(error(answer.json).code).toBe(code);
+      }
     }
   });
 });
