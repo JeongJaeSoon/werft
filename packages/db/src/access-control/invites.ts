@@ -53,6 +53,7 @@ import {
   webSessions,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
@@ -205,13 +206,11 @@ async function createInvite(
       })
       .returning();
     if (!row) throw new Error("invite insert returned no row");
-    await insertPrincipalReceipt(tx, actor.principal, {
+    await writeSucceededReceipt(tx, actor.principal, {
       id: input.receiptId,
-      ownerId: actor.principal.ownerId,
-      actor: receiptActorOf(actor.principal),
       operation: "invite_member",
-      targetRef: inviteTarget(row.id, actor.workspaceId),
-      status: "succeeded",
+      resource: { kind: "invite", id: row.id },
+      workspaceId: actor.workspaceId,
       result: {
         role: input.role,
         replaced_invite_ids: replaced.map((invite) => invite.id),
@@ -250,13 +249,11 @@ async function revokeInvite(
       .update(invites)
       .set({ revokedAt: DB_NOW })
       .where(eq(invites.id, id));
-    await insertPrincipalReceipt(tx, actor.principal, {
+    await writeSucceededReceipt(tx, actor.principal, {
       id: input.receiptId,
-      ownerId: actor.principal.ownerId,
-      actor: receiptActorOf(actor.principal),
       operation: "revoke_invite",
-      targetRef: inviteTarget(id, actor.workspaceId),
-      status: "succeeded",
+      resource: { kind: "invite", id },
+      workspaceId: actor.workspaceId,
       result: null,
     });
     return { outcome: "revoked" };

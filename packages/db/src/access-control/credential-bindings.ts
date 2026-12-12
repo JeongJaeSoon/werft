@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { ReceiptActor } from "@werft-ai/contracts";
 import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import type { AgentContact, CredentialBindingStore } from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { agentExists, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
@@ -18,6 +17,7 @@ import {
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { holdsRight, lockedRole } from "./api-keys.ts";
 
 // Bindings made from the web or the API. Lock order follows the
@@ -299,16 +299,11 @@ export function createPostgresCredentialBindingStore(
         if (written.outcome === "already_bound") {
           return { outcome: "already_bound", binding };
         }
-        await insertPrincipalReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
-          ownerId: input.principal.ownerId,
-          actor: receiptActorOf(input.principal),
           operation: "bind_credential",
-          targetRef: {
-            resource: { kind: "agent", id: binding.agentId },
-            workspace_id: input.principal.ownerId,
-          },
-          status: "succeeded",
+          resource: { kind: "agent", id: binding.agentId },
+          workspaceId: input.principal.ownerId,
           result: { credential_ref: binding.credentialRef },
         });
         return { outcome: "bound", binding };
@@ -354,16 +349,11 @@ export function createPostgresCredentialBindingStore(
           .from(credentialBindings)
           .where(eq(credentialBindings.id, revoked.id));
         if (!binding) throw new Error("credential binding vanished in its tx");
-        await insertPrincipalReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
-          ownerId: input.principal.ownerId,
-          actor: receiptActorOf(input.principal),
           operation: "unbind_credential",
-          targetRef: {
-            resource: { kind: "agent", id: binding.agentId },
-            workspace_id: input.principal.ownerId,
-          },
-          status: "succeeded",
+          resource: { kind: "agent", id: binding.agentId },
+          workspaceId: input.principal.ownerId,
           result: { credential_ref: binding.credentialRef },
         });
         return { outcome: "revoked", binding };
