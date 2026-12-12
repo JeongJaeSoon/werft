@@ -199,6 +199,12 @@ jobs:
       # The integration-domain matrix, one entry per shard: only the planned
       # domains start a job. ci-reuse.sh holds a reused run to these job names
       # too. An assignment, so a planner failure fails the step.
+      # The same assignment each integration job checks before it runs
+      # (integration-jobs.ts files, verify), made once here: a test file no
+      # domain owns fails the plan, not every job of the matrix.
+      - name: Every test file belongs to one integration job
+        if: steps.plan.outputs.tests == 'true'
+        run: bun .github/scripts/integration-jobs.ts check
       - id: domains
         name: Integration matrix of the planned domains
         if: steps.plan.outputs.tests == 'true'
