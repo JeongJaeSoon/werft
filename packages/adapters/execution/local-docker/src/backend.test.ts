@@ -3080,19 +3080,25 @@ describe("LocalDockerBackend.reconcileNetworks", () => {
     const name = networkNameFor(intent, "test-a");
     const hold = Promise.withResolvers<void>();
     docker.holdWorkerCreates = hold.promise;
-    const ensure = backend.ensureExecution(intent);
-    while (!docker.networks.has(name)) await Bun.sleep(1);
+    const ensured = backend.ensureExecution(intent).then(
+      () => "built",
+      (error: unknown) => error,
+    );
+    try {
+      while (!docker.networks.has(name)) await Bun.sleep(1);
 
-    expect(await backend.reconcileNetworks()).toEqual({
-      failed: [],
-      removed: [],
-      repaired: [],
-    });
-    expect(docker.networks.has(name)).toBe(true);
+      expect(await backend.reconcileNetworks()).toEqual({
+        failed: [],
+        removed: [],
+        repaired: [],
+      });
+      expect(docker.networks.has(name)).toBe(true);
 
-    docker.conflictEveryCreate = true;
-    hold.resolve();
-    await expect(ensure).rejects.toThrow();
+      docker.conflictEveryCreate = true;
+    } finally {
+      hold.resolve();
+    }
+    expect(await ensured).toBeInstanceOf(Error);
 
     expect((await backend.reconcileNetworks()).removed).toEqual([name]);
   });
