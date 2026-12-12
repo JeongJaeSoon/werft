@@ -79,6 +79,8 @@ API로는 `GET /v1/teams/{team_id}/budget-limit`으로 읽고 `PUT /v1/teams/{te
 
 아래에는 **누가 시작했나**, **성과당 비용**, **일자별 비용**, **토큰 구성**, **모델별**, **에이전트별**이 이어진다. **성과당 비용**은 이 기간에 시작한 작업 세션의 비용에 그 세션을 연 대화 비용을 더해, 그 세션들이 낸 성과 수로 나눕니다.
 
+운영자가 0원으로 바꾼 모델의 호출이 기간에 있으면 맨 아래에 **관리자가 0원으로 바꾼 모델**이 붙는다. 요청 모델마다 호출 수와 토큰 수, 그 합계다. `GET /v1/usage/summary`의 `admin_zeroed` 그대로라 세션 호출만 세고, Slack 멘션·DM 같은 대화 호출은 이 합계에 들어가지 않는다. 연결별로 나누지는 않는다. 세션 상세의 비용 옆에도 같은 표시가 한 줄로 붙는다(`GET /v1/sessions/{id}/usage`의 `admin_zeroed`).
+
 성과와 PR 비율을 세는 세션 수에서는 미리보기 세션이 빠진다. `GET /v1/usage/outcomes`와 `GET /v1/usage/achievements`의 `session_count` 등이 그렇고, 미리보기 세션의 비용은 `cost_usd`에 그대로 들어 있다. 그래서 `session_count`가 `GET /v1/usage/summary`의 값보다 작을 수 있다. 미리보기 세션은 [에이전트 만들기](/agents/create)에서 게시하기 전에 써 보는 세션이다.
 
 API로 읽는 법은 [세션 상태와 수명](/sessions/lifecycle)에 있다.

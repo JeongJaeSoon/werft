@@ -43,6 +43,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { ModelBillingDialog, zeroedByAdmin } from "./model-billing.tsx";
 import {
   credentialText,
   entryActions,
@@ -75,6 +76,7 @@ export function ModelConnections() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [adding, setAdding] = useState(false);
   const [listing, setListing] = useState<string | null>(null);
+  const [charging, setCharging] = useState<string | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const rows = useRowActions("connection", setOutcome);
   // The judge's connections are managed on the achievement rules screen.
@@ -164,6 +166,11 @@ export function ModelConnections() {
                   setOpener(opener);
                   setListing(item.id);
                 }}
+                onBilling={(opener) => {
+                  setOutcome(null);
+                  setOpener(opener);
+                  setCharging(item.id);
+                }}
                 onDisable={() => rows.openDisable(item.id)}
                 onEnable={() => rows.openEnable(item.id)}
               />
@@ -191,6 +198,18 @@ export function ModelConnections() {
         onClose={() => setListing(null)}
         onOutcome={setOutcome}
       />
+      <ModelBillingDialog
+        // Keyed so each opening starts from the saved charges.
+        key={`billing:${charging ?? ""}`}
+        opener={opener}
+        item={
+          charging === null
+            ? undefined
+            : connections.data?.items.find((item) => item.id === charging)
+        }
+        onClose={() => setCharging(null)}
+        onOutcome={setOutcome}
+      />
       {rows.dialogs}
     </Page>
   );
@@ -201,6 +220,7 @@ function ConnectionRow({
   busy,
   onValue,
   onModels,
+  onBilling,
   onDisable,
   onEnable,
 }: {
@@ -209,6 +229,7 @@ function ConnectionRow({
   /** Each gets the menu's button, which takes the focus back on close. */
   readonly onValue: (opener: HTMLElement | null) => void;
   readonly onModels: (opener: HTMLElement | null) => void;
+  readonly onBilling: (opener: HTMLElement | null) => void;
   readonly onDisable: () => void;
   readonly onEnable: () => void;
 }) {
@@ -216,7 +237,14 @@ function ConnectionRow({
   const actions = entryActions(item);
   const disabled = item.state === "disabled";
   const credentialKind = t(`settings.connections.authKind.${item.auth_kind}`);
-  const detail = `${item.kind} · ${t(`settings.connections.billing.${item.billing}`)}`;
+  // Per model where the API says; an older one has the connection's billing.
+  const zeroed = item.model_billing?.filter(zeroedByAdmin).length ?? 0;
+  const detail =
+    item.model_billing === undefined
+      ? `${item.kind} · ${t(`settings.connections.billing.${item.billing}`)}`
+      : zeroed === 0
+        ? item.kind
+        : `${item.kind} · ${t("settings.connections.adminZeroed", { count: zeroed })}`;
   const credential = `${credentialKind} · ${credentialText(t, item.credential)}`;
   const models =
     item.models.length === 0
@@ -244,6 +272,13 @@ function ConnectionRow({
       text: t("settings.models.set"),
       open: onModels,
     },
+    !disabled &&
+      item.model_billing !== undefined &&
+      item.model_billing.length > 0 && {
+        label: t("settings.billing.setFor", { id: item.id }),
+        text: t("settings.billing.set"),
+        open: onBilling,
+      },
   ].filter((entry) => entry !== false);
   return (
     <GridTableRow className={disabled ? INACTIVE_ROW_CLASS : undefined}>
@@ -727,11 +762,12 @@ export function AddConnection({
     "connection",
     (
       client,
+      // No billing: the server judges each model's charge, and an admin
+      // changes it per model afterwards.
       body: Omit<
         CreateSettingsConnectionRequest,
         "acknowledge_private" | "billing" | "endpoint"
       > & {
-        readonly billing: "none" | "per_token";
         readonly endpoint?: string;
       },
     ) => unwrap(client.POST("/v1/installation/settings/connections", { body })),
@@ -772,7 +808,6 @@ export function AddConnection({
       pendingLabel={t("settings.creating")}
       onSubmit={(form) => {
         setError(null);
-        const billing = String(form.get("billing"));
         // Only what the person typed goes out; the shown default stays the
         // server's to fill, so its billing check still runs.
         const named = (edited ?? "").trim();
@@ -785,7 +820,6 @@ export function AddConnection({
           kind,
           // Left empty, the server fills the kind's default.
           ...(named === "" ? {} : { endpoint: named }),
-          billing: billing === "none" ? "none" : "per_token",
           auth_kind:
             kind === "litellm" && form.get("auth_kind") === "bearer"
               ? "bearer"
@@ -862,20 +896,6 @@ export function AddConnection({
           </AlertDescription>
         </Alert>
       ) : null}
-      {/* A judgment is always priced, against the workspace's budget. */}
-      {kind === "openai_decisions" ? null : (
-        <Field>
-          <FieldLabel>{t("settings.connections.billing")}</FieldLabel>
-          <NativeSelect name="billing" defaultValue="per_token">
-            <NativeSelectOption value="per_token">
-              {t("settings.connections.billing.per_token")}
-            </NativeSelectOption>
-            <NativeSelectOption value="none">
-              {t("settings.connections.billing.none")}
-            </NativeSelectOption>
-          </NativeSelect>
-        </Field>
-      )}
       {kind === "litellm" ? (
         <Field>
           <FieldLabel>{t("settings.connections.authKind")}</FieldLabel>

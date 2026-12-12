@@ -1,0 +1,101 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { UsageSummaryScope } from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import {
+  Card,
+  Code,
+  Section,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@werft-ai/ui";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { usageSummaryQuery } from "./usage.tsx";
+
+/**
+ * The period's session calls on models an admin set to cost nothing, by the
+ * model asked for, and their total: GET /v1/usage/summary `admin_zeroed` as
+ * it is, so conversation calls (a Slack mention or DM) are not in it.
+ * Nothing shows when there were none, or the API predates the field.
+ */
+export function UsageAdminZeroed({
+  scope,
+  since,
+  until,
+}: {
+  readonly scope: UsageSummaryScope;
+  readonly since: string;
+  readonly until: string;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  // The previous period's figures stay until the new one's answer.
+  const summary = useQuery({
+    ...usageSummaryQuery(client, scope, since, { until }),
+    placeholderData: keepPreviousData,
+  });
+  const { format } = OPERATIONS_MESSAGES[locale];
+  const title = t("usage.adminZeroed.title");
+  if (summary.isError)
+    return (
+      <Section title={title}>
+        <Card className="py-0">
+          <LoadFailure
+            error={summary.error}
+            onRetry={() => void summary.refetch()}
+          />
+        </Card>
+      </Section>
+    );
+  const zeroed = summary.data?.admin_zeroed;
+  if (zeroed === undefined || zeroed.call_count === 0) return null;
+  return (
+    <Section title={title} description={t("usage.adminZeroed.note")}>
+      <TableContainer label={title}>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{t("usage.adminZeroed.model")}</TableHead>
+              <TableHead scope="col" variant="numeric">
+                {t("usage.adminZeroed.calls")}
+              </TableHead>
+              <TableHead scope="col" variant="numeric">
+                {t("usage.adminZeroed.tokens")}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {zeroed.models.map((row) => (
+              <TableRow key={row.model}>
+                <TableCell>
+                  <Code className="wrap-anywhere">{row.model}</Code>
+                </TableCell>
+                <TableCell variant="numeric">
+                  {format.count(row.call_count)}
+                </TableCell>
+                <TableCell variant="numeric">
+                  {format.tokens(row.token_count)}
+                </TableCell>
+              </TableRow>
+            ))}
+            <TableRow>
+              <TableHead scope="row">{t("usage.adminZeroed.total")}</TableHead>
+              <TableCell variant="numeric">
+                {format.count(zeroed.call_count)}
+              </TableCell>
+              <TableCell variant="numeric">
+                {format.tokens(zeroed.token_count)}
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Section>
+  );
+}

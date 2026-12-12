@@ -79,6 +79,8 @@ On **Usage & limits** → **Usage**, pick the period (Last N days), and admins p
 
 Below them come **Who started it**, **Cost per outcome**, **Cost per day**, **Token mix**, **By model** and **By agent**. **Cost per outcome** is: The cost of the task sessions started in this period and of the conversations that opened them, divided by the outcomes those sessions reached.
 
+When the period has calls to models an operator set to no cost, **Models set to no cost by an admin** comes last: the calls and tokens for each requested model, and their total. It is `admin_zeroed` of `GET /v1/usage/summary` as it is, so it counts session calls only; conversation calls such as Slack mentions and DMs are not in this total. It is not split by connection. A session's detail shows the same mark in one line beside its cost (`admin_zeroed` of `GET /v1/sessions/{id}/usage`).
+
 Preview sessions do not count in the session numbers behind outcomes and pull request ratios: `session_count` and its siblings in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements`. Their cost stays in `cost_usd`. So `session_count` can be smaller than the one in `GET /v1/usage/summary`. A preview session is one you run to try an agent before publishing it ([Creating an agent](/agents/create)).
 
 How to read usage through the API is in [Session states and lifecycle](/sessions/lifecycle).

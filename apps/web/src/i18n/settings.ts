@@ -153,6 +153,32 @@ export const settingsKo = {
   "settings.models.save": "모델 저장",
   "settings.models.saving": "저장하는 중…",
   "settings.done.models": "{id}의 모델 {count}개를 저장했습니다.",
+  "settings.connections.adminZeroed": "관리자가 0원으로 바꿈 {count}개",
+  "settings.billing.set": "모델별 비용",
+  "settings.billing.setFor": "{id}의 모델별 비용",
+  "settings.billing.title": "모델별 비용",
+  "settings.billing.description":
+    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
+  "settings.billing.per_token": "토큰당 과금",
+  "settings.billing.none": "0원",
+  "settings.billing.adminZeroed": "관리자가 0원으로 바꿈",
+  "settings.billing.unlisted": "단가 표에 없는 모델",
+  "settings.billing.basis.table": "단가표의 단가로 셉니다.",
+  "settings.billing.basis.litellm": "LiteLLM 단가표의 단가로 셉니다.",
+  "settings.billing.basis.private_unlisted":
+    "사설망 연결이라 0원으로 셉니다. 단가를 몰라 토큰당으로 바꿀 수 없습니다.",
+  "settings.billing.basis.unpriced":
+    "공개 주소 연결이라 세션에서 이 모델을 부르지 않습니다. 단가를 몰라 토큰당으로 셀 수 없습니다.",
+  "settings.billing.basis.admin": "관리자가 정한 값입니다.",
+  "settings.billing.basis.admin_carried":
+    "연결을 만들 때 비용 집계를 하지 않도록 둔 값입니다.",
+  "settings.billing.zeroWarning":
+    "단가표가 아는 모델을 0원으로 바꿉니다: {models}. 이 모델의 호출은 비용과 비용 한도에 들어가지 않고, 사용량에 '관리자가 0원으로 바꿈'으로 따로 셉니다.",
+  "settings.billing.empty": "고른 모델이 없습니다. 먼저 모델 목록을 정하세요.",
+  "settings.billing.save": "비용 저장",
+  "settings.done.billing": "{id}의 모델별 비용을 저장했습니다.",
+  "settings.done.billingZeroed":
+    "{id}의 모델별 비용을 저장했습니다. 단가표가 아는 모델 {models}의 호출은 이제 0원으로 셉니다.",
   "home.setup.models": "모델 연결에 사용할 모델 정하기",
   "home.setup.modelsHint": "연결마다 사용할 모델을 고릅니다.",
 } as const;
@@ -308,6 +334,33 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.models.save": "Save models",
   "settings.models.saving": "Saving…",
   "settings.done.models": "Saved {count} models for {id}.",
+  "settings.connections.adminZeroed": "Set to no cost by an admin: {count}",
+  "settings.billing.set": "Cost per model",
+  "settings.billing.setFor": "Cost per model for {id}",
+  "settings.billing.title": "Cost per model",
+  "settings.billing.description":
+    "Choose for each model whether its calls are counted per token or cost nothing. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
+  "settings.billing.per_token": "Per token",
+  "settings.billing.none": "No cost",
+  "settings.billing.adminZeroed": "Set to no cost by an admin",
+  "settings.billing.unlisted": "Not in the price tables",
+  "settings.billing.basis.table": "Counted at the price table's rate.",
+  "settings.billing.basis.litellm":
+    "Counted at the LiteLLM price table's rate.",
+  "settings.billing.basis.private_unlisted":
+    "Costs nothing on a private-network connection. With no known price, it can't be set to per token.",
+  "settings.billing.basis.unpriced":
+    "Sessions don't call this model on a public connection. With no known price, it can't be counted per token.",
+  "settings.billing.basis.admin": "Set by an admin.",
+  "settings.billing.basis.admin_carried":
+    "Set when the connection was made without cost tracking.",
+  "settings.billing.zeroWarning":
+    "This sets a model the price tables know to no cost: {models}. Its calls stay out of the cost and the cost limit, and usage counts them apart as “Set to no cost by an admin”.",
+  "settings.billing.empty": "No models are picked. Pick the model list first.",
+  "settings.billing.save": "Save costs",
+  "settings.done.billing": "Saved the cost per model for {id}.",
+  "settings.done.billingZeroed":
+    "Saved the cost per model for {id}. Calls to {models}, which the price tables know, now cost nothing.",
   "home.setup.models": "Pick the models in use on a connection",
   "home.setup.modelsHint": "For each connection, pick the models in use.",
 };
@@ -463,6 +516,33 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.models.save": "モデルを保存",
   "settings.models.saving": "保存中…",
   "settings.done.models": "{id} のモデル {count} 件を保存しました。",
+  "settings.connections.adminZeroed": "管理者が0円に変更: {count} 件",
+  "settings.billing.set": "モデルごとの費用",
+  "settings.billing.setFor": "{id} のモデルごとの費用",
+  "settings.billing.title": "モデルごとの費用",
+  "settings.billing.description":
+    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
+  "settings.billing.per_token": "トークン単位で課金",
+  "settings.billing.none": "0円",
+  "settings.billing.adminZeroed": "管理者が0円に変更",
+  "settings.billing.unlisted": "単価表にないモデル",
+  "settings.billing.basis.table": "単価表の単価で数えます。",
+  "settings.billing.basis.litellm": "LiteLLM 単価表の単価で数えます。",
+  "settings.billing.basis.private_unlisted":
+    "プライベートネットワークの接続のため0円で数えます。単価が分からないため、トークン単位には変更できません。",
+  "settings.billing.basis.unpriced":
+    "公開アドレスの接続のため、セッションではこのモデルを呼び出しません。単価が分からないため、トークン単位では数えられません。",
+  "settings.billing.basis.admin": "管理者が決めた値です。",
+  "settings.billing.basis.admin_carried":
+    "接続を作成したときに、コストを集計しないとした値です。",
+  "settings.billing.zeroWarning":
+    "単価表が知っているモデルを0円にします: {models}。このモデルの呼び出しは費用と費用上限に含まれず、使用量では「管理者が0円に変更」として別に数えます。",
+  "settings.billing.empty":
+    "選んだモデルがありません。先にモデル一覧を決めてください。",
+  "settings.billing.save": "費用を保存",
+  "settings.done.billing": "{id} のモデルごとの費用を保存しました。",
+  "settings.done.billingZeroed":
+    "{id} のモデルごとの費用を保存しました。単価表が知っているモデル {models} の呼び出しは、これから0円で数えます。",
   "home.setup.models": "モデル接続で使用するモデルを決める",
   "home.setup.modelsHint": "接続ごとに、使用するモデルを選びます。",
 };
