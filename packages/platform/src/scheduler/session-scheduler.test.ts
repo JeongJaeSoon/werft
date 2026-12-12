@@ -6014,6 +6014,43 @@ describe("starts out at the provider at once", () => {
     expect(h.store.executions.size).toBe(AT_ONCE);
     expect(h.store.locked).toBe(false);
   });
+
+  test("a start whose record fails ends the pass with that error: nothing more is reserved or sent to the provider", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(10);
+    const first = firstOf(line);
+    const starts = holdStarts(h.backend);
+    const record = h.store.recordObservation.bind(h.store);
+    h.store.recordObservation = async (ref, observation) => {
+      if (h.store.executions.get(ref.executionId)?.sessionId === first) {
+        throw new Error("observation write refused");
+      }
+      return record(ref, observation);
+    };
+
+    let ended = false;
+    const pass = h.run().finally(() => {
+      ended = true;
+    });
+    await settle();
+    expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+
+    starts.release(first);
+    await settle();
+
+    expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+    expect(h.store.executions.size).toBe(AT_ONCE);
+    expect(ended).toBe(false);
+
+    starts.releaseAll();
+    await expect(pass).rejects.toThrow("observation write refused");
+
+    expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual(
+      line.slice(0, AT_ONCE),
+    );
+    expect(h.store.executions.size).toBe(AT_ONCE);
+    expect(h.store.locked).toBe(false);
+  });
 });
 
 describe("queue samples", () => {
