@@ -42,6 +42,10 @@ import { createApiApp } from "../apps/control-host/src/api/app.ts";
 import { registerReceiptRoutes } from "../apps/control-host/src/api/routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
+import {
+  bearerFor,
+  storedKeys,
+} from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   allowingPolicy,
@@ -316,7 +320,7 @@ integration("a session whose pair left the catalog, end to end", () => {
     await allowRepositories(db, owner, ["sample-app"]);
     // The API as it ran before the operator re-pointed sample-app.
     before = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       logger: createLogger({ sinks: [] }),
       registerRoutes: (router) =>
         registerSessionRoutes(router, serviceFor(catalogAt(OLD_URL))),
@@ -344,7 +348,7 @@ integration("a session whose pair left the catalog, end to end", () => {
       },
     });
     after = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       logger: createLogger({ sinks: [] }),
       registerRoutes: (router) => {
         registerSessionRoutes(router, sessions);
@@ -365,7 +369,7 @@ integration("a session whose pair left the catalog, end to end", () => {
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
       },
       body: JSON.stringify({ agent_release_id: releaseId, ...run, message }),
     });
@@ -375,7 +379,7 @@ integration("a session whose pair left the catalog, end to end", () => {
 
   async function read(path: string) {
     const response = await after.request(path, {
-      headers: { "X-Owner-Id": owner },
+      headers: { Authorization: bearerFor(owner) },
     });
     expect(response.status).toBe(200);
     return response.json();

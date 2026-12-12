@@ -31,7 +31,7 @@ export interface PoolTimeouts {
 // For the one-shot jobs (scheduler, reconciler): the API's numbers. Against
 // a frozen database a scheduler pass then waits connectMs + queryMs on the
 // statement that fails and queryMs on the pass-lock unlock, about 45s, which
-// the compose loop's SCHEDULER_PASS_TIMEOUT_SEC must stay above.
+// the scheduler loop's pass timeout must stay above.
 export const JOB_POOL_TIMEOUTS: PoolTimeouts = {
   connectMs: 5_000,
   statementMs: 10_000,

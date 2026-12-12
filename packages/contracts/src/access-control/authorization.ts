@@ -385,6 +385,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.audit_read",
   // Every session's metadata, none of its content.
   "session.admin_list",
+  // Bringing back, as it was, a session the cleanup of unused sessions hid.
+  "session.cleanup_restore",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -469,6 +471,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.rename": new Set(["session"]),
   "session.audit_read": new Set(["session", "conversation"]),
   "session.admin_list": new Set(["workspace"]),
+  "session.cleanup_restore": new Set(["workspace"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),
@@ -626,6 +629,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // the channel's current members see it, and a key is no member. Answered
   // as not_found, so the session's existence stays hidden.
   "private_channel_key",
+  // A session the cleanup of unused sessions hid or purged. Answered as
+  // not_found; one who could have seen it is told when it was cleaned up.
+  "cleaned_up",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
   // admin stays; the emergency admin stays an enabled admin; a key holds no
@@ -1033,6 +1039,11 @@ export const authorizationDecisionSchema = z
      * it a session-wide allow.
      */
     requester_left: z.literal(true).optional(),
+    /**
+     * With `cleaned_up`, to one who could have seen the session: when the
+     * cleanup hid it.
+     */
+    cleaned_up_at: timestampSchema.optional(),
   })
   .strict()
   .superRefine((decision, ctx) => {

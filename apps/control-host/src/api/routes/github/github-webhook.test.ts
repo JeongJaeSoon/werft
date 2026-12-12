@@ -32,7 +32,6 @@ function setup() {
   const pushed: GitHubPush[] = [];
   const gate = githubWebhookGateOf();
   const app = createApiApp({
-    authMode: "api-key",
     registerPublicRoutes: (router) =>
       registerGitHubWebhookRoutes(router, {
         deliveries: createGitHubWebhookDeliveries({

@@ -33,9 +33,6 @@ type Skip = { operationId: string; kind: Kind; why: string };
 const KNOWN_MISMATCHES: readonly string[] = [
   // The union of the two declared bodies.
   "openPullRequest response openPullRequestResultSchema != OpenPullRequestResponse|ScheduledPullRequestResponse",
-  // The declared request without its value check, so the service answers VARIABLE_VALUE_* itself.
-  "putAgentVariable body putEnvVariableFieldsSchema != PutEnvVariableRequest",
-  "putWorkspaceVariable body putEnvVariableFieldsSchema != PutEnvVariableRequest",
 ];
 
 // Registered handlers that hand none of the helpers a schema, so the scan
@@ -45,9 +42,14 @@ const UNCHECKED_HANDLERS: readonly string[] = [
   "downloadSessionOutput",
   "getApiRoot",
   "getOpenApiDocument",
+  "listAgentVariables",
+  "listWorkspaceVariables",
   "logout",
   "putAgentPullRequestSettings",
+  "putAgentVariable",
   "putGitHubPullRequestSettings",
+  "putWorkspaceVariable",
+  "putWorkspaceVariableGrants",
   "readViewMark",
   "revokeInvite",
   "revokeLoginSession",

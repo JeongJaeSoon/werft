@@ -11,10 +11,25 @@ import {
   sourceSetOf,
   storedSourceSet,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockedDeletedSource, lockedReadChanges } from "./deleted-sources.ts";
+
+// A conversation turn has no state past these.
+const ENDED_CONVERSATION_TURN = [
+  "decided",
+  "no_decision",
+  "voided_by_delete",
+] as const;
+
+/** True where the conversation turn `turnId` names has ended. */
+export const conversationTurnEnded = (turnId: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${conversationTurns} et WHERE et.id = ${turnId} AND et.state IN (${sql.join(
+    ENDED_CONVERSATION_TURN.map((state) => sql`${state}`),
+    sql`, `,
+  )}))`;
 
 /** The SHA-256 a web input's retry is compared on, of its text as UTF-8. */
 export function webInputBodyHash(body: string): Buffer {

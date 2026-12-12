@@ -96,6 +96,7 @@ import {
   createPendingRequestService,
   createWorkerGateway,
   SecretKey,
+  type StoredSourceSet,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_REACTION_MAX_ATTEMPTS,
 } from "@werft-ai/platform";
@@ -4005,8 +4006,8 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       },
     });
     expect((await rows()).map((row) => [row.kind, row.sources])).toEqual([
-      ["reply", turn?.sources ?? null],
-      ["failure_notice", turn?.sources ?? null],
+      ["reply", (turn?.sources ?? null) as StoredSourceSet | null],
+      ["failure_notice", (turn?.sources ?? null) as StoredSourceSet | null],
     ]);
   });
 

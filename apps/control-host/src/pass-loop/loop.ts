@@ -1,5 +1,4 @@
 import { rename, writeFile } from "node:fs/promises";
-import { integerSetting } from "@werft-ai/contracts/settings";
 import { messageOf } from "@werft-ai/platform";
 import { onStopSignals } from "../role-start.ts";
 
@@ -36,7 +35,12 @@ export type PassLoopConfig = {
   statusFile: string;
 };
 
-/** One role's defaults; its settings are read from `${prefix}_*`. */
+/**
+ * One role's loop. `healthStaleSec` stays above `intervalSec` +
+ * `passTimeoutSec`: two successes can be that far apart, and a shorter window
+ * reads a healthy loop as stale between them. Only `${prefix}_STATUS_FILE`
+ * is read from the environment.
+ */
 export type PassLoopRole = {
   prefix: string;
   intervalSec: number;
@@ -65,8 +69,8 @@ export const PASS_LOOP_ROLES = {
   scheduler: {
     prefix: "SCHEDULER",
     intervalSec: 5,
-    // Above one worker's whole stop, EXECUTION_DOCKER_STOP_TIMEOUT_SEC plus
-    // the request timeout; the scheduler refuses to start otherwise.
+    // Above one worker's whole stop: the backend's stop grace plus the
+    // request that asks for it.
     passTimeoutSec: 180,
     maxConsecutiveFailures: 3,
     healthStaleSec: 200,
@@ -114,36 +118,13 @@ export function passLoopConfigFromEnv(
   environment: PassLoopEnvironment,
   role: PassLoopRole,
 ): PassLoopConfig {
-  const intervalSec = setting(environment, role, "INTERVAL_SEC");
-  const passTimeoutSec = setting(environment, role, "PASS_TIMEOUT_SEC");
-  const maxConsecutiveFailures = setting(
-    environment,
-    role,
-    "MAX_CONSECUTIVE_FAILURES",
-  );
-  const healthStaleSec = healthStaleSecFromEnv(environment, role);
-  // Two successes can be a full pass apart plus the interval; a window no
-  // longer than that reads a healthy loop as stale between them.
-  if (healthStaleSec <= intervalSec + passTimeoutSec) {
-    const name = (suffix: string) => `${role.prefix}_${suffix}`;
-    throw new Error(
-      `${name("HEALTH_STALE_SEC")} must be greater than ${name("INTERVAL_SEC")} + ${name("PASS_TIMEOUT_SEC")}`,
-    );
-  }
   return {
-    intervalMs: intervalSec * 1000,
-    passTimeoutMs: passTimeoutSec * 1000,
+    intervalMs: role.intervalSec * 1000,
+    passTimeoutMs: role.passTimeoutSec * 1000,
     killGraceMs: role.stopGraceSec * 1000,
-    maxConsecutiveFailures,
+    maxConsecutiveFailures: role.maxConsecutiveFailures,
     statusFile: statusFileFromEnv(environment, role),
   };
-}
-
-export function healthStaleSecFromEnv(
-  environment: PassLoopEnvironment,
-  role: PassLoopRole,
-): number {
-  return setting(environment, role, "HEALTH_STALE_SEC");
 }
 
 export function statusFileFromEnv(
@@ -151,25 +132,6 @@ export function statusFileFromEnv(
   role: PassLoopRole,
 ): string {
   return environment[`${role.prefix}_STATUS_FILE`] ?? role.statusFile;
-}
-
-const DEFAULTS = {
-  INTERVAL_SEC: "intervalSec",
-  PASS_TIMEOUT_SEC: "passTimeoutSec",
-  MAX_CONSECUTIVE_FAILURES: "maxConsecutiveFailures",
-  HEALTH_STALE_SEC: "healthStaleSec",
-} as const;
-
-function setting(
-  environment: PassLoopEnvironment,
-  role: PassLoopRole,
-  suffix: keyof typeof DEFAULTS,
-): number {
-  const name = `${role.prefix}_${suffix}`;
-  return integerSetting(environment, name, {
-    min: 1,
-    default: role[DEFAULTS[suffix]],
-  });
 }
 
 /** What the last passes did; the healthcheck and an operator read it. */
