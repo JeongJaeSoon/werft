@@ -4997,6 +4997,26 @@ describe("runScheduler launch failures", () => {
     ).toEqual([good]);
   });
 
+  test("a launch step 3 gives up on is killed in that pass", async () => {
+    const { backend, logger, store } = harness(1);
+    const [bad] = store.addUnassigned(1);
+    if (!bad) throw new Error("no session");
+    backend.failEnsureFor.add(bad);
+
+    const summary = await runScheduler({
+      backend,
+      image: "worker:test",
+      launchFailureLimit: 1,
+      logger,
+      resources: RESOURCES,
+      slotLimit: 1,
+      store,
+    });
+    expect(summary.launchesQuarantined).toHaveLength(1);
+    expect(summary.killed).toEqual(summary.launchesQuarantined);
+    expect(backend.terminateCalls).toEqual(summary.launchesQuarantined);
+  });
+
   test("a worker that crashes before it claims is retried in place, never cycled into new generations", async () => {
     const { backend, run, store } = harness();
     const [sessionId] = store.addUnassigned(1);
