@@ -1,6 +1,6 @@
 {
-  "id": "38aaf368-9639-4bd5-bbf5-2806b3847964",
-  "prevId": "e4bc35c2-21b5-4e15-85ee-91b6040159f0",
+  "id": "a1a96488-8274-40fb-9562-f74cb64e2fc7",
+  "prevId": "38aaf368-9639-4bd5-bbf5-2806b3847964",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7732,6 +7732,12 @@
         "requeued_at": {
           "name": "requeued_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trace_context": {
+          "name": "trace_context",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -24205,6 +24211,12 @@
         "answer_wait_until": {
           "name": "answer_wait_until",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trace_context": {
+          "name": "trace_context",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

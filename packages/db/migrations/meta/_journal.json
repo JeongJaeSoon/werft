@@ -2836,6 +2836,13 @@
       "when": 1797055258761,
       "tag": "0499_task_proposal_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 500,
+      "version": "7",
+      "when": 1797067400614,
+      "tag": "0500_slack_trace_context",
+      "breakpoints": true
     }
   ]
 }
