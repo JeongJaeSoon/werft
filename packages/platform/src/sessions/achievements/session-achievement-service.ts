@@ -30,6 +30,24 @@ function personOf(caller: Caller, refusal: string): TeamActor {
   return { principal: caller, workspaceId, userId };
 }
 
+// What each refusal an achievement store answers becomes, whichever write
+// answered it.
+const REFUSALS = {
+  actor_inactive: OUTRANKED,
+  not_found: NOT_FOUND,
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    throw REFUSALS[result.outcome as Refusal]();
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
+
 /**
  * A session's achievements and its latest judgment, its manual rejudge, and
  * a person's review of one achievement.
@@ -92,23 +110,18 @@ export function createSessionAchievementService(deps: {
         note: request.note ?? null,
         receiptId,
       });
-      switch (result.outcome) {
-        case "reviewed":
-          return { achievement: result.achievement, receipt_id: receiptId };
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "not_found":
-          throw NOT_FOUND();
-        case "not_reviewable":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            request.action === "confirm"
-              ? "Only an achievement that needs review can be confirmed"
-              : "This achievement was already reviewed",
-            undefined,
-            { reason_code: "not_reviewable" },
-          );
+      if (result.outcome === "not_reviewable") {
+        throw new SessionServiceError(
+          "REVISION_CONFLICT",
+          request.action === "confirm"
+            ? "Only an achievement that needs review can be confirmed"
+            : "This achievement was already reviewed",
+          undefined,
+          { reason_code: "not_reviewable" },
+        );
       }
+      const reviewed = accepted(result);
+      return { achievement: reviewed.achievement, receipt_id: receiptId };
     },
 
     /** Admins who can read the session; a person, never a key. */
@@ -133,19 +146,10 @@ export function createSessionAchievementService(deps: {
       );
       await requireDecisionModel(deps.judgeConnections);
       const receiptId = newId();
-      const result = await deps.store.rejudge({
-        actor,
-        sessionId,
-        receiptId,
-      });
-      switch (result.outcome) {
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "not_found":
-          throw NOT_FOUND();
-        default:
-          return { judgment_id: result.judgmentId, receipt_id: receiptId };
-      }
+      const result = accepted(
+        await deps.store.rejudge({ actor, sessionId, receiptId }),
+      );
+      return { judgment_id: result.judgmentId, receipt_id: receiptId };
     },
   };
 }

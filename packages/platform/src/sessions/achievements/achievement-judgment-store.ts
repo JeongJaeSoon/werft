@@ -232,7 +232,8 @@ export interface AchievementJudgmentStore {
     input: AchievementReview,
   ): Promise<
     | { outcome: "reviewed"; achievement: SessionAchievement }
-    | { outcome: "not_found" | "actor_inactive" | "not_reviewable" }
+    | { outcome: "not_found" | "actor_inactive" }
+    | { outcome: "not_reviewable" }
   >;
   /**
    * Queues a `manual` judgment of the session, or merges into its pending
