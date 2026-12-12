@@ -14,6 +14,7 @@ import {
   SKILL_UPLOAD_BODY_MAX_BYTES,
   type WebSessionId,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   isConnectionFailure,
   RequestDeadlineExceededError,
@@ -24,6 +25,7 @@ import {
   type Tracer,
 } from "@werft-ai/observability";
 import {
+  AppError,
   type AuthorizationPolicy,
   type Caller,
   callerFor,
@@ -184,7 +186,7 @@ export interface CreateApiAppOptions {
   slackEventResponses?: Pick<SlackEventResponses, "count">;
 }
 
-export class ApiHttpError extends Error {
+export class ApiHttpError extends AppError {
   constructor(
     readonly status: ContentfulStatusCode,
     readonly code: ApiErrorCode,
@@ -194,7 +196,7 @@ export class ApiHttpError extends Error {
     readonly retryAfterSeconds?: number,
     readonly details: unknown = null,
   ) {
-    super(message);
+    super(API_ERROR_DEFINITIONS[code].category, message);
   }
 }
 

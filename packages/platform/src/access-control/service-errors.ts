@@ -2,16 +2,21 @@ import type {
   AdminSubjectInactiveReason,
   ApiErrorCode,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { AppError } from "@werft-ai/runtime-core";
+
+// Adapters and the API reach the base class through the platform.
+export { AppError };
 
 // The service error every platform domain throws, not only sessions: the name is public surface of @werft-ai/platform.
-export class SessionServiceError extends Error {
+export class SessionServiceError extends AppError {
   constructor(
     readonly code: ApiErrorCode,
     message: string,
     readonly retry?: { afterSeconds: number },
     readonly details: unknown = null,
   ) {
-    super(message);
+    super(API_ERROR_DEFINITIONS[code].category, message);
   }
 }
 

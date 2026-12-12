@@ -5,6 +5,8 @@ import type {
   HeartbeatResponse,
   WorkerScope,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { AppError } from "@werft-ai/runtime-core";
 import type {
   FenceRejection,
   TokenRefusal,
@@ -25,7 +27,7 @@ export const HEARTBEAT_STATES = new Set<AttemptState>([
   "draining",
 ]);
 
-export class WorkerGatewayError extends Error {
+export class WorkerGatewayError extends AppError {
   constructor(
     readonly status: WorkerGatewayStatus,
     readonly code: ApiErrorCode,
@@ -38,7 +40,7 @@ export class WorkerGatewayError extends Error {
     // More of the refusal for the proxy, beside the reason code.
     readonly details?: Readonly<Record<string, string | null>>,
   ) {
-    super(message);
+    super(API_ERROR_DEFINITIONS[code].category, message);
   }
 }
 
