@@ -37,10 +37,12 @@ import { join } from "node:path";
  * A file that indexes the environment by a variable (`environment[name]`)
  * can read any name, so each such file is listed in `INDEXES_BY_NAME` with
  * the number of places it does so: a file that gains a place, starts to, or
- * stops fails until the list says so. In those files an identifier passed
- * after the environment (`pick(environment, NAMES)`) must be a held-names
- * constant (`*_ENV`, `*_SETTINGS`, `*_VARIABLES`), which the scan reads, or
- * be listed in `NOT_NAMES_PASSED` as a value that holds no names.
+ * stops fails until the list says so. The count is per file, so a place
+ * removed and another added in the same file leaves it unchanged and is not
+ * caught (a swap). In every service file an identifier passed after the
+ * environment (`pick(environment, NAMES)`) must be a held-names constant
+ * (`*_ENV`, `*_SETTINGS`, `*_VARIABLES`), which the scan reads, or be listed
+ * in `NOT_NAMES_PASSED`.
  *
  * The test is a ratchet: a name read outside the lists fails, and so does a
  * listed name no longer read, so the lists only shrink. A new name goes in
@@ -520,22 +522,39 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
 };
 
 /**
- * What the listed files hand over after the environment that is not a
+ * What service files hand over after the environment that is not a
  * held-names constant (`(environment, installedDescriptors)`): each is a value
- * (an object, a parameter, a call), not a list of names. A name list passed
- * this way is invisible to the scan, so a new identifier fails until it is
- * listed here, or the names move into an `X_ENV`/`X_SETTINGS` constant.
+ * that is not a list of names, or, where it carries names, those names are
+ * already read at the call (a parameter the caller fills from a read, a part
+ * of a list read elsewhere). A name list passed any other way is invisible to
+ * the scan, so a new identifier fails until it is listed here, or the names
+ * move into an `X_ENV`/`X_SETTINGS` constant.
  */
 const NOT_NAMES_PASSED: Readonly<Record<string, readonly string[]>> = {
   "apps/control-host/src/api/api-settings.ts": ["installedDescriptors"],
   "apps/control-host/src/api/installation/installation-hosts.ts": [
     "components",
   ],
+  "apps/control-host/src/api/server.ts": [
+    "componentHosts",
+    "conversationTurnQueue",
+    "reportingHosts",
+    "slackEventResponses",
+  ],
   "apps/control-host/src/api/slack-config.ts": ["set"],
+  "apps/control-host/src/cli/demo-data.ts": ["await"],
+  "apps/control-host/src/main.ts": ["PASS_LOOP_ROLES", "execution", "stop"],
+  "apps/control-host/src/pass-loop/health.ts": ["role"],
+  "apps/control-host/src/pass-loop/loop.ts": ["role"],
   "apps/control-host/src/scheduler/config.ts": [
     "docker",
     "installedDescriptors",
   ],
+  "apps/control-host/src/wiring/installation-config-carry.ts": [
+    "createPostgresEgressDestinationStore",
+    "createPostgresInstallationConfigStore",
+  ],
+  "apps/worker/src/config.ts": ["egressCredentialUrl", "name"],
   "apps/worker/src/conversation/config.ts": ["name"],
   "apps/worker/src/workspace.ts": ["extra", "transport"],
   "packages/adapters/runtimes/claude/src/profile.ts": [
@@ -580,8 +599,7 @@ describe("environment variable names", () => {
     const passing: Record<string, string[]> = {};
     files.forEach((path, at) => {
       const identifiers = unreadIdentifiers(texts[at] ?? "");
-      if (path in INDEXES_BY_NAME && identifiers.length > 0)
-        passing[path] = identifiers;
+      if (identifiers.length > 0) passing[path] = identifiers;
     });
     expect(passing).toEqual(NOT_NAMES_PASSED);
   }, 60_000);
