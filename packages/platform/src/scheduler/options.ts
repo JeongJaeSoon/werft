@@ -72,11 +72,12 @@ export const ROOM_WAIT_BEFORE_SLOT_RETURN_MS = 15 * 60_000;
 export const LAUNCH_PASS_INTERVALS = 2;
 
 /**
- * How many starts a pass has out at the provider at once. Not how much work
- * is taken: the slots decide that. With this many out, the next session in
- * line is reserved once one of them has answered, so one start that hangs
- * does not hold up the line behind it. Each start may hold a database
- * client, so the scheduler's pool grows by as many.
+ * How many starts a pass has out at the provider at once, step 1's rebuilds
+ * and step 3's launches together. Not how much work is taken: the slots
+ * decide that. With this many out, the next rebuild or the next session in
+ * line waits until one of them has answered, so one start that hangs does
+ * not hold up what comes behind it. Each start may hold a database client,
+ * so the scheduler's pool grows by as many.
  */
 export const LAUNCH_STARTS_AT_ONCE = 4;
 
@@ -239,8 +240,9 @@ export type ReclaimOptions = Pick<
 >;
 
 /**
- * `launched` and `failedLaunches` are in line order. What step 3's starts add
- * to the other lists (kills, room waits, give-ups) is in the order they ended.
+ * `launched` is in line order, and so are the `failedLaunches` step 3 adds,
+ * after step 1's. What the starts add to the other lists (rebuilds, kills,
+ * room waits, give-ups) and step 1's failures are in the order they ended.
  */
 export type SchedulerRunSummary = {
   /** true when another pass held the lock and this one did nothing. */

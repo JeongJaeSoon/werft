@@ -4956,24 +4956,65 @@ describe("runScheduler launch failures", () => {
     expect(after.failedLaunches).toEqual([]);
   });
 
-  test("the pass that reaches the limit gives the slot back in that same pass", async () => {
+  test("the slot the limit gives back is filled in that pass or the next, never later", async () => {
     const { backend, run, store } = harness(1);
     const [bad, good] = store.addUnassigned(2);
     if (!bad || !good) throw new Error("no sessions");
     backend.failEnsureFor.add(bad);
-    const quarantinedIn: number[] = [];
-    for (let pass = 1; pass <= DEFAULT_LAUNCH_FAILURE_LIMIT; pass += 1) {
-      const summary = await run();
-      if (summary.launchesQuarantined.length > 0) {
-        quarantinedIn.push(pass);
-        expect(summary.killed).toEqual(summary.launchesQuarantined);
-        expect(summary.launched).toHaveLength(1);
-      } else {
-        expect(summary.launched).toEqual([]);
-      }
+    // The give-up is a step 1 rebuild's, and step 3 counts its slots while
+    // that rebuild is still out: as on a database, the writes that give a
+    // slot back answer only once step 3 is done.
+    const record = store.recordLaunchFailure.bind(store);
+    const gone = store.confirmExecutionGone.bind(store);
+    let step3Done = Promise.withResolvers<void>();
+    store.recordLaunchFailure = async (ref, input) => {
+      if (input.quarantine) await step3Done.promise;
+      return record(ref, input);
+    };
+    store.confirmExecutionGone = async (...args) => {
+      await step3Done.promise;
+      return gone(...args);
+    };
+    const summaries: SchedulerRunSummary[] = [];
+    for (let pass = 0; pass < DEFAULT_LAUNCH_FAILURE_LIMIT + 3; pass += 1) {
+      step3Done = Promise.withResolvers<void>();
+      const running = run();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      step3Done.resolve();
+      summaries.push(await running);
       store.elapse(PAST_ANY_BACKOFF);
     }
-    expect(quarantinedIn).toEqual([DEFAULT_LAUNCH_FAILURE_LIMIT]);
+    const gaveUpIn = summaries.findIndex((s) => s.launchesQuarantined.length);
+    const launchedIn = summaries.findIndex((s) => s.launched.length);
+    expect(gaveUpIn).toBe(DEFAULT_LAUNCH_FAILURE_LIMIT - 1);
+    expect(launchedIn).toBeGreaterThanOrEqual(gaveUpIn);
+    expect(launchedIn).toBeLessThanOrEqual(gaveUpIn + 1);
+    const upTo = summaries.slice(0, launchedIn + 1);
+    expect(upTo.flatMap((s) => s.launchesQuarantined)).toHaveLength(1);
+    expect(upTo.flatMap((s) => s.killed)).toHaveLength(1);
+    expect(
+      summaries.flatMap((s) => s.launched).map((ref) => sessionOf(store, ref)),
+    ).toEqual([good]);
+  });
+
+  test("a launch step 3 gives up on is killed in that pass", async () => {
+    const { backend, logger, store } = harness(1);
+    const [bad] = store.addUnassigned(1);
+    if (!bad) throw new Error("no session");
+    backend.failEnsureFor.add(bad);
+
+    const summary = await runScheduler({
+      backend,
+      image: "worker:test",
+      launchFailureLimit: 1,
+      logger,
+      resources: RESOURCES,
+      slotLimit: 1,
+      store,
+    });
+    expect(summary.launchesQuarantined).toHaveLength(1);
+    expect(summary.killed).toEqual(summary.launchesQuarantined);
+    expect(backend.terminateCalls).toEqual(summary.launchesQuarantined);
   });
 
   test("a worker that crashes before it claims is retried in place, never cycled into new generations", async () => {
@@ -6050,6 +6091,190 @@ describe("starts out at the provider at once", () => {
     );
     expect(h.store.executions.size).toBe(AT_ONCE);
     expect(h.store.locked).toBe(false);
+  });
+
+  describe("step 1's rebuilds", () => {
+    /** Launches `count`, then loses their containers: the next pass rebuilds each. */
+    async function missing(
+      h: ReturnType<typeof harness>,
+      count: number,
+    ): Promise<string[]> {
+      const rows = h.store.addUnassigned(count);
+      await h.run();
+      h.backend.containers.clear();
+      h.backend.ensureCalls.length = 0;
+      return rows;
+    }
+
+    const sent = (h: ReturnType<typeof harness>) =>
+      h.backend.ensureCalls.map((i) => i.sessionId);
+
+    test("go out as many at once as starts do; the next row's waits until one answers", async () => {
+      const h = harness(10);
+      const rows = await missing(h, AT_ONCE + 2);
+      const starts = holdStarts(h.backend);
+
+      const pass = h.run();
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      starts.release(firstOf(sent(h)));
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE + 1);
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(new Set(sent(h))).toEqual(new Set(rows));
+      expect(summary.reensured).toHaveLength(AT_ONCE + 2);
+      expect(summary.reconcileFailed).toEqual([]);
+    });
+
+    test("step 3's launches go out beside them, within the same number at once", async () => {
+      const h = harness(10);
+      const rows = await missing(h, 2);
+      const line = h.store.addUnassigned(AT_ONCE);
+      const starts = holdStarts(h.backend);
+
+      const pass = h.run();
+      await settle();
+
+      expect(new Set(sent(h).slice(0, 2))).toEqual(new Set(rows));
+      expect(sent(h).slice(2)).toEqual(line.slice(0, AT_ONCE - 2));
+
+      starts.release(firstOf(rows));
+      await settle();
+
+      expect(sent(h).slice(2)).toEqual(line.slice(0, AT_ONCE - 1));
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(summary.reensured).toHaveLength(2);
+      expect(launchedSessions(h, summary.launched)).toEqual(line);
+    });
+
+    test("one that hangs holds up neither the other rows' rebuilds nor step 3", async () => {
+      const h = harness(10);
+      await missing(h, 3);
+      const line = h.store.addUnassigned(2);
+      let slow: string | undefined;
+      const starts = holdStarts(h.backend, (id) => {
+        slow ??= id;
+        return slow === id;
+      });
+
+      let ended = false;
+      const pass = h.run().finally(() => {
+        ended = true;
+      });
+      await settle();
+
+      expect(sent(h)).toHaveLength(5);
+      expect(sent(h).slice(3)).toEqual(line);
+      expect(h.backend.containers.size).toBe(4);
+      expect(ended).toBe(false);
+
+      starts.release(slow ?? "");
+      const summary = await pass;
+
+      expect(summary.reensured).toHaveLength(3);
+      expect(launchedSessions(h, summary.launched)).toEqual(line);
+    });
+
+    test("once one's record fails, none more goes out: its row and the rows after it are left for the next pass", async () => {
+      const h = harness(10);
+      await missing(h, AT_ONCE + 2);
+      h.store.addUnassigned(2);
+      const starts = holdStarts(h.backend);
+      let failing: string | undefined;
+      const record = h.store.recordObservation.bind(h.store);
+      h.store.recordObservation = async (ref, observation) => {
+        const row = h.store.executions.get(ref.executionId);
+        if (failing !== undefined && row?.sessionId === failing) {
+          throw new Error("observation write refused");
+        }
+        return record(ref, observation);
+      };
+
+      const pass = h.run();
+      await settle();
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      failing = firstOf(sent(h));
+      starts.release(failing);
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(summary.reensured).toHaveLength(AT_ONCE - 1);
+      expect(summary.reconcileFailed).toHaveLength(3);
+      expect(summary.launched).toEqual([]);
+      expect(h.store.executions.size).toBe(AT_ONCE + 2);
+      expect(
+        h.records
+          .filter(
+            (r) => r.message === "Reconciling execution failed; row left as is",
+          )
+          .map((r) => (r.fields as { error: string }).error),
+      ).toEqual([
+        "observation write refused",
+        "Another start threw this pass; none more goes out",
+        "Another start threw this pass; none more goes out",
+      ]);
+    });
+
+    test("a lock lost with rebuilds out sends none more and ends the pass only once they all answered", async () => {
+      const h = harness(10);
+      await missing(h, AT_ONCE + 2);
+      const starts = holdStarts(h.backend);
+
+      let ended = false;
+      const pass = h.run().finally(() => {
+        ended = true;
+      });
+      await settle();
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      h.store.loseLock();
+      starts.release(firstOf(sent(h)));
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(ended).toBe(false);
+      expect(h.store.locked).toBe(true);
+
+      starts.releaseAll();
+      await expect(pass).rejects.toThrow("pass lock connection ended");
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(h.store.locked).toBe(false);
+    });
+
+    test("a stop only a rebuild saw still fails the pass, once it answered", async () => {
+      const stop = new AbortController();
+      const h = harness(10, { stop: stop.signal });
+      await missing(h, 1);
+      const gate = Promise.withResolvers<void>();
+      h.backend.beforeCreate = async () => {
+        await gate.promise;
+        throw new Error("docker unavailable");
+      };
+
+      const pass = h.run();
+      await settle();
+      stop.abort(new Error("stopping"));
+      gate.resolve();
+
+      await expect(pass).rejects.toThrow("stopping");
+      expect(h.store.locked).toBe(false);
+    });
   });
 });
 
