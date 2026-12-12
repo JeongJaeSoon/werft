@@ -409,7 +409,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 ### 멈추거나 일시 정지한 작업 스레드의 글(Slack)
 
-스레드에 묶인 세션의 admission이 `stopping`·`stopped`·`pausing`·`paused`일 때 그 스레드에 온 글이다. 결정 35로는 열린 작업이지만 세션은 resume 전까지 입력을 받지 않는다(`ADMISSION_REJECTIONS`). 그래서 턴을 넣지 않고 안내를 outbox에 넣는다. 예외는 둘이다(아래 표). `stopped` 세션을 제어할 수 있는 사람의 멘션은 세션을 resume한다. 사람의 답을 기다리다 멈춘 세션(`pause_reason`이 `awaiting_input`)은 멘션한 글을 턴으로 받아 둔다. rollout이 `off`·`shadow`·`on` 어느 것이든 같다. 판정은 receive path가 세션 append 바로 앞에서, 글을 처리하는 때의 상태로 한다(`slack-session-handler.ts`의 `stoppedWorkEnds`). 글을 쓴 때의 상태가 아니다: 멈춘 동안 쓴 글이라도 inbox가 resume 뒤에 처리하면(지연, 재시도) 그때 상태대로 보통 글이 된다. 분기는 `stoppedWorkHandling` 한 곳, 문구는 `stoppedWorkNotice` 한 곳, 언어는 `stoppedWorkLocale` 한 곳에 있다.
+스레드에 묶인 세션의 admission이 `stopping`·`stopped`·`pausing`·`paused`일 때 그 스레드에 온 글이다. 결정 35로는 열린 작업이지만 세션은 resume 전까지 입력을 받지 않는다(`ADMISSION_REJECTIONS`). 그래서 턴을 넣지 않고 안내를 outbox에 넣는다. 예외는 셋이다(아래 표). `stopped` 세션을 제어할 수 있는 사람의 멘션은 세션을 resume한다. 사람의 답을 기다리다 멈춘 세션(`pause_reason`이 `awaiting_input`)은 멘션한 글을 턴으로 받아 둔다. 토큰을 많이 써서 멈춘 세션(`pause_reason`이 `heavy_token_use`)도 멘션한 글을 턴으로 받아 두고, 사람의 멘션이면 세션 append가 한도를 보고 깨운다. rollout이 `off`·`shadow`·`on` 어느 것이든 같다. 판정은 receive path가 세션 append 바로 앞에서, 글을 처리하는 때의 상태로 한다(`slack-session-handler.ts`의 `stoppedWorkEnds`). 글을 쓴 때의 상태가 아니다: 멈춘 동안 쓴 글이라도 inbox가 resume 뒤에 처리하면(지연, 재시도) 그때 상태대로 보통 글이 된다. 분기는 `stoppedWorkHandling` 한 곳, 문구는 `stoppedWorkNotice` 한 곳, 언어는 `stoppedWorkLocale` 한 곳에 있다.
 
 이 판정에 오기 전에 끝나는 글은 이 절의 대상이 아니다. 본문 없는 멘션, 요청 권한이 없는 사람의 글, rollout `on`에서 멈춤 낱말만 쓴 글(멈춤 요청의 경로로 간다), 멈추기 전에 M1 판단을 기다리게 된 답글(그 hold의 결과를 따른다)이 그렇다. 지운 글 때문에 멈춘 세션(`source_deleted_at`)도 대상이 아니다. 이 절의 줄을 넣지 않고, 세션 append까지 간 글은 지금처럼 아무 말 없이 거절된다.
 
@@ -419,9 +419,13 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 | `stopped` | 사람의 멘션인데 resume이 거절한다(권한 없음, checkpoint 없음, 결과 모르는 턴 등) | 그대로 | 턴 없음. 멘션한 사람에게만 `workStopped`(ephemeral, 글마다). revision 충돌이면 글을 미뤄 다시 보고, 다시 해 볼 수 있는 오류면 inbox가 재시도한다 | 같음 |
 | 넷 모두 | 사람의 글(멘션이든 아니든)에 삭제 표식이 이미 있다 | 그대로 | 턴 없음, resume 없음, 줄 없음 | 같음 |
 | `pausing`, `paused`이고 `pause_reason`이 `awaiting_input` | 사람의 멘션(DM 포함), 허용된 봇의 멘션. resume을 부르지 않는다 | 그대로 | 그 글이 세션의 queued 턴이 된다(1절 "park 동안 온 입력"). 세션은 멈춘 채이고, 턴은 답이 작업을 이을 때 답을 실은 턴 뒤에 돈다. 턴을 받은 뒤 멘션한 사람에게만 `workPausedInputHeld` 한 줄(ephemeral). 봇에게는 줄이 없다. 열린 묶음이 모두 만료로 멈춘 세션이면 연결된 사람의 멘션은 세션을 깨워 `resuming`으로 보내고(1절 "park 동안 온 입력"), 그 사람에게 줄은 가지 않는다. 봇의 멘션은 깨우지 않는다. 채널 스레드면 멈춘 동안의 답글이 맥락으로 붙는다(아래) | Slack에서 멘션한 사람, 봇 |
+| `paused`이고 `pause_reason`이 `heavy_token_use` | 사람의 멘션(DM 포함), 세션 비용·토큰 한도 아래. resume을 부르지 않는다 | `resuming` | 그 글이 세션의 다음 턴이 된다(세션 append의 `wakeTokenPause`, 응답 `resumed: true`). 줄 없음 | Slack에서 멘션한 사람 |
+| `paused`이고 `pause_reason`이 `heavy_token_use` | 사람의 멘션, 세션 비용·토큰 한도 위 | 그대로 | 그 글이 queued 턴으로 남는다. append 응답의 `held_by: "session_limit"`을 보고 멘션한 사람에게만 `workPausedOverBudget` 한 줄(ephemeral). 한 번 표시는 `<설치>:<스레드>:stopped_work:<세션>:<회차>:held`라 같은 멈춤의 같은 스레드에는 누가 몇 번 멘션해도 한 번이다 | 같음 |
+| `pausing`이고 `pause_reason`이 `heavy_token_use`, 또는 workspace reclaim 중 | 사람의 멘션 | 그대로 | queued 턴으로 남는다. 응답에 `resumed`도 `held_by`도 없어 줄 없음. `held_by`를 모르는 옛 api가 받은 멘션도 같다 | 같음 |
+| `pausing`, `paused`이고 `pause_reason`이 `heavy_token_use` | 허용된 봇의 멘션 | 그대로 | queued 턴으로 받아 둔다(`sent_by_person` 거짓이라 깨우지 않음). 줄 없음 | 봇 |
 | `stopping`, `pausing`, `paused`(위 행이 아닌 것) | 사람의 멘션. resume을 부르지 않는다 | 그대로 | 턴 없음. 멘션한 사람에게만 한 줄(ephemeral, 글마다). `stopping`은 `workStopped`, pause는 사유별 줄 | 같음 |
 | 넷 모두 | 사람의 멘션 없는 답글 | 그대로 | 턴 없음, M1 판단 없음. 스레드에 한 줄, 멈춘 한 번당 종류(멈춤·일시 정지)마다 한 번 | 답글을 쓴 사람 |
-| 넷 모두(`awaiting_input` 행이 아닌 것) | 허용된 봇의 멘션 | 그대로 | 턴 없음, 줄 없음 | 봇 |
+| 넷 모두(`awaiting_input`·`heavy_token_use` 행이 아닌 것) | 허용된 봇의 멘션 | 그대로 | 턴 없음, 줄 없음 | 봇 |
 | 넷 모두 | 그 채널에 긴급 정지가 걸려 있다(`emergencyStopHolds`) | 그대로 | 턴 없음, resume 없음, 줄 없음. 한 번 표시도 쓰지 않는다 | — |
 | `active`로 읽은 뒤 멈춤(append가 `SESSION_STOPPED`·`SESSION_PAUSED`로 거절) | 답글, 멘션 | 그대로 | 위와 같은 줄(일반 실패 문구 `failed`가 아니다). 이미 거절된 턴이라 resume은 부르지 않는다. 거절 뒤 다시 읽을 때 세션이 이미 `active`면 일반 실패 문구가 본인에게 간다 | — |
 
@@ -429,7 +433,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 긴급 정지가 걸린 동안에는 긴급 정지의 안내 말고는 채널에 아무것도 나가지 않는다. 그래서 이 절의 줄도 넣지 않고 한 번 표시도 쓰지 않는다. 채널을 다시 켠 뒤에 온 글은 위 표대로다. 긴급 정지가 걸린 binding은 mode가 `off`라 대개 채널의 요청 거절이 먼저 글을 끝낸다. `emergencyStopHolds` 칸은 그 거절이 먼저 오지 않는 글에도 같은 규칙이 지켜지게 한다. 세션이 입력과 resume을 거절할 때 쓰는 조회와 같다.
 
-문구는 멈춘 까닭을 따른다. `stopping`·`stopped`는 `workStopped`("이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요")이다. pause는 `pause_reason`으로 가른다: 없으면(사람의 일시 정지) `workPaused`, `awaiting_input`이면 `workPausedAwaitingInput`, `emergency_stopped`이면 `workPausedEmergencyStop`. pause의 세 줄은 푸는 곳을 적고, 멘션으로는 풀리지 않는다고 적는다. 답을 기다리다 멈춘 작업을 멘션해 그 글이 턴으로 받아진 사람에게는 `workPausedAwaitingInput` 대신 `workPausedInputHeld`("이 메시지를 받아 뒀어요 … 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요")가 간다. `workPausedEmergencyStop`은 채널을 다시 켠 뒤에만 보이므로 "웹의 세션에서 다시 시작해야 이어진다"고 적는다. 언어는 release가 고정한 응답 언어(카드 언어)가 먼저다. 카드에 언어가 없으면(사용자를 따름) 그 글을 쓴 사람의 Werft 언어(`users.locale`)이고, 그 사람이 저장한 언어가 없으면 en이다. Slack 프로필의 locale과 글의 언어는 보지 않는다. Werft 계정에 연결되지 않은 사람의 글은 이 판정에 오지 않는다: 요청 권한 검사가 먼저 거절하고, 무엇을 안내할지도 그 검사가 정한다.
+문구는 멈춘 까닭을 따른다. `stopping`·`stopped`는 `workStopped`("이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요")이다. pause는 `pause_reason`으로 가른다: 없으면(사람의 일시 정지) `workPaused`, `awaiting_input`이면 `workPausedAwaitingInput`, `emergency_stopped`이면 `workPausedEmergencyStop`, `heavy_token_use`이면 `workPausedHeavyTokenUse`("토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요"). 앞의 세 줄은 푸는 곳을 적고, 멘션으로는 풀리지 않는다고 적는다. `heavy_token_use`의 줄은 사람의 멘션이 이어 가게 하므로 그렇게 적는다. 받아 둔 멘션에 가는 줄은 `stoppedWorkKeptNotice` 한 곳이 append 응답을 보고 고른다: `awaiting_input`은 `workPausedInputHeld`(글마다), `heavy_token_use`는 `held_by`가 있을 때만 `workPausedOverBudget`("관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.", 멈춤마다 한 번), 깨웠으면(`resumed`) 줄 없음. 답을 기다리다 멈춘 작업을 멘션해 그 글이 턴으로 받아진 사람에게는 `workPausedAwaitingInput` 대신 `workPausedInputHeld`("이 메시지를 받아 뒀어요 … 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요")가 간다. `workPausedEmergencyStop`은 채널을 다시 켠 뒤에만 보이므로 "웹의 세션에서 다시 시작해야 이어진다"고 적는다. 언어는 release가 고정한 응답 언어(카드 언어)가 먼저다. 카드에 언어가 없으면(사용자를 따름) 그 글을 쓴 사람의 Werft 언어(`users.locale`)이고, 그 사람이 저장한 언어가 없으면 en이다. Slack 프로필의 locale과 글의 언어는 보지 않는다. Werft 계정에 연결되지 않은 사람의 글은 이 판정에 오지 않는다: 요청 권한 검사가 먼저 거절하고, 무엇을 안내할지도 그 검사가 정한다.
 
 멈춘 한 번(회차)은 세션의 status 이벤트 가운데 `admission_state`가 `active`·`resuming`인 마지막 이벤트의 id다(없으면 0, `packages/db/src/sessions/stopped-work.ts`). resume은 누가 하든 그런 이벤트를 쓰므로, 다시 멈춘 세션은 다른 회차다. 스레드 줄의 outbox dedupe 키는 `thread_notice:<설치>:<스레드>:stopped_work:<세션>:<회차>:<stopped|paused>`다. 회차는 줄을 한 번만 다는 데에만 쓴다.
 
@@ -445,6 +449,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - 같은 회차에 같은 종류의 스레드 줄을 두 번 다는 것, 다시 멈췄는데 달지 않는 것(같은 두 시험의 두 번째 답글, "... and again once it is stopped again", "paused work resumed and paused again is told again: ...").
 - `session.control`이 없는 사람의 멘션이 세션을 resume하는 것("a mention of stopped work by someone who may not control it resumes nothing: ...").
 - `paused` 세션이 멘션으로 resume되는 것("a mention of paused work resumes nothing, whoever may control it: ..."). 답을 기다리다 멈춘 세션도 멘션으로 resume되지 않고, 글만 턴으로 받아 둔다("a mention of work parked for a person's answer is kept as its turn: ..."). 판정표 전체는 `packages/adapters/chat/slack/src/slack-stopped-work.test.ts`의 "a call of work parked for a person's answer is kept as its turn, a person's or a bot's; no reply without a call is, nor a call of work a person paused or an emergency stop holds"가 고정한다.
+- 토큰을 많이 써서 멈춘 세션을 봇의 멘션이 깨우거나, 한도 위에서 사람의 멘션이 깨우거나, 한도 위 까닭 줄이 한 멈춤에 두 번 가거나, `held_by` 없이 그 줄이 가는 것("work paused for heavy token use (T14)"의 "an allowed bot's mention is kept as its turn and wakes nothing: ...", "past its cost limit a person's mention is kept and wakes nothing; ...", "while the pause still drains a person's mention past the limit only waits: ..."). 응답의 `held_by`는 `packages/db/src/sessions/token-pause.test.ts`의 "T14: ..." 다섯 시험이, 줄 고르기는 `packages/adapters/chat/slack/src/slack-stopped-work.test.ts`의 "the line of work paused for heavy token use (T14)"가 고정한다.
 - 복원할 것이 없는 `stopped` 세션이 멘션으로 `active`가 되는 것("a mention of stopped work a resume cannot bring back (no checkpoint) is told, with no turn").
 - 봇의 멘션이 세션을 resume하는 것("an allowed bot's mention of stopped work resumes nothing and is told nothing").
 - 긴급 정지가 걸린 동안 줄을 넣거나 한 번 표시를 쓰거나 resume하는 것("while an emergency stop holds in the channel no line of paused work is said ...", "while an emergency stop holds a mention resumes no stopped work ...").
@@ -454,7 +459,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 지킬 성질:
 
-- resume을 부르는 칸은 `stopped`·사람·멘션·긴급 정지 없음 하나뿐이다. admission 넷 × 멘션 여부 × 봇 여부 × 긴급 정지 여부의 32칸을 모두 돌려 고정한다(model check, `packages/adapters/chat/slack/src/slack-stopped-work.test.ts`의 "what a post in the thread of stopped or paused work comes to, every case"). 이 시험은 분기 함수만 본다. receive path가 그 함수를 따르는지는 위 통합 시험이 본다.
+- resume을 부르는 칸은 `stopped`·사람·멘션·긴급 정지 없음 하나뿐이다. admission과 pause 사유의 짝 열(`stopping`, `stopped`, `pausing`·`paused` × 사유 없음·`awaiting_input`·`emergency_stopped`·`heavy_token_use`) × 멘션 여부 × 봇 여부 × 긴급 정지 여부의 80칸을 모두 돌려 고정한다(model check, `packages/adapters/chat/slack/src/slack-stopped-work.test.ts`의 "what a post in the thread of stopped or paused work comes to, every case"). 이 시험은 분기 함수만 본다. receive path가 그 함수를 따르는지는 위 통합 시험이 본다.
 - 권한 판정은 세션의 resume이 하는 판정 하나다. receive path는 권한을 따로 읽지 않는다.
 - 허용 전이 `stopped` → `active`의 성공("a mention of stopped work by someone who may control it resumes the session and is its next turn", rollout `off`·`shadow`는 "rollout ...: a reply to stopped work is told the same, and a mention that may resumes it").
 - 멈춘 동안의 답글은 그 뒤 스레드에서 들어간 첫 턴에만 붙고, 그다음 턴에는 붙지 않는다("the replies a stop left unheard go with the mention that resumes the work, ...; the turn after carries none", "resumed on the web, the first reply the work takes from its thread carries them; ...").

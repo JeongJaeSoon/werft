@@ -1206,7 +1206,7 @@ export function createPostgresSessionUnitOfWork(
         }
         // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
-        const resumed = await wakeForInput(tx, woke, continued, input.limits);
+        const woken = await wakeForInput(tx, woke, continued, input.limits);
 
         const receiptId = randomUUID();
         const turnId = String(sequence);
@@ -1214,7 +1214,7 @@ export function createPostgresSessionUnitOfWork(
           turn_id: turnId,
           receipt_id: receiptId,
           receipt_status: "accepted",
-          ...(resumed ? { resumed: true } : {}),
+          ...woken,
         };
         await recordAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
