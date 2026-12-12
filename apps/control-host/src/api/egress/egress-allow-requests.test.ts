@@ -478,24 +478,27 @@ describe("deciding a request", () => {
   test("[보안] one transaction: a row refused inside leaves the request open, no row and no receipt", async () => {
     const { request } = await ask(agentAdmin(), agentsOf.a1);
     await ask(admin(), agentsOf.a2);
-    // a2's row fails after a1's was added.
+    // a2 is archived while a1's row is added, after both were read as live:
+    // a2's row is refused after a1's was written.
     await pool.exec(`
-      CREATE FUNCTION refuse_second_row() RETURNS trigger LANGUAGE plpgsql AS $$
+      CREATE FUNCTION archive_a2() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
-        IF NEW.agent_id = '${agentsOf.a2}'::uuid THEN
-          RAISE EXCEPTION 'refused inside the decision';
+        IF NEW.agent_id = '${agentsOf.a1}'::uuid THEN
+          UPDATE agents SET status = 'archived' WHERE id = '${agentsOf.a2}'::uuid;
         END IF;
         RETURN NEW;
       END $$;
-      CREATE TRIGGER refuse_second_row BEFORE INSERT ON workspace_egress_destinations
-        FOR EACH ROW EXECUTE FUNCTION refuse_second_row();
+      CREATE TRIGGER archive_a2 AFTER INSERT ON workspace_egress_destinations
+        FOR EACH ROW EXECUTE FUNCTION archive_a2();
     `);
-    await expect(
-      requests.decide(admin(), request.id, {
-        decision: "allow",
-        scope: "agent",
-      }),
-    ).rejects.toThrow('insert into "workspace_egress_destinations"');
+    expect(
+      await refusal(
+        requests.decide(admin(), request.id, {
+          decision: "allow",
+          scope: "agent",
+        }),
+      ),
+    ).toEqual({ code: "NOT_FOUND", reason: "agent_not_found" });
     expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
     expect(await rows()).toEqual([]);
     expect(await receipts("allow_egress_destination")).toEqual([]);
