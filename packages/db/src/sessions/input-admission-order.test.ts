@@ -250,16 +250,6 @@ describe("a new session from Slack: the order of its refusals", () => {
       ).outcome,
     ).toBe("accepted");
   });
-
-  test("a declared variable with no value is said before a deleted source and a stop, with its receipt", async () => {
-    const s = await stage();
-    await deleteAt(s, FIRST);
-    await stopChannel(s);
-    expect((await create(s, { envNames: ["A1_UNSET"] })).outcome).toBe(
-      "variables_refused",
-    );
-    expect(await written()).toEqual({ ...NOTHING, receipts: 1 });
-  });
 });
 
 describe("a new session from Slack: what an acceptance writes, and when", () => {

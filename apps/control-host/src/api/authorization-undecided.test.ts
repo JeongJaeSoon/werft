@@ -64,7 +64,6 @@ const callers: [
     "a service entry through requirePermitted",
     (authorization, reached) =>
       createApiApp({
-        authMode: "api-key",
         keyStore: keyStore(["sessions:read"]),
         authorization,
         registerRoutes(router) {
@@ -90,7 +89,6 @@ const callers: [
     "a route asking the policy itself",
     (authorization, reached) =>
       createApiApp({
-        authMode: "api-key",
         keyStore: keyStore(["sessions:read"]),
         authorization,
         registerRoutes(router) {
@@ -157,7 +155,6 @@ describe("a permission check whose store cannot be read", () => {
     };
     let reached = 0;
     const response = await createApiApp({
-      authMode: "api-key",
       keyStore: keyStore([]),
       authorization,
       registerRoutes(router) {

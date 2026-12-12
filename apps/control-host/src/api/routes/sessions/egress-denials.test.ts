@@ -6,6 +6,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSessionEgressDenialRoutes } from "./egress-denials.ts";
 
 const createApiApp = recordRouteErrors(
@@ -14,7 +15,7 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/sessions/${SESSION}/egress-denials`;
 
 const PAGE = {
@@ -33,7 +34,6 @@ function app(
   listSessionEgressDenials: EgressDenialReadService["listSessionEgressDenials"],
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSessionEgressDenialRoutes(router, { listSessionEgressDenials }),
   });

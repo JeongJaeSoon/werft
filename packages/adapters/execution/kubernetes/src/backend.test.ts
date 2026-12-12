@@ -15,7 +15,12 @@ import {
   WorkspaceClaimError,
 } from "./backend.ts";
 import { KubernetesApiError } from "./client.ts";
-import { ANNOTATIONS, podNameFor, workspaceClaimNameFor } from "./specs.ts";
+import {
+  ANNOTATIONS,
+  isolationStampFor,
+  podNameFor,
+  workspaceClaimNameFor,
+} from "./specs.ts";
 import { FakeKubernetes } from "./testing/fake-client.ts";
 import {
   TEST_PROXY_ADDRESS,
@@ -369,7 +374,47 @@ describe("worker limits pinned to the launch", () => {
     // What a v0.3.0 host stamped this config's Pod with, its worker given
     // `limits`.
     annotations[ANNOTATIONS.isolation] = "2:83f1edc3b6cd4f37";
-    expect((await host.inspect(intent)).stale).toBe(true);
+    // The same contract number: only what the stamp covers moved.
+    expect(await host.inspect(intent)).toMatchObject({
+      settingsOnly: true,
+      stale: true,
+    });
+    annotations[ANNOTATIONS.isolation] = "1";
+    const older = await host.inspect(intent);
+    expect(older.stale).toBe(true);
+    expect(older.settingsOnly).toBeUndefined();
+  });
+
+  test("a Pod whose stamp moved reads as settings while its network value holds, and as stale without one", async () => {
+    const api = new FakeKubernetes();
+    const { intent } = intentFor();
+    await withLimits(api, limits).ensureExecution(intent);
+    api.setPhase(NS, podName, "Running");
+    const annotations = api.objects.get(`${NS}/pods/${podName}`)?.metadata
+      .annotations as Record<string, string> | undefined;
+    if (annotations === undefined) throw new Error("no pod");
+    const host = withLimits(api, limits);
+    annotations[ANNOTATIONS.isolation] = "2:83f1edc3b6cd4f37";
+
+    const settings = await host.inspect(intent);
+    expect(settings).toMatchObject({ settingsOnly: true, stale: true });
+    expect(settings.networkMoved).toBeUndefined();
+
+    // A Pod from before the network annotation: nothing tells what moved.
+    delete annotations[ANNOTATIONS.isolationNetwork];
+    const unknown = await host.inspect(intent);
+    expect(unknown.stale).toBe(true);
+    expect(unknown.settingsOnly).toBeUndefined();
+    expect(unknown.networkMoved).toBeUndefined();
+
+    // Today's stamp needs no network annotation to be current.
+    annotations[ANNOTATIONS.isolation] = isolationStampFor(
+      testConfig(NS, INSTALLATION),
+      TEST_PROXY_ADDRESS,
+    );
+    expect(
+      (await withLimits(api, limits).inspect(intent)).stale,
+    ).toBeUndefined();
   });
 
   test("inspect reports the limits the Pod's worker was started with", async () => {
@@ -509,7 +554,9 @@ describe("egress proxy hand-off", () => {
 
     // The same scheduler sees the move on its next inspect, no launch needed.
     address = "10.96.0.20";
-    expect((await backend.inspect(intent)).stale).toBe(true);
+    const moved = await backend.inspect(intent);
+    expect(moved).toMatchObject({ networkMoved: true, stale: true });
+    expect(moved.settingsOnly).toBeUndefined();
 
     const again = await backend.ensureExecution(intent);
     expect(again.created).toBe(true);

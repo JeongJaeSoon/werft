@@ -125,7 +125,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       store: createPostgresInviteStore(db),
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: keys,
       identity,

@@ -1,8 +1,4 @@
-import type {
-  GitEnvironment,
-  TranscriptMirror,
-  UserEnvironment,
-} from "@werft-ai/runtime-core";
+import type { GitEnvironment, TranscriptMirror } from "@werft-ai/runtime-core";
 
 import type { DriverConfig } from "./driver.ts";
 
@@ -102,12 +98,6 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   gitEnvironment?: GitEnvironment;
   /** The userinfo of the engine's proxy variables (`proxyUrlWithReportToken`). */
   egressReportToken?: string;
-  /**
-   * The session's user variables. Merged into the engine's environment
-   * before the adapter's own keys, so a platform key always wins. Never in
-   * the fingerprint: they are read from the claim at every start.
-   */
-  userEnvironment?: UserEnvironment;
   /**
    * Required for every plugin and for every MCP server that is not plain
    * data; a run missing one is refused before it starts, because no

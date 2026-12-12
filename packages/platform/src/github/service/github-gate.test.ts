@@ -1676,7 +1676,7 @@ describe("another repository than the session's", () => {
       ).toMatchObject({ context: { repositoryId: "docs" } });
     });
 
-    // 94S-2556 (PM): in a repository besides its own, a session merges only
+    // In a repository besides its own, a session merges only
     // the pull request it opened, with both switches on.
     describe("merging a pull request in an attached repository", () => {
       const PUSH = "33333333-3333-4333-8333-333333333333";
@@ -1915,7 +1915,7 @@ describe("another repository than the session's", () => {
       });
     });
 
-    // 94S-2465, PM decision B: a CI read names any repository the agent may
+    // A CI read names any repository the agent may
     // work on, with or without a repository of the session's own; a write
     // keeps the session's repository rules.
     describe("a CI read naming its repository by owner/name", () => {

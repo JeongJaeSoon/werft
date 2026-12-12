@@ -63,6 +63,14 @@ if (typeof parsed === "string") {
 const { role, mode } = parsed;
 
 if (role === "api") {
+  const { removedTimerSettingsWarning } = await import(
+    "@werft-ai/contracts/settings"
+  );
+  const ignored = removedTimerSettingsWarning(process.env);
+  if (ignored !== undefined) {
+    const { createLogger } = await import("@werft-ai/observability");
+    createLogger().warn(ignored, {});
+  }
   // Serves until a signal stops it (api/shutdown.ts).
   await import("./api/server.ts");
 } else if (role === "metrics") {
@@ -146,11 +154,13 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     watchMs: number;
   } | null = null;
   let wakeDatabaseUrl: string | undefined;
+  let startupWarnings: string[] = [];
   // The passes would refuse a bad setting one by one; refuse it here, once.
   if (role === "scheduler") {
-    const { assertPassOutlastsStop, schedulerConfigFromEnv } = await import(
+    const { schedulerConfigFromEnv, schedulerEnvWarnings } = await import(
       "./scheduler/config.ts"
     );
+    startupWarnings = schedulerEnvWarnings(process.env);
     const { QUOTA_PREFLIGHT_MARKER_ENV } = await import(
       "./scheduler/quota-preflight.ts"
     );
@@ -160,7 +170,6 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     everyImageRetracted = retractedImages.some(
       (retracted) => retracted.image === image,
     );
-    assertPassOutlastsStop(config.passTimeoutMs, execution);
     // The first pass of every loop probes the workspace quota afresh.
     const marker = `${config.statusFile}.quota-verified`;
     await rm(marker, { force: true });
@@ -185,6 +194,7 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   }
   const logger = createLogger({ level });
   // Once per loop, not per pass: the settings do not change under it.
+  for (const warning of startupWarnings) logger.warn(warning, {});
   if (everyImageRetracted) {
     logger.error(
       "Every worker image in WORKER_IMAGES is retracted: no session launches until an unretracted image is listed; sessions with a checkpoint stop as runtime_retired",
@@ -192,6 +202,11 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     );
   }
   await checkNodes?.(logger);
+  const { removedTimerSettingsWarning } = await import(
+    "@werft-ai/contracts/settings"
+  );
+  const ignored = removedTimerSettingsWarning(process.env);
+  if (ignored !== undefined) logger.warn(ignored, {});
   if (role === "slack") {
     const { slackApiUrlWarnings } = await import("./api/slack-config.ts");
     for (const warning of slackApiUrlWarnings(process.env)) {

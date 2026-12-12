@@ -1,0 +1,298 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import * as schema from "@werft-ai/db";
+import { createLogger } from "@werft-ai/observability";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { runSessionPurge } from "./session-purge.ts";
+
+function logger() {
+  const lines: Array<{ fields?: unknown; message: string }> = [];
+  return Object.assign(
+    createLogger({
+      sinks: [
+        {
+          write({ fields, message }) {
+            lines.push({ fields, message });
+          },
+        },
+      ],
+    }),
+    { lines },
+  );
+}
+
+// Keyless, as a deployment that signs with its role: no key is needed to
+// read the settings.
+const bucket = { AWS_REGION: "ap-northeast-1", S3_BUCKET: "claude-sessions" };
+const DATABASE_URL = "postgres://unused";
+const locked = {
+  ...bucket,
+  CHECKPOINT_OBJECT_PROTECTION: "locked",
+  DATABASE_URL,
+};
+
+let client: PGlite;
+beforeAll(async () => {
+  client = await migratedPGlite();
+});
+afterAll(async () => {
+  await client.close();
+});
+beforeEach(async () => {
+  await client.exec(
+    "DELETE FROM receipts; DELETE FROM session_cleanups; DELETE FROM events; DELETE FROM sessions",
+  );
+});
+
+const rows = async <T>(query: string, params: unknown[] = []) =>
+  (await client.query<T>(query, params)).rows;
+
+/** A closed session, deleted as long unused, whose restore days ran out. */
+async function dueSession(): Promise<string> {
+  const id = crypto.randomUUID();
+  await client.query(
+    `INSERT INTO sessions (id, owner_id, repo_url, branch, status, admission_state, title)
+     VALUES ($1, 'owner-purge', 'https://example.invalid/r.git', 'main',
+       'stopped', 'closed', 'a title a person wrote')`,
+    [id],
+  );
+  await client.query(
+    `INSERT INTO events (session_id, type, payload)
+     VALUES ($1, 'status', '{"phase": "done"}')`,
+    [id],
+  );
+  await client.query(
+    `INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+       last_used_at, notified_at, slack_notice, deleted_at, purge_after)
+     VALUES ($1, 'deleted', gen_random_uuid(), 30, now() - interval '45 days',
+       now() - interval '15 days', 'sent', now() - interval '8 days',
+       now() - interval '1 day')`,
+    [id],
+  );
+  return id;
+}
+
+const stateOf = async (sessionId: string) => ({
+  cleanup: (
+    await rows<{ state: string }>(
+      "SELECT state FROM session_cleanups WHERE session_id = $1",
+      [sessionId],
+    )
+  )[0]?.state,
+  events: (
+    await rows("SELECT 1 FROM events WHERE session_id = $1", [sessionId])
+  ).length,
+  title: (
+    await rows<{ title: string | null }>(
+      "SELECT title FROM sessions WHERE id = $1",
+      [sessionId],
+    )
+  )[0]?.title,
+  receipts: (
+    await rows<{ result: Record<string, unknown> }>(
+      `SELECT result FROM receipts WHERE operation = 'purge_inactive_session'
+         AND target_ref ->> 'session_id' = $1`,
+      [sessionId],
+    )
+  ).map(({ result }) => ({
+    objects: result.objects,
+    archive_objects: result.archive_objects,
+    objects_left: result.objects_left,
+  })),
+});
+
+/** The stores a run is handed; `objects` answers as the real one would. */
+function stores(
+  purgeSession: (
+    sessionId: string,
+  ) => Promise<{ archiveObjects: number; objects: number } | null>,
+) {
+  const calls: string[] = [];
+  return {
+    calls,
+    connect: async () => ({
+      db: drizzle(client, { schema }),
+      objects: {
+        async purgeSession(sessionId: string) {
+          calls.push(`objects ${sessionId}`);
+          return purgeSession(sessionId);
+        },
+      },
+      close: async () => {
+        calls.push("close");
+      },
+    }),
+  };
+}
+
+const NOTHING = {
+  purged_count: 0,
+  taken_over_count: 0,
+  waiting_count: 0,
+  failed_count: 0,
+  events: 0,
+  turns: 0,
+  checkpoints: 0,
+  other_rows: 0,
+  objects: 0,
+  archive_objects: 0,
+  objects_not_counted_count: 0,
+};
+
+test("with no session due it exits 0, and its one line counts nothing", async () => {
+  const log = logger();
+  const { calls, connect } = stores(async () => {
+    throw new Error("no session to ask about");
+  });
+
+  expect(
+    await runSessionPurge({ connect, environment: locked, logger: log }),
+  ).toBe(0);
+
+  expect(calls).toEqual(["close"]);
+  expect(log.lines).toEqual([
+    { message: "Session purge completed", fields: NOTHING },
+  ]);
+});
+
+test("a due session loses its objects and rows and keeps one receipt, and no line names it", async () => {
+  const sessionId = await dueSession();
+  const log = logger();
+  const { calls, connect } = stores(async () => ({
+    archiveObjects: 1,
+    objects: 4,
+  }));
+
+  expect(
+    await runSessionPurge({ connect, environment: locked, logger: log }),
+  ).toBe(0);
+
+  expect(calls).toEqual([`objects ${sessionId}`, "close"]);
+  expect(await stateOf(sessionId)).toEqual({
+    cleanup: "purged",
+    events: 0,
+    title: null,
+    receipts: [{ objects: 4, archive_objects: 1, objects_left: 0 }],
+  });
+  expect(log.lines).toEqual([
+    {
+      message: "Session purge completed",
+      fields: {
+        ...NOTHING,
+        purged_count: 1,
+        events: 1,
+        objects: 4,
+        archive_objects: 1,
+      },
+    },
+  ]);
+  expect(JSON.stringify(log.lines)).not.toContain(sessionId);
+});
+
+test.each([
+  [{ CHECKPOINT_OBJECT_STORE: "disabled" }, "CHECKPOINT_OBJECT_STORE=disabled"],
+  [
+    { ...bucket, CHECKPOINT_OBJECT_PROTECTION: "unversioned" },
+    "CHECKPOINT_OBJECT_PROTECTION=unversioned names no versions to delete",
+  ],
+])(
+  "a deployment that holds no versions purges the rows and never asks its store: %p",
+  async (storage, reason) => {
+    const sessionId = await dueSession();
+    const log = logger();
+    const { calls, connect } = stores(async () => {
+      throw new Error("must not be asked");
+    });
+
+    expect(
+      await runSessionPurge({
+        connect,
+        environment: { ...storage, DATABASE_URL },
+        logger: log,
+      }),
+    ).toBe(0);
+
+    expect(calls).toEqual(["close"]);
+    expect(await stateOf(sessionId)).toEqual({
+      cleanup: "purged",
+      events: 0,
+      title: null,
+      receipts: [
+        { objects: 0, archive_objects: 0, objects_left: "not_counted" },
+      ],
+    });
+    expect(log.lines).toEqual([
+      {
+        message: "Session purge leaves objects where they are",
+        fields: { reason },
+      },
+      {
+        message: "Session purge completed",
+        fields: {
+          ...NOTHING,
+          purged_count: 1,
+          events: 1,
+          objects_not_counted_count: 1,
+        },
+      },
+    ]);
+  },
+);
+
+test("a session whose objects could not be deleted keeps every row, and the run exits 1", async () => {
+  const sessionId = await dueSession();
+  const log = logger();
+  const { connect } = stores(async () => {
+    throw new Error("AccessDenied");
+  });
+
+  expect(
+    await runSessionPurge({ connect, environment: locked, logger: log }),
+  ).toBe(1);
+
+  expect(await stateOf(sessionId)).toEqual({
+    cleanup: "purging",
+    events: 1,
+    title: "a title a person wrote",
+    receipts: [],
+  });
+  expect(log.lines).toEqual([
+    {
+      message: "Session purge failed for a session",
+      fields: { error: "Error: AccessDenied" },
+    },
+    {
+      message: "Session purge completed",
+      fields: { ...NOTHING, failed_count: 1 },
+    },
+  ]);
+});
+
+test("without a database address it refuses before it connects", async () => {
+  const { calls, connect } = stores(async () => null);
+
+  await expect(
+    runSessionPurge({
+      connect,
+      environment: { ...bucket, CHECKPOINT_OBJECT_PROTECTION: "locked" },
+      logger: logger(),
+    }),
+  ).rejects.toThrow("DATABASE_URL is required");
+
+  expect(calls).toEqual([]);
+});
+
+test("a storage setting it cannot read refuses the run rather than leaving objects behind", async () => {
+  const { calls, connect } = stores(async () => null);
+
+  await expect(
+    runSessionPurge({
+      connect,
+      environment: { ...locked, CHECKPOINT_OBJECT_PROTECTION: "sometimes" },
+      logger: logger(),
+    }),
+  ).rejects.toThrow("CHECKPOINT_OBJECT_PROTECTION must be");
+
+  expect(calls).toEqual([]);
+});

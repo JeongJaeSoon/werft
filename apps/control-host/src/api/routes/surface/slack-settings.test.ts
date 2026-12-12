@@ -10,6 +10,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import type { SlackSettingsAdmin } from "../../slack-settings.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSlackSettingsRoutes } from "./slack-settings.ts";
 
 const createApiApp = recordRouteErrors("routes/surface/slack-settings.test.ts");
@@ -39,12 +40,14 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSlackSettingsRoutes(router, admin as SlackSettingsAdmin),
   }).request(method === "POST" ? `${PATH}/retry` : PATH, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }

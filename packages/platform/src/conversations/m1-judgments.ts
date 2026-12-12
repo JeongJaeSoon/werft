@@ -7,6 +7,8 @@ import {
   type JudgmentGrade,
   type JudgmentVoidedReason,
   type M1SummaryOutcome,
+  type TaskProposalId,
+  type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import { readSetting, type Setting } from "../limits/index.ts";
 import { startPolling } from "../polling.ts";
@@ -69,6 +71,8 @@ export type ClaimedReplyJudgment = {
    * judge's is, after two minutes) makes a late write change nothing.
    */
   claim?: string;
+  /** Who sent the reply, as Slack names them: a reply held in the buffer. */
+  replier?: string;
 };
 
 /** A post a judgment read, with the text it read. */
@@ -677,6 +681,73 @@ async function speakSafely(
   }
 }
 
+/**
+ * A reply that M1 read as telling the agent to go ahead with its thread's open
+ * proposal. The replier starts it as their press of its [Start] would, and the
+ * reply's text follows the draft in the task's first turn.
+ */
+export type M1ReplyStart = {
+  judgmentId: ConversationJudgmentId;
+  proposalId: TaskProposalId;
+  workspaceId: string;
+  agentId: string;
+  teamId: string;
+  channelId: string;
+  /** The reply's thread: one the proposal is not of starts nothing. */
+  topicId: ConversationTopicId;
+  slackUserId: string;
+  /** Its text as judged: the write let the held row go. */
+  reply: { ts: string; body: string };
+};
+
+export interface M1ProposalStarter {
+  start(reply: M1ReplyStart): Promise<TaskProposalStartResult>;
+  /** Writes what came of it on the judgment's row, for its console. */
+  recordStart(
+    judgmentId: ConversationJudgmentId,
+    result: TaskProposalStartResult,
+  ): Promise<void>;
+}
+
+async function startSafely(
+  deps: ReplyJudgmentDeps,
+  claimed: ClaimedReplyJudgment,
+  record: M1Record,
+  target: M1Post,
+) {
+  const { subject } = claimed;
+  const fields = { judgment_id: claimed.id };
+  if (
+    deps.proposals === undefined ||
+    record.proposalId === undefined ||
+    claimed.held !== true ||
+    claimed.replier === undefined ||
+    subject.topicId === null
+  ) {
+    deps.logger.warn("Proposal start of a reply not made", fields);
+    return;
+  }
+  try {
+    const result = await deps.proposals.start({
+      judgmentId: claimed.id,
+      proposalId: record.proposalId,
+      workspaceId: subject.workspaceId,
+      agentId: subject.agentId,
+      teamId: subject.teamId,
+      channelId: subject.channelId,
+      topicId: subject.topicId,
+      slackUserId: claimed.replier,
+      reply: { ts: target.ts, body: target.body },
+    });
+    await deps.proposals.recordStart(claimed.id, result);
+  } catch (error) {
+    deps.logger.warn("Proposal start of a reply not made", {
+      ...fields,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 export type ReplyJudgmentRun = {
   judged: number;
   dropped: number;
@@ -700,6 +771,8 @@ type ReplyJudgmentDeps = {
    * makes its turn only if the work is closed then.
    */
   speaker?: M1Speaker;
+  /** Starts the open proposal of a reply read as `start`, in place of a turn. */
+  proposals?: M1ProposalStarter;
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   } & VoidLogger;
@@ -804,7 +877,10 @@ async function judgeReply(
       const { subject } = claimed;
       const btw =
         subject.grade === "m1_to_task" && record?.taskReplyKind === "btw";
-      if (
+      if (record?.taskReplyKind === "start") {
+        // Its thread's proposal is started, or not: no conversation turn.
+        if (target !== null) await startSafely(deps, claimed, record, target);
+      } else if (
         deps.speaker !== undefined &&
         target !== null &&
         (subject.grade === "m1_engaged" ||
@@ -904,6 +980,7 @@ export function createM1JudgmentRunner(deps: {
   folder?: Pick<SummaryFolder, "fold">;
   /** Unset: judgments are recorded and nothing more. */
   speaker?: M1Speaker;
+  proposals?: M1ProposalStarter;
   logger: {
     info(message: string, fields?: Readonly<Record<string, unknown>>): void;
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -936,6 +1013,7 @@ export function createM1JudgmentRunner(deps: {
     store: deps.store,
     judge: deps.judge,
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
+    ...(deps.proposals === undefined ? {} : { proposals: deps.proposals }),
     logger: deps.logger,
     cells: cellsSetting,
     onWait,

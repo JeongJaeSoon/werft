@@ -39,6 +39,7 @@ import {
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
 import { pendingField, viewerFor } from "../sessions/index.ts";
 import type {
+  AdminZeroedUsageRecord,
   UnknownPriceUsageRecord,
   UsageAchievementCountsRecord,
   UsageBreakdownFiguresRecord,
@@ -134,6 +135,13 @@ export function createUsageService(deps: {
     call_count: record.callCount,
     token_count: saturated(record.tokens),
   });
+  const adminZeroedFigures = (record: AdminZeroedUsageRecord) => ({
+    ...unknownPriceFigures(record),
+    models: record.models.map((row) => ({
+      model: row.model,
+      ...unknownPriceFigures(row),
+    })),
+  });
 
   // A personal key adds up its creator's sessions, the ones made in the
   // console included; a key nobody created adds up its own.
@@ -209,6 +217,12 @@ export function createUsageService(deps: {
         token_count: summary.providerTokens,
         unknown_price: unknownPriceFigures(
           await reader.unknownPriceUsage({
+            filter,
+            period: { since: query.since, until: summary.until },
+          }),
+        ),
+        admin_zeroed: adminZeroedFigures(
+          await reader.adminZeroedUsage({
             filter,
             period: { since: query.since, until: summary.until },
           }),
@@ -643,6 +657,9 @@ export function createUsageService(deps: {
         token_count: usage.providerTokens,
         token_limit: limits.sessionTokenLimit,
         unknown_price: unknownPriceFigures(unknownPrice),
+        admin_zeroed: adminZeroedFigures(
+          await reader.adminZeroedUsage({ sessionId }),
+        ),
         // The predicate dispatch stops at, so this and the gate agree.
         budget_exceeded: budgetExceeded(
           {

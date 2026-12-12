@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
+  LEGACY_WORKER_MCP_SERVERS,
   SLACK_CHANNEL_INTERNAL_FRESH_MS,
 } from "@werft-ai/contracts";
 import {
@@ -330,7 +330,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         (await db.select().from(sessions).where(eq(sessions.id, sessionId)))[0];
 
       test("a session started with more is read whole and waits for a worker that announced workspace_mcp_wide", async () => {
-        const over = AGENT_WORKSPACE_MCP_SERVERS_MAX + 1;
+        const over = LEGACY_WORKER_MCP_SERVERS + 1;
         const { sessionId } = await setup({ more: over - 2 });
         const start = (await rowOf(sessionId))?.workspaceMcpStart as {
           servers: unknown[];
@@ -366,7 +366,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
 
       test("a retry by an older worker is refused the same way, before anything rotates", async () => {
         const { sessionId } = await setup({
-          more: AGENT_WORKSPACE_MCP_SERVERS_MAX - 1,
+          more: LEGACY_WORKER_MCP_SERVERS - 1,
         });
         const first = await claim(sessionId, { workspaceMcpWide: true });
         expect(first.result.outcome).toBe("claimed");
@@ -384,14 +384,14 @@ integration("workspace MCP servers in the claim and the egress", () => {
 
       test("the count is what the claim holds: a server the release denies whole leaves it to either worker", async () => {
         const { sessionId } = await setup({
-          more: AGENT_WORKSPACE_MCP_SERVERS_MAX - 1,
+          more: LEGACY_WORKER_MCP_SERVERS - 1,
           mcpDeny: ["mcp__more0__*"],
         });
         const claimed = await claim(sessionId);
         expect(claimed.result.outcome).toBe("claimed");
         if (claimed.result.outcome === "claimed") {
           expect(claimed.result.binding.workspaceMcp).toHaveLength(
-            AGENT_WORKSPACE_MCP_SERVERS_MAX,
+            LEGACY_WORKER_MCP_SERVERS,
           );
         }
       }, 60_000);
@@ -399,13 +399,13 @@ integration("workspace MCP servers in the claim and the egress", () => {
       test("a session with as many as an older worker takes is claimed by either worker", async () => {
         for (const workspaceMcpWide of [false, true]) {
           const { sessionId } = await setup({
-            more: AGENT_WORKSPACE_MCP_SERVERS_MAX - 2,
+            more: LEGACY_WORKER_MCP_SERVERS - 2,
           });
           const claimed = await claim(sessionId, { workspaceMcpWide });
           expect(claimed.result.outcome).toBe("claimed");
           if (claimed.result.outcome === "claimed") {
             expect(claimed.result.binding.workspaceMcp).toHaveLength(
-              AGENT_WORKSPACE_MCP_SERVERS_MAX,
+              LEGACY_WORKER_MCP_SERVERS,
             );
           }
         }

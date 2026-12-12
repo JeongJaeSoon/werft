@@ -4,10 +4,7 @@ import {
 } from "../limits/index.ts";
 import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
 import { SEAT_RULES, type WaitingSession } from "./launch-order.ts";
-import {
-  DEFAULT_TURN_YIELDS_PER_PASS,
-  type TurnYieldSettings,
-} from "./options.ts";
+import type { TurnYieldSettings } from "./options.ts";
 import { fieldsOf, type PassWith, refOf } from "./pass-context.ts";
 import type { SlotTurn } from "./ports/scheduler-store.ts";
 import { type YieldVerdict, yieldsWanted } from "./yield.ts";
@@ -67,7 +64,6 @@ export async function requestYields(
   });
   // No turn ran that long and none was asked: the usual pass ends here.
   if (turns.length === 0) return;
-  const perPassCap = options.turnYieldsPerPass ?? DEFAULT_TURN_YIELDS_PER_PASS;
   let waiting: WaitingSession[] = [];
   let returning = 0;
   let owners: Awaited<ReturnType<typeof store.inspectDemand>>["owners"] = [];
@@ -99,7 +95,6 @@ export async function requestYields(
       owners,
       waiting,
       turns,
-      perPassCap,
       now: now(),
     });
     const stuck = new Set<string>();

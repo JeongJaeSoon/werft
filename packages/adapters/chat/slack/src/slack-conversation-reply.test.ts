@@ -5,8 +5,8 @@ import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import { SLACK_TEXT_MAX } from "./slack-outbox-render.ts";
 
-// v1-b/E1: a conversation turn's answer, posted in its thread under the
-// agent's name, ending with the AI line (Architect Q2).
+// A conversation turn's answer, posted in its thread under the agent's name,
+// ending with the AI line.
 
 type Posted = Parameters<SlackBotSender["postMessage"]>[1];
 

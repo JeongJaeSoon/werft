@@ -20,6 +20,7 @@ import {
   requestReplyJudgment,
 } from "./conversation-judgments.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
+import { noteProposalReply } from "./task-proposals.ts";
 
 /**
  * How long a reply held for its own judgment stays in the judgment buffer,
@@ -388,6 +389,8 @@ export async function holdBufferedInput(
       RETURNING id`),
   );
   if (heldRow !== undefined) {
+    // A person's post: the receive path holds no bot's.
+    await noteProposalReply(tx, { topicId: input.topicId, ts: input.ts });
     if (input.judgment !== undefined) {
       const bound = input.judgment === "m1_engaged" ? null : input.judgment;
       await requestReplyJudgment(tx, {

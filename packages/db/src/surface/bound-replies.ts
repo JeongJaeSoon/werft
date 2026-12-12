@@ -10,7 +10,8 @@ import type {
   TaskReply,
   TaskReplyRoute,
 } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { UUID } from "../control-shared.ts";
 import {
   dropBufferedInputs,
   holdBufferedInput,
@@ -22,9 +23,11 @@ import {
   withdrawUntakenTurn,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { sessionLinks } from "../schema.ts";
 import {
   CLOSE,
   fromSessions,
+  hiddenSession,
   lastTurnOf,
   sessionAdmission,
   stopKeyedAfter,
@@ -183,12 +186,52 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       };
     },
 
+    async hiddenWork(installationId, surfaceRef) {
+      if (!UUID.test(installationId)) return null;
+      // The thread's last link, as its readers find it: the open one, else
+      // the newest closed one.
+      const [link] = await db
+        .select({
+          id: sessionLinks.id,
+          sessionId: sessionLinks.sessionId,
+          closedAt: sessionLinks.closedAt,
+          revokedAt: sessionLinks.revokedAt,
+        })
+        .from(sessionLinks)
+        .where(
+          and(
+            eq(sessionLinks.installationId, installationId.toLowerCase()),
+            eq(sessionLinks.surfaceRef, surfaceRef),
+          ),
+        )
+        .orderBy(
+          sql`${sessionLinks.closedAt} IS NULL DESC`,
+          desc(sessionLinks.createdAt),
+          desc(sessionLinks.id),
+        )
+        .limit(1);
+      if (!link || link.revokedAt !== null || link.sessionId === null) {
+        return null;
+      }
+      const hidden = await hiddenSession(db, link.sessionId);
+      return (
+        hidden && {
+          ...hidden,
+          sessionId: link.sessionId,
+          // A closed link takes no new outbox row: the line goes to the
+          // session's thread by the session alone.
+          sessionLinkId: link.closedAt === null ? link.id : null,
+        }
+      );
+    },
+
     async holdFrom(hold) {
       // The line's row, by the outbox's key index. A Slack ts orders as the
-      // number it reads as.
+      // number it reads as. A hidden session's line keeps its kind with it.
       await db.execute(sql`
         UPDATE slack_outbox SET body = body || jsonb_build_object(
           'held_from_ts', ${hold.ts}::text, 'held_turns', ${hold.turns}::int)
+          || ${hold.hidden ? sql`jsonb_build_object('held_kind', 'hidden')` : sql`'{}'::jsonb`}
         WHERE dedupe_key = ${hold.dedupeKey}
           AND session_id = ${hold.sessionId}::uuid
           AND (body->>'held_from_ts' IS NULL
@@ -201,10 +244,11 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     async heldSince(sessionId) {
       // By the outbox's session index; a session never stopped has no such
       // row, and its turns are not read.
-      const lines = rowsOf<{ ts: string; at_turn: number }>(
+      const lines = rowsOf<{ ts: string; at_turn: number; hidden: boolean }>(
         await db.execute(sql`
           SELECT o.body->>'held_from_ts' AS ts,
-            (o.body->>'held_turns')::int AS at_turn
+            (o.body->>'held_turns')::int AS at_turn,
+            o.body->>'held_kind' IS NOT DISTINCT FROM 'hidden' AS hidden
           FROM slack_outbox o
           WHERE o.session_id = ${sessionId}::uuid
             AND o.kind = 'failure_notice'
@@ -213,7 +257,10 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       );
       if (lines.length === 0) return null;
       const last = await lastTurnOf(db, sessionId);
-      return lines.find((line) => line.at_turn === last)?.ts ?? null;
+      const since = lines.filter((line) => line.at_turn === last);
+      const first = since[0];
+      if (first === undefined) return null;
+      return { ts: first.ts, hidden: since.some((line) => line.hidden) };
     },
 
     async deletedPosts(place, tss) {

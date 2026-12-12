@@ -49,7 +49,6 @@ const actor = {
     scopes: ["sessions:write", "sessions:approve"],
   } as Principal,
   ownerId: "owner-a",
-  verified: true,
 };
 
 const APPROVAL = {

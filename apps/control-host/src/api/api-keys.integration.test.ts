@@ -156,7 +156,6 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -394,7 +393,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     agentIds.owners = owners.agentId;
     releases.mine = mine.releaseId;
     releases.owners = owners.releaseId;
-    // D3: whoever makes an agent administers it.
+    // Whoever makes an agent administers it.
     expect(
       await db
         .select({ userId: agentAdmins.userId })

@@ -138,7 +138,6 @@ integration("auth API on PostgreSQL", () => {
       releases: sessionReleases(db, catalog),
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: keys,
       identity,

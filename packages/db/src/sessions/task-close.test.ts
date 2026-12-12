@@ -151,6 +151,45 @@ test("a task the close keeps refusing does not hold the ones after it out of eve
   });
 });
 
+const HIDDEN_STATES = ["deleted", "purging"] as const;
+
+/** Hidden as the cleanup's deletion hides it, its admission untouched. */
+async function hide(sessionId: string, state: (typeof HIDDEN_STATES)[number]) {
+  await db.execute(sql`
+    INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+      last_used_at, notified_at, slack_notice, notice_settled_at, delete_after,
+      deleted_at, purge_after, purge_claimed_at)
+    VALUES (${sessionId}::uuid, ${state}, ${randomUUID()}::uuid, 30, now(),
+      now(), 'sent', now(), now(), now(), now() + interval '7 days',
+      ${state === "purging" ? sql`now()` : sql`NULL`})`);
+}
+
+/** Brought back as an admin's restore brings it. */
+async function restore(sessionId: string) {
+  await db.execute(sql`
+    UPDATE session_cleanups SET state = 'restored', restored_at = now()
+    WHERE session_id = ${sessionId}::uuid`);
+}
+
+test("pull request close: a hidden session is no candidate, and is one again once restored", async () => {
+  for (const [index, state] of HIDDEN_STATES.entries()) {
+    const sessionId = await taskWithPullRequest(String(index + 1));
+    await hide(sessionId, state);
+    const sweep = createPostgresTaskCloses(db);
+    expect(await sweep.closeOnPullRequests(10)).toBe(0);
+    expect(await taskOf(sessionId)).toEqual({
+      admission: "active",
+      reason: null,
+    });
+    await restore(sessionId);
+    expect(await sweep.closeOnPullRequests(10)).toBe(1);
+    expect(await taskOf(sessionId)).toEqual({
+      admission: "closed",
+      reason: "completed",
+    });
+  }
+});
+
 /** The database, with `then` run right after the pass reads its candidates. */
 function afterCandidates(
   then: (candidates: { id: string }[]) => Promise<void>,
@@ -1172,6 +1211,26 @@ describe("a task's time rules", () => {
       { runs: 3, examples: [[example]] },
     );
   }, 15_000);
+
+  test("time rules: a hidden session is no candidate, and is one again once restored", async () => {
+    for (const [index, state] of HIDDEN_STATES.entries()) {
+      const sessionId = await quietTask(String(index + 1), 15);
+      await hide(sessionId, state);
+      expect(await createPostgresTaskCloses(db).applyTimeRules(50)).toEqual({
+        dormant: 0,
+        closed: 0,
+        held: 0,
+      });
+      expect(await dormantOf(sessionId)).toBe(false);
+      await restore(sessionId);
+      expect(await createPostgresTaskCloses(db).applyTimeRules(50)).toEqual({
+        dormant: 1,
+        closed: 0,
+        held: 0,
+      });
+      expect(await dormantOf(sessionId)).toBe(true);
+    }
+  });
 
   test("setting a task aside is the system's, by its time rules, one record on its stream and nothing else of it changed", async () => {
     const sessionId = await quietTask("1", 15);

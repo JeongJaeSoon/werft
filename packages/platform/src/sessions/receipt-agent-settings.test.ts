@@ -94,6 +94,7 @@ function service(
     sessions: {
       visibleTo: async () => sessionVisible,
       originOf: async () => null,
+      cleanedUp: async () => null,
     },
   });
   const unreachable = new Proxy(

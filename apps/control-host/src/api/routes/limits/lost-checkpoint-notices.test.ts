@@ -7,6 +7,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import type { LostCheckpointNoticesAdmin } from "../../lost-checkpoint-notices.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerLostCheckpointNoticeRoutes } from "./lost-checkpoint-notices.ts";
 
 const createApiApp = recordRouteErrors(
@@ -29,7 +30,6 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerLostCheckpointNoticeRoutes(
         router,
@@ -37,7 +37,10 @@ function request(
       ),
   }).request(method === "GET" ? PATH : `${PATH}/close`, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }

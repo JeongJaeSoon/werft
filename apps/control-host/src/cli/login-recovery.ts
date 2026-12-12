@@ -13,14 +13,17 @@ import {
   loginProviders,
   notDeleted,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
 import { asc } from "drizzle-orm";
 import {
   generatePasswordResetToken,
   hashWebSessionToken,
 } from "../api/auth.ts";
-import { openJobDatabase } from "../job-database.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
+import {
+  type DatabaseCommandIo,
+  runDatabaseCommand,
+  runIoCommand,
+} from "./database-command.ts";
 
 // The way back in when sign-in is broken: for whoever can run a command in the
 // API container, which is whoever holds the database.
@@ -101,14 +104,7 @@ export function parseLoginRecoveryCommand(
   }
 }
 
-export type LoginRecoveryIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
-};
+export type LoginRecoveryIo = DatabaseCommandIo;
 
 async function run(
   command: LoginRecoveryCommand,
@@ -194,49 +190,17 @@ export async function runLoginRecovery(
   argv: string[],
   io: LoginRecoveryIo,
 ): Promise<number> {
-  const fail = (code: number, message: string) => {
-    io.err(`login-recovery: ${message}`);
-    return code;
-  };
-  try {
-    const command = parseLoginRecoveryCommand(argv);
-    const databaseUrl = io.env.DATABASE_URL;
-    if (!databaseUrl) {
-      return fail(LOGIN_RECOVERY_EXIT.usage, "DATABASE_URL is required");
-    }
-    const database = await io.openDatabase(databaseUrl);
-    try {
-      const { exit, line } = await run(command, database.db);
-      io.out(JSON.stringify(line));
-      return exit;
-    } finally {
-      await database.close();
-    }
-  } catch (error) {
-    if (error instanceof LoginRecoveryUsageError) {
-      return fail(LOGIN_RECOVERY_EXIT.usage, error.message);
-    }
-    return fail(
-      LOGIN_RECOVERY_EXIT.unexpected,
-      `unexpected error: ${error instanceof Error ? error.name : typeof error}`,
-    );
-  }
+  return runDatabaseCommand(argv, io, {
+    name: "login-recovery",
+    exit: LOGIN_RECOVERY_EXIT,
+    usageError: LoginRecoveryUsageError,
+    parse: parseLoginRecoveryCommand,
+    run,
+  });
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runLoginRecovery(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "login-recovery",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
-  });
+  await runIoCommand("login-recovery", runLoginRecovery);
 }
 
 if (import.meta.main) {

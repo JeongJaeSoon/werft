@@ -67,6 +67,25 @@ export async function findSlackInstallation(
   return row ?? null;
 }
 
+/** The agent's app of an install: its row id, and its id at Slack. */
+export async function findAgentSlackApp(
+  db: Database,
+  key: { installationId: string; agentId: string },
+): Promise<{ slackAppId: string; appId: string } | null> {
+  const [row] = await db
+    .select({ slackAppId: slackApps.id, appId: slackInstallations.appId })
+    .from(slackInstallations)
+    .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
+    .where(
+      and(
+        eq(slackInstallations.id, key.installationId),
+        eq(slackApps.agentId, key.agentId),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
 /**
  * Records the shared app's install in a Slack team as `pending`. One row per
  * (app_id, team_id): registering it again returns the row as it stands, and

@@ -20,6 +20,7 @@ export const GROWING_TABLES: readonly string[] = [
   "channel_summary_lines",
   "channel_summary_versions",
   "checkpoint_bundle_verdicts",
+  "checkpoint_file_changes",
   "checkpoint_output_objects",
   "checkpoint_outputs",
   "checkpoints",

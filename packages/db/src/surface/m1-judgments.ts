@@ -9,6 +9,7 @@ import {
   type JudgmentNotCalledReason,
   type JudgmentVoidedReason,
   M1_PROMPT_VERSION,
+  type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import {
   type ClaimedReplyJudgment,
@@ -814,10 +815,13 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   edit_mark: string | null;
                   fresh_till: Date | string | null;
                   claim: string | null;
+                  replier: string | null;
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
                     COALESCE(i.body, t.message) AS body,
+                    CASE WHEN i.requester_kind = 'slack_user'
+                      THEN i.requester_id END AS replier,
                     -- When a later claim's look gives the reply up: as long
                     -- as it is fresh, or its judge is taken to have died.
                     (SELECT least(j.created_at + ${replyFreshFor()},
@@ -862,6 +866,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             held: row.held,
             freshTill: new Date(post.fresh_till ?? 0),
             ...(post.claim === null ? {} : { claim: post.claim }),
+            ...(post.replier === null ? {} : { replier: post.replier }),
             ...(lastAttempt === 0 ? {} : { lastAttempt }),
             // Before the judgment reads its context.
             readAt: await channelMarksSettledAt(db, {
@@ -1179,6 +1184,21 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       }
     },
   };
+}
+
+/**
+ * What came of a reply judged as starting its thread's proposal, on its
+ * record: written once, so a pass that runs again changes nothing.
+ */
+export async function recordProposalStart(
+  db: Database,
+  judgmentId: ConversationJudgmentId,
+  result: TaskProposalStartResult,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE conversation_judgments SET start_result = ${result}
+    WHERE id = ${judgmentId}::uuid AND task_reply_kind = 'start'
+      AND start_result IS NULL`);
 }
 
 /**

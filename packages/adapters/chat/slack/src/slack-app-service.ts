@@ -31,6 +31,7 @@ import {
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
+  SECRET_STORE_OFF,
   type SecretStore,
   SessionServiceError,
   type SurfaceAppActor,
@@ -77,13 +78,6 @@ const FORBIDDEN_WEB_ONLY = () =>
     "Slack apps are managed from a signed-in console session, not with an API key",
     undefined,
     { reason_code: "web_session_required" },
-  );
-const STORE_OFF = () =>
-  new SessionServiceError(
-    "BACKEND_UNAVAILABLE",
-    "The secret store is off: the API was started without PLATFORM_SECRET_KEY",
-    undefined,
-    { reason_code: "secret_store_off" },
   );
 const NO_CONSOLE_ORIGIN = () =>
   new SessionServiceError(
@@ -268,7 +262,7 @@ export function createSlackAppService(deps: {
   }
 
   function ready() {
-    if (deps.apps === null || deps.tokens === null) throw STORE_OFF();
+    if (deps.apps === null || deps.tokens === null) throw SECRET_STORE_OFF();
     return { apps: deps.apps, tokens: deps.tokens };
   }
 

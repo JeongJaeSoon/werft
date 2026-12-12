@@ -16,6 +16,7 @@ import {
   MANAGEMENT_ROLES,
   NOT_FOUND,
   requirePermitted,
+  SECRET_STORE_OFF,
   type SecretStore,
   SessionServiceError,
   type SurfaceAppLifecycle,
@@ -102,13 +103,6 @@ const FORBIDDEN_WEB_ONLY = () =>
     "Slack apps are installed from a signed-in console session, not with an API key",
     undefined,
     { reason_code: "web_session_required" },
-  );
-const STORE_OFF = () =>
-  new SessionServiceError(
-    "BACKEND_UNAVAILABLE",
-    "The secret store is off: the API was started without PLATFORM_SECRET_KEY",
-    undefined,
-    { reason_code: "secret_store_off" },
   );
 const stateInvalid = (reason: StateRefusal) =>
   new SessionServiceError(
@@ -201,7 +195,7 @@ export function createSlackInstallService(deps: {
       deps.secrets === null ||
       deps.tokens === null
     ) {
-      throw STORE_OFF();
+      throw SECRET_STORE_OFF();
     }
     return {
       apps: deps.apps,

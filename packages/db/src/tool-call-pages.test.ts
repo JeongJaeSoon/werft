@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { servedTitle } from "./conversations/index.ts";
 import { migrate } from "./migrate.ts";
+import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -30,6 +31,7 @@ import { toolCallDays, toolCallPage } from "./sessions/tool-call-pages.ts";
 import { projectToolCalls } from "./sessions/tool-calls.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
+import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -300,6 +302,29 @@ describe("toolCallPage", () => {
       [theirs, await title(theirs)],
       [null, null],
     ]);
+  });
+
+  test("a call of a session the cleanup of unused sessions hid stays, without its session's id or title", async () => {
+    const hidden = await session({ share: "workspace" });
+    await use(hidden, "tu-1", at(10));
+    const title = `title ${hidden.slice(0, 4)}`;
+    const shown = async () =>
+      (await page()).calls.map((call) => [call.sessionId, call.title]);
+    expect(await shown()).toEqual([[hidden, title]]);
+    for (const state of ["deleted", "purging", "purged"] as const) {
+      await seedSessionCleanup(db as unknown as Database, {
+        sessionId: hidden,
+        workspaceId: WORKSPACE,
+        state,
+      });
+      expect(await shown(), state).toEqual([[null, null]]);
+    }
+    await seedSessionCleanup(db as unknown as Database, {
+      sessionId: hidden,
+      workspaceId: WORKSPACE,
+      state: "restored",
+    });
+    expect(await shown()).toEqual([[hidden, title]]);
   });
 
   test("scope=me lists the caller's sessions only", async () => {

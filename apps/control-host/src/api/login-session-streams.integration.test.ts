@@ -214,7 +214,6 @@ for (const engine of ENGINES) {
       const identity = new DatabaseIdentityStore(db);
       const auth = { identity, passwords: new PasswordChecks() };
       app = createApiApp({
-        authMode: "api-key",
         identity,
         keyStore: { find: async () => null },
         registerPublicRoutes: (router) =>

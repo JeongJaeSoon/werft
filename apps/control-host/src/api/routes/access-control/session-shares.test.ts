@@ -17,6 +17,7 @@ import {
 import type { z } from "zod";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSessionShareRoutes } from "./session-shares.ts";
 
 const createApiApp = recordRouteErrors(
@@ -28,7 +29,10 @@ const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const USER = "019a0000-0000-7000-8000-0000000000c1";
 const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const PAD = "x".repeat(REQUEST_BODY_MAX_BYTES);
 
 const SHARE: SessionShareView = {
@@ -96,7 +100,6 @@ function app(
   > = {},
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSessionShareRoutes(
         router,

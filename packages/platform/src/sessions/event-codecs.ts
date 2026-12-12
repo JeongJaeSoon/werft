@@ -2,8 +2,32 @@ import {
   type RuntimeKind,
   type SessionEventPayload,
   sessionEventPayloadSchema,
+  type ToolCall,
 } from "@werft-ai/contracts";
-import type { EventCodec } from "@werft-ai/runtime-core";
+import type { EventCodec, ToolCallDescription } from "@werft-ai/runtime-core";
+
+/**
+ * A tool call as the codec of its session's runtime tells it; `other` with
+ * no target when no installed codec reads that runtime.
+ */
+export type DescribeToolCall = (
+  runtimeKind: RuntimeKind | null,
+  call: ToolCall,
+) => ToolCallDescription;
+
+export function createToolCallDescriber(
+  codecs: readonly EventCodec[],
+): DescribeToolCall {
+  const byKind = new Map<RuntimeKind, EventCodec>(
+    codecs.map((codec) => [codec.kind, codec]),
+  );
+  return (kind, call) => {
+    const codec = kind === null ? undefined : byKind.get(kind);
+    return codec === undefined
+      ? { kind: "other", target: null }
+      : codec.describeToolCall(call);
+  };
+}
 
 /**
  * One stored or incoming event with the engine-neutral fields added by the

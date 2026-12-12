@@ -6,3 +6,4 @@ export {
   handDroppedPaths,
   recordDroppedPaths,
 } from "./dropped-paths.ts";
+export { forgetMountsOf } from "./session-purge.ts";

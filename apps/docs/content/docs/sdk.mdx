@@ -96,7 +96,7 @@ console.log(turn.status); // "failed"도 오류가 아니라 값이다
 - handler는 보안 경계다. 정확히 일치하는 입력만 허락하고 나머지는 거절한다. 거절에는 타입상 `reason`이 필요하다.
 - handler가 `undefined`를 돌려주거나 그 kind의 handler가 없으면 요청을 열어 두고 콘솔이나 Slack의 사람에게 맡긴다.
 - 답의 결과(`AnswerOutcome`): `accepted`(저장됨, receipt가 나중에 failed가 될 수 있다), `left_open`, `too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`), `conflict`(다른 답이 먼저 저장됨).
-- 답하려면 key에 `sessions:approve`가 있어야 한다. 없으면 403으로 대기가 실패한다. `sessions.requests.answer`, `answerPending`, `waitForTurn`의 `onRequest`는 클라이언트의 key로 답한다. workspace의 key(개인·에이전트)는 `sessions:approve`가 있어도 403 `FORBIDDEN`(`reason_code: role`)이고, 이 API로 답할 수 있는 것은 workspace 밖의 호출자(개발용 서버의 운영자 key, `AUTH_MODE=none`)뿐이다. 그 밖에는 handler 없이 기다리고, 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
+- 답하려면 key에 `sessions:approve`가 있어야 한다. 없으면 403으로 대기가 실패한다. `sessions.requests.answer`, `answerPending`, `waitForTurn`의 `onRequest`는 클라이언트의 key로 답한다. workspace의 key(개인·에이전트)는 `sessions:approve`가 있어도 403 `FORBIDDEN`(`reason_code: role`)이고, 이 API로 답할 수 있는 것은 workspace 밖의 호출자(개발용 서버의 운영자 key)뿐이다. 그 밖에는 handler 없이 기다리고, 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
 - 시한은 `signal` 하나다. 질문을 열어 둔 채 기다리면 사람이 답할 때까지 기다린다.
 - `events`를 켜면 스트림 하나를 더 쓴다. 스트림이 실패해도 polling으로 계속한다.
 

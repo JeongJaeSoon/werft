@@ -606,133 +606,41 @@ describe("claim against a control-host older than user_env", () => {
     ]);
   });
 
-  test("a control-host that does not know repository_pins is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "repository_pins")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("repository_pins")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { repository_pins, ...rest } = first ?? {};
-    expect(repository_pins).toBe(true);
-    expect(second).toEqual(rest);
+  const REFUSED_ALONE = [
+    "repository_pins",
+    "workspace_mcp",
+    "workspace_mcp_wide",
+    "workspace_mcp_ordered",
+    "qualified_extension_names",
+    "renamed_extension_plugins",
+    "werft_mcp",
+    "web_fetch_preflight",
+    "boundary_stop",
+    "repository_instructions",
+  ] as const;
+
+  test("the table of keys refused alone has ten rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(10);
   });
 
-  test("a control-host that does not know workspace_mcp is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "workspace_mcp")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("workspace_mcp")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { workspace_mcp, ...rest } = first ?? {};
-    expect(workspace_mcp).toBe(true);
-    expect(second).toEqual(rest);
-  });
-
-  test("a control-host that does not know workspace_mcp_wide is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "workspace_mcp_wide")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("workspace_mcp_wide")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { workspace_mcp_wide, ...rest } = first ?? {};
-    expect(workspace_mcp_wide).toBe(true);
-    expect(second).toEqual(rest);
-  });
-
-  test("a control-host that does not know workspace_mcp_ordered is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "workspace_mcp_ordered")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("workspace_mcp_ordered")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { workspace_mcp_ordered, ...rest } = first ?? {};
-    expect(workspace_mcp_ordered).toBe(true);
-    expect(second).toEqual(rest);
-  });
-
-  test("a control-host that does not know qualified_extension_names is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "qualified_extension_names")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("qualified_extension_names")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { qualified_extension_names, ...rest } = first ?? {};
-    expect(qualified_extension_names).toBe(true);
-    expect(second).toEqual(rest);
-  });
-
-  test("a control-host that does not know renamed_extension_plugins is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "renamed_extension_plugins")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("renamed_extension_plugins")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { renamed_extension_plugins, ...rest } = first ?? {};
-    expect(renamed_extension_plugins).toBe(true);
-    expect(second).toEqual(rest);
-  });
-
-  test("a control-host that does not know werft_mcp is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "werft_mcp")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("werft_mcp")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { werft_mcp, ...rest } = first ?? {};
-    expect(werft_mcp).toBe(true);
-    expect(second).toEqual(rest);
-  });
-
-  test("a control-host that does not know web_fetch_preflight is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "web_fetch_preflight")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("web_fetch_preflight")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { web_fetch_preflight, ...rest } = first ?? {};
-    expect(web_fetch_preflight).toBe(true);
-    expect(second).toEqual(rest);
-  });
+  test.each(REFUSED_ALONE)(
+    "a control-host that does not know %s is claimed again without it only",
+    async (key) => {
+      const { gateway, sent } = gatewayAgainst((request) =>
+        lacks(request, key)
+          ? json(200, claimAnswer)
+          : badRequest(refusing(key)),
+      );
+      await gateway.bootstrapClaim(withUserEnv);
+      expect(sent).toHaveLength(2);
+      const [first, second] = sent.map(
+        (entry) => entry.body.capabilities as Record<string, unknown>,
+      );
+      const { [key]: dropped, ...rest } = first ?? {};
+      expect(dropped).toBe(true);
+      expect(second).toEqual(rest);
+    },
+  );
 
   test("a control-host that does not know agent_memory is claimed again without it only", async () => {
     const { gateway, sent } = gatewayAgainst((request) =>
@@ -750,38 +658,6 @@ describe("claim against a control-host older than user_env", () => {
     expect(second).toEqual(rest);
     // An old control host names no folder: the worker lays none out.
     expect(claimed).not.toHaveProperty("agent_memory");
-  });
-
-  test("a control-host that does not know boundary_stop is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "boundary_stop")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("boundary_stop")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { boundary_stop, ...rest } = first ?? {};
-    expect(boundary_stop).toBe(true);
-    expect(second).toEqual(rest);
-  });
-
-  test("a control-host that does not know repository_instructions is claimed again without it only", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "repository_instructions")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("repository_instructions")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent).toHaveLength(2);
-    const [first, second] = sent.map(
-      (entry) => entry.body.capabilities as Record<string, unknown>,
-    );
-    const { repository_instructions, ...rest } = first ?? {};
-    expect(repository_instructions).toBe(true);
-    expect(second).toEqual(rest);
   });
 
   test("a worker that did not announce user_env never loses it to a refusal", async () => {

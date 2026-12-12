@@ -2,7 +2,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import {
   type AuditEvent,
-  AUDIT_EXPORT_MAX_ROWS as CONTRACT_MAX_ROWS,
   AUDIT_EXPORT_MEDIA_TYPE as CONTRACT_MEDIA_TYPE,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
@@ -13,12 +12,12 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { renderAt, screen, within, waitFor } = await appHarness();
 // After the harness: Radix Popover portals only when it found a DOM at import.
 const {
-  AUDIT_EXPORT_MAX_ROWS,
   AUDIT_EXPORT_MEDIA_TYPE,
   AUDIT_PAGE_SIZE,
   continuesRequest,
   exportEnd,
   queryOf,
+  readExport,
 } = await import("./audit-log.tsx");
 
 const PAGE = "/settings/workspace/audit-log";
@@ -483,16 +482,34 @@ describe("설정 › 감사 기록", () => {
     ).toBeGreaterThan(0);
   });
 
-  test("내보내기는 끝 줄이 온 파일만 저장하고, 상한에서 멈추면 이어서 받게 한다", async () => {
+  test("내보내기는 끝 줄이 온 파일만 저장하고, 기다리는 동안 앞선 수를 말하되 그 줄은 파일에 넣지 않는다", async () => {
     const user = await setupUser();
     const line = JSON.stringify({ ...row({}), cursor: "c-row" });
-    const exports = [
+    const encoder = new TextEncoder();
+    // Handed over when the reader pulls, as a socket's bytes are.
+    const pending: (string | null)[] = [];
+    let more = () => {};
+    const waiting = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        while (pending.length === 0) {
+          await new Promise<void>((resolve) => {
+            more = resolve;
+          });
+        }
+        const next = pending.shift();
+        if (next == null) controller.close();
+        else controller.enqueue(encoder.encode(next));
+      },
+    });
+    const send = (text: string | null) => {
+      pending.push(text);
+      more();
+    };
+    const close = () => send(null);
+    const exports: (string | ReadableStream<Uint8Array>)[] = [
       // Cut: no end line.
       `${line}\n`,
-      `${line}\n{"kind":"end","rows":${AUDIT_EXPORT_MAX_ROWS},"truncated":true,"next_cursor":"c-next"}\n`,
-      // The rest, cut once, then whole.
-      `${line}\n`,
-      `${line}\n{"kind":"end","rows":1,"truncated":false,"next_cursor":null}\n`,
+      waiting,
     ];
     const saved: Blob[] = [];
     const create = URL.createObjectURL;
@@ -539,35 +556,34 @@ describe("설정 › 감사 기록", () => {
       expect(saved.length).toBe(0);
 
       await user.click(button());
-      expect(await screen.findByText(/100,000행에서 멈췄습니다/)).toBeTruthy();
-      expect(saved.length).toBe(1);
-
-      const resume = () =>
-        screen.getByRole("button", { name: "이어서 내보내기" });
-      expect(resume().className).toContain(tall);
-      await user.click(resume());
+      // The line is split mid-way: it is read only once whole.
+      send(`{"kind":"waiting","ahead":2}\n{"kind":"wai`);
       expect(
         await screen.findByText(
-          /내보내기가 끝까지 오지 않아 파일을 저장하지 않았습니다/,
+          "차례를 기다립니다. 이 워크스페이스에서 앞선 내보내기가 2개 있습니다.",
         ),
       ).toBeTruthy();
-      expect(saved.length).toBe(1);
-
-      // The failure kept where to continue from.
-      await user.click(resume());
-      expect(await screen.findByText("1행을 내보냈습니다.")).toBeTruthy();
-      expect(saved.length).toBe(2);
-      expect(names).toHaveLength(2);
-      for (const name of names) {
-        expect(name).toMatch(/^audit-log-[\dT-]+\.ndjson$/);
-      }
-      const resumed = api.calls
-        .filter((call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE)
-        .map((call) => new URLSearchParams(call.search).get("cursor"));
-      expect(resumed).toEqual([null, null, "c-next", "c-next"]);
+      send(`ting","ahead":1}\n`);
       expect(
-        screen.queryByRole("button", { name: "이어서 내보내기" }),
-      ).toBeNull();
+        await screen.findByText(
+          "차례를 기다립니다. 이 워크스페이스에서 앞선 내보내기가 1개 있습니다.",
+        ),
+      ).toBeTruthy();
+      expect(saved.length).toBe(0);
+      send(`${line}\n`);
+      send(`{"kind":"end","rows":1}\n`);
+      close();
+      expect(await screen.findByText("1행을 내보냈습니다.")).toBeTruthy();
+      expect(screen.queryByText(/차례를 기다립니다/)).toBeNull();
+      expect(saved.length).toBe(1);
+      expect(await saved[0]?.text()).toBe(`${line}\n{"kind":"end","rows":1}\n`);
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/^audit-log-[\dT-]+\.ndjson$/);
+      expect(
+        api.calls
+          .filter((call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE)
+          .map((call) => new URLSearchParams(call.search).get("cursor")),
+      ).toEqual([null, null]);
     } finally {
       URL.createObjectURL = create;
       URL.revokeObjectURL = revoke;
@@ -605,10 +621,9 @@ describe("설정 › 감사 기록", () => {
       await screen.findByRole("heading", { level: 1, name: "성과 규칙" });
       expect(signal?.aborted).toBe(true);
       answer(
-        new Response(
-          `{"kind":"end","rows":0,"truncated":false,"next_cursor":null}\n`,
-          { headers: { "content-type": CONTRACT_MEDIA_TYPE } },
-        ),
+        new Response(`{"kind":"end","rows":0}\n`, {
+          headers: { "content-type": CONTRACT_MEDIA_TYPE },
+        }),
       );
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(saved.length).toBe(0);
@@ -654,7 +669,7 @@ describe("설정 › 감사 기록", () => {
     ).toEqual([null, "m2"]);
   });
 
-  test("다른 내보내기가 진행 중이면 그렇다고 말한다", async () => {
+  test("줄 서기 전 API가 둘째 내보내기를 429로 거절하면 다른 내보내기가 진행 중이라고 말한다", async () => {
     const user = await setupUser();
     renderAt(
       PAGE,
@@ -677,12 +692,20 @@ describe("exportEnd", () => {
 
   test("reads the end line", async () => {
     expect(
-      await exportEnd(
-        file(
-          `{"kind":"decision"}\n{"kind":"end","rows":1,"truncated":true,"next_cursor":"c1"}\n`,
-        ),
-      ),
-    ).toEqual({ kind: "end", rows: 1, truncated: true, next_cursor: "c1" });
+      await exportEnd(file(`{"kind":"decision"}\n{"kind":"end","rows":1}\n`)),
+    ).toEqual({ kind: "end", rows: 1 });
+  });
+
+  test("an export cut while it waited is a file with no end line", async () => {
+    const waits: (number | null)[] = [];
+    const body = new Response(
+      `{"kind":"waiting","ahead":1}\n{"kind":"waiting","ahead":1}\n`,
+    ).body;
+    if (!body) throw new Error("no body");
+    const file = await readExport(body, (ahead) => waits.push(ahead));
+    expect(waits).toEqual([1, 1, null]);
+    expect(await file.text()).toBe("");
+    expect(await exportEnd(file)).toBeNull();
   });
 
   test("a stream cut before its end line, or cut mid-line, has none", async () => {
@@ -726,7 +749,6 @@ describe("exportEnd", () => {
 
   test("the copies are the contract's", () => {
     expect(AUDIT_EXPORT_MEDIA_TYPE).toBe(CONTRACT_MEDIA_TYPE);
-    expect(AUDIT_EXPORT_MAX_ROWS).toBe(CONTRACT_MAX_ROWS);
   });
 
   test("a row continues the request of the row above only with the same id", () => {

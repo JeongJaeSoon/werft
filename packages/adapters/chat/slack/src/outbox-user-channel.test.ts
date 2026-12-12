@@ -70,8 +70,8 @@ async function deliver(row: SurfaceOutboxClaim) {
   };
 }
 
-// Design v3 decision 45: the agent never opens a direct message first, and
-// chat.postMessage with a user id as the channel would do just that.
+// The agent never opens a direct message first, and chat.postMessage with a
+// user id as the channel would do just that.
 const REFUSED_KINDS: SurfaceOutboxKind[] = [
   "instruction",
   "reply",

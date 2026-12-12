@@ -16,6 +16,7 @@ type EventCodec = Parameters<typeof createNeutralizer>[0][number];
 // the adapter).
 const secondEngine: EventCodec = {
   kind: "claude_agent_sdk",
+  describeToolCall: () => ({ kind: "other", target: null }),
   withNeutralFields(event) {
     const data = event.data as Record<string, unknown>;
     const item = (data.item ?? data.message) as

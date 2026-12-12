@@ -67,7 +67,6 @@ function harness(read?: TimelineService["read"]) {
     },
   };
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore: {
       find: async (hash) =>

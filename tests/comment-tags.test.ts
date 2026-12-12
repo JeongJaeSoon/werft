@@ -124,10 +124,7 @@ export function againstBaseline(
   return { added, gone };
 }
 
-const baseline: readonly string[] = [
-  "packages/db/src/conversations/standalone-tasks.ts: * handed: such a turn hands nothing on (v1-b/E4).",
-  "packages/db/src/conversations/standalone-tasks.ts: * task's request (G6): read after that input is taken.",
-];
+const baseline: readonly string[] = [];
 
 describe("comment tags", () => {
   test("product comments carry no ticket or design number outside the baseline", () => {

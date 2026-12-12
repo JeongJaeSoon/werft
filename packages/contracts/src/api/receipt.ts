@@ -166,6 +166,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_settings_credential",
   "set_connection_auto_mode",
   "set_connection_models",
+  // One model's charge an operator set: the model, the new value and the
+  // one it replaced.
+  "set_connection_model_billing",
   "disable_connection",
   "enable_connection",
   "disable_mcp_server",
@@ -346,6 +349,16 @@ export const RECEIPT_OPERATION_VALUES = [
   // kept whole until its purge time. The period, the times, how its notice
   // went and the admission state it was hidden in; no title or text.
   "delete_inactive_session",
+  // That session brought back by an admin, as it was before: when it was
+  // deleted and when restored.
+  "restore_inactive_session",
+  // A deleted session purged once its restore days ran out, with no actor:
+  // the times and how many rows and objects went; no title or text.
+  "purge_inactive_session",
+  // A deleted session put back by the cleanup, with no actor, as its restore
+  // days ran out with a push request or a recovery decision still open: the
+  // reason, the times and the admission state it stayed in; no title or text.
+  "defer_inactive_session",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { slackOriginWording } from "./slack-origin-wording.ts";
 
-// The API's words before they moved out of the session service (94S-2631).
+// The API's words before they moved out of the session service.
 test("Slack's words for a refusal are the API's before they moved here", () => {
   expect(slackOriginWording("source_deleted")).toBe(
     "This session holds a deleted Slack message",
