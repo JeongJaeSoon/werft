@@ -1025,7 +1025,7 @@ integration("API server on PostgreSQL", () => {
       const refused = await refusedStart({
         HEARTBEAT_TTL_SEC: "10",
         LOG_LEVEL: "inf0",
-        SSE_MAX_STREAMS: "25O",
+        SSE_REPLAY_MAX_BYTES: "25O",
       });
       expect(refused.exitCode, refused.stderr).not.toBe(0);
       expect(refused.stderr).toContain(
@@ -1034,7 +1034,7 @@ integration("API server on PostgreSQL", () => {
       for (const name of [
         "HEARTBEAT_TTL_SEC",
         "LOG_LEVEL",
-        "SSE_MAX_STREAMS",
+        "SSE_REPLAY_MAX_BYTES",
       ]) {
         expect(refused.stderr).toContain(name);
       }
