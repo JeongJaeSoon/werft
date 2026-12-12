@@ -337,6 +337,7 @@ export function createSessionService(deps: {
       const limits = await readSetting(deps.limits);
       const read: InputLimits = {
         storageLimitBytes: limits.storageLimitBytes,
+        budget: sessionBudgetOf(limits),
       };
       return () => read;
     } catch (error) {
@@ -345,6 +346,15 @@ export function createSessionService(deps: {
         throw error;
       };
     }
+  }
+  // As inputLimits: read before the transaction, thrown only when asked.
+  async function sessionBudget(): Promise<() => SessionBudget> {
+    const limits = await inputLimits();
+    return () => {
+      const { budget } = limits();
+      if (budget === undefined) throw new Error("inputLimits reads a budget");
+      return budget;
+    };
   }
   // Names only the limits reached: an unmetered session spends no dollars,
   // so its message never shows a dollar limit it cannot reach.
@@ -1574,6 +1584,7 @@ export function createSessionService(deps: {
         payloadHash: payloadHash(input.body),
         expectedRevision: input.body.expected_revision,
         now: now(),
+        budget: await sessionBudget(),
       });
       switch (result.outcome) {
         case "conflict":
@@ -1587,6 +1598,11 @@ export function createSessionService(deps: {
         case "rejected":
           throw new SessionServiceError(
             ...RESUME_REJECTIONS[result.admissionState],
+          );
+        case "budget_exceeded":
+          throw new SessionServiceError(
+            "BUDGET_EXCEEDED",
+            "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
           );
         case "recovery_required":
           throw new SessionServiceError(

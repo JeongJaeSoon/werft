@@ -17,6 +17,7 @@ import {
   type ListTurnsQuery,
   PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
+  parseSessionId,
   postSessionMessageResponseSchema,
   type Receipt,
   type ReceiptRead,
@@ -69,6 +70,7 @@ import {
   callerLimitRefusal,
   IN_FLIGHT_STATUSES,
   InvalidCursorError,
+  inputLimitsOf,
   projectDurability,
   publicStatus,
   receiptActorOf,
@@ -221,6 +223,7 @@ import {
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
+import { wakeTokenPause } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
@@ -1206,7 +1209,13 @@ export function createPostgresSessionUnitOfWork(
         // A person's input wakes a park whose requests all lapsed
         // unanswered; a bot's, a key's or the platform's waits with it.
         const woke = { sessionId, sequence, ...scope };
-        const resumed = await wakeLapsedPark(tx, woke, continued);
+        const resumed =
+          (await wakeLapsedPark(tx, woke, continued)) ||
+          (await wakeTokenPause(tx, {
+            ...woke,
+            sessionId: parseSessionId(sessionId),
+            budget: inputLimitsOf(input.limits).budget,
+          }));
 
         const receiptId = randomUUID();
         const turnId = String(sequence);

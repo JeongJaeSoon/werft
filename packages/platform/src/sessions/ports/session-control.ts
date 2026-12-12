@@ -6,6 +6,7 @@ import type {
   ResumeSessionResponse,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type { SessionBudget } from "../../limits/index.ts";
 
 export type TerminateSessionInput = {
   principal: Principal;
@@ -139,6 +140,12 @@ export type ResumeSessionInput = {
   payloadHash: string;
   expectedRevision: number;
   now: Date;
+  /**
+   * Asked only of a session paused for heavy token use, which stays paused
+   * past its limits; throws while the limits cannot be read. Left out, such
+   * a session is held as past them.
+   */
+  budget?: () => SessionBudget;
 };
 
 export type ResumeSessionResult =
@@ -169,6 +176,9 @@ export type ResumeSessionResult =
   | { outcome: "workspace_reclaiming" }
   // Its Slack channel is emergency-stopped until it is turned on again.
   | { outcome: "emergency_stopped" }
+  // Paused for heavy token use with its spend past the session's limits:
+  // it stays paused until an admin raises them.
+  | { outcome: "budget_exceeded" }
   // The spec pin is authoritative and the session has no release or no pin
   // on its own model, so it cannot go live again; retrying changes nothing.
   | { outcome: "pin_required" }

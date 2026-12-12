@@ -30,6 +30,7 @@ import type {
   CallerLimitDimension,
   Principal,
 } from "../../access-control/index.ts";
+import type { SessionBudget } from "../../limits/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 import type { SessionTitleSource } from "./session-title-store.ts";
 
@@ -39,6 +40,8 @@ export type InputLimits = {
   /** Read by nothing: a session queues every input it is given. */
   queuedInputLimitPerSession?: number;
   storageLimitBytes: number;
+  /** Left out, a person's input does not wake a heavy token use pause. */
+  budget?: SessionBudget;
 };
 
 // A function is asked only for a new input and throws while the limits

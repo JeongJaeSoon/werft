@@ -10,6 +10,7 @@ import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import {
   publicStatus,
   type ResumeSessionResult,
+  type SessionBudget,
   storedPendingReasonHoldsWork,
 } from "@werft-ai/platform";
 import { and, count, eq, gt, notInArray, sql } from "drizzle-orm";
@@ -41,6 +42,7 @@ import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import { dropTimedParks } from "./timed-park.ts";
+import { HEAVY_TOKEN_USE, tokenPauseHeld } from "./token-pause.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 
 export const RESUME = "resume";
@@ -249,6 +251,7 @@ type ResumeContext = {
   payloadHash: string;
   ownerId: string;
   now: Date;
+  budget?: () => SessionBudget;
 };
 
 /**
@@ -265,6 +268,12 @@ export async function resumePauseFamily(
   context: ResumeContext,
   sources: ContinuationSources,
 ): Promise<ResumeSessionResult> {
+  if (
+    session.pauseReason === HEAVY_TOKEN_USE &&
+    tokenPauseHeld(session, context.budget?.())
+  ) {
+    return { outcome: "budget_exceeded" };
+  }
   return session.admissionState === "pausing"
     ? cancelPause(tx, session, context)
     : resumePaused(tx, session, context, sources);

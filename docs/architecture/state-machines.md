@@ -266,6 +266,33 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 
 시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/db/src/timed-park.test.ts`의 `a request nobody answered by its park time parks its turn: pausing for input, and the worker's poll hands it the park`와 `stays paused for a person: the request expires, nothing is carried on, and no grant is made`.
 
+### 토큰을 많이 쓴 과금 없음 세션의 일시 정지가 일으키는 전이
+
+과금 없음 세션(`sessions.unmetered`, 세션을 받을 때 정해진 값)은 지난번 이 까닭으로 멈춘 자리(`token_pause_base`)에서 `provider_tokens`가 `UNMETERED_PAUSE_EVERY_TOKENS`(코드 상수 10,000,000, 설정 칸·env 없음)만큼 늘면 turn 사이에서 일시 정지한다. 판정은 turn 끝(`finalizeAtomic`)과 새 turn 앞(`nextInputAtomic`) 두 자리가 `packages/db/src/sessions/token-pause.ts`의 한 함수(`pauseForTokensIfDue`)로 한다. 도는 turn은 끊지 않으며 worker 이미지와 worker protocol은 바뀌지 않는다: worker는 pendingControl에서 보통 `pause`를 받아 release한다.
+
+| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
+| --- | --- | --- | --- |
+| active | pausing (`pause_reason = heavy_token_use`) | 과금 없음 세션이고, `provider_tokens - token_pause_base ≥ 10,000,000`이고, 세션 한도(`session_token_limit`, 비용 한도)에 닿지 않았고, 열린 turn이 없고 committed checkpoint가 마지막 turn을 덮는다(`pauseBlocker`가 null). `token_pause_base`를 그때의 `provider_tokens`로 적고, 사람 없는 PAUSE receipt(accepted)를 연다 | worker(finalize, nextInput) |
+| active | 그대로 | checkpoint가 마지막 turn을 덮지 못한다. 그 turn 끝은 넘기고 log 한 줄(`session.token_pause_deferred`)을 남긴 뒤 다음 판정 자리에서 다시 본다 | worker(finalize) |
+| pausing (`heavy_token_use`) | paused | worker가 release했고 실행이 사라졌다. PAUSE receipt가 `succeeded`가 된다 | worker(release), scheduler(실행 종료 확인) |
+| paused (`heavy_token_use`) | resuming, 그다음 active | 사람의 새 입력(`sent_by_person` 참)이 왔고 세션 한도 아래다. 응답에 `resumed: true`가 붙고 입력은 turn으로 돈다(`wakeTokenPause`) | 입력을 보낸 사람(API, 웹, Slack) |
+| paused·pausing (`heavy_token_use`) | resuming(paused에서), active(pausing에서) | 사람의 resume이고 세션 한도 아래다 | resume한 사람(API, 웹) |
+
+막을 전이:
+
+- 세션 한도가 먼저 닿은 세션이 일시 정지하는 일. 한도가 먼저면 지금처럼 새 turn을 받지 않고(`BUDGET_EXCEEDED`) `active`로 남는다. 시험: `packages/db/src/sessions/token-pause.test.ts`의 `T12: a session token limit reached first stops it as ever, BUDGET_EXCEEDED, with no pause`.
+- 봇·API 키·넘겨받은 대화 turn의 입력이 멈춤을 푸는 일. 그 입력은 queued로 받아 두기만 한다(202, `resumed` 없음). 사람이 없는 세션은 resume API로 푼다. 시험: 같은 파일의 `T11: a bot's or a key's input does not wake it: taken as accepted, no resumed, still paused, its turn queued`.
+- 세션 한도 위에서 멈춘 세션이 사람의 입력이나 resume으로 `resuming`이 되는 일. 입력은 받아 두고 `paused`로 남는다. resume은 403 `BUDGET_EXCEEDED`이고 resume receipt도 줄 신호도 남기지 않는다. 판정은 두 자리가 `tokenPauseHeld` 하나로 한다. 시험: 같은 파일의 `T12: paused with its spend past the session token limit, a person's input does not wake it`, `T12: paused with its spend past the session token limit, a resume is refused BUDGET_EXCEEDED and it stays paused; within the limit the same resume goes on`.
+- 유료 세션이 토큰 수로 멈추는 일. 시험: 같은 파일의 `T13: at ten million tokens it stays active, held to the 25 USD cost limit`.
+
+지킬 성질:
+
+- 토큰 멈춤은 turn을 실패로 끝내지 않는다: 멈춘 turn은 `completed`, 그 receipt는 `succeeded`, 대기 입력은 `queued`로 남는다. 시험: 같은 파일의 `T9: one token short of ten million it stays active; at ten million the turn succeeds and the session drains to paused for heavy token use, its queued input kept`.
+- 봇·key의 입력은 멈춤을 풀지 않는다(위 T11).
+- 유료 세션은 토큰으로 멈추지 않는다(한도 설정이 없을 때, 위 T13).
+- 다음 멈춤은 멈춘 시점의 토큰 수 + 10,000,000이다. 기준은 깨울 때가 아니라 멈출 때 적으므로, `pausing` 중에 resume이 멈춤을 취소해도 곧바로 다시 멈추지 않는다. 시험: 같은 파일의 `T12: carried on, it pauses again ten million past where it paused: active at 19999999, paused at 20000000`, `a turn that ends with no checkpoint over it is passed over, and the next turn's end pauses it`.
+- 섞인 판: 옛 api는 `heavy_token_use`를 쓰지 않는다. 읽으면 세션 상세의 `pause_reason`은 null(사람의 pause처럼 보임)이고, 메시지는 409 `SESSION_PAUSED`로 거절되며 사람 입력도 깨우지 않는다. Slack 멈춤 안내는 `workPaused`로 떨어진다. resume API로는 풀린다(옛 api는 한도를 보지 않는다).
+
 ### 멈춤(stop)이 일으키는 전이
 
 멈춤은 요청자의 Slack 멈춤 낱말 같은 stop 요청이다(`packages/db/src/sessions/stop-control.ts`). 기다리던 입력을 취소하고, 도는 턴이 있으면 그 턴을 중단하게 한다.

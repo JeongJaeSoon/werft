@@ -1,0 +1,561 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { WebSessionId } from "@werft-ai/contracts";
+import {
+  type Caller,
+  callerFor,
+  createAuthorizationPolicy,
+  createUsageService,
+  type SessionBudget,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionUnitOfWork,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
+import * as schema from "../schema.ts";
+import {
+  memberships,
+  receipts,
+  sessions,
+  turns,
+  unassignedSessions,
+  users,
+  workerLaunches,
+  workspaces,
+} from "../schema.ts";
+import {
+  type TestWorker,
+  testWorkerGateway,
+  workerOf,
+} from "../testing/gateway.ts";
+import { launchSession } from "../testing/launches.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { createPostgresUsageReader } from "../usage/usage-reader.ts";
+import { createPostgresWorkerPendingStore } from "./pending-control.ts";
+
+/**
+ * A session that counts no cost pauses between turns each time it has used
+ * another ten million provider tokens: the turn ends as it would, the
+ * session drains to paused, and only a person's input or a resume carries
+ * it on. The session's token limit, when set, comes first and fails as ever.
+ */
+
+const OWNER = testCaller("00000000-0000-4000-8000-00000000003a");
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const NO_LIMIT: SessionBudget = { costUsd: 1_000, tokens: null };
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+function gatewayWith(budget: SessionBudget = NO_LIMIT): WorkerGateway {
+  return testWorkerGateway(db, CATALOG, {
+    pending: createPostgresWorkerPendingStore(db),
+    options: {
+      sessionBudget: budget,
+      leaseTtlMs: 60_000,
+      sleep: async () => {},
+    },
+  });
+}
+
+type Worker = TestWorker & { sessionId: string };
+
+/** A claimed session, counting no cost unless `metered`, its first turn handed out. */
+async function running(
+  options: { metered?: boolean; budget?: SessionBudget } = {},
+) {
+  const gateway = gatewayWith(options.budget);
+  const worker = await claimedSession(db, gateway, OWNER);
+  await db
+    .update(sessions)
+    .set({ unmetered: options.metered !== true })
+    .where(eq(sessions.id, worker.sessionId));
+  const turnId = await handOut(gateway, worker);
+  return { gateway, worker, turnId };
+}
+
+async function handOut(gateway: WorkerGateway, worker: Worker) {
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  if (!next.input) throw new Error("no input delivered");
+  return next.input.turn_id;
+}
+
+/** The turn ends with a checkpoint, the session having used `tokens` by then. */
+async function endTurn(
+  gateway: WorkerGateway,
+  worker: Worker,
+  turnId: string,
+  tokens: number,
+  revision: number,
+) {
+  await db
+    .update(sessions)
+    .set({ providerTokens: tokens })
+    .where(eq(sessions.id, worker.sessionId));
+  await gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: turnId,
+    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: { status: "completed", reason: null, result: null, usage: null },
+    checkpoint: {
+      revision,
+      manifest_ref: `manifests/${worker.sessionId}/${revision}`,
+      manifest_sha256: createHash("sha256")
+        .update(randomBytes(16))
+        .digest("hex"),
+    },
+  });
+}
+
+/** The worker takes the pause pendingControl hands it, and its execution goes. */
+async function drained(gateway: WorkerGateway, worker: Worker) {
+  const { control } = await gateway.pendingControl(worker.principal, {
+    ...worker.scope,
+    answers_after: 0,
+  });
+  if (control?.kind !== "pause") throw new Error("no pause handed over");
+  await gateway.release(worker.principal, {
+    ...worker.scope,
+    reason: "pause",
+    pause_control_id: control.control_id,
+  });
+  await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+    executionId: worker.executionId,
+    now: new Date(),
+  });
+  return control.control_id;
+}
+
+/** The worker a resume launches, restored from `revision`. */
+async function restored(
+  gateway: WorkerGateway,
+  sessionId: string,
+  revision: number,
+): Promise<Worker> {
+  const launch = await launchSession(db, { sessionId });
+  const claimed = await gateway.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      execution_id: launch.executionId,
+      execution_generation: launch.generation,
+      credential: { kind: "launch_nonce", nonce: launch.nonce },
+    },
+  );
+  const worker = workerOf(claimed, launch.executionId);
+  await gateway.ready(worker.principal, {
+    ...worker.scope,
+    restored_revision: revision,
+  });
+  return { ...worker, sessionId };
+}
+
+async function row(sessionId: string) {
+  const [found] = await db
+    .select({
+      admission: sessions.admissionState,
+      pauseReason: sessions.pauseReason,
+      base: sessions.tokenPauseBase,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!found) throw new Error("no session");
+  return found;
+}
+
+async function turnStatuses(sessionId: string) {
+  const rows = await db
+    .select({ sequence: turns.sequence, status: turns.status })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(asc(turns.sequence));
+  return rows.map((turn) => [turn.sequence, turn.status]);
+}
+
+async function turnReceipt(sessionId: string, turnId: string) {
+  const [found] = await db
+    .select({ status: receipts.status })
+    .from(receipts)
+    .where(
+      and(
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+        sql`${receipts.targetRef}->>'turn_id' = ${turnId}`,
+      ),
+    );
+  return found?.status;
+}
+
+async function resumeReceipts(sessionId: string) {
+  const rows = await db
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.operation, "resume"),
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+      ),
+    );
+  return rows.length;
+}
+
+async function unassigned(sessionId: string) {
+  const rows = await db
+    .select({ id: unassignedSessions.sessionId })
+    .from(unassignedSessions)
+    .where(eq(unassignedSessions.sessionId, sessionId));
+  return rows.length;
+}
+
+/** Launches holding a slot for the session. */
+async function slotsOf(sessionId: string) {
+  const held = await db
+    .select({ one: sql`1` })
+    .from(workerLaunches)
+    .where(
+      and(
+        eq(workerLaunches.sessionId, sessionId),
+        isNull(workerLaunches.slotReleasedAt),
+      ),
+    );
+  return held.length;
+}
+
+/** A person on the web, in the owner's sessions: their input is a person's. */
+async function person(): Promise<Caller> {
+  const userId = randomUUID();
+  await db.insert(users).values({
+    id: userId,
+    email: `${userId}@example.invalid`,
+    passwordHash: "argon2id$placeholder",
+    displayName: "person",
+  });
+  const ws = randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
+  await db
+    .insert(memberships)
+    .values({ workspaceId: ws, userId, role: "member" });
+  return {
+    ...callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: ws,
+        role: "member",
+        scopes: ["sessions:read", "sessions:write"],
+      },
+      { kind: "web" },
+      randomUUID(),
+      undefined,
+      randomUUID() as WebSessionId,
+    ),
+    ownerId: OWNER.ownerId,
+  };
+}
+
+/** Input from `principal`; the owner's key unless a person is given. */
+function send(
+  sessionId: string,
+  message: string,
+  options: { principal?: Caller; budget?: SessionBudget } = {},
+) {
+  return createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    limits: {
+      storageLimitBytes: 1e15,
+      budget: options.budget ?? NO_LIMIT,
+    },
+    principal: options.principal ?? OWNER,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    sessionId,
+    message,
+  });
+}
+
+async function resume(sessionId: string, budget: SessionBudget = NO_LIMIT) {
+  const { revision } = await db
+    .select({ revision: sessions.revision })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .then(([found]) => {
+      if (!found) throw new Error("no session");
+      return found;
+    });
+  return createPostgresSessionControl(db).resumeAtomic({
+    principal: OWNER,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    now: new Date(),
+    sessionId,
+    expectedRevision: revision,
+    budget: () => budget,
+  });
+}
+
+/** A session that counts no cost, paused for heavy token use at ten million. */
+async function tokenPaused() {
+  const { gateway, worker, turnId } = await running();
+  await endTurn(gateway, worker, turnId, 10_000_000, 0);
+  await drained(gateway, worker);
+  return { gateway, worker };
+}
+
+describe("a session that counts no cost, at a turn's end", () => {
+  test("T9: one token short of ten million it stays active; at ten million the turn succeeds and the session drains to paused for heavy token use, its queued input kept", async () => {
+    const short = await running();
+    await endTurn(short.gateway, short.worker, short.turnId, 9_999_999, 0);
+    expect(await row(short.worker.sessionId)).toEqual({
+      admission: "active",
+      pauseReason: null,
+      base: 0,
+    });
+
+    const { gateway, worker, turnId } = await running();
+    await send(worker.sessionId, "queued behind the turn");
+    await endTurn(gateway, worker, turnId, 10_000_000, 0);
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: "heavy_token_use",
+      base: 10_000_000,
+    });
+    expect(await turnReceipt(worker.sessionId, turnId)).toBe("succeeded");
+    // Pausing admits nothing new: the queued turn is not handed over.
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next.input).toBeNull();
+
+    await drained(gateway, worker);
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "heavy_token_use",
+      base: 10_000_000,
+    });
+    expect(await turnStatuses(worker.sessionId)).toEqual([
+      [1, "completed"],
+      [2, "queued"],
+    ]);
+    expect(await unassigned(worker.sessionId)).toBe(0);
+  });
+
+  test("T10: a person's input wakes it: resumed, resuming, then active, and the input runs as a turn", async () => {
+    const { gateway, worker } = await tokenPaused();
+
+    const sent = await send(worker.sessionId, "go on", {
+      principal: await person(),
+    });
+    expect(sent).toMatchObject({
+      outcome: "accepted",
+      response: { turn_id: "2", resumed: true },
+    });
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "resuming",
+      pauseReason: null,
+      base: 10_000_000,
+    });
+
+    const next = await restored(gateway, worker.sessionId, 0);
+    expect((await row(worker.sessionId)).admission).toBe("active");
+    expect(await handOut(gateway, next)).toBe("2");
+  });
+
+  test("T11: a bot's or a key's input does not wake it: taken as accepted, no resumed, still paused, its turn queued", async () => {
+    const { worker } = await tokenPaused();
+
+    const sent = await send(worker.sessionId, "from a key");
+    expect(sent).toMatchObject({
+      outcome: "accepted",
+      response: { turn_id: "2", receipt_status: "accepted" },
+    });
+    expect(sent.outcome === "accepted" && sent.response.resumed).toBeFalsy();
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "heavy_token_use",
+      base: 10_000_000,
+    });
+    expect(await turnStatuses(worker.sessionId)).toEqual([
+      [1, "completed"],
+      [2, "queued"],
+    ]);
+    expect(await slotsOf(worker.sessionId)).toBe(0);
+  });
+
+  test("T11b: a person's resume carries it on: resuming", async () => {
+    const { worker } = await tokenPaused();
+
+    expect((await resume(worker.sessionId)).outcome).toBe("accepted");
+    expect((await row(worker.sessionId)).admission).toBe("resuming");
+  });
+
+  test("T12: carried on, it pauses again ten million past where it paused: active at 19999999, paused at 20000000", async () => {
+    const { gateway, worker } = await tokenPaused();
+    await send(worker.sessionId, "second", { principal: await person() });
+    const next = await restored(gateway, worker.sessionId, 0);
+
+    await endTurn(gateway, next, await handOut(gateway, next), 19_999_999, 1);
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "active",
+      pauseReason: null,
+      base: 10_000_000,
+    });
+
+    await send(worker.sessionId, "third");
+    await endTurn(gateway, next, await handOut(gateway, next), 20_000_000, 2);
+    await drained(gateway, next);
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "heavy_token_use",
+      base: 20_000_000,
+    });
+  });
+
+  test("T12: a session token limit reached first stops it as ever, BUDGET_EXCEEDED, with no pause", async () => {
+    const budget = { costUsd: 1_000, tokens: 5_000_000 };
+    const { gateway, worker, turnId } = await running({ budget });
+    await send(worker.sessionId, "after the limit");
+    await endTurn(gateway, worker, turnId, 5_000_000, 0);
+
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "active",
+      pauseReason: null,
+      base: 0,
+    });
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next).toMatchObject({
+      input: null,
+      draining: true,
+      reason: "BUDGET_EXCEEDED",
+    });
+  });
+
+  test("T12: paused with its spend past the session token limit, a person's input does not wake it", async () => {
+    const { worker } = await tokenPaused();
+
+    const sent = await send(worker.sessionId, "go on", {
+      principal: await person(),
+      budget: { costUsd: 1_000, tokens: 5_000_000 },
+    });
+    expect(sent).toMatchObject({ outcome: "accepted" });
+    expect(sent.outcome === "accepted" && sent.response.resumed).toBeFalsy();
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "heavy_token_use",
+      base: 10_000_000,
+    });
+  });
+
+  test("T12: paused with its spend past the session token limit, a resume is refused BUDGET_EXCEEDED and it stays paused; within the limit the same resume goes on", async () => {
+    const { worker } = await tokenPaused();
+
+    expect(
+      await resume(worker.sessionId, { costUsd: 1_000, tokens: 5_000_000 }),
+    ).toEqual({ outcome: "budget_exceeded" });
+    expect((await row(worker.sessionId)).admission).toBe("paused");
+    expect(await resumeReceipts(worker.sessionId)).toBe(0);
+    expect(await unassigned(worker.sessionId)).toBe(0);
+
+    expect(
+      (await resume(worker.sessionId, { costUsd: 1_000, tokens: 20_000_000 }))
+        .outcome,
+    ).toBe("accepted");
+    expect((await row(worker.sessionId)).admission).toBe("resuming");
+  });
+
+  test("a turn that ends with no checkpoint over it is passed over, and the next turn's end pauses it", async () => {
+    const { gateway, worker, turnId } = await running();
+    await db
+      .update(sessions)
+      .set({ providerTokens: 10_000_000 })
+      .where(eq(sessions.id, worker.sessionId));
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: turnId,
+      finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "completed",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+    expect((await row(worker.sessionId)).admission).toBe("active");
+
+    await send(worker.sessionId, "next");
+    await endTurn(
+      gateway,
+      worker,
+      await handOut(gateway, worker),
+      10_000_001,
+      0,
+    );
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: "heavy_token_use",
+      base: 10_000_001,
+    });
+  });
+});
+
+describe("a session that counts its cost", () => {
+  test("T13: at ten million tokens it stays active, held to the 25 USD cost limit", async () => {
+    const { gateway, worker, turnId } = await running({ metered: true });
+    await endTurn(gateway, worker, turnId, 10_000_000, 0);
+
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "active",
+      pauseReason: null,
+      base: 0,
+    });
+    const usage = await createUsageService({
+      authorization: createAuthorizationPolicy(),
+      reader: createPostgresUsageReader(db),
+      limits: async () => ({
+        executionSeats: { seats: 0, basis: "configured" },
+        queuedInputLimitPerSession: 3,
+        storageLimitBytes: Number.MAX_SAFE_INTEGER,
+        maxTurnSeconds: 60,
+        sessionCostLimitUsd: 25,
+        sessionTokenLimit: null,
+        providerMaxRetries: 0,
+      }),
+    }).getSessionUsage(OWNER, worker.sessionId);
+    expect(usage.cost_limit_usd).toBe("25");
+  });
+});

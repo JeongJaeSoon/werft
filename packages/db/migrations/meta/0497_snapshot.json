@@ -1,6 +1,6 @@
 {
-  "id": "2d0da576-30d7-4cea-a7b9-eeba99257499",
-  "prevId": "73b1100b-e030-4ef3-9757-7270eeba2d97",
+  "id": "4548eb72-65c6-4487-a5f7-a4af8e5ad6ea",
+  "prevId": "2d0da576-30d7-4cea-a7b9-eeba99257499",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16914,6 +16914,13 @@
           "notNull": true,
           "default": 0
         },
+        "token_pause_base": {
+          "name": "token_pause_base",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "input_announced": {
           "name": "input_announced",
           "type": "boolean",
@@ -17346,7 +17353,7 @@
         },
         "sessions_pause_reason_check": {
           "name": "sessions_pause_reason_check",
-          "value": "\"sessions\".\"pause_reason\" IS NULL OR (\"sessions\".\"pause_reason\" IN ('awaiting_input', 'emergency_stopped') AND \"sessions\".\"admission_state\" IN ('pausing', 'paused'))"
+          "value": "\"sessions\".\"pause_reason\" IS NULL OR (\"sessions\".\"pause_reason\" IN ('awaiting_input', 'emergency_stopped', 'heavy_token_use') AND \"sessions\".\"admission_state\" IN ('pausing', 'paused'))"
         },
         "sessions_channel_check": {
           "name": "sessions_channel_check",

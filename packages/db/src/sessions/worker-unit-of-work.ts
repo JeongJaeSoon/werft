@@ -259,6 +259,7 @@ import {
 } from "./session-events.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
+import { pauseForTokensIfDue } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -2777,6 +2778,9 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
+        // Unlogged: an idle worker's every poll would say it again.
+        const between = { budget: input.budget, now, logger: undefined };
+        if (await pauseForTokensIfDue(tx, fenced.session, between)) return none;
         if (!head) return none;
         const { message, turn } = head;
 
@@ -3492,6 +3496,8 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
+        const turnEnd = { budget: input.budget, now, logger: options.logger };
+        await pauseForTokensIfDue(tx, fenced.session, turnEnd);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {
