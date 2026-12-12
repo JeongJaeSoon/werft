@@ -6892,7 +6892,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceEgressDenials",
     tag: "Workspace settings",
     summary: "Network access: the destinations the egress proxy refused",
-    description: `The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: \`agent_id\` (null for sessions without an agent), \`first_denied_at\`, \`last_denied_at\` and \`denied_turns\`, the turns it was refused in (each turn and destination counts once, however often within it). ${EGRESS_DENIAL_LINES} Owners and admins (\`egress_denial.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: \`agent_id\` (null for sessions without an agent), \`first_denied_at\`, \`last_denied_at\` and \`denied_turns\`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so \`denied_turns\` and \`last_denied_at\` go by what was recorded). ${EGRESS_DENIAL_LINES} Owners and admins (\`egress_denial.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressDenialSummariesQuery",
     success: {

@@ -16,7 +16,7 @@ export const agentAccessKo = {
   "agentEgress.private": "사설 주소",
   "agentEgress.denied.title": "막힌 주소",
   "agentEgress.denied.description":
-    "허용 주소에 없어 이 에이전트의 세션에서 막힌 주소입니다. 주소와 포트만 남고, 감사 기록 보존 기간이 지나면 지워집니다.",
+    "허용 주소에 없어 이 에이전트의 세션에서 막힌 주소입니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트만 남고, 감사 기록 보존 기간이 지나면 지워집니다.",
   "agentEgress.denied.empty": "막힌 주소가 없습니다.",
   "agentEgress.denied.summary":
     "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
@@ -40,7 +40,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.private": "Private address",
   "agentEgress.denied.title": "Refused addresses",
   "agentEgress.denied.description":
-    "Addresses this agent's sessions were refused because they are not allowed. Only the host and port are kept, and they go when the audit retention period ends.",
+    "Addresses this agent's sessions were refused because they are not allowed. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once. Only the host and port are kept, and they go when the audit retention period ends.",
   "agentEgress.denied.empty": "No address was refused.",
   "agentEgress.denied.summary":
     "Refused in {count} turns · first {first} · last {last}",
@@ -65,7 +65,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.private": "プライベートアドレス",
   "agentEgress.denied.title": "拒否されたアドレス",
   "agentEgress.denied.description":
-    "許可されていないため、このエージェントのセッションで拒否されたアドレスです。ホストとポートだけが残り、監査記録の保存期間が過ぎると削除されます。",
+    "許可されていないため、このエージェントのセッションで拒否されたアドレスです。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。ホストとポートだけが残り、監査記録の保存期間が過ぎると削除されます。",
   "agentEgress.denied.empty": "拒否されたアドレスはありません。",
   "agentEgress.denied.summary":
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",

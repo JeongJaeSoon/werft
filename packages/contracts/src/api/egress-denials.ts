@@ -34,7 +34,12 @@ export const egressDenialSummarySchema = z.object({
   port: z.number().int().min(1).max(65535),
   first_denied_at: timestampSchema,
   last_denied_at: timestampSchema,
-  /** One per turn the destination was refused in, however often within it. */
+  /**
+   * One per recorded turn the destination was refused in, however often within
+   * it. The same attempt refused the same destination again within 5 seconds
+   * of the proxy's earlier answer is recorded once: the proxy remembers a
+   * refusal for that long and does not ask the API.
+   */
   denied_turns: z.number().int().min(1),
 });
 
