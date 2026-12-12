@@ -59,6 +59,7 @@ export type JudgmentReviewItem = {
 export type TaskProposalTallyRow = {
   state: TaskProposalState;
   taskClosedReason: TaskClosedReason | null;
+  unanswered: boolean;
   count: number;
 };
 

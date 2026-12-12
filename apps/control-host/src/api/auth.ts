@@ -4,7 +4,6 @@ import {
   CSRF_HEADER_VALUE,
   normalizeEmail,
   type Principal,
-  SESSION_SCOPE_VALUES,
   SETUP_LINK_TTL_HOURS,
   scopesForRole,
   WEB_SESSION_COOKIE_NAME,
@@ -18,8 +17,7 @@ import { type ApiKeyStore, hashApiKey } from "./keys.ts";
 
 // Principal resolution for /v1. A bearer key is evaluated alone — a wrong key
 // is never rescued by a cookie — and the cookie path exists only when the app
-// was given a session store. AUTH_MODE=none keeps trusting X-Owner-Id and
-// nothing else, exactly as before this file existed.
+// was given a session store.
 
 export const WEB_SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // A session's expiry slides forward at most this often, so an active tab
@@ -181,7 +179,6 @@ export class WorkGate {
 // ---------------------------------------------------------------------------
 
 export interface AuthenticatorOptions {
-  authMode: string | undefined;
   keyStore: ApiKeyStore;
   // Absent: no cookie path, the app is API-key only as in alpha.
   identity?: IdentityStore;
@@ -190,7 +187,6 @@ export interface AuthenticatorOptions {
 
 type Authenticated = {
   principal: Principal;
-  verified: boolean;
   /** Set on the cookie path; GET /v1/auth/me and logout read it. */
   webSession?: ResolvedWebSession;
   /** Re-runs the credential check; SSE calls it so revocation ends a stream. */
@@ -213,17 +209,6 @@ function bearerToken(value: string | undefined): string | null {
   }
   const match = /^Bearer ([^\s]+)$/.exec(value);
   return match?.[1] ?? null;
-}
-
-// AUTH_MODE=none trusts X-Owner-Id and holds every scope, as before scopes.
-export function unauthenticatedPrincipal(ownerId: string): Principal {
-  return {
-    kind: "api_key",
-    id: ownerId,
-    owner_id: ownerId,
-    workspace_id: null,
-    scopes: [...SESSION_SCOPE_VALUES],
-  };
 }
 
 // A key carries exactly what `keys create --scopes` gave it. One issued
@@ -255,19 +240,9 @@ export interface Authenticator {
 export function createAuthenticator(
   options: AuthenticatorOptions,
 ): Authenticator {
-  const { authMode, keyStore, identity, logger } = options;
+  const { keyStore, identity, logger } = options;
   return {
     async authenticate(context: Context) {
-      if (authMode === "none") {
-        const ownerId = context.req.header("X-Owner-Id")?.trim() || null;
-        return ownerId
-          ? {
-              principal: unauthenticatedPrincipal(ownerId),
-              verified: false,
-              reauthenticate: async () => true,
-            }
-          : null;
-      }
       const authorization = context.req.header("Authorization");
       if (authorization !== undefined) {
         // Any Authorization header commits the request to the API key path:
@@ -300,7 +275,6 @@ export function createAuthenticator(
             issuerId: key.createdByUserId,
             kind: key.kind,
           },
-          verified: true,
           // Nothing edits a key's scopes today, but a stream that outlives
           // a narrowed key must not keep what the key no longer holds.
           reauthenticate: async () => {
@@ -353,7 +327,6 @@ export function createAuthenticator(
           role: session.role,
           scopes: [...scopesForRole(session.role)],
         },
-        verified: true,
         webSession: session,
         reauthenticate,
       };

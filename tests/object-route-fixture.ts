@@ -17,8 +17,8 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { createObjectRouteSigner } from "@werft-ai/storage";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createEgressAuthorizer } from "../apps/control-host/src/api/egress-authorizer.ts";
-import { routeEgressReports } from "../apps/control-host/src/api/egress-forward.ts";
+import { createEgressAuthorizer } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
+import { routeEgressReports } from "../apps/control-host/src/api/egress/egress-forward.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   releaseIn,

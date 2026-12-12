@@ -11,8 +11,11 @@ afterEach(async () => {
 
 type Heard = { authorization: string | null; path: string; body: unknown };
 
-/** An authorizer that keeps what it is sent and answers from `statuses`. */
-function authorizer(statuses: number[] = []) {
+/**
+ * An authorizer that keeps what it is sent and answers from `statuses`,
+ * each answer `answerAfterMs` after its request was kept.
+ */
+function authorizer(statuses: number[] = [], answerAfterMs = 0) {
   const heard: Heard[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -23,7 +26,9 @@ function authorizer(statuses: number[] = []) {
         path: new URL(request.url).pathname,
         body: await request.json(),
       });
-      return new Response(null, { status: statuses.shift() ?? 204 });
+      const status = statuses.shift() ?? 204;
+      if (answerAfterMs > 0) await Bun.sleep(answerAfterMs);
+      return new Response(null, { status });
     },
   });
   cleanups.push(() => server.stop(true));
@@ -53,24 +58,19 @@ async function until(done: () => boolean): Promise<void> {
 }
 
 /**
- * Interfaces that count their reads. The reporter reads them again only once
- * the report on its way has settled, so a read after a report was heard means
- * its answer was taken: a clock moved after `settled` moves the next due
- * time, not the one the answer is still to set. Heard is not enough: the
- * authorizer hears a report before its answer reaches the reporter.
+ * Waits for the report whose request makes `heard` true to settle. The
+ * request is kept before its answer is read, and what is due next counts
+ * from the answer: a clock moved in between sets it from the new time. A
+ * look reads the interfaces again, counted by `reads`, only when no report
+ * is on its way.
  */
-function counted(addresses: () => string[]) {
-  let reads = 0;
-  return {
-    interfaces: () => {
-      reads += 1;
-      return addresses();
-    },
-    settled: async () => {
-      const before = reads;
-      await until(() => reads > before);
-    },
-  };
+async function settled(
+  heard: () => boolean,
+  reads: () => number,
+): Promise<void> {
+  await until(heard);
+  const before = reads();
+  await until(() => reads() > before);
 }
 
 describe("startAddressReports", () => {
@@ -119,21 +119,27 @@ describe("startAddressReports", () => {
   });
 
   test("the same addresses are sent again when the repeat is due, so the row stays read", async () => {
-    const { heard, url } = authorizer();
-    const { interfaces, settled } = counted(() => ["172.30.0.6"]);
+    // Answered late: the request is kept well before its report settles.
+    const { heard, url } = authorizer([], 20);
     let clock = 0;
+    let reads = 0;
     const reports = startAddressReports({
       authorizerUrl: url,
       token: "fixture",
       logger: logging().logger,
-      interfaces,
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.6"];
+      },
       watchMs: 5,
       repeatMs: 30_000,
       now: () => clock,
     });
     cleanups.push(reports.stop);
-    await until(() => heard.length === 1);
-    await settled();
+    await settled(
+      () => heard.length === 1,
+      () => reads,
+    );
     clock = 29_999;
     await Bun.sleep(40);
     expect(heard).toHaveLength(1);
@@ -203,15 +209,19 @@ describe("startAddressReports", () => {
       [502, 250],
       [503, 250],
     ] as const) {
-      const { heard, url } = authorizer([204, status, 204]);
+      // Answered late: each request is kept well before its report settles.
+      const { heard, url } = authorizer([204, status, 204], 20);
       const { logger } = logging();
-      const { interfaces, settled } = counted(() => ["172.30.0.6"]);
       let clock = 0;
+      let reads = 0;
       const reports = startAddressReports({
         authorizerUrl: url,
         token: "t",
         logger,
-        interfaces,
+        interfaces: () => {
+          reads += 1;
+          return ["172.30.0.6"];
+        },
         watchMs: 5,
         repeatMs: 10_000,
         retryMs: 5_000,
@@ -219,11 +229,15 @@ describe("startAddressReports", () => {
         random: () => 0.5,
       });
       cleanups.push(reports.stop);
-      await until(() => heard.length === 1);
-      await settled();
+      await settled(
+        () => heard.length === 1,
+        () => reads,
+      );
       clock = 10_000;
-      await until(() => heard.length === 2);
-      await settled();
+      await settled(
+        () => heard.length === 2,
+        () => reads,
+      );
       clock = 10_000 + wait - 1;
       await Bun.sleep(40);
       expect([status, heard.length]).toEqual([status, 2]);
@@ -272,13 +286,16 @@ describe("startAddressReports", () => {
     });
     cleanups.push(() => server.stop(true));
     const { logger } = logging();
-    const { interfaces, settled } = counted(() => ["172.30.0.6"]);
     let clock = 0;
+    let reads = 0;
     const reports = startAddressReports({
       authorizerUrl: `http://127.0.0.1:${server.port}`,
       token: "t",
       logger,
-      interfaces,
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.6"];
+      },
       watchMs: 5,
       repeatMs: 10_000,
       retryMs: 5_000,
@@ -286,11 +303,15 @@ describe("startAddressReports", () => {
       random: () => 0.5,
     });
     cleanups.push(reports.stop);
-    await until(() => opened === 1);
-    await settled();
+    await settled(
+      () => opened === 1,
+      () => reads,
+    );
     clock = 10_000;
-    await until(() => opened === 2);
-    await settled();
+    await settled(
+      () => opened === 2,
+      () => reads,
+    );
     clock = 10_249;
     await Bun.sleep(40);
     expect(opened).toBe(2);
@@ -299,49 +320,47 @@ describe("startAddressReports", () => {
   });
 
   test("an API that stays away is tried again soon for a minute of failures, then every pause", async () => {
-    let refused = 0;
-    let clock = 0;
-    const tried: number[] = [];
-    const server = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: async (request) => {
-        await request.json();
-        tried.push(clock);
-        refused += 1;
-        return new Response(null, { status: 503 });
-      },
-    });
-    cleanups.push(() => server.stop(true));
+    // Answered late: each request is kept well before its report settles.
+    const { heard, url } = authorizer([503, 503, 503, 503], 20);
     const { logger } = logging();
-    const { interfaces, settled } = counted(() => ["172.30.0.6"]);
+    let clock = 0;
+    let reads = 0;
     const reports = startAddressReports({
-      authorizerUrl: `http://127.0.0.1:${server.port}`,
+      authorizerUrl: url,
       token: "t",
       logger,
-      interfaces,
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.6"];
+      },
       watchMs: 5,
       retryMs: 5_000,
       now: () => clock,
       random: () => 0.5,
     });
     cleanups.push(reports.stop);
-    await until(() => refused === 1);
     // The answer is read before the clock moves on: its retry is due from now.
-    await settled();
+    await settled(
+      () => heard.length === 1,
+      () => reads,
+    );
     // A second apart until the run of failures is a minute old.
     clock = 59_999;
-    await until(() => refused === 2);
-    await settled();
+    await settled(
+      () => heard.length === 2,
+      () => reads,
+    );
     clock = 60_999;
-    await until(() => refused === 3);
-    await settled();
+    await settled(
+      () => heard.length === 3,
+      () => reads,
+    );
     // A minute in: the pause.
     clock = 65_998;
     await Bun.sleep(40);
-    expect(refused).toBe(3);
+    expect(heard).toHaveLength(3);
     clock = 65_999;
-    await until(() => refused === 4);
+    await until(() => heard.length === 4);
   });
 
   test("addresses that change inside the pause after a failure are sent at once", async () => {

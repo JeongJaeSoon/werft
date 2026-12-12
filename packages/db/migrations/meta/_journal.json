@@ -2808,6 +2808,48 @@
       "when": 1796985308476,
       "tag": "0495_proposal_start_reply",
       "breakpoints": true
+    },
+    {
+      "idx": 496,
+      "version": "7",
+      "when": 1797030472060,
+      "tag": "0496_checkpoint_file_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 497,
+      "version": "7",
+      "when": 1797034822194,
+      "tag": "0497_session_cleanup_deferred",
+      "breakpoints": true
+    },
+    {
+      "idx": 498,
+      "version": "7",
+      "when": 1797053902068,
+      "tag": "0498_admin_zeroed",
+      "breakpoints": true
+    },
+    {
+      "idx": 499,
+      "version": "7",
+      "when": 1797055258761,
+      "tag": "0499_task_proposal_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 500,
+      "version": "7",
+      "when": 1797059024858,
+      "tag": "0500_token_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 501,
+      "version": "7",
+      "when": 1797068210639,
+      "tag": "0501_slack_trace_context",
+      "breakpoints": true
     }
   ]
 }

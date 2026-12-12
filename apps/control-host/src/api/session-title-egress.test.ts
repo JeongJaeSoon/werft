@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sessionTitleEgressUrlFromEnv } from "./egress-authorizer.ts";
+import { sessionTitleEgressUrlFromEnv } from "./egress/egress-authorizer.ts";
 
 describe("sessionTitleEgressUrlFromEnv", () => {
   test("unset or empty turns generated titles off", () => {

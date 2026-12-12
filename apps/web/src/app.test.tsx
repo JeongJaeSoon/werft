@@ -486,7 +486,7 @@ describe("bootstrap", () => {
     await fill();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "이미 첫 어드민이 있습니다. 로그인해 주세요.",
+      "이미 첫 어드민이 만들어져 있습니다 — 로그인 화면으로 가세요.",
     );
     expect(alert.textContent).not.toContain("owner@example.com");
     expect(alert.textContent).not.toContain("tttttttt");
