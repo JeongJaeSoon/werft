@@ -1,6 +1,7 @@
 export * from "./achievements.ts";
 export * from "./agent-github.ts";
 export * from "./answer.ts";
+export * from "./checkpoints.ts";
 export * from "./control.ts";
 export * from "./direct-message-writes.ts";
 export * from "./direct-messages.ts";

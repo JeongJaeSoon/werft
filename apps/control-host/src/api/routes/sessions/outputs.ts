@@ -1,11 +1,13 @@
 import {
+  listSessionCheckpointsQuerySchema,
+  listSessionCheckpointsResponseSchema,
   listSessionOutputsResponseSchema,
   sessionIdParamsSchema,
   sessionOutputParamsSchema,
 } from "@werft-ai/contracts";
 import type { SessionOutputService } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { mapped, requireParams, requireQuery } from "../errors.ts";
 
 export function registerSessionOutputRoutes(
   router: ApiRouter,
@@ -31,6 +33,19 @@ export function registerSessionOutputRoutes(
       "Content-Type": "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
     });
+  });
+
+  apiRoute(router, "listSessionCheckpoints", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const query = requireQuery(context, listSessionCheckpointsQuerySchema);
+    const listed = await mapped(() =>
+      service.listCheckpoints(context.get("caller"), params.id, query),
+    );
+    return jsonWithSchema(
+      context,
+      listSessionCheckpointsResponseSchema,
+      listed,
+    );
   });
 }
 
