@@ -130,9 +130,6 @@ export type WorkerBinding = {
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
   launchRuntime?: ImageRuntime;
-  // The plain values the session took when it was accepted, by name. Absent
-  // when it took none, so a session without variables binds as before.
-  env?: Readonly<Record<string, string>>;
 };
 
 export type ClaimInput = {
@@ -179,11 +176,8 @@ export type ClaimInput = {
   credentialTtlMs: number;
   leaseTtlMs: number;
   now: Date;
-  // The worker announced `user_env`. A session that holds variables is not
-  // bound to one that did not: its claim could not carry them.
-  userEnv?: true;
   // The worker announced `workspace_mcp`. A session with workspace servers
-  // is not bound to one that did not, as with `userEnv`.
+  // is not bound to one that did not: its claim could not carry them.
   workspaceMcp?: true;
   // The worker announced `workspace_mcp_wide`. A session whose claim would
   // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
@@ -327,16 +321,9 @@ export type ClaimResult =
   // in the same transaction: the session is `failed` with CATALOG_MISMATCH
   // and the launch is asked to go.
   | { outcome: "catalog_mismatch" }
-  // The session's variable snapshot is refused under the names the platform
-  // reserves now. The session is `failed` and its launch given up in the same
-  // transaction, one `reject_session_env` receipt written; nothing was bound.
-  | { outcome: "variables_refused" }
-  // The session holds variables and this worker did not announce `user_env`.
-  // Nothing was bound and nothing changed: another worker, or this one after
-  // an update, claims it later.
-  | { outcome: "user_env_unsupported" }
   // The session has workspace servers and this worker did not announce
-  // `workspace_mcp`. Nothing was bound and nothing changed, as above.
+  // `workspace_mcp`. Nothing was bound and nothing changed: another worker,
+  // or this one after an update, claims it later.
   | { outcome: "workspace_mcp_unsupported" }
   // The session has more workspace servers than this worker announced it
   // takes (`workspace_mcp_wide`). Nothing was bound and no token rotated.

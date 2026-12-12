@@ -1,0 +1,88 @@
+import type {
+  SessionPurge,
+  SessionPurgeObjects,
+} from "./ports/session-purge.ts";
+
+/**
+ * What one run of the purge did. `objectsNotCounted` is the sessions purged
+ * whose objects were left where they are, uncounted.
+ */
+export type SessionPurgeRun = {
+  purged: number;
+  takenOver: number;
+  waiting: number;
+  failed: number;
+  events: number;
+  turns: number;
+  checkpoints: number;
+  otherRows: number;
+  objects: number;
+  archiveObjects: number;
+  objectsNotCounted: number;
+};
+
+/**
+ * One run of the purge of sessions deleted as long unused. Each claimed
+ * session's objects go first, then its rows, then its end: a delete of
+ * objects that fails leaves every row, so what counts the stored bytes still
+ * counts them, and the run that takes the claim over starts with the objects
+ * again. A session that fails is heard by `onFailure` and the run goes on.
+ *
+ * `objects` is what lets go of a session's objects: null for a deployment
+ * with no object store, and answering null where the store holds nothing.
+ * Either way the objects stay and the receipt says they were not counted.
+ */
+export async function purgeDeletedSessions(input: {
+  steps: SessionPurge;
+  objects: {
+    purgeSession(
+      sessionId: string,
+    ): Promise<{ archiveObjects: number; objects: number } | null>;
+  } | null;
+  onFailure?: (error: unknown) => void;
+}): Promise<SessionPurgeRun> {
+  const run: SessionPurgeRun = {
+    purged: 0,
+    takenOver: 0,
+    waiting: 0,
+    failed: 0,
+    events: 0,
+    turns: 0,
+    checkpoints: 0,
+    otherRows: 0,
+    objects: 0,
+    archiveObjects: 0,
+    objectsNotCounted: 0,
+  };
+  const failed = (error: unknown) => {
+    run.failed += 1;
+    input.onFailure?.(error);
+  };
+  const { steps } = input;
+  const { claimed, waiting } = await steps.claim(failed);
+  run.waiting = waiting;
+  for (const claim of claimed) {
+    try {
+      const gone = (await input.objects?.purgeSession(claim.sessionId)) ?? null;
+      const objects: SessionPurgeObjects =
+        gone === null
+          ? { archiveObjects: 0, objects: 0, objectsLeft: "not_counted" }
+          : { ...gone, objectsLeft: 0 };
+      const rows = await steps.rows(claim.sessionId);
+      // False when another run ended it: that run counted it.
+      if (!(await steps.finish(claim, { rows, objects }))) continue;
+      run.purged += 1;
+      if (claim.takenOver) run.takenOver += 1;
+      run.events += rows.events;
+      run.turns += rows.turns;
+      run.checkpoints += rows.checkpoints;
+      run.otherRows += rows.other;
+      run.objects += objects.objects;
+      run.archiveObjects += objects.archiveObjects;
+      if (gone === null) run.objectsNotCounted += 1;
+    } catch (error) {
+      failed(error);
+    }
+  }
+  return run;
+}
