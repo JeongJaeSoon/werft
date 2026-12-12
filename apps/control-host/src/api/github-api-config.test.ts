@@ -25,11 +25,29 @@ describe("the API a workspace's GitHub App is checked and stored against", () =>
     ).toBe("https://github-fake.example/api");
     const warnings = githubApiEnvWarnings({
       MOCK_GITHUB_API_URL: "https://github-fake.example/api",
+      INSTALLATION_PROFILE: "test",
     });
     expect(warnings).toEqual([
       "Mock GitHub override in use: MOCK_GITHUB_API_URL. It is for the fake GitHub test stack only; remove it from operational config",
     ]);
     expect(warnings.join(" ").includes("github-fake.example")).toBe(false);
+  });
+
+  test("a production installation with it refuses to start, naming it and never the value", () => {
+    for (const profile of [{}, { INSTALLATION_PROFILE: "production" }]) {
+      let message = "";
+      try {
+        githubApiEnvWarnings({
+          MOCK_GITHUB_API_URL: "https://github-fake.example/api",
+          ...profile,
+        });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toBe(
+        "MOCK_GITHUB_API_URL is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+    }
   });
 
   test("plain http is refused unless the host is a local fake, and a value that is no URL is refused", () => {

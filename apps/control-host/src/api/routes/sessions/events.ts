@@ -3,7 +3,7 @@ import {
   sessionIdParamsSchema,
 } from "@werft-ai/contracts";
 import { createLogger, type StructuredLogger } from "@werft-ai/observability";
-import type { EventPage, SessionService } from "@werft-ai/platform";
+import type { Caller, EventPage, SessionService } from "@werft-ai/platform";
 import { streamSSE } from "hono/streaming";
 import { ApiHttpError, type ApiRouter, apiRoute } from "../../app.ts";
 import type { SessionEventWakeup } from "../../session-notifier.ts";
@@ -15,25 +15,29 @@ import { mapped, requireParams } from "../errors.ts";
 // an event waits whose notice never came: every keepalive reads again.
 export const SSE_KEEPALIVE_MS = 15_000;
 // Per-connection replay page: at most this many rows and, past the first
-// row, at most this many payload bytes are held in memory between writes.
-// With the admission caps below that bounds replay memory to
-// SSE_MAX_STREAMS × SSE_REPLAY_MAX_BYTES (256 MiB) whatever the history.
+// row, at most this many payload bytes. A page is read and written while
+// its stream holds a place among SSE_CONCURRENT_REPLAYS, and dropped before
+// the place is given back, so replay memory stays within
+// SSE_CONCURRENT_REPLAYS × SSE_REPLAY_MAX_BYTES (32 MiB) however many
+// streams are open. A stream past its place waits for one; none is refused.
 const SSE_REPLAY_BATCH = 100;
 const SSE_REPLAY_MAX_BYTES = 1024 * 1024;
+const SSE_CONCURRENT_REPLAYS = 32;
 
-// Admission caps: a stream is a resident handle plus a query every
-// keepalive, so a runaway client must not be able to open them without
-// bound. Sized for the alpha's single API process; raise via server env.
-const SSE_MAX_STREAMS = 256;
-const SSE_MAX_STREAMS_PER_OWNER = 8;
+// A person keeps this many streams awake. Opening one more puts to rest the
+// one that sent its last event longest ago, the way a browser lets its least
+// recently used tabs sleep: it gets a `: rested` comment and ends, and the
+// console opens it again from its last event once the tab is seen.
+const AWAKE_STREAMS_PER_PERSON = 8;
 
 export interface EventStreamOptions {
   wakeup: SessionEventWakeup;
   keepaliveMs?: number;
   batchSize?: number;
   batchMaxBytes?: number;
-  maxStreams?: number;
-  maxStreamsPerOwner?: number;
+  concurrentReplays?: number;
+  /** Removed stream settings still set: each named, never its value. */
+  noLongerRead?: readonly string[];
   logger?: Pick<StructuredLogger, "info" | "warn">;
   /**
    * Aborted when the process starts shutting down: every open stream ends
@@ -62,6 +66,61 @@ function sleep(ms: number, signal: AbortSignal): Promise<"tick" | "aborted"> {
   });
 }
 
+// Whose streams these are: a person's, whether signed in or through a key
+// they made. `ownerId` would be the whole workspace for a signed-in person.
+// An agent's key has no person behind it and counts on its own.
+export function personOf(caller: Caller): string {
+  const userId = caller.actor?.agentId ? null : (caller.actor?.userId ?? null);
+  return userId === null
+    ? `key:${caller.actor?.principal.id ?? caller.ownerId}`
+    : `user:${userId}`;
+}
+
+/**
+ * First come, first served places. `take` resolves with the way to give the
+ * place back (safe to call twice), or with null when `signal` aborted while
+ * it waited.
+ */
+function placesInLine(width: number) {
+  let free = width;
+  const waiting: Array<() => void> = [];
+  const giveBack = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else free += 1;
+  };
+  const once = () => {
+    let given = false;
+    return () => {
+      if (given) return;
+      given = true;
+      giveBack();
+    };
+  };
+  return {
+    take(signal?: AbortSignal): Promise<(() => void) | null> {
+      if (signal?.aborted) return Promise.resolve(null);
+      if (free > 0) {
+        free -= 1;
+        return Promise.resolve(once());
+      }
+      return new Promise((resolve) => {
+        const turn = () => {
+          signal?.removeEventListener("abort", leave);
+          resolve(once());
+        };
+        const leave = () => {
+          const at = waiting.indexOf(turn);
+          if (at !== -1) waiting.splice(at, 1);
+          resolve(null);
+        };
+        waiting.push(turn);
+        signal?.addEventListener("abort", leave, { once: true });
+      });
+    },
+  };
+}
+
 function requireLastEventId(
   headerValue: string | undefined,
 ): string | undefined {
@@ -84,35 +143,52 @@ export function registerEventRoutes(
   const keepaliveMs = options.keepaliveMs ?? SSE_KEEPALIVE_MS;
   const batchSize = options.batchSize ?? SSE_REPLAY_BATCH;
   const batchMaxBytes = options.batchMaxBytes ?? SSE_REPLAY_MAX_BYTES;
-  const maxStreams = options.maxStreams ?? SSE_MAX_STREAMS;
-  const maxStreamsPerOwner =
-    options.maxStreamsPerOwner ?? SSE_MAX_STREAMS_PER_OWNER;
+  const replays = placesInLine(
+    options.concurrentReplays ?? SSE_CONCURRENT_REPLAYS,
+  );
   const logger = options.logger ?? createLogger();
+  for (const name of options.noLongerRead ?? []) {
+    logger.warn(`${name} is no longer read; remove it`);
+  }
   let active = 0;
-  const activeByOwner = new Map<string, number>();
+  type OpenStream = { lastSentAt: number; rest: () => void };
+  const awakeByPerson = new Map<string, Set<OpenStream>>();
 
-  // Reserved before any database work so an over-limit client costs nothing
-  // but this check; released when the stream ends or the request fails.
-  const admit = (ownerId: string): (() => void) => {
-    const mine = activeByOwner.get(ownerId) ?? 0;
-    if (active >= maxStreams || mine >= maxStreamsPerOwner) {
-      throw new ApiHttpError(
-        429,
-        "RATE_LIMITED",
-        "Too many open event streams",
-        true,
-      );
+  // Every new stream is taken. Past the person's awake streams, the one
+  // that sent an event longest ago rests; the new one never does, since it
+  // has not sent anything yet that a reader could be waiting on.
+  const admit = (person: string, rest: () => void) => {
+    const mine = awakeByPerson.get(person) ?? new Set<OpenStream>();
+    awakeByPerson.set(person, mine);
+    const stream: OpenStream = { lastSentAt: Date.now(), rest };
+    let idlest: OpenStream | undefined;
+    if (mine.size >= AWAKE_STREAMS_PER_PERSON) {
+      for (const other of mine) {
+        if (idlest === undefined || other.lastSentAt < idlest.lastSentAt) {
+          idlest = other;
+        }
+      }
     }
+    mine.add(stream);
     active += 1;
-    activeByOwner.set(ownerId, mine + 1);
+    if (idlest !== undefined) {
+      mine.delete(idlest);
+      idlest.rest();
+    }
     let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      active -= 1;
-      const rest = (activeByOwner.get(ownerId) ?? 1) - 1;
-      if (rest <= 0) activeByOwner.delete(ownerId);
-      else activeByOwner.set(ownerId, rest);
+    return {
+      sending() {
+        stream.lastSentAt = Date.now();
+      },
+      release() {
+        if (released) return;
+        released = true;
+        active -= 1;
+        mine.delete(stream);
+        if (mine.size === 0 && awakeByPerson.get(person) === mine) {
+          awakeByPerson.delete(person);
+        }
+      },
     };
   };
 
@@ -124,14 +200,6 @@ export function registerEventRoutes(
     const actor = context.get("caller");
     const reauthenticate = context.get("reauthenticate");
     const after = requireLastEventId(context.req.header("Last-Event-ID"));
-    let release: () => void;
-    try {
-      release = admit(actor.ownerId);
-    } catch (error) {
-      // Seconds: the earliest a slot can plausibly free up.
-      context.header("Retry-After", String(Math.ceil(keepaliveMs / 1000)));
-      throw error;
-    }
     const read = (cursor: string | undefined) =>
       mapped(() =>
         service.readEvents(actor, sessionId, {
@@ -168,6 +236,10 @@ export function registerEventRoutes(
     const closeWith = (reason: string) => {
       if (!closed.signal.aborted) closed.abort(reason);
     };
+    // A rested stream stops at its next step (between frames, out of its
+    // wait, after the read in flight) and says so before it ends.
+    const awake = admit(personOf(actor), () => closeWith("rested"));
+    const release = awake.release;
     // Credential watchdog, independent of whatever the loop is awaiting: a
     // read can span several pool timeouts and a write can sit on
     // backpressure, and neither may stretch the revocation window. A
@@ -264,11 +336,17 @@ export function registerEventRoutes(
     let armed = armWait(closed.signal);
     // The first page is read before the response commits to a stream, so an
     // unknown session, a foreign owner, a bad cursor and a storage outage are
-    // still ordinary HTTP errors with the API envelope.
-    let firstPage: EventPage;
+    // still ordinary HTTP errors with the API envelope. It waits for its
+    // place whatever ends the stream meanwhile: nobody holds one past a page.
+    let givePlace = (await replays.take()) ?? (() => {});
+    let firstPage: EventPage | undefined;
     try {
       firstPage = await read(after);
-      if (closed.signal.aborted && closed.signal.reason !== "shutting_down") {
+      if (
+        closed.signal.aborted &&
+        closed.signal.reason !== "shutting_down" &&
+        closed.signal.reason !== "rested"
+      ) {
         throw new ApiHttpError(
           401,
           "UNAUTHORIZED",
@@ -276,6 +354,7 @@ export function registerEventRoutes(
         );
       }
     } catch (error) {
+      givePlace();
       // Abort first: a verification in flight would otherwise re-arm the
       // watchdog after this request is gone and keep polling the key store.
       closeWith("read_failed");
@@ -324,19 +403,21 @@ export function registerEventRoutes(
         after: after ?? null,
         active_streams: active,
       });
+      // Only the loop below holds a page, so that it can drop it.
+      let page = firstPage;
+      firstPage = undefined;
       try {
         // A browser's fetch resolves on the first body byte, not on the
         // headers: a stream resumed with nothing to replay would read as
         // still connecting until the first keepalive.
         if (
-          firstPage.items.length === 0 &&
+          page?.items.length === 0 &&
           !(await writeBounded(() => stream.write(": connected\n\n")))
         ) {
           closeWith("write_stalled");
           stream.abort();
         }
-        let page = firstPage;
-        while (!closed.signal.aborted) {
+        while (page !== undefined && !closed.signal.aborted) {
           let interrupted = false;
           for (const event of page.items) {
             if (closed.signal.aborted) break;
@@ -354,6 +435,9 @@ export function registerEventRoutes(
                 break;
               }
             }
+            // Marked as it goes out: the write resolves only once the
+            // client takes it, which a slow reader may put off.
+            awake.sending();
             const written = await writeBounded(() =>
               stream.writeSSE({
                 id: event.id,
@@ -369,12 +453,15 @@ export function registerEventRoutes(
             cursor = event.id;
             sent += 1;
           }
+          const more = page.more;
+          page = undefined;
+          givePlace();
           if (closed.signal.aborted) break;
           // No more means the high-watermark is reached: wait for a NOTIFY,
           // bounded by the keepalive so a lost notification costs at most
           // one interval. Otherwise keep replaying; the high-watermark is
           // simply the last id sent.
-          if (!page.more && !interrupted) {
+          if (!more && !interrupted) {
             const outcome = await Promise.race([
               armed.notified.then(() => "notify" as const),
               sleep(keepaliveMs, armed.signal),
@@ -392,7 +479,17 @@ export function registerEventRoutes(
           }
           armed.release();
           armed = armWait(closed.signal);
+          const placed = await replays.take(closed.signal);
+          if (placed === null) break;
+          givePlace = placed;
           page = await read(cursor);
+        }
+        page = undefined;
+        givePlace();
+        // Told apart from every other end, so a client does not reconnect
+        // at once and put another of its streams to rest in turn.
+        if (closed.signal.reason === "rested") {
+          await writeBounded(() => stream.write(": rested\n\n"));
         }
       } catch (error) {
         // A re-read the session's share no longer allows (a narrowed share
@@ -420,6 +517,7 @@ export function registerEventRoutes(
           closeWith("read_failed");
         }
       } finally {
+        givePlace();
         armed.release();
         disarmWatchdog();
         unlinkShutdown();

@@ -312,38 +312,48 @@ describe("PendingRequestRegistry", () => {
     await second;
   });
 
-  test("passes a denial's reason to the callback", async () => {
+  test.each([
+    [
+      "passes a denial's reason to the callback",
+      "req-deny",
+      { decision: "deny", reason: "Not on production" },
+      {
+        kind: "selected",
+        optionKind: "reject_once",
+        message: "Not on production",
+      },
+    ],
+    [
+      "passes an allow's note to the callback",
+      "req-note",
+      { decision: "allow", reason: "Only touch the test fixtures" },
+      {
+        kind: "selected",
+        optionKind: "allow_once",
+        message: "Only touch the test fixtures",
+      },
+    ],
+    [
+      "allows only this call when the request registered nothing to remember",
+      "req-nothing",
+      { decision: "allow", remember: "session" },
+      { kind: "selected", optionKind: "allow_once" },
+    ],
+    [
+      "leaves a denial with no reason for the runtime to word",
+      "req-bare",
+      { decision: "deny" },
+      { kind: "selected", optionKind: "reject_once" },
+    ],
+  ] as const)("%s", async (_name, requestId, given, expected) => {
     const harness = registry();
-    const decision = harness.ask(permission("req-deny"));
+    const decision = harness.ask(permission(requestId));
     await harness.answer({
-      request_id: "req-deny",
+      request_id: requestId,
       kind: "permission",
-      decision: "deny",
-      reason: "Not on production",
+      ...given,
     });
-
-    expect(await decision).toEqual({
-      kind: "selected",
-      optionKind: "reject_once",
-      message: "Not on production",
-    });
-  });
-
-  test("passes an allow's note to the callback", async () => {
-    const harness = registry();
-    const decision = harness.ask(permission("req-note"));
-    await harness.answer({
-      request_id: "req-note",
-      kind: "permission",
-      decision: "allow",
-      reason: "Only touch the test fixtures",
-    });
-
-    expect(await decision).toEqual({
-      kind: "selected",
-      optionKind: "allow_once",
-      message: "Only touch the test fixtures",
-    });
+    expect(await decision).toEqual(expected);
   });
 
   test("registers that the request takes a note only when the run says so", async () => {
@@ -474,21 +484,6 @@ describe("PendingRequestRegistry", () => {
       },
     );
 
-    test("allows only this call when the request registered nothing to remember", async () => {
-      const harness = registry();
-      const decision = harness.ask(permission("req-nothing"));
-      await harness.answer({
-        request_id: "req-nothing",
-        kind: "permission",
-        decision: "allow",
-        remember: "session",
-      });
-      expect(await decision).toEqual({
-        kind: "selected",
-        optionKind: "allow_once",
-      });
-    });
-
     test("tells the gateway on every poll that it can take a remembered answer", async () => {
       const harness = registry();
       void harness.ask(offered("req-poll"));
@@ -522,21 +517,6 @@ describe("PendingRequestRegistry", () => {
           egress_start_bind: true,
         });
       }
-    });
-  });
-
-  test("leaves a denial with no reason for the runtime to word", async () => {
-    const harness = registry();
-    const decision = harness.ask(permission("req-bare"));
-    await harness.answer({
-      request_id: "req-bare",
-      kind: "permission",
-      decision: "deny",
-    });
-
-    expect(await decision).toEqual({
-      kind: "selected",
-      optionKind: "reject_once",
     });
   });
 
