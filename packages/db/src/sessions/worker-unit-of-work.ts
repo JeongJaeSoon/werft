@@ -1,7 +1,6 @@
 import {
   AFTER_TURN_FIELD,
   BEFORE_INPUT_TURN_REASONS,
-  budgetEndedTerminal,
   type CheckpointBlockReason,
   type CheckpointRef,
   catalogMcpSkippedEventDataSchema,
@@ -173,6 +172,7 @@ import {
   endedAtBoundary,
   recordYieldResumed,
 } from "./boundary-stop.ts";
+import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
@@ -1379,23 +1379,6 @@ export function runnableCondition(runnable: ClaimCatalog): SQL {
       ? sql`${sessions.repositoryMode} = 'none'`
       : sql`(${sessions.repositoryMode} = 'none' OR (${sessions.repositoryMode} = 'repository' AND (${sessions.repositoryId}, ${sessions.repoUrl}, ${sessions.branch}) IN (${sql.join(repositories, sql`, `)})))`;
   return sql`(${onConnection} AND ${onRuntime} AND ${onRepository})`;
-}
-
-/**
- * The proxy refuses a spent session's calls, and the engine reports that as
- * whatever the refusal looked like to it: a 403 it calls an authentication
- * failure, or a connection error when the regrant cut the exchange. The
- * session's own spend is what says the budget ended the turn, so the reason
- * and the receipt follow it.
- */
-function budgetEnded(
-  terminal: FinalizeInput["terminal"],
-  session: SessionRow,
-  budget: SessionBudget,
-): FinalizeInput["terminal"] {
-  return budgetExceeded(session, budget)
-    ? budgetEndedTerminal(terminal)
-    : terminal;
 }
 
 function versionUnknownHere(
