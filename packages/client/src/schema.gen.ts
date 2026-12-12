@@ -3216,8 +3216,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The workspace's own variables
-         * @description Admins; never an API key. A plain variable carries its `value`; a secret never does. `granted_agents` is who may receive it, `grant_all` that every agent may (plain only).
+         * Retired: the workspace's own variables
+         * @deprecated
+         * @description Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -3239,16 +3240,18 @@ export interface paths {
         };
         get?: never;
         /**
-         * Create or replace a workspace variable
-         * @description Admins, signed in as a person; never an API key. `If-None-Match: *` creates, `If-Match: <version>` replaces the value. A new variable reaches no agent until it is granted. Only `kind: plain` is accepted for now: a secret answers 400 SECRET_ENV_UNSUPPORTED. The value is text of at most 48 KB without NUL bytes. Writes a `set_env_variable` receipt that names the variable and its version, never the value.
+         * Retired: create or replace a workspace variable
+         * @deprecated
+         * @description Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putWorkspaceVariable"];
         post?: never;
         /**
-         * Delete a workspace variable
-         * @description Takes what writing takes, and `If-Match: <version>`. `affected_agents` counts the agents that received the value and `open_sessions` the sessions not closed yet that copied it when they started: those keep the value until they close. Writes a `delete_env_variable` receipt.
+         * Delete a workspace variable (delete only)
+         * @deprecated
+         * @description Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3267,8 +3270,9 @@ export interface paths {
         };
         get?: never;
         /**
-         * Replace the agents that may receive a workspace variable
-         * @description Admins; never an API key. The whole set is replaced. `grant_all: true` takes no `agents`. `If-Match: <grant_version>` is required, so two edits of the same grants cannot overwrite each other: the later one answers 412. Writes a `set_env_variable_grants` receipt with the set before and after.
+         * Retired: replace the agents that may receive a workspace variable
+         * @deprecated
+         * @description Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3968,8 +3972,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The variables an agent has
-         * @description Admins and that agent's admins; never an API key. `items` are the agent's own; `granted_workspace_values` are the workspace values granted to it, the only workspace values this answer shows. `effective` lists each name once with its `source`; `workspace_value_ungranted` says a workspace variable of the same name exists but is not granted to this agent, with no value. A secret never carries a value.
+         * Retired: the variables an agent has
+         * @deprecated
+         * @description Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -3991,16 +3996,18 @@ export interface paths {
         };
         get?: never;
         /**
-         * Create or replace an agent's own variable
-         * @description Admins and that agent's admins, signed in as a person; never an API key. Preconditions, value size and receipt as for the workspace's variables. The agent's value wins over a workspace value of the same name.
+         * Retired: create or replace an agent's own variable
+         * @deprecated
+         * @description Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putAgentVariable"];
         post?: never;
         /**
-         * Delete an agent's own variable
-         * @description Takes what writing takes, and `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started.
+         * Delete an agent's own variable (delete only)
+         * @deprecated
+         * @description Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -7459,7 +7466,7 @@ export interface components {
         ApiErrorResponse: {
             error: {
                 /** @enum {string} */
-                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "MEMORY_REVISION_CURRENT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_ADMIN" | "LAST_AGENT_ADMIN" | "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "MEMORY_ACCESS_ABOVE_CEILING" | "TEAM_MANAGES_AGENTS" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "VARIABLE_QUOTA_EXCEEDED" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "SECRET_ACK_REQUIRED" | "SECRET_GRANT_ALL_FORBIDDEN" | "SECRET_ENV_UNSUPPORTED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
+                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "MEMORY_REVISION_CURRENT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_ADMIN" | "LAST_AGENT_ADMIN" | "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "MEMORY_ACCESS_ABOVE_CEILING" | "TEAM_MANAGES_AGENTS" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
                 message: string;
                 retryable: boolean;
                 request_id: string;
@@ -9877,7 +9884,7 @@ export interface components {
             result: unknown | null;
             error: {
                 /** @enum {string} */
-                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "MEMORY_REVISION_CURRENT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_ADMIN" | "LAST_AGENT_ADMIN" | "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "MEMORY_ACCESS_ABOVE_CEILING" | "TEAM_MANAGES_AGENTS" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "VARIABLE_QUOTA_EXCEEDED" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "SECRET_ACK_REQUIRED" | "SECRET_GRANT_ALL_FORBIDDEN" | "SECRET_ENV_UNSUPPORTED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
+                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "MEMORY_REVISION_CURRENT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_ADMIN" | "LAST_AGENT_ADMIN" | "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "MEMORY_ACCESS_ABOVE_CEILING" | "TEAM_MANAGES_AGENTS" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
                 message: string;
             } | null;
             /** Format: date-time */
@@ -13930,48 +13937,6 @@ export interface components {
             /** Format: uuid */
             receipt_id: string;
         };
-        EnvVariableList: {
-            items: {
-                name: string;
-                /** @enum {string} */
-                kind: "plain" | "secret";
-                value?: string;
-                last4?: string;
-                version: number;
-                grant_all: boolean;
-                grant_version: number;
-                granted_agents: string[];
-                engine_delivery: boolean;
-                updated_by: string | null;
-                /** Format: date-time */
-                updated_at: string;
-            }[];
-        };
-        PutEnvVariableRequest: {
-            /** @enum {string} */
-            kind: "plain" | "secret";
-            value: string;
-            engine_delivery?: boolean;
-            acknowledge_engine_exposure?: boolean;
-            allow_automation?: boolean;
-        };
-        PutEnvVariableResponse: {
-            name: string;
-            version: number;
-            grant_version: number;
-        };
-        PutEnvVariableGrantsRequest: {
-            grant_all: boolean;
-            agents: {
-                /** Format: uuid */
-                id: string;
-                allow_automation?: boolean;
-            }[];
-        };
-        PutEnvVariableGrantsResponse: {
-            name: string;
-            grant_version: number;
-        };
         DeleteEnvVariableResponse: {
             affected_agents: number;
             open_sessions: number;
@@ -16377,38 +16342,6 @@ export interface components {
         PutWorkspaceMcpDefaultInstallResponse: {
             server: components["schemas"]["WorkspaceMcpServer"];
             receipt_id: string | null;
-        };
-        AgentEnvVariables: {
-            effective: {
-                name: string;
-                /** @enum {string} */
-                kind: "plain" | "secret";
-                /** @enum {string} */
-                source: "workspace" | "agent";
-                shadows_workspace: boolean;
-                workspace_value_ungranted: boolean;
-            }[];
-            items: {
-                name: string;
-                /** @enum {string} */
-                kind: "plain" | "secret";
-                value?: string;
-                last4?: string;
-                version: number;
-                grant_all: boolean;
-                grant_version: number;
-                granted_agents: string[];
-                engine_delivery: boolean;
-                updated_by: string | null;
-                /** Format: date-time */
-                updated_at: string;
-            }[];
-            granted_workspace_values: {
-                name: string;
-                /** @enum {string} */
-                kind: "plain" | "secret";
-                value?: string;
-            }[];
         };
         LinkAgentIdentityResponse: {
             agent_identity: {
@@ -24691,7 +24624,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. The provider changed since `revision` was read; `details.current_version` is the one to send. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. The provider changed since `revision` was read; `details.current_version` is the one to send. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -24706,7 +24639,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `PRECONDITION_REQUIRED`: The write sent neither `If-Match` nor `If-None-Match: *`. */
+            /** @description - `PRECONDITION_REQUIRED`: The write sent no `If-Match`. */
             428: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -32461,7 +32394,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`). */
+            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. Also with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -32776,7 +32709,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).
+             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential (a GitHub App).
              *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
@@ -39419,36 +39352,6 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The workspace's variables, by name. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "items": [
-                     *         {
-                     *           "name": "REGION",
-                     *           "kind": "plain",
-                     *           "value": "ap-northeast-1",
-                     *           "version": 41,
-                     *           "grant_all": false,
-                     *           "grant_version": 42,
-                     *           "granted_agents": [
-                     *             "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d"
-                     *           ],
-                     *           "engine_delivery": false,
-                     *           "updated_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                     *           "updated_at": "2026-11-09T01:00:00.000Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["EnvVariableList"];
-                };
-            };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
             401: {
                 headers: {
@@ -39464,8 +39367,8 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
-            403: {
+            /** @description - `ENDPOINT_RETIRED`: The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it. */
+            410: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
@@ -39474,7 +39377,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "FORBIDDEN";
+                            code?: "ENDPOINT_RETIRED";
                         };
                     };
                 };
@@ -39502,10 +39405,6 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The `version` last read, as a number (an entity tag's quotes are allowed). A different one answers `412 VERSION_MISMATCH`; none answers `428 PRECONDITION_REQUIRED`. Send it to change a variable that exists, `If-None-Match: *` to create one; never both. */
-                "If-Match"?: string;
-                /** @description The literal `*`, to create a variable that must not exist yet. One that exists answers `412 VERSION_MISMATCH`. */
-                "If-None-Match"?: "*";
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -39515,57 +39414,8 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "kind": "plain",
-                 *       "value": "ap-northeast-1"
-                 *     }
-                 */
-                "application/json": components["schemas"]["PutEnvVariableRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description The variable's new `version` and its `grant_version`. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "name": "REGION",
-                     *       "version": 44,
-                     *       "grant_version": 42
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PutEnvVariableResponse"];
-                };
-            };
-            /**
-             * @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.
-             *     - `VARIABLE_NAME_INVALID`: The variable name is not upper case: a letter, then letters, digits or `_`, 64 characters at most.
-             *     - `VARIABLE_NAME_RESERVED`: The platform sets that name itself (credentials, proxies, git, loader and shell variables); pick another.
-             *     - `VARIABLE_VALUE_INVALID`: The value holds a NUL byte or is not valid UTF-8 text.
-             *     - `VARIABLE_VALUE_TOO_LARGE`: The value is more than 48 KB (UTF-8 bytes).
-             *     - `SECRET_ENV_UNSUPPORTED`: Only `kind: plain` is accepted: no runtime can carry a secret variable yet.
-             */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "SECRET_ENV_UNSUPPORTED";
-                        };
-                    };
-                };
-            };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
             401: {
                 headers: {
@@ -39611,8 +39461,8 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. */
-            412: {
+            /** @description - `ENDPOINT_RETIRED`: The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it. */
+            410: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
@@ -39621,7 +39471,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "VERSION_MISMATCH";
+                            code?: "ENDPOINT_RETIRED";
                         };
                     };
                 };
@@ -39637,21 +39487,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
-                        };
-                    };
-                };
-            };
-            /** @description - `PRECONDITION_REQUIRED`: The write sent neither `If-Match` nor `If-None-Match: *`. */
-            428: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PRECONDITION_REQUIRED";
                         };
                     };
                 };
@@ -39783,7 +39618,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -39798,7 +39633,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `PRECONDITION_REQUIRED`: The write sent neither `If-Match` nor `If-None-Match: *`. */
+            /** @description - `PRECONDITION_REQUIRED`: The write sent no `If-Match`. */
             428: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -39835,9 +39670,7 @@ export interface operations {
     putWorkspaceVariableGrants: {
         parameters: {
             query?: never;
-            header: {
-                /** @description The `grant_version` last read, as a number (an entity tag's quotes are allowed). A different one answers `412 VERSION_MISMATCH`; none answers `428 PRECONDITION_REQUIRED`. */
-                "If-Match": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -39847,56 +39680,8 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "grant_all": false,
-                 *       "agents": [
-                 *         {
-                 *           "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d"
-                 *         }
-                 *       ]
-                 *     }
-                 */
-                "application/json": components["schemas"]["PutEnvVariableGrantsRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description The grants now held, and their new `grant_version`. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "name": "REGION",
-                     *       "grant_version": 43
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PutEnvVariableGrantsResponse"];
-                };
-            };
-            /**
-             * @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.
-             *     - `SECRET_GRANT_ALL_FORBIDDEN`: A secret is granted to named agents only, never to every agent.
-             */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST" | "SECRET_GRANT_ALL_FORBIDDEN";
-                        };
-                    };
-                };
-            };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
             401: {
                 headers: {
@@ -39927,21 +39712,6 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
-            404: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
             /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
             408: {
                 headers: {
@@ -39957,8 +39727,8 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. */
-            412: {
+            /** @description - `ENDPOINT_RETIRED`: The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it. */
+            410: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
@@ -39967,7 +39737,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "VERSION_MISMATCH";
+                            code?: "ENDPOINT_RETIRED";
                         };
                     };
                 };
@@ -39983,21 +39753,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
-                        };
-                    };
-                };
-            };
-            /** @description - `PRECONDITION_REQUIRED`: The write sent neither `If-Match` nor `If-None-Match: *`. */
-            428: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PRECONDITION_REQUIRED";
                         };
                     };
                 };
@@ -43475,7 +43230,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. Here there is no variable and no `If-None-Match`: `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. Here `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -43707,7 +43462,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. Here there is no variable and no `If-None-Match`: `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. Here `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -43954,7 +43709,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. Here there is no variable and no `If-None-Match`: `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. Here `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44224,7 +43979,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. Here there is no variable and no `If-None-Match`: `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. Here `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -45780,37 +45535,6 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The agent's own variables and the workspace values it gets. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "effective": [
-                     *         {
-                     *           "name": "REGION",
-                     *           "kind": "plain",
-                     *           "source": "workspace",
-                     *           "shadows_workspace": false,
-                     *           "workspace_value_ungranted": false
-                     *         }
-                     *       ],
-                     *       "items": [],
-                     *       "granted_workspace_values": [
-                     *         {
-                     *           "name": "REGION",
-                     *           "kind": "plain",
-                     *           "value": "ap-northeast-1"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["AgentEnvVariables"];
-                };
-            };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
             401: {
                 headers: {
@@ -45826,21 +45550,6 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
             /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
             404: {
                 headers: {
@@ -45852,6 +45561,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `ENDPOINT_RETIRED`: The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it. */
+            410: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "ENDPOINT_RETIRED";
                         };
                     };
                 };
@@ -45879,10 +45603,6 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The `version` last read, as a number (an entity tag's quotes are allowed). A different one answers `412 VERSION_MISMATCH`; none answers `428 PRECONDITION_REQUIRED`. Send it to change a variable that exists, `If-None-Match: *` to create one; never both. */
-                "If-Match"?: string;
-                /** @description The literal `*`, to create a variable that must not exist yet. One that exists answers `412 VERSION_MISMATCH`. */
-                "If-None-Match"?: "*";
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -45894,57 +45614,8 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "kind": "plain",
-                 *       "value": "ap-northeast-1"
-                 *     }
-                 */
-                "application/json": components["schemas"]["PutEnvVariableRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description The variable's new `version` and its `grant_version`. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "name": "REGION",
-                     *       "version": 44,
-                     *       "grant_version": 42
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PutEnvVariableResponse"];
-                };
-            };
-            /**
-             * @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.
-             *     - `VARIABLE_NAME_INVALID`: The variable name is not upper case: a letter, then letters, digits or `_`, 64 characters at most.
-             *     - `VARIABLE_NAME_RESERVED`: The platform sets that name itself (credentials, proxies, git, loader and shell variables); pick another.
-             *     - `VARIABLE_VALUE_INVALID`: The value holds a NUL byte or is not valid UTF-8 text.
-             *     - `VARIABLE_VALUE_TOO_LARGE`: The value is more than 48 KB (UTF-8 bytes).
-             *     - `SECRET_ENV_UNSUPPORTED`: Only `kind: plain` is accepted: no runtime can carry a secret variable yet.
-             */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "SECRET_ENV_UNSUPPORTED";
-                        };
-                    };
-                };
-            };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
             401: {
                 headers: {
@@ -46005,8 +45676,8 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. */
-            412: {
+            /** @description - `ENDPOINT_RETIRED`: The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it. */
+            410: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
@@ -46015,7 +45686,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "VERSION_MISMATCH";
+                            code?: "ENDPOINT_RETIRED";
                         };
                     };
                 };
@@ -46031,21 +45702,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
-                        };
-                    };
-                };
-            };
-            /** @description - `PRECONDITION_REQUIRED`: The write sent neither `If-Match` nor `If-None-Match: *`. */
-            428: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PRECONDITION_REQUIRED";
                         };
                     };
                 };
@@ -46179,7 +45835,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -46194,7 +45850,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `PRECONDITION_REQUIRED`: The write sent neither `If-Match` nor `If-None-Match: *`. */
+            /** @description - `PRECONDITION_REQUIRED`: The write sent no `If-Match`. */
             428: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -56617,7 +56273,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -56647,7 +56303,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `PRECONDITION_REQUIRED`: The write sent neither `If-Match` nor `If-None-Match: *`. */
+            /** @description - `PRECONDITION_REQUIRED`: The write sent no `If-Match`. */
             428: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -56938,7 +56594,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. */
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. */
             412: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -56968,7 +56624,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `PRECONDITION_REQUIRED`: The write sent neither `If-Match` nor `If-None-Match: *`. */
+            /** @description - `PRECONDITION_REQUIRED`: The write sent no `If-Match`. */
             428: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

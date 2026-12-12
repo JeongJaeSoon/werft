@@ -277,7 +277,6 @@ describe("egress authorizer", () => {
   test("is not a route on the API's own listener, which workers can reach", async () => {
     const claim = await claimed(db, gateway);
     const app = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
     });
     for (const path of [

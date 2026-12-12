@@ -28,7 +28,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
-The SDK also has tools that leave requests to a handler. `onRequest` of `waitForTurn` passes the requests that appear while it waits for the turn, and `answerPending(werft, sessionId, handlers)` passes the requests open now, oldest first, once each. A handler's answer goes with the client's key, so with a workspace key (personal or agent) it gets 403 `FORBIDDEN` (`reason_code: role`). Only callers outside a workspace (the development server's operator key, `AUTH_MODE=none`) answer through a handler ([TypeScript SDK](/sdk)).
+The SDK also has tools that leave requests to a handler. `onRequest` of `waitForTurn` passes the requests that appear while it waits for the turn, and `answerPending(werft, sessionId, handlers)` passes the requests open now, oldest first, once each. A handler's answer goes with the client's key, so with a workspace key (personal or agent) it gets 403 `FORBIDDEN` (`reason_code: role`). Only a caller outside a workspace (the development server's operator key) answers through a handler ([TypeScript SDK](/sdk)).
 
 </Tab>
 <Tab>
