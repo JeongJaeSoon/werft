@@ -2182,3 +2182,55 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     });
   }
 });
+
+describe("updateAgent without a release, when the store answers stale", () => {
+  // A save that never ends would starve the timer behind the test timeout, so
+  // the store itself gives up on a call far beyond any sane retry.
+  const RUNAWAY = 25;
+
+  function staleStore(firstStaleMovesAgent: boolean) {
+    const memory = memoryStore();
+    let revision = 0;
+    const calls = { update: 0 };
+    const store: AgentStore = {
+      ...memory.store,
+      get: async () => ({ ...detail, behavior_revision: revision }),
+      update: async () => {
+        calls.update += 1;
+        if (calls.update > RUNAWAY) throw new Error("the save never ended");
+        if (firstStaleMovesAgent && calls.update === 1) {
+          revision = 1;
+          return { outcome: "stale" };
+        }
+        return firstStaleMovesAgent
+          ? { outcome: "updated", detail, saved: null }
+          : { outcome: "stale" };
+      },
+    };
+    return { store, calls };
+  }
+
+  test("stale on an agent read unchanged ends in a conflict, not a loop", async () => {
+    const { store, calls } = staleStore(false);
+    const error = await serviceOver(store)
+      .updateAgent(owner, AGENT, { name: "x" })
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(SessionServiceError);
+    const conflict = error as SessionServiceError;
+    expect(conflict.code).toBe("REVISION_CONFLICT");
+    expect(API_ERROR_DEFINITIONS[conflict.code].status).toBe(409);
+    expect(calls.update).toBe(2);
+  }, 2000);
+
+  test("stale, then an agent read changed, saves again", async () => {
+    const { store, calls } = staleStore(true);
+    const answer = await serviceOver(store).updateAgent(owner, AGENT, {
+      name: "x",
+    });
+    expect(answer.release.status).toBe("unchanged");
+    expect(calls.update).toBe(2);
+  }, 2000);
+});
