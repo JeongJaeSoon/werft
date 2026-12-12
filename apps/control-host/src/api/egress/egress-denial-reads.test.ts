@@ -389,19 +389,21 @@ describe("one agent's refused destinations", () => {
 
 describe("one agent's allowed addresses, read only", () => {
   beforeEach(async () => {
-    for (const [agentId, host] of [
-      [null, "api.example.com"],
-      [agentsOf.a1, "docs.example.com"],
-      [agentsOf.a2, "other.example.com"],
+    // B's own row for its whole workspace stays B's.
+    for (const [workspaceId, agentId, host, by] of [
+      [ws.a, null, "api.example.com", people.admin],
+      [ws.a, agentsOf.a1, "docs.example.com", people.admin],
+      [ws.a, agentsOf.a2, "other.example.com", people.admin],
+      [ws.b, null, "only-b.example.com", people.adminB],
     ] as const) {
       await db.insert(schema.workspaceEgressDestinations).values({
         id: crypto.randomUUID(),
-        workspaceId: ws.a,
+        workspaceId,
         agentId,
         host,
         port: 443,
         network: "public",
-        createdByUserId: people.admin,
+        createdByUserId: by,
       });
     }
   });
