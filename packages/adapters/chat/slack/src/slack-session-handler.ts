@@ -8,7 +8,6 @@ import {
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
-  type SurfaceChannelKind,
   slackNoticeFor,
   slackUserKindOf,
   type ThreadReplyRule,
@@ -78,12 +77,14 @@ import {
 import { unescapeSlackText } from "./slack-entities.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
+  CHANNEL_KIND_OF,
   SLACK_PERSON_RESET_SUBTYPES,
   SlackInboundDeferred,
   SlackInboundDropped,
   type SlackInboundHandler,
   type SlackInboxLogger,
   slackInboundLastTry,
+  slackTraceOf,
 } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
 import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
@@ -113,13 +114,6 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
-
-const CHANNEL_KIND_OF: Partial<Record<string, SurfaceChannelKind>> = {
-  channel: "public_channel",
-  group: "private_channel",
-  mpim: "private_channel",
-  im: "dm",
-};
 
 /** The refusal's machine-readable reason, when its details carry one. */
 function reasonCodeOf(details: unknown): string | undefined {
@@ -1540,6 +1534,7 @@ export function createSlackSessionHandler(
           text,
           surfaceSubject: slackSubject,
           ...(carried === undefined ? {} : { carried }),
+          ...slackTraceOf(claim),
         },
         processing,
       );
@@ -2868,6 +2863,7 @@ export function createSlackSessionHandler(
             origin: messageOrigin(slackMessage, {
               topic: { topicId, engagement: openedAs },
             }),
+            ...slackTraceOf(claim),
           },
           () => {
             accepted = true;
@@ -2884,6 +2880,7 @@ export function createSlackSessionHandler(
           body: { message: sent.text, mode: "enqueue" },
           // The decision asked Slack about this channel as the input came.
           placeObserved: [event.channel],
+          ...slackTraceOf(claim),
           origin: messageOrigin(slackMessage, {
             topic: {
               topicId,

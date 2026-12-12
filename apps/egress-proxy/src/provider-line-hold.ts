@@ -138,11 +138,42 @@ export async function refusalBody(response: Response): Promise<unknown> {
   return refusalOf(await response.json().catch(() => null));
 }
 
+export const RECEIPT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function receiptOf(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  const { receipt_id } = body as { receipt_id?: unknown };
+  return typeof receipt_id === "string" && RECEIPT_ID.test(receipt_id)
+    ? receipt_id
+    : null;
+}
+
 /** Whether the authorizer's 503 says it could not decide. */
 export function isUndecided(body: unknown): boolean {
   if (typeof body !== "object" || body === null) return false;
   const { code, retryable } = body as { code?: unknown; retryable?: unknown };
   return code === "BACKEND_UNAVAILABLE" && retryable === true;
+}
+
+/**
+ * What a worker is told of an authorizer's 503 that says asking again
+ * changes nothing: `retryable: false` with a reason code. An older
+ * authorizer never says so, and its 503 stays an outage. Null for any other
+ * answer.
+ */
+export function unanswerableOf(status: number, body: unknown): string | null {
+  if (status !== 503 || typeof body !== "object" || body === null) return null;
+  const { retryable, details } = body as {
+    retryable?: unknown;
+    details?: unknown;
+  };
+  const { reason_code } = (details ?? {}) as { reason_code?: unknown };
+  return retryable === false &&
+    typeof reason_code === "string" &&
+    REASON_CODE.test(reason_code)
+    ? `${reason_code}: egress authorization refused, so the call was not sent; asking again does not change it`
+    : null;
 }
 
 /**

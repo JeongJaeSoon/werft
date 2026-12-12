@@ -371,6 +371,7 @@ export function createConversationCalls(deps: {
       surfaceSubject: ConversationTurnSurfaceSubject | null;
       /** The mention's earlier try this turn tries again. */
       retryOf?: ConversationTurnId;
+      traceContext?: string;
       carried?: {
         posts: readonly string[];
         mentions: readonly string[];

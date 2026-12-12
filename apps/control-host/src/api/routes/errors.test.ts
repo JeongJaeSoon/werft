@@ -163,7 +163,6 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   LOGIN_LINK_REQUIRED: 409,
   NOT_READY: 503,
   PAYLOAD_TOO_LARGE: 413,
-  PERMISSION_WAIT_ABOVE_LIMIT: 400,
   REQUEST_TIMEOUT: 408,
   STALE_EPOCH: 409,
   UNAUTHORIZED: 401,
@@ -220,7 +219,7 @@ const bodyOf = (
 
 describe("the answer to each service error code, pinned byte for byte", () => {
   test("the table names every code once", () => {
-    expect(Object.keys(STATUS_TODAY)).toHaveLength(96);
+    expect(Object.keys(STATUS_TODAY)).toHaveLength(95);
   });
 
   test.each(Object.entries(STATUS_TODAY))(
