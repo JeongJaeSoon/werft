@@ -2972,6 +2972,7 @@ export function createWorkerGateway(deps: {
       }
     },
 
+    /** Once `gone` aborts, hands out nothing and ends with its reason. */
     async nextInput(
       principal: WorkerPrincipal,
       request: NextInputRequest,
@@ -3608,8 +3609,7 @@ export function createWorkerGateway(deps: {
     },
 
     // What the worker's attribution repair tool must not remake. Fenced like a
-    // checkpoint request: a worker that no longer
-    // owns the session learns that, not the commits.
+    // checkpoint request: a worker without the session is told so, not commits.
     async protectedCommits(
       principal: WorkerPrincipal,
       request: ProtectedCommitsRequest,
