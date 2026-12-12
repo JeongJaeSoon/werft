@@ -176,6 +176,14 @@ const receiptActors = async (operation: string) =>
     )
   ).rows;
 
+/** The people the policy refused workspace.manage, as its log records them. */
+const manageDenials = async () =>
+  (
+    await pool.query<{ principal_id: string }>(
+      "SELECT DISTINCT principal_id FROM authz_decisions WHERE action = 'workspace.manage' AND outcome = 'deny' ORDER BY principal_id",
+    )
+  ).rows.map((row) => row.principal_id);
+
 const states = async () =>
   (
     await pool.query<{ workspace_id: string; state: string }>(
@@ -408,6 +416,10 @@ describe("deciding a request", () => {
         (await refusal(requests.decide(who, request.id, allowAll))).code,
       ).toBe("FORBIDDEN");
     }
+    // The policy refused them, not only the store's own re-check.
+    expect(await manageDenials()).toEqual(
+      [people.member, people.agentAdmin].sort(),
+    );
     expect(
       (await refusal(requests.decide(adminKey(), request.id, allowAll))).code,
     ).toBe("FORBIDDEN");
@@ -615,6 +627,9 @@ describe("returning every open request", () => {
         "FORBIDDEN",
       );
     }
+    expect(await manageDenials()).toEqual(
+      [people.member, people.agentAdmin].sort(),
+    );
     expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
   });
 
