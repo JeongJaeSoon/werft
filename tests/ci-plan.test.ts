@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, normalize } from "node:path";
+import { dirname, join, normalize, relative } from "node:path";
 import {
   assign,
   readJobs,
@@ -1502,6 +1502,7 @@ describe("a pull request runs the integration domains its changed paths reach", 
       'export async function g() { return import("fixture-g"); }',
       'const h = require("fixture-h");',
       'const code = `import { i } from "fixture-i"`;',
+      'import "fixture-x";',
     ].join("\n");
     expect(valueSpecs("fixture/value-specs.ts", text).sort()).toEqual([
       "fixture-c",
@@ -1510,7 +1511,39 @@ describe("a pull request runs the integration domains its changed paths reach", 
       "fixture-g",
       "fixture-h",
       "fixture-i",
+      "fixture-x",
     ]);
+  });
+
+  describe("the file graph of a workspace package import", () => {
+    // reach() reads the repository, so the entry is a file of the temp dir
+    // named relative to it, with a name of its own: reads are cached by path.
+    let entries = 0;
+    const reachOf = (text: string) => {
+      const name = `reach-entry-${entries++}.ts`;
+      put(root, name, text);
+      return reach([relative(join(import.meta.dir, ".."), join(root, name))], {
+        precision: "file",
+      });
+    };
+    const contracts = source("packages/contracts/src");
+
+    test("reaches the whole package when its exports do not name the subpath", () => {
+      expect(contracts.length).toBeGreaterThan(0);
+      expect(reachOf('import "@werft-ai/contracts/not-exported";')).toEqual(
+        expect.arrayContaining(contracts),
+      );
+      // A subpath it does name reaches that file and what it loads, not all.
+      const named = reachOf('import "@werft-ai/contracts/settings";');
+      expect(named).toContain("packages/contracts/src/shared/settings.ts");
+      expect(contracts.filter((file) => !named.includes(file))).not.toEqual([]);
+    });
+
+    test("reaches the package.json of the package it imports", () => {
+      expect(reachOf('import "@werft-ai/contracts/settings";')).toContain(
+        "packages/contracts/package.json",
+      );
+    });
   });
 
   test("a pull request that changes one test file runs the domains whose paths hold it", () => {
