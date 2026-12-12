@@ -1156,6 +1156,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh suites
+      # A pull request may grow a core bundle entry by 512 bytes over main, so
+      # the pull requests together can pass what no one of them shows; this
+      # holds the release commit to the total.
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: The core bundle entries are within the release total
+        run: bun .github/scripts/bundle-size.ts
       - name: The version is still free
         env:
           TAG: ${{ needs.release-detect.outputs.tag }}

@@ -465,6 +465,40 @@ describe("session event archiving", () => {
     }
   });
 
+  test("leaves a session deleted as long unused, or being purged, as it is, and archives one restored", async () => {
+    await projectionsCaughtUp();
+    const deleted = await session();
+    const purging = await session();
+    const restored = await session();
+    for (const [id, state] of [
+      [deleted, "deleted"],
+      [purging, "purging"],
+      [restored, "restored"],
+    ] as const) {
+      await seedEvents(id, 20);
+      await client.query(
+        `INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+           last_used_at, notified_at, slack_notice, deleted_at, purge_after,
+           purge_claimed_at, restored_at)
+         VALUES ($1, $2, gen_random_uuid(), 30, now(), now(), 'sent', now(),
+           now(), now(), now())`,
+        [id, state],
+      );
+    }
+
+    const store = memoryBucket();
+    expect(await archive(store)).toMatchObject({ sessions: 1, events: 20 });
+
+    // No object is written for a session whose purge may already have
+    // listed what it owns.
+    expect([...store.objects.keys()]).toEqual([
+      expect.stringContaining(`${SESSION_ARCHIVE_PREFIX}${restored}/`),
+    ]);
+    expect(await eventRows(deleted)).toHaveLength(20);
+    expect(await eventRows(purging)).toHaveLength(20);
+    expect(await eventRows(restored)).toEqual([]);
+  });
+
   test("a dry run counts what would move and changes nothing; zero days does nothing at all", async () => {
     await projectionsCaughtUp();
     const id = await session();

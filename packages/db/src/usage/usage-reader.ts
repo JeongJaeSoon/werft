@@ -56,6 +56,7 @@ import {
 import {
   executionQueueFlow,
   lineCounts,
+  sessionCleanedUp,
   toolCallDays,
   toolCallFindings,
   toolCallPage,
@@ -65,6 +66,7 @@ import {
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import {
   type RecentAchievementRow,
   recentAchievement,
@@ -140,6 +142,19 @@ function talkedBy(filter: UsageSummaryFilter): SQL {
     case "api_key":
       return sql`FALSE`;
   }
+}
+
+// The provider calls of one session, or of the sessions created in a period.
+function callsOf(
+  of:
+    | { sessionId: string }
+    | { filter: UsageTotalsFilter; period: { since: Date; until: Date } },
+): SQL {
+  if ("sessionId" in of) return eq(providerUsage.sessionId, of.sessionId);
+  const { since, until } = periodBounds(of.period);
+  return sql`${providerUsage.sessionId} IN (SELECT ${sessions.id} FROM ${sessions}
+    WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
+      AND ${startedBy(of.filter) ?? sql`TRUE`})`;
 }
 
 // A call's cost is what settled it (conversation_calls_settled_check) or,
@@ -672,9 +687,10 @@ async function usageAchievements(
         JOIN ${achievementCategories} c ON c.id = l.category_id
         JOIN ${achievementTypes} ty ON ty.id = l.type_id
         ORDER BY c.position, c.name, c.id, f.counted DESC, l.title`);
-      // A session the viewer cannot see keeps its row, counted toward the
-      // limit, but what can name it is never read: the titles are null and
-      // the link leaves only as a pull request's address.
+      // A session the viewer cannot see, or the cleanup of unused sessions
+      // hid, keeps its row, counted toward the limit, but what can name it is
+      // never read: the titles are null and the link leaves only as a pull
+      // request's address.
       const recent = await run<RecentAchievementRow>(sql`
         WITH ${picked}
         SELECT a.id, a.created_at, v.visible, a.session_id,
@@ -704,6 +720,7 @@ async function usageAchievements(
             SELECT 1 FROM ${sessions}
             WHERE ${sessions.id} = a.session_id AND ${sessions.ownerId} = ${options.ownerId}
               AND ${sessionVisibleTo(db, options.viewer)}
+              AND NOT ${sessionCleanedUp(sql`a.session_id`)}
           ) AS visible
         ) v
         ORDER BY a.created_at DESC, a.id DESC
@@ -1010,22 +1027,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     // The rows are few (provider_usage_session_price_unknown_idx holds
     // them alone), so a period reads them all and keeps its sessions'.
     async unknownPriceUsage(of) {
-      const ofSessions =
-        "sessionId" in of
-          ? eq(providerUsage.sessionId, of.sessionId)
-          : inArray(
-              providerUsage.sessionId,
-              db
-                .select({ id: sessions.id })
-                .from(sessions)
-                .where(
-                  and(
-                    sql`${sessions.createdAt} >= ${of.period.since.toISOString()}::timestamptz`,
-                    sql`${sessions.createdAt} < ${of.period.until.toISOString()}::timestamptz`,
-                    startedBy(of.filter),
-                  ),
-                ),
-            );
+      const ofSessions = callsOf(of);
       const [row] = await db
         .select({
           callCount: sql<number>`count(*)`.mapWith(Number),
@@ -1040,6 +1042,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       if (!row) throw new Error("unknown price usage read returned no row");
       return row;
     },
+
+    adminZeroedUsage: (of) => adminZeroedUsageIn(db, callsOf(of)),
 
     async usageOutcomes(filter, period) {
       const { since, until } = periodBounds(period);

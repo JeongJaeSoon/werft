@@ -79,6 +79,11 @@ export async function answerWithinDeadline(
           {
             code: error.code,
             message: error.message,
+            // Said outright: a 503 that names no retry has always read as
+            // the authorizer being down, which asking again may mend.
+            ...(error.status === 503 && !error.retryable
+              ? { retryable: false }
+              : {}),
             ...(error.receiptId === undefined
               ? {}
               : { receipt_id: error.receiptId }),

@@ -28,7 +28,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
-SDK にはリクエストを handler に任せる道具もある。`waitForTurn` の `onRequest` はターンを待つ間に生じたリクエストを、`answerPending(werft, sessionId, handlers)` は現在開いているリクエストを古いものから 1 回ずつ handler に渡す。handler の回答はクライアントのキーで送られるので、workspace のキー(個人・エージェント)なら 403 `FORBIDDEN`(`reason_code: role`)になる。handler で応答できるのは workspace の外の呼び出し元(開発用サーバーの運用者キー、`AUTH_MODE=none`)だけである([TypeScript SDK](/sdk))。
+SDK にはリクエストを handler に任せる道具もある。`waitForTurn` の `onRequest` はターンを待つ間に生じたリクエストを、`answerPending(werft, sessionId, handlers)` は現在開いているリクエストを古いものから 1 回ずつ handler に渡す。handler の回答はクライアントのキーで送られるので、workspace のキー(個人・エージェント)なら 403 `FORBIDDEN`(`reason_code: role`)になる。handler で応答できるのは workspace の外の呼び出し元(開発用サーバーの運用者キー)だけである([TypeScript SDK](/sdk))。
 
 </Tab>
 <Tab>
@@ -216,7 +216,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 </Tab>
 </Tabs>
 
-paused の間に送ったメッセージは 409 `SESSION_PAUSED` になる。回答を待ったまま一時停止したセッションだけがメッセージを受け付ける(上の待機中のリクエストの節)。60 秒以内に drain できないと、`attention` が `PAUSE_BLOCKED` になる。開いているリクエストがあれば、応答するか interrupt する。
+paused の間に送ったメッセージは 409 `SESSION_PAUSED` になる。回答を待ったまま一時停止したセッション(上の待機中のリクエストの節)と、トークンを多く使って一時停止したセッション(下)だけがメッセージを受け付ける。60 秒以内に drain できないと、`attention` が `PAUSE_BLOCKED` になる。開いているリクエストがあれば、応答するか interrupt する。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -262,6 +262,16 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 
 </Tab>
 </Tabs>
+
+### トークンを多く使って一時停止したセッション
+
+費用を数えないセッション(課金なしの接続のセッション)は、前回止まったところからモデルのトークンを 10,000,000 使うと、ターンの間で一時停止する。実行中のターンは最後まで進み、失敗にはならない。セッションの `pause_reason` は `heavy_token_use` になる。Web の会話には「トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。」という灰色の行が残り、Slack スレッドでメンションなしに返信すると「トークンを多く使いました。続けるには一言残してください。」という行が一時停止ごとに一度付く。
+
+- 人が送ったメッセージ(Web、Slack でエージェントをメンションした投稿、その人の個人 key)はセッションを起こす。レスポンスに `resumed: true` が付き、そのメッセージが次のターンとして実行される。
+- ボットのメンションとエージェント key のメッセージは受け付けるだけになる。セッションは一時停止したままで、受け付けたメッセージは誰かがセッションを続けさせた後に実行される。Slack スレッドでメンションなしに書いた返信はセッションを起こさない。
+- 人のいないセッション(API key だけで使うセッション)は、上の resume で続ける。
+- セッションの費用上限かトークン上限を超えていると、人のメッセージもセッションを起こさない。メッセージは受け付け、レスポンスには `resumed` の代わりに `held_by: "session_limit"` が付く。Slack でメンションした人には「管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。」がその人にだけ、一時停止ごとに一度届く。resume も 403 `BUDGET_EXCEEDED` で拒否される。admin が [実行の上限](/usage-and-limits) で達した上限を上げると続けられる。
+- 次の一時停止は、今回止まったところからさらに 10,000,000 トークン後になる。10,000,000 は固定値で、設定はない。
 
 ## 次のステップ
 

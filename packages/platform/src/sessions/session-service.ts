@@ -87,22 +87,23 @@ import {
 import { payloadHash } from "../payload-hash.ts";
 import { adminContactsFrom } from "./admin-contacts.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
+import { fleetCounts } from "./fleet.ts";
+import { readInputLimits } from "./input-limits.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
   RecoveryDecisionResult,
   SessionControl,
 } from "./ports/session-control.ts";
+import type { SessionFleetReader } from "./ports/session-fleet.ts";
 import type {
   SessionPlaceObserver,
   SessionPlaceOf,
 } from "./ports/session-place-observer.ts";
-import type { SessionViewer } from "./ports/session-share-store.ts";
 import type {
   AcceptSessionTask,
   AppendMessageResult,
   EventPage,
   InputAcceptance,
-  InputLimits,
   ReadEventsQuery,
   SessionDetailRecord,
   SessionInputOrigin,
@@ -116,40 +117,8 @@ import {
 } from "./receipt-agent-refs.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { deriveSessionTitle } from "./session-title.ts";
+import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
-
-export const viewerOf = (actor: Caller): SessionViewer => ({
-  userId: actor.actor?.userId ?? null,
-  apiKeyId: actor.actor?.apiKeyId ?? null,
-  keyAgentId: actor.actor?.agentId ?? null,
-});
-
-/**
- * viewerOf with the private channels the policy finds the caller a member
- * of now, for a read across sessions. A read that skips this hides every
- * private_channel session. `pending`: some channel's members are still
- * being read, so the read may show more soon (`private_channels_pending`).
- */
-export async function viewerFor(
-  authorization: Pick<AuthorizationPolicy, "privateChannelsOf">,
-  actor: Caller,
-): Promise<{ viewer: SessionViewer; pending: boolean }> {
-  const found = await authorization.privateChannelsOf?.(
-    actor.subject,
-    actor.ownerId,
-  );
-  return {
-    viewer: {
-      ...viewerOf(actor),
-      privateChannels: found?.conversationIds ?? [],
-    },
-    pending: found?.pending ?? false,
-  };
-}
-
-/** The response field a read across sessions adds while `pending`. */
-export const pendingField = (pending: boolean) =>
-  pending ? { private_channels_pending: true as const } : {};
 
 function extensionRefusalError(refusal: ExtensionRefusal): SessionServiceError {
   return new SessionServiceError(
@@ -337,9 +306,6 @@ export function createSessionService(deps: {
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
     ): Promise<"agent_inactive" | "release_unapproved" | null>;
-    // The variable names the release's card declares. Absent, no session
-    // takes variables.
-    envNames?(workspaceId: string, releaseId: string): Promise<string[]>;
     agentGitHubSettings(
       agentId: string,
     ): Promise<AgentGitHubSettingsRow | null>;
@@ -360,25 +326,11 @@ export function createSessionService(deps: {
   // a turn is queued on it. Required, so a host that leaves it out does not
   // build: the MCP egress alone would ask only once a word grew old.
   place: SessionPlaceObserver;
+  fleet?: SessionFleetReader;
   now?: () => Date;
 }) {
   const { authorization, inputs, controls, reader, catalog } = deps;
-  // Read before the transaction; a limit that cannot be read refuses only a
-  // new input, so a replay of one already taken still answers.
-  async function inputLimits(): Promise<() => InputLimits> {
-    try {
-      const limits = await readSetting(deps.limits);
-      const read: InputLimits = {
-        storageLimitBytes: limits.storageLimitBytes,
-      };
-      return () => read;
-    } catch (error) {
-      if (!(error instanceof InstallationConfigUnavailableError)) throw error;
-      return () => {
-        throw error;
-      };
-    }
-  }
+  const inputLimits = () => readInputLimits(deps.limits);
   // Names only the limits reached: an unmetered session spends no dollars,
   // so its message never shows a dollar limit it cannot reach.
   function reachedLimits(spend: SessionSpend, budget: SessionBudget): string {
@@ -504,26 +456,6 @@ export function createSessionService(deps: {
   async function adminContactsOf(workspaceId: string, agentId: string) {
     return adminContactsFrom(
       (await deps.credentials?.contacts(workspaceId, agentId)) ?? [],
-    );
-  }
-
-  // The name that is missing is not in the answer: the requester is not the
-  // administrator who can supply it.
-  async function variableUnresolved(
-    workspaceId: string,
-    agentId: string,
-    receiptId: string,
-  ): Promise<SessionServiceError> {
-    return new SessionServiceError(
-      "VARIABLE_UNRESOLVED",
-      "A variable this agent's card declares has no value for it; ask the agent's administrator",
-      undefined,
-      {
-        reason_code: "variable_unresolved",
-        agent_id: agentId,
-        receipt_id: receiptId,
-        ...(await adminContactsOf(workspaceId, agentId)),
-      },
     );
   }
 
@@ -655,7 +587,7 @@ export function createSessionService(deps: {
     }
     const {
       spec,
-      cost_usd,
+      spent_usd,
       provider_tokens,
       repo_url,
       branch,
@@ -666,7 +598,7 @@ export function createSessionService(deps: {
       session_limit_refused,
       ...detail
     } = record;
-    const spend = { costUsd: cost_usd, providerTokens: provider_tokens };
+    const spend = { costUsd: spent_usd, providerTokens: provider_tokens };
     // A detail only reports; a limit that cannot be read leaves its line
     // out, while dispatch refuses on its own read.
     const budget = await readSetting(deps.limits).then(
@@ -1043,9 +975,6 @@ export function createSessionService(deps: {
         model !== undefined &&
         repository !== undefined &&
         !staleRuntime;
-      // What the card declares; the accept resolves them in its transaction.
-      const envNames =
-        (await deps.releases?.envNames?.(actor.ownerId, release.id)) ?? [];
       // `input.body.extensions` is accepted and ignored: a skill is on or off
       // for the agent, the same for every session.
       let extensions: SessionExtension[] | undefined;
@@ -1145,7 +1074,6 @@ export function createSessionService(deps: {
           ? { credentialsUnbound: true as const }
           : {}),
         ...(notRunnableReason === null ? {} : { notRunnableReason }),
-        ...(envNames.length === 0 ? {} : { envNames }),
         ...(preview
           ? { preview: true as const, shareScope: "private" as const }
           : input.shareScope === undefined
@@ -1181,12 +1109,6 @@ export function createSessionService(deps: {
           throw notRunnable(result.reason, release);
         case "credential_unbound":
           throw await credentialUnbound(
-            actor.ownerId,
-            release.agent_id,
-            result.receiptId,
-          );
-        case "variables_refused":
-          throw await variableUnresolved(
             actor.ownerId,
             release.agent_id,
             result.receiptId,
@@ -1637,6 +1559,7 @@ export function createSessionService(deps: {
         payloadHash: payloadHash(input.body),
         expectedRevision: input.body.expected_revision,
         now: now(),
+        limits: await inputLimits(),
       });
       switch (result.outcome) {
         case "conflict":
@@ -1650,6 +1573,11 @@ export function createSessionService(deps: {
         case "rejected":
           throw new SessionServiceError(
             ...RESUME_REJECTIONS[result.admissionState],
+          );
+        case "budget_exceeded":
+          throw new SessionServiceError(
+            "BUDGET_EXCEEDED",
+            "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
           );
         case "recovery_required":
           throw new SessionServiceError(
@@ -1738,6 +1666,8 @@ export function createSessionService(deps: {
       const { viewer, pending } = await viewerFor(authorization, actor);
       return {
         ...(await reader.countSessions(actor.ownerId, query, viewer)),
+        ...(deps.fleet &&
+          (await fleetCounts(authorization, deps.fleet, actor, query, viewer))),
         ...pendingField(pending),
       };
     },
