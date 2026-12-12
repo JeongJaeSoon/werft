@@ -12,6 +12,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import type { ProviderAdmin } from "../../provider-admin.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerLoginProviderRoutes } from "./login-providers.ts";
 
 const createApiApp = recordRouteErrors(
@@ -60,13 +61,12 @@ function request(
   headers: Record<string, string> = {},
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerLoginProviderRoutes(router, admin as ProviderAdmin),
   }).request(path, {
     method,
     headers: {
-      "X-Owner-Id": WORKSPACE,
+      Authorization: bearerFor(WORKSPACE),
       "Content-Type": "application/json",
       ...headers,
     },
@@ -200,7 +200,7 @@ const ROUTES: ReadonlyArray<{
       cookieValue: "sealed-flow",
     },
     status: 200,
-    // No console session under `authMode: "none"`.
+    // An API key has no console session.
     args: [ID, undefined],
     answer: {
       authorization_url: "https://idp.example.com/realms/acme/auth?state=s",

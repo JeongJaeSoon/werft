@@ -1057,7 +1057,6 @@ try {
     },
   });
   const app = createApiApp({
-    authMode: "api-key",
     logger: silent,
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
   });

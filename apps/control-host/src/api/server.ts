@@ -512,7 +512,6 @@ import {
   warnCollectorOnEgressAllowlist,
 } from "./tracing-startup.ts";
 
-const authMode = process.env.AUTH_MODE;
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
 const databaseUrl = requiredDatabaseUrl(process.env);
@@ -760,7 +759,6 @@ const { authorization, channelMembers: slackChannelMembers } =
     appStore: slackAppStore,
     secrets: slackSecretStore,
     logger,
-    identity: authMode !== "none",
   });
 const agentStore = createPostgresAgentStore(db);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
@@ -2288,7 +2286,6 @@ const slackInteractions = wireSlackInteractions({
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
 const app = createApiApp({
-  ...(authMode === undefined ? {} : { authMode }),
   logger,
   tracer,
   keyStore: new DatabaseApiKeyStore(db),
