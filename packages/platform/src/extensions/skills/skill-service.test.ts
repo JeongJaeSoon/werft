@@ -1477,7 +1477,12 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     "attach",
     "detach",
   ] as const) {
-    for (const outcome of ["no_such_outcome", "toString"]) {
+    for (const outcome of [
+      "no_such_outcome",
+      "toString",
+      "constructor",
+      "__proto__",
+    ]) {
       test(`${method} → ${outcome} is no refusal`, async () => {
         expect(await seen(answered(method, () => ({ outcome })))).toEqual(
           method === "attach" || method === "detach"
