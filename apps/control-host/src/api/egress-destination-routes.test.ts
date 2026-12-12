@@ -31,11 +31,11 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { connectionNetworkCheck } from "./connection-network.ts";
 import {
   egressCredentialHosts,
   egressCredentialRoute,
 } from "./egress-credential-route.ts";
+import { connectionNetworkCheck } from "./installation/connection-network.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
 // credential-route check; only name resolution is a table.
