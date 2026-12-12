@@ -11,11 +11,16 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { MAX_RESTORE_CONFIGS, type RuntimeConfig } from "@werft-ai/contracts";
+import {
+  MAX_RESTORE_CONFIGS,
+  type RuntimeConfig,
+  TASK_CLOSING_DEFAULT,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresCheckpointStore,
   forgetLostCheckpoints,
+  SESSION_DEFER_REASON_SQL,
 } from "@werft-ai/db";
 import {
   SESSION_PIN_SQL_COLUMNS,
@@ -1422,25 +1427,73 @@ async function unrestorableIn(client: Pg): Promise<Set<string>> {
   return new Set(rows.map((row) => row.session_id));
 }
 
+/** A variable verify-restore.sh sets, as its double-quoted text. */
+async function verifyRestoreVariable(name: string): Promise<string> {
+  const source = await readFile(
+    join(import.meta.dir, "../scripts/verify-restore.sh"),
+    "utf8",
+  );
+  const value = new RegExp(`\\n${name}="([^"]+)"`).exec(source)?.[1];
+  if (value === undefined) throw new Error(`verify-restore.sh has no ${name}`);
+  return value;
+}
+
+// verify-restore.sh keeps its query in the script; run it as written.
+async function verifyRestoreQuery(): Promise<string> {
+  const unrestorable = (await verifyRestoreVariable("UNRESTORABLE")).replaceAll(
+    "$DEFER_REASON",
+    await verifyRestoreVariable("DEFER_REASON"),
+  );
+  return (await verifyRestoreVariable("QUERY")).replaceAll(
+    "$UNRESTORABLE",
+    unrestorable,
+  );
+}
+
+/** What is left open on a session, as the cleanup reads it at its restore days' end. */
+type LeftOpen = "push request" | "recovery" | "task recovery" | "nothing";
+
+async function leftOpen(client: Pg, sessionId: string, open: LeftOpen) {
+  if (open === "push request") {
+    // A push request's receipts and repository are not the point here.
+    await client.exec("SET session_replication_role = replica");
+    try {
+      await client.query(
+        `INSERT INTO push_requests (id, owner_id, session_id, repository_id,
+           checkpoint_revision, git_commit, target_branch, requested_by,
+           request_receipt_id)
+         VALUES ($1, $2, $3, 'sample-app', 1, $4, $5, '{}'::jsonb, $6)`,
+        [
+          randomUUID(),
+          randomUUID(),
+          sessionId,
+          randomBytes(20).toString("hex"),
+          `agent/${sessionId}`,
+          randomUUID(),
+        ],
+      );
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+  }
+  if (open === "recovery" || open === "task recovery") {
+    await client.query(
+      `UPDATE sessions SET admission_state = 'recovery_required' WHERE id = $1`,
+      [sessionId],
+    );
+  }
+  if (open === "task recovery") {
+    await client.query(
+      `UPDATE sessions SET task_closing = $2::jsonb WHERE id = $1`,
+      [sessionId, JSON.stringify(TASK_CLOSING_DEFAULT)],
+    );
+  }
+}
+
 describe("the session pointers a restore check reads", () => {
   const GIVEN_UP = "11111111-1111-4111-8111-111111111111";
   const LIVE = "22222222-2222-4222-8222-222222222222";
   const ROWLESS = "33333333-3333-4333-8333-333333333333";
-
-  // verify-restore.sh keeps its query in the script; run it as written.
-  async function verifyRestoreQuery(): Promise<string> {
-    const source = await readFile(
-      join(import.meta.dir, "../scripts/verify-restore.sh"),
-      "utf8",
-    );
-    const query = /\nQUERY="([^"]+)"/.exec(source)?.[1];
-    if (query === undefined) throw new Error("verify-restore.sh has no QUERY");
-    const unrestorable = /\nUNRESTORABLE="([^"]+)"/.exec(source)?.[1];
-    if (unrestorable === undefined) {
-      throw new Error("verify-restore.sh has no UNRESTORABLE");
-    }
-    return query.replaceAll("$UNRESTORABLE", unrestorable);
-  }
 
   test("a pointer whose checkpoint was given up is not read; a live pointer and one with no row still are", async () => {
     const client = await migratedPGlite();
@@ -1536,6 +1589,50 @@ describe("the session pointers a restore check reads", () => {
           [id, 1],
         ]),
       );
+      const pointers = await client.query<{ id: string }>(SESSION_POINTERS_SQL);
+      expect(pointers.rows.map((row) => row.id)).toEqual(read);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("verify-restore.sh reads a decision still open as the cleanup does, binding nothing", async () => {
+    expect(await verifyRestoreVariable("DEFER_REASON")).toBe(
+      SESSION_DEFER_REASON_SQL,
+    );
+    expect(SESSION_DEFER_REASON_SQL).not.toContain("$");
+  });
+
+  test("a session deleted past its restore days with a decision still open is read, as the cleanup puts it back; a task's recovery or nothing open is not", async () => {
+    const client = await migratedPGlite();
+    try {
+      const opens: Record<LeftOpen, string> = {
+        "push request": randomUUID(),
+        recovery: randomUUID(),
+        "task recovery": randomUUID(),
+        nothing: randomUUID(),
+      };
+      for (const [open, id] of Object.entries(opens)) {
+        await closedSession(client, id, 0);
+        await client.query(
+          `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256)
+           VALUES ($1, 0, $2, 'sha-0')`,
+          [id, `${id}/0/manifest.json`],
+        );
+        await cleanedUp(client, id, "due");
+        await leftOpen(client, id, open as LeftOpen);
+      }
+      const read = [opens["push request"], opens.recovery].sort();
+
+      expect([...(await unrestorableIn(client))].sort()).toEqual(
+        [opens["task recovery"], opens.nothing].sort(),
+      );
+      const checked = await client.query<[string]>(
+        await verifyRestoreQuery(),
+        [],
+        { rowMode: "array" },
+      );
+      expect(checked.rows.map(([id]) => id)).toEqual(read);
       const pointers = await client.query<{ id: string }>(SESSION_POINTERS_SQL);
       expect(pointers.rows.map((row) => row.id)).toEqual(read);
     } finally {
@@ -1795,6 +1892,50 @@ describe("a backup that overlaps the session purge, restored", () => {
       }
     });
   });
+
+  test.each([
+    ["a push request undecided", "push request"],
+    ["a recovery decision, not a task", "recovery"],
+  ] as const)(
+    "S3 a session deleted past its restore days with %s, which the cleanup puts back, is re-pinned and checked like any other",
+    async (_, open) => {
+      await withDir(async (dir) => {
+        const w = await world();
+        const client = await dumped(w, "due");
+        try {
+          await leftOpen(client, w.due.row.sessionId, open);
+          await backUp(w, dir, false);
+          const { restored, repinned, result } = await restoreFrom(
+            w,
+            dir,
+            client,
+          );
+          expect(result).toEqual({
+            checkpoints: sessionsOf(w).sort(),
+            archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
+            skipped: { sessions: 0, checkpoints: 0, archives: 0 },
+            objectCountMatches: true,
+          });
+          const row = repinned.find((r) => r.sessionId === w.due.row.sessionId);
+          if (row === undefined) throw new Error("not re-pinned");
+          const plan = await restorePlan(
+            restored,
+            pointerOf({ ...w.due.row, ...row }),
+            w.due,
+          );
+          expect(plan.status).toBe("ready");
+          const checked = await client.query<[string]>(
+            await verifyRestoreQuery(),
+            [],
+            { rowMode: "array" },
+          );
+          expect(checked.rows.map(([id]) => id)).toContain(w.due.row.sessionId);
+        } finally {
+          await client.close();
+        }
+      });
+    },
+  );
 
   test("S2 objects gone, rows still there when backup.sh captures: the backup refuses", async () => {
     await withDir(async (dir) => {

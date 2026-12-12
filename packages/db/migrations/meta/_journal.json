@@ -2817,9 +2817,16 @@
       "breakpoints": true
     },
     {
+      "idx": 497,
+      "version": "7",
+      "when": 1797034822194,
+      "tag": "0497_session_cleanup_deferred",
+      "breakpoints": true
+    },
+    {
       "idx": 498,
       "version": "7",
-      "when": 1797053170595,
+      "when": 1797053857380,
       "tag": "0498_task_proposal_replies",
       "breakpoints": true
     }

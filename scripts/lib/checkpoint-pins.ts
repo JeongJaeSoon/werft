@@ -34,6 +34,7 @@ import {
   type SpecSource,
   specSourceSchema,
 } from "@werft-ai/contracts";
+import { SESSION_DEFER_REASON_SQL } from "@werft-ai/db";
 import {
   connectionModels,
   connectionOf,
@@ -54,6 +55,16 @@ import type {
 import { sha256Hex, storedOutputs } from "@werft-ai/runtime-core";
 
 /**
+ * Whether cleanup row `k` of session `s` is one no restore brings back:
+ * being purged, or deleted with its restore days over and no decision open
+ * that the cleanup puts it back for. The purge deletes a session's objects
+ * before its rows, so a backup taken meanwhile can hold rows naming objects
+ * it lacks. verify-restore.sh's UNRESTORABLE repeats the condition.
+ */
+const UNRESTORABLE_CLEANUP = `(k.state = 'purging' OR (k.state = 'deleted'
+         AND k.purge_after <= now() AND (${SESSION_DEFER_REASON_SQL}) IS NULL))`;
+
+/**
  * The session pointers a restore check asks a plan for. Left join, so a
  * pointer whose checkpoints row is missing still comes out and fails. A
  * pointer whose checkpoint was collected is left out: its objects were given
@@ -70,18 +81,17 @@ export const SESSION_POINTERS_SQL = `SELECT s.id, s.checkpoint_revision AS revis
      LEFT JOIN agent_releases r ON r.id = s.agent_release_id
      WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM session_cleanups k WHERE k.session_id = s.id
-         AND (k.state = 'purging' OR (k.state = 'deleted' AND k.purge_after <= now())))
+         AND ${UNRESTORABLE_CLEANUP})
      ORDER BY s.id`;
 
 /**
- * Sessions no restore brings back: being purged, or deleted with their
- * restore days over. The purge deletes a session's objects before its rows,
- * so a backup taken meanwhile can hold rows naming objects it lacks. The
- * restore leaves their rows as they are, unpinned, and the next purge run
- * takes them and finishes. verify-restore.sh's QUERY repeats the condition.
+ * Sessions no restore brings back (`UNRESTORABLE_CLEANUP`). The restore
+ * leaves their rows as they are, unpinned, and the next purge run takes them
+ * and finishes.
  */
 export const UNRESTORABLE_SESSIONS_SQL = `SELECT k.session_id FROM session_cleanups k
-     WHERE k.state = 'purging' OR (k.state = 'deleted' AND k.purge_after <= now())
+     JOIN sessions s ON s.id = k.session_id
+     WHERE ${UNRESTORABLE_CLEANUP}
      ORDER BY 1`;
 
 /** What a restore leaves out for `UNRESTORABLE_SESSIONS_SQL`, as counted on its line. */
