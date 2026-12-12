@@ -19,7 +19,8 @@ import { join } from "node:path";
  * - a helper's argument after the environment: `seconds(environment, "X")`,
  *   `pick(environment, ["X", "Y"])`;
  * - `const { X } = process.env`;
- * - a constant that holds names: `const X_ENV = "X"`, `const ENV = { a: "X" }`.
+ * - a constant that holds names: `const X_ENV = "X"`, `const ENV = { a: "X" }`;
+ * - the old name in a table of carried settings: `{ key: "k", env: "X" }`.
  *
  * What it does not see, by design:
  * - A lower-case name (`https_proxy`): the scan reads upper-case names only.
@@ -53,6 +54,7 @@ const FORMS = [
     "g",
   ),
   new RegExp(String.raw`\(\s*${ENVIRONMENT}\s*,\s*${quoted(NAME)}`, "g"),
+  new RegExp(String.raw`\benv\s*:\s*${quoted(NAME)}`, "g"),
   new RegExp(
     String.raw`\b(?:const|let)\s+[A-Z][A-Z0-9_]*_(?:ENV|SETTING|VARIABLE)\b[^=\n]*=\s*${quoted(NAME)}`,
     "g",
@@ -262,9 +264,11 @@ const SEEN = [
   "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE",
   "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
   "EXECUTION_WORKSPACE_MIGRATION_IMAGE",
+  "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
   "EXECUTION_WORKSPACE_QUOTA",
   "EXECUTION_WORKSPACE_QUOTA_INODES",
   "EXECUTION_WORKSPACE_QUOTA_MB",
+  "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
   "GITHUB_PACKAGES_API_URL",
   "GITHUB_PACKAGES_NPM_URL",
   "GITHUB_PACKAGES_RUBYGEMS_URL",
@@ -288,6 +292,7 @@ const SEEN = [
   "KUBERNETES_SERVICE_HOST",
   "KUBERNETES_SERVICE_PORT",
   "LOG_LEVEL",
+  "MAX_TURN_SECONDS",
   "METRICS_PORT",
   "MOCK_GITHUB_API_URL",
   "MOCK_SLACK_API_URL",
@@ -306,10 +311,12 @@ const SEEN = [
   "OTEL_TRACES_SAMPLER_ARG",
   "PACKAGES_MIN_RELEASE_AGE_DAYS",
   "PATH",
+  "PENDING_REQUEST_TTL_SEC",
   "PLATFORM_SECRET_KEY",
   "PLATFORM_SECRET_KEY_FILE",
   "PORT",
   "POSTGRES_APP_PASSWORD",
+  "PROVIDER_MAX_RETRIES",
   "QUEUE_DATABASE_URL",
   "RECONCILER_BATCH_SIZE",
   "RECONCILER_DRY_RUN",
@@ -324,8 +331,11 @@ const SEEN = [
   "SCHEDULER_NODE_CAPACITY_CHECK",
   "SCHEDULER_PASS_TIMEOUT_SEC",
   "SCHEDULER_QUOTA_PREFLIGHT_MARKER",
+  "SESSION_ARCHIVE_AFTER_DAYS",
   "SESSION_ARCHIVE_DRY_RUN",
+  "SESSION_COST_LIMIT_USD",
   "SESSION_TITLE_EGRESS_URL",
+  "SESSION_TOKEN_LIMIT",
   "SLACK_API_URL",
   "SLACK_BOT_TOKEN",
   "SLACK_EVENTS_PUBLIC_URL",
@@ -343,6 +353,7 @@ const SEEN = [
   "SLACK_ROLE_PASS_TIMEOUT_SEC",
   "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
   "SSE_REPLAY_MAX_BYTES",
+  "STORAGE_LIMIT_BYTES",
   "TOKEN",
   "TRACE_CONTENT_MAX_BYTES",
   "TRACE_CONTENT_MODE",
@@ -410,37 +421,26 @@ const SEEN = [
 ] as const;
 
 const BUILT = "built from a prefix and a suffix at run time";
-const CARRIED = "migrate carries the old value into settings once";
 const REMOVED = "a removed setting, named in a warning when it is still set";
 
 /**
  * Names service code reads in forms the scan does not see, each with the
- * reason it is hidden: a name built from a prefix, migrate's one carry of an
- * old value into settings. A scan that comes to see one fails until it moves
- * to `SEEN`, and a name the code no longer holds fails as gone. A name added
+ * reason it is hidden. A scan that comes to see one fails until it moves to
+ * `SEEN`, and a name the code no longer holds fails as gone. A name added
  * here after 2026-12-12 needs its own reason, as in `ADDED`.
  */
 const UNSEEN: Readonly<Record<string, string>> = {
   AUTH_IP_REQUEST_LIMIT: BUILT,
   AUTH_IP_REQUEST_WINDOW_SEC: BUILT,
-  EXECUTION_WORKSPACE_PAUSED_TTL_SEC: CARRIED,
-  EXECUTION_WORKSPACE_STOPPED_TTL_SEC: CARRIED,
   LOGIN_ACCOUNT_FAILURE_LIMIT: BUILT,
   LOGIN_ACCOUNT_FAILURE_WINDOW_SEC: BUILT,
   LOGIN_IP_FAILURE_LIMIT: BUILT,
   LOGIN_IP_FAILURE_WINDOW_SEC: BUILT,
-  MAX_TURN_SECONDS: CARRIED,
-  PENDING_REQUEST_TTL_SEC: CARRIED,
-  PROVIDER_MAX_RETRIES: CARRIED,
   RECONCILER_STATUS_FILE: BUILT,
   SCHEDULER_STATUS_FILE: BUILT,
-  SESSION_ARCHIVE_AFTER_DAYS: CARRIED,
-  SESSION_COST_LIMIT_USD: CARRIED,
-  SESSION_TOKEN_LIMIT: CARRIED,
   SLACK_ROLE_STATUS_FILE: BUILT,
   SSE_MAX_STREAMS: REMOVED,
   SSE_MAX_STREAMS_PER_OWNER: REMOVED,
-  STORAGE_LIMIT_BYTES: CARRIED,
 };
 
 /** Each name added since, with why it cannot be a setting or a code constant. */
@@ -522,6 +522,7 @@ describe("environment variable names", () => {
         "A_THIRTEEN",
       "const url = io.env.A_FOURTEEN;": "A_FOURTEEN",
       "const url = io.env?.A_FIFTEEN;": "A_FIFTEEN",
+      '{ key: "k", env: "A_SEVENTEEN" }': "A_SEVENTEEN",
       'setVariables(environment, ["A_SIXTEEN", ...REST, "B_SIXTEEN"])':
         "A_SIXTEEN B_SIXTEEN",
     };
