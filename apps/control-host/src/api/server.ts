@@ -589,7 +589,7 @@ await startupWait(
   isStorageUnavailable,
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
-const { db, heartbeatDb } = databases;
+const { db, heartbeatDb, beats, storagePressure } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -1965,7 +1965,7 @@ const conversationReadTools = createConversationReadTools({
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
-  work: createPostgresWorkerUnitOfWork(db, { logger, heartbeatDb }),
+  work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
   engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
     engine: checkpointEngine,
     runtime: kind,
@@ -2161,6 +2161,7 @@ const authorizerListener =
                 createEgressAuthorizer({
                   gateway: workers,
                   logger,
+                  storagePressure,
                   // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
                   ...wireEgressLedgers({
@@ -2274,6 +2275,7 @@ const slackEventResponses = createSlackEventResponses();
 const app = createApiApp({
   logger,
   tracer,
+  storagePressure,
   keyStore: new DatabaseApiKeyStore(db),
   identity,
   authorization,
@@ -2499,6 +2501,7 @@ logger.info("API listening", { port: server.port });
 const internalApp = createInternalApiApp({
   logger,
   tracer,
+  storagePressure,
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers,

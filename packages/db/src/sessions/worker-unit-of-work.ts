@@ -234,7 +234,7 @@ import {
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
 import { leaseRemainingMs } from "./heartbeat.ts";
-import { heartbeatLane } from "./heartbeat-batch.ts";
+import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
@@ -2158,9 +2158,12 @@ export function createPostgresWorkerUnitOfWork(
     logger?: StructuredLogger;
     // The heartbeat's own connections: see heartbeatLane.
     heartbeatDb?: Database;
+    // A lane made outside, so its caller can read how many beats wait;
+    // without one it is made here from heartbeatDb.
+    beats?: BeatBatcher;
   } = {},
 ): WorkerUnitOfWork {
-  const writeBeat = heartbeatLane(db, options);
+  const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
   return {
