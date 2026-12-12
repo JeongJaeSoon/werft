@@ -2337,15 +2337,14 @@ export function createPostgresWorkerUnitOfWork(
           if (!session) return { outcome: "invalid_credential" };
           const [attempt] = await tx
             .update(attempts)
-            // The attempt has not started, so the replay gets a whole lease:
-            // handing back the expired one would answer "claimed" and then
-            // refuse every call the worker makes with it.
-            // It has run nothing yet either, so it takes the model the
-            // session names now, as the tokens just issued do.
+            // The attempt has run nothing, so the replay takes a whole lease,
+            // not the expired one that refuses every call, and the session's
+            // model and release now, as the tokens just issued do.
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
               model: session.model,
+              agentReleaseId: session.agentReleaseId,
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2478,6 +2477,7 @@ export function createPostgresWorkerUnitOfWork(
             leaseExpiresAt,
             startedAt: input.now,
             model: session.model,
+            agentReleaseId: session.agentReleaseId,
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");

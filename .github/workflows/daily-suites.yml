@@ -1,0 +1,91 @@
+name: daily suites
+
+# The conformance suite runs on a release commit and by hand (ci.yml
+# only=conformance), and e2e, the two executable guides and workspace-quota
+# are meant to leave the pull request checks for the same place, so a change
+# that breaks one can sit on main unseen until a release stops on it. Once a
+# day this starts, for each suite, ci.yml's manual run of it on main's head,
+# unless a push or manual ci.yml run of that commit already passed it (the
+# checks a release makes: release-auto.sh conformance and suite). It is no
+# required check and holds no merge or queue: main-failure.yml reports a red
+# run in an issue.
+on:
+  schedule:
+    - cron: '53 21 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: daily-suites
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Reads ci.yml's runs and starts them; nothing else.
+      actions: write
+      contents: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run ci.yml's suites on main's head
+        # A pass lookup that fails reads as "not passed": running again is the
+        # safe side. Failing to read main's head fails the job at once; a
+        # dispatch refused fails it after the other suites were started.
+        run: |
+          sha=$(gh api "repos/${GH_REPO}/commits/main" --jq .sha)
+          refused=""
+          for only in conformance e2e quickstart workspace-quota; do
+            check=(suite "$only")
+            [ "$only" != conformance ] || check=(conformance)
+            if out=$(GITHUB_SHA=$sha bash .github/scripts/release-auto.sh "${check[@]}" 2>&1); then
+              echo "${out}; not running it again on ${sha}"
+              continue
+            fi
+            echo "${out//::error::/}"
+            # allow_parallel gives the run a concurrency group of its own: a
+            # person's manual run on the same commit neither cancels it nor is
+            # cancelled by it.
+            if gh workflow run ci.yml --ref main -f only="$only" -f allow_parallel=true; then
+              echo "started ci.yml only=${only} on main (${sha} or newer)"
+            else
+              refused="${refused:+${refused}, }${only}"
+            fi
+          done
+          [ -z "$refused" ] || { echo "::error::could not start ci.yml for: ${refused}"; exit 1; }
+
+  # A dispatch job that did not succeed (main's head not read, a dispatch
+  # refused, or the job cut short) may have left no CI run for main-failure.yml
+  # to see, so it lands in the same issue from here.
+  report-failure:
+    needs: dispatch
+    if: always() && needs.dispatch.result != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or update the daily suite failure issue
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.dispatch.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "<!-- ci-conformance-daily-failure -->"
+            echo "The daily suites dispatch job ended \`${RESULT}\` ([run ${GITHUB_RUN_ID}](${RUN_URL})), so conformance, e2e, quickstart or workspace-quota may not have run on main today. Check that run, or start one by hand with \`gh workflow run ci.yml --ref main -f only=<suite>\`."
+          } >body.md
+          .github/scripts/upsert-ci-issue.sh ci-conformance-daily-failure \
+            "CI: a daily suite failed on main" body.md

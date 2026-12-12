@@ -234,9 +234,12 @@ jobs:
           fi
           matrix=$(bun .github/scripts/unit-part.ts matrix "${args[@]}")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+      # A push the conformance suite runs for is one a release needs: it runs
+      # e2e, the guides and workspace-quota itself, since a release holds its
+      # commit to their pass in a push or manual run (release-auto.sh suites).
       - id: reuse
         name: Reuse the PR run that tested this tree
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.conformance.outputs.run != 'true'
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

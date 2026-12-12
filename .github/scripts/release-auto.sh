@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The release steps of a main Images run (a push, or a manual retry), one subcommand each, in the
-# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|free|tag`,
+# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|suites|free|tag`,
 # and `image-version` for the publish jobs.
 #
 #   detect  EVENT push: BEFORE and AFTER (the push's two commits): the one
@@ -24,7 +24,10 @@
 #           passed it. A main push plans it only for some commits (ci-plan.sh),
 #           so a pushed v* tag and an sdk-v release hold their commit to it
 #           here; none found stops the release, it is not run in its place
-#   free    TAG has no tag ref and no Release (also run again right before tagging)
+#   suite ONLY  a ci.yml push or manual run of GITHUB_SHA passed the suite
+#           ci.yml's `only=ONLY` runs (e2e, quickstart, workspace-quota)
+#   suites  every one of those three
+#   free   TAG has no tag ref and no Release (also run again right before tagging)
 #   tag     creates the annotated tag TAG at GITHUB_SHA and reads it back
 #   image-version  the WERFT_VERSION a run's images are built as, written to
 #           GITHUB_OUTPUT as `version=`: a pushed tag's name; on a main push or
@@ -187,7 +190,7 @@ ci() {
       # ci.yml's main group cancels a push run, waiting or going, for a newer
       # push's.
       [ "$conclusion" != cancelled ] \
-        || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start the Images workflow again on main (gh workflow run images.yml --ref main) once that head's push run has passed, and that head has conformance and k8s-smoke evidence of its own (a manual ci.yml run with only=conformance or only=k8s-smoke on it where its push run planned none)"
+        || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start the Images workflow again on main (gh workflow run images.yml --ref main) once that head's push run has passed, and that head has conformance, k8s-smoke, e2e, quickstart and workspace-quota evidence of its own (a manual ci.yml run with that only= value on it where its push run ran none)"
       [ "$conclusion" = success ] || fail "ci.yml on ${sha} concluded ${conclusion}: ${url}"
       echo "ci.yml: green (${url})"
       return 0
@@ -299,6 +302,72 @@ k8s_smoke() {
   fail "no ci.yml push or manual run of ${sha} passed k8s-smoke; run ci.yml by hand with only=k8s-smoke on a ref at ${sha} (gh workflow run ci.yml --ref <tag> -f only=k8s-smoke), then re-run the failed jobs"
 }
 
+# The suites a release holds its commit to besides conformance and k8s-smoke,
+# named by ci.yml's `only` value, and each job of one with the step that runs
+# its tests (job<TAB>step); tests/release-auto.test.ts holds them to ci.yml.
+release_suites=(e2e quickstart workspace-quota)
+suite_jobs() {
+  case "$1" in
+    e2e)
+      for shard in 1 2 3; do
+        printf 'e2e (scenario %s/3)\tAlpha path against the compose stack\n' "$shard"
+      done
+      ;;
+    quickstart)
+      printf 'quickstart (docs/quickstart.md)\tdocs/quickstart.md\n'
+      printf 'quickstart (reference/api-guide.mdx)\treference/api-guide.mdx\n'
+      ;;
+    workspace-quota)
+      printf 'workspace-quota\tWorkspace suite against a quota-capable daemon\n'
+      ;;
+    *) fail "no suite '$1': one of ${release_suites[*]}" ;;
+  esac
+}
+
+# Every job of the suite passed its test step in one ci.yml push or manual run
+# of GITHUB_SHA. A main push that reused its tree's PR run ran none of them, so
+# that run proves nothing here: ci.yml's `changes` does not reuse for a release
+# push. Each job is judged by its newest attempt, read over every attempt as
+# k8s_smoke does.
+suite() {
+  local only="$1" sha="${GITHUB_SHA:?}" want ids id lines job step newest missing
+  want="$(suite_jobs "$only")"
+  ids="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100" \
+    --jq "[.workflow_runs[] | select(.head_sha == \"${sha}\" and (.event == \"push\" or .event == \"workflow_dispatch\")) | .id] | sort | reverse | .[]")" \
+    || fail "could not read the ci.yml runs of ${sha}"
+  for id in $ids; do
+    # attempt<TAB>job<TAB>conclusion<TAB>step, a line per passed step and one
+    # with no step, so a job none of whose steps passed still has an attempt.
+    lines="$(gh api --paginate "repos/${repo}/actions/runs/${id}/jobs?filter=all&per_page=30" \
+      --jq '.jobs[] | . as $job
+        | ("", ([.steps[]? | select(.conclusion == "success") | .name][]))
+        | "\($job.run_attempt // 1)\t\($job.name)\t\($job.conclusion // "none")\t\(.)"')" \
+      || fail "could not read the jobs of ci.yml run ${id}"
+    missing=""
+    while IFS=$'\t' read -r job step; do
+      newest="$(awk -F '\t' -v j="$job" '$2 == j && $1 > n { n = $1 } END { print n + 0 }' <<<"$lines")"
+      awk -F '\t' -v j="$job" -v s="$step" -v n="$newest" \
+        '$1 == n && $2 == j && $3 == "success" && $4 == s { ok = 1 } END { exit !ok }' <<<"$lines" \
+        || missing="${missing:+${missing}, }${job}"
+    done <<<"$want"
+    if [ -z "$missing" ]; then
+      echo "${only}: passed in ci.yml run ${id}"
+      return 0
+    fi
+    echo "ci.yml run ${id} did not pass: ${missing}"
+  done
+  fail "no ci.yml push or manual run of ${sha} passed ${only}; run ci.yml by hand with only=${only} on a ref at ${sha} (gh workflow run ci.yml --ref <tag or main> -f only=${only})"
+}
+
+# All of release_suites, each said; fails naming the ones with no pass.
+suites() {
+  local only failed=""
+  for only in "${release_suites[@]}"; do
+    (suite "$only") || failed="${failed:+${failed}, }${only}"
+  done
+  [ -z "$failed" ] || fail "${GITHUB_SHA} has no pass of: ${failed}"
+}
+
 tag() {
   local tag="${TAG:?}" sha="${GITHUB_SHA:?}" run="${GITHUB_RUN_ID:?}" obj peeled message
   message="$(printf '%s\n\nCreated by the Images run %s after the release approval' "$tag" "$run")"
@@ -352,10 +421,12 @@ case "${1:-}" in
   main-chain) main_chain ;;
   conformance) conformance ;;
   k8s-smoke) k8s_smoke ;;
+  suite) suite "${2:-}" ;;
+  suites) suites ;;
   free) free ;;
   tag) tag ;;
   *)
-    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|free|tag|image-version" >&2
+    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|suite <only>|suites|free|tag|image-version" >&2
     exit 2
     ;;
 esac
