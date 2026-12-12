@@ -126,22 +126,46 @@ export type Refusal = {
   class: number | null;
 };
 
-/** The latest `keep` refusals; `after(n)` gives the ones numbered past n, oldest first. */
-export function createRefusalLog(keep: number, now = () => new Date()) {
-  const kept: Refusal[] = [];
+/** One request the bucket let through, numbered as refusals are, with the tokens it took. */
+export type Admission = Refusal & {
+  input_tokens: number;
+  output_tokens: number;
+};
+
+/** The latest `keep` entries; `after(n)` gives the ones numbered past n, oldest first. */
+function createNumberedLog<T extends object>(keep: number, now: () => Date) {
+  const kept: ({ n: number; at: string } & T)[] = [];
   let count = 0;
   return {
-    add(specId: string | null, cls: number | null) {
+    add(entry: T) {
       count += 1;
-      kept.push({
-        n: count,
-        at: now().toISOString(),
-        spec_id: specId,
-        class: cls,
-      });
+      kept.push({ n: count, at: now().toISOString(), ...entry });
       if (kept.length > keep) kept.splice(0, kept.length - keep);
     },
-    after: (seen: number) => kept.filter((refusal) => refusal.n > seen),
+    after: (seen: number) => kept.filter((entry) => entry.n > seen),
+  };
+}
+
+export function createRefusalLog(keep: number, now = () => new Date()) {
+  const log = createNumberedLog<Omit<Refusal, "n" | "at">>(keep, now);
+  return {
+    add: (specId: string | null, cls: number | null) =>
+      log.add({ spec_id: specId, class: cls }),
+    after: log.after,
+  };
+}
+
+export function createAdmissionLog(keep: number, now = () => new Date()) {
+  const log = createNumberedLog<Omit<Admission, "n" | "at">>(keep, now);
+  return {
+    add: (specId: string | null, cost: RequestCost) =>
+      log.add({
+        spec_id: specId,
+        class: cost.class,
+        input_tokens: cost.input,
+        output_tokens: cost.output,
+      }),
+    after: log.after,
   };
 }
 
