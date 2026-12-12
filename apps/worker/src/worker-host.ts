@@ -535,25 +535,12 @@ export class WorkerHost {
         }
         if (plan !== undefined) this.startup.startAttachments();
         if (plan !== undefined && this.stopping === undefined) {
-          // A convenience file: the engine's prompt carries the same text.
-          // Raced with a stop like the other stages, so slow I/O cannot hold
-          // the shutdown back.
-          const placing = this.options.placeInstructions;
-          if (placing !== undefined) {
-            await this.untilStopped(
-              placing(claim, this.preparation.signal)
-                .then((placement) =>
-                  this.logger.info("worker.instruction_files.placed", {
-                    placement,
-                  }),
-                )
-                .catch((error: unknown) =>
-                  this.logger.warn("worker.instruction_files.not_placed", {
-                    reason: describe(error),
-                  }),
-                ),
-            );
-          }
+          await this.startup.placeInstructions(claim);
+        }
+        // Before the engine, so nothing the session runs hands a list in.
+        const listing = this.options.imagePackages;
+        if (plan !== undefined && this.stopping === undefined && listing) {
+          await this.untilStopped(listing(claim));
         }
         // Again: a stop can land while the files are being placed.
         if (plan !== undefined && this.stopping === undefined) {

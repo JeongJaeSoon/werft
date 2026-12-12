@@ -1381,7 +1381,7 @@ a0_sql "select r.root_kind, r.state, r.tokens as reserved, r.settled_tokens, a.o
 a0_sql "select origin, state, requester_kind, decision, decision_reason, answer_text, limit_reached, ended_at - created_at as took from conversation_turns where origin='m2'"
 a0_sql "select calls, tool_calls, thread_reads, refusal, expires_at <= now() as ended from conversation_turn_permits"
 ap_compose exec -T api bun -e 'const r = await fetch("http://fake-messages:4011/requests?spec=a1-turn"); console.log(JSON.stringify((await r.json()).map((x) => x.tools)))'
-ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn | tail -3 | jq -c '{event, outcome, reported}'
+ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn | tail -3 | jq -c '{event, outcome: .fields.outcome, reported: .fields.reported}'
 a1_effects
 ```
 

@@ -18,8 +18,8 @@ import type {
   ClaimTelemetry,
   FinalizeRequest,
   FinalizeResponse,
-  GitHubMcpTool,
   GitHubPackagesRegistry,
+  ImagePackagesRequest,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -66,7 +66,6 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
-  githubMcpToolNames,
   githubRefusalStatus,
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
@@ -189,6 +188,11 @@ import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
+import { earlierGitHubServers } from "./github-tool-additions.ts";
+import {
+  type ImagePackagesDeps,
+  imagePackagesCalls,
+} from "./image-packages-call.ts";
 import {
   appendNew,
   legacyConfigsFromRow,
@@ -533,65 +537,6 @@ function withRestoreSettingsNamedFor(
 }
 
 /**
- * The built-in `github` server's tools in the order sessions gained them: the
- * tools it had at migration 0270, which emptied `sessions` and with it every
- * earlier checkpoint, then one entry per change that added some. A
- * checkpoint's digest hashes the whole tool list, so one taken before an
- * addition matches only the list without that addition and every later one.
- * A new tool is appended here as its own entry.
- */
-export const GITHUB_TOOL_ADDITIONS: readonly (readonly GitHubMcpTool[])[] = [
-  [
-    "request_push",
-    "open_pull_request",
-    "get_push_request",
-    "update_pull_request",
-    "comment_pull_request",
-    "close_pull_request",
-    "reopen_pull_request",
-    "merge_pull_request",
-    "dispatch_workflow",
-    "get_workflow_run",
-    "rerun_workflow",
-    "submit_review",
-    "list_repositories",
-    "attach_repository",
-  ],
-  ["get_pull_request"],
-  ["get_ci_status"],
-];
-
-/** The server as it was before each addition it holds, newest first. */
-export function earlierGitHubServers(
-  server: ClaimedMcpServer,
-  additions: readonly (readonly GitHubMcpTool[])[] = GITHUB_TOOL_ADDITIONS,
-): ClaimedMcpServer[] {
-  const later = new Set<string>();
-  let held = server.tools.length;
-  return additions
-    .slice(1)
-    .reverse()
-    .flatMap((added) => {
-      for (const tool of githubMcpToolNames(added)) later.add(tool);
-      const earlier = (tools: readonly string[]) =>
-        tools.filter((tool) => !later.has(tool));
-      const tools = earlier(server.tools);
-      // An addition this server never held leaves the list of the one after.
-      if (tools.length === held) return [];
-      held = tools.length;
-      return [
-        {
-          ...server,
-          tools,
-          ...(server.trusted === undefined
-            ? {}
-            : { trusted: earlier(server.trusted) }),
-        },
-      ];
-    });
-}
-
-/**
  * The answer as the polling worker can parse it. A permission answer's
  * `remember` goes only to an image that keeps it bound to its giver
  * (`session_allow_check`): any other would hand the rule to its engine,
@@ -817,6 +762,8 @@ export function createWorkerGateway(deps: {
   // Absent, a worker fetches every attached repository at its branch tip,
   // and `/repository-pins` keeps nothing.
   repositoryPins?: RepositoryPinStore;
+  // Absent, no claim asks for its image's package list.
+  imagePackages?: ImagePackagesDeps;
   // Absent, no claim names a memory folder and `/memory-files` hands none:
   // every engine's own memory stays off.
   memory?: Pick<
@@ -2091,6 +2038,7 @@ export function createWorkerGateway(deps: {
     return { allowed: after.grant !== null };
   }
 
+  const imagePackages = imagePackagesCalls(deps.imagePackages);
   return {
     authenticate,
 
@@ -2143,6 +2091,7 @@ export function createWorkerGateway(deps: {
         nonceHash: hashWorkerToken(request.credential.nonce),
         executionId: request.execution_id,
         executionGeneration: request.execution_generation,
+        ...imagePackages.claimInput(request),
         ...(request.image_runtime === undefined
           ? {}
           : {
@@ -2368,6 +2317,7 @@ export function createWorkerGateway(deps: {
             },
             principal: { owner_scope: binding.ownerScope },
             egress_report: { kind: "egress_token", token: reportToken },
+            ...(await imagePackages.wanted(request)),
             restore: binding.restore,
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
@@ -3724,6 +3674,11 @@ export function createWorkerGateway(deps: {
         })),
       };
     },
+
+    imagePackages: (
+      principal: WorkerPrincipal,
+      request: ImagePackagesRequest,
+    ) => imagePackages.keep(requireScope(principal, request), request),
 
     // The committed checkpoint as a download list, or the reason there is
     // none the worker may resume from. Fenced like every post-claim call: a

@@ -16,9 +16,6 @@ export const SESSION_COST_LIMIT_USD_MAX = 1_000_000;
 export const SESSION_ARCHIVE_AFTER_DAYS_MIN = 30;
 export const SESSION_ARCHIVE_AFTER_DAYS_MAX = 3650;
 
-/** The default of `judgment_buffer_limit_per_channel`, which nothing enforces. */
-export const JUDGMENT_BUFFER_LIMIT_PER_CHANNEL = 100;
-
 /** Per api process and minute, for each Slack events limit. */
 export const SLACK_EVENTS_PER_MINUTE_MAX = 100_000;
 const slackEventsPerMinute = z
@@ -49,7 +46,7 @@ export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
 export const TURN_YIELD_ENABLED_DEFAULT = true;
 /** Read by nothing; kept with its key for two releases. */
 export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
-/** The model calls conversations hold at once over the installation. */
+/** Read by nothing; kept with its key until the contract drops it. */
 export const CONVERSATION_CELLS_DEFAULT = 8;
 
 /**
@@ -64,16 +61,6 @@ export const INSTALLATION_CONFIG = {
     env: "PENDING_REQUEST_TTL_SEC",
     schema: z.number().int().min(1).max(PENDING_REQUEST_TTL_SEC_MAX),
     default: 1800,
-  },
-  /**
-   * Taken and saved, and enforced nowhere: a session queues every input it
-   * is given. Kept for the clients that still send or read it; the next
-   * release drops it.
-   */
-  queued_input_limit_per_session: {
-    env: "QUEUED_INPUT_LIMIT_PER_SESSION",
-    schema: z.number().int().min(1).max(100_000),
-    default: 20,
   },
   /** Retained input bytes across the installation; the next input answers 413. */
   storage_limit_bytes: {
@@ -175,15 +162,6 @@ export const INSTALLATION_CONFIG = {
       .min(CHECKPOINT_WORKSPACE_LIMIT_BYTES_MIN)
       .max(CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX),
     default: CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-  },
-  /**
-   * Taken and saved, and enforced nowhere: a channel's held unmentioned
-   * messages wait for their judgment however many there are. Kept for the
-   * clients that still send or read it; the next release drops it.
-   */
-  judgment_buffer_limit_per_channel: {
-    schema: z.number().int().min(1).max(100_000),
-    default: JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   },
   /**
    * A permission or question unanswered this long parks its turn and frees
@@ -310,12 +288,11 @@ export const INSTALLATION_CONFIG = {
     default: TURN_YIELD_AFTER_SEC_DEFAULT,
   },
   /**
-   * How many conversation turns and judgments run at once over the whole
-   * installation. Any of them may take a free cell; while they run short, a
-   * turn a person called takes the next one first.
-   *
-   * Called `conversation_slots` before: the settings source reads a row saved
-   * under that key while this key has none.
+   * Read by nothing: how many turns run at once is the conversation runtime's
+   * to say by its memory, and M1 judgments wait only in the egress proxy's
+   * line and the provider's. A save is taken and changes nothing. The key
+   * leaves the contract in the next release; its stored value follows the
+   * two-release rule.
    */
   conversation_cells: {
     schema: z.number().int().min(2).max(1024),
@@ -400,9 +377,6 @@ export const sessionArchiveStatusSchema = z
 export const installationConfigEntriesSchema = z
   .object({
     pending_request_ttl_sec: entrySchema(rule("pending_request_ttl_sec")),
-    queued_input_limit_per_session: entrySchema(
-      rule("queued_input_limit_per_session"),
-    ),
     storage_limit_bytes: entrySchema(rule("storage_limit_bytes")),
     session_cost_limit_usd: entrySchema(rule("session_cost_limit_usd")),
     session_token_limit: entrySchema(rule("session_token_limit")),
@@ -413,9 +387,6 @@ export const installationConfigEntriesSchema = z
     session_archive_dry_run: entrySchema(rule("session_archive_dry_run")),
     workspace_stopped_ttl_sec: entrySchema(rule("workspace_stopped_ttl_sec")),
     workspace_paused_ttl_sec: entrySchema(rule("workspace_paused_ttl_sec")),
-    judgment_buffer_limit_per_channel: entrySchema(
-      rule("judgment_buffer_limit_per_channel"),
-    ),
     pending_request_park_after_sec: entrySchema(
       rule("pending_request_park_after_sec"),
     ),
@@ -454,10 +425,9 @@ export const installationConfigSchema = installationConfigEntriesSchema
     session_archive: sessionArchiveStatusSchema,
     /**
      * How many turns the conversation runtime runs at once, worked out from
-     * its memory, as it last said when asking for a turn: conversation cells
-     * past it are used by judgments alone. Null when no runtime ever asked,
-     * or the last one is older than this field; absent from an API older
-     * than it.
+     * its memory, as it last said when asking for a turn. Null when no
+     * runtime ever asked, or the last one is older than this field; absent
+     * from an API older than it.
      */
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
     /** When the runtime last asked; null when none ever did. */
@@ -469,9 +439,6 @@ export const installationConfigSchema = installationConfigEntriesSchema
 export const updateInstallationConfigRequestSchema = z
   .object({
     pending_request_ttl_sec: rule("pending_request_ttl_sec").optional(),
-    queued_input_limit_per_session: rule(
-      "queued_input_limit_per_session",
-    ).optional(),
     storage_limit_bytes: rule("storage_limit_bytes").optional(),
     session_cost_limit_usd: rule("session_cost_limit_usd").optional(),
     session_token_limit: rule("session_token_limit").optional(),
@@ -482,9 +449,6 @@ export const updateInstallationConfigRequestSchema = z
     session_archive_dry_run: rule("session_archive_dry_run").optional(),
     workspace_stopped_ttl_sec: rule("workspace_stopped_ttl_sec").optional(),
     workspace_paused_ttl_sec: rule("workspace_paused_ttl_sec").optional(),
-    judgment_buffer_limit_per_channel: rule(
-      "judgment_buffer_limit_per_channel",
-    ).optional(),
     pending_request_park_after_sec: rule(
       "pending_request_park_after_sec",
     ).optional(),

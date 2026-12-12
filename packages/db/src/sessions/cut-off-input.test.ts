@@ -56,7 +56,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const PREPENDED = `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nsecond input`;
 
 let client: PGlite;

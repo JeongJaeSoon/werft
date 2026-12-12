@@ -223,6 +223,7 @@ domains:
       - infra/
       - scripts/d2-gate/
       - scripts/dev/
+      - scripts/image-packages.
       - scripts/lib/
       - scripts/test-ops.sh
       - scripts/third-party-notices.
@@ -501,6 +502,7 @@ domains:
       - tests/docs-workspace-policy.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.
+      - tests/log-shape.
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.

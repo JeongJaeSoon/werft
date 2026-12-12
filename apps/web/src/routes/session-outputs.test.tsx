@@ -422,7 +422,6 @@ describe("the session's GitHub pull requests", () => {
     },
     budget_exceeded: false,
     queued_input_count: 0,
-    queued_input_limit: 10,
     opening_turn: null,
   };
   function pulled(

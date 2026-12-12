@@ -101,6 +101,7 @@ function harness(
     checkpoints?: WorkerCheckpointPort;
     engines?: EngineExitWatch;
     gateway?: FakeWorkerGateway;
+    imagePackages?: WorkerHostOptions["imagePackages"];
     imageRuntime?: ImageRuntime;
     logger?: WorkerLogger;
     placeInstructions?: WorkerHostOptions["placeInstructions"];
@@ -158,6 +159,9 @@ function harness(
     ...(overrides.placeInstructions === undefined
       ? {}
       : { placeInstructions: overrides.placeInstructions }),
+    ...(overrides.imagePackages === undefined
+      ? {}
+      : { imagePackages: overrides.imagePackages }),
   });
   return {
     budgets,
@@ -940,6 +944,42 @@ describe("WorkerHost turn loop", () => {
 
     expect(order).toEqual(["prepare", "place", "start"]);
     expect(warnings).toContain("worker.instruction_files.not_placed");
+    expect(summary.outcome).toBe("idle");
+  });
+
+  test("hands the image's package list in under the claim before the engine starts", async () => {
+    const order: string[] = [];
+    const claims: string[] = [];
+    const attemptId = `att_${crypto.randomUUID()}`;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: assistantMessage("hi") },
+        { type: "emit", message: resultMessage(uuidForTurn(1)) },
+        { type: "await-input" },
+      ],
+      {
+        gateway: new FakeWorkerGateway({ attemptId }),
+        imagePackages: async (claim) => {
+          order.push("list");
+          claims.push(claim.attempt_id);
+        },
+        placeInstructions: async () => {
+          order.push("place");
+          return "placed";
+        },
+        wrap: (run) => {
+          order.push("start");
+          return run;
+        },
+      },
+    );
+    gateway.enqueue("hello");
+
+    const summary = await host.runLoop();
+
+    expect(order).toEqual(["place", "list", "start"]);
+    expect(claims).toEqual([attemptId]);
     expect(summary.outcome).toBe("idle");
   });
 

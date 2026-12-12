@@ -144,7 +144,6 @@ const BOT_CREDENTIAL = `bot-${randomBytes(12).toString("hex")}`;
 const MANAGERS = ["admin"] as const;
 const ENVIRONMENT = {
   EXECUTION_SLOT_LIMIT: "10",
-  QUEUED_INPUT_LIMIT_PER_SESSION: "20",
   SESSION_COST_LIMIT_USD: "25",
   STORAGE_LIMIT_BYTES: "1073741824",
   CONSOLE_ORIGIN: CONSOLE,
@@ -9209,7 +9208,8 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         .where(
           and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)),
         );
-      await endTurn(sessionId, sequence, "completed", [[text("ok")]]);
+      // The reply differs per turn so the bot talk is no same shape three times.
+      await endTurn(sessionId, sequence, "completed", [[text(`ok ${n}`)]]);
     };
     slack.users.set("UOTHERBOT", { isBot: true });
     await daysPass(sessionId, 15);

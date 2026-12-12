@@ -195,7 +195,7 @@ describe("a turn's context and timing", () => {
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
       message: "second input",
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
     });
     expect(appended.outcome).toBe("accepted");
     await pinTimes(worker, {
