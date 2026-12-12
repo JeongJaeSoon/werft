@@ -16,7 +16,7 @@ Werft は設定するまで OpenTelemetry トレースをエクスポートし�
 | コストと token | `GET /v1/sessions/{id}/usage`([状態とライフサイクル](/sessions/lifecycle#使用量)) |
 | サーバーの状態 | `GET /readyz`、API·worker の stdout JSON ログ |
 
-イベントは DB に保存された正本である。エンジンのメッセージのうち秘密に見える値は、保存前に `[REDACTED]` に伏せられる。イベントを読めるのは、`sessions:read` を持ち、そのセッションを閲覧できる主体だけである。
+イベントは DB に保存された正本である。エンジンのメッセージのうち秘密に見える値は、保存前にログと同じ規則で `[REDACTED]` に伏せられる。変わるのはその値だけで、前後の文は残る。イベントを読めるのは、`sessions:read` を持ち、そのセッションを閲覧できる主体だけである。
 
 ```bash
 curl -sS -w '\n' "$API/readyz"

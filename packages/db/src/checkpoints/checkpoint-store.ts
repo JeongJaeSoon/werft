@@ -42,6 +42,7 @@ import {
   CHECKPOINT_OBJECTS_LOST_REASON,
   hasRestorePoint,
   holdForLostCheckpoints,
+  parentRevisionOf,
   readCheckpointPointer,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -465,6 +466,26 @@ export function createPostgresCheckpointStore(
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
+    },
+
+    async checkpointBasis(fence) {
+      const [session] = await db
+        .select({
+          checkpointFallbackRevision: sessions.checkpointFallbackRevision,
+          checkpointRestoreAttemptId: sessions.checkpointRestoreAttemptId,
+          checkpointRevision: sessions.checkpointRevision,
+          contextResetCheckpointRevision:
+            sessions.contextResetCheckpointRevision,
+          repositoryMode: sessions.repositoryMode,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, fence.sessionId))
+        .limit(1);
+      if (session === undefined) return null;
+      return {
+        parentRevision: parentRevisionOf(session, fence.attemptId),
+        repository: session.repositoryMode === "repository",
+      };
     },
 
     async listCheckpoints(

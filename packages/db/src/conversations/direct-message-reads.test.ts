@@ -27,6 +27,7 @@ import { sessionVisibleTo } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
@@ -1034,6 +1035,32 @@ describe("a topic started in Slack that no conversation turn took", () => {
       (await readTopic(c, open))?.topic.task_session_id,
       (await readTopic(c, invisible))?.topic.task_session_id,
     ]).toEqual([mine, null]);
+  });
+
+  test("names no task session the cleanup of unused sessions hid, until it is restored", async () => {
+    const c = await dm();
+    const t = await topic(c, { second: 40, thread: THREAD });
+    const session = await dmSession();
+    await taskLink(session);
+    const named = async () => [
+      (await list(c)).items[0]?.task_session_id,
+      (await readTopic(c, t))?.topic.task_session_id,
+    ];
+    expect(await named()).toEqual([session, session]);
+    for (const state of ["deleted", "purging", "purged"] as const) {
+      await seedSessionCleanup(db, {
+        sessionId: session,
+        workspaceId: WORKSPACE,
+        state,
+      });
+      expect(await named(), state).toEqual([null, null]);
+    }
+    await seedSessionCleanup(db, {
+      sessionId: session,
+      workspaceId: WORKSPACE,
+      state: "restored",
+    });
+    expect(await named()).toEqual([session, session]);
   });
 });
 
