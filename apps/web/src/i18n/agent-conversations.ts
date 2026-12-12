@@ -101,8 +101,6 @@ export const agentConversationsKo = {
     "올릴 스레드가 없어 내지 않음",
   "agent.conversations.proposal.state.open": "열려 있음",
   "agent.conversations.proposal.state.withdrawn": "원문이 지워져 거둠",
-  "agent.conversations.proposal.state.withdrawn_unrecorded":
-    "까닭 기록 없음(이전 판)",
   "agent.conversations.proposal.result.started": "시작됨",
   "agent.conversations.proposal.result.ignored": "무시됨",
   "agent.conversations.proposal.result.expired": "만료됨",
@@ -225,8 +223,6 @@ export const agentConversationsEn: Record<
   "agent.conversations.proposal.state.open": "Open",
   "agent.conversations.proposal.state.withdrawn":
     "Withdrawn: its message was deleted",
-  "agent.conversations.proposal.state.withdrawn_unrecorded":
-    "No reason recorded (earlier version)",
   "agent.conversations.proposal.result.started": "Started",
   "agent.conversations.proposal.result.ignored": "Ignored",
   "agent.conversations.proposal.result.expired": "Expired",
@@ -349,8 +345,6 @@ export const agentConversationsJa: Record<
     "投稿するスレッドがないため出さず",
   "agent.conversations.proposal.state.open": "受付中",
   "agent.conversations.proposal.state.withdrawn": "元の投稿が削除され取り下げ",
-  "agent.conversations.proposal.state.withdrawn_unrecorded":
-    "理由の記録なし（以前の版）",
   "agent.conversations.proposal.result.started": "開始済み",
   "agent.conversations.proposal.result.ignored": "無視",
   "agent.conversations.proposal.result.expired": "期限切れ",
