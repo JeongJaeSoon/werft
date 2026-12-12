@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   flowEn,
   flowJa,
@@ -13,6 +14,7 @@ import {
 } from "@werft-ai/react";
 import {
   ERROR_GUIDANCE,
+  ERROR_GUIDANCE_BY_LOCALE,
   RECEIPT_OPERATION_LABEL,
 } from "@werft-ai/react/components";
 import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
@@ -648,8 +650,20 @@ describe("i18n", () => {
 
   test("an error code without its own words falls back to the neutral one", () => {
     expect(errorKey("RATE_LIMITED")).toBe("error.RATE_LIMITED");
-    expect(errorKey("SESSION_CLOSED")).toBe("error.UNKNOWN");
+    expect(errorKey("NOT_A_SERVER_CODE")).toBe("error.UNKNOWN");
     expect(errorKey("__proto__")).toBe("error.UNKNOWN");
+  });
+
+  test("every API error code reads as the guidance table says, in every locale", () => {
+    for (const locale of LOCALES) {
+      const guidance = ERROR_GUIDANCE_BY_LOCALE[locale];
+      for (const code of Object.keys(guidance) as ApiErrorCode[]) {
+        expect([locale, translate(locale, errorKey(code))]).toEqual([
+          locale,
+          guidance[code],
+        ]);
+      }
+    }
   });
 
   describe("initial locale", () => {
