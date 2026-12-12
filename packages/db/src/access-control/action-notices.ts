@@ -163,11 +163,11 @@ export async function sessionNoticeThread(
       channelId: sessionLinks.channelId,
       threadTs: sessionLinks.threadId,
       locale: noticeLocale(
-        releaseOfSession(expression(sql`${sessionLinks.sessionId}`)),
+        releaseOfSession(expression(sql`"session_links"."session_id"`)),
         sql`(
           SELECT su.locale FROM users su
           WHERE su.id = coalesce(
-            ${firstTurnActor(expression(sql`${sessionLinks.sessionId}`))},
+            ${firstTurnActor(expression(sql`"session_links"."session_id"`))},
             ${sessionLinks.createdBy}
           )
         )`,

@@ -98,6 +98,7 @@ import {
   budgetRefusalOfTurn,
   capacityWaitMark,
   closedReasonMark,
+  type Expression,
   executionsJoined,
   expression,
   firstAnswerableTurn,
@@ -256,23 +257,22 @@ const owesInstruction = (
 };
 
 // The language the agent answers in, as its worker is told: its release's fixed
-// response language, else, following the user, the thread's: that of whoever
-// started the session (its first turn's actor), else the person whose message
-// opened the link. What the work itself says in its thread reads it, and so do
-// the turn's notices. The link's session and creator are named by its alias.
-const threadLocale = (sessionId: SQL, createdBy: SQL) =>
+// response language, else, following the user, the thread's: whoever started
+// the session (its first turn's actor), else whose message opened the link.
+// What the work says in its thread reads it, and so do the turn's notices.
+const threadLocale = (sessionId: Expression, createdBy: SQL) =>
   noticeLocale(
-    releaseOfSession(expression(sessionId)),
+    releaseOfSession(sessionId),
     sql<UserLocale | null>`(
   SELECT su.locale FROM users su
   WHERE su.id = coalesce(
-    ${firstTurnActor(expression(sessionId))},
+    ${firstTurnActor(sessionId)},
     ${createdBy}
   )
 )`,
   );
 const workLocale = threadLocale(
-  sql`"session_links"."session_id"`,
+  expression(sql`"session_links"."session_id"`),
   sql`${sessionLinks.createdBy}`,
 );
 
@@ -1503,7 +1503,7 @@ export function createPostgresSlackOutboxStore(
         SELECT l.id AS session_link_id, s.id AS session_id,
           l.workspace_id, l.agent_id, a.id AS slack_app_id,
           l.installation_id, l.channel_id, l.thread_id AS thread_ts,
-          ${threadLocale(sql`l.session_id`, sql`l.created_by`)} AS locale,
+          ${threadLocale(expression(sql`l.session_id`), sql`l.created_by`)} AS locale,
           tt.id AS turn_row_id, tt.sequence AS turn_id, tt.sources,
           tt.attempt_id, la.external_user_id AS requester_slack_user_id,
           r.id AS result_id, r.source_sequence AS result_sequence,
