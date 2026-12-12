@@ -13,7 +13,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   BOOTSTRAP_DONE:
     "이미 첫 어드민이 만들어져 있습니다 — 로그인 화면으로 가세요.",
   NOT_FOUND: "대상을 찾을 수 없습니다 — 목록에서 다시 여세요.",
-  PAYLOAD_TOO_LARGE: "내용이 너무 큽니다 — 나눠서 보내세요.",
+  PAYLOAD_TOO_LARGE: "입력이 너무 깁니다 — 줄여서 다시 보내세요.",
   REQUEST_TIMEOUT:
     "전송이 제때 끝나지 않았습니다 — 연결을 확인하고 다시 보내세요.",
   UNSUPPORTED_CAPABILITY:
@@ -26,7 +26,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   WORKSPACE_QUOTA_EXCEEDED:
     "작업 공간 한도를 넘었습니다 — 파일을 정리해 사용량을 줄인 뒤 다시 시도하세요.",
   INTERNAL_ERROR: "서버에서 처리하지 못했습니다 — 잠시 뒤 다시 시도하세요.",
-  REVISION_CONFLICT: "다른 사람이 먼저 바꿨습니다 — 최신 내용을 확인하세요.",
+  REVISION_CONFLICT: "다른 곳에서 먼저 바꿨습니다 — 다시 불러온 뒤 시도하세요.",
   IDEMPOTENCY_CONFLICT:
     "같은 요청이 이미 접수됐습니다 — 접수 결과를 확인하세요.",
   REQUEST_EXPIRED: "요청이 만료됐습니다 — 다시 요청하세요.",
@@ -55,7 +55,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   WORKER_OWNERSHIP_LOST:
     "작업이 중간에 끊겼습니다 — 마지막 저장 지점 뒤에 한 일을 확인한 뒤 새 메시지로 이어 가세요.",
   LOGIN_LINK_REQUIRED:
-    "이 이메일로 만든 계정이 이미 있습니다 — 기존 계정으로 로그인한 뒤 설정에서 Google을 연결하세요.",
+    "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인하거나 어드민에게 요청하세요.",
   TAKEOVER_REQUIRED:
     "요청한 분이 떠나 어드민이 이어받을 때까지 멈춥니다 — 워크스페이스 어드민에게 인수를 요청하세요.",
   SOURCE_DELETED:
@@ -88,7 +88,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   ACCOUNT_DISABLED:
     "계정이 정지된 사람입니다 — 계정 정지를 먼저 풀어야 역할을 바꾸거나 다시 활성화할 수 있습니다.",
   RELEASE_SPEC_UNAVAILABLE:
-    "릴리스의 연결이 꺼졌거나 그 모델이 연결 목록에서 빠졌습니다 — 쓸 수 있는 연결과 모델로 다시 release한 뒤 활성화하세요.",
+    "릴리스의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 쓸 수 있는 연결과 모델로 다시 릴리스하세요.",
   ALREADY_EXISTS: "같은 이름이 이미 있습니다 — 다른 slug를 고르세요.",
   CATALOG_MISMATCH:
     "이 세션의 연결·모델·저장소가 더 이상 카탈로그에 없어 입력이 처리되지 않았습니다 — 운영자가 카탈로그를 되돌린 뒤 다시 보내세요.",
@@ -147,7 +147,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "저장하려면 읽은 버전이 필요합니다 — 새로 고친 뒤 다시 시도하세요.",
   CONFIG_TOKEN_INVALID:
     "Slack App Configuration Token을 쓸 수 없습니다 — 어드민이 새 token을 붙여 넣으세요.",
-  SLACK_APP_CREATING: "Slack 앱을 만드는 중입니다 — 잠시 뒤 다시 확인하세요.",
+  SLACK_APP_CREATING: "Slack 앱을 만드는 중입니다 — 잠시 뒤 다시 시도하세요.",
   SLACK_APP_GONE:
     "Slack에 이 앱이 없습니다 — Slack 탭에서 앱을 삭제하고 다시 설치하세요.",
   SLACK_LINK_NOT_CONFIGURED:
@@ -172,7 +172,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   FORBIDDEN: "You don't have permission — ask an admin.",
   BOOTSTRAP_DONE: "A first admin already exists — go to the sign-in page.",
   NOT_FOUND: "It can't be found — open it again from the list.",
-  PAYLOAD_TOO_LARGE: "The content is too large — send it in parts.",
+  PAYLOAD_TOO_LARGE: "The input is too long — shorten it and try again.",
   REQUEST_TIMEOUT:
     "The request didn't finish in time — check your connection and send it again.",
   UNSUPPORTED_CAPABILITY:
@@ -185,7 +185,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   WORKSPACE_QUOTA_EXCEEDED:
     "The workspace exceeded its quota — remove files to reduce usage, then try again.",
   INTERNAL_ERROR: "The server couldn't handle it — try again shortly.",
-  REVISION_CONFLICT: "Someone changed it first — check the latest version.",
+  REVISION_CONFLICT: "Someone changed this first — reload and try again.",
   IDEMPOTENCY_CONFLICT:
     "The same request was already received — check its result.",
   REQUEST_EXPIRED: "The request has expired — make it again.",
@@ -214,7 +214,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   WORKER_OWNERSHIP_LOST:
     "The work was cut off partway — check what it did after the last save point, then send a new message to continue.",
   LOGIN_LINK_REQUIRED:
-    "An account with this email already exists — sign in with it, then connect Google in settings.",
+    "This provider account can't be connected to the console account with the same email — log in the way you used to, or ask an admin.",
   TAKEOVER_REQUIRED:
     "The requester has left, so this waits until an admin takes it over — ask a workspace admin or admin to take it over.",
   SOURCE_DELETED:
@@ -248,7 +248,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   ACCOUNT_DISABLED:
     "This person's account is suspended — lift the suspension before changing their role or reactivating them.",
   RELEASE_SPEC_UNAVAILABLE:
-    "This release's connection was disabled or its model left the connection's list — release again on an available connection and model, then activate it.",
+    "The release's model connection was disabled or its model left the connection. Release again on a usable connection and model.",
   ALREADY_EXISTS: "That name is already taken — pick another slug.",
   CATALOG_MISMATCH:
     "This session's connection, model or repository is no longer in the catalog, so the input wasn't processed — send it again after an operator restores the catalog.",
@@ -308,7 +308,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "Saving needs the version you read — refresh and try again.",
   CONFIG_TOKEN_INVALID:
     "The Slack App Configuration Token can't be used — an admin should paste a new token.",
-  SLACK_APP_CREATING: "The Slack app is being created — check again shortly.",
+  SLACK_APP_CREATING: "The Slack app is being created — try again shortly.",
   SLACK_APP_GONE:
     "Slack no longer has this app — delete it on the Slack tab and install again.",
   SLACK_LINK_NOT_CONFIGURED:
@@ -339,7 +339,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   BOOTSTRAP_DONE:
     "アドミンはすでに作成されています — ログイン画面に進んでください。",
   NOT_FOUND: "対象が見つかりません — 一覧から開き直してください。",
-  PAYLOAD_TOO_LARGE: "内容が大きすぎます — 分けて送ってください。",
+  PAYLOAD_TOO_LARGE:
+    "入力内容が長すぎます。短くしてからもう一度お試しください。",
   REQUEST_TIMEOUT:
     "送信が時間内に終わりませんでした — 接続を確認して、もう一度送ってください。",
   UNSUPPORTED_CAPABILITY:
@@ -355,7 +356,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   INTERNAL_ERROR:
     "サーバーで処理できませんでした — しばらくしてからもう一度お試しください。",
   REVISION_CONFLICT:
-    "他の人が先に変更しました — 最新の内容を確認してください。",
+    "ほかの人が先に変更しました。再読み込みしてから、もう一度お試しください。",
   IDEMPOTENCY_CONFLICT:
     "同じリクエストがすでに受け付けられています — 受付結果を確認してください。",
   REQUEST_EXPIRED:
@@ -392,7 +393,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   WORKER_OWNERSHIP_LOST:
     "作業が途中で途切れました — 最後の保存地点より後に行ったことを確認してから、新しいメッセージで続けてください。",
   LOGIN_LINK_REQUIRED:
-    "このメールアドレスのアカウントがすでにあります — 既存のアカウントでログインし、設定で Google を連携してください。",
+    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で接続できません。そのアカウントで使っていた方法でログインするか、アドミンに依頼してください。",
   TAKEOVER_REQUIRED:
     "依頼者が離れたため、アドミンが引き継ぐまで止まります — ワークスペースのアドミンに引き継ぎを依頼してください。",
   SOURCE_DELETED:
@@ -425,7 +426,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   ACCOUNT_DISABLED:
     "アカウントが停止されている人です — 先にアカウント停止を解除しないと、ロールの変更や再有効化はできません。",
   RELEASE_SPEC_UNAVAILABLE:
-    "この release の接続が無効になったか、そのモデルが接続の一覧から外れました — 使える接続とモデルで release し直してから有効化してください。",
+    "リリースのモデル接続が無効になったか、そのモデルが接続から外れました。使える接続とモデルでリリースし直してください。",
   ALREADY_EXISTS: "同じ名前がすでにあります — 別の slug を選んでください。",
   CATALOG_MISMATCH:
     "このセッションの接続・モデル・リポジトリがカタログになくなったため、入力は処理されませんでした — 運用者がカタログを戻してから、もう一度送ってください。",
@@ -488,7 +489,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   CONFIG_TOKEN_INVALID:
     "Slack App Configuration Token を使えません — アドミンが新しい token を貼り付けてください。",
   SLACK_APP_CREATING:
-    "Slack アプリを作成しています — しばらくしてからもう一度確認してください。",
+    "Slack アプリを作成中です。しばらくしてから、もう一度お試しください。",
   SLACK_APP_GONE:
     "Slack にこのアプリがありません — Slack タブでアプリを削除し、もう一度インストールしてください。",
   SLACK_LINK_NOT_CONFIGURED:

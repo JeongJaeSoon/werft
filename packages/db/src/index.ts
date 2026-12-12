@@ -1,12 +1,14 @@
 import type { SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
+import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
+import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
@@ -180,6 +182,7 @@ export * from "./schema.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
+export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
@@ -455,6 +458,12 @@ export const createPostgresSchedulerStore = (
 /** The pull request drain: an opened PR the thread already heard of is updated. */
 export const createPostgresPullRequestDrain = (db: Database) =>
   createPullRequestDrainWith(db, { noticeSent });
+
+/** The reconciler's settle of unknown reservations whose call can no longer run. */
+export const settleDeadUnknownBudget = (
+  db: Database,
+  input: Parameters<typeof settleDeadUnknownBudgetWith>[2],
+) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
 
 export * from "./agents/dm-enabled.ts";
 export * from "./sessions/repository-attachments.ts";

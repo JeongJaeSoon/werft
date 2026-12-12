@@ -139,6 +139,26 @@ describe("judgment requests on the judgment route", () => {
     ).rejects.toMatchObject({ status: 503, code: "BACKEND_UNAVAILABLE" });
   });
 
+  test("a judge out of reach is no outage that asking again mends", async () => {
+    for (const unreachable of [
+      harness({ authorized: { ...OK, connectionId: null } }),
+      harness({ upstream: null }),
+      harness({ upstream: async () => null }),
+    ]) {
+      await expect(
+        unreachable.instance.authorizeJudgmentEgress({
+          token: "wej_judgment-call",
+        }),
+      ).rejects.toMatchObject({
+        status: 503,
+        code: "BACKEND_UNAVAILABLE",
+        message: "No judge is reachable for this workspace",
+        retryable: false,
+        reasonCode: "judge_unavailable",
+      });
+    }
+  });
+
   test("a judgment token is no session egress token on any session route", async () => {
     const { instance, asked } = harness();
     for (const purpose of ["provider", "repository"] as const) {

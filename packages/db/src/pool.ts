@@ -308,9 +308,9 @@ export function lookupEveryTimeStream(): LookupEveryTimeSocket {
 // takes less.
 export const DEFAULT_POOL_MAX = 10;
 
-// The scheduler, reconciler and slack roles run their passes one statement
-// at a time; the scheduler holds one more client for its pass lock. The rest
-// is headroom, not concurrency they use.
+// The reconciler and slack roles run their passes one statement at a time.
+// The rest is headroom, not concurrency they use. The scheduler sizes its own:
+// its starts at the provider run side by side.
 export const SEQUENTIAL_ROLE_POOL_MAX = 4;
 
 // A heartbeat stuck behind another transaction's session row would spend the

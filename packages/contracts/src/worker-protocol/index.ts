@@ -261,18 +261,17 @@ export function repositoryInstructionsOn(
     : settings.claude_md;
 }
 
-// Everything the engine needs beyond the identity in `runtime`: resolved by
-// the server from the spec the session was created with. The provider
-// key does not ride here: the egress proxy injects it, and what the
-// worker holds is a token that is worthless off the worker network and dies
-// with the attempt. That token is still a secret for as long as it lives, so
-// nothing here may reach an event, a manifest or a log.
-// The remote MCP server the session's agent release names. Like the
-// provider, `endpoint` is the upstream the proxy calls, named for the
-// checkpoint fingerprint, and `binding` is what the token was issued
+// Everything the engine needs beyond the identity in `runtime`: resolved by the
+// server from the spec the session was created with. The provider key does not
+// ride here: the egress proxy injects it, and what the worker holds is a token
+// that is worthless off the worker network and dies with the attempt. That
+// token is still a secret for as long as it lives, so nothing here may reach an
+// event, a manifest or a log. The remote MCP server the session's agent release
+// names. Like the provider, `endpoint` is the upstream the proxy calls, named
+// for the checkpoint fingerprint, and `binding` is what the token was issued
 // against (server, URL and credential name), which the fingerprint names in
-// place of the token. The worker calls the proxy's `/mcp/<name>` route from
-// its own process and never hands the token to the engine.
+// place of the token. The worker calls the proxy's `/mcp/<name>` route from its
+// own process and never hands the token to the engine.
 //
 // Absent when the release names none: a worker built before the field refuses
 // unknown keys, which is the right answer from a worker that could not call it.
@@ -470,10 +469,9 @@ export const runtimeConfigSchema = z
     // Absent for a session created without it (revision 0), so its claims
     // and fingerprints stay what they were.
     platform_prompt: platformPromptSchema.optional(),
-    // The user variables the session's engine process starts with. Only sent
-    // to a worker that announced `user_env`, and absent when there are none,
-    // so a session without variables claims exactly as before. Not part of
-    // any fingerprint: changing a value must not break a running session.
+    // Retired user variables: this server never sends it. Kept so a worker
+    // takes an older server's claim that still carries it, and drops it
+    // unread. Remove in the next release.
     env: runtimeEnvSchema.optional(),
     // In the strict claim config, so a worker that does not know the field
     // refuses the claim instead of running without a required bundle.
@@ -651,6 +649,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
+  // When this attempt's launch was reserved and claimed; older workers drop it.
+  launched_at: timestampSchema.optional(),
+  claimed_at: timestampSchema.optional(),
   // The session's agent has a memory folder for this attempt to lay out
   // (`/memory-files`). Only for a worker that announced `agent_memory`, and
   // absent while the agent's memory is off or from an older API: the engine's
@@ -707,12 +708,11 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // one checkpoint may pin of the workspace. Absent from an older API; the
   // worker then holds to the setting's default.
   checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
-  // The answers the turn this attempt resumes was parked on, as allows it
-  // may apply once each: a permission request of that turn whose tool and
-  // input hash match a grant is answered allow_once without asking, and the
-  // grant is spent. `request_id` is the parked request the grant answers.
-  // Absent when there are none; a worker older than the field drops it and
-  // asks again.
+  // The answers the turn this attempt resumes was parked on, as allows it may
+  // apply once each: a permission request of that turn whose tool and input
+  // hash match a grant is answered allow_once without asking, and the grant is
+  // spent. `request_id` is the parked request the grant answers. Absent when
+  // there are none; a worker older than the field drops it and asks again.
   grants: z.array(permissionGrantSchema).min(1).optional(),
   // What the platform's commit-msg hook adds to each commit the session
   // makes, read fresh at every claim: the starter's GitHub co-author when
@@ -787,6 +787,8 @@ export const nextInputResponseSchema = z.object({
         .string()
         .regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/)
         .optional(),
+      // When the turn was queued: on its first hand-out only, absent before.
+      queued_at: timestampSchema.optional(),
       // How much content this turn's spans may carry, read again every turn
       // because the workspace can change it between turns. Never above the
       // installation's ceiling. Absent while tracing is off and from a
@@ -1371,25 +1373,24 @@ export const memoryHarvestRequestSchema = workerScopeSchema
   })
   .strict();
 // Refused whole, or each file's outcome: taken as the folder's current
-// revision, held for a person, deleted, already so, or refused. A file
-// another session changed since this one's copy was laid out is merged line
-// by line: `body` is the merged file when it differs from what was handed
-// in, and `unmerged` the lines this session wrote in the place of lines the
-// other changed too (both are in the file). A file refused only as merged,
-// where what was handed in passed alone, or as changed too much by both to
-// be merged, says `merged`. The worker leaves its folder as the answer says
-// and tells its next turn of the unmerged lines and of the files refused as
-// merged. A file changed too much by both sessions to be lined up is
-// refused so too, and says more: `held`, the revision this session's file
-// was kept apart as, and `current`, the file as the folder has it, which
-// the worker lays out so that the session's next change starts from it. A
-// deletion of a file another session wrote since this one's copy was laid
-// out is not carried out: it is answered `accepted` with that session's
-// revision and the file's body, which the worker lays out and tells its
-// next turn of. The new fields are optional and no outcome or reason is
-// new: a worker from before them reads the answer. A request sent again
-// after its answer was lost is answered as it was, whatever its files'
-// outcomes were and whoever wrote them since.
+// revision, held for a person, deleted, already so, or refused. A file another
+// session changed since this one's copy was laid out is merged line by line:
+// `body` is the merged file when it differs from what was handed in, and
+// `unmerged` the lines this session wrote in the place of lines the other
+// changed too (both are in the file). A file refused only as merged, where what
+// was handed in passed alone, or as changed too much by both to be merged, says
+// `merged`. The worker leaves its folder as the answer says and tells its next
+// turn of the unmerged lines and of the files refused as merged. A file changed
+// too much by both sessions to be lined up is refused so too, and says more:
+// `held`, the revision this session's file was kept apart as, and `current`,
+// the file as the folder has it, which the worker lays out so that the
+// session's next change starts from it. A deletion of a file another session
+// wrote since this one's copy was laid out is not carried out: it is answered
+// `accepted` with that session's revision and the file's body, which the worker
+// lays out and tells its next turn of. The new fields are optional and no
+// outcome or reason is new: a worker from before them reads the answer. A
+// request sent again after its answer was lost is answered as it was, whatever
+// its files' outcomes were and whoever wrote them since.
 export const memoryHarvestResponseSchema = z.union([
   z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
   z.object({
@@ -1653,9 +1654,8 @@ export const finalizeRequestSchema = workerScopeSchema
       usage: z.unknown().nullable(),
       // What the engine says this turn cost, in USD; an estimate, not a bill.
       // Kept on the turn; the session's spend is what the egress proxy
-      // metered. Absent or null when it gave no usable figure: the
-      // turn reads as unreported. A turn known to have cost
-      // nothing sends 0.
+      // metered. Absent or null when it gave no usable figure: the turn reads
+      // as unreported. A turn known to have cost nothing sends 0.
       cost_usd: z
         .number()
         .nonnegative()
@@ -1707,15 +1707,14 @@ export const releaseRequestSchema = workerScopeSchema
   .strict();
 export const releaseResponseSchema = z.object({ released: z.boolean() });
 
-// Sent once the attempt restored what its claim named and the engine has
-// loaded that session, before the first input poll. A session resumed from
-// `paused` waits on it: this report is what makes it active again and
-// settles the resume receipt, so no queued input is handed out before the
-// restore is proven. For any other session it changes nothing.
-// `unrestored_paths`: what the restored checkpoint left out because
-// .gitignore kept it from being stored, for the session's thread. A gateway
-// older than the field refuses it with BAD_REQUEST, and the worker then
-// reports ready without it.
+// Sent once the attempt restored what its claim named and the engine has loaded
+// that session, before the first input poll. A session resumed from `paused`
+// waits on it: this report is what makes it active again and settles the resume
+// receipt, so no queued input is handed out before the restore is proven. For
+// any other session it changes nothing. `unrestored_paths`: what the restored
+// checkpoint left out because .gitignore kept it from being stored, for the
+// session's thread. A gateway older than the field refuses it with BAD_REQUEST,
+// and the worker then reports ready without it.
 export const unrestoredPathsSchema = z
   .object({
     paths: z

@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import { MAX_REPORTED_ADDRESSES } from "@werft-ai/db";
 import { z } from "zod";
-import { addressKey } from "./oidc/registered-network.ts";
+import { addressKey } from "../oidc/registered-network.ts";
 
 /** Where an egress proxy says its own addresses, on its credential listener. */
 export const PROXY_ADDRESSES_PATH = "/own-addresses";

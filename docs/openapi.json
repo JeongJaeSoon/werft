@@ -6604,13 +6604,14 @@
             ]
           },
           "pause_reason": {
-            "description": "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again). Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
+            "description": "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
                   "awaiting_input",
-                  "emergency_stopped"
+                  "emergency_stopped",
+                  "heavy_token_use"
                 ]
               },
               {
@@ -16012,7 +16013,8 @@
               "erase_memory_revision",
               "delete_inactive_session",
               "restore_inactive_session",
-              "purge_inactive_session"
+              "purge_inactive_session",
+              "defer_inactive_session"
             ]
           },
           "target_ref": {
@@ -27036,6 +27038,54 @@
             ],
             "additionalProperties": false
           },
+          "admin_zeroed": {
+            "type": "object",
+            "properties": {
+              "call_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "token_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "string"
+                    },
+                    "call_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "token_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "call_count",
+                    "token_count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "call_count",
+              "token_count",
+              "models"
+            ],
+            "additionalProperties": false
+          },
           "run_seconds": {
             "type": "integer",
             "minimum": 0,
@@ -28957,6 +29007,54 @@
             "required": [
               "call_count",
               "token_count"
+            ],
+            "additionalProperties": false
+          },
+          "admin_zeroed": {
+            "type": "object",
+            "properties": {
+              "call_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "token_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "string"
+                    },
+                    "call_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "token_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "call_count",
+                    "token_count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "call_count",
+              "token_count",
+              "models"
             ],
             "additionalProperties": false
           },
@@ -49327,6 +49425,7 @@
                               "type": "string",
                               "enum": [
                                 "started",
+                                "ignored",
                                 "expired",
                                 "completed",
                                 "failed"
@@ -49389,6 +49488,7 @@
                       "type": "string",
                       "enum": [
                         "started",
+                        "ignored",
                         "expired",
                         "completed",
                         "failed"
@@ -50368,6 +50468,7 @@
                         "type": "string",
                         "enum": [
                           "started",
+                          "ignored",
                           "expired",
                           "completed",
                           "failed"

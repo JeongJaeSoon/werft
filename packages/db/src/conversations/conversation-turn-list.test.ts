@@ -1293,6 +1293,56 @@ describe("one conversation turn, with what it answered", () => {
     });
   });
 
+  test("an expired proposal no person wrote under reads ignored on the turn's detail; one with a reply reads expired", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const expiredProposal = async (firstReplyAt: string | null) => {
+      const turnId = await turn({
+        conversationId,
+        topicId: place.id,
+        at: "2026-11-25 10:00:01+00",
+        requester: { kind: "agent", id: AGENT },
+      });
+      await client.query(
+        `UPDATE conversation_turns SET decision = 'propose_task',
+          task_draft = '{"goal":"g","done_when":"d"}'::jsonb,
+          answer_text = 'words', task_effect = 'proposed' WHERE id = $1`,
+        [turnId],
+      );
+      await client.query(
+        `INSERT INTO task_proposals (id, workspace_id, agent_id,
+          conversation_id, topic_id, turn_id, source_ts, draft, state,
+          opened_at, expires_at, ended_at, replies_recorded, first_reply_at)
+         VALUES ($1, $2, $3, $4, $5, $6, '1764000100.000200',
+          '{"goal":"g","done_when":"d"}'::jsonb, 'expired',
+          '2026-11-25 10:00:02+00', '2026-11-26 10:00:02+00',
+          '2026-11-26 10:00:02+00', true, $7::timestamptz)`,
+        [
+          randomUUID(),
+          WORKSPACE,
+          AGENT,
+          conversationId,
+          place.id,
+          turnId,
+          firstReplyAt,
+        ],
+      );
+      return turnId;
+    };
+    const ignored = await expiredProposal(null);
+    const answered = await expiredProposal("2026-11-25 11:00:00+00");
+    expect((await detail(ignored))?.proposal).toEqual({
+      effect: "proposed",
+      state: "expired",
+      result: "ignored",
+    });
+    expect((await detail(answered))?.proposal).toEqual({
+      effect: "proposed",
+      state: "expired",
+      result: "expired",
+    });
+  });
+
   test("a web message's kept text and the answer, as written, read only when asked for", async () => {
     const dm = await conversation(AGENT, null);
     const place = await topic(AGENT, dm, null, "dm");

@@ -110,11 +110,6 @@ import {
   recordUnboundRefusal,
 } from "../access-control/credential-bindings.ts";
 import {
-  captureEnvStart,
-  recordEnvRefusal,
-  recordEnvResolution,
-} from "../access-control/env-variables.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
@@ -197,7 +192,7 @@ import {
 } from "./input-participation.ts";
 import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
-import { type ContinuationSources, wakeLapsedPark } from "./parked-group.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -226,6 +221,7 @@ import {
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
+import { wakeForInput } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
@@ -673,34 +669,6 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return unbound(input.agentReleaseId);
         }
-        // After the credentials, in the same transaction: the rows are locked
-        // FOR SHARE, so the session stores the values that were checked.
-        const envCapture =
-          input.agentReleaseId === undefined
-            ? ({ outcome: "none" } as const)
-            : await captureEnvStart(tx, {
-                workspaceId: scope.principal,
-                releaseId: input.agentReleaseId,
-                names: input.envNames ?? [],
-              });
-        if (envCapture.outcome === "refused") {
-          // `agentReleaseId` is set: an empty name list never refuses.
-          const { receiptId } = await recordEnvRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            reason: envCapture.reason,
-            target: {
-              releaseId: input.agentReleaseId as string,
-              idempotencyKey: input.idempotencyKey,
-            },
-          });
-          return {
-            outcome: "variables_refused" as const,
-            reason: envCapture.reason,
-            receiptId,
-          };
-        }
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
         // count's lock and the GitHub policy's rows below.
@@ -749,8 +717,6 @@ export function createPostgresSessionUnitOfWork(
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
-          envStart:
-            envCapture.outcome === "resolved" ? envCapture.envStart : null,
           title: input.title ?? null,
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
@@ -821,16 +787,6 @@ export function createPostgresSessionUnitOfWork(
               from,
             }),
             text: input.task.requestText,
-          });
-        }
-
-        if (envCapture.outcome === "resolved") {
-          await recordEnvResolution(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            sessionId,
-            envStart: envCapture.envStart,
           });
         }
 
@@ -1248,10 +1204,9 @@ export function createPostgresSessionUnitOfWork(
             now: new Date(),
           });
         }
-        // A person's input wakes a park whose requests all lapsed
-        // unanswered; a bot's, a key's or the platform's waits with it.
+        // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
-        const resumed = await wakeLapsedPark(tx, woke, continued);
+        const resumed = await wakeForInput(tx, woke, continued, input.limits);
 
         const receiptId = randomUUID();
         const turnId = String(sequence);

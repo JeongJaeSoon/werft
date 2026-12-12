@@ -51,6 +51,9 @@ const app = createApiApp({
           unknownPriceUsage: async () => {
             throw new Error("not read in these tests");
           },
+          adminZeroedUsage: async () => {
+            throw new Error("not read in these tests");
+          },
           usageSummaryGroups: async () => {
             throw new Error("not read in these tests");
           },

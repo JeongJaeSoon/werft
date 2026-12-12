@@ -3,8 +3,8 @@ import { networkInterfaces } from "node:os";
 import { INSPECTED_COMPONENT, REPORTING_COMPONENTS } from "@werft-ai/db";
 import { connectionHost } from "@werft-ai/db/pool";
 import { resolveEveryTime } from "@werft-ai/system";
-import type { Lookup } from "./oidc/provider-http.ts";
-import { addressKey, hostKey } from "./oidc/registered-network.ts";
+import type { Lookup } from "../oidc/provider-http.ts";
+import { addressKey, hostKey } from "../oidc/registered-network.ts";
 
 /** An answer's key, or null for one that is no address. */
 function answerKey(answer: string): string | null {
