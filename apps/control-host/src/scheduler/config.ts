@@ -127,6 +127,21 @@ export function schedulerConfigFromEnv(
   };
 }
 
+/** Settings the scheduler no longer reads; a value left set changes nothing. */
+const REMOVED_SCHEDULER_ENV = ["WORKER_MAX_TURN_TOOL_CALLS"] as const;
+
+/** Startup warnings name the variable, never its value. */
+export function schedulerEnvWarnings(
+  environment: SchedulerEnvironment,
+): string[] {
+  const removed = REMOVED_SCHEDULER_ENV.filter(
+    (name) => (environment[name] ?? "").trim() !== "",
+  );
+  return removed.length === 0
+    ? []
+    : [`Ignored removed settings: ${removed.join(", ")}`];
+}
+
 function configuredImages(
   environment: SchedulerEnvironment,
 ): Pick<
