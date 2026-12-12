@@ -26,7 +26,10 @@ import type {
   SessionWorkspaceMcp,
 } from "../../catalog/index.ts";
 import type { CheckpointPointer } from "../../checkpoints/ports/checkpoint-store.ts";
-import type { CheckpointOutputObject } from "../../checkpoints/ports/checkpoint-verifier.ts";
+import type {
+  CheckpointChanges,
+  CheckpointOutputObject,
+} from "../../checkpoints/ports/checkpoint-verifier.ts";
 import type {
   PricedBy,
   ProviderUsage,
@@ -519,6 +522,7 @@ export type FinalizeInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointRuntime?: RuntimeFingerprint;
+  checkpointChanges?: CheckpointChanges | undefined;
 };
 export type FinalizeOutcome = {
   turnId: string;
@@ -561,6 +565,7 @@ export type CommitCheckpointInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointRuntime?: RuntimeFingerprint;
+  checkpointChanges?: CheckpointChanges | undefined;
 };
 export type CheckpointCommitted = {
   outcome: "committed" | "replayed";

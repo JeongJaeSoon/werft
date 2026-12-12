@@ -133,6 +133,11 @@ export interface SessionShareStore {
     sessionId: string,
     viewer: SessionViewer,
   ): Promise<boolean>;
+  /**
+   * When the cleanup of unused sessions hid the session (deleted, being
+   * purged or purged); null for one it did not. Read now, never cached.
+   */
+  cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
   originOf(ownerId: string, sessionId: string): Promise<SessionOrigin | null>;
   /**
    * The private channels of the sessions behind one's door (a
