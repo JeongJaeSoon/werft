@@ -56,10 +56,10 @@ export type UnknownPriceUsageRecord = {
 };
 
 /**
- * The calls marked as set to nothing by the operator (`admin_zeroed`): of
- * one session with the conversation turn that opened it, or of the sessions
- * a summary adds up with the conversation calls of the same reach and
- * period. Each model is the one the request named, most tokens first.
+ * The calls marked as set to nothing by the operator (`admin_zeroed`) among
+ * the sessions' calls their token count adds up; a conversation call keeps
+ * its mark but is not counted. Each model is the one the request named,
+ * most tokens first.
  */
 export type AdminZeroedUsageRecord = UnknownPriceUsageRecord & {
   models: (UnknownPriceUsageRecord & { model: string })[];

@@ -35,11 +35,13 @@ const unknownPriceFiguresSchema = z
 
 /**
  * Calls charged nothing because the operator set their model to cost
- * nothing (a connection that declared `billing: none`), conversation calls
- * included: their tokens are real use the cost does not show. A model with
- * no list price on the operator's own network is not one of them. `models`
- * is per model the request named, most tokens first. Absent from an older
- * server.
+ * nothing (a connection that declared `billing: none`): their tokens are
+ * real use the cost does not show. A model with no list price on the
+ * operator's own network is not one of them. The calls are the same
+ * sessions' calls `token_count` and `unknown_price` count, so this never
+ * exceeds `token_count`; conversation calls are left out, as there.
+ * `models` is per model the request named, most tokens first. Absent from
+ * an older server.
  */
 const adminZeroedFiguresSchema = z
   .object({
@@ -215,7 +217,6 @@ export const sessionUsageResponseSchema = z
     token_count: countSchema,
     token_limit: countSchema.nullable(),
     unknown_price: unknownPriceFiguresSchema,
-    // The session's calls and its opening turn's.
     admin_zeroed: adminZeroedFiguresSchema.optional(),
     // The cost limit or the token limit reached.
     budget_exceeded: z.boolean(),
@@ -578,8 +579,6 @@ export const usageSummaryResponseSchema = z
     cost_complete: z.boolean(),
     token_count: countSchema,
     unknown_price: unknownPriceFiguresSchema,
-    // The sessions' calls with the conversation calls of the same reach
-    // created in the period, as the conversation cost reads them.
     admin_zeroed: adminZeroedFiguresSchema.optional(),
     // Wall-clock time turns ran: an open turn counts up to `refreshed_at`.
     run_seconds: countSchema,

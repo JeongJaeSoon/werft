@@ -12,6 +12,7 @@ import {
   type UsageOutcomeFiguresRecord,
   type UsagePeopleRecord,
   type UsageReader,
+  type UsageSummaryFilter,
   type UsageTotalsFilter,
 } from "@werft-ai/platform";
 import {
@@ -131,9 +132,8 @@ function startedBy(filter: UsageTotalsFilter): SQL | undefined {
 }
 
 // The conversation calls a read counts beside its sessions: by the person
-// they were asked for. A call keeps no API key, so a key's own read has none;
-// an agent's are the agent's own, whoever asked.
-function talkedBy(filter: UsageTotalsFilter): SQL {
+// they were asked for. A call keeps no API key, so a key's own read has none.
+function talkedBy(filter: UsageSummaryFilter): SQL {
   switch (filter.kind) {
     case "installation":
       return sql`TRUE`;
@@ -141,8 +141,6 @@ function talkedBy(filter: UsageTotalsFilter): SQL {
       return sql`${conversationCalls.workspaceId} = ${filter.ownerId} AND ${conversationCalls.requesterUserId} = ${filter.userId}`;
     case "api_key":
       return sql`FALSE`;
-    case "agent":
-      return sql`${conversationCalls.workspaceId} = ${filter.ownerId} AND ${conversationCalls.agentId} = ${filter.agentId}`;
   }
 }
 
@@ -206,7 +204,7 @@ const talkFigures = sql.join(
   sql`, `,
 );
 
-function talkInPeriod(filter: UsageTotalsFilter, since: SQL, until: SQL) {
+function talkInPeriod(filter: UsageSummaryFilter, since: SQL, until: SQL) {
   return sql`${conversationCalls.createdAt} >= ${since}
     AND ${conversationCalls.createdAt} < ${until}
     AND ${conversationCalls.state} <> 'released'
@@ -1045,21 +1043,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       return row;
     },
 
-    // A session's own calls with its opening turn's; a period's sessions with
-    // the conversation calls of the same reach the period's cost reads.
-    async adminZeroedUsage(of) {
-      if ("sessionId" in of) {
-        return adminZeroedUsageIn(db, {
-          sessionCalls: callsOf(of),
-          talk: sql`${conversationCalls.conversationTurnId} IN (${turnsOpening(sql`SELECT ${of.sessionId}::uuid`)})`,
-        });
-      }
-      const { since, until } = periodBounds(of.period);
-      return adminZeroedUsageIn(db, {
-        sessionCalls: callsOf(of),
-        talk: talkInPeriod(of.filter, since, until),
-      });
-    },
+    adminZeroedUsage: (of) => adminZeroedUsageIn(db, callsOf(of)),
 
     async usageOutcomes(filter, period) {
       const { since, until } = periodBounds(period);
