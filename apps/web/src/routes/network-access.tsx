@@ -22,7 +22,6 @@ import {
   RowLines,
   RowList,
   RowListItem,
-  Section,
   Skeleton,
   Text,
 } from "@werft-ai/ui";
@@ -108,14 +107,7 @@ export function NetworkAccessScreen() {
         <StatusScreen kind="forbidden" />
       </Page>
     );
-  return (
-    <Page
-      title={t("networkAccess.title")}
-      description={t("networkAccess.description")}
-    >
-      <NetworkAccess />
-    </Page>
-  );
+  return <NetworkAccess />;
 }
 
 function NetworkAccess() {
@@ -137,8 +129,9 @@ function NetworkAccess() {
   );
 
   return (
-    <Section
+    <Page
       title={t("networkAccess.title")}
+      description={t("networkAccess.description")}
       actions={
         <Button
           type="button"
@@ -210,7 +203,7 @@ function NetworkAccess() {
         agents={agents.data?.items ?? []}
         onOutcome={setOutcome}
       />
-    </Section>
+    </Page>
   );
 }
 
