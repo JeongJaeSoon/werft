@@ -2626,7 +2626,7 @@ describe("WorkerHost before the engine starts", () => {
     expect(summary.outcome).toBe("failed");
     const text = logged.join("\n");
     expect(text).toContain("worker.failed");
-    expect(text).toContain("<redacted>");
+    expect(text).toContain("[REDACTED]");
     for (const held of [providerValue, repositoryValue, "wln_test"]) {
       expect(text).not.toContain(held);
     }
@@ -4890,7 +4890,7 @@ describe("secrets in what the engine prints", () => {
     expect(summary.turns).toHaveLength(1);
     const stored = JSON.stringify(gateway.events);
     expect(stored).toContain("tool_result");
-    expect(stored).toContain("<redacted>");
+    expect(stored).toContain("[REDACTED]");
     // Nothing that is not a secret is lost with them.
     expect(stored).toContain("https://git.example.test/sample.git");
     for (const held of [

@@ -241,6 +241,7 @@ function app(
       sessions: {
         visibleTo: async (_ownerId, sessionId) => sessionId === SESSION,
         originOf: async () => null,
+        cleanedUp: async () => null,
       },
     }),
     gate,
@@ -1134,16 +1135,17 @@ describe("reviewing a pull request", () => {
     }
   });
 
-  test("a body with a mention and a secret-shaped line reaches GitHub cleaned", async () => {
+  test("a body with a mention and a secret-shaped value reaches GitHub cleaned", async () => {
     const target = app();
+    const pat = `${["gh", "p"].join("")}_${crypto.randomUUID().replaceAll("-", "")}`;
     const sent = await review(target, {
       event: "COMMENT",
       commit_id: COMMIT,
-      body: "ping @octocat please\ntoken ghp_abc123\nfine line",
+      body: `ping @octocat please\ntoken ${pat}\nfine line`,
     });
     expect(sent.status).toBe(201);
     const posted = github.reviews("acme", "app", OPENED).at(-1)?.body;
-    expect(posted).toBe("ping @​octocat please\n[REDACTED]\nfine line");
+    expect(posted).toBe("ping @​octocat please\ntoken [REDACTED]\nfine line");
   });
 
   test("a head that is not the commit is a 409 stale_commit and no review goes to GitHub", async () => {
