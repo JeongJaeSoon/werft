@@ -26,6 +26,7 @@ import {
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
+  createPostgresConversationRolloutStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
@@ -218,7 +219,6 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
-import { wireConversationRolloutAdmin } from "../wiring/conversation-rollout-admin.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import {
@@ -461,6 +461,7 @@ import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { createConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -1011,7 +1012,10 @@ void slackApps
       error_name: error instanceof Error ? error.name : typeof error,
     }),
   );
-const slackNotices = wireConversationRolloutAdmin({ authorization, db });
+const slackNotices = createConversationRolloutAdmin({
+  authorization,
+  store: createPostgresConversationRolloutStore(db),
+});
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,
@@ -1825,8 +1829,6 @@ const werftMcpGrantKey =
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
 // Skill trees live in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
-// One host reader for the repository gate and the review screen, so they agree.
-const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
 // Repository versions and uploads share one gate and its concurrency limit.
 const skillGate = {
@@ -1840,7 +1842,7 @@ const skillBundles =
     : createExtensionBundleService({
         store: createPostgresExtensionBundleStore(db),
         objects: skillObjects,
-        hosts: skillHosts,
+        hosts: renderedHostExtractor,
         gate: skillGate,
       });
 // Registered repositories list their skills switched off; without the bucket
@@ -1899,7 +1901,7 @@ const skills =
         authorization,
         ...skillStoresFor(db),
         objects: skillObjects,
-        hosts: skillHosts,
+        hosts: renderedHostExtractor,
         gate: skillGate,
         gitSources: (workspaceId) => skillGitSources.list(workspaceId),
         ...(skillRepositories === undefined
