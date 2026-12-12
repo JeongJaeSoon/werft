@@ -53,6 +53,14 @@ export const networkAccessKo = {
     "이 워크스페이스에 그 에이전트가 없습니다.",
   "networkAccess.error.web_session_required":
     "허용 주소는 콘솔에 로그인한 세션에서만 바꿀 수 있습니다.",
+  "networkAccess.tab.allowed": "허용 주소",
+  "networkAccess.tab.denied": "막힌 주소",
+  "networkAccess.denied.description":
+    "허용 주소에 없어 에이전트의 세션에서 막힌 주소입니다. 에이전트와 주소마다 한 줄이고, 최근에 막힌 것이 위에 옵니다. 주소와 포트만 남고, 감사 기록 보존 기간이 지나면 지워집니다.",
+  "networkAccess.denied.empty": "막힌 주소가 없습니다.",
+  "networkAccess.denied.noAgent": "에이전트 없는 세션",
+  "networkAccess.denied.summary":
+    "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
 } as const;
 
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
@@ -109,6 +117,14 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.agent_not_found": "This workspace has no such agent.",
   "networkAccess.error.web_session_required":
     "Allowed addresses can be changed only from a signed-in console session.",
+  "networkAccess.tab.allowed": "Allowed addresses",
+  "networkAccess.tab.denied": "Refused addresses",
+  "networkAccess.denied.description":
+    "Addresses the agents' sessions were refused because they are not allowed, one line per agent and address, the latest refused first. Only the host and port are kept, and they go when the audit retention period ends.",
+  "networkAccess.denied.empty": "No address was refused.",
+  "networkAccess.denied.noAgent": "Session without an agent",
+  "networkAccess.denied.summary":
+    "Refused in {count} turns · first {first} · last {last}",
 };
 
 export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
@@ -166,4 +182,12 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "このワークスペースにそのエージェントはありません。",
   "networkAccess.error.web_session_required":
     "許可するアドレスは、コンソールにログインしたセッションからだけ変更できます。",
+  "networkAccess.tab.allowed": "許可するアドレス",
+  "networkAccess.tab.denied": "拒否されたアドレス",
+  "networkAccess.denied.description":
+    "許可されていないため、エージェントのセッションで拒否されたアドレスです。エージェントとアドレスごとに 1 行で、最近拒否されたものが上に来ます。ホストとポートだけが残り、監査記録の保存期間が過ぎると削除されます。",
+  "networkAccess.denied.empty": "拒否されたアドレスはありません。",
+  "networkAccess.denied.noAgent": "エージェントのないセッション",
+  "networkAccess.denied.summary":
+    "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
 };
