@@ -2349,7 +2349,7 @@ export function createWorkerGateway(deps: {
               ? undefined
               : await attribution.store.attribution(binding.sessionId);
           const git =
-            attribution && record
+            attribution && record !== undefined
               ? claimGitOf(record, attribution.consoleOrigin, binding.sessionId)
               : undefined;
           const gitAuthor = await gitAuthorOf(

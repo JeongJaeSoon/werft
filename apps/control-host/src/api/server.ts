@@ -477,13 +477,8 @@ import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
-import {
-  consoleOriginFrom,
-  slackApiUrlFrom,
-  slackEnvWarnings,
-  slackIssuerFrom,
-} from "./slack-config.ts";
-import { createSlackOidcTransport, signInWithSlackOff } from "./slack-link.ts";
+import { slackEnvWarnings, slackIssuerFrom } from "./slack-config.ts";
+import { signInWithSlackOff } from "./slack-link.ts";
 import { createSlackNoticeService } from "./slack-notice-service.ts";
 import {
   carryOverSlackSettings,
@@ -519,7 +514,7 @@ const otelTracer =
         tracingSettings,
       );
 const tracer: Tracer = otelTracer ?? noopTracer;
-const outbound = wireOutbound(tracer, slackApiUrlFrom(process.env));
+const outbound = wireOutbound(tracer, process.env);
 const settings = (() => {
   try {
     return apiSettingsFromEnv(process.env);
@@ -907,7 +902,7 @@ const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
   ...outbound.slack,
   tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
 });
-const consoleOrigin = consoleOriginFrom(process.env);
+const { consoleOrigin } = outbound;
 if (consoleOrigin === null) {
   logger.warn(
     "Slack apps cannot be created (CONSOLE_ORIGIN unset): their OAuth redirect is on the console's origin",
@@ -1490,7 +1485,7 @@ const githubAppStore = createPostgresGitHubAppStore(db, secretKey);
 const registeredGitHub = wireGitHubRegistry({
   appStore: githubAppStore,
   logger,
-  fetch: outbound.fetch,
+  ...outbound.github,
 });
 const reloadRegisteredGitHub = (): Promise<void> => registeredGitHub.refresh();
 const githubPins = createPostgresGitHubPinStore(db);
@@ -1577,7 +1572,7 @@ const githubConnections = wireGitHubConnections({
   catalog,
   registry: registeredGitHub,
   logger,
-  fetch: outbound.fetch,
+  ...outbound.github,
 });
 const githubResolver = createGitHubConnectionResolver({
   connections: githubConnections,
@@ -2237,7 +2232,6 @@ const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
 const providerLogin = createProviderLogin({
   providers: createPostgresLoginProviderStore(db, secretKey),
   admin: loginProviderAdminStore,
-  consoleOrigin,
   flowKey: derivedSecretKey(secretKey, "login-flow-cookie"),
   ...outbound.oidc,
 });
@@ -2245,7 +2239,6 @@ const providerAdmin = createProviderAdmin({
   authorization,
   store: loginProviderAdminStore,
   login: providerLogin,
-  consoleOrigin,
   ...outbound.oidc,
 });
 const loginSettingsStore = createPostgresLoginSettingsStore(db);
@@ -2416,9 +2409,8 @@ const app = createApiApp({
         consoleOrigin === null
           ? null
           : {
-              issuer: slackIssuer,
+              ...outbound.slackLink(slackIssuer),
               clients: slackLinkApps,
-              oidc: createSlackOidcTransport(slackIssuer, outbound.oidc),
             },
       logger,
     });

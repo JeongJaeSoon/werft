@@ -1,4 +1,5 @@
-import { sanitizeText } from "../redaction.ts";
+import { sanitizeText } from "@werft-ai/system";
+
 import { currentSpanContext, type Tracer } from "./tracer.ts";
 
 const METHODS = new Set([

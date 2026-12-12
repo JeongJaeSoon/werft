@@ -93,7 +93,7 @@ describe("pathShape", () => {
     ).toBe("/files/{}");
     expect(shape("https://h.example/x/xoxb-1-2-abc/y")).toBe("/x/{}/y");
     expect(shape(`https://h.example/k/${"a".repeat(41)}`)).toBe("/k/{}");
-    expect(shape("https://h.example/k/sk-abcdefghij/v")).toBe("/k/{}/v");
+    expect(shape("https://h.example/k/sk-abcdefghijklmnop/v")).toBe("/k/{}/v");
     expect(shape("https://h.example/k/token=abc")).toBe("/k/{}");
   });
 
