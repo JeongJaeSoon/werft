@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Every domain of .github/integration-domains.yml, in its order;
 # tests/ci-plan.test.ts holds this list to that file.
-all_domains='["db","sessions","api","surface","storage","docker","egress","worker"]'
+all_domains='["db","sessions","api","surface","storage","docker","egress","worker","policy"]'
 
 tests=true
 product=true

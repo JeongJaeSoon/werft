@@ -22,8 +22,8 @@ import {
   type SpanExporter,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
+import { sanitizeText } from "@werft-ai/system";
 
-import { sanitizeText } from "../redaction.ts";
 import type { SpanExporterLike } from "./bounded-exporter.ts";
 import type { TracingSettings } from "./config.ts";
 import type { IngestSpan } from "./ingest-span.ts";
