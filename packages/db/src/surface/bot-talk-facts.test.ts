@@ -149,6 +149,23 @@ async function thread(sessionId: string) {
   };
 }
 
+/** A person's answer to one of the session's questions, given at `minute`. */
+async function answered(sessionId: string, minute: number) {
+  // Only the row read here; its foreign keys are not under test.
+  await client.exec("SET session_replication_role = replica");
+  try {
+    await db.execute(sql`
+      INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+        kind, payload, input_hash, expires_at, answer, answered_at)
+      VALUES (${randomUUID()}, ${sessionId}::uuid,
+        (SELECT min(id) FROM turns WHERE session_id = ${sessionId}::uuid),
+        ${randomUUID()}, 'question', '{}'::jsonb, ${randomUUID()},
+        ${at(minute + 600)}, '{}'::jsonb, ${at(minute)})`);
+  } finally {
+    await client.exec("SET session_replication_role = origin");
+  }
+}
+
 const read = (sessionId: string) =>
   createPostgresBotTalkFacts(db).facts(
     sessionId,
@@ -239,6 +256,14 @@ describe("the bot talk a session holds", () => {
         'v1', ${randomBytes(32).toString("hex")}, 2, 700, ${at(5)}, ${at(5)})`);
     await botTurn(sessionId, 5, [7, 8], { reply: "hi" });
     expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([5]);
+
+    await botTurn(sessionId, 6, [9, 10], { reply: "hi" });
+    expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([
+      5, 6,
+    ]);
+    await answered(sessionId, 9);
+    await botTurn(sessionId, 7, [11, 12], { reply: "hi" });
+    expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([7]);
   });
 
   test("only the last turns are read for their shapes", async () => {
@@ -270,6 +295,21 @@ describe("the verdict on what was read", () => {
     });
 
     await post(118, false);
+    expect(botTalkVerdict(await read(sessionId))).toEqual({ outcome: "run" });
+  });
+
+  test("the same talk three times waits for a person; a person's answer to the session lets the bot go on", async () => {
+    const sessionId = await session();
+    const same = { message: "thanks <@U0AGENT>", reply: "you're welcome" };
+    await botTurn(sessionId, 2, [115, 115], same);
+    await botTurn(sessionId, 3, [116, 116], same);
+    await botTurn(sessionId, 4, [117, 117], same);
+    expect(botTalkVerdict(await read(sessionId))).toEqual({
+      outcome: "wait_for_person",
+      reason: "same_shape",
+    });
+
+    await answered(sessionId, 118);
     expect(botTalkVerdict(await read(sessionId))).toEqual({ outcome: "run" });
   });
 });

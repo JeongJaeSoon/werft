@@ -4161,6 +4161,35 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
     });
     expect(threadNotices).toHaveLength(1);
   });
+
+  test("a person's mention takes its turn on the same talk a bot's mention waits on, with no line", async () => {
+    const fixture = await agentInSlack();
+    await allowBots(fixture, [REVIEW_BOT]);
+    const { handle, threadNotices } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    await answerAll(session?.id);
+    for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+      await deliver(fixture, botMention(ts, { thread_ts: "100.000100" }));
+      await drain(handle);
+      await answerAll(session?.id);
+    }
+    await deliver(
+      fixture,
+      botMention("100.000204", { thread_ts: "100.000100" }),
+    );
+    await drain(handle);
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+    expect(threadNotices).toHaveLength(1);
+
+    await deliver(fixture, mention("100.000205", { thread_ts: "100.000100" }));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    const turns = await turnsOf(session?.id);
+    expect(turns).toHaveLength(5);
+    expect(turns.at(-1)?.message).toBe("summarize the thread");
+    expect(threadNotices).toHaveLength(1);
+  });
 });
 
 describe.each(ENGINES)(
