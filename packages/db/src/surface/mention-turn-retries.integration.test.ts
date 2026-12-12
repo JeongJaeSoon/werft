@@ -79,7 +79,16 @@ integration("a mention's picked-up line: its turn lock on PostgreSQL", () => {
          conversation_id, topic_id, origin, state, requester_kind, requester_id,
          slack_installation_id, created_at)
        VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7, $8)`,
-      [turn, WORKSPACE, AGENT, CONVERSATION, topic, PERSON, INSTALLATION, written],
+      [
+        turn,
+        WORKSPACE,
+        AGENT,
+        CONVERSATION,
+        topic,
+        PERSON,
+        INSTALLATION,
+        written,
+      ],
     );
     await pool.query(
       `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
