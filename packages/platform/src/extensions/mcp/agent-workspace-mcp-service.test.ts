@@ -254,6 +254,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     [{ outcome: "outranked" }, OUTRANKED],
     [{ outcome: "no_such_outcome" }, NOT_FOUND],
     [{ outcome: "toString" }, NOT_FOUND],
+    [{ outcome: "constructor" }, NOT_FOUND],
+    [{ outcome: "__proto__" }, NOT_FOUND],
   ];
   for (const [result, expected] of PUT) {
     test(`put → ${result.outcome}${result.receiptId === null ? " (null)" : ""}`, async () => {
@@ -282,6 +284,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     [{ outcome: "outranked" }, OUTRANKED],
     [{ outcome: "no_such_outcome" }, NOT_FOUND],
     [{ outcome: "toString" }, NOT_FOUND],
+    [{ outcome: "constructor" }, NOT_FOUND],
+    [{ outcome: "__proto__" }, NOT_FOUND],
   ];
   for (const [result, expected] of PUT_TOOLS) {
     test(`putTools → ${result.outcome}${result.receiptId === null ? " (null)" : ""}`, async () => {
