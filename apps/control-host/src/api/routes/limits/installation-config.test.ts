@@ -208,6 +208,7 @@ describe("installation config routes", () => {
       expect(response.status).toBe(400);
       expect(called).toBe(false);
       const { error } = apiErrorResponseSchema.parse(await response.json());
+      expect(error.code).toBe("BAD_REQUEST");
       expect(
         (error.details as { issues: { path: string }[] }).issues.map(
           (issue) => issue.path,

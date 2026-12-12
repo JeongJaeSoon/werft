@@ -109,6 +109,28 @@ export class WorkerStartup {
     await this.deps.untilStopped(publish(claim, this.deps.preparation.signal));
   }
 
+  async placeInstructions(claim: BootstrapClaimResponse): Promise<void> {
+    // A convenience file: the engine's prompt carries the same text.
+    // Raced with a stop like the other stages, so slow I/O cannot hold
+    // the shutdown back.
+    const placing = this.deps.options.placeInstructions;
+    if (placing !== undefined) {
+      await this.deps.untilStopped(
+        placing(claim, this.deps.preparation.signal)
+          .then((placement) =>
+            this.deps.logger.info("worker.instruction_files.placed", {
+              placement,
+            }),
+          )
+          .catch((error: unknown) =>
+            this.deps.logger.warn("worker.instruction_files.not_placed", {
+              reason: describe(error),
+            }),
+          ),
+      );
+    }
+  }
+
   /**
    * The engine's git routes and package manager configuration for the
    * claim's repositories, written again whenever one is attached. Each file

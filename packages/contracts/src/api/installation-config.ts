@@ -46,7 +46,7 @@ export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
 export const TURN_YIELD_ENABLED_DEFAULT = true;
 /** Read by nothing; kept with its key for two releases. */
 export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
-/** The model calls conversations hold at once over the installation. */
+/** Read by nothing; kept with its key until the contract drops it. */
 export const CONVERSATION_CELLS_DEFAULT = 8;
 
 /**
@@ -288,12 +288,11 @@ export const INSTALLATION_CONFIG = {
     default: TURN_YIELD_AFTER_SEC_DEFAULT,
   },
   /**
-   * How many conversation turns and judgments run at once over the whole
-   * installation. Any of them may take a free cell; while they run short, a
-   * turn a person called takes the next one first.
-   *
-   * Called `conversation_slots` before: the settings source reads a row saved
-   * under that key while this key has none.
+   * Read by nothing: how many turns run at once is the conversation runtime's
+   * to say by its memory, and M1 judgments wait only in the egress proxy's
+   * line and the provider's. A save is taken and changes nothing. The key
+   * leaves the contract in the next release; its stored value follows the
+   * two-release rule.
    */
   conversation_cells: {
     schema: z.number().int().min(2).max(1024),
@@ -426,10 +425,9 @@ export const installationConfigSchema = installationConfigEntriesSchema
     session_archive: sessionArchiveStatusSchema,
     /**
      * How many turns the conversation runtime runs at once, worked out from
-     * its memory, as it last said when asking for a turn: conversation cells
-     * past it are used by judgments alone. Null when no runtime ever asked,
-     * or the last one is older than this field; absent from an API older
-     * than it.
+     * its memory, as it last said when asking for a turn. Null when no
+     * runtime ever asked, or the last one is older than this field; absent
+     * from an API older than it.
      */
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
     /** When the runtime last asked; null when none ever did. */
