@@ -49,14 +49,12 @@ const DEFAULTS: InstallationConfig = {
   checkpoint_workspace_limit_bytes: entry(10_737_418_240),
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
-  timed_park_enabled: entry(false),
   slack_events_global_per_minute: entry(1000),
   slack_events_agent_per_minute: entry(600),
   slack_events_bot_per_minute: entry(120),
   turn_stall_after_sec: entry(1800),
   queue_owner_share_percent: entry(25),
   queue_slot_hold_sec: entry(90),
-  queue_long_share_percent: entry(60),
   queue_long_turn_sec: entry(240),
   queue_long_session_sec: entry(1200),
   turn_yield_enabled: entry(true),
@@ -1052,7 +1050,6 @@ describe("limitValueOf", () => {
         "session_archive_dry_run",
         "turn_yield_enabled",
         // Taken and read by nothing: off this screen, dropped two releases on.
-        "queue_long_share_percent",
         "queue_long_session_sec",
         "turn_yield_after_sec",
         // Taken and read by nothing: off this screen, out of the contract next.
@@ -1060,7 +1057,6 @@ describe("limitValueOf", () => {
         // Not on this screen yet: saved through the API.
         "pending_request_park_after_sec",
         "parked_request_ttl_sec",
-        "timed_park_enabled",
         "slack_events_global_per_minute",
         "slack_events_agent_per_minute",
         "slack_events_bot_per_minute",
@@ -1068,6 +1064,13 @@ describe("limitValueOf", () => {
         "task_proposals_closed_per_pass",
       ].sort(),
     ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
+    // The screen has no row for a removed key, and the contract no longer
+    // names it, so a save from this screen cannot carry one.
+    for (const removed of ["queue_long_share_percent", "timed_park_enabled"]) {
+      expect(INSTALLATION_CONFIG_KEYS as readonly string[]).not.toContain(
+        removed,
+      );
+    }
     const archive = INSTALLATION_CONFIG.session_archive_after_days;
     expect(ARCHIVE_DAYS.env).toBe(archive.env);
     expect(ARCHIVE_DRY_RUN_ENV).toBe(
