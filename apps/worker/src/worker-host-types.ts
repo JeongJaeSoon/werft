@@ -154,12 +154,6 @@ export type WorkerHostOptions = {
    */
   secrets?: readonly string[];
   /**
-   * The tool calls one turn may make, its subagents' included
-   * (`WORKER_MAX_TURN_TOOL_CALLS`); the call past it ends the turn
-   * `failed(tool_call_limit)`. Absent, the default.
-   */
-  maxTurnToolCalls?: number;
-  /**
    * The codec of the runtime kind a session runs, when its adapter has one;
    * the stall clock reads its neutral fields to tell a tool's progress beat.
    */
@@ -323,8 +317,6 @@ export type Turn = {
   /** From the input; none from a control host that predates it. */
   stallAfterSec?: number | undefined;
   stall?: StallWatch;
-  /** The tool calls the turn made, its subagents' included. */
-  toolCalls: Set<string>;
   timers: ReturnType<typeof setTimeout>[];
   turnId: string;
   uuid: string;

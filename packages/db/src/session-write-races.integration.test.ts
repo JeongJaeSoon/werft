@@ -63,7 +63,7 @@ const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const HOLD = "hold-locks";
 const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
 
-// 94S-834: the policy decides before the write opens. Each test here lets a
+// The policy decides before the write opens. Each test here lets a
 // revocation commit after that decision and before the write, the window the
 // write must re-judge.
 integration("session writes re-judge their requester on PostgreSQL", () => {
@@ -908,7 +908,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       );
     }, 30_000);
 
-    // 94S-881: the other way round, authenticating a key never waits for an
+    // The other way round, authenticating a key never waits for an
     // input that holds its row; recording the use skips the row instead.
     test("a key's auth and last-use touch neither wait for nor deadlock with an input holding the key", async () => {
       const ws = await workspace();

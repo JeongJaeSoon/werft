@@ -12,6 +12,7 @@ export {
   additionalRepositoryAllowed,
 } from "./additional-repositories.ts";
 export { type NeutralizeEvent, neutralFieldsOf } from "./event-codecs.ts";
+export { withFleet } from "./fleet.ts";
 export {
   appBotAuthor,
   claimGitOf,
@@ -19,13 +20,12 @@ export {
   coAuthorOfLink,
   sessionUrlOf,
 } from "./git-attribution.ts";
+export type { SessionFleetReader } from "./ports/session-fleet.ts";
 export type { RepositoryAttachmentService } from "./repository-attachment-service.ts";
 export {
   idempotencyConflict,
-  pendingField,
   type SessionService,
   selfApproval,
-  viewerFor,
 } from "./session-service.ts";
 export {
   hashTitleToken,
@@ -35,4 +35,5 @@ export {
   TITLE_TOKEN_PREFIX,
   titleRun,
 } from "./session-titler.ts";
+export { pendingField, viewerFor } from "./session-viewer.ts";
 export type { EndpointNetwork } from "./settings-console-service.ts";

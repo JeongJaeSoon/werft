@@ -52,7 +52,7 @@ docker exec -e CHECKPOINT_GC_DRY_RUN=1 "$API_CONTAINER" \
 
 API_CONTAINER를 이 설치의 status와 project label로 확인한다. 출력의 보존·삭제 대상을 검토한 뒤 dry-run 환경 변수를 빼고 실행한다. 기본 compose project의 다른 설치를 선택하지 않는다. Kubernetes는 chart의 `checkpointGc.schedule`을 사용한다.
 
-단일 서버 설치에서는 `maintenance` 서비스가 주 1회(`MAINTENANCE_INTERVAL_SEC`, 기본 604800초) checkpoint GC를 실행하고 이어서 session archive를 실행한다. 위 dry-run 검토는 첫 자동 실행 전에 끝낸다. 자동 실행도 dry-run으로만 돌리려면 env 파일에 `CHECKPOINT_GC_DRY_RUN=true`를 넣고 `scripts/test-ops.sh start`로 다시 적용한다. `backup`은 백업하는 동안 `maintenance`를 멈춘다.
+단일 서버 설치에서는 `maintenance` 서비스가 주 1회(604800초마다, 고정) checkpoint GC를 실행하고 이어서 session archive를 실행한다. 위 dry-run 검토는 첫 자동 실행 전에 끝낸다. 자동 실행도 dry-run으로만 돌리려면 env 파일에 `CHECKPOINT_GC_DRY_RUN=true`를 넣고 `scripts/test-ops.sh start`로 다시 적용한다. `backup`은 백업하는 동안 `maintenance`를 멈춘다.
 
 ## 확인
 
@@ -75,6 +75,7 @@ Kubernetes 설치는 compose용 백업 도구를 쓰지 않는다. AWS 기능이
 - **bucket은 DB와 함께 정본이다.** [세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)이 `session-archive/`로 옮긴 이벤트는 그 object가 유일한 사본이다. DB만 되살리고 bucket을 잃으면 그 세션의 이벤트는 읽을 수 없다.
 - **lifecycle 규칙.** 만료 규칙은 두지 않는다. checkpoint 객체는 chart의 checkpoint GC CronJob(`checkpointGc.schedule`, 기본 `0 4 * * 0`)만 지운다. lifecycle은 DB를 모르므로, hold가 걸리기 전의 객체나 GC가 hold를 푼 version을 먼저 지워 finalize나 GC를 깨뜨린다. `session-archive/`에는 storage class 이동만 두고, API가 바로 읽을 수 있는 class(`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, archive tier를 켜지 않은 `INTELLIGENT_TIERING`)로만 옮긴다. `GLACIER`·`DEEP_ARCHIVE`로 옮기면 그 세션의 이벤트를 읽지 못한다.
 - **스냅샷과 GC.** RDS 스냅샷은 그 시점의 pointer를 담는다. 스냅샷 뒤에 GC가 지운 revision을 그 스냅샷의 pointer가 가리킬 수 있으므로, 스냅샷 보존 기간과 GC 주기를 함께 정한다.
+- **백업과 세션 완전히 지우기.** chart의 완전히 지우기 CronJob(`sessionPurge.schedule`, 기본 `0 6 * * *`)은 스냅샷·백업 일정과 겹치지 않게 둔다. 이 job은 세션의 객체를 먼저 지우고 행을 뒤에 지운다. 그래서 그 사이에 뜬 백업에는 객체 없이 행만 남은 세션이 들고, 객체를 읽는 백업은 실패한다. 복원은 그런 세션(완전히 지우는 중이거나 되살리기 기간이 지난 세션)을 건너뛰고 수를 알리며, 복원한 뒤 다음 job이 마저 지운다.
 
 ## 다음에 읽을 곳
 

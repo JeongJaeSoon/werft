@@ -426,7 +426,10 @@ export function createPostgresConversationCalls(
             input.retryOf === undefined
               ? []
               : await tx
-                  .select({ sources: conversationTurns.sources })
+                  .select({
+                    sources: conversationTurns.sources,
+                    traceContext: conversationTurns.traceContext,
+                  })
                   .from(conversationTurns)
                   .where(eq(conversationTurns.id, input.retryOf));
           const sources = followed?.sources ?? first;
@@ -520,6 +523,10 @@ export function createPostgresConversationCalls(
             slackSubject: input.surfaceSubject ?? null,
             // Its writer's until queued: no pass ends it in between.
             slackStatusClaimedAt: sql`now()`,
+            traceContext:
+              input.retryOf === undefined
+                ? (input.traceContext ?? null)
+                : (followed?.traceContext ?? null),
           });
           // A retry of the event, or two passes at once, meets the first
           // turn's engagement: this turn goes back with the transaction.

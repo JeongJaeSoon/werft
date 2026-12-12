@@ -156,7 +156,6 @@ describe("OpenAPI document", () => {
         `${pathToFileURL(entry).href}?${crypto.randomUUID()}`
       )) as typeof import("./app.ts");
       const app = bundled.createApiApp({
-        authMode: "none",
         registerRoutes(router) {
           bundled.apiRoute(router, "getInstallationLimits", () =>
             Promise.resolve(new Response()),
@@ -284,6 +283,8 @@ describe("OpenAPI document", () => {
       ["get", "/v1/admin/sessions"],
       ["post", "/v1/admin/sessions/{id}/terminate"],
       ["post", "/v1/admin/sessions/{id}/recovery-decisions"],
+      ["get", "/v1/admin/session-cleanups"],
+      ["post", "/v1/admin/session-cleanups/{session_id}/restore"],
       ["post", "/v1/sessions/{id}/audit-read"],
       ["get", "/v1/takeovers"],
       ["post", "/v1/sessions/{id}/takeover"],
@@ -388,6 +389,8 @@ describe("OpenAPI document", () => {
         "/healthz",
         "/readyz",
         "/v1",
+        "/v1/admin/session-cleanups",
+        "/v1/admin/session-cleanups/{session_id}/restore",
         "/v1/admin/sessions",
         "/v1/admin/sessions/{id}/recovery-decisions",
         "/v1/admin/sessions/{id}/terminate",
@@ -450,6 +453,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/achievements",
         "/v1/sessions/{id}/answers",
         "/v1/sessions/{id}/audit-read",
+        "/v1/sessions/{id}/checkpoints",
         "/v1/sessions/{id}/close",
         "/v1/sessions/{id}/egress-denials",
         "/v1/sessions/{id}/events",
@@ -478,6 +482,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/turns",
         "/v1/sessions/{id}/turns/{turn_id}",
         "/v1/sessions/{id}/turns/{turn_id}/continue",
+        "/v1/sessions/{id}/turns/{turn_id}/tool-calls",
         "/v1/sessions/{id}/usage",
         "/v1/workspaces/{id}/audit-retention",
         "/v1/workspaces/{id}/slack-guest",
@@ -955,8 +960,13 @@ describe("OpenAPI document", () => {
     >;
     const retired = ROUTES.filter((route) => "never" in route.success);
     expect(retired.map((route) => route.operationId).sort()).toEqual([
+      "listAgentVariables",
+      "listWorkspaceVariables",
       "putAgentPullRequestSettings",
+      "putAgentVariable",
       "putGitHubPullRequestSettings",
+      "putWorkspaceVariable",
+      "putWorkspaceVariableGrants",
     ]);
     for (const route of retired) {
       const operation = paths[route.path]?.[route.method];
@@ -964,6 +974,23 @@ describe("OpenAPI document", () => {
       const codes = Object.keys(operation?.responses ?? {});
       expect(codes).toContain("410");
       expect(codes.filter((code) => code.startsWith("2"))).toEqual([]);
+    }
+  });
+
+  test("the two variable deletes are still documented with their 200 answer and no 410", () => {
+    const paths = buildOpenApiDocument().paths as Record<
+      string,
+      Record<string, { responses: Record<string, unknown> }>
+    >;
+    for (const path of [
+      "/v1/workspace/variables/{name}",
+      "/v1/agents/{id}/variables/{name}",
+    ]) {
+      const codes = Object.keys(paths[path]?.delete?.responses ?? {});
+      expect(codes).toContain("200");
+      expect(codes).toContain("412");
+      expect(codes).toContain("428");
+      expect(codes).not.toContain("410");
     }
   });
 

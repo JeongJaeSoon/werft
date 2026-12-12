@@ -11,6 +11,7 @@ import {
   type SettingsConsoleService,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSettingsConsoleRoutes } from "./installation-settings.ts";
 
 const createApiApp = recordRouteErrors(
@@ -41,12 +42,14 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSettingsConsoleRoutes(router, settings as SettingsConsoleService),
   }).request(path, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }

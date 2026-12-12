@@ -366,7 +366,7 @@ describe("ci.yml main push group", () => {
   const sha = "5831371f23e0f3d92496ef3ce7f8860e6158bde9";
   /**
    * A push run's github context. Its event carries what a run on
-   * JeongJaeSoon/werft-sandbox printed (#2457): commits and head_commit with
+   * JeongJaeSoon/werft-sandbox printed: commits and head_commit with
    * id, message and tree, and no added, modified or removed lists.
    */
   const push = (...messages: string[]) => {

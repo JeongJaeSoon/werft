@@ -19,10 +19,8 @@ import {
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
-  TURN_TOOL_CALL_LIMIT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
-import { WORKER_MAX_TURN_TOOL_CALLS } from "@werft-ai/contracts/execution";
 import {
   type AgentRun,
   type EventCodec,
@@ -148,9 +146,6 @@ export class WorkerHost {
   private mirrorError: string | undefined;
   private engineBudgeted = false;
   private workspaceEnforce: "warn" | "fail" | "off" = DEFAULT_WORKSPACE_ENFORCE;
-  private get maxTurnToolCalls(): number {
-    return this.options.maxTurnToolCalls ?? WORKER_MAX_TURN_TOOL_CALLS.default;
-  }
   private pending: PendingRequestRegistry | undefined;
   private eventCodec: EventCodec | undefined;
   private publisher: EventPublisher | undefined;
@@ -397,19 +392,15 @@ export class WorkerHost {
       ...(this.options.secrets ?? []),
     ]);
     if (claim.telemetry?.enabled === true && this.options.telemetry) {
-      const { telemetry } = claim;
-      const build = this.options.telemetry;
-      this.tracing = protectSession(() =>
-        build({
-          telemetry,
-          claim,
-          execution: {
-            id: this.options.execution.id,
-            generation: this.options.execution.generation,
-          },
-          masker: { mask: (text) => this.scrubber.scrub(text) },
-        }),
-      );
+      this.tracing = protectSession(this.options.telemetry, {
+        telemetry: claim.telemetry,
+        claim,
+        execution: {
+          id: this.options.execution.id,
+          generation: this.options.execution.generation,
+        },
+        masker: { mask: (text) => this.scrubber.scrub(text) },
+      });
       if (this.tracing !== undefined) {
         this.options.gateway.useTraceparent?.(() =>
           this.turn?.spans.traceparent(),
@@ -1331,16 +1322,7 @@ export class WorkerHost {
 
   private async runTurn(
     run: AgentRun,
-    input: {
-      input_id: string;
-      message: string;
-      turn_id: string;
-      co_author?: { name: string; email: string } | null | undefined;
-      trace_context?: string | undefined;
-      content_mode?: "full" | "metadata" | undefined;
-      memory_access?: MemoryAccess | undefined;
-      stall_after_sec?: number | undefined;
-    },
+    input: NonNullable<NextInputResponse["input"]>,
   ): Promise<void> {
     // Delivered while the engine was already gone, or to an attempt whose
     // lease is gone: either way nothing may run it here, so it is left open
@@ -1417,6 +1399,14 @@ export class WorkerHost {
           message: input.message,
           traceContext: input.trace_context,
           checkpointRevision: this.checkpointRevision,
+          ...(input.queued_at === undefined
+            ? {}
+            : {
+                queued: {
+                  at: Date.parse(input.queued_at),
+                  until: Date.parse(input.delivery_started_at),
+                },
+              }),
         },
         {
           mode: input.content_mode ?? telemetry.content_mode,
@@ -1772,29 +1762,6 @@ export class WorkerHost {
       if (this.workspaceEnforce !== "fail") return;
       this.cutAtLimit(run, turn, TURN_WORKSPACE_QUOTA_EXCEEDED_REASON);
     });
-  }
-
-  /**
-   * Counts the turn's tool calls by id, so a call the engine names twice is
-   * one; the call past the limit cuts the turn.
-   */
-  private countToolCall(run: AgentRun, turn: Turn, toolCallId: string): void {
-    if (
-      turn.limit !== undefined ||
-      turn.interrupting ||
-      turn.timedOut ||
-      this.ownerLost
-    )
-      return;
-    turn.toolCalls.add(toolCallId);
-    if (turn.toolCalls.size <= this.maxTurnToolCalls) return;
-    this.logger.warn("worker.turn.tool_call_limit", {
-      turn_id: turn.turnId,
-      max_turn_tool_calls: this.maxTurnToolCalls,
-      metric: "turn_tool_call_limit_total",
-      value: 1,
-    });
-    this.cutAtLimit(run, turn, TURN_TOOL_CALL_LIMIT_REASON);
   }
 
   /**
@@ -2214,7 +2181,6 @@ export class WorkerHost {
       settled,
       settle,
       timedOut: false,
-      toolCalls: new Set(),
       timers: [],
       turnId,
       uuid,
@@ -2771,9 +2737,6 @@ export class WorkerHost {
             "tool.called": ({ toolCallId }) => {
               this.options.workspaceQuota?.observer.nudge();
               this.publisher?.toolCalled(toolCallId);
-              if (turn?.closed === false && ours) {
-                this.countToolCall(run, turn, toolCallId);
-              }
             },
             "tool.admitted": () => {},
             "runtime.warning": (warning) => this.onWarning(warning),

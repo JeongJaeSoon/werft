@@ -1,19 +1,17 @@
 import { z } from "zod";
 
-import { agentIdSchema, timestampSchema } from "../shared/index.ts";
+import { agentIdSchema } from "../shared/index.ts";
 
-// User variables: what a workspace or an agent registers and a session's
-// engine process receives as environment. The platform sets its own names
-// (credentials, proxy, git, loader), so a user name may not collide with them.
-// The constants live here because the API, the session accept in `db` and the
-// claim all judge the same name, and `db` cannot import `platform`.
+// User variables: what a workspace or an agent registered and a session's
+// engine process received as environment. Nothing registers one and no session
+// takes one any more; what is left deletes them and reads what older builds
+// stored. The platform sets its own names (credentials, proxy, git, loader), so
+// a user name may not collide with them.
 
 export const ENV_VARIABLE_NAME_PATTERN = "^[A-Z][A-Z0-9_]{0,63}$";
 export const ENV_VARIABLE_VALUE_MAX_BYTES = 48 * 1024;
 /** A secret shorter than this cannot be told from a word when scrubbed. */
 export const ENV_SECRET_MIN_BYTES = 8;
-/** All values of one session together, in UTF-8 bytes. */
-export const ENV_SESSION_VALUES_MAX_BYTES = 128 * 1024;
 
 /** Set by the platform itself: credentials, settings, git, loaders. */
 export const ENV_RESERVED_PREFIXES = [
@@ -120,29 +118,19 @@ export const envVariableNameSchema = z
 export const ENV_VARIABLE_KIND_VALUES = ["plain", "secret"] as const;
 export const envVariableKindSchema = z.enum(ENV_VARIABLE_KIND_VALUES);
 
-/** A secret is never read back, so no shape that is read may carry its value. */
-const NO_SECRET_VALUE = "a secret variable carries no value";
-const holdsNoSecretValue = (entry: {
-  kind: string;
-  value?: string | undefined;
-}) => entry.kind !== "secret" || entry.value === undefined;
-
 /** Where a name's value came from, narrowest scope first when they overlap. */
 export const ENV_VARIABLE_SCOPE_VALUES = ["workspace", "agent"] as const;
 export const envVariableScopeSchema = z.enum(ENV_VARIABLE_SCOPE_VALUES);
 
 /**
- * The names a card says it takes, `capabilities.env`. Optional on the card, so
- * a card written before it keeps its content hash.
+ * The names a card said it took, `capabilities.env`. Read and stored, since a
+ * saved card's content hash covers it, but nothing acts on the names.
  */
 export const cardEnvDeclarationSchema = z
   .array(
     z
       .object({
-        // The shape only. A reserved name is judged where a card is saved and
-        // where its release is activated, so the answer is
-        // `VARIABLE_NAME_RESERVED`, and a card saved before the list grew
-        // still reads.
+        // The shape only, so a card that names a reserved name still reads.
         name: z
           .string()
           .regex(namePattern, "must be an upper-case variable name"),
@@ -162,99 +150,13 @@ const valueSchema = z.string().superRefine((value, ctx) => {
   }
 });
 
-/** `runtime_config.env`: absent when the session has no variables. */
+/**
+ * `runtime_config.env`, which only an older server sends; a worker drops it
+ * unread.
+ */
 export const runtimeEnvSchema = z
   .record(envVariableNameSchema, valueSchema)
   .refine((env) => Object.keys(env).length > 0, "env must not be empty");
-
-// ---- API -----------------------------------------------------------------
-
-export const envVariableSchema = z
-  .object({
-    name: envVariableNameSchema,
-    kind: envVariableKindSchema,
-    /** Plain variables only; a secret is never read back. */
-    value: z.string().optional(),
-    /** Secret variables only: the value's last four characters. */
-    last4: z.string().max(4).optional(),
-    version: z.number().int().positive(),
-    grant_all: z.boolean(),
-    grant_version: z.number().int().positive(),
-    granted_agents: z.array(agentIdSchema),
-    engine_delivery: z.boolean(),
-    updated_by: z.string().min(1).nullable(),
-    updated_at: timestampSchema,
-  })
-  .strict()
-  .refine(holdsNoSecretValue, NO_SECRET_VALUE);
-export type EnvVariable = z.infer<typeof envVariableSchema>;
-
-export const envVariableListSchema = z
-  .object({ items: z.array(envVariableSchema) })
-  .strict();
-export type EnvVariableList = z.infer<typeof envVariableListSchema>;
-
-/**
- * PUT body's shape, without the value check: the route parses with this so the
- * service can answer a bad value with its own code (`VARIABLE_VALUE_INVALID`,
- * `VARIABLE_VALUE_TOO_LARGE`) instead of a generic 400.
- */
-export const putEnvVariableFieldsSchema = z
-  .object({
-    kind: envVariableKindSchema,
-    value: z.string(),
-    engine_delivery: z.boolean().optional(),
-    /** The owner or admin has read what engine delivery exposes. */
-    acknowledge_engine_exposure: z.boolean().optional(),
-    /** Agent-level secrets only; a workspace secret keeps it on the grant. */
-    allow_automation: z.boolean().optional(),
-  })
-  .strict();
-
-export type PutEnvVariableFields = z.infer<typeof putEnvVariableFieldsSchema>;
-
-/** PUT body; `If-None-Match: *` creates, `If-Match: <version>` replaces. */
-export const putEnvVariableRequestSchema =
-  putEnvVariableFieldsSchema.superRefine((body, ctx) => {
-    const problem = envValueProblem(body.value, body.kind);
-    if (problem !== null) {
-      ctx.addIssue({ code: "custom", path: ["value"], message: problem });
-    }
-  });
-
-export const putEnvVariableResponseSchema = z
-  .object({
-    name: envVariableNameSchema,
-    version: z.number().int().positive(),
-    grant_version: z.number().int().positive(),
-  })
-  .strict();
-export type PutEnvVariableResponse = z.infer<
-  typeof putEnvVariableResponseSchema
->;
-
-/**
- * Path names stay free text here: the service judges them, so a lower-case or
- * reserved name answers `VARIABLE_NAME_INVALID` / `VARIABLE_NAME_RESERVED`.
- */
-const variableNameParam = z.string().min(1);
-export const workspaceVariableParamsSchema = z.object({
-  name: variableNameParam,
-});
-export const agentVariableParamsSchema = z.object({
-  id: agentIdSchema,
-  name: variableNameParam,
-});
-
-export const putEnvVariableGrantsResponseSchema = z
-  .object({
-    name: envVariableNameSchema,
-    grant_version: z.number().int().positive(),
-  })
-  .strict();
-export type PutEnvVariableGrantsResponse = z.infer<
-  typeof putEnvVariableGrantsResponseSchema
->;
 
 export const deleteEnvVariableResponseSchema = z
   .object({
@@ -267,81 +169,22 @@ export type DeleteEnvVariableResponse = z.infer<
   typeof deleteEnvVariableResponseSchema
 >;
 
-/** PUT body of `/grants`, the whole set replaced; `If-Match: <grant_version>`. */
-export const putEnvVariableGrantsRequestSchema = z
-  .object({
-    grant_all: z.boolean(),
-    agents: z.array(
-      z
-        .object({
-          id: agentIdSchema,
-          allow_automation: z.boolean().optional(),
-        })
-        .strict(),
-    ),
-  })
-  .strict()
-  .refine(
-    (body) => new Set(body.agents.map((a) => a.id)).size === body.agents.length,
-    "agents must not repeat an agent",
-  );
-export type PutEnvVariableGrantsRequest = z.infer<
-  typeof putEnvVariableGrantsRequestSchema
->;
-
-export const agentEnvEffectiveSchema = z
-  .object({
-    name: envVariableNameSchema,
-    kind: envVariableKindSchema,
-    source: envVariableScopeSchema,
-    shadows_workspace: z.boolean(),
-    workspace_value_ungranted: z.boolean(),
-  })
-  .strict();
-
-export const agentEnvVariablesSchema = z
-  .object({
-    effective: z.array(agentEnvEffectiveSchema),
-    items: z.array(envVariableSchema),
-    granted_workspace_values: z.array(
-      z
-        .object({
-          name: envVariableNameSchema,
-          kind: envVariableKindSchema,
-          value: z.string().optional(),
-        })
-        .strict()
-        .refine(holdsNoSecretValue, NO_SECRET_VALUE),
-    ),
-  })
-  .strict();
-export type AgentEnvVariables = z.infer<typeof agentEnvVariablesSchema>;
-
-// ---- Session start -------------------------------------------------------
+// The path parameters of the variable routes, which answer 410 until they are
+// removed (the deletes still clear a value) and are still documented.
+const variableNameParam = z.string().min(1);
+export const workspaceVariableParamsSchema = z.object({
+  name: variableNameParam,
+});
+export const agentVariableParamsSchema = z.object({
+  id: agentIdSchema,
+  name: variableNameParam,
+});
 
 /**
- * `sessions.env_start`: the names a session took when it was accepted. A plain
- * entry holds its value so claims, retries and restores replay it; a secret
- * entry holds none, only the version that was current. Not strict, so a later
- * field does not make an older image refuse the snapshot.
+ * Why an older build refused a session's variables (`reject_session_env`
+ * receipt, `VARIABLE_REFUSED` attention). Nothing refuses one now; stored rows
+ * still read.
  */
-export const envStartEntrySchema = z
-  .object({
-    name: envVariableNameSchema,
-    scope: envVariableScopeSchema,
-    kind: envVariableKindSchema,
-    version: z.number().int().positive(),
-    value: z.string().optional(),
-  })
-  .refine(holdsNoSecretValue, NO_SECRET_VALUE);
-export const envStartSchema = z.object({
-  entries: z.array(envStartEntrySchema),
-  /** Names left out for a reason the requester must not see. */
-  skipped: z.array(envVariableNameSchema),
-});
-export type EnvStart = z.infer<typeof envStartSchema>;
-
-/** Why a session's variables were refused (`reject_session_env` receipt). */
 export const ENV_REFUSAL_VALUES = [
   "unresolved",
   "not_granted",
@@ -350,4 +193,3 @@ export const ENV_REFUSAL_VALUES = [
   "runtime_unsupported",
 ] as const;
 export const envRefusalSchema = z.enum(ENV_REFUSAL_VALUES);
-export type EnvRefusal = z.infer<typeof envRefusalSchema>;

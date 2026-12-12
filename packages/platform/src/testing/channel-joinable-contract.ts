@@ -15,7 +15,6 @@ export type ChannelJoinSubject = {
   ): SurfaceBindingRecord;
   /** The install's DM binding: no channel id. */
   dmBinding(): SurfaceBindingRecord;
-  /** A binding turned off. */
   offBinding(): SurfaceBindingRecord;
   /** The app's credential cannot be read. */
   withoutToken(): void;
