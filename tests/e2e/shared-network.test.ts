@@ -64,4 +64,41 @@ describe("the shared worker network stays off the suites and the product", () =>
       );
     }
   });
+
+  // A production installation refuses to start with any of these.
+  test("each service an overlay gives a test-only setting is a test installation", async () => {
+    const TEST_ONLY = [
+      "MOCK_SLACK_API_URL",
+      "MOCK_SLACK_OIDC_ISSUER",
+      "MOCK_GITHUB_API_URL",
+      "EXECUTION_TEST_SHARED_NETWORK",
+    ];
+    const marked: string[] = [];
+    for (const overlay of [
+      "infra/compose.mock-slack.yml",
+      "tests/e2e/compose.yml",
+    ]) {
+      const { services } = Bun.YAML.parse(
+        await Bun.file(join(ROOT, overlay)).text(),
+      ) as {
+        services: Record<string, { environment?: Record<string, unknown> }>;
+      };
+      for (const [name, service] of Object.entries(services)) {
+        const environment = service.environment ?? {};
+        if (!TEST_ONLY.some((setting) => setting in environment)) continue;
+        expect({
+          overlay,
+          name,
+          profile: environment.INSTALLATION_PROFILE,
+        }).toEqual({ overlay, name, profile: "test" });
+        marked.push(`${overlay} ${name}`);
+      }
+    }
+    expect(marked).toEqual([
+      "infra/compose.mock-slack.yml api",
+      "infra/compose.mock-slack.yml slack",
+      "tests/e2e/compose.yml api",
+      "tests/e2e/compose.yml scheduler",
+    ]);
+  });
 });

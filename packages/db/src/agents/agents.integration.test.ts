@@ -623,8 +623,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     }
     const draft = (await newAgent(agentsService, owner)).agent.id;
     const live = await releasedAgent();
-    // As scripts/dev/demo-rich-seed.ts leaves them: a status written over a
-    // released agent, with no deleted_at, so both stay listed.
+    // A status written over a released agent, with no deleted_at, so both
+    // stay listed.
     const paused = await releasedAgent();
     const archived = await releasedAgent();
     await db

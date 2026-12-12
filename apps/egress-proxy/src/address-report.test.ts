@@ -287,11 +287,15 @@ describe("startAddressReports", () => {
     cleanups.push(() => server.stop(true));
     const { logger } = logging();
     let clock = 0;
+    let reads = 0;
     const reports = startAddressReports({
       authorizerUrl: `http://127.0.0.1:${server.port}`,
       token: "t",
       logger,
-      interfaces: () => ["172.30.0.6"],
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.6"];
+      },
       watchMs: 5,
       repeatMs: 10_000,
       retryMs: 5_000,
@@ -299,11 +303,15 @@ describe("startAddressReports", () => {
       random: () => 0.5,
     });
     cleanups.push(reports.stop);
-    await until(() => opened === 1);
-    await Bun.sleep(30);
+    await settled(
+      () => opened === 1,
+      () => reads,
+    );
     clock = 10_000;
-    await until(() => opened === 2);
-    await Bun.sleep(30);
+    await settled(
+      () => opened === 2,
+      () => reads,
+    );
     clock = 10_249;
     await Bun.sleep(40);
     expect(opened).toBe(2);
@@ -312,48 +320,47 @@ describe("startAddressReports", () => {
   });
 
   test("an API that stays away is tried again soon for a minute of failures, then every pause", async () => {
-    let refused = 0;
-    let clock = 0;
-    const tried: number[] = [];
-    const server = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: async (request) => {
-        await request.json();
-        tried.push(clock);
-        refused += 1;
-        return new Response(null, { status: 503 });
-      },
-    });
-    cleanups.push(() => server.stop(true));
+    // Answered late: each request is kept well before its report settles.
+    const { heard, url } = authorizer([503, 503, 503, 503], 20);
     const { logger } = logging();
+    let clock = 0;
+    let reads = 0;
     const reports = startAddressReports({
-      authorizerUrl: `http://127.0.0.1:${server.port}`,
+      authorizerUrl: url,
       token: "t",
       logger,
-      interfaces: () => ["172.30.0.6"],
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.6"];
+      },
       watchMs: 5,
       retryMs: 5_000,
       now: () => clock,
       random: () => 0.5,
     });
     cleanups.push(reports.stop);
-    await until(() => refused === 1);
     // The answer is read before the clock moves on: its retry is due from now.
-    await Bun.sleep(30);
+    await settled(
+      () => heard.length === 1,
+      () => reads,
+    );
     // A second apart until the run of failures is a minute old.
     clock = 59_999;
-    await until(() => refused === 2);
-    await Bun.sleep(30);
+    await settled(
+      () => heard.length === 2,
+      () => reads,
+    );
     clock = 60_999;
-    await until(() => refused === 3);
-    await Bun.sleep(30);
+    await settled(
+      () => heard.length === 3,
+      () => reads,
+    );
     // A minute in: the pause.
     clock = 65_998;
     await Bun.sleep(40);
-    expect(refused).toBe(3);
+    expect(heard).toHaveLength(3);
     clock = 65_999;
-    await until(() => refused === 4);
+    await until(() => heard.length === 4);
   });
 
   test("addresses that change inside the pause after a failure are sent at once", async () => {

@@ -13,6 +13,7 @@
       "!.scratch",
       "!docs/openapi.json",
       "!packages/client/src/schema.gen.ts",
+      "!packages/core/src/schemas/responses.gen.ts",
       "!packages/platform/src/limits/model-prices-litellm.gen.ts",
       "!docs/api/index.html",
       "!docs/api/scalar.js"
