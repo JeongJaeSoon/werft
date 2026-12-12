@@ -4,6 +4,7 @@ import {
   CONVERSATION_TURN_LEASE_MS,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
+import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
 import {
@@ -57,6 +58,8 @@ export async function main(
     level: environment.LOG_LEVEL,
     version: imageVersion(environment),
   });
+  const ignored = removedTimerSettingsWarning(environment);
+  if (ignored !== undefined) logger.warn(ignored);
   const room = memoryRoom(await cgroupMemoryBytes());
   logger[room.reason === undefined ? "info" : "warn"](
     "conversation_runtime.turns_at_once",

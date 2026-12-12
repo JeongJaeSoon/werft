@@ -77,13 +77,7 @@ function setup(
     unbound?: string[];
     contacts?: AgentContact[];
     /** What the acceptance finds: an earlier acceptance, or an unbind. */
-    accept?:
-      | "replayed"
-      | "credential_unbound"
-      | "unsupported"
-      | "variables_refused";
-    /** The names release rel-1's card declares; absent, the dep is left out. */
-    envNames?: string[];
+    accept?: "replayed" | "credential_unbound" | "unsupported";
     catalog?: SessionCatalogView;
     /** The runtime release rel-1's snapshot names; absent, 0.3.270. */
     releaseRuntime?: string;
@@ -174,14 +168,6 @@ function setup(
             options.github === undefined ? {} : { github: options.github },
         };
       },
-      ...(options.envNames === undefined
-        ? {}
-        : {
-            envNames: async (workspaceId: string, releaseId: string) =>
-              workspaceId === WORKSPACE && releaseId === "rel-1"
-                ? (options.envNames ?? [])
-                : [],
-          }),
     },
     inputs: {
       async acceptInputAtomic(
@@ -199,13 +185,6 @@ function setup(
           (input.credentialsUnbound && options.accept !== "replayed")
         ) {
           return { outcome: "credential_unbound", receiptId: RECEIPT };
-        }
-        if (options.accept === "variables_refused") {
-          return {
-            outcome: "variables_refused",
-            reason: "unresolved",
-            receiptId: RECEIPT,
-          };
         }
         return {
           outcome: options.accept ?? "accepted",
@@ -306,7 +285,7 @@ describe("a session pinned to an agent release", () => {
     };
     const s = setup({
       limits: blocked,
-      session: { ...sessionOn(), cost_usd: 2_000 },
+      session: { ...sessionOn(), spent_usd: 2_000 },
     });
     await expect(
       s.service.createSession(s.caller, { idempotencyKey: "k", body }),
@@ -710,10 +689,10 @@ describe("a session pinned to an agent release", () => {
       (await s.service.getSession(s.caller, SESSION)).attention,
     ).toBeNull();
     // Before the budget: raising the budget would launch nothing either.
-    expect(await attentionOf(true, { cost_usd: 2_000 })).toMatchObject({
+    expect(await attentionOf(true, { spent_usd: 2_000 })).toMatchObject({
       code: "BUDGET_EXCEEDED",
     });
-    expect(await attentionOf(false, { cost_usd: 2_000 })).toEqual(waiting);
+    expect(await attentionOf(false, { spent_usd: 2_000 })).toEqual(waiting);
     // What the store says, and a catalog the session no longer fits, come first.
     expect(
       await attentionOf(false, {
@@ -748,7 +727,7 @@ describe("a session pinned to an agent release", () => {
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({
       budget_account_refused: "user",
-      cost_usd: 2_000,
+      spent_usd: 2_000,
     });
     expect(spent).toMatchObject({ code: "BUDGET_EXCEEDED" });
     expect(spent).not.toHaveProperty("budget_owner");
@@ -1312,7 +1291,7 @@ function sessionOn(): SessionDetailRecord {
     },
     model: "claude-sonnet-5",
     spec: testSpecSource(),
-    cost_usd: 0,
+    spent_usd: 0,
     provider_tokens: 0,
     repo_url: "https://example.invalid/app.git",
     branch: "main",
@@ -1411,63 +1390,4 @@ describe("a session recorded on the example git host", () => {
       expect(attention).toBeNull();
     },
   );
-});
-
-describe("a session pinned to a release whose card declares variables", () => {
-  const pinned = { ...body, agent_release_id: "rel-1" };
-
-  test("the acceptance is handed the declared names", async () => {
-    const { service, caller, accepted } = setup({
-      envNames: ["REGION", "TEAM"],
-    });
-    await service.createSession(caller, { idempotencyKey: "k", body: pinned });
-    expect(accepted[0]?.envNames).toEqual(["REGION", "TEAM"]);
-  });
-
-  test("a card that declares none, or a deployment that cannot read them, hands over nothing", async () => {
-    for (const options of [{ envNames: [] }, {}]) {
-      const { service, caller, accepted } = setup(options);
-      await service.createSession(caller, {
-        idempotencyKey: "k",
-        body: pinned,
-      });
-      expect(Object.keys(accepted[0] ?? {})).not.toContain("envNames");
-    }
-  });
-
-  test("a name with no value is 409 VARIABLE_UNRESOLVED that names the administrators, never the name", async () => {
-    const admins: AgentContact[] = [
-      {
-        userId: "019a0000-0000-7000-8000-0000000000a2",
-        displayName: "관리자",
-        email: "admin@example.invalid",
-      },
-    ];
-    const { service, caller } = setup({
-      envNames: ["SECRET_REGION_NAME"],
-      accept: "variables_refused",
-      contacts: admins,
-    });
-    const error = await service
-      .createSession(caller, { idempotencyKey: "k", body: pinned })
-      .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(SessionServiceError);
-    expect(error).toMatchObject({
-      code: "VARIABLE_UNRESOLVED",
-      details: {
-        reason_code: "variable_unresolved",
-        agent_id: AGENT,
-        admins: [
-          {
-            user_id: admins[0]?.userId,
-            display_name: "관리자",
-            email: "admin@example.invalid",
-          },
-        ],
-        admin_link: "mailto:admin%40example.invalid",
-      },
-    });
-    expect(JSON.stringify(error)).not.toContain("SECRET_REGION_NAME");
-    expect((error as Error).message).not.toContain("SECRET_REGION_NAME");
-  });
 });

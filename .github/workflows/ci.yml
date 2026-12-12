@@ -196,6 +196,12 @@ jobs:
           esac
           echo "conformance: run=$run"
           echo "run=$run" >>"$GITHUB_OUTPUT"
+      # The same assignment each integration job checks before it runs
+      # (integration-jobs.ts files, verify), made once here: a test file no
+      # domain owns fails the plan, not every job of the matrix.
+      - name: Every test file belongs to one integration job
+        if: steps.plan.outputs.tests == 'true'
+        run: bun .github/scripts/integration-jobs.ts check
       # The integration-domain matrix, one entry per shard: only the planned
       # domains start a job. ci-reuse.sh holds a reused run to these job names
       # too. An assignment, so a planner failure fails the step.
@@ -228,9 +234,12 @@ jobs:
           fi
           matrix=$(bun .github/scripts/unit-part.ts matrix "${args[@]}")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+      # A push the conformance suite runs for is one a release needs: it runs
+      # e2e, the guides and workspace-quota itself, since a release holds its
+      # commit to their pass in a push or manual run (release-auto.sh suites).
       - id: reuse
         name: Reuse the PR run that tested this tree
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.conformance.outputs.run != 'true'
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -586,6 +595,18 @@ jobs:
           mapfile -t files <<<"$files"
           bun test --timeout=15000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" "${files[@]}"
           bun .github/scripts/integration-jobs.ts verify "$DOMAIN" "$SHARD" "$RUNNER_TEMP/junit.xml"
+      # select-observe counts the files a job failed from this report; a
+      # failed job never reaches `verify`. The attempt is in the name, which
+      # must differ in a re-run of the same run. An upload that fails must not
+      # change the required check this job feeds.
+      - if: '!cancelled()'
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-${{ matrix.domain }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
       # Whatever the suites pulled, by whatever path: none of it from Docker
       # Hub. Also after a failure — such a pull is worth knowing about anyway.
       - if: '!cancelled()'
@@ -601,6 +622,27 @@ jobs:
           sudo journalctl -u docker -u containerd --since "$DOCKER_EVENTS_SINCE" --no-pager -o short-iso-precise >"$RUNNER_TEMP/docker-daemon.log" || true
           sudo sh -c "cp /var/run/docker/goroutine-stacks-*.log '$RUNNER_TEMP/' 2>/dev/null" || true
           sudo chmod a+r "$RUNNER_TEMP"/docker-* "$RUNNER_TEMP"/goroutine-stacks-*.log 2>/dev/null || true
+      # The same for containerd, which the dockerd stacks only point at, and for
+      # what the host was waiting on: the pressure files hold a five-minute
+      # average, so a stall inside the run still shows after it. Process names
+      # only (no arguments, no environment). This step must not change the job's
+      # result.
+      - if: failure() && matrix.docker
+        continue-on-error: true
+        name: Keep containerd's stacks and the host's pressure of a failed run
+        run: |
+          sudo kill -USR1 "$(pidof -s containerd)" || true
+          sleep 2
+          sudo sh -c "cp /tmp/containerd.*.stacks.log '$RUNNER_TEMP/' 2>/dev/null" || true
+          sudo journalctl -u containerd --since "2 minutes ago" --no-pager -o short-iso-precise >"$RUNNER_TEMP/docker-containerd-tail.log" || true
+          {
+            ps -eo pid,ppid,stat,wchan:32,etime,comm || true
+            for file in /proc/loadavg /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory; do
+              echo "== $file"
+              cat "$file" || true
+            done
+          } >"$RUNNER_TEMP/docker-host.txt" 2>&1 || true
+          sudo chmod a+r "$RUNNER_TEMP"/containerd.*.stacks.log 2>/dev/null || true
       - if: failure() && matrix.docker
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -608,7 +650,10 @@ jobs:
           path: |
             ${{ runner.temp }}/docker-events.jsonl
             ${{ runner.temp }}/docker-daemon.log
+            ${{ runner.temp }}/docker-host.txt
+            ${{ runner.temp }}/docker-containerd-tail.log
             ${{ runner.temp }}/goroutine-stacks-*.log
+            ${{ runner.temp }}/containerd.*.stacks.log
           if-no-files-found: ignore
           retention-days: 14
       - if: always()
@@ -658,6 +703,65 @@ jobs:
         run: |
           echo "::error::workflow was cancelled"
           exit 1
+
+  # Observation of choosing integration test files by what each reaches
+  # (select-observe.ts), not by whole domain. It selects nothing: the domains
+  # above run as the plan says. It lists the files the new rule would run and
+  # counts the failed ones it would have left out, in the job summary and an
+  # artifact. No gate waits for it and it never fails the run: a red run is
+  # one ci-reuse.sh cannot reuse on main.
+  select-observe:
+    needs: [changes, integration-domain, e2e]
+    if: >-
+      !cancelled()
+      && github.event_name == 'pull_request'
+      && needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      # The changed code paths, read as the plan read them.
+      - id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PLAN_DOMAINS: "true"
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/ci-plan.sh
+      - continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: junit-*
+          path: junit
+      - continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: e2e-record-*
+          path: e2e
+      - name: Count the failed files the new rule would have left out
+        if: '!cancelled()'
+        env:
+          DOMAINS: ${{ steps.plan.outputs.domains }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          bun .github/scripts/select-observe.ts observe
+          --paths "$RUNNER_TEMP/ci-code-paths" --domains "$DOMAINS"
+          --junit junit --e2e e2e --out select-observe.json
+      - if: '!cancelled()'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: select-observe-${{ github.run_attempt }}
+          path: select-observe.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The required `e2e` and `quickstart` checks. The scenario and guide jobs
   # start only when the plan gives them work; each gate holds that job's result
@@ -1047,14 +1151,6 @@ jobs:
       && contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # compose.core.yml reads it from the shell, so the guides still run as
-    # written. The demo seed in `scripts/local.sh up --fake-model` starts its
-    # sessions one at a time, and each waits for the next scheduler pass to
-    # launch its worker: at the default 5s, about 40s per seed, and the
-    # first guide seeds twice. Like tests/e2e/compose.yml's faster loop, it
-    # only shortens waits.
-    env:
-      SCHEDULER_INTERVAL_SEC: "1"
     strategy:
       fail-fast: false
       matrix:

@@ -1,4 +1,3 @@
-import { integerSetting } from "@werft-ai/contracts/settings";
 import type {
   AnnouncedInputReturn,
   ChannelSummaryHistoryPrune,
@@ -79,9 +78,11 @@ const FILL_HOLD_WARN_SECONDS = 300;
 export type ReconcilerEnvironment = {
   // Present only to be refused: see runReconciler.
   HEARTBEAT_TTL_SEC?: string;
-  RECONCILER_BATCH_SIZE?: string;
   RECONCILER_DRY_RUN?: string;
 };
+
+/** The rows one pass takes of each kind it works through. */
+export const RECONCILER_BATCH_SIZE = 100;
 
 /** Refuses a bad setting before any row is touched; the service loop calls it once at startup. */
 export function reconcilerSettings(
@@ -99,10 +100,7 @@ export function reconcilerSettings(
     );
   }
   return {
-    limit: integerSetting(environment, "RECONCILER_BATCH_SIZE", {
-      min: 1,
-      default: 100,
-    }),
+    limit: RECONCILER_BATCH_SIZE,
     dryRun: booleanFlag(
       environment.RECONCILER_DRY_RUN ?? "false",
       "RECONCILER_DRY_RUN",
@@ -423,6 +421,7 @@ export async function runReconciler(input: {
       released_count: sessionCleanup.released,
       deleted_count: sessionCleanup.deleted,
       closed_count: sessionCleanup.closed,
+      deferred_count: sessionCleanup.deferred,
       // Due, but kept: their workspace holds work no checkpoint covers.
       held_count: sessionCleanup.held,
       // Due, but kept by what they wait on or what runs for them.

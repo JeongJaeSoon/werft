@@ -278,8 +278,8 @@ domains:
     postgres: false
     localstack: false
     docker: false
-    # Its repository suites read every source file (architecture, module-load,
-    # comment-tags and the like) by paths no import names.
+    # Its tooling suites read workflows, scripts and fixtures by paths no
+    # import names.
     inputs:
       - apps/
       - packages/
@@ -293,17 +293,12 @@ domains:
     # The files whose median over ten CI runs' job logs is 20s or more; every
     # other file counts as 1s. A stale weight only unbalances the shards.
     weights:
-      tests/module-load.slice-1.test.ts: 23
-      tests/module-load.slice-2.test.ts: 23
-      tests/module-load.slice-3.test.ts: 23
-      tests/architecture.test.ts: 44
       tests/ci-services.test.ts: 43
       packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 31
       apps/worker/src/worker-host-outside-turn.test.ts: 30
       packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 27
       packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 27
       apps/worker/src/worker-host.test.ts: 22
-      tests/module-map.test.ts: 21
       tests/dev/hot-restart.test.ts: 20
     paths:
       - apps/worker/
@@ -325,26 +320,8 @@ domains:
       - packages/testkit/src/scripted-messages.
       - packages/testkit/src/workspace.
       - tests/agent-sdk-compat/
-      - tests/architecture.
-      - tests/limits-gateway-neutral.
-      - tests/log-shape.
       - tests/baseline-ratchet.
-      - tests/comment-tags.
-      - tests/commit-notice-roles.
-      - tests/a0-deferred-paths.
-      - tests/a2-fragments.
-      - tests/module-load.
-      - tests/module-map.
-      - tests/receipt-writes.
-      - tests/server-file-read.
-      - tests/server-auth-wiring.
-      - tests/server-heartbeat-wiring.
       - tests/shell-early-close.
-      - tests/no-owner-role.
-      - tests/codex-purge-setting.
-      - tests/message-keys.
-      - tests/korean-copy.
-      - tests/slack-notice-setting-labels.
       - tests/ci-concurrency.
       - tests/ci-images.
       - tests/ci-services.
@@ -353,19 +330,8 @@ domains:
       - tests/ci-static-checks.
       - tests/image-cache-to.
       - tests/install-rehearsal.
-      - tests/receipt-agent-refs.
       - tests/d2-gate/
       - tests/dev/
-      - tests/docs-i18n-code.
-      - tests/docs-links.
-      - tests/docs-meta-pairs.
-      - tests/docs-reader-contract.
-      - tests/docs-self-hosting-commands.
-      - tests/docs-self-hosting-facts.
-      - tests/docs-self-hosting-urls.
-      - tests/docs-site-links.
-      - tests/docs-workspace-policy.
-      - tests/slack-data-page.
       - tests/e2e/fetch-retry.
       - tests/e2e/local-model.
       - tests/e2e/real-model.
@@ -386,15 +352,13 @@ domains:
       - tests/verify-slack-event-args.
       - tests/release-auto.
       - tests/release-versions.
+      - tests/regen-only-check.
       - tests/schema-subset.
+      - tests/select-observe.
       - tests/sdk-release.
       - tests/stack-cleanup.
       - tests/supply-chain.
       - tests/test-files.
-      - tests/third-party-notices.
-      - tests/package-tests-stay-in-package.
-      - tests/turn-insert-sites.
-      - tests/turn-end-sites.
       - tests/ui-release.
       - tests/unit-part.
       - tests/update-litellm-prices.
@@ -490,3 +454,66 @@ domains:
         test: "H4: with PostgreSQL down the loops fail their passes, and recover once it is back"
       - file: tests/d2-gate/control-host-roles.e2e.test.ts
         test: "H5: a scheduler without Docker reserves nothing, and the real one launches the waiting session once"
+  # Repository policy, generated files and bundle budgets: suites that read
+  # source, docs and generated output by path and start no service. Apart
+  # from the domains whose code they check, so a broken rule fails within a
+  # couple of minutes, and so those domains run only for what their tests
+  # import. They read every tree, so any code change runs them.
+  - domain: policy
+    postgres: false
+    localstack: false
+    docker: false
+    inputs:
+      - apps/
+      - packages/
+      - tests/
+      - scripts/
+      - docs/
+      - deploy/
+      - infra/
+      - examples/
+    shards: 2
+    weights:
+      tests/architecture.test.ts: 44
+      tests/module-load.slice-1.test.ts: 23
+      tests/module-load.slice-2.test.ts: 23
+      tests/module-load.slice-3.test.ts: 23
+      tests/module-map.test.ts: 21
+    paths:
+      - apps/control-host/src/api/openapi.test.ts
+      - packages/client/src/schema.gen.test.ts
+      - packages/core/src/bundle-budget.test.ts
+      - tests/a0-deferred-paths.
+      - tests/a2-fragments.
+      - tests/architecture.
+      - tests/bundle-total.
+      - tests/codex-purge-setting.
+      - tests/comment-tags.
+      - tests/commit-notice-roles.
+      - tests/docs-i18n-code.
+      - tests/docs-links.
+      - tests/docs-meta-pairs.
+      - tests/docs-reader-contract.
+      - tests/docs-self-hosting-commands.
+      - tests/docs-self-hosting-facts.
+      - tests/docs-self-hosting-urls.
+      - tests/docs-site-links.
+      - tests/docs-workspace-policy.
+      - tests/korean-copy.
+      - tests/limits-gateway-neutral.
+      - tests/log-shape.
+      - tests/message-keys.
+      - tests/module-load.
+      - tests/module-map.
+      - tests/no-owner-role.
+      - tests/package-tests-stay-in-package.
+      - tests/receipt-agent-refs.
+      - tests/receipt-writes.
+      - tests/server-auth-wiring.
+      - tests/server-file-read.
+      - tests/server-heartbeat-wiring.
+      - tests/slack-data-page.
+      - tests/slack-notice-setting-labels.
+      - tests/third-party-notices.
+      - tests/turn-end-sites.
+      - tests/turn-insert-sites.

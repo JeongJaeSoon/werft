@@ -44,7 +44,7 @@ daemon の管理権限とメンテナンス時間、現在のネットワーク�
 1. `terminate`：コンテナを削除した後、proxy を切り離してネットワークを id で削除します（best effort）。
 2. pass の ② 段階の最後、slot を埋める前（`reconcileNetworks`）に、この設置環境の label が付いた worker ネットワークをすべて走査します。
    * 名前に対応するコンテナが（どの状態でも）**存在しない場合**、proxy だけを切り離してネットワークを削除します。`docker rm -f` でコンテナを削除した場合が該当します。launch がまだ有効な execution なら、① 段階でコンテナを先に再作成しているため、そのネットワークをそのまま再利用します。
-   * コンテナが**存在する場合**、proxy の接続を確認し、切れていれば再接続します。`compose up` が proxy を再作成すると、新しい proxy はどの worker ネットワークにも接続されていません。そのため実行中の worker の egress は次の pass（`SCHEDULER_INTERVAL_SEC`、既定 5 秒）まで切れます。
+   * コンテナが**存在する場合**、proxy の接続を確認し、切れていれば再接続します。`compose up` が proxy を再作成すると、新しい proxy はどの worker ネットワークにも接続されていません。そのため実行中の worker の egress は次の pass（5 秒後）まで切れます。
 
 **回収失敗時の動作。**
 

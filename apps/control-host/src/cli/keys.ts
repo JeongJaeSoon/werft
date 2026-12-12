@@ -4,11 +4,10 @@ import {
   sessionScopeSchema,
 } from "@werft-ai/contracts";
 import { findLiveRole, findWorkspace } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { DatabaseApiKeyStore, issueApiKey } from "../api/keys.ts";
-import { withJobDatabase } from "../job-database.ts";
 import { readArgs, withUsage } from "./cli-args.ts";
+import { runParsedDatabaseCommand } from "./database-command.ts";
 
 /**
  * `--scopes` is required: a key that silently got every scope, recovery
@@ -126,59 +125,47 @@ export function parseKeysCommand(argv: string[]): KeysCommand {
 }
 
 export async function runCommand(): Promise<void> {
-  let command: ReturnType<typeof parseKeysCommand>;
-  try {
-    command = parseKeysCommand(Bun.argv.slice(2));
-  } catch (error) {
-    // An operator's typo, not a crash: the message and usage, no stack.
-    console.error(messageOf(error));
-    process.exitCode = 1;
-    return;
-  }
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.error("DATABASE_URL is required");
-    process.exitCode = 1;
-    return;
-  }
-
-  await withJobDatabase("keys", databaseUrl, createLogger(), async ({ db }) => {
-    const store = new DatabaseApiKeyStore(db);
-    if (command.command === "revoke") {
-      const result = await store.revoke(command.keyId);
-      if (result.outcome === "not_found") {
-        console.error(`API key ${command.keyId} not found`);
-        process.exitCode = 1;
-        return;
-      }
-      console.log(
-        `${result.outcome} ${command.keyId} owner=${result.ownerId} revoked_at=${result.revokedAt.toISOString()}`,
-      );
-      return;
-    }
-    if ("workspaceId" in command) {
-      if (!(await findWorkspace(db, command.workspaceId))) {
-        console.error(`Workspace ${command.workspaceId} not found`);
-        process.exitCode = 1;
-        return;
-      }
-      if (
-        (await findLiveRole(db, command.personalFor, command.workspaceId)) ===
-        null
-      ) {
-        console.error(
-          `User ${command.personalFor} is not a live member of workspace ${command.workspaceId}`,
+  await runParsedDatabaseCommand(
+    "keys",
+    parseKeysCommand,
+    async (command, db) => {
+      const store = new DatabaseApiKeyStore(db);
+      if (command.command === "revoke") {
+        const result = await store.revoke(command.keyId);
+        if (result.outcome === "not_found") {
+          console.error(`API key ${command.keyId} not found`);
+          process.exitCode = 1;
+          return;
+        }
+        console.log(
+          `${result.outcome} ${command.keyId} owner=${result.ownerId} revoked_at=${result.revokedAt.toISOString()}`,
         );
-        process.exitCode = 1;
         return;
       }
-    }
-    const issued = await issueApiKey(store, command);
-    // stdout carries the plaintext alone so scripts can capture it; the id,
-    // which `revoke` takes, goes to stderr.
-    console.error(`key_id ${issued.keyId}`);
-    console.log(issued.plaintext);
-  });
+      if ("workspaceId" in command) {
+        if (!(await findWorkspace(db, command.workspaceId))) {
+          console.error(`Workspace ${command.workspaceId} not found`);
+          process.exitCode = 1;
+          return;
+        }
+        if (
+          (await findLiveRole(db, command.personalFor, command.workspaceId)) ===
+          null
+        ) {
+          console.error(
+            `User ${command.personalFor} is not a live member of workspace ${command.workspaceId}`,
+          );
+          process.exitCode = 1;
+          return;
+        }
+      }
+      const issued = await issueApiKey(store, command);
+      // stdout carries the plaintext alone so scripts can capture it; the id,
+      // which `revoke` takes, goes to stderr.
+      console.error(`key_id ${issued.keyId}`);
+      console.log(issued.plaintext);
+    },
+  );
 }
 
 if (import.meta.main) {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   bootstrapClaimResponseSchema,
+  LEGACY_WORKER_MCP_SERVERS,
 } from "@werft-ai/contracts";
 import {
   type SessionWorkspaceMcp,
@@ -190,7 +190,7 @@ describe("workspace MCP servers in the claim", () => {
 
   test("a worker that announced workspace_mcp_wide is claimed more servers than an older worker parses", async () => {
     const many = Array.from(
-      { length: AGENT_WORKSPACE_MCP_SERVERS_MAX + 1 },
+      { length: LEGACY_WORKER_MCP_SERVERS + 1 },
       (_, i): SessionWorkspaceMcp => ({
         ...docs,
         serverId: `6f9a2d4e-1b3c-4d5e-8f70-${String(i).padStart(12, "0")}`,
