@@ -16,13 +16,13 @@ import {
   hashToken,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
   createEgressDenialHandler,
   DNS_NAME,
   routeEgressDenials,
 } from "./egress-denials.ts";
-import type { WorkspaceMcpHosts } from "./routes/extensions/mcp/workspace-mcp.ts";
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the

@@ -11,7 +11,7 @@ import { createWorkerGateway } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { releaseOnConnection, TEST_OWNER } from "../testing/releases.ts";
+import { releaseOnConnection, TEST_OWNER } from "../../testing/releases.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,

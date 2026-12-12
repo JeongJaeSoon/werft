@@ -46,7 +46,7 @@ import {
   EGRESS_AUTHORIZER_PATH,
   githubMcpGrantKeyOf,
   werftMcpGrantKeyOf,
-} from "./egress-authorizer.ts";
+} from "./egress/egress-authorizer.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 
 const AUTHORIZER_BEARER = "authorizer-bearer-for-tests-0123456789abcdef";
