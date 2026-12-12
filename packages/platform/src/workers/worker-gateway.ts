@@ -148,6 +148,7 @@ import {
   type MeteredCallRefused,
   type MeteredCalls,
   meteredCallReserve,
+  operatorUnmetered,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
@@ -1927,7 +1928,10 @@ export function createWorkerGateway(deps: {
         ) {
           return null;
         }
-        const unmetered = connection.provider.billing === "none";
+        const unmetered = operatorUnmetered(permit.model, {
+          billing: connection.provider.billing,
+          billingOverrides: connection.billingOverrides,
+        });
         const network = connectionNetworkOf(connection);
         const reserve = meteredCallReserve(permit);
         return {

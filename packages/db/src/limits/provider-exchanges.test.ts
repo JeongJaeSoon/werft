@@ -224,10 +224,11 @@ describe("judging a session's budget at the open", () => {
       providerTokens: 0,
       unmetered: false,
     });
-    expect(seen[3]?.reserves).toHaveLength(2);
-    expect(seen[3]?.reserves).toEqual(
-      expect.arrayContaining([RESERVE, bigger]),
-    );
+    // Each reserve with the word its call opened under.
+    expect(seen[3]?.reserves).toEqual([
+      { ...RESERVE, unmetered: false },
+      { ...bigger, unmetered: false },
+    ]);
 
     // Reported, the first call counts as stored spend and no longer as a
     // reserve. (Triggers are off here: the token count is the integration
@@ -241,7 +242,10 @@ describe("judging a session's budget at the open", () => {
     expect(seen[4]).toMatchObject({ costUsd: 0.0084, unmetered: false });
     expect(seen[4]?.reserves).toHaveLength(2);
     expect(seen[4]?.reserves).toEqual(
-      expect.arrayContaining([RESERVE, bigger]),
+      expect.arrayContaining([
+        { ...bigger, unmetered: false },
+        { ...RESERVE, unmetered: false },
+      ]),
     );
   });
 

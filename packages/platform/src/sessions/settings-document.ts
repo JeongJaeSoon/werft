@@ -12,6 +12,7 @@ import {
   type CatalogRepositoryConfig,
   catalogConnectionsSchema,
   connectionKindOf,
+  connectionNetworkOf,
   describeConfigError,
   isRegisteredGitHubApp,
   REMOVED_CREDENTIAL_FIELDS,
@@ -19,6 +20,11 @@ import {
   type StoredOwnerKind,
   sessionCatalogConfigSchema,
 } from "../catalog/index.ts";
+import {
+  type ModelBilling,
+  modelBillingRefusal,
+  paidModelsZeroed,
+} from "../limits/index.ts";
 
 /**
  * The installation's settings as one document without a secret value:
@@ -43,6 +49,8 @@ export type SettingsEntries = {
   connections: Record<string, Provider>;
   /** By connection id; a connection absent here offers no model. */
   connection_models?: Record<string, ConnectionModels>;
+  /** By connection id: what the operator set some models' charge to. */
+  connection_model_billing?: Record<string, Record<string, ModelBilling>>;
   repositories: Record<string, CatalogRepositoryConfig>;
 };
 
@@ -169,16 +177,24 @@ const connectionModelsSchema = z
 function splitModels(entries: Record<string, unknown>): {
   definitions: Record<string, unknown>;
   models: Record<string, ConnectionModels>;
+  billing: Record<string, unknown>;
 } {
   const definitions: Record<string, unknown> = {};
   const models: Record<string, ConnectionModels> = {};
+  const billing: Record<string, unknown> = {};
   for (const [id, entry] of Object.entries(entries)) {
     if (!isObject(entry)) {
       definitions[id] = entry;
       continue;
     }
-    const { models: list, model_families: _dropped, ...definition } = entry;
+    const {
+      models: list,
+      model_families: _dropped,
+      model_billing: set,
+      ...definition
+    } = entry;
     definitions[id] = definition;
+    if (set !== undefined) billing[id] = set;
     if (list === undefined) continue;
     const parsed = connectionModelsSchema.safeParse({ models: list });
     if (!parsed.success) {
@@ -194,7 +210,56 @@ function splitModels(entries: Record<string, unknown>): {
     }
     models[id] = { models: unique };
   }
-  return { definitions, models };
+  return { definitions, models, billing };
+}
+
+const modelBillingSchema = z.record(
+  z.string().min(1).max(128),
+  z.enum(["per_token", "none"]),
+);
+
+/**
+ * Each connection's `model_billing`, checked as the console checks one
+ * model's: only for a model the connection lists, `none` only inside the
+ * operator's network (by the endpoint's name, as an imported row has no
+ * network), `per_token` only for a model the price data prices.
+ */
+function modelBillingsOf(
+  billing: Record<string, unknown>,
+  connections: Record<string, Provider>,
+  models: Record<string, ConnectionModels>,
+): Record<string, Record<string, ModelBilling>> {
+  const checked: Record<string, Record<string, ModelBilling>> = {};
+  for (const [id, set] of Object.entries(billing)) {
+    const path = `The settings document is invalid: connections.${id}.model_billing`;
+    const parsed = modelBillingSchema.safeParse(set);
+    if (!parsed.success) {
+      throw new SettingsDocumentError(
+        `${path}: ${describeConfigError(parsed.error)}`,
+      );
+    }
+    const connection = connections[id];
+    if (connection?.kind === "openai_decisions") {
+      throw new SettingsDocumentError(`${path}: a judgment is always priced`);
+    }
+    const network = connectionNetworkOf({ endpoint: connection?.endpoint });
+    const kept: Record<string, ModelBilling> = {};
+    for (const [model, value] of Object.entries(parsed.data)) {
+      if (!(models[id]?.models ?? []).includes(model)) {
+        throw new SettingsDocumentError(
+          `${path}.${model}: not one of the connection's models`,
+        );
+      }
+      const refused = modelBillingRefusal(model, value, network);
+      if (refused !== null) {
+        throw new SettingsDocumentError(`${path}.${model}: ${refused}`);
+      }
+      // What the definition says already is no setting of its own.
+      if (value !== (connection?.billing ?? "per_token")) kept[model] = value;
+    }
+    if (Object.keys(kept).length > 0) checked[id] = kept;
+  }
+  return checked;
 }
 
 function resolvedConnections(
@@ -242,9 +307,17 @@ export function parseSettingsDocument(input: unknown): SettingsEntries {
       `The settings document is invalid: ${describeConfigError(catalog.error)}`,
     );
   }
+  const billing = modelBillingsOf(
+    split.billing,
+    connections.data,
+    split.models,
+  );
   return {
     connections: connections.data,
     connection_models: split.models,
+    ...(Object.keys(billing).length === 0
+      ? {}
+      : { connection_model_billing: billing }),
     repositories: catalog.data.repositories,
   };
 }
@@ -298,6 +371,13 @@ export function settingsDocumentOf(
     const entry = connections[id];
     if (!isObject(entry)) continue;
     connections[id] = { ...entry, models: [...models.models] };
+  }
+  for (const [id, set] of Object.entries(
+    entries.connection_model_billing ?? {},
+  )) {
+    const entry = connections[id];
+    if (!isObject(entry) || Object.keys(set).length === 0) continue;
+    connections[id] = { ...entry, model_billing: { ...set } };
   }
   return {
     version: SETTINGS_DOCUMENT_VERSION,
@@ -384,8 +464,21 @@ export type SettingsImportAdd =
       id: string;
       entry: Provider;
       models?: ConnectionModels | undefined;
+      modelBilling?: Record<string, ModelBilling> | undefined;
     }
   | { kind: "repository"; id: string; entry: CatalogRepositoryConfig };
+
+/**
+ * An added connection's models the price data prices that it would charge
+ * nothing for: its definition's `billing: none`, or its own `model_billing`.
+ */
+export function zeroedModelsOfAdd(add: SettingsImportAdd): string[] {
+  if (add.kind !== "connection") return [];
+  return paidModelsZeroed(add.models?.models ?? [], {
+    billing: add.entry.billing,
+    billingOverrides: add.modelBilling,
+  });
+}
 
 export type SettingsImportPlan = {
   add: SettingsImportAdd[];
@@ -454,11 +547,16 @@ export function planSettingsImport(
       }
       const models =
         kind === "connection" ? incoming.connection_models?.[id] : undefined;
+      const modelBilling =
+        kind === "connection"
+          ? incoming.connection_model_billing?.[id]
+          : undefined;
       plan.add.push({
         kind,
         id,
         entry,
         ...(models === undefined ? {} : { models }),
+        ...(modelBilling === undefined ? {} : { modelBilling }),
       } as SettingsImportAdd);
     }
   };

@@ -11,10 +11,14 @@ import {
 } from "@werft-ai/contracts";
 import {
   type CatalogRepositoryConfig,
+  connectionNetworkOf,
   credentialSourceOf,
   type ExistingSettings,
   type ExistingSettingsEntry,
   MANAGEMENT_ROLES,
+  type ModelBilling,
+  modelBillingOf,
+  paidModelsZeroed,
   planSettingsImport,
   receiptActorOf,
   repositoryAuthKindOf,
@@ -29,9 +33,11 @@ import {
   type SettingsKind,
   type SettingsSeedDecision,
   type SettingsSeedResult,
+  type StoredModelBilling,
   type TeamActor,
+  zeroedModelsOfAdd,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { lockPeople } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/catalog-repositories.ts";
 import type { Database } from "../queries.ts";
@@ -147,6 +153,11 @@ async function insertRow(
         createdBy,
         network,
         ...(add.models === undefined ? {} : { models: [...add.models.models] }),
+        ...(add.modelBilling === undefined
+          ? {}
+          : {
+              billingOverrides: sql`(SELECT jsonb_object_agg(e.model, ${overrideOf(sql`e.billing`, createdBy)}) FROM jsonb_each_text(${JSON.stringify(add.modelBilling)}::jsonb) AS e(model, billing))`,
+            }),
       });
       return;
     case "repository": {
@@ -174,6 +185,34 @@ async function insertRow(
     }
   }
 }
+
+/** What modelBillingOf reads of a held connection row. */
+function billingOf(
+  held: HeldRow,
+  overrides: Readonly<Record<string, StoredModelBilling>> | undefined,
+) {
+  const entry = held.entry as {
+    billing?: ModelBilling | undefined;
+    endpoint?: unknown;
+  };
+  return {
+    billing: entry.billing,
+    billingOverrides: Object.fromEntries(
+      Object.entries(overrides ?? {}).map(([model, set]) => [
+        model,
+        set.billing,
+      ]),
+    ),
+    network: connectionNetworkOf({
+      network: held.network,
+      endpoint: entry.endpoint,
+    }),
+  };
+}
+
+/** One model's stored charge: `billing`, by whom, at the database's now. */
+const overrideOf = (billing: SQL, by: string | null) =>
+  sql`jsonb_build_object('billing', ${billing}, 'changed_by', ${by}::uuid, 'changed_at', to_jsonb(now()))`;
 
 const OPERATIONS = {
   connection: "import_connection",
@@ -219,13 +258,20 @@ export function receiptDestinationOf(endpoint: unknown): {
 function auditOf(add: SettingsImportAdd): Record<string, unknown> {
   const credential_source = credentialSourceOf(add.entry);
   switch (add.kind) {
-    case "connection":
+    case "connection": {
+      const zeroed = zeroedModelsOfAdd(add);
       return {
         connection_id: add.id,
         kind: add.entry.kind,
         ...receiptDestinationOf(add.entry.endpoint),
         credential_source,
+        ...(add.entry.billing === "none" ? { billing: "none" } : {}),
+        ...(add.modelBilling === undefined
+          ? {}
+          : { model_billing: { ...add.modelBilling } }),
+        ...(zeroed.length === 0 ? {} : { zeroed_models: zeroed }),
       };
+    }
     case "repository": {
       const entry: CatalogRepositoryConfig = add.entry;
       const { owner, name } = repositoryNameOf(entry);
@@ -268,6 +314,17 @@ export function createPostgresSettingsDocumentStore(
             if (row.models.length > 0) {
               entries.connection_models ??= {};
               entries.connection_models[row.id] = { models: [...row.models] };
+            }
+            // A model the row no longer lists keeps its setting for when it
+            // is listed again, but a document names only listed ones.
+            const billing = Object.entries(row.billingOverrides).filter(
+              ([model]) => row.models.includes(model),
+            );
+            if (billing.length > 0) {
+              entries.connection_model_billing ??= {};
+              entries.connection_model_billing[row.id] = Object.fromEntries(
+                billing.map(([model, set]) => [model, set.billing]),
+              );
             }
           }
           for (const row of await tx.select().from(catalogRepositories)) {
@@ -614,7 +671,12 @@ function consoleWrites(
   key: SecretKey | null,
 ): Pick<
   SettingsDocumentStore,
-  "create" | "setValue" | "setConnectionModels" | "disable" | "enableConnection"
+  | "create"
+  | "setValue"
+  | "setConnectionModels"
+  | "setConnectionModelBilling"
+  | "disable"
+  | "enableConnection"
 > {
   const sealIn = async (
     tx: Database,
@@ -693,7 +755,7 @@ function consoleWrites(
           ...auditOf(add),
           source: "console",
           // What the row is held to from now on, and that the actor said a
-          // private endpoint is theirs; an unbilled one is said as well.
+          // private endpoint is theirs.
           ...(registered === undefined
             ? {}
             : {
@@ -702,9 +764,6 @@ function consoleWrites(
                   ? { acknowledged_private: true }
                   : {}),
               }),
-          ...(add.kind === "connection" && add.entry.billing === "none"
-            ? { billing: "none" }
-            : {}),
         });
         if (
           add.kind === "connection" &&
@@ -767,7 +826,10 @@ function consoleWrites(
           return { outcome: "conflict" as const, reason: "disabled" };
         }
         const [stored] = await tx
-          .select({ models: providerConnections.models })
+          .select({
+            models: providerConnections.models,
+            overrides: providerConnections.billingOverrides,
+          })
           .from(providerConnections)
           .where(eq(providerConnections.id, id));
         // The list it already holds: no row write, so its trigger leaves
@@ -781,13 +843,83 @@ function consoleWrites(
             .set({ models: [...models.models] })
             .where(eq(providerConnections.id, id));
         }
+        // A connection that charges nothing for a priced model it now lists
+        // says so, as setting that model's charge would.
+        const zeroedModels = paidModelsZeroed(
+          models.models,
+          billingOf(held, stored?.overrides),
+        );
         const receiptId = await consoleReceipt(
           tx,
           actor,
           "set_connection_models",
-          { connection_id: id, models: [...models.models] },
+          {
+            connection_id: id,
+            models: [...models.models],
+            ...(zeroedModels.length === 0
+              ? {}
+              : { zeroed_models: zeroedModels }),
+          },
         );
-        return { outcome: "done" as const, receiptId };
+        return { outcome: "done" as const, receiptId, zeroedModels };
+      });
+    },
+
+    setConnectionModelBilling(id, set, actor) {
+      return asWriter("connection", actor, async (tx) => {
+        const held = await heldRow(tx, "connection", id);
+        if (held === null) return { outcome: "not_found" as const };
+        if (removedKind(held)) {
+          return { outcome: "conflict" as const, reason: "kind_unsupported" };
+        }
+        if (held.disabled) {
+          return { outcome: "conflict" as const, reason: "disabled" };
+        }
+        const [stored] = await tx
+          .select({
+            models: providerConnections.models,
+            overrides: providerConnections.billingOverrides,
+          })
+          .from(providerConnections)
+          .where(eq(providerConnections.id, id));
+        if (!(stored?.models ?? []).includes(set.model)) {
+          return { outcome: "conflict" as const, reason: "model_not_listed" };
+        }
+        const before = billingOf(held, stored?.overrides);
+        const previous = modelBillingOf(set.model, before).billing;
+        // What the definition says already is no setting of its own: the
+        // model is charged as that and the price data say again.
+        const own = set.billing !== (before.billing ?? "per_token");
+        await tx
+          .update(providerConnections)
+          .set({
+            billingOverrides: own
+              ? sql`${providerConnections.billingOverrides} || jsonb_build_object(${set.model}::text, ${overrideOf(sql`${set.billing}::text`, actor.userId)})`
+              : sql`${providerConnections.billingOverrides} - ${set.model}::text`,
+          })
+          .where(eq(providerConnections.id, id));
+        const zeroedModels = paidModelsZeroed([set.model], {
+          ...before,
+          billingOverrides: {
+            ...before.billingOverrides,
+            [set.model]: set.billing,
+          },
+        });
+        const receiptId = await consoleReceipt(
+          tx,
+          actor,
+          "set_connection_model_billing",
+          {
+            connection_id: id,
+            model: set.model,
+            billing: set.billing,
+            previous,
+            ...(zeroedModels.length === 0
+              ? {}
+              : { warning: "paid_model_zeroed", zeroed_models: zeroedModels }),
+          },
+        );
+        return { outcome: "done" as const, receiptId, zeroedModels };
       });
     },
 
@@ -957,6 +1089,7 @@ function listRowsIn(
                 disabledAt: row.disabledAt,
                 network: row.network,
                 models: row.models,
+                billingOverrides: row.billingOverrides,
               }));
             case "repository":
               return (

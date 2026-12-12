@@ -151,6 +151,7 @@ function service(
     },
     setValue: record("setValue"),
     setConnectionModels: record("setConnectionModels"),
+    setConnectionModelBilling: record("setConnectionModelBilling"),
     disable: record("disable"),
     enableConnection: record("enableConnection"),
   };

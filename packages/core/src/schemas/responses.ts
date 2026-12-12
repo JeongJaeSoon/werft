@@ -642,6 +642,8 @@ export const responseSchemas = {
     settingsChangeResponseSchema,
   "POST /v1/installation/settings/connections/{id}/models":
     settingsChangeResponseSchema,
+  "POST /v1/installation/settings/connections/{id}/model-billing":
+    settingsChangeResponseSchema,
   "POST /v1/installation/settings/connections/{id}/models/discover":
     discoverConnectionModelsResponseSchema,
   "POST /v1/installation/settings/connections/{id}/disable":

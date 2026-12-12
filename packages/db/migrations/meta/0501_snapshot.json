@@ -1,6 +1,6 @@
 {
-  "id": "3ce98eb0-bd9f-4704-a235-33a1a6966c4d",
-  "prevId": "38aaf368-9639-4bd5-bbf5-2806b3847964",
+  "id": "b2056879-eaf0-41ee-8cf5-967144a8ea86",
+  "prevId": "3ce98eb0-bd9f-4704-a235-33a1a6966c4d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13191,6 +13191,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "unmetered": {
+          "name": "unmetered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -21300,6 +21306,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "billing_overrides": {
+          "name": "billing_overrides",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "created_by": {
           "name": "created_by",

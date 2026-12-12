@@ -50,6 +50,15 @@ export const importSettingsResponseSchema = z
     /** Stored entries that run once the console sets their value. */
     needs_value: entryList,
     receipt_ids: z.array(z.string().uuid()),
+    /**
+     * Set when an added connection charges nothing for a model the price
+     * tables price; `zeroed_models` names them by connection. An older API
+     * leaves both out.
+     */
+    warning: z.literal("paid_model_zeroed").optional(),
+    zeroed_models: z
+      .record(z.string().min(1), z.array(z.string().min(1)))
+      .optional(),
   })
   .strict();
 export type ImportSettingsResponse = z.infer<
@@ -100,6 +109,32 @@ const consoleEntryId = z
 /** A value typed into the console: sealed at once, never echoed. */
 const credentialValue = z.string().min(1).max(8192);
 
+export const MODEL_BILLING_VALUES = ["per_token", "none"] as const;
+
+/**
+ * How one model of a connection is charged and why: `table` or `litellm`
+ * price it; `private_unlisted` none does, and the endpoint is inside the
+ * operator's network, so it costs nothing; `unpriced` none does on a public
+ * endpoint, which no metered session calls; `admin` an operator set it, who
+ * and when beside; `admin_carried` the connection was made `billing: none`.
+ */
+export const settingsModelBillingSchema = z
+  .object({
+    model: z.string().min(1),
+    billing: z.enum(MODEL_BILLING_VALUES),
+    basis: z.enum([
+      "table",
+      "litellm",
+      "private_unlisted",
+      "unpriced",
+      "admin",
+      "admin_carried",
+    ]),
+    changed_by: z.string().uuid().nullable(),
+    changed_at: z.string().nullable(),
+  })
+  .strict();
+
 export const settingsConnectionSchema = z
   .object({
     id: z.string().min(1),
@@ -115,6 +150,8 @@ export const settingsConnectionSchema = z
     model_families: z.null(),
     credential: settingsCredentialViewSchema,
     ...entryTimes,
+    /** Each of `models`, in its order; an older API leaves it out. */
+    model_billing: z.array(settingsModelBillingSchema).optional(),
   })
   .strict();
 
@@ -166,8 +203,29 @@ export const setConnectionModelsRequestSchema = z
   })
   .strict();
 
+/**
+ * PUT /v1/settings/connections/{id}/model-billing: one model's charge.
+ * `none` only inside the operator's network; `per_token` only for a model
+ * the price tables price.
+ */
+export const setConnectionModelBillingRequestSchema = z
+  .object({
+    model: z.string().trim().min(1).max(128),
+    billing: z.enum(MODEL_BILLING_VALUES),
+  })
+  .strict();
+
 export const settingsChangeResponseSchema = z
-  .object({ id: z.string().min(1), receipt_id: z.string().uuid() })
+  .object({
+    id: z.string().min(1),
+    receipt_id: z.string().uuid(),
+    /**
+     * Set when the write leaves a model the price tables price charging
+     * nothing; `zeroed_models` names them. An older API leaves both out.
+     */
+    warning: z.literal("paid_model_zeroed").optional(),
+    zeroed_models: z.array(z.string().min(1)).optional(),
+  })
   .strict();
 
 /**
@@ -236,3 +294,7 @@ export type CreateSettingsConnectionRequest = z.infer<
 export type SettingsChangeResponse = z.infer<
   typeof settingsChangeResponseSchema
 >;
+export type SetConnectionModelBillingRequest = z.infer<
+  typeof setConnectionModelBillingRequestSchema
+>;
+export type SettingsModelBilling = z.infer<typeof settingsModelBillingSchema>;

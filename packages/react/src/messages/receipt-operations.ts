@@ -145,6 +145,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_settings_credential: "Set settings credential",
   set_connection_auto_mode: "Judge model connection auto mode",
   set_connection_models: "Change model connection's model list",
+  set_connection_model_billing:
+    "Change how a model connection's model is billed",
   disable_connection: "Stop using model connection",
   enable_connection: "Use model connection again",
   disable_mcp_server: "Stop using MCP server",
@@ -337,6 +339,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   set_settings_credential: "設定の認証情報の保存",
   set_connection_auto_mode: "モデル接続の自動モード判定",
   set_connection_models: "モデル接続のモデル一覧の変更",
+  set_connection_model_billing: "モデル接続のモデル別課金の変更",
   disable_connection: "モデル接続の利用停止",
   enable_connection: "モデル接続の再利用",
   disable_mcp_server: "MCP サーバーの利用停止",

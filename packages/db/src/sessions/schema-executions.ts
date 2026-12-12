@@ -11,7 +11,7 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { PricedBy } from "@werft-ai/platform";
+import type { PricedBy, StoredModelBilling } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -870,6 +870,15 @@ export const providerConnections = pgTable(
      * then decide, as they did. Set once, like the definition.
      */
     network: text().$type<"public" | "private">(),
+    /**
+     * What the operator set a model's charge to, by model name, apart from
+     * the definition, as `models` is: a model absent here is charged as the
+     * definition and the price tables say. Older images never read it.
+     */
+    billingOverrides: jsonb("billing_overrides")
+      .$type<Record<string, StoredModelBilling>>()
+      .notNull()
+      .default({}),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

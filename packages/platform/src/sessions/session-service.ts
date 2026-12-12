@@ -77,6 +77,7 @@ import {
   budgetExceeded,
   InstallationConfigUnavailableError,
   limitsReached,
+  operatorUnmetered,
   readSetting,
   type SessionBudget,
   type SessionLimits,
@@ -1062,7 +1063,13 @@ export function createSessionService(deps: {
           ? {
               // A session asked for no model runs the release's own.
               model,
-              unmetered: connection.provider.billing === "none",
+              // The operator's word for the session's model as it is now:
+              // what the session shows and pauses on, while each call reads
+              // its own model's again.
+              unmetered: operatorUnmetered(model ?? "", {
+                billing: connection.provider.billing,
+                billingOverrides: connection.billingOverrides,
+              }),
             }
           : {}),
         agentReleaseId: release.id,

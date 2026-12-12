@@ -50,7 +50,7 @@ The **Execution limits** apply to every workspace of this installation. They use
 - When a session reaches the **Session cost limit (USD)**: Once it is reached, the session is given nothing further, and its queued messages and resumes do not run. It still takes messages and queues them.
 - **Session token limit**: With 0 there is no token limit, only the cost limit.
 - A save applies within 10 seconds. A lowered limit stops a running session's next model call; a raised one reaches it the next time it gets a worker.
-- A session on a connection that declared no billing (`billing: none`) has no cost limit, only the token limit ([Model connections](/run-server/self-hosting/model-connections)).
+- A session whose model costs 0 (on a `billing: none` connection, or a model an operator set to cost 0) has no cost limit, only the token limit ([Model connections](/run-server/self-hosting/model-connections)). This is decided when the session is created. A later change to per-model billing changes cost from the next model call, and the session's limits stay as they were.
 
 There is no monthly cost limit per member. The **Limits** tab says so too: "No monthly cost limit per member".
 

@@ -26,6 +26,7 @@ import {
   type BudgetRoot,
   chargedOn,
   meteredCallReserve,
+  operatorUnmetered,
 } from "../limits/index.ts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import { hashToken } from "../token-hash.ts";
@@ -257,7 +258,10 @@ export function createConversationCalls(deps: {
     const { connection } = found;
     const callId = conversationCallIdSchema.parse(crypto.randomUUID());
     const token = `${CONVERSATION_CALL_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-    const unmetered = connection.provider.billing === "none";
+    const unmetered = operatorUnmetered(input.model, {
+      billing: connection.provider.billing,
+      billingOverrides: connection.billingOverrides,
+    });
     const reserve = conversationCallReserve(input);
     const issued = await deps.store.issueAtomic({
       ...input,
