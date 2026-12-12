@@ -140,6 +140,27 @@ export type Asked = {
   tries: EventTry[];
 };
 
+/**
+ * Retries of any event that went at or after the scene's end, which hold the
+ * run's end back (up to Slack's last wait, 5 min), and when the last retry
+ * went, in seconds from the scene's start.
+ */
+export function retriesAfterEnd(
+  tries: EventTry[],
+  startedMs: number,
+  stopAtMs: number,
+) {
+  const retries = tries.filter((t) => t.retryNum > 0);
+  const last = retries.reduce<number | null>(
+    (latest, t) => (latest === null ? t.sentMs : Math.max(latest, t.sentMs)),
+    null,
+  );
+  return {
+    retries: retries.filter((t) => t.sentMs >= stopAtMs).length,
+    last_retry_sec: last === null ? null : two((last - startedMs) / 1000),
+  };
+}
+
 /** Each mention in send order, in seconds from the scene's start. */
 export function mentionRows(asked: Asked[], startedMs: number) {
   const sec = (ms: number | null) =>
@@ -398,6 +419,7 @@ export async function playChat(play: ChatPlay) {
     counter += 1;
     return `${Math.floor(Date.now() / 1000)}.${String(counter).padStart(6, "0")}`;
   };
+  const everyTry: EventTry[] = [];
   // Every failed try is one error of the run; the last one goes unretried.
   const sendEvent = async (
     channel: Channel,
@@ -422,6 +444,7 @@ export async function playChat(play: ChatPlay) {
         },
       );
       tries.push({ retryNum, sentMs, status });
+      everyTry.push({ retryNum, sentMs, status });
       if (status !== null && status >= 200 && status < 300) return;
       if (status !== null)
         play.onError(
@@ -559,6 +582,7 @@ export async function playChat(play: ChatPlay) {
   return {
     ...chatResult([...asked.values()], chat.warm_sec ?? 0, Date.now()),
     mentions: mentionRows([...asked.values()], play.startedMs),
+    retries_after_end: retriesAfterEnd(everyTry, play.startedMs, play.stopAtMs),
     posts,
     replies: { ...replies, answer: stats(replyAnswers) },
   };

@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { RecordedRequest } from "../packages/testkit/src/fake-anthropic.ts";
 import { createAdmissionLog } from "../packages/testkit/src/fake-bucket.ts";
+import { createFakeSlackWebApi } from "../packages/testkit/src/fake-slack-api.ts";
 import {
   callPlanOf,
   costOf,
@@ -17,6 +18,7 @@ import {
   playChat,
   postText,
   replyText,
+  retriesAfterEnd,
   setUpChat,
   slackUserOf,
   stats,
@@ -1115,13 +1117,26 @@ describe("seat-load company scenes", () => {
 
   describe("playChat's events", () => {
     // One mention at scene second 0, to an events endpoint answering `statuses` in turn.
-    const playOne = async (statuses: number[]) => {
+    // "no answer": the mock got none from the endpoint. Waits of 60 s or more
+    // are recorded and skipped; `answerFirst` posts the agent's answer on the
+    // first try, so a mention whose every try fails still ends the play.
+    const playOne = async (
+      statuses: (number | "no answer")[],
+      answerFirst = false,
+    ) => {
       const agentId = crypto.randomUUID();
       const sent: Record<string, unknown>[] = [];
       const posted: { method: string; channelId: string; threadTs: string }[] =
         [];
       const errors: ReturnType<typeof apiErrorRow>[] = [];
+      const waits: number[] = [];
       const realFetch = globalThis.fetch;
+      const realSleep = Bun.sleep;
+      (Bun as { sleep: unknown }).sleep = (ms: number) => {
+        if (ms < 60_000) return realSleep(ms);
+        waits.push(ms);
+        return Promise.resolve();
+      };
       globalThis.fetch = (async (
         input: Parameters<typeof fetch>[0],
         init?: Parameters<typeof fetch>[1],
@@ -1134,12 +1149,14 @@ describe("seat-load company scenes", () => {
           > & { event: { channel: string; ts: string } };
           const status = statuses[sent.length] ?? 200;
           sent.push(body);
-          if (status === 200)
+          if (status === 200 || (answerFirst && sent.length === 1))
             posted.push({
               method: "chat.postMessage",
               channelId: body.event.channel,
               threadTs: body.event.ts,
             });
+          if (status === "no answer")
+            return new Response("fetch failed", { status: 500 });
           return Response.json({ ok: true, status });
         }
         if (url.pathname === "/fake/messages")
@@ -1168,9 +1185,10 @@ describe("seat-load company scenes", () => {
           onError: (error) =>
             errors.push(apiErrorRow(error, startedMs, startedMs)),
         });
-        return { agentId, sent, errors, chat };
+        return { agentId, sent, errors, waits, chat };
       } finally {
         globalThis.fetch = realFetch;
+        (Bun as { sleep: unknown }).sleep = realSleep;
       }
     };
 
@@ -1210,6 +1228,158 @@ describe("seat-load company scenes", () => {
         ),
       ).toEqual([[[0, 200]]]);
     }, 15_000);
+
+    test("an event the endpoint never takes goes four times as Slack sends it: retry_num 1 at once, 2 after 60 s, 3 after 300 s, one event_id, four API errors", async () => {
+      const { sent, errors, waits, chat } = await playOne(
+        [503, 503, 503, 503],
+        true,
+      );
+      expect(sent.map((body) => [body.event_id, body.retry_num])).toEqual([
+        ["Evabc1", undefined],
+        ["Evabc1", 1],
+        ["Evabc1", 2],
+        ["Evabc1", 3],
+      ]);
+      expect(waits).toEqual([60_000, 300_000]);
+      expect(errors).toEqual(
+        Array(4).fill({
+          t_sec: 0,
+          route: "POST /v1/slack/events/:id",
+          status: 503,
+        }),
+      );
+      expect(
+        chat.mentions.map((m) =>
+          m.responses.map((r) => [r.retry_num, r.status]),
+        ),
+      ).toEqual([
+        [
+          [0, 503],
+          [1, 503],
+          [2, 503],
+          [3, 503],
+        ],
+      ]);
+    }, 15_000);
+
+    test("a 500, a 429 and no answer at all are sent again just as a 503 is", async () => {
+      for (const status of [500, 429] as const) {
+        const { sent, errors } = await playOne(Array(4).fill(status), true);
+        expect(sent.map((body) => body.retry_num)).toEqual([
+          undefined,
+          1,
+          2,
+          3,
+        ]);
+        expect(errors.map((e) => e.status)).toEqual([
+          status,
+          status,
+          status,
+          status,
+        ]);
+      }
+      const { sent, errors, chat } = await playOne(
+        Array(4).fill("no answer"),
+        true,
+      );
+      expect(sent.map((body) => body.retry_num)).toEqual([undefined, 1, 2, 3]);
+      expect(errors).toEqual(
+        Array(4).fill({ t_sec: 0, route: "POST /fake/events", status: 500 }),
+      );
+      expect(chat.mentions[0]?.responses.map((r) => r.status)).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
+    }, 15_000);
+  });
+
+  test("retries_after_end: the retries of any event that went at or after the scene's end, and when the last retry went", () => {
+    const started = Date.parse("2026-12-13T09:00:00.000Z");
+    const stopAt = started + 600_000;
+    expect(
+      retriesAfterEnd(
+        [
+          { retryNum: 0, sentMs: started + 590_000, status: 503 },
+          { retryNum: 1, sentMs: started + 590_200, status: 503 },
+          { retryNum: 2, sentMs: started + 650_250, status: 503 },
+          { retryNum: 3, sentMs: started + 950_300, status: 200 },
+          { retryNum: 0, sentMs: started + 599_000, status: 200 },
+          { retryNum: 1, sentMs: started + 100_000, status: 200 },
+          { retryNum: 0, sentMs: started + 601_000, status: 503 },
+        ],
+        started,
+        stopAt,
+      ),
+    ).toEqual({ retries: 2, last_retry_sec: 950.3 });
+    expect(
+      retriesAfterEnd(
+        [{ retryNum: 0, sentMs: started + 10, status: 200 }],
+        started,
+        stopAt,
+      ),
+    ).toEqual({ retries: 0, last_retry_sec: null });
+  });
+
+  test("the mock Slack names why an event's last delivery failed on its retry: http_error for an answer outside 2xx, http_timeout for none", async () => {
+    let answer = 503;
+    const seen: (string | null)[][] = [];
+    const endpoint = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        seen.push([
+          request.headers.get("X-Slack-Retry-Num"),
+          request.headers.get("X-Slack-Retry-Reason"),
+        ]);
+        return new Response(null, { status: answer });
+      },
+    });
+    const gone = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response(),
+    });
+    const goneUrl = `http://127.0.0.1:${gone.port}/v1/slack/events/a`;
+    await gone.stop(true);
+    const slack = createFakeSlackWebApi();
+    slack.apps.set("A1", {
+      appId: "A1",
+      clientId: "c1",
+      clientSecret: crypto.randomUUID(),
+      signingSecret: crypto.randomUUID(),
+      manifest: null,
+      botTokens: [],
+    });
+    const url = `http://127.0.0.1:${endpoint.port}/v1/slack/events/a`;
+    try {
+      const send = (eventId: string, retryNum?: number, to = url) =>
+        slack.sendEvent({
+          url: to,
+          appId: "A1",
+          eventId,
+          event: { type: "app_mention" },
+          ...(retryNum === undefined ? {} : { retryNum }),
+        });
+      expect((await send("Ev1")).status).toBe(503);
+      answer = 200;
+      expect((await send("Ev1", 1)).status).toBe(200);
+      // Answered 503, then not at all: the retry names the latest failure.
+      answer = 503;
+      await send("Ev2");
+      await expect(send("Ev2", 1, goneUrl)).rejects.toThrow();
+      answer = 200;
+      await send("Ev2", 2);
+      expect(seen).toEqual([
+        [null, null],
+        ["1", "http_error"],
+        [null, null],
+        ["2", "http_timeout"],
+      ]);
+    } finally {
+      await endpoint.stop(true);
+    }
   });
 
   test("mentions: when each was sent, every try's retry number and status, and when it was answered, in seconds from the scene's start", () => {

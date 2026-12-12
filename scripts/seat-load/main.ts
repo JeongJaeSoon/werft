@@ -807,6 +807,8 @@ const result = {
   case: scenario.id,
   description: scenario.description,
   source: "real",
+  api_errors_note:
+    "run.api_errors counts every failed try: a Slack event is tried up to 4 times (Slack's retries) and each failed try counts once; any 2xx answer is a success. Runs before this field counted a failed event once and took only 200.",
   scenario,
   policies: {
     "real-FIFO": {
