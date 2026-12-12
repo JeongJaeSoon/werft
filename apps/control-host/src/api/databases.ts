@@ -31,12 +31,13 @@ export function apiDatabases(
   void notices.start();
   const open = (from: Pool) =>
     sendNoticesAfterCommit(drizzle(from, { schema }), notices);
-  const db = open(pool);
   return {
-    db,
+    db: open(pool),
     // Heartbeats on connections of their own (see createBeatPool).
     heartbeatDb: open(createBeatPool(connectionString, logger)),
-    rollouts: createPostgresConversationRolloutStore(db),
+    get rollouts() {
+      return createPostgresConversationRolloutStore(this.db);
+    },
     open,
     notices,
   };
