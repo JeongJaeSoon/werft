@@ -84,6 +84,25 @@ describe("허용 주소 화면", () => {
     expect(within(rows[0] as HTMLElement).queryByText("사설 주소")).toBe(null);
   });
 
+  for (const [status, code] of [
+    [403, "FORBIDDEN"],
+    [500, "INTERNAL"],
+  ] as const) {
+    test(`목록 읽기가 ${status}로 실패하면 빈 목록이 아니라 실패 알림과 다시 시도가 뜨고 더하기 버튼은 그대로다`, async () => {
+      renderAt(PAGE, {
+        ...routes([PUBLIC]),
+        [`GET ${LIST}`]: () => apiError(status, code, "failed"),
+      });
+      const alert = await screen.findByRole("alert");
+      expect(
+        within(alert).getByRole("button", { name: "다시 시도" }),
+      ).toBeDefined();
+      expect(screen.queryByText("허용한 주소가 없습니다.")).toBe(null);
+      expect(screen.queryByRole("list", { name: "허용 주소" })).toBe(null);
+      expect(screen.getByRole("button", { name: "주소 더하기" })).toBeDefined();
+    });
+  }
+
   test("주소로 찾기는 맞는 줄만 남긴다", async () => {
     renderAt(PAGE, routes([PUBLIC, PRIVATE]));
     await list();

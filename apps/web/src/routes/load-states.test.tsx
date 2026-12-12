@@ -190,6 +190,30 @@ const RETRY_CASES: ReadonlyArray<{
     after: /^초대를 수락하면 워크스페이스에 들어갑니다/,
   },
   {
+    name: "허용 주소 목록",
+    path: "/settings/workspace/network-access",
+    routes: {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+    },
+    failingKey: "GET /v1/workspace/egress-destinations",
+    answer: () =>
+      json(200, {
+        items: [
+          {
+            id: "3b9d6c2e-1f4a-4e8b-9c7d-5a2e8f1b6d40",
+            agent_id: null,
+            host: "api.example.com",
+            port: 443,
+            network: "public",
+            created_by: null,
+            created_at: "2026-12-01T09:00:00.000Z",
+          },
+        ],
+      }),
+    after: /^api\.example\.com:443$/,
+  },
+  {
     name: "홈의 내가 속한 팀",
     path: "/",
     routes: {
