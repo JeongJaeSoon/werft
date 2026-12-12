@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { type LogFields, sanitizeFields, sanitizeText } from "./redaction.ts";
+import { type LogFields, sanitizeFields, sanitizeText } from "@werft-ai/system";
+
 import { currentSpanContext } from "./tracing/tracer.ts";
 
 export {
@@ -8,7 +9,7 @@ export {
   REDACTED,
   sanitizeFields,
   sanitizeText,
-} from "./redaction.ts";
+} from "@werft-ai/system";
 export {
   type ContentMode,
   parseTracingSettings,

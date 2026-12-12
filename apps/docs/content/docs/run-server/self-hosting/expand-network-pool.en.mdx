@@ -44,7 +44,7 @@ You need daemon administration privileges, a maintenance window, and an inventor
 1. `terminate`: after deleting the container, detach the proxy and delete the network by id (best effort).
 2. At the end of pass stage ②, before filling slots (`reconcileNetworks`): scan all worker networks labeled for this installation.
    * If **no container exists** for the name, in any state, detach only the proxy and delete the network. This includes containers removed with `docker rm -f`. If the execution is still live, launch in stage ① has already recreated its container and reuses the network.
-   * If a container **exists**, check proxy attachment and reattach if needed. When `compose up` recreates the proxy, the new proxy starts detached from every worker network. Active workers lose egress until the next pass (`SCHEDULER_INTERVAL_SEC`, default 5 seconds).
+   * If a container **exists**, check proxy attachment and reattach if needed. When `compose up` recreates the proxy, the new proxy starts detached from every worker network. Active workers lose egress until the next pass (5 seconds later).
 
 **Reclamation failures.**
 

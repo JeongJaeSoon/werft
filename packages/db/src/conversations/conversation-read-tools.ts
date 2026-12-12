@@ -26,6 +26,7 @@ import {
   fromSessions,
   newestEventsCursor,
   sessionAlias,
+  sessionCleanedUp,
   shareScopeOf,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -440,6 +441,7 @@ export function createPostgresConversationReadToolStore(
               sql`, `,
             )})
             AND ${visible}
+            AND NOT ${sessionCleanedUp(sql`${s}.id`)}
           ORDER BY ${s}.created_at DESC, ${s}.id DESC
           LIMIT ${limit}`),
       );
@@ -490,7 +492,8 @@ export function createPostgresConversationReadToolStore(
           ${fromSessions("sessions")}
           WHERE ${s}.id = ${sessionId}::uuid
             AND ${s}.workspace_id = ${turn.workspaceId}::uuid
-            AND ${visible}`),
+            AND ${visible}
+            AND NOT ${sessionCleanedUp(sql`${s}.id`)}`),
       );
       if (row === undefined) return null;
       const set = sourceSetOf(row.title_sources);
