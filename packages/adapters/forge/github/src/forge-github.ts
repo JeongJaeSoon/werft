@@ -290,15 +290,7 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        const status = statusOf(error) ?? null;
-        const requestId = requestIdOf(error);
-        logger?.warn("GitHub request failed", {
-          request: what,
-          ...(status === null ? {} : { status }),
-          error: error instanceof Error ? error.name : "response",
-          ...(requestId === null ? {} : { github_request_id: requestId }),
-        });
-        throw new GitHubCallError(what, status, requestId);
+        throw onceFailure(logger, what, error);
       }
     }
     async function findPullRequestForBranch(
@@ -1931,6 +1923,7 @@ function onceFailure(
       (error as { response?: { headers?: Record<string, unknown> } })?.response
         ?.headers,
     ),
+    githubRetryAt(error, new Date()),
   );
 }
 
