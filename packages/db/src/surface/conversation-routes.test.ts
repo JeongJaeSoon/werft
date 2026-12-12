@@ -7,6 +7,11 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import {
+  NOTICE_LOCALE_CASES,
+  seedCardRelease,
+  seedRequester,
+} from "../testing/notice-locale-cases.ts";
 import { createPostgresConversationRoutes } from "./conversation-routes.ts";
 
 let client: PGlite;
@@ -70,6 +75,44 @@ async function routedMentionTurn(channelId: string) {
   );
   return turnId;
 }
+
+test("a route's line is written in the thread's notice language: the card's, else the requester's, else English", async () => {
+  const routes = createPostgresConversationRoutes(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status)
+     VALUES ($1, $2, 'A0ROUTES', $3, 'pending')`,
+    [INSTALLATION, WORKSPACE, TEAM],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, agent_id, app_id, client_id, kind,
+       state, redirect_url)
+     VALUES ($1, $2, $3, 'A0ROUTES', '1.2', 'agent', 'created',
+       'https://console.example/r')`,
+    [randomUUID(), WORKSPACE, AGENT],
+  );
+  const said: string[] = [];
+  for (const [at, one] of NOTICE_LOCALE_CASES.entries()) {
+    await seedCardRelease(client, {
+      releaseId: "rel-1",
+      agentId: AGENT,
+      card: one.card,
+    });
+    await seedRequester(client, { userId: PERSON, locale: one.requester });
+    const turnId = await routedMentionTurn(`C${at}`);
+    const route = await routes.pending(turnId);
+    if (route === null) throw new Error("no route");
+    await routes.settle(route, "refused", "taskNoRight", null);
+    const { rows } = await client.query<{ body: { locale: string } }>(
+      "SELECT body FROM slack_outbox WHERE conversation_turn_id = $1",
+      [turnId],
+    );
+    said.push(rows[0]?.body.locale ?? "no row");
+  }
+  expect(said).toEqual(NOTICE_LOCALE_CASES.map((one) => one.expected));
+});
 
 test("a route reads its mention turn's trace context; a turn written with none reads null", async () => {
   const routes = createPostgresConversationRoutes(

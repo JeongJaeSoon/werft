@@ -1,8 +1,6 @@
 import {
-  DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   type SurfaceChannelKind,
-  type UserLocale,
 } from "@werft-ai/contracts";
 import {
   asWerftNotice,
@@ -28,6 +26,7 @@ import type { Database } from "../queries.ts";
 import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { conversationTurnLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -184,11 +183,7 @@ export function createPostgresConversationTasks(
         }
         if (line === null || task.thread.appId === null) return true;
         const { message, count: _count, ...link } = line;
-        const [requester] = rowsOf<{ locale: UserLocale | null }>(
-          await tx.execute(sql`
-            SELECT locale FROM users WHERE id::text = ${task.requesterUserId}`),
-        );
-        const locale = requester?.locale ?? DEFAULT_USER_LOCALE;
+        const locale = await conversationTurnLocale(tx, task.turnId);
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: task.workspaceId,
           agentId: task.agentId,

@@ -26,6 +26,7 @@ import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
+import { NOTICE_LOCALE_CASES } from "../testing/notice-locale-cases.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -816,26 +817,26 @@ describe("telling the threads of cancelled turns", () => {
     ]);
   });
 
-  test("the line is in the card's language, else the product's; the requester's locale is not read", async () => {
+  test("the line is in the thread's notice language: the card's, else the first turn's requester's, else English", async () => {
     await client.query("UPDATE users SET locale = 'ko' WHERE id = $1", [
       ws.member,
     ]);
-    await activeRelease(null);
-    await slackTurn("queued", "slack", { userId: ws.member });
-    await set("shadow");
-    expect(await threadLines()).toMatchObject([{ locale: "en", text: OFF_EN }]);
-    await activeRelease("ja");
-    await set("on");
-    await slackTurn("queued", "slack", {
-      topic: await threadTopic("300.000000"),
-      userId: ws.member,
-    });
-    await set("shadow");
-    expect((await threadLines()).at(-1)).toMatchObject({
-      thread_ts: "300.000000",
-      locale: "ja",
-      text: SLACK_NOTICE_MESSAGES.ja.rolloutLowered,
-    });
+    const told: string[] = [];
+    for (const [at, one] of NOTICE_LOCALE_CASES.entries()) {
+      await activeRelease(one.card);
+      if (at > 0) await set("on");
+      await slackTurn("queued", "slack", {
+        topic: await threadTopic(`${300 + at}.000000`),
+        ...(one.requester === null ? {} : { userId: ws.member }),
+      });
+      await set("shadow");
+      const line = (await threadLines()).at(-1);
+      expect(line?.text).toBe(
+        SLACK_NOTICE_MESSAGES[one.expected].rolloutLowered,
+      );
+      told.push(line?.locale ?? "no line");
+    }
+    expect(told).toEqual(NOTICE_LOCALE_CASES.map((one) => one.expected));
   });
 
   test("a turn with no Slack app to speak for it is cancelled and counted untold", async () => {
