@@ -166,6 +166,15 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 `v0.6.12` へ上げるインストールは、変更履歴の `v0.6.12` の節で作業を読みます。[2. control-host → egress proxy → worker の順序](#2-control-host--egress-proxy--worker-순서)のとおり、control-host（api）を先に上げ、次に egress proxy と会話ランタイム、最後に worker を上げます。これまでの節と違い、この版は egress proxy を先に上げません。新しい egress proxy は判定呼び出しを送る前に api の呼び出し台帳を開こうとし、以前の api はそれを拒否します。そのため proxy を先に上げると、api を上げるまで判定呼び出しが `503` で止まり、判定は 1 分、5 分、30 分後に再試行されます。検証用の環境では、api を上げてから 4 分 9 秒後に回復しました。約 36 分以内に api が上がらないと、その判定は失敗します。新しい会話ランタイムも、以前の api が要求を `400` で拒否するためターンを受け取れず、終了と再起動を繰り返すので、api を上げた後に起動します。新しい worker イメージは、新しい api と egress proxy を上げた後に上げます。以前の egress proxy は新しい worker の `POST /egress-bind` に `400` で答え、その attempt は許可アドレスなしで始まります。api は web コンソールより先に、または一緒に上げます。Bun が 1.3.14 から 1.4.5 に上がるので、checkout で構築したインストールは host の Bun を 1.4.5 に替えて `bun install --frozen-lockfile` をもう一度実行します。運用者 CLI のパスが `apps/control-host/src/api/` から `apps/control-host/src/cli/` に変わるので、スクリプトや cron のパスを替えます。`JUDGMENT_BUFFER_DISK_MB` を api と reconciler に同じ値で渡し（既定は 1024）、Slack アプリは管理者がもう一度承認します（`im:write`）。egress proxy を NodePort や LoadBalancer で worker に公開している場合は、`externalTrafficPolicy: Local` のときだけ使います。migration は `0481` から `0493` までの 13 個で、表を書き直しません。`lock_timeout`（30 秒）を置いた migration はロックを取れないと失敗するので、そのときは migrate をもう一度実行します。`0489` は `workspaces` と `agents` に外部キーを付ける間 `lock_timeout` がなくロックを待つので、書き込みの多い時間帯を避けて上げます。`0485` は使わない表二つを行ごと削除するので、その行が必要なら上げる前にバックアップします。セッション整理はこの版では無効で、`0492` が作る表は空のままです。戻すときは前の release ファイルで `upgrade` をもう一度呼びます。以前のイメージは新しい表と列を読まないので、消すものはありません。`0493` の後で以前のイメージに戻すのは、送っていない `task_proposal` の Slack 投稿がないときだけです。
 
+<a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
+### 試験専用の設定を運用インストールで拒否するリリース
+
+このリリースから、運用インストール(`INSTALLATION_PROFILE` が `production` か空)は、試験スタック専用の設定四つのうち一つでも値があると起動しません。api が読む `MOCK_SLACK_API_URL`・`MOCK_SLACK_OIDC_ISSUER`・`MOCK_GITHUB_API_URL`、slack が読む `MOCK_SLACK_API_URL`、scheduler が読む `EXECUTION_TEST_SHARED_NETWORK` です。エラーは名前だけを書き、値は書きません: `<名前> is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`。設定が二つ以上同時にあると複数形になります: `<名前>, <名前> are for test stacks only and this installation is production (INSTALLATION_PROFILE): remove them from its configuration`。運用者 CLI(`slack-install`、`slack-app`)も `MOCK_SLACK_API_URL` を読むときに同じ拒否を出します。
+
+- **運用設定に四つのどれかがあれば、上げる前に削除します。** release の compose ファイルと chart は四つとも入れません。
+- 試験スタックは同じサービスに `INSTALLATION_PROFILE=test` を渡します。リポジトリの `infra/compose.mock-slack.yml` と `tests/e2e/compose.yml` はすでに渡しています。`test` では以前どおり起動時に警告を一行出すだけです。
+- chart は区分(`config.installation.profile`)を api にだけ渡します。slack pod に `MOCK_SLACK_API_URL` を入れると、chart の区分が `test` でも slack pod は起動しません。chart で試験スタックを立てるときは、slack pod にも `slack.extraEnv` で `INSTALLATION_PROFILE=test` を渡します。
+
 <a id="한-턴의-도구-호출-수-상한을-지운-릴리스" />
 ### 1 ターンのツール呼び出し数の上限を削除したリリース
 
