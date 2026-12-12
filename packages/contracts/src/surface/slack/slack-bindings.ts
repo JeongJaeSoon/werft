@@ -7,13 +7,13 @@ import {
   surfaceBindingSchema,
   surfaceCeilingSchema,
   surfaceChannelKindSchema,
-} from "../agents/surfaces.ts";
+} from "../../agents/surfaces.ts";
 import {
   agentIdSchema,
   receiptIdSchema,
   revisionSchema,
   surfaceBindingIdSchema,
-} from "../shared/index.ts";
+} from "../../shared/index.ts";
 
 // How an agent answers in each Slack channel of its app's install, and in
 // its DMs. One write sets one channel; the DM binding is the

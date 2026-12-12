@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
-import { USER_LOCALE_VALUES } from "./auth.ts";
+import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
 import {
   AUTHORIZATION_REASON_VALUES,
   type AuthorizationReason,
   authorizationSurfaceSchema,
   slackUserKindOf,
-} from "./authorization.ts";
+} from "../access-control/authorization.ts";
+import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
 import {
   approvalWaitText,
   cleanupNoticeText,

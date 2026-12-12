@@ -1,10 +1,10 @@
-import type { SlackSurfaceAction } from "../agents/surfaces.ts";
-import type { ApprovalPlace } from "../api/event.ts";
-import type { UserLocale } from "./auth.ts";
+import type { UserLocale } from "../access-control/auth.ts";
 import type {
   AuthorizationDecision,
   AuthorizationReason,
-} from "./authorization.ts";
+} from "../access-control/authorization.ts";
+import type { SlackSurfaceAction } from "../agents/surfaces.ts";
+import type { ApprovalPlace } from "../api/event.ts";
 
 // What the person a Slack decision refused sees, only them and once per
 // thread. Product copy: plain words, no internal module names.

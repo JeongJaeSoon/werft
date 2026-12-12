@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { opaqueCursorSchema } from "../shared/index.ts";
-import { slackIdSchema } from "./agent-identities.ts";
+import { slackIdSchema } from "../../access-control/agent-identities.ts";
+import { opaqueCursorSchema } from "../../shared/index.ts";
 
 export const lookupSlackChannelsQuerySchema = z
   .object({
