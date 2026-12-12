@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
+  expectRefusal,
+  recordingLogger,
+} from "../../testing/listener-refusal.ts";
+import {
   COMPONENT_ADDRESSES_PATH,
   createComponentAddressHandler,
   routeComponentAddresses,
@@ -46,6 +50,61 @@ function handling(record?: () => Promise<boolean>) {
     );
   return { recorded, send };
 }
+
+describe("refusals", () => {
+  test("each refusal keeps its status, in the /v1 shape, and its log line names the same request id", async () => {
+    const bearer = "addresses-listener-bearer";
+    const report = { instance: randomUUID(), addresses: ["172.30.0.6"] };
+    const ask = (
+      init: { method?: string; bearer?: string; body?: unknown } = {},
+      headers: Record<string, string> = {},
+    ) =>
+      new Request(`http://api:3100${COMPONENT_ADDRESSES_PATH}`, {
+        method: init.method ?? "POST",
+        headers: {
+          authorization: `Bearer ${init.bearer ?? bearer}`,
+          "content-type": "application/json",
+          ...headers,
+        },
+        ...((init.method ?? "POST") === "POST"
+          ? {
+              body:
+                typeof init.body === "string"
+                  ? init.body
+                  : JSON.stringify(init.body ?? report),
+            }
+          : {}),
+      });
+    const over = String(64 * 1024 + 1);
+    // Each status is the one this listener answered before the `/v1` shape.
+    const cases: Array<[number, string, Request, (() => Promise<boolean>)?]> = [
+      [405, "BAD_REQUEST", ask({ method: "GET" })],
+      [401, "UNAUTHORIZED", ask({ bearer: "another" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({}, { "content-length": over })],
+      [413, "PAYLOAD_TOO_LARGE", ask({ body: "x".repeat(64 * 1024 + 1) })],
+      [400, "BAD_REQUEST", ask({ body: "not json" })],
+      [400, "BAD_REQUEST", ask({ body: { instance: "not a uuid" } })],
+      [
+        503,
+        "BACKEND_UNAVAILABLE",
+        ask(),
+        async () => {
+          throw new Error("database away");
+        },
+      ],
+      [409, "ALREADY_EXISTS", ask(), async () => false],
+    ];
+    for (const [status, code, request, record] of cases) {
+      const { logger, records } = recordingLogger();
+      const handler = createComponentAddressHandler({
+        record: record ?? (async () => true),
+        logger,
+        token: bearer,
+      });
+      await expectRefusal(await handler(request), records, status, code);
+    }
+  });
+});
 
 describe("the egress proxy's address reports", () => {
   test("a report under the proxy's bearer is recorded as it came: the instance and every address", async () => {
@@ -153,11 +212,13 @@ describe("the egress proxy's address reports", () => {
     const report = { instance: randomUUID(), addresses: ["172.30.0.6"] };
     expect((await send({ ...report, stopped: true })).status).toBe(409);
     expect((await send(report)).status).toBe(409);
-    expect(sink.records).toHaveLength(2);
-    expect(JSON.stringify(sink.records[0])).toContain(
+    // Each refusal's own line, with its request id, follows the warning.
+    const warned = sink.records.filter((record) => record.level === "warn");
+    expect(warned).toHaveLength(2);
+    expect(JSON.stringify(warned[0])).toContain(
       "Component stop for an instance id with no row of the proxy's",
     );
-    expect(JSON.stringify(sink.records[1])).toContain(
+    expect(JSON.stringify(warned[1])).toContain(
       "Component address report under another component's instance id",
     );
   });

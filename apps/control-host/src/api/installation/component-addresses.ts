@@ -1,9 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import { MAX_REPORTED_ADDRESSES } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import { z } from "zod";
+import { listenerProblem } from "../listener-problem.ts";
 
 /**
  * Where an egress proxy says what its own interface addresses are: every
@@ -43,10 +45,6 @@ export function routeComponentAddresses(
       : rest(request);
 }
 
-function problem(status: number, code: string, message: string): Response {
-  return Response.json({ error: { code, message } }, { status });
-}
-
 export function createComponentAddressHandler(deps: {
   /**
    * False when the instance id is another component's, or when a stop
@@ -61,9 +59,11 @@ export function createComponentAddressHandler(deps: {
   token: string;
 }): (request: Request) => Promise<Response> {
   const expected = hashToken(`Bearer ${deps.token}`);
+  const problem = (status: number, code: ApiErrorCode, message: string) =>
+    listenerProblem(deps.logger, status, code, message);
   return async (request) => {
     if (request.method !== "POST") {
-      return problem(405, "METHOD_NOT_ALLOWED", "Reports are POSTed");
+      return problem(405, "BAD_REQUEST", "Reports are POSTed");
     }
     // Compared as digests, as the authorizer does.
     if (
@@ -86,11 +86,11 @@ export function createComponentAddressHandler(deps: {
     try {
       body = JSON.parse(text);
     } catch {
-      return problem(400, "VALIDATION_ERROR", "Body is not JSON");
+      return problem(400, "BAD_REQUEST", "Body is not JSON");
     }
     const parsed = reportSchema.safeParse(body);
     if (!parsed.success) {
-      return problem(400, "VALIDATION_ERROR", "Not an address report");
+      return problem(400, "BAD_REQUEST", "Not an address report");
     }
     const { instance, addresses, stopped } = parsed.data;
     let taken: boolean;
@@ -106,7 +106,7 @@ export function createComponentAddressHandler(deps: {
       deps.logger.warn("Component addresses not recorded", {
         error: error instanceof Error ? error.name : "error",
       });
-      return problem(503, "STORAGE_UNAVAILABLE", "Report not recorded");
+      return problem(503, "BACKEND_UNAVAILABLE", "Report not recorded");
     }
     if (!taken) {
       // The id stays out of the log, as out of every answer: it is what
@@ -117,7 +117,7 @@ export function createComponentAddressHandler(deps: {
           : "Component address report under another component's instance id",
         {},
       );
-      return problem(409, "CONFLICT", "The instance id is not a proxy's");
+      return problem(409, "ALREADY_EXISTS", "The instance id is not a proxy's");
     }
     return new Response(null, { status: 204 });
   };

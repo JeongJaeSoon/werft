@@ -7,7 +7,6 @@ import {
   catalogMcpSkippedEventDataSchema,
   checkpointBlockReasonSchema,
   ENDED_ATTEMPT_STATES,
-  type EnvRefusal,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
@@ -106,11 +105,6 @@ import {
 } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
-  envStartRefusal,
-  plainEnvOf,
-  recordEnvRefusal,
-} from "../access-control/env-variables.ts";
-import {
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
   enqueueCheckpointUnrestoredNotices,
@@ -145,7 +139,6 @@ import {
   catalogMismatchCause,
   modelRemovedCause,
   quarantineLaunch,
-  variablesRefusedCause,
 } from "../scheduler/launch-quarantine.ts";
 import {
   achievementJudgments,
@@ -1573,34 +1566,6 @@ async function giveUpOnCatalogMismatch(
 }
 
 /**
- * Fails a session whose variable snapshot the claim refuses, in the claim's
- * transaction: one receipt that names the cause, the launch counted as given
- * up, the session failed and its execution asked to go.
- */
-async function refuseSessionVariables(
-  tx: Database,
-  launch: { executionId: string; generation: number },
-  session: { id: string; ownerId: string },
-  reason: EnvRefusal,
-): Promise<void> {
-  const cause = variablesRefusedCause(reason);
-  await recordEnvRefusal(tx, {
-    ownerId: session.ownerId,
-    actor: null,
-    requestId: null,
-    reason,
-    target: { sessionId: session.id },
-  });
-  await countLaunchGiveUp(tx, launch.executionId, cause.detail);
-  await quarantineLaunch(
-    tx,
-    { executionId: launch.executionId, generation: launch.generation },
-    session.id,
-    cause,
-  );
-}
-
-/**
  * As `recordLaunchFailure` gives a launch up: counted, the credential
  * revoked, nothing left to rebuild.
  */
@@ -1712,11 +1677,6 @@ async function refuseWorkerImage(
 
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
-// The binding's `env`, or nothing: a session without variables binds as before.
-function envOf(session: SessionRow): { env?: Record<string, string> } {
-  const env = plainEnvOf(session.envStart);
-  return env === undefined ? {} : { env };
-}
 
 // The first claim that leaves a retired catalog server out says so in the
 // session's events; the notice row keeps a claim again from saying it twice.
@@ -1782,7 +1742,6 @@ async function bindingOf(
     ...(await releaseRunOf(tx, session)),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
     platformPrompt: session.platformPrompt,
-    ...envOf(session),
     ...(await claimedExtensionsOfSession(tx, session)),
     grants: await unspentGrants(tx, session.id, attempt.id),
   };
@@ -1841,7 +1800,7 @@ function pinsQualifiedName(session: Pick<SessionRow, "extensions">): boolean {
  * What the session holds that this worker did not announce it can carry, as
  * the claim's answer; null when it can carry all of it. A new claim and a
  * retry of one are judged alike. Each of these needs an announcement of its
- * own: the session's variables; its workspace servers, and more of them than
+ * own: its workspace servers, and more of them than
  * an older worker's claim schema takes; a repository skill's
  * `<source>:<name>`, which that schema refuses; and two pinned sources whose
  * plugin names the engine would show alike, which an older worker hands over
@@ -1851,7 +1810,6 @@ async function workerCannotCarry(
   tx: Database,
   input: Pick<
     ClaimInput,
-    | "userEnv"
     | "workspaceMcp"
     | "workspaceMcpWide"
     | "workspaceMcpOrdered"
@@ -1860,9 +1818,6 @@ async function workerCannotCarry(
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
-  if (input.userEnv !== true && plainEnvOf(session.envStart) !== undefined) {
-    return { outcome: "user_env_unsupported" };
-  }
   const servers = await sessionWorkspaceMcpOf(tx, session);
   const mcp = workspaceMcpUncarried(input, session, servers);
   if (mcp !== null) return mcp;
@@ -2390,45 +2345,9 @@ export function createPostgresWorkerUnitOfWork(
           }
           // Before anything below writes: a binding an older replica gave a
           // session no engine here runs is handed back by no replica of this
-          // build, and refusing its variables would fail it for nothing.
+          // build.
           if (!runtimeRunsHere(bound.session, runnable, input.engines)) {
             return { outcome: "connection_unavailable" };
-          }
-          // The retry is judged like a new claim: a replica whose reserved
-          // names grew since the first answer was lost must not hand the same
-          // binding back.
-          const replayRefusal = envStartRefusal(
-            bound.session.envStart,
-            await dbNow(tx),
-          );
-          if (replayRefusal !== null) {
-            // The first answer may have reached a worker: its token, fence
-            // and epoch die with the refusal, like a release. pod/execution
-            // stay until the backend confirms the execution gone.
-            await tx
-              .update(attempts)
-              .set({
-                state: "exited",
-                endedAt: input.now,
-                endReason: "variables_refused",
-              })
-              .where(eq(attempts.id, bound.attempt.id));
-            await revokeCredentials(tx, bound.attempt.id, input.now);
-            await tx
-              .update(sessions)
-              .set({
-                leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-                authRevision: sql`${sessions.authRevision} + 1`,
-                updatedAt: input.now,
-              })
-              .where(eq(sessions.id, bound.session.id));
-            await refuseSessionVariables(
-              tx,
-              launch,
-              bound.session,
-              replayRefusal,
-            );
-            return { outcome: "variables_refused" };
           }
           // Before anything rotates: a worker that cannot carry what the
           // session holds changes nothing and is told so.
@@ -2565,15 +2484,6 @@ export function createPostgresWorkerUnitOfWork(
           return { outcome: "context_gap" };
         }
 
-        // The snapshot the session took at accept is judged again under the
-        // names the platform reserves now. A refusal fails the session here, in
-        // this transaction, as a catalog give-up does; the next input signals it
-        // again and meets the same refusal until the variables are fixed.
-        const envRefusal = envStartRefusal(locked.envStart, await dbNow(tx));
-        if (envRefusal !== null) {
-          await refuseSessionVariables(tx, launch, locked, envRefusal);
-          return { outcome: "variables_refused" };
-        }
         // Nothing is bound or written, so another worker claims the session
         // later; it never runs without what it was accepted with.
         const uncarried = await workerCannotCarry(tx, input, locked);
@@ -4181,11 +4091,11 @@ export async function recordProviderUsageIn(
   if (!pair) return { outcome: "unknown_attempt" };
   // What the call's open reserved for, while its row is still there:
   // the settlement below deletes it.
-  const reserved = await reservedCallOf(tx, input);
-  const priced = input.priceFor({
-    unmetered: pair.unmetered,
-    requestModel: reserved?.requestModel ?? null,
-  });
+  const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(
+    tx,
+    input,
+  );
+  const priced = input.priceFor({ unmetered: pair.unmetered, ...reserved });
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4214,7 +4124,7 @@ export async function recordProviderUsageIn(
       ...call,
       costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
       pricedBy: priced.pricedBy,
-      requestModel: reserved?.requestModel ?? null,
+      requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
       firstHeaderMs: input.firstHeaderMs ?? null,
@@ -4276,7 +4186,6 @@ export async function recordProviderUsageIn(
       tokens: reservationTokens(input.usage),
     },
   });
-  const reservedWith = reserved?.priceVersion ?? null;
   return {
     outcome: "recorded",
     costUsd: inserted.costUsd,

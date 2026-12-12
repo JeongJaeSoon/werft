@@ -295,40 +295,38 @@ describe("i18n", () => {
     }
   });
 
-  test("audit retention says an admin changes it, in every locale", () => {
-    expect(ko["workspace.retentionFoot"]).toBe(
-      "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
-    );
-    expect(en["workspace.retentionFoot"]).toBe(
-      "At least 30 days. Only an admin can change this.",
-    );
-    expect(ja["workspace.retentionFoot"]).toBe(
-      "最短 30 日です。変更できるのはアドミンのみです。",
-    );
+  const ADMIN_ONLY_HINTS = [
+    {
+      name: "audit retention says an admin changes it, in every locale",
+      key: "workspace.retentionFoot",
+      ko: "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+      en: "At least 30 days. Only an admin can change this.",
+      ja: "最短 30 日です。変更できるのはアドミンのみです。",
+    },
+    {
+      name: "the webhook-failed hint for a member asks an admin, in every locale",
+      key: "github.newApp.webhookFailedHintMember",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+    },
+    {
+      name: "the workspace memory ceiling hint names admins alone, in every locale",
+      key: "memoryAccess.ceiling.hint",
+      ko: "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
+      en: "No agent's memory works above this ceiling. Admins can change it.",
+      ja: "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
+    },
+  ] as const;
+
+  test("the admin-only hints are three rows", () => {
+    expect(ADMIN_ONLY_HINTS).toHaveLength(3);
   });
 
-  test("the webhook-failed hint for a member asks an admin, in every locale", () => {
-    expect(ko["github.newApp.webhookFailedHintMember"]).toBe(
-      "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
-    );
-    expect(en["github.newApp.webhookFailedHintMember"]).toBe(
-      "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
-    );
-    expect(ja["github.newApp.webhookFailedHintMember"]).toBe(
-      "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
-    );
-  });
-
-  test("the workspace memory ceiling hint names admins alone, in every locale", () => {
-    expect(ko["memoryAccess.ceiling.hint"]).toBe(
-      "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
-    );
-    expect(en["memoryAccess.ceiling.hint"]).toBe(
-      "No agent's memory works above this ceiling. Admins can change it.",
-    );
-    expect(ja["memoryAccess.ceiling.hint"]).toBe(
-      "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
-    );
+  test.each(ADMIN_ONLY_HINTS)("$name", (hint) => {
+    expect(ko[hint.key]).toBe(hint.ko);
+    expect(en[hint.key]).toBe(hint.en);
+    expect(ja[hint.key]).toBe(hint.ja);
   });
 
   test("menu paths use one separator, '>', in every locale", () => {

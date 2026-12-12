@@ -2,6 +2,8 @@ import { describe, expect, jest, test } from "bun:test";
 import { DatabaseServerAddressesError } from "@werft-ai/db";
 import { OutboundRefusedError } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
+import { createProviderRequest } from "../oidc/provider-http.ts";
+import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
 import {
   connectionNetworkCheck,
   privateConnectionOutbound,
@@ -17,11 +19,12 @@ import {
   reportingHostComponents,
   reportingHostNames,
 } from "./installation-hosts.ts";
-import { createProviderRequest } from "./oidc/provider-http.ts";
-import { recordedExchange } from "./oidc/test-support/recorded-exchange.ts";
 import { proxyAddressesDirect } from "./proxy-addresses.ts";
 
-const COMPOSE = new URL("../../../../infra/compose.core.yml", import.meta.url);
+const COMPOSE = new URL(
+  "../../../../../infra/compose.core.yml",
+  import.meta.url,
+);
 
 /** The services compose.core.yml defines, and the API's component list there. */
 async function composeShape(): Promise<{
@@ -47,7 +50,7 @@ async function composeShape(): Promise<{
 /** The dev overlay's list, and the services it turns off. */
 async function devShape(): Promise<{ components: string; off: string[] }> {
   const text = await Bun.file(
-    new URL("../../../../infra/compose.dev.yml", import.meta.url),
+    new URL("../../../../../infra/compose.dev.yml", import.meta.url),
   ).text();
   const components = /^ {6}INSTALLATION_COMPONENT_HOSTS: (.*)$/m.exec(
     text,
@@ -1756,7 +1759,7 @@ describe("reportingHostNames", () => {
     }
     expect(
       await Bun.file(
-        new URL("../../../../infra/compose.dev.yml", import.meta.url),
+        new URL("../../../../../infra/compose.dev.yml", import.meta.url),
       ).text(),
     ).not.toContain("INSTALLATION_REPORTING_HOSTS");
   });
@@ -3327,7 +3330,7 @@ describe("proxyAddressesEndpoint", () => {
     expect(value).not.toContain("$");
     expect(
       await Bun.file(
-        new URL("../../../../infra/compose.dev.yml", import.meta.url),
+        new URL("../../../../../infra/compose.dev.yml", import.meta.url),
       ).text(),
     ).not.toContain("INSTALLATION_PROXY_ADDRESSES_URL");
   });
@@ -4744,7 +4747,7 @@ describe("the containers that report none are read by the scheduler", () => {
     ]);
     expect(
       await Bun.file(
-        new URL("../../../../infra/compose.dev.yml", import.meta.url),
+        new URL("../../../../../infra/compose.dev.yml", import.meta.url),
       ).text(),
     ).not.toContain("INSTALLATION_INSPECTED_");
   });
