@@ -138,6 +138,6 @@ test("a secret that appears twice in an error message is redacted both times", (
     ["fake-nonce-1"],
   );
   expect((error as Error).message).toBe(
-    "start [redacted] failed; retry with [redacted] refused",
+    "start [REDACTED] failed; retry with [REDACTED] refused",
   );
 });

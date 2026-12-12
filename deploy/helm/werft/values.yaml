@@ -118,8 +118,6 @@ serviceAccounts:
 
 config:
   logLevel: info
-  # api-key, not none: workers reach the api through the proxy, and in
-  # `none` mode /v1 takes any X-Owner-Id as the caller.
   authMode: api-key
   # production | test. A setting that gives up a production guarantee for an
   # easier trial (checkpoints.objectsLost: forget) is accepted only on test;
@@ -150,10 +148,10 @@ config:
     region: ap-northeast-1
     # An S3-compatible endpoint (LocalStack, MinIO); empty is AWS.
     endpointUrl: ""
-  # The api, its checkpoint-gc and session-archive jobs and the scheduler read
-  # these alike. The chart refuses AWS_* and CHECKPOINT_OBJECT_* in any
-  # extraEnv or config.limits: there they would reach one role and split the
-  # object store.
+  # The api, its checkpoint-gc, session-archive and session-purge jobs and the
+  # scheduler read these alike. The chart refuses AWS_* and
+  # CHECKPOINT_OBJECT_* in any extraEnv or config.limits: there they would
+  # reach one role and split the object store.
   checkpoints:
     bucket: claude-sessions
     # s3 | disabled: run with no object store, every checkpoint refused.
@@ -394,6 +392,20 @@ checkpointGc:
 sessionArchive:
   enabled: true
   schedule: "0 5 * * 0"
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  nodeSelector: {}
+  tolerations: []
+
+# Purges the sessions deleted as long unused whose restore days ran out: their
+# objects, then their content rows. A session is deleted only while the
+# cleanup of unused sessions is on, so with it off this finds nothing. A
+# session comes due on any day, so it runs daily; one it finds later is purged
+# later, never earlier. Must not run while a backup is being taken.
+sessionPurge:
+  enabled: true
+  schedule: "0 6 * * *"
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}

@@ -327,12 +327,10 @@ services:
       # is on one. Same defaults as the egress-proxy service.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
       EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
-      # api-key, not none: in `none` mode /v1 takes any X-Owner-Id as the
-      # caller's identity, so anything that reaches this port could act as
-      # any owner. Issue a key with
-      # `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
+      # /v1 takes API keys only; readiness fails on any other value. Issue one
+      # with `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
       # --scopes sessions:read,sessions:write`.
-      # /internal routes carry their own worker authentication either way.
+      # /internal routes carry their own worker authentication.
       AUTH_MODE: ${AUTH_MODE:-api-key}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
@@ -708,7 +706,9 @@ services:
         condition: service_healthy
 
   # The weekly jobs: checkpoint GC, then the session event archive, whose
-  # days and dry run are the console's.
+  # days and dry run are the console's, then the purge of sessions deleted as
+  # long unused, which so runs up to a week after their restore days, never
+  # before.
   # It sleeps to the next multiple of a
   # week (604800s) since the Unix epoch, so restarts neither run them at once nor
   # push them back; `docker compose exec maintenance bun run <job>` runs one
@@ -725,6 +725,7 @@ services:
         while sleep "$$(( 604800 - $$(date +%s) % 604800 ))"; do
         bun run apps/control-host/src/cli/checkpoint-gc.ts;
         bun run apps/control-host/src/cli/session-archive.ts;
+        bun run apps/control-host/src/cli/session-purge.ts;
         done
     restart: unless-stopped
     environment:

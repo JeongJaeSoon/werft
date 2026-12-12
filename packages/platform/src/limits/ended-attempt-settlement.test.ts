@@ -29,7 +29,11 @@ describe("endedAttemptSettlement", () => {
 
   test("a cut call of about 490 kB on claude-sonnet-5 costs a fraction of its reserve", () => {
     expect(
-      priceSettledUsage(endedAttemptSettlement(reserve), "claude-sonnet-5"),
+      priceSettledUsage(
+        endedAttemptSettlement(reserve),
+        "claude-sonnet-5",
+        "public",
+      ),
     ).toEqual({ costUsd: 0.2695022, pricedBy: "table" });
   });
 });

@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type BudgetRoot,
+  type CallNetwork,
   type MeteredCallPricedBy,
   type MeteredCallSettle,
   type ProviderUsage,
@@ -44,7 +45,11 @@ import {
   releaseBudgetIn,
   settleBudgetIn,
 } from "./budget-accounts.ts";
-import { PROVIDER_EXCHANGE_LEASE_MS } from "./provider-exchanges.ts";
+import {
+  connectionNetworkColumns,
+  networkOf,
+  PROVIDER_EXCHANGE_LEASE_MS,
+} from "./provider-exchanges.ts";
 
 // The scale of the cost column, so a replay compares what was stored.
 const toStoredCost = (costUsd: number) => Math.round(costUsd * 1e6) / 1e6;
@@ -483,7 +488,11 @@ export type ConversationCallLedger = {
     callId: ConversationCallId;
     exchangeId: string;
     usage: ProviderUsage;
-    priceFor(call: { unmetered: boolean; model: string }): {
+    priceFor(call: {
+      unmetered: boolean;
+      requestModel: string;
+      network: CallNetwork;
+    }): {
       costUsd: number;
       pricedBy: MeteredCallPricedBy;
     };
@@ -635,9 +644,20 @@ export function createPostgresCallLedger(
               }
             : { outcome: "conflict" };
         }
+        const [connection] = await tx
+          .select(
+            connectionNetworkColumns(sql`${conversationCalls.connectionId}`),
+          )
+          .from(conversationCalls)
+          .where(eq(conversationCalls.id, input.callId));
         const priced = unmetered
           ? { costUsd: 0, pricedBy: "unmetered" as const }
-          : input.priceFor({ unmetered, model: call.model });
+          : input.priceFor({
+              unmetered,
+              requestModel: call.model,
+              network:
+                connection === undefined ? "public" : networkOf(connection),
+            });
         const costUsd = unmetered ? 0 : toStoredCost(priced.costUsd);
         // A timed-out call an older image resolved keeps its state there.
         if (

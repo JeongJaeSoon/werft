@@ -26,7 +26,6 @@ import {
   agentCallerLimitsSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
-  agentEnvVariablesSchema,
   agentGitHubActivityResponseSchema,
   agentGitHubResponseSchema,
   agentIdentityParamsSchema,
@@ -116,7 +115,6 @@ import {
   egressDestinationSchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
-  envVariableListSchema,
   eraseMemoryRevisionParamsSchema,
   eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
@@ -284,10 +282,6 @@ import {
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
-  putEnvVariableGrantsRequestSchema,
-  putEnvVariableGrantsResponseSchema,
-  putEnvVariableRequestSchema,
-  putEnvVariableResponseSchema,
   putGitHubAppRequestSchema,
   putGitHubAppResponseSchema,
   putGitHubAppWebhookSecretRequestSchema,
@@ -867,11 +861,6 @@ const responseComponents = {
   CreateCredentialBindingResponse: createCredentialBindingResponseSchema,
   ListCredentialBindingsResponse: listCredentialBindingsResponseSchema,
   RevokeCredentialBindingResponse: revokeCredentialBindingResponseSchema,
-  EnvVariableList: envVariableListSchema,
-  PutEnvVariableRequest: putEnvVariableRequestSchema,
-  PutEnvVariableResponse: putEnvVariableResponseSchema,
-  PutEnvVariableGrantsRequest: putEnvVariableGrantsRequestSchema,
-  PutEnvVariableGrantsResponse: putEnvVariableGrantsResponseSchema,
   DeleteEnvVariableResponse: deleteEnvVariableResponseSchema,
   WorkspaceMcpServer: workspaceMcpServerSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
@@ -929,7 +918,6 @@ const responseComponents = {
     putWorkspaceMcpDefaultInstallRequestSchema,
   PutWorkspaceMcpDefaultInstallResponse:
     putWorkspaceMcpDefaultInstallResponseSchema,
-  AgentEnvVariables: agentEnvVariablesSchema,
   LinkAgentIdentityResponse: linkAgentIdentityResponseSchema,
   ListAgentIdentitiesResponse: listAgentIdentitiesResponseSchema,
   RevokeAgentIdentityResponse: revokeAgentIdentityResponseSchema,
@@ -1172,10 +1160,8 @@ export type RouteDeclaration = {
   errorNotes?: Partial<Record<ApiErrorCode, string>>;
   lastEventId?: boolean;
   // Optimistic concurrency: `If-Match` names the version the caller read, the
-  // resource's `version`, `grant_version` or `revision`; `ifNoneMatch` also
-  // takes `*` to create.
-  ifMatch?: "version" | "grant_version" | "revision";
-  ifNoneMatch?: true;
+  // resource's `revision`, or a variable's `version`.
+  ifMatch?: "version" | "revision";
   // An `If-Match` checked only when it is sent, described in these words.
   ifMatchSent?: string;
   // The service checks `scope` itself, so it can record the refusal; the
@@ -1272,37 +1258,10 @@ const EXAMPLE_GITHUB_CONNECTION = {
 };
 const EXAMPLE_USER_ID = "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35";
 const EXAMPLE_AGENT_ID = "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d";
-const EXAMPLE_ENV_VARIABLE = {
-  name: "REGION",
-  kind: "plain",
-  value: "ap-northeast-1",
-  version: 41,
-  grant_all: false,
-  grant_version: 42,
-  granted_agents: [EXAMPLE_AGENT_ID],
-  engine_delivery: false,
-  updated_by: EXAMPLE_USER_ID,
-  updated_at: "2026-11-09T01:00:00.000Z",
-};
-const VARIABLE_PUT_REQUEST = { kind: "plain", value: "ap-northeast-1" };
-const VARIABLE_PUT_SUCCESS: RouteDeclaration["success"] = {
-  status: 200,
-  schema: "PutEnvVariableResponse",
-  description: "The variable's new `version` and its `grant_version`.",
-  example: { name: "REGION", version: 44, grant_version: 42 },
-};
-const VARIABLE_PUT_ERROR_CODES: RouteDeclaration["errorCodes"] = {
-  400: [
-    "BAD_REQUEST",
-    "VARIABLE_NAME_INVALID",
-    "VARIABLE_NAME_RESERVED",
-    "VARIABLE_VALUE_INVALID",
-    "VARIABLE_VALUE_TOO_LARGE",
-    "SECRET_ENV_UNSUPPORTED",
-  ],
-  412: ["VERSION_MISMATCH"],
-  428: ["PRECONDITION_REQUIRED"],
-};
+const VARIABLES_RETIRED =
+  "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
+const VARIABLE_DELETE_ONLY =
+  "Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.";
 const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
@@ -1464,7 +1423,7 @@ const SKILL_MANAGERS =
 const SKILL_REPOSITORY_IF_MATCH =
   "The repository's `generation` as last read, as a number (an entity tag's quotes are allowed). One the repository has left since (it was removed, registered again or pointed at another ref) answers `412 VERSION_MISMATCH` and nothing is written or started. A repository removed and not registered again answers `400` `repository_removed` first, whatever this says. Optional for now: a call without it is not checked against a generation. A later release requires it.";
 const SKILL_REPOSITORY_MISMATCH =
-  "Here there is no variable and no `If-None-Match`: `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again.";
+  "Here `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again.";
 const EXAMPLE_SKILL_VERSION_ID = "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20";
 const EXAMPLE_SKILL_VERSION = {
   id: EXAMPLE_SKILL_VERSION_ID,
@@ -5340,7 +5299,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
+        "Also with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
       PUSH_REQUEST_OPEN:
         "Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.",
       CHECKPOINT_UNAVAILABLE:
@@ -5390,7 +5349,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Push requests",
     summary: "Open a pull request from a pushed request",
     description:
-      "Opens a pull request on the request's repository's forge (GitHub or GHES) from the request's branch (`agent/<session-id>` or `agent/<session-id>-<branch>`) into that catalog entry's `branch`. Only a `pushed` request opens one (without `?schedule=true`; a request that is not pushed yet is refused with `PUSH_NOT_PUSHED`, as before; with `?schedule=true` the call is held until the push finishes for a push request made with the agent action flows on, and refused with `PUSH_NOT_PUSHED` for one made with them off (the legacy flow), and `PUSH_REQUEST_RESOLVED` answers a request a later one superseded), and only while the catalog entry is still the one the request pinned. The platform calls GitHub with its own credential: an installation token of the catalog's GitHub App, scoped to this repository with `contents: read` and `pull_requests: write`.\n\nThe content is the structured fields `summary`, `changes`, `rationale`, `testing`, `notes` and `related`, or the legacy `body` text, never both. The platform lays the fields out on the repository's pull request template when its default branch has one (`.github/`, the repository root or `docs/`, a `pull_request_template.md` or the one file of a `PULL_REQUEST_TEMPLATE/` directory; read at the default branch's commit as it is when the request is handled, never from the pull request's own branch), under the template's headings or at its `<!-- werft:slot summary -->` lines, keeping the template's own text, comments and checkboxes; otherwise on its default template, a heading per field that has content, in English. A template that is over 16 KiB, not a plain UTF-8 file, ambiguous (several in a directory), unreadable, or written with HTML, tables, reference definitions or comments that share a row with text is passed over for the default template, and the pull request still opens; `body_source.kind` is `repository` with the template's `path`, or `platform` with `skipped` saying why, and the receipt's `template` records the commit, path and blob read. The template's own mentions, closing keywords and references are broken like the fields', a line that looks like a secret is replaced like theirs, and it cannot pass for the platform's tail. On either layout, `related` items become `Closes #N` (an issue of the pull request's own repository, when `closes` is true) or `Refs owner/repo#N`, written by the platform from the catalog, and an item whose `repository_id` the session's catalog does not have is left out (`body_source.related_dropped` counts them). A legacy `body` is used as written. `body_source` says which one the platform wrote, and is null when the pull request was already open and its body was left alone.\n\n`title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a line that looks like a secret is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges the pull request of its own push request with the built-in `github` MCP server's `merge_pull_request`, only while the workspace allows it.\n\nSafe to retry: a request opens at most one pull request. When one is already recorded, or GitHub already has an open one for the branch on the pushed commit, it is answered with `created: false` (200). An open one on another commit is not adopted: `PUSH_REQUEST_RESOLVED` with `refusal: head_moved` (`expected_sha`, `actual_sha`), or `BACKEND_UNAVAILABLE` when GitHub only lags behind the push. A pull request this call created on a moved head ends the stage for good: later calls answer the same `head_moved` without asking GitHub. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.\n\nA verified credential that holds `sessions:approve` opens one, as for a push decision. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the request was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its release, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).",
+      "Opens a pull request on the request's repository's forge (GitHub or GHES) from the request's branch (`agent/<session-id>` or `agent/<session-id>-<branch>`) into that catalog entry's `branch`. Only a `pushed` request opens one (without `?schedule=true`; a request that is not pushed yet is refused with `PUSH_NOT_PUSHED`, as before; with `?schedule=true` the call is held until the push finishes for a push request made with the agent action flows on, and refused with `PUSH_NOT_PUSHED` for one made with them off (the legacy flow), and `PUSH_REQUEST_RESOLVED` answers a request a later one superseded), and only while the catalog entry is still the one the request pinned. The platform calls GitHub with its own credential: an installation token of the catalog's GitHub App, scoped to this repository with `contents: read` and `pull_requests: write`.\n\nThe content is the structured fields `summary`, `changes`, `rationale`, `testing`, `notes` and `related`, or the legacy `body` text, never both. The platform lays the fields out on the repository's pull request template when its default branch has one (`.github/`, the repository root or `docs/`, a `pull_request_template.md` or the one file of a `PULL_REQUEST_TEMPLATE/` directory; read at the default branch's commit as it is when the request is handled, never from the pull request's own branch), under the template's headings or at its `<!-- werft:slot summary -->` lines, keeping the template's own text, comments and checkboxes; otherwise on its default template, a heading per field that has content, in English. A template that is over 16 KiB, not a plain UTF-8 file, ambiguous (several in a directory), unreadable, or written with HTML, tables, reference definitions or comments that share a row with text is passed over for the default template, and the pull request still opens; `body_source.kind` is `repository` with the template's `path`, or `platform` with `skipped` saying why, and the receipt's `template` records the commit, path and blob read. The template's own mentions, closing keywords and references are broken like the fields', a secret-shaped value is replaced like theirs, and it cannot pass for the platform's tail. On either layout, `related` items become `Closes #N` (an issue of the pull request's own repository, when `closes` is true) or `Refs owner/repo#N`, written by the platform from the catalog, and an item whose `repository_id` the session's catalog does not have is left out (`body_source.related_dropped` counts them). A legacy `body` is used as written. `body_source` says which one the platform wrote, and is null when the pull request was already open and its body was left alone.\n\n`title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a secret-shaped value (a private key block whole) is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges the pull request of its own push request with the built-in `github` MCP server's `merge_pull_request`, only while the workspace allows it.\n\nSafe to retry: a request opens at most one pull request. When one is already recorded, or GitHub already has an open one for the branch on the pushed commit, it is answered with `created: false` (200). An open one on another commit is not adopted: `PUSH_REQUEST_RESOLVED` with `refusal: head_moved` (`expected_sha`, `actual_sha`), or `BACKEND_UNAVAILABLE` when GitHub only lags behind the push. A pull request this call created on a moved head ends the stage for good: later calls answer the same `head_moved` without asking GitHub. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.\n\nA verified credential that holds `sessions:approve` opens one, as for a push decision. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the request was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its release, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).",
     scope: "approve",
     scopeCheckedBy: "service",
     idempotent: false,
@@ -5427,7 +5386,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).",
+        "Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential (a GitHub App).",
       CATALOG_MISMATCH:
         "Here: the catalog entry for the repository changed after the push request pinned it.",
       BACKEND_UNAVAILABLE:
@@ -5857,7 +5816,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "GitHub work",
     summary: "Review a pull request in the session's repository",
     description:
-      "Submits a review (`APPROVE`, `REQUEST_CHANGES` or `COMMENT`) on pull request `number` of the session's repository with the workspace's reviewer App, a second App apart from the one that opens pull requests, since GitHub refuses an approval from a pull request's own author. Any open pull request in the repository can be reviewed, whoever opened it. The agent's GitHub settings must have `review` on under the workspace ceiling: with it off the call is refused (403 `GITHUB_REFUSED` `review_off`) and no token is asked for; without a reviewer App the call is refused (409 `GITHUB_REFUSED` `no_reviewer_app`). The token is the reviewer App's, scoped to this repository with `contents: read` and `pull_requests: write`.\n\n`commit_id` is the head the caller read and is required: GitHub files the review on that commit, so nothing pushed after the read is approved. The platform also reads the pull request first, and when its head is not `commit_id` it submits nothing and refuses with 409 `GITHUB_REFUSED` `stale_commit` (`error.details.head_sha` is the head it read). `body` (required unless `APPROVE`) goes to GitHub only, with mentions and cross-references neutralized and secret-shaped lines replaced by `[REDACTED]`. Whether an approval satisfies the repository's required reviews is GitHub's rule, as are branch protection and CODEOWNERS. Leaves a `review_pull_request` receipt either way, naming the commit, the event and, when the platform opened the pull request, the session and agent that opened it; never the body.",
+      "Submits a review (`APPROVE`, `REQUEST_CHANGES` or `COMMENT`) on pull request `number` of the session's repository with the workspace's reviewer App, a second App apart from the one that opens pull requests, since GitHub refuses an approval from a pull request's own author. Any open pull request in the repository can be reviewed, whoever opened it. The agent's GitHub settings must have `review` on under the workspace ceiling: with it off the call is refused (403 `GITHUB_REFUSED` `review_off`) and no token is asked for; without a reviewer App the call is refused (409 `GITHUB_REFUSED` `no_reviewer_app`). The token is the reviewer App's, scoped to this repository with `contents: read` and `pull_requests: write`.\n\n`commit_id` is the head the caller read and is required: GitHub files the review on that commit, so nothing pushed after the read is approved. The platform also reads the pull request first, and when its head is not `commit_id` it submits nothing and refuses with 409 `GITHUB_REFUSED` `stale_commit` (`error.details.head_sha` is the head it read). `body` (required unless `APPROVE`) goes to GitHub only, with mentions and cross-references neutralized and secret-shaped values replaced by `[REDACTED]`. Whether an approval satisfies the repository's required reviews is GitHub's rule, as are branch protection and CODEOWNERS. Leaves a `review_pull_request` receipt either way, naming the commit, the event and, when the platform opened the pull request, the session and agent that opened it; never the body.",
     scope: "write",
     body: "SubmitPullRequestReviewRequest",
     requestExample: {
@@ -6707,44 +6666,35 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/variables",
     operationId: "listWorkspaceVariables",
     tag: "Variables",
-    summary: "The workspace's own variables",
-    description:
-      "Admins; never an API key. A plain variable carries its `value`; a secret never does. `granted_agents` is who may receive it, `grant_all` that every agent may (plain only).",
+    summary: "Retired: the workspace's own variables",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    success: {
-      status: 200,
-      schema: "EnvVariableList",
-      description: "The workspace's variables, by name.",
-      example: { items: [EXAMPLE_ENV_VARIABLE] },
-    },
-    errors: [401, 403, 503],
+    success: { status: 204, never: true },
+    errors: [401, 410, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
+    deprecated: true,
   },
   {
     method: "put",
     path: "/v1/workspace/variables/{name}",
     operationId: "putWorkspaceVariable",
     tag: "Variables",
-    summary: "Create or replace a workspace variable",
-    description:
-      "Admins, signed in as a person; never an API key. `If-None-Match: *` creates, `If-Match: <version>` replaces the value. A new variable reaches no agent until it is granted. Only `kind: plain` is accepted for now: a secret answers 400 SECRET_ENV_UNSUPPORTED. The value is text of at most 48 KB without NUL bytes. Writes a `set_env_variable` receipt that names the variable and its version, never the value.",
+    summary: "Retired: create or replace a workspace variable",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    body: "PutEnvVariableRequest",
-    requestExample: VARIABLE_PUT_REQUEST,
-    success: VARIABLE_PUT_SUCCESS,
-    errors: [400, 401, 403, 412, 413, 428, 503],
-    errorCodes: VARIABLE_PUT_ERROR_CODES,
-    ifMatch: "version",
-    ifNoneMatch: true,
+    success: { status: 204, never: true },
+    errors: [401, 403, 410, 413, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "delete",
     path: "/v1/workspace/variables/{name}",
     operationId: "deleteWorkspaceVariable",
     tag: "Variables",
-    summary: "Delete a workspace variable",
-    description:
-      "Takes what writing takes, and `If-Match: <version>`. `affected_agents` counts the agents that received the value and `open_sessions` the sessions not closed yet that copied it when they started: those keep the value until they close. Writes a `delete_env_variable` receipt.",
+    summary: "Delete a workspace variable (delete only)",
+    description: VARIABLE_DELETE_ONLY,
     auth: "session",
     success: {
       status: 200,
@@ -6760,32 +6710,22 @@ export const API_ROUTE_DECLARATIONS = [
     },
     ifMatch: "version",
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "put",
     path: "/v1/workspace/variables/{name}/grants",
     operationId: "putWorkspaceVariableGrants",
     tag: "Variables",
-    summary: "Replace the agents that may receive a workspace variable",
-    description:
-      "Admins; never an API key. The whole set is replaced. `grant_all: true` takes no `agents`. `If-Match: <grant_version>` is required, so two edits of the same grants cannot overwrite each other: the later one answers 412. Writes a `set_env_variable_grants` receipt with the set before and after.",
+    summary:
+      "Retired: replace the agents that may receive a workspace variable",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    body: "PutEnvVariableGrantsRequest",
-    requestExample: { grant_all: false, agents: [{ id: EXAMPLE_AGENT_ID }] },
-    success: {
-      status: 200,
-      schema: "PutEnvVariableGrantsResponse",
-      description: "The grants now held, and their new `grant_version`.",
-      example: { name: "REGION", grant_version: 43 },
-    },
-    errors: [400, 401, 403, 404, 412, 413, 428, 503],
-    errorCodes: {
-      400: ["BAD_REQUEST", "SECRET_GRANT_ALL_FORBIDDEN"],
-      412: ["VERSION_MISMATCH"],
-      428: ["PRECONDITION_REQUIRED"],
-    },
-    ifMatch: "grant_version",
+    success: { status: 204, never: true },
+    errors: [401, 403, 410, 413, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "get",
@@ -7737,59 +7677,35 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/agents/{id}/variables",
     operationId: "listAgentVariables",
     tag: "Variables",
-    summary: "The variables an agent has",
-    description:
-      "Admins and that agent's admins; never an API key. `items` are the agent's own; `granted_workspace_values` are the workspace values granted to it, the only workspace values this answer shows. `effective` lists each name once with its `source`; `workspace_value_ungranted` says a workspace variable of the same name exists but is not granted to this agent, with no value. A secret never carries a value.",
+    summary: "Retired: the variables an agent has",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    success: {
-      status: 200,
-      schema: "AgentEnvVariables",
-      description:
-        "The agent's own variables and the workspace values it gets.",
-      example: {
-        effective: [
-          {
-            name: "REGION",
-            kind: "plain",
-            source: "workspace",
-            shadows_workspace: false,
-            workspace_value_ungranted: false,
-          },
-        ],
-        items: [],
-        granted_workspace_values: [
-          { name: "REGION", kind: "plain", value: "ap-northeast-1" },
-        ],
-      },
-    },
-    errors: [401, 403, 404, 503],
+    success: { status: 204, never: true },
+    errors: [401, 404, 410, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
+    deprecated: true,
   },
   {
     method: "put",
     path: "/v1/agents/{id}/variables/{name}",
     operationId: "putAgentVariable",
     tag: "Variables",
-    summary: "Create or replace an agent's own variable",
-    description:
-      "Admins and that agent's admins, signed in as a person; never an API key. Preconditions, value size and receipt as for the workspace's variables. The agent's value wins over a workspace value of the same name.",
+    summary: "Retired: create or replace an agent's own variable",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    body: "PutEnvVariableRequest",
-    requestExample: VARIABLE_PUT_REQUEST,
-    success: VARIABLE_PUT_SUCCESS,
-    errors: [400, 401, 403, 404, 412, 413, 428, 503],
-    errorCodes: VARIABLE_PUT_ERROR_CODES,
-    ifMatch: "version",
-    ifNoneMatch: true,
+    success: { status: 204, never: true },
+    errors: [401, 403, 404, 410, 413, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "delete",
     path: "/v1/agents/{id}/variables/{name}",
     operationId: "deleteAgentVariable",
     tag: "Variables",
-    summary: "Delete an agent's own variable",
-    description:
-      "Takes what writing takes, and `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started.",
+    summary: "Delete an agent's own variable (delete only)",
+    description: VARIABLE_DELETE_ONLY,
     auth: "session",
     success: {
       status: 200,
@@ -7805,6 +7721,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     ifMatch: "version",
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "post",
@@ -11773,8 +11690,8 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
     parameters.push({
       name: "If-Match",
       in: "header",
-      required: route.ifNoneMatch !== true,
-      description: `The \`${route.ifMatch}\` last read, as a number (an entity tag's quotes are allowed). A different one answers \`412 VERSION_MISMATCH\`; none answers \`428 PRECONDITION_REQUIRED\`.${route.ifNoneMatch ? " Send it to change a variable that exists, `If-None-Match: *` to create one; never both." : ""}`,
+      required: true,
+      description: `The \`${route.ifMatch}\` last read, as a number (an entity tag's quotes are allowed). A different one answers \`412 VERSION_MISMATCH\`; none answers \`428 PRECONDITION_REQUIRED\`.`,
       schema: { type: "string", minLength: 1 },
     });
   }
@@ -11785,16 +11702,6 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
       required: false,
       description: route.ifMatchSent,
       schema: { type: "string", minLength: 1 },
-    });
-  }
-  if (route.ifNoneMatch) {
-    parameters.push({
-      name: "If-None-Match",
-      in: "header",
-      required: false,
-      description:
-        "The literal `*`, to create a variable that must not exist yet. One that exists answers `412 VERSION_MISMATCH`.",
-      schema: { type: "string", enum: ["*"] },
     });
   }
   if (route.lastEventId) {

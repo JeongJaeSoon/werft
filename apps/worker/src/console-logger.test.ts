@@ -32,7 +32,7 @@ describe("the worker's console log", () => {
     expect(lines[0]).toMatchObject({
       reason: "fetch https://[REDACTED]@fake-git:3000/a.git failed",
       authorization: "[REDACTED]",
-      nested: { detail: "[REDACTED]" },
+      nested: { detail: "sent Bearer [REDACTED]" },
     });
   });
 
@@ -48,7 +48,7 @@ describe("the worker's console log", () => {
     const text = JSON.stringify(lines);
     for (const value of held) expect(text).not.toContain(value);
     expect(lines[0]?.reason).toBe(
-      "refused <redacted> for <redacted> with <redacted>",
+      "refused [REDACTED] for [REDACTED] with [REDACTED]",
     );
   });
 

@@ -394,19 +394,20 @@ export const providerUsage = pgTable(
     // Whose rates won: the platform's tables or the LiteLLM snapshot
     // (`litellm`). `unknown`: neither prices the model, and the call has
     // no amount. `fallback`: rows from before the snapshot, which charged
-    // such a model the highest rates the tables had. `unmetered`: the
-    // session's connection declared `billing: none`, so the call cost nothing.
+    // such a model the highest rates the tables had. `unmetered`: the call
+    // cost nothing, its connection having declared `billing: none`, or
+    // being inside the operator's network with neither model priced.
     pricedBy: text("priced_by").$type<PricedBy>().notNull(),
     // The model the request asked for, from the call's exchange row; null
     // when the report found none, and in rows from before. The call is
-    // charged the dearer of it and `model`, the one that answered, or
-    // nothing when either has no price.
+    // charged the dearer of it and `model`, the one that answered; on a
+    // public endpoint nothing when either has no price.
     requestModel: text("request_model"),
     // The price data that settled the call (PRICE_VERSION); null before.
     priceVersion: text("price_version"),
     // Nothing prices the model asked for or the one that answered (the row
-    // says `unknown`): a metered session calls no model after it. False in
-    // every row from before.
+    // says `unknown`): a metered session on a public endpoint calls no model
+    // after it. False in every row from before.
     priceUnknown: boolean("price_unknown").notNull().default(false),
     // The answer's head, in ms from its request's going; null before it.
     firstHeaderMs: integer("first_header_ms"),
@@ -731,7 +732,7 @@ export const workspaceEgressDestinations = pgTable(
 // one. A row per process, replaced by that process alone and read for five
 // minutes after its last report; nothing a report says takes another row
 // away. Held off every upstream registered as on the internal network
-// (apps/control-host/src/api/installation-hosts.ts). `stopped_at` is set
+// (apps/control-host/src/api/installation/installation-hosts.ts). `stopped_at` is set
 // by a process on its way out: its addresses stay held off, and the row no
 // longer stands for whatever answers at them. `inspected` is no process's
 // own: what the scheduler read of the containers that report nothing.

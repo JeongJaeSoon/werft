@@ -888,6 +888,10 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const script = maintenance?.command?.join(" ") ?? "";
     expect(script).toContain("apps/control-host/src/cli/checkpoint-gc.ts");
     expect(script).toContain("apps/control-host/src/cli/session-archive.ts");
+    // After both: the purge lets go of objects the other two may still list.
+    expect(script).toEndWith(
+      "bun run apps/control-host/src/cli/session-purge.ts; done",
+    );
     // A restart keeps the weekly slot instead of starting a fresh week.
     expect(script).toContain("$$(( 604800 - $$(date +%s) % 604800 ))");
     expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toBeUndefined();
@@ -3098,8 +3102,6 @@ esac
     expect(compose).toContain(
       '- "127.0.0.1:$' + '{TEST_OPS_API_PORT:-3000}:3000"',
     );
-    // `none` would let anything that reaches the port pick any owner with
-    // X-Owner-Id.
     expect(compose).toContain("AUTH_MODE: $" + "{AUTH_MODE:-api-key}");
     // `up` runs migrate, so no service may take an ambient DATABASE_URL.
     for (const file of [

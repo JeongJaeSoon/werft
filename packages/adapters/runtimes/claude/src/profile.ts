@@ -3,7 +3,6 @@ import { parsePermissionRules } from "@werft-ai/contracts";
 import { pinnedClaudeToolCatalog } from "@werft-ai/runtime-claude-codec";
 import {
   assertGitEnvironment,
-  assertUserEnvironment,
   proxyUrlWithReportToken,
 } from "@werft-ai/runtime-core";
 import { z } from "zod";
@@ -187,18 +186,10 @@ export function runtimeEnvironment(
     | "providerMaxRetries"
     | "tmpDir"
     | "trustedCaBundle"
-    | "userEnvironment"
   >,
   host: NodeJS.ProcessEnv = process.env,
 ): Record<string, string | undefined> {
   const environment: Record<string, string | undefined> = {
-    // First, so every key below overwrites a user name that got past the
-    // reserved list. The conditional keys (proxy, CA, retries) are on that
-    // list too: they are absent when their config is, and nothing below
-    // would overwrite a user value for them then.
-    ...(config.userEnvironment === undefined
-      ? {}
-      : assertUserEnvironment(config.userEnvironment)),
     ANTHROPIC_BASE_URL: normalizeEndpoint(config.profile.endpoint),
     // Off unless the platform names the folder it keeps (memoryDirectory):
     // left to itself the engine keeps its memory beside the transcripts,
@@ -209,8 +200,7 @@ export function runtimeEnvironment(
       : {}),
     // No ENABLE_TOOL_SEARCH or CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS here:
     // the engine's tool search is what keeps a session's many workspace MCP
-    // tools out of its context until asked for, so it stays on unless the
-    // user's own variables say otherwise.
+    // tools out of its context until asked for, so it stays on.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,

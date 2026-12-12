@@ -352,7 +352,9 @@ domains:
       - tests/verify-slack-event-args.
       - tests/release-auto.
       - tests/release-versions.
+      - tests/regen-only-check.
       - tests/schema-subset.
+      - tests/select-observe.
       - tests/sdk-release.
       - tests/stack-cleanup.
       - tests/supply-chain.
@@ -484,6 +486,7 @@ domains:
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/architecture.
+      - tests/bundle-total.
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
