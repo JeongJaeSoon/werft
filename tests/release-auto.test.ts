@@ -1728,15 +1728,16 @@ jq -r "$q" "${directory}/$f"
         "docs/quickstart.md",
         "reference/api-guide.mdx",
       ]);
-      const steps = (id: string) =>
-        ci.jobs[id]?.steps.map((s) => s.name) ?? [];
+      const steps = (id: string) => ci.jobs[id]?.steps.map((s) => s.name) ?? [];
       expect(steps("e2e")).toContain("Alpha path against the compose stack");
       expect(steps("quickstart")).toContain(`$` + "{{ matrix.guide }}");
       expect(steps("workspace-quota")).toContain(
         "Workspace suite against a quota-capable daemon",
       );
       expect(ci.jobs.e2e?.name).toBe(`e2e (scenario \${{ matrix.shard }}/3)`);
-      expect(ci.jobs.quickstart?.name).toBe(`quickstart (\${{ matrix.guide }})`);
+      expect(ci.jobs.quickstart?.name).toBe(
+        `quickstart (\${{ matrix.guide }})`,
+      );
       // Its names are the `only` values ci.yml takes.
       const options = (
         Bun.YAML.parse(
@@ -1779,14 +1780,20 @@ jq -r "$q" "${directory}/$f"
         {
           ...first,
           steps: [
-            { name: "Alpha path against the compose stack", conclusion: "failure" },
+            {
+              name: "Alpha path against the compose stack",
+              conclusion: "failure",
+            },
           ],
         },
         // Green with its tests skipped: a skipped plan ends green as well.
         {
           ...first,
           steps: [
-            { name: "Alpha path against the compose stack", conclusion: "skipped" },
+            {
+              name: "Alpha path against the compose stack",
+              conclusion: "skipped",
+            },
           ],
         },
         // A job named like a shard but with a suffix is not that shard.
@@ -1860,7 +1867,10 @@ jq -r "$q" "${directory}/$f"
     test("an older run counts when the newest lacks a job", () => {
       const result = apiRun(["suite", "quickstart"], {
         runs: [run(42, "workflow_dispatch"), run(43)],
-        jobs: { "43": passing("quickstart").slice(1), "42": passing("quickstart") },
+        jobs: {
+          "43": passing("quickstart").slice(1),
+          "42": passing("quickstart"),
+        },
       });
       expect(result.code).toBe(0);
       expect(result.out.indexOf("run 43 did not pass")).toBeLessThan(
@@ -1870,7 +1880,11 @@ jq -r "$q" "${directory}/$f"
 
     test("suites needs all three, each from a run of its own if need be, and names what is missing", () => {
       const split = apiRun("suites", {
-        runs: [run(41, "workflow_dispatch"), run(42, "workflow_dispatch"), run(43)],
+        runs: [
+          run(41, "workflow_dispatch"),
+          run(42, "workflow_dispatch"),
+          run(43),
+        ],
         jobs: {
           "43": passing("e2e"),
           "42": passing("quickstart"),
@@ -1887,7 +1901,9 @@ jq -r "$q" "${directory}/$f"
       expect(missing.err).toContain(
         `${sha} has no pass of: quickstart, workspace-quota`,
       );
-      expect(apiRun("suites", { runs: [run(42)], jobs: { "42": all() } }).code).toBe(0);
+      expect(
+        apiRun("suites", { runs: [run(42)], jobs: { "42": all() } }).code,
+      ).toBe(0);
     });
 
     test("an unknown suite, no run or a failed lookup stops the release", () => {

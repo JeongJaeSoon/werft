@@ -1069,7 +1069,11 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       for (const [name, script] of [
         [
           "main-failure-body.sh",
-          ["echo '<!-- ci-main-failure -->'", "echo 'Failed jobs:'", ...lines].join("\n"),
+          [
+            "echo '<!-- ci-main-failure -->'",
+            "echo 'Failed jobs:'",
+            ...lines,
+          ].join("\n"),
         ],
         ["upsert-ci-issue.sh", 'cat "$3"'],
       ] as const) {
@@ -1204,7 +1208,10 @@ describe("the daily suite runs", () => {
       mkdirSync(join(dir, "bin"));
       writeFileSync(join(dir, "runs.json"), JSON.stringify(runs));
       writeFileSync(join(dir, "jobs.json"), JSON.stringify({ jobs }));
-      writeFileSync(join(dir, "refuse"), refuse.map((o) => `only=${o}\n`).join(""));
+      writeFileSync(
+        join(dir, "refuse"),
+        refuse.map((o) => `only=${o}\n`).join(""),
+      );
       writeFileSync(
         join(dir, "bin/gh"),
         `#!/usr/bin/env bash
@@ -1258,7 +1265,9 @@ esac
     steps: [{ name: step, conclusion: "success" }],
   });
   const rows: Record<string, Row[]> = {
-    conformance: [{ name: "conformance (claude_agent_sdk)", conclusion: "success" }],
+    conformance: [
+      { name: "conformance (claude_agent_sdk)", conclusion: "success" },
+    ],
     e2e: [1, 2, 3].map((n) =>
       passed(`e2e (scenario ${n}/3)`, "Alpha path against the compose stack"),
     ),
@@ -1266,7 +1275,10 @@ esac
       passed(`quickstart (${g})`, g),
     ),
     "workspace-quota": [
-      passed("workspace-quota", "Workspace suite against a quota-capable daemon"),
+      passed(
+        "workspace-quota",
+        "Workspace suite against a quota-capable daemon",
+      ),
     ],
   };
   const all = suites.flatMap((s) => rows[s] ?? []);
@@ -1284,10 +1296,10 @@ esac
     expect(r.calls).not.toContain("workflow run");
     expect(r.out).toContain("conformance: passed in ci.yml run 5");
     expect(r.out).toContain("workspace-quota: passed in ci.yml run 5");
-    const some = dispatchWith(
-      { workflow_runs: [run] },
-      [...(rows.conformance ?? []), ...(rows.quickstart ?? [])],
-    );
+    const some = dispatchWith({ workflow_runs: [run] }, [
+      ...(rows.conformance ?? []),
+      ...(rows.quickstart ?? []),
+    ]);
     expect(some.code).toBe(0);
     expect(some.calls).not.toContain(started("conformance"));
     expect(some.calls).not.toContain(started("quickstart"));
