@@ -3515,7 +3515,7 @@ describe("LocalDockerBackend.verifyNetworkIsolation", () => {
     expect(error.status).toBe(400);
     // The daemon really did echo the body, so the redaction is not vacuous.
     expect(error.message).toContain(`${ENV.objectBucket}=claude-sessions`);
-    expect(error.message).toContain(`${ENV.bootstrapNonce}=[redacted]`);
+    expect(error.message).toContain(`${ENV.bootstrapNonce}=[REDACTED]`);
     for (const text of [error.message, error.body, JSON.stringify(error)]) {
       expect(text).not.toContain("nonce-secret-xyz");
     }

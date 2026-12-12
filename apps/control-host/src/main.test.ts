@@ -133,10 +133,10 @@ describe("control host executable", () => {
       // address shows no connection is needed to find it.
       const loop = await run(["reconciler"], {
         DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-        RECONCILER_BATCH_SIZE: "0",
+        RECONCILER_DRY_RUN: "maybe",
       });
       expect(loop.exitCode).not.toBe(0);
-      expect(loop.stderr).toContain("RECONCILER_BATCH_SIZE");
+      expect(loop.stderr).toContain("RECONCILER_DRY_RUN");
       expect(loop.stdout).not.toContain("Reconciler loop started");
     },
     TIMEOUT_MS,
@@ -148,10 +148,49 @@ describe("control host executable", () => {
       const once = await run(["slack", "--once"], {
         DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
         PLATFORM_SECRET_KEY: "ab".repeat(32),
-        SLACK_ROLE_LEASE_SEC: "0",
+        SLACK_ROLE_INPUT_HOLD_SEC: "0",
       });
       expect(once.exitCode).not.toBe(0);
-      expect(once.stderr).toContain("SLACK_ROLE_LEASE_SEC");
+      expect(once.stderr).toContain("SLACK_ROLE_INPUT_HOLD_SEC");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a loop warns once at start of the removed timer settings it ignores, without their values",
+    async () => {
+      const seen = await runUntil(
+        ["reconciler"],
+        {
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          RECONCILER_BATCH_SIZE: "4242",
+          RECONCILER_INTERVAL_SEC: "4343",
+        },
+        "Reconciler loop started",
+      );
+      expect(seen).toContain(
+        "Ignored removed settings: RECONCILER_BATCH_SIZE, RECONCILER_INTERVAL_SEC",
+      );
+      expect(seen).toContain("Reconciler loop started");
+      expect(seen).not.toContain("4242");
+      expect(seen).not.toContain("4343");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "the api warns of the removed timer settings before its own settings, without their values",
+    async () => {
+      const { stdout, stderr } = await run(["api"], {
+        TRACE_FENCED_GRACE_SEC: "4444",
+        WORKER_CLAIM_TIMEOUT_SEC: "4545",
+      });
+      const seen = stdout + stderr;
+      expect(seen).toContain(
+        "Ignored removed settings: TRACE_FENCED_GRACE_SEC, WORKER_CLAIM_TIMEOUT_SEC",
+      );
+      expect(seen).not.toContain("4444");
+      expect(seen).not.toContain("4545");
     },
     TIMEOUT_MS,
   );
@@ -282,26 +321,29 @@ describe("control host executable", () => {
         const statusFile = join(dir, "status.json");
         const marker = `${statusFile}.quota-verified`;
         await writeFile(marker, "noted by an earlier loop");
-        // Nothing answers on either address, so the one pass fails before
-        // its own preflight and the loop gives up after it.
-        const loop = await run(["scheduler"], {
-          AWS_REGION: "ap-northeast-1",
-          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-          DOCKER_HOST: `unix://${join(dir, "no-daemon.sock")}`,
-          EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
-          EXECUTION_INSTALLATION_ID: "quota-marker",
-          EXECUTION_SLOT_LIMIT: "1",
-          QUEUED_INPUT_LIMIT_PER_SESSION: "20",
-          S3_BUCKET: "claude-sessions",
-          SCHEDULER_MAX_CONSECUTIVE_FAILURES: "1",
-          SCHEDULER_STATUS_FILE: statusFile,
-          SESSION_COST_LIMIT_USD: "25",
-          STORAGE_LIMIT_BYTES: "1073741824",
-          WORKER_GATEWAY_URL: "http://api:3000",
-          WORKER_IMAGE: "werft-worker:dev",
-        });
-        expect(loop.stderr + loop.stdout).toContain("Scheduler loop started");
-        expect(loop.exitCode).toBe(1);
+        // Nothing answers on either address, so no pass gets as far as its
+        // own preflight: only the loop's start can have removed the marker.
+        const seen = await runUntil(
+          ["scheduler"],
+          {
+            AWS_REGION: "ap-northeast-1",
+            DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+            DOCKER_HOST: `unix://${join(dir, "no-daemon.sock")}`,
+            EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
+            EXECUTION_INSTALLATION_ID: "quota-marker",
+            EXECUTION_SLOT_LIMIT: "1",
+            QUEUED_INPUT_LIMIT_PER_SESSION: "20",
+            S3_BUCKET: "claude-sessions",
+            SCHEDULER_STATUS_FILE: statusFile,
+            SESSION_COST_LIMIT_USD: "25",
+            STORAGE_LIMIT_BYTES: "1073741824",
+            WORKER_GATEWAY_URL: "http://api:3000",
+            WORKER_IMAGE: "werft-worker:dev",
+          },
+          "Scheduler pass failed",
+        );
+        expect(seen).toContain("Scheduler loop started");
+        expect(seen).toContain("Scheduler pass failed");
         expect(await Bun.file(marker).exists()).toBe(false);
       } finally {
         await rm(dir, { force: true, recursive: true });

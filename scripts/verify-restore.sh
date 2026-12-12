@@ -127,18 +127,26 @@ check_ref() {
 # rows the pointer does not name. A pointer whose checkpoint was collected is
 # left out, like any collected row: its objects were given up (a start that
 # found the bucket empty), nothing restores from it, and reading it would
-# only fail the check for every other session.
+# only fail the check for every other session. So is a session no restore
+# brings back (UNRESTORABLE_SESSIONS_SQL in scripts/lib/checkpoint-pins.ts):
+# the restore left its rows unpinned for the next purge run.
+UNRESTORABLE="EXISTS (SELECT 1 FROM session_cleanups k WHERE k.session_id = s.id
+         AND (k.state = 'purging' OR (k.state = 'deleted' AND k.purge_after <= now())))"
 QUERY="SELECT s.id, s.checkpoint_revision, coalesce(c.manifest_ref, ''), coalesce(c.manifest_sha256, ''),
               coalesce(c.manifest_version, ''), coalesce(c.versions_held, false), 1
        FROM sessions s LEFT JOIN checkpoints c
          ON c.session_id = s.id AND c.revision = s.checkpoint_revision
-       WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL
+       WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL AND NOT $UNRESTORABLE
        UNION ALL
        SELECT c.session_id, c.revision, c.manifest_ref, c.manifest_sha256,
               coalesce(c.manifest_version, ''), c.versions_held, 0
        FROM checkpoints c JOIN sessions s ON s.id = c.session_id
-       WHERE s.checkpoint_revision IS DISTINCT FROM c.revision AND c.collected_at IS NULL
+       WHERE s.checkpoint_revision IS DISTINCT FROM c.revision AND c.collected_at IS NULL AND NOT $UNRESTORABLE
        ORDER BY 1, 2"
+SKIPPED="$(psql_in "$PROJECT" -Atc "SELECT count(*) FROM sessions s WHERE $UNRESTORABLE
+  AND EXISTS (SELECT 1 FROM checkpoints c WHERE c.session_id = s.id AND c.collected_at IS NULL)")" \
+  || die "could not count the sessions no restore brings back in project '$PROJECT'"
+[ "$SKIPPED" = 0 ] || echo "SKIP $SKIPPED session(s) no restore brings back (being purged, or deleted past their restore days); the next purge run finishes them"
 # Read the rows up front: a query that fails inside a process substitution
 # would look like an empty database and let the run exit 0.
 ROWS_TEXT="$(psql_in "$PROJECT" -Atc "$QUERY")" || die "could not read checkpoints from project '$PROJECT'"

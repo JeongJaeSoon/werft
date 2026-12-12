@@ -340,7 +340,7 @@ const OBJECT_STORE_KEYS = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
 const IRSA_ROLE = "eks.amazonaws.com/role-arn";
 
 /**
- * Static S3 keys reach the api and its two object store jobs exactly when `keys`, and
+ * Static S3 keys reach the api and its object store jobs exactly when `keys`, and
  * no other workload ever. Without them the api's ServiceAccount must carry
  * an IRSA role, or nothing could sign the object store.
  */
@@ -350,7 +350,7 @@ function checkObjectStoreKeys(
   keys: boolean,
 ): string[] {
   const errors: string[] = [];
-  const holders = ["api", "checkpoint-gc", "session-archive"];
+  const holders = CHECKPOINT_STORAGE_HOLDERS;
   for (const m of manifests) {
     const pod = podSpecOf(m);
     if (pod === undefined) continue;
@@ -382,9 +382,9 @@ function checkObjectStoreKeys(
 }
 
 // What checkpointStorageConfigFromEnv (apps/control-host/src/api/
-// checkpoints.ts) reads, by the values key that sets it. The api and its two
+// checkpoints.ts) reads, by the values key that sets it. The api and its
 // object store jobs must read one bucket, mode and set of keys, or a job holds,
-// releases or archives objects the api does not read.
+// releases, archives or purges objects the api does not read.
 const CHECKPOINT_STORAGE_ENV: Record<string, string> = {
   S3_BUCKET: "config.checkpoints.bucket",
   AWS_REGION: "config.aws.region",
@@ -397,7 +397,12 @@ const CHECKPOINT_STORAGE_ENV: Record<string, string> = {
   CHECKPOINT_OBJECTS_LOST: "config.checkpoints.objectsLost",
   INSTALLATION_PROFILE: "config.installation.profile",
 };
-const CHECKPOINT_STORAGE_HOLDERS = ["api", "checkpoint-gc", "session-archive"];
+const CHECKPOINT_STORAGE_HOLDERS = [
+  "api",
+  "checkpoint-gc",
+  "session-archive",
+  "session-purge",
+];
 
 function checkCheckpointStorage(
   label: string,

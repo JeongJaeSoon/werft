@@ -63,6 +63,14 @@ if (typeof parsed === "string") {
 const { role, mode } = parsed;
 
 if (role === "api") {
+  const { removedTimerSettingsWarning } = await import(
+    "@werft-ai/contracts/settings"
+  );
+  const ignored = removedTimerSettingsWarning(process.env);
+  if (ignored !== undefined) {
+    const { createLogger } = await import("@werft-ai/observability");
+    createLogger().warn(ignored, {});
+  }
   // Serves until a signal stops it (api/shutdown.ts).
   await import("./api/server.ts");
 } else if (role === "metrics") {
@@ -149,11 +157,9 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   let startupWarnings: string[] = [];
   // The passes would refuse a bad setting one by one; refuse it here, once.
   if (role === "scheduler") {
-    const {
-      assertPassOutlastsStop,
-      schedulerConfigFromEnv,
-      schedulerEnvWarnings,
-    } = await import("./scheduler/config.ts");
+    const { schedulerConfigFromEnv, schedulerEnvWarnings } = await import(
+      "./scheduler/config.ts"
+    );
     startupWarnings = schedulerEnvWarnings(process.env);
     const { QUOTA_PREFLIGHT_MARKER_ENV } = await import(
       "./scheduler/quota-preflight.ts"
@@ -164,7 +170,6 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     everyImageRetracted = retractedImages.some(
       (retracted) => retracted.image === image,
     );
-    assertPassOutlastsStop(config.passTimeoutMs, execution);
     // The first pass of every loop probes the workspace quota afresh.
     const marker = `${config.statusFile}.quota-verified`;
     await rm(marker, { force: true });
@@ -197,6 +202,11 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     );
   }
   await checkNodes?.(logger);
+  const { removedTimerSettingsWarning } = await import(
+    "@werft-ai/contracts/settings"
+  );
+  const ignored = removedTimerSettingsWarning(process.env);
+  if (ignored !== undefined) logger.warn(ignored, {});
   if (role === "slack") {
     const { slackApiUrlWarnings } = await import("./api/slack-config.ts");
     for (const warning of slackApiUrlWarnings(process.env)) {

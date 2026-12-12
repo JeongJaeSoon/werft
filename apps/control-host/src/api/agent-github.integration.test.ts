@@ -172,7 +172,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,

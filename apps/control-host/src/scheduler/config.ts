@@ -232,32 +232,6 @@ export function stopDeadlineMsOf(execution: SchedulerExecution): number {
   return stopTimeoutSeconds * 1_000 + requestTimeoutMs;
 }
 
-/**
- * Kills and teardowns do not wait for a worker to stop, but a pass can
- * still wait out one whole stop: ensure removes a container it cannot adopt
- * before building again. A pass killed there counts as failed, and three in
- * a row restart the scheduler.
- */
-export function assertPassOutlastsStop(
-  passTimeoutMs: number,
-  execution: SchedulerExecution,
-): void {
-  const { requestTimeoutMs, stopTimeoutSeconds } =
-    execution.backend === "local_docker"
-      ? execution.docker
-      : execution.kubernetes;
-  if (passTimeoutMs <= stopDeadlineMsOf(execution)) {
-    // Only the Docker backend lets either timeout be set.
-    const stop =
-      execution.backend === "local_docker"
-        ? "EXECUTION_DOCKER_STOP_TIMEOUT_SEC + EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC"
-        : `the kubernetes backend's stop and request timeouts (${stopTimeoutSeconds + requestTimeoutMs / 1_000}s)`;
-    throw new Error(
-      `SCHEDULER_PASS_TIMEOUT_SEC must be greater than ${stop}: a pass that waits out a worker's stop would be killed and counted as failed`,
-    );
-  }
-}
-
 /** Docker's smallest CPU quota is 0.01 CPU; below that NanoCpus rounds to "no limit". */
 const MIN_CPUS = 0.01;
 

@@ -177,8 +177,6 @@ export type LocalDockerBackendEnvironment = {
   EXECUTION_NETWORK_LIMIT?: string | undefined;
   /** `1` on a test stack for measurement; unset or empty keeps a network per execution. */
   EXECUTION_TEST_SHARED_NETWORK?: string | undefined;
-  EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC?: string | undefined;
-  EXECUTION_DOCKER_STOP_TIMEOUT_SEC?: string | undefined;
   EXECUTION_DOCKER_TMPFS_SIZE_MB?: string | undefined;
   EXECUTION_DOCKER_USER?: string | undefined;
   EXECUTION_DOCKER_WORKSPACE_DIR?: string | undefined;
@@ -253,12 +251,7 @@ export function localDockerConfigFromEnv(
     installationId:
       environment.EXECUTION_INSTALLATION_ID ?? DEFAULT_INSTALLATION_ID,
     objectStore: objectStoreAccessFromEnv(environment),
-    requestTimeoutMs:
-      environment.EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC === undefined
-        ? DEFAULT_DOCKER_REQUEST_TIMEOUT_MS
-        : integerSetting(environment, "EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC", {
-            min: 1,
-          }) * 1_000,
+    requestTimeoutMs: DEFAULT_DOCKER_REQUEST_TIMEOUT_MS,
     idleTimeoutSeconds: workerIdleTimeoutSecondsOf(environment),
     ...((environment.EXECUTION_NETWORK_LIMIT ?? "").trim() === ""
       ? {}
@@ -268,12 +261,7 @@ export function localDockerConfigFromEnv(
           }),
         }),
     ...(shared === "1" ? { sharedNetwork: true } : {}),
-    stopTimeoutSeconds: stopGrace(
-      integerSetting(environment, "EXECUTION_DOCKER_STOP_TIMEOUT_SEC", {
-        min: 1,
-        default: 120,
-      }),
-    ),
+    stopTimeoutSeconds: DOCKER_STOP_TIMEOUT_SECONDS,
     tmpfsSizeBytes:
       integerSetting(environment, "EXECUTION_DOCKER_TMPFS_SIZE_MB", {
         min: 1,
@@ -432,19 +420,11 @@ export function validateLocalDockerConfig(
 /**
  * The worker spends about 12 s of the grace on interrupt, engine exit and
  * release (`SHUTDOWN_RESERVE_MS` in apps/worker) and drains with the rest. A
- * grace that leaves no real drain turns every stop of a busy worker into a
- * turn for the recovery path, so it is refused rather than run quietly.
+ * grace under `MIN_STOP_GRACE_SECONDS` leaves no real drain and turns every
+ * stop of a busy worker into a turn for the recovery path.
  */
+export const DOCKER_STOP_TIMEOUT_SECONDS = 120;
 export const MIN_STOP_GRACE_SECONDS = 30;
-
-function stopGrace(seconds: number): number {
-  if (seconds < MIN_STOP_GRACE_SECONDS) {
-    throw new Error(
-      `EXECUTION_DOCKER_STOP_TIMEOUT_SEC must be at least ${MIN_STOP_GRACE_SECONDS}: below that a worker has no time to drain the turn it is running`,
-    );
-  }
-  return seconds;
-}
 
 function port(value: string, name: string): number {
   const parsed = Number(value);

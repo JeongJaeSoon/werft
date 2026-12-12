@@ -56,6 +56,7 @@ import {
 import {
   executionQueueFlow,
   lineCounts,
+  sessionCleanedUp,
   toolCallDays,
   toolCallFindings,
   toolCallPage,
@@ -672,9 +673,10 @@ async function usageAchievements(
         JOIN ${achievementCategories} c ON c.id = l.category_id
         JOIN ${achievementTypes} ty ON ty.id = l.type_id
         ORDER BY c.position, c.name, c.id, f.counted DESC, l.title`);
-      // A session the viewer cannot see keeps its row, counted toward the
-      // limit, but what can name it is never read: the titles are null and
-      // the link leaves only as a pull request's address.
+      // A session the viewer cannot see, or the cleanup of unused sessions
+      // hid, keeps its row, counted toward the limit, but what can name it is
+      // never read: the titles are null and the link leaves only as a pull
+      // request's address.
       const recent = await run<RecentAchievementRow>(sql`
         WITH ${picked}
         SELECT a.id, a.created_at, v.visible, a.session_id,
@@ -704,6 +706,7 @@ async function usageAchievements(
             SELECT 1 FROM ${sessions}
             WHERE ${sessions.id} = a.session_id AND ${sessions.ownerId} = ${options.ownerId}
               AND ${sessionVisibleTo(db, options.viewer)}
+              AND NOT ${sessionCleanedUp(sql`a.session_id`)}
           ) AS visible
         ) v
         ORDER BY a.created_at DESC, a.id DESC

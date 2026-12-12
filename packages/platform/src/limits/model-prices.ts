@@ -125,8 +125,8 @@ export type ProviderUsage = {
 
 /**
  * Which rates priced a call: the platform's tables, the LiteLLM snapshot,
- * none because nothing prices its model (`unknown`), or none because its
- * connection declared `billing: none`. `fallback` is in rows of releases
+ * none because nothing prices its model (`unknown`), or none because it is
+ * charged nothing (`unmetered`, see chargedOn). `fallback` is in rows of releases
  * before the snapshot, which charged such a model the highest rates the
  * tables had; no call is given it now.
  */
@@ -268,25 +268,74 @@ function priceNamedProviderUsage(usage: ProviderUsage): Priced {
   };
 }
 
+/** The network a call's connection is on, as connectionNetworkOf reads it. */
+export type CallNetwork = "public" | "private";
+
+type Charged = { costUsd: number; pricedBy: PriceSource | "unmetered" };
+
+const UNMETERED = { costUsd: 0, pricedBy: "unmetered" } as const;
+
+/**
+ * What a call is charged on its connection, once priced by its model:
+ * nothing on one that declared `billing: none`, nor, inside the operator's
+ * network, for a model nothing prices, which is the operator's own to serve
+ * and has no list price. A model of no price on a public endpoint stays
+ * `unknown`, which a metered session never calls.
+ */
+export function chargedOn(
+  priced: { costUsd: number; pricedBy: PriceSource },
+  connection: { unmetered: boolean; network: CallNetwork },
+): Charged {
+  return connection.unmetered ||
+    (priced.pricedBy === "unknown" && connection.network === "private")
+    ? UNMETERED
+    : priced;
+}
+
 /**
  * A call's settlement: the dearer of what the model that answered costs and
  * what the model the request asked for would have. An endpoint is free to
  * answer under any name, and one that names a cheap model in place of the
- * one it ran would otherwise settle at the cheap one's rates. When nothing
- * prices either model the call is `unknown` and has no amount: the other
- * model's price is not taken for it.
+ * one it ran would otherwise settle at the cheap one's rates.
+ *
+ * On a public endpoint, a call either model has no price for is `unknown`
+ * and has no amount: the other model's price is not taken for it. Inside
+ * the operator's network a relay may name a priced model by an alias of its
+ * own, in the request or in the answer: the call is charged at whichever
+ * name a table prices, and costs nothing only when neither does.
  */
 export function priceSettledUsage(
   usage: ProviderUsage,
   requestModel: string | null,
-): { costUsd: number; pricedBy: PriceSource } {
+  network: CallNetwork,
+): Charged {
   const answered = priceProviderUsage(usage);
-  if (requestModel === null || requestModel === usage.model) return answered;
-  const asked = priceProviderUsage({ ...usage, model: requestModel });
-  if (asked.pricedBy === "unknown" || answered.pricedBy === "unknown") {
-    return UNPRICED;
-  }
-  return asked.costUsd > answered.costUsd ? asked : answered;
+  const asked =
+    requestModel === null || requestModel === usage.model
+      ? answered
+      : priceProviderUsage({ ...usage, model: requestModel });
+  const priced = [answered, asked].filter(
+    ({ pricedBy }) => pricedBy !== "unknown",
+  );
+  if (network === "private" && priced.length === 0) return UNMETERED;
+  if (network === "public" && priced.length < 2) return UNPRICED;
+  return priced.reduce((dearer, next) =>
+    next.costUsd > dearer.costUsd ? next : dearer,
+  );
+}
+
+/** A reported call's charge on its connection: see chargedOn. */
+export function chargeSettledUsage(
+  usage: ProviderUsage,
+  call: {
+    unmetered: boolean;
+    network: CallNetwork;
+    requestModel: string | null;
+  },
+): Charged {
+  return call.unmetered
+    ? UNMETERED
+    : priceSettledUsage(usage, call.requestModel, call.network);
 }
 
 /**
