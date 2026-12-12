@@ -18,7 +18,8 @@ import {
   sealWithKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import type { Database } from "../queries.ts";
@@ -993,21 +994,41 @@ test("a mention that has waited the late line's 2 min to the millisecond is told
   expect(counted?.mentionsWaiting).toBe(1);
 });
 
-test("how long a mention has waited is read by the database's clock, for the late line as for the console's count: a clock of the pass's own is not asked", async () => {
+test("how long a mention has waited is read by the database's clock, for the late line as for the console's count: the statements carry now() and no time of the process's own", async () => {
+  // A test database shares the process's clock, so the two are told apart by
+  // what is asked, not by what comes back.
+  const asked: unknown[] = [];
+  const watched = Object.create(db) as Database;
+  watched.execute = ((query: Parameters<Database["execute"]>[0]) => {
+    asked.push(query);
+    return db.execute(query);
+  }) as Database["execute"];
+  const byDatabase = createPostgresMentionTurnRetries(
+    watched,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
   const ago = (ms: number) => AT.getTime() - (Date.now() - ms);
   const late = await tryOf({ ageMs: ago(MENTION_TURN_LATE_LINE_MS + 60_000) });
   await tryOf({ ageMs: ago(MENTION_TURN_LATE_LINE_MS - 60_000) });
-  const byDatabase = createPostgresMentionTurnRetries(
-    db,
-    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-  );
-  const [counted] = await db
-    .select(mentionsWaitingLate())
-    .from(sql`(SELECT 1) AS one`);
 
   expect(await byDatabase.latePast(MENTION_TURN_LATE_LINE_MS, 10)).toEqual([
     late.turn,
   ]);
+  await byDatabase.waitedPast(WAIT_MS, 10);
+  const dialect = new PgDialect();
+  const rendered = asked.map((query) => dialect.sqlToQuery(query as SQL));
+  expect(rendered).toHaveLength(2);
+  for (const { sql: text, params } of rendered) {
+    expect(text).toContain("now()");
+    expect(
+      params.filter(
+        (param) => typeof param === "string" && /^\d{4}-\d\d-\d\dT/.test(param),
+      ),
+    ).toEqual([]);
+  }
+  const [counted] = await db
+    .select(mentionsWaitingLate())
+    .from(sql`(SELECT 1) AS one`);
   expect(counted?.mentionsWaiting).toBe(1);
 });
 
