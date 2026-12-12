@@ -25,10 +25,11 @@ import { createObjectRouteSigner } from "@werft-ai/storage";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { testCatalog } from "../testing/catalog.ts";
-import { claimed } from "../testing/claims.ts";
-import { TEST_OWNER } from "../testing/releases.ts";
-import { createApiApp } from "./app.ts";
+import { testCatalog } from "../../testing/catalog.ts";
+import { claimed } from "../../testing/claims.ts";
+import { TEST_OWNER } from "../../testing/releases.ts";
+import { createApiApp } from "../app.ts";
+import { registerWorkerRoutes } from "../routes/workers/worker.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
@@ -41,7 +42,6 @@ import {
   egressAuthorizerConfigFromEnv,
   throttleSecondsOf,
 } from "./egress-authorizer.ts";
-import { registerWorkerRoutes } from "./routes/workers/worker.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-tests-0123456789";
 
