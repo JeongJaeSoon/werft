@@ -18,6 +18,7 @@ import {
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { hashWebSessionToken } from "../../auth.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import type { SessionEventWakeup } from "../../session-notifier.ts";
 import { createShutdown } from "../../shutdown.ts";
@@ -235,6 +236,10 @@ class FrameReader {
   #buffer = "";
   #frames: Frame[] = [];
   #done = false;
+  // Kept past a timeout, so the chunk it brings is read by the next call.
+  #pending:
+    | ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>
+    | undefined;
 
   constructor(response: Response) {
     if (!response.body) throw new Error("no body");
@@ -246,10 +251,14 @@ class FrameReader {
     while (this.#frames.length === 0 && !this.#done) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error("timed out waiting for a frame");
+      const pending = this.#pending ?? this.#reader.read();
+      this.#pending = pending;
       const chunk = await Promise.race([
-        this.#reader.read(),
-        Bun.sleep(remaining).then(() => ({ done: false, value: undefined })),
+        pending,
+        Bun.sleep(remaining).then(() => null),
       ]);
+      if (chunk === null) continue;
+      this.#pending = undefined;
       if (chunk.done) {
         this.#done = true;
         break;
@@ -1311,6 +1320,193 @@ describe("GET /v1/sessions/{id}/events", () => {
     expect(ids).toEqual(["ev_2", "ev_3", "ev_4"]);
     await expect(back.next(100)).rejects.toThrow("timed out");
     for (const controller of controllers) controller.abort();
+  });
+
+  test("another person of the same workspace opening a ninth stream rests one of theirs, never mine", async () => {
+    // Two people signed in to the same workspace.
+    const workspaceId = crypto.randomUUID();
+    const logins = new Map<string, ResolvedWebSession>();
+    const signIn = (displayName: string) => {
+      const token = crypto.randomUUID();
+      logins.set(Buffer.from(hashWebSessionToken(token)).toString("hex"), {
+        sessionId: crypto.randomUUID(),
+        userId: crypto.randomUUID(),
+        email: `${displayName.toLowerCase()}@example.com`,
+        displayName,
+        locale: null,
+        workspaceId,
+        role: "admin",
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      });
+      return `${WEB_SESSION_COOKIE_NAME}=${token}`;
+    };
+    const identity = {
+      resolveWebSession: async (tokenHash: Uint8Array) =>
+        logins.get(Buffer.from(tokenHash).toString("hex")) ?? null,
+      renewWebSession: async () => null,
+    } as unknown as IdentityStore;
+    const read = new FakeStore().reader();
+    const service = {
+      readEvents: (
+        _caller: unknown,
+        sessionId: string,
+        query: ReadEventsQuery,
+      ) => read(OWNER, sessionId, query),
+    } as unknown as SessionService;
+    let handle: ReturnType<typeof registerEventRoutes> | undefined;
+    const app = createApiApp({
+      identity,
+      keyStore: { find: async () => null },
+      registerRoutes: (router) => {
+        handle = registerEventRoutes(router, service, {
+          wakeup: new FakeWakeup(),
+          logger: { info() {}, warn() {} },
+        });
+      },
+    });
+    const mine = signIn("Ana");
+    const theirs = signIn("Ben");
+    const controllers: AbortController[] = [];
+    const openAs = async (cookie: string) => {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const response = await app.request(
+        `/v1/sessions/${QUIET_SESSION}/events`,
+        { headers: { Cookie: cookie }, signal: controller.signal },
+      );
+      expect(response.status).toBe(200);
+      return new FrameReader(response);
+    };
+    // Mine are opened first, so any count across the workspace would pick
+    // one of them to rest.
+    const myStreams: FrameReader[] = [];
+    for (let i = 0; i < 8; i += 1) myStreams.push(await openAs(mine));
+    const theirStreams: FrameReader[] = [];
+    for (let i = 0; i < 9; i += 1) theirStreams.push(await openAs(theirs));
+
+    expect(await theirStreams[0]?.next()).toEqual({ comment: "rested" });
+    expect(await theirStreams[0]?.ended()).toBe(true);
+    for (let i = 0; i < 100 && (handle?.activeStreams() ?? 0) > 16; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle?.activeStreams()).toBe(16);
+    for (const stream of myStreams) {
+      await expect(stream.next(30)).rejects.toThrow("timed out");
+    }
+    for (const stream of theirStreams.slice(1)) {
+      await expect(stream.next(30)).rejects.toThrow("timed out");
+    }
+    for (const controller of controllers) controller.abort();
+  });
+
+  test("a stream put to rest while its first page is read ends as rested, not 401", async () => {
+    const { app, store, handle } = harness();
+    store.append(event(1));
+    let releaseRead: (() => void) | undefined;
+    store.hold = () => {
+      if (releaseRead !== undefined) return undefined;
+      return new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+    };
+    const controllers: AbortController[] = [];
+    const first = new AbortController();
+    controllers.push(first);
+    const pending = open(app, {}, { signal: first.signal });
+    for (let i = 0; i < 100 && releaseRead === undefined; i += 1) {
+      await Bun.sleep(5);
+    }
+    // Eight more of the same person's: the one still reading is the idlest.
+    for (let i = 0; i < 8; i += 1) {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const response = await app.request(
+        `/v1/sessions/${QUIET_SESSION}/events`,
+        {
+          headers: { Authorization: bearerFor(OWNER) },
+          signal: controller.signal,
+        },
+      );
+      expect(response.status).toBe(200);
+    }
+    releaseRead?.();
+    const response = await pending;
+    expect(response.status).toBe(200);
+    const frames = new FrameReader(response);
+    expect(await frames.next()).toEqual({ comment: "rested" });
+    expect(await frames.ended()).toBe(true);
+    for (const controller of controllers) controller.abort();
+    for (let i = 0; i < 100 && handle.activeStreams() > 0; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle.activeStreams()).toBe(0);
+  });
+
+  test("a closed stream leaves its person's count: eight open after a close rest none, a ninth rests the idlest", async () => {
+    const { app, handle } = harness();
+    const controllers: AbortController[] = [];
+    const openQuiet = async () => {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const response = await app.request(
+        `/v1/sessions/${QUIET_SESSION}/events`,
+        {
+          headers: { Authorization: bearerFor(OWNER) },
+          signal: controller.signal,
+        },
+      );
+      expect(response.status).toBe(200);
+      return new FrameReader(response);
+    };
+    const streams: FrameReader[] = [];
+    for (let i = 0; i < 8; i += 1) streams.push(await openQuiet());
+    // The newest closes, not the idlest: only a count that still held it
+    // would rest someone when the next one opens.
+    controllers[7]?.abort();
+    for (let i = 0; i < 100 && handle.activeStreams() > 7; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle.activeStreams()).toBe(7);
+
+    await openQuiet();
+    for (const stream of streams.slice(0, 7)) {
+      await expect(stream.next(30)).rejects.toThrow("timed out");
+    }
+
+    await openQuiet();
+    expect(await streams[0]?.next()).toEqual({ comment: "rested" });
+    expect(await streams[0]?.ended()).toBe(true);
+    for (let i = 0; i < 100 && handle.activeStreams() > 8; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(handle.activeStreams()).toBe(8);
+    for (const controller of controllers) controller.abort();
+  });
+
+  test("a first page refused with 404 gives its replay place back: 33 unknown sessions later a stream still opens", async () => {
+    const { app, store } = harness();
+    store.append(event(1));
+    // One more than the 32 replay places.
+    for (let i = 0; i < 33; i += 1) {
+      const refused = await Promise.race([
+        app.request(`/v1/sessions/${crypto.randomUUID()}/events`, {
+          headers: { Authorization: bearerFor(OWNER) },
+        }),
+        Bun.sleep(1_000).then(() => null),
+      ]);
+      expect(refused?.status).toBe(404);
+    }
+    const controller = new AbortController();
+    const response = await Promise.race([
+      open(app, {}, { signal: controller.signal }),
+      Bun.sleep(1_000).then(() => null),
+    ]);
+    expect(response?.status).toBe(200);
+    if (response) {
+      const frames = new FrameReader(response);
+      expect((await frames.next())?.id).toBe("ev_1");
+    }
+    controller.abort();
   });
 
   test("replays wait their place: no more pages are read at once than there are places, and every stream reaches the end", async () => {
