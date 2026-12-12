@@ -42,7 +42,9 @@ import { join } from "node:path";
  * caught (a swap). In every service file an identifier passed after the
  * environment (`pick(environment, NAMES)`) must be a held-names constant
  * (`*_ENV`, `*_SETTINGS`, `*_VARIABLES`), which the scan reads, or be listed
- * in `NOT_NAMES_PASSED`.
+ * in `NOT_NAMES_PASSED` with the number of places that pass it. That count is
+ * per file and identifier, so it has the same swap: a hand-over removed and
+ * another of the same identifier added in the file is not caught.
  *
  * The test is a ratchet: a name read outside the lists fails, and so does a
  * listed name no longer read, so the lists only shrink. A new name goes in
@@ -120,15 +122,15 @@ export function indexSites(text: string): number {
   return [...withoutComments(text).matchAll(INDEXES)].length;
 }
 
-/** The identifiers `text` hands over after the environment that are not a held-names constant, once each. */
-export function unreadIdentifiers(text: string): string[] {
-  return [
-    ...new Set(
-      [...withoutComments(text).matchAll(IDENTIFIER_ARGUMENT)]
-        .map((match) => match[1] ?? "")
-        .filter((identifier) => !HELD_NAME.test(identifier)),
-    ),
-  ].sort();
+/** How many times `text` hands over each identifier after the environment that is not a held-names constant. */
+export function unreadIdentifiers(text: string): Record<string, number> {
+  const counts = new Map<string, number>();
+  for (const match of withoutComments(text).matchAll(IDENTIFIER_ARGUMENT)) {
+    const identifier = match[1] ?? "";
+    if (!HELD_NAME.test(identifier))
+      counts.set(identifier, (counts.get(identifier) ?? 0) + 1);
+  }
+  return Object.fromEntries(counts);
 }
 
 /** The environment variable names the file `path` reads, in the forms above. */
@@ -530,38 +532,44 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
  * the scan, so a new identifier fails until it is listed here, or the names
  * move into an `X_ENV`/`X_SETTINGS` constant.
  */
-const NOT_NAMES_PASSED: Readonly<Record<string, readonly string[]>> = {
-  "apps/control-host/src/api/api-settings.ts": ["installedDescriptors"],
-  "apps/control-host/src/api/installation/installation-hosts.ts": [
-    "components",
-  ],
-  "apps/control-host/src/api/server.ts": [
-    "componentHosts",
-    "conversationTurnQueue",
-    "reportingHosts",
-    "slackEventResponses",
-  ],
-  "apps/control-host/src/api/slack-config.ts": ["set"],
-  "apps/control-host/src/cli/demo-data.ts": ["await"],
-  "apps/control-host/src/main.ts": ["PASS_LOOP_ROLES", "execution", "stop"],
-  "apps/control-host/src/pass-loop/health.ts": ["role"],
-  "apps/control-host/src/pass-loop/loop.ts": ["role"],
-  "apps/control-host/src/scheduler/config.ts": [
-    "docker",
-    "installedDescriptors",
-  ],
-  "apps/control-host/src/wiring/installation-config-carry.ts": [
-    "createPostgresEgressDestinationStore",
-    "createPostgresInstallationConfigStore",
-  ],
-  "apps/worker/src/config.ts": ["egressCredentialUrl", "name"],
-  "apps/worker/src/conversation/config.ts": ["name"],
-  "apps/worker/src/workspace.ts": ["extra", "transport"],
-  "packages/adapters/runtimes/claude/src/profile.ts": [
-    "assertGitEnvironment",
-    "new",
-  ],
-  "packages/contracts/src/shared/settings.ts": ["name"],
+const NOT_NAMES_PASSED: Readonly<
+  Record<string, Readonly<Record<string, number>>>
+> = {
+  "apps/control-host/src/api/api-settings.ts": { installedDescriptors: 1 },
+  "apps/control-host/src/api/installation/installation-hosts.ts": {
+    components: 1,
+  },
+  "apps/control-host/src/api/server.ts": {
+    componentHosts: 1,
+    conversationTurnQueue: 1,
+    reportingHosts: 1,
+    slackEventResponses: 1,
+  },
+  "apps/control-host/src/api/slack-config.ts": { set: 1 },
+  "apps/control-host/src/cli/demo-data.ts": { await: 1 },
+  "apps/control-host/src/main.ts": {
+    PASS_LOOP_ROLES: 2,
+    execution: 2,
+    stop: 1,
+  },
+  "apps/control-host/src/pass-loop/health.ts": { role: 1 },
+  "apps/control-host/src/pass-loop/loop.ts": { role: 1 },
+  "apps/control-host/src/scheduler/config.ts": {
+    docker: 1,
+    installedDescriptors: 1,
+  },
+  "apps/control-host/src/wiring/installation-config-carry.ts": {
+    createPostgresEgressDestinationStore: 1,
+    createPostgresInstallationConfigStore: 1,
+  },
+  "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
+  "apps/worker/src/conversation/config.ts": { name: 1 },
+  "apps/worker/src/workspace.ts": { extra: 1, transport: 1 },
+  "packages/adapters/runtimes/claude/src/profile.ts": {
+    assertGitEnvironment: 1,
+    new: 1,
+  },
+  "packages/contracts/src/shared/settings.ts": { name: 2 },
 };
 
 const root = join(import.meta.dir, "..");
@@ -596,10 +604,10 @@ describe("environment variable names", () => {
       gone: [],
       changed: [],
     });
-    const passing: Record<string, string[]> = {};
+    const passing: Record<string, Record<string, number>> = {};
     files.forEach((path, at) => {
       const identifiers = unreadIdentifiers(texts[at] ?? "");
-      if (identifiers.length > 0) passing[path] = identifiers;
+      if (Object.keys(identifiers).length > 0) passing[path] = identifiers;
     });
     expect(passing).toEqual(NOT_NAMES_PASSED);
   }, 60_000);
@@ -707,7 +715,7 @@ describe("environment variable names", () => {
           'pick(environment, ["A_TWO"]);',
         ].join("\n"),
       ),
-    ).toEqual([]);
+    ).toEqual({});
     expect(
       unreadIdentifiers(
         [
@@ -716,7 +724,19 @@ describe("environment variable names", () => {
           "// pick(environment, NAMES);",
         ].join("\n"),
       ),
-    ).toEqual(["VL_ROLE_NAMES", "name"]);
+    ).toEqual({ VL_ROLE_NAMES: 1, name: 1 });
+  });
+
+  test("an identifier handed over once more in a file that already hands it over is counted", () => {
+    expect(
+      unreadIdentifiers(
+        [
+          "const a = (name: string) => seconds(environment, name, 1);",
+          "const b = (name: string) => seconds(process.env, name, 2);",
+          "seconds(environment, other, 3);",
+        ].join("\n"),
+      ),
+    ).toEqual({ name: 2, other: 1 });
   });
 
   test("test, fixture, testkit, docs and generated files are not read; service files are", () => {
