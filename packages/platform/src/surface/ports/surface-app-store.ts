@@ -96,10 +96,6 @@ export type BeginLinkAppResult =
   | { outcome: "creating"; app: SurfaceAppRecord; uncertain: boolean }
   | { outcome: "workspace_not_found" | "actor_inactive" | "outranked" };
 
-/**
- * `begun`: the app is now `deleting` and Slack must be asked. `settled`:
- * no Slack app to delete (it failed, was abandoned or is gone already).
- */
 /** How many of each an app's delete closed. */
 export type SurfaceAppClosed = {
   installations: number;
@@ -121,20 +117,24 @@ export type FinishDeleteResult =
       receiptId: string;
     };
 
+/**
+ * `begun`: the app is now `deleting` and Slack must be asked. `settled`:
+ * no Slack app to delete (it failed, was abandoned or is gone already).
+ */
 export type BeginDeleteResult =
   | { outcome: "begun" | "settled" | "creating"; app: SurfaceAppRecord }
   | { outcome: "not_found" | "actor_inactive" | "outranked" };
+
+export type SurfaceEventsCheck = Omit<
+  GetSlackAppResponse["events"],
+  "url" | "last_received_at"
+>;
 
 /**
  * The workspace's Slack apps. A creation is two writes around the Slack
  * call: `beginAgentApp` records `creating`, `finishCreate` records what
  * Slack answered and seals the app's secrets in the same transaction.
  */
-export type SurfaceEventsCheck = Omit<
-  GetSlackAppResponse["events"],
-  "url" | "last_received_at"
->;
-
 export interface SurfaceAppStore {
   setEvents(
     workspaceId: string,

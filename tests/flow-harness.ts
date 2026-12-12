@@ -31,6 +31,10 @@ import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessi
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import { PostgresSessionNotifier } from "../apps/control-host/src/api/session-notifier.ts";
 import {
+  bearerFor,
+  storedKeys,
+} from "../apps/control-host/src/api/test-support/bearer.ts";
+import {
   allowingPolicy,
   allowRepositories,
   releaseIn,
@@ -130,7 +134,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       },
     });
     const app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       logger,
       registerRoutes: (router) => {
         registerSessionRoutes(router, sessions);
@@ -178,7 +182,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       ...init,
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
         ...init.headers,
       },
     });

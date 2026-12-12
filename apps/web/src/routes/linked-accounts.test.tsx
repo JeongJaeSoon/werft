@@ -125,21 +125,77 @@ describe("연동 계정", () => {
     ).toBe(true);
   });
 
-  test("설치가 없다는 거절은 서버의 안내 문구 그대로다", async () => {
-    renderAt("/settings/linked-accounts", {
-      ...meOk,
-      "GET /v1/linked-accounts": () => json(200, { items: [] }),
-      "POST /v1/linked-accounts/slack/start": () =>
-        apiError(409, "SLACK_NOT_INSTALLED", LINK_MESSAGES.notInstalled),
-    });
-    const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "Slack 계정 연결" }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      LINK_MESSAGES.notInstalled,
-    );
+  const REFUSED_STARTS: {
+    name: string;
+    provider: "slack" | "github";
+    button: string;
+    error: [number, string, string];
+    text: string;
+  }[] = [
+    {
+      name: "설치가 없다는 거절은 서버의 안내 문구 그대로다",
+      provider: "slack",
+      button: "Slack 계정 연결",
+      error: [
+        409,
+        "SLACK_NOT_INSTALLED",
+        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 어드민에게 문의하세요",
+      ],
+      text: "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 어드민에게 문의하세요",
+    },
+    {
+      name: "설정이 없는 설치에서 연결을 시작하면 운영자 문의를 안내한다",
+      provider: "slack",
+      button: "Slack 계정 연결",
+      error: [
+        503,
+        "BACKEND_UNAVAILABLE",
+        "Sign in with Slack is not configured on this installation",
+      ],
+      text: "이 설치에서는 Slack 계정 연결을 쓸 수 없습니다 — 운영자에게 문의하세요.",
+    },
+    {
+      name: "워크스페이스에 연동 › Slack 설정이 없으면 어드민에게 요청하라고 한다",
+      provider: "slack",
+      button: "Slack 계정 연결",
+      error: [
+        409,
+        "SLACK_LINK_NOT_CONFIGURED",
+        "Slack account linking is not set up for this workspace",
+      ],
+      text: "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > Slack 설정을 요청하세요.",
+    },
+    {
+      name: "설정이 안 됐다는 시작 거절은 서버의 안내 문구 그대로다",
+      provider: "github",
+      button: "GitHub 계정 연결",
+      error: [
+        409,
+        "GITHUB_LINK_NOT_CONFIGURED",
+        "어드민이 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+      ],
+      text: "어드민이 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+    },
+  ];
+
+  test("the refused starts are four rows", () => {
+    expect(REFUSED_STARTS).toHaveLength(4);
   });
+
+  test.each(REFUSED_STARTS)(
+    "$name",
+    async ({ provider, button, error, text }) => {
+      renderAt("/settings/linked-accounts", {
+        ...meOk,
+        "GET /v1/linked-accounts": () => json(200, { items: [] }),
+        [`POST /v1/linked-accounts/${provider}/start`]: () =>
+          apiError(...error),
+      });
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: button }));
+      expect((await screen.findByRole("alert")).textContent).toBe(text);
+    },
+  );
 
   test("연결된 계정을 보이고 해제한다", async () => {
     let items = [slack];
@@ -638,46 +694,6 @@ describe("연동 계정", () => {
     ).toBe("/settings/linked-accounts");
   });
 
-  test("설정이 없는 설치에서 연결을 시작하면 운영자 문의를 안내한다", async () => {
-    renderAt("/settings/linked-accounts", {
-      ...meOk,
-      "GET /v1/linked-accounts": () => json(200, { items: [] }),
-      "POST /v1/linked-accounts/slack/start": () =>
-        apiError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          "Sign in with Slack is not configured on this installation",
-        ),
-    });
-    const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "Slack 계정 연결" }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "이 설치에서는 Slack 계정 연결을 쓸 수 없습니다 — 운영자에게 문의하세요.",
-    );
-  });
-
-  test("워크스페이스에 연동 › Slack 설정이 없으면 어드민에게 요청하라고 한다", async () => {
-    renderAt("/settings/linked-accounts", {
-      ...meOk,
-      "GET /v1/linked-accounts": () => json(200, { items: [] }),
-      "POST /v1/linked-accounts/slack/start": () =>
-        apiError(
-          409,
-          "SLACK_LINK_NOT_CONFIGURED",
-          "Slack account linking is not set up for this workspace",
-        ),
-    });
-    const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "Slack 계정 연결" }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > Slack 설정을 요청하세요.",
-    );
-  });
-
   test("콜백 중 Slack에 닿지 못하면 다시 시도하라고 한다", async () => {
     renderAt("/settings/linked-accounts/slack?code=c1&state=s1", {
       ...meOk,
@@ -797,23 +813,6 @@ describe("연동 계정 — GitHub", () => {
     ).toBeDefined();
     const button = within(githubRow()).getByRole("button", { name: "연결" });
     expect(button.hasAttribute("disabled")).toBe(true);
-  });
-
-  test("설정이 안 됐다는 시작 거절은 서버의 안내 문구 그대로다", async () => {
-    renderAt("/settings/linked-accounts", {
-      ...meOk,
-      "GET /v1/linked-accounts": () => json(200, { items: [] }),
-      "POST /v1/linked-accounts/github/start": () =>
-        apiError(409, "GITHUB_LINK_NOT_CONFIGURED", LINK_MESSAGES.githubUnset),
-    });
-    const user = await setupUser();
-    // Unread settings leave the button; the start says why it cannot.
-    await user.click(
-      await screen.findByRole("button", { name: "GitHub 계정 연결" }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      LINK_MESSAGES.githubUnset,
-    );
   });
 
   test("연결된 GitHub 계정은 login과 commit에 들어갈 줄을 보이고 해제한다", async () => {

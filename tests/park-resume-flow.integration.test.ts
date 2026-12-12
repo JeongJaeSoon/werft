@@ -279,6 +279,14 @@ integration(
         .update(unassignedSessions)
         .set({ partition })
         .where(eq(unassignedSessions.sessionId, sessionId));
+      // A key's turn is not one a person asked, which parks at once; the
+      // timed park is the wait of a person's turn.
+      if (timedPark !== null) {
+        await flow.db
+          .update(turns)
+          .set({ requesterKind: "user" })
+          .where(eq(turns.sessionId, sessionId));
+      }
       const launch = await launchSession(flow.db, { sessionId });
       const runtime = new FakeAgentRuntime([
         { type: "await-input" },

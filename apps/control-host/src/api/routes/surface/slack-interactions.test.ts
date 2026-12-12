@@ -32,7 +32,6 @@ type Received = Parameters<SlackInteractionService["receive"]>[0];
 
 function appWith(interactions: Pick<SlackInteractionService, "receive">) {
   const app = createApiApp({
-    authMode: "api-key",
     registerPublicRoutes: (router) =>
       registerSlackInteractionRoutes(router, { interactions }),
   });

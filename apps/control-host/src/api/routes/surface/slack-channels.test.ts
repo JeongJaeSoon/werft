@@ -22,6 +22,7 @@ import {
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSlackChannelRoutes } from "./slack-channels.ts";
 
 const createApiApp = recordRouteErrors("routes/surface/slack-channels.test.ts");
@@ -30,7 +31,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-0000000000b1";
 const APP_ROW = "019a0000-0000-7000-8000-0000000000d1";
 const APP_ID = "A0ROUTE1";
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/agents/${AGENT}/slack/channels`;
 
 const outage = () =>
@@ -46,7 +47,6 @@ function app(
     ? new StructuredLogger({ sinks: [logs], level: "debug" })
     : undefined;
   return createApiApp({
-    authMode: "none",
     ...(logger ? { logger } : {}),
     registerRoutes: (router) =>
       registerSlackChannelRoutes(router, {

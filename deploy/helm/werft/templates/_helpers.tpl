@@ -117,7 +117,7 @@ imagePullSecrets:
       key: {{ .key | quote }}
 {{- end -}}
 
-{{/* The checkpoint object store settings the api and its two object store jobs share. */}}
+{{/* The checkpoint object store settings the api and its object store jobs share. */}}
 {{- define "ap.checkpointEnv" -}}
 - name: AWS_REGION
   value: {{ .Values.config.aws.region | quote }}
@@ -239,7 +239,7 @@ images than the scheduler launches.
 
 {{/*
 Fails when a values-named variable is one the object store reads. The api, its
-checkpoint-gc and session-archive jobs and the scheduler must read one store,
+object store jobs and the scheduler must read one store,
 mode and signer, and only ap.checkpointEnv reaches all of them; an extraEnv
 reaches one role. Every AWS_ name counts: with no endpoint or keys set, the
 SDK reads its own (AWS_ENDPOINT_URL_S3, AWS_ROLE_ARN, AWS_PROFILE, ...).

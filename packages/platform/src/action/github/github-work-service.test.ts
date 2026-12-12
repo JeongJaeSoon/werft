@@ -33,7 +33,6 @@ const actor = {
   caller: testCaller("owner-a"),
   principal,
   ownerId: "owner-a",
-  verified: true,
 };
 
 function harness(

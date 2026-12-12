@@ -104,7 +104,6 @@ integration("account recovery on PostgreSQL", () => {
         logger,
       };
       const app = createApiApp({
-        authMode: "api-key",
         logger,
         identity,
         registerPublicRoutes: (router) =>

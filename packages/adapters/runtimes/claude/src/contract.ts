@@ -279,10 +279,6 @@ export function claudeStartConfig(
     ...(config.egressReportToken === undefined
       ? {}
       : { egressReportToken: config.egressReportToken }),
-    // Same reason: a claim naming other variables must not move the fingerprint.
-    ...(config.userEnvironment === undefined
-      ? {}
-      : { userEnvironment: config.userEnvironment }),
     ...trustedToolsOf(
       start.bundle.mcpServers,
       start.bundle.localToolServers,

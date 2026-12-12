@@ -86,8 +86,7 @@ export function checkpointRestore(core: CheckpointCore) {
      * whose manifest cannot be read or replayed is reported rather than
      * approximated, so the worker fails its claim instead of quietly starting
      * a fresh conversation.
-     */
-    /**
+     *
      * When the pointer's own checkpoint no longer verifies — its manifest or
      * an object it names was deleted or damaged after the commit — the
      * committed revisions below it are tried newest first, up to

@@ -6,8 +6,8 @@ import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import { createPostgresWerftStatusStore } from "./status.ts";
 
-// 94S-2292: the status facts carry where the session's answers go, read as
-// the outbox claim reads it (A3): the session's parent conversation.
+// The status facts carry where the session's answers go, read as
+// the outbox claim reads it: the session's parent conversation.
 
 let client: PGlite;
 let db: Database;

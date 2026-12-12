@@ -337,11 +337,6 @@ const URL_START = /https?:\/\//gi;
 const URL_ONE = /https?:\/\//i;
 const CLEAN_HOST = /^(?:[a-z0-9_-]+(?:\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])$/;
 
-/**
- * Hosts a line of code names. Each URL is read alone, up to the next one: as
- * written first (a quote may sit inside userinfo), and when that gives no
- * clean host, with the quotes, commas and brackets of code read as ends.
- */
 /** Linear: a line can be a megabyte, and the gate runs on the event loop. */
 function userinfoCrossesCode(segment: string): boolean {
   const start = segment.search(URL_ONE);
@@ -353,6 +348,11 @@ function userinfoCrossesCode(segment: string): boolean {
   return at > 0 && /["`,]/.test(authority.slice(0, at));
 }
 
+/**
+ * Hosts a line of code names. Each URL is read alone, up to the next one: as
+ * written first (a quote may sit inside userinfo), and when that gives no
+ * clean host, with the quotes, commas and brackets of code read as ends.
+ */
 function codeHosts(line: string): Set<string> {
   const starts = [...line.matchAll(URL_START)].map((match) => match.index);
   const hosts = new Set<string>();
@@ -419,7 +419,6 @@ function changedCalls(text: string, at: Changes | null): string[] {
   return calls;
 }
 
-/** An odd run of backslashes at the end: "\\\\" is a literal backslash. */
 /**
  * The commands of a logical line, normalized and split at ";", "&" and "|"
  * so a change to one leaves its neighbours alone; spacing is not a change.
@@ -435,6 +434,7 @@ function codeOf(line: string): string {
   return comment === -1 ? line : line.slice(0, comment);
 }
 
+/** An odd run of backslashes at the end: "\\\\" is a literal backslash. */
 function continues(line: string): boolean {
   let end = line.length;
   while (end > 0 && line[end - 1] === "\\") end--;

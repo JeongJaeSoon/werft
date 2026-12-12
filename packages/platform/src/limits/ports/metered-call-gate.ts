@@ -1,5 +1,5 @@
 import type { BudgetAccountId, BudgetRootKind } from "@werft-ai/contracts";
-import type { PricedBy, ProviderUsage } from "../model-prices.ts";
+import type { CallNetwork, PricedBy, ProviderUsage } from "../model-prices.ts";
 import type { BudgetAmount } from "./budget-ledger.ts";
 
 /** What priced a metered call; no call is given `fallback`. */
@@ -18,8 +18,15 @@ export type MeteredCalls = {
     callId: string;
     exchangeId: string;
     usage: ProviderUsage;
-    /** `model` is the one the call was issued for, which its request names. */
-    priceFor(call: { unmetered: boolean; model: string }): {
+    /**
+     * `requestModel` is the one the call was issued for, which its request
+     * names; `network` its connection's, from the connection's stored row.
+     */
+    priceFor(call: {
+      unmetered: boolean;
+      requestModel: string;
+      network: CallNetwork;
+    }): {
       costUsd: number;
       pricedBy: MeteredCallPricedBy;
     };

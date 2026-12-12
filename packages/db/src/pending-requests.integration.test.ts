@@ -993,7 +993,6 @@ integration("pending requests and answers on PostgreSQL", () => {
               scopes: ["sessions:write"],
             },
             ownerId: owner.ownerId,
-            verified: true,
           },
           sessionId,
           {

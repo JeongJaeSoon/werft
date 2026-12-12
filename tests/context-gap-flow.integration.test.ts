@@ -402,6 +402,11 @@ integration(
       engines?: EngineExitWatch;
       logger?: WorkerLogger;
       timeouts?: Partial<WorkerTimeouts>;
+      /**
+       * The idle timeout, read at every idle check: lets a test hold the
+       * idle exit until something has happened instead of racing its clock.
+       */
+      idleTimeoutMs?: () => number;
       /** Handed the gateway client before the worker starts. */
       onClient?: (client: HttpWorkerGatewayClient) => void;
       /** Handed the worker before its loop starts, to drain it. */
@@ -437,6 +442,25 @@ integration(
         requestTimeoutMs: 5_000,
       });
       input.onClient?.(client);
+      const timeouts: WorkerTimeouts = {
+        answerPollIntervalMs: 1_000,
+        claimTimeoutMs: 5_000,
+        drainTimeoutMs: 5_000,
+        heartbeatIntervalMs: 10_000,
+        idleTimeoutMs: 300,
+        maxTurnMs: 60_000,
+        nextInputRetryTimeoutMs: 60_000,
+        nextInputWaitMs: 100,
+        questionTimeoutMs: 5_000,
+        requestTimeoutMs: 5_000,
+        startupTimeoutMs: 60_000,
+        ...input.timeouts,
+      };
+      if (input.idleTimeoutMs !== undefined) {
+        Object.defineProperty(timeouts, "idleTimeoutMs", {
+          get: input.idleTimeoutMs,
+        });
+      }
       const host = new WorkerHost({
         checkpoints:
           typeof input.checkpoints === "function"
@@ -461,20 +485,7 @@ integration(
             },
           }),
         },
-        timeouts: {
-          answerPollIntervalMs: 1_000,
-          claimTimeoutMs: 5_000,
-          drainTimeoutMs: 5_000,
-          heartbeatIntervalMs: 10_000,
-          idleTimeoutMs: 300,
-          maxTurnMs: 60_000,
-          nextInputRetryTimeoutMs: 60_000,
-          nextInputWaitMs: 100,
-          questionTimeoutMs: 5_000,
-          requestTimeoutMs: 5_000,
-          startupTimeoutMs: 60_000,
-          ...input.timeouts,
-        },
+        timeouts,
         workspace: noWorkspace,
         ...(input.outsideTurnCheckpoint === undefined
           ? {}
@@ -522,9 +533,15 @@ integration(
         "sleep 90 in the background, then say done",
       );
       let ported: ReturnType<typeof namingPort> | undefined;
+      // The idle exit is held off until the capture between turns has
+      // committed. On its own clock it races the input poll: a poll that
+      // answers late finds the idle timeout already over, and the same
+      // capture is then taken before the idle exit instead.
+      let idleTimeoutMs = 60_000;
 
-      // Turn 1 ends with a background task alive; it ends later, and the
-      // engine then answers on its own, outside any turn.
+      // Turn 1 ends with a background task alive. Later the engine answers
+      // on its own, outside any turn, and the task leaves its list last: no
+      // capture is ready before that answer has ended.
       const first = await runWorker({
         sessionId,
         turn: 1,
@@ -532,6 +549,13 @@ integration(
         checkpoints: (gateway) => {
           ported = namingPort(gateway);
           return ported.port;
+        },
+        idleTimeoutMs: () => idleTimeoutMs,
+        logger: {
+          ...silent,
+          info: (event) => {
+            if (event === "worker.checkpoint.committed") idleTimeoutMs = 0;
+          },
         },
         steps: async (resultOf) => [
           { type: "await-input" },
@@ -545,14 +569,6 @@ integration(
           },
           { type: "emit", message: await resultOf(1) },
           { type: "delay", delayMs: 150 },
-          {
-            type: "emit",
-            message: {
-              type: "system",
-              subtype: "background_tasks_changed",
-              tasks: [],
-            },
-          },
           {
             type: "emit",
             message: {
@@ -572,6 +588,14 @@ integration(
               subtype: "success",
               session_id: "engine-bg",
               is_error: false,
+            },
+          },
+          {
+            type: "emit",
+            message: {
+              type: "system",
+              subtype: "background_tasks_changed",
+              tasks: [],
             },
           },
           { type: "await-input" },

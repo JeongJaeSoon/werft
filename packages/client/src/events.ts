@@ -24,6 +24,14 @@ export interface SubscribeOptions {
    * the stream. An opened stream starts the count again.
    */
   readonly onRetry?: (failedAttempts: number) => void;
+  /**
+   * The server put this stream to rest: the person opened more streams than
+   * it keeps awake and this one had gone longest without an event. Given,
+   * the subscription ends here and the caller resumes it from the last event
+   * when it is wanted again. Without it the stream reconnects after about
+   * 15 s, as it did when the server refused it.
+   */
+  readonly onRested?: () => void;
   readonly retry?: RetryTiming;
 }
 
@@ -50,6 +58,8 @@ export interface RetryTiming {
 
 const OPERATION = "SSE /v1/sessions/{id}/events";
 const DEDUPE_WINDOW = 1_000;
+// Back at once, a rested stream would put another of the person's to rest.
+const RESTED_RETRY_MS = 15_000;
 
 /**
  * Session events over fetch: unlike EventSource it carries the client's
@@ -176,7 +186,10 @@ export async function subscribeSessionEvents(
       options.onState?.("open");
       const reader = body.getReader();
       const decoder = new TextDecoder();
-      const parser = createFrameParser();
+      let rested = false;
+      const parser = createFrameParser((text) => {
+        if (text === "rested") rested = true;
+      });
       for (;;) {
         let chunk: Awaited<ReturnType<typeof reader.read>>;
         try {
@@ -197,7 +210,13 @@ export async function subscribeSessionEvents(
         }
       }
       await reader.cancel().catch(() => {});
-      return signal.aborted ? null : jittered(backoff);
+      if (signal.aborted) return null;
+      if (rested) {
+        if (!options.onRested) return jittered(RESTED_RETRY_MS);
+        options.onRested();
+        return null;
+      }
+      return jittered(backoff);
     } finally {
       clearTimeout(idle);
       signal.removeEventListener("abort", stop);

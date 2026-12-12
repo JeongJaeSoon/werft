@@ -510,7 +510,7 @@ integration("usage breakdown on PostgreSQL", () => {
     }
   });
 
-  // A conversation call (94S-2234) of `agent` asked for by `who`, created at
+  // A conversation call of `agent` asked for by `who`, created at
   // `at`: settled at `costUsd`, or reserved when it has none.
   async function conversationCall(
     agent: string,

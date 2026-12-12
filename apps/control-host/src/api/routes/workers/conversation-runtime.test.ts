@@ -72,7 +72,6 @@ function harness() {
     },
   } as unknown as WorkerGateway;
   const app = createApiApp({
-    authMode: "api-key",
     registerInternalRoutes: (router) => {
       registerConversationRuntimeRoutes(router, {
         turns,

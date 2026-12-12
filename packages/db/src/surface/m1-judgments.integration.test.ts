@@ -770,6 +770,8 @@ integration("M1 judgment records", () => {
       topicId: place.topicId,
       posts: [{ inputId, ts: "400.000001", body: "thanks all" }],
     });
+    // Who sent it, which a reply read as starting a proposal starts it as.
+    expect(claimed).toMatchObject({ held: true, replier: "U0PERSON" });
     if (claimed === null || claimed === undefined) throw new Error("none");
     expect(
       await store.finishReply(

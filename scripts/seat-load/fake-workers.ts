@@ -86,7 +86,7 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
-import { DEFAULT_POOL_MAX, SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
+import { DEFAULT_POOL_MAX } from "@werft-ai/db/pool";
 import { insertDecisionModel } from "@werft-ai/db/testing/decision-model";
 import {
   fixtureRelease,
@@ -107,6 +107,7 @@ import {
   type ExecutionBackend,
   type ExecutionObservation,
   type ExecutionRef,
+  LAUNCH_STARTS_AT_ONCE,
   type LaunchIntent,
   runScheduler,
   type SessionCatalog,
@@ -194,7 +195,7 @@ const WORKER_PROCS = Number(
 const HEARTBEAT_MS = 2_000;
 const POLL_MS = 1_000;
 // apps/worker/src/worker-host.ts CLAIM_RETRY_MS, GATEWAY_RETRY_MS, and the
-// claim's WORKER_CLAIM_TIMEOUT_SEC default in apps/worker/src/config.ts.
+// claim timeout (WORKER_TIMEOUTS.claimTimeoutMs) in apps/worker/src/config.ts.
 const CLAIM_RETRY_MS = 1_000;
 const GATEWAY_RETRY_MS = 500;
 const CLAIM_TIMEOUT_MS = 60_000;
@@ -1057,7 +1058,6 @@ try {
     },
   });
   const app = createApiApp({
-    authMode: "api-key",
     logger: silent,
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
   });
@@ -1466,7 +1466,9 @@ try {
             ...(stop === undefined ? {} : { stop }),
           });
         },
-        { max: SEQUENTIAL_ROLE_POOL_MAX },
+        // As the scheduler role sizes it: the pass lock, the pass's own
+        // statements, and each start out at once.
+        { max: 1 + 1 + LAUNCH_STARTS_AT_ONCE },
       );
       cut = summary.moreToLaunch;
     } catch (error) {

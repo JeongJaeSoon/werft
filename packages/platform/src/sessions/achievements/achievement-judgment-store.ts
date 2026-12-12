@@ -218,10 +218,6 @@ export interface AchievementJudgmentStore {
     ownerId: string,
     sessionId: string,
   ): Promise<ListSessionAchievementsResponse | null>;
-  /**
-   * Queues a `manual` judgment of the session, or merges into its pending
-   * one, with a `rejudge_session` receipt in the same transaction.
-   */
   /** The session and agent of an achievement in force; null when none. */
   find(
     ownerId: string,
@@ -238,6 +234,10 @@ export interface AchievementJudgmentStore {
     | { outcome: "reviewed"; achievement: SessionAchievement }
     | { outcome: "not_found" | "actor_inactive" | "not_reviewable" }
   >;
+  /**
+   * Queues a `manual` judgment of the session, or merges into its pending
+   * one, with a `rejudge_session` receipt in the same transaction.
+   */
   rejudge(input: {
     actor: TeamActor;
     sessionId: string;

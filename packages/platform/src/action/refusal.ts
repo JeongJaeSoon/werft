@@ -28,7 +28,6 @@ export function refusalOf(
 /** What a person wrote when they rejected the push request a call names. */
 export type PersonRejection = { pushRequestId: string; reason: string | null };
 
-/** The refusal a service error stands for. */
 export function refusalFromServiceError(
   tool: GitHubMcpTool,
   error: SessionServiceError,

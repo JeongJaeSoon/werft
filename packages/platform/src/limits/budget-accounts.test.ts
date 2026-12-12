@@ -315,7 +315,7 @@ describe("admitsBudgetReserve", () => {
   describe("the 80% and 100% marks", () => {
     const roots = ["user", "key", "slack_bot", "none"] as const;
 
-    // P6: spent, held and the reserve are summed exactly, in micro-USD and
+    // Spent, held and the reserve are summed exactly, in micro-USD and
     // tokens, so a sum on a mark is on it however its parts add up in floats
     // (0.7 + 0.1 + 0.1 < 0.9) and past 2^53 tokens.
     test("a reserve is refused once spent, held and it reach the root kind's mark, and admitted below it, however the amounts split", () => {

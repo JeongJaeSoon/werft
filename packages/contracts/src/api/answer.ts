@@ -86,7 +86,6 @@ const permissionAnswerFields = {
   remember: rememberSchema.optional(),
 };
 
-/** A permission answer from the API. */
 export const permissionAnswerInputSchema = z
   .object({ ...permissionAnswerFields, action: permissionActionSchema })
   .strict()

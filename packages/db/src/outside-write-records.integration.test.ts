@@ -29,7 +29,7 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
 // A GitHub write tool's record, and a workspace MCP call's, against a fence
 // on another connection: they take the session row in the same order, so
 // one waits for the other and the record is either before the epoch bump or
-// not written (R37).
+// not written.
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

@@ -16,7 +16,7 @@ import {
 
 /**
  * a reconciler back from a long stop finds a backlog of overdue
- * receipts. Each pass flips at most RECONCILER_BATCH_SIZE of them, so the
+ * receipts. Each pass flips at most a batch of them, so the
  * statement stays inside the pass timeout, and the next pass takes the rest.
  * The scheduler's terminate sweep has its own fixed batch.
  */

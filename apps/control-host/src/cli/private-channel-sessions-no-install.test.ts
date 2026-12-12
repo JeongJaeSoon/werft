@@ -399,7 +399,6 @@ describe("after apply, over HTTP", () => {
       releases: sessionReleases(db, catalog),
     });
     const app = createApiApp({
-      authMode: "api-key",
       logger: new StructuredLogger({ sinks: [] }),
       identity: web.identity,
       authorization,

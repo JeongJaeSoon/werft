@@ -20,7 +20,7 @@ import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// 94S-2274: a 429 holds every row of the install its limit covers, from any
+// A 429 holds every row of the install its limit covers, from any
 // replica, until its Retry-After; the call counts as no attempt.
 
 const ENGINE = testDatabaseUrl() ? "PostgreSQL" : "PGlite";

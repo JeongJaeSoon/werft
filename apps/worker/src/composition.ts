@@ -207,9 +207,6 @@ export function createWorkerHost(
         eventCodecFor,
       }),
     timeouts: config.timeouts,
-    ...(config.maxTurnToolCalls === undefined
-      ? {}
-      : { maxTurnToolCalls: config.maxTurnToolCalls }),
     workspace,
     ...(overrides.workspaceQuota === undefined
       ? {}
@@ -317,11 +314,8 @@ export function runtimeStart(
       ...(launch.egressReportToken === undefined
         ? {}
         : { egressReportToken: launch.egressReportToken }),
-      // Not in runtimeProfile: the fingerprint must not move with a
-      // variable's value, and a resumed run reads them from its claim again.
-      ...(launch.runtimeConfig.env === undefined
-        ? {}
-        : { userEnvironment: launch.runtimeConfig.env }),
+      // `launch.runtimeConfig.env`, which only an older server sends, is
+      // dropped unread: user variables are retired.
     },
     bindings: {
       ...profile.bindings,

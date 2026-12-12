@@ -2,10 +2,7 @@ import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
-import {
-  DEFAULT_WORKSPACE_QUOTA_MB,
-  workerMaxTurnToolCallsOf,
-} from "@werft-ai/contracts/execution";
+import { DEFAULT_WORKSPACE_QUOTA_MB } from "@werft-ai/contracts/execution";
 import {
   integerSetting,
   positiveNumberSetting,
@@ -23,10 +20,10 @@ import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
  * Everything the worker reads from its environment. The first block is what
  * the execution backends inject (`ENV` in
  * `packages/contracts/src/shared/execution.ts`), object store included; the
- * rest is timers and limits, of which a launcher sets only
- * `WORKER_MAX_TURN_SEC`, `WORKER_PROVIDER_MAX_RETRIES`, `WORKER_IDLE_TIMEOUT_SEC`
- * and `WORKER_MAX_TURN_TOOL_CALLS`. What the engine
- * runs — model, tools, permission mode, provider — is not here: the claim
+ * rest are the installation limits a launcher sets: `WORKER_MAX_TURN_SEC`,
+ * `WORKER_PROVIDER_MAX_RETRIES` and `WORKER_IDLE_TIMEOUT_SEC`. The other
+ * timers are `WORKER_TIMEOUTS`. What the engine runs — model, tools,
+ * permission mode, provider — is not here: the claim
  * carries it, resolved by the server from the session's spec.
  */
 export type WorkerEnvironment = WorkerObjectStoreEnvironment & {
@@ -48,22 +45,25 @@ export type WorkerEnvironment = WorkerObjectStoreEnvironment & {
 
   WORKER_CLAUDE_CONFIG_DIR?: string | undefined;
 
-  WORKER_ANSWER_POLL_SEC?: string | undefined;
-  WORKER_ATTACH_FETCH_MAX_MB?: string | undefined;
-  WORKER_ATTACH_FETCH_TIMEOUT_SEC?: string | undefined;
-  WORKER_CLAIM_TIMEOUT_SEC?: string | undefined;
-  WORKER_DRAIN_TIMEOUT_SEC?: string | undefined;
-  WORKER_HEARTBEAT_INTERVAL_SEC?: string | undefined;
   WORKER_IDLE_TIMEOUT_SEC?: string | undefined;
-  WORKER_LEASE_SAFETY_MARGIN_SEC?: string | undefined;
   WORKER_MAX_TURN_SEC?: string | undefined;
-  WORKER_MAX_TURN_TOOL_CALLS?: string | undefined;
-  WORKER_NEXT_INPUT_RETRY_SEC?: string | undefined;
-  WORKER_NEXT_INPUT_WAIT_SEC?: string | undefined;
   WORKER_PROVIDER_MAX_RETRIES?: string | undefined;
-  WORKER_REQUEST_TIMEOUT_SEC?: string | undefined;
-  WORKER_STARTUP_TIMEOUT_SEC?: string | undefined;
 };
+
+/**
+ * The worker's own waits. The long poll for the next input stays below the
+ * request timeout: one the request timeout cuts short is aborted every time,
+ * and the worker never receives its next input.
+ */
+export const WORKER_TIMEOUTS = {
+  answerPollIntervalMs: 1_000,
+  claimTimeoutMs: 60_000,
+  drainTimeoutMs: 100_000,
+  nextInputRetryTimeoutMs: 60_000,
+  nextInputWaitMs: 20_000,
+  requestTimeoutMs: 30_000,
+  startupTimeoutMs: 3_600_000,
+} as const;
 
 export type WorkerTimeouts = {
   /**
@@ -179,8 +179,6 @@ export type WorkerConfig = {
   objectStore: WorkerObjectStoreConfig;
   runtime: WorkerRuntimeSettings;
   timeouts: WorkerTimeouts;
-  /** The tool calls one turn may make; the call past it ends the turn. */
-  maxTurnToolCalls?: number;
   /** How long and how large one attached repository's fetch may get. */
   attachLimits?: AttachLimits;
 };
@@ -201,23 +199,6 @@ export function workerConfigFromEnv(
     environment.WORKER_STOP_GRACE_SEC === undefined
       ? undefined
       : seconds(environment, "WORKER_STOP_GRACE_SEC", 0);
-  const nextInputWaitMs = seconds(
-    environment,
-    "WORKER_NEXT_INPUT_WAIT_SEC",
-    20,
-  );
-  const requestTimeoutMs = seconds(
-    environment,
-    "WORKER_REQUEST_TIMEOUT_SEC",
-    30,
-  );
-  // A long poll the request timeout cuts short is aborted every time, and
-  // the worker never receives its next input.
-  if (nextInputWaitMs >= requestTimeoutMs) {
-    throw new Error(
-      "WORKER_NEXT_INPUT_WAIT_SEC must be less than WORKER_REQUEST_TIMEOUT_SEC",
-    );
-  }
   const egressCredentialUrl = url(
     required(
       environment.WORKER_EGRESS_CREDENTIAL_URL,
@@ -259,53 +240,16 @@ export function workerConfigFromEnv(
       ),
     },
     timeouts: {
-      answerPollIntervalMs: seconds(environment, "WORKER_ANSWER_POLL_SEC", 1),
-      claimTimeoutMs: seconds(environment, "WORKER_CLAIM_TIMEOUT_SEC", 60),
-      drainTimeoutMs: drainBudget(
-        seconds(environment, "WORKER_DRAIN_TIMEOUT_SEC", 100),
-        stopGraceMs,
-      ),
-      heartbeatIntervalMs: seconds(
-        environment,
-        "WORKER_HEARTBEAT_INTERVAL_SEC",
-        WORKER_HEARTBEAT_INTERVAL_MS / 1000,
-      ),
+      ...WORKER_TIMEOUTS,
+      drainTimeoutMs: drainBudget(WORKER_TIMEOUTS.drainTimeoutMs, stopGraceMs),
+      heartbeatIntervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
       idleTimeoutMs: seconds(environment, "WORKER_IDLE_TIMEOUT_SEC", 1800),
-      leaseSafetyMarginMs: seconds(
-        environment,
-        "WORKER_LEASE_SAFETY_MARGIN_SEC",
-        LEASE_SAFETY_MARGIN_MS / 1000,
-      ),
+      leaseSafetyMarginMs: LEASE_SAFETY_MARGIN_MS,
       maxTurnMs: seconds(environment, "WORKER_MAX_TURN_SEC", 3600),
-      nextInputRetryTimeoutMs: seconds(
-        environment,
-        "WORKER_NEXT_INPUT_RETRY_SEC",
-        60,
-      ),
-      nextInputWaitMs,
       questionTimeoutMs: QUESTION_TIMEOUT_MS,
-      requestTimeoutMs,
-      startupTimeoutMs: seconds(
-        environment,
-        "WORKER_STARTUP_TIMEOUT_SEC",
-        3600,
-      ),
       ...(stopGraceMs === undefined ? {} : { stopGraceMs }),
     },
-    maxTurnToolCalls: workerMaxTurnToolCallsOf(environment),
-    attachLimits: {
-      timeoutMs: seconds(
-        environment,
-        "WORKER_ATTACH_FETCH_TIMEOUT_SEC",
-        DEFAULT_ATTACH_LIMITS.timeoutMs / 1000,
-      ),
-      maxBytes: Math.round(
-        positiveNumberSetting(environment, "WORKER_ATTACH_FETCH_MAX_MB", {
-          default: DEFAULT_ATTACH_LIMITS.maxBytes / 1024 ** 2,
-        }) *
-          1024 ** 2,
-      ),
-    },
+    attachLimits: DEFAULT_ATTACH_LIMITS,
   };
   const evidence = workspaceEvidenceFromEnv(environment);
   return {

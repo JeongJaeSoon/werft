@@ -26,7 +26,7 @@ import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
-// The conversation calls beside the sessions on the usage reads (94S-2234):
+// The conversation calls beside the sessions on the usage reads:
 // settled cost alone, split by class, and the open ones keeping it
 // incomplete as an open turn keeps a session's.
 describe("conversation call cost on the usage reads", () => {

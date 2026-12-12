@@ -612,6 +612,28 @@ export type WorkerContainer = {
 
 export type WorkerEvent = { [field: string]: unknown; event: string };
 
+/**
+ * The worker's structured log (apps/worker/src/console-logger.ts
+ * `createConsoleLogger`): one `{timestamp, level, event, message, <identity
+ * keys>, error, fields}` object per line, read as one flat event with
+ * `fields` spread under the record's own keys.
+ */
+export function workerEvents(text: string): WorkerEvent[] {
+  const lines: WorkerEvent[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    try {
+      const { fields, ...top } = JSON.parse(line) as Record<string, unknown>;
+      const event = {
+        ...(fields !== null && typeof fields === "object" ? fields : {}),
+        ...top,
+      };
+      if (typeof event.event === "string") lines.push(event as WorkerEvent);
+    } catch {}
+  }
+  return lines;
+}
+
 export class Workers {
   private readonly following = new Map<
     string,
@@ -728,24 +750,13 @@ export class Workers {
     for (const { process } of this.following.values()) process.kill();
   }
 
-  /**
-   * The worker's structured log: one `{timestamp, level, event, ...fields}`
-   * object per line (apps/worker/src/console-logger.ts `createConsoleLogger`).
-   */
+  /** The worker's structured log, as `workerEvents` reads it. */
   async events(name: string): Promise<WorkerEvent[]> {
     const file = this.follow(name);
     const text = (await Bun.file(file).exists())
       ? await Bun.file(file).text()
       : "";
-    const lines: WorkerEvent[] = [];
-    for (const line of text.split("\n")) {
-      if (!line.startsWith("{")) continue;
-      try {
-        const record = JSON.parse(line) as Record<string, unknown>;
-        if (typeof record.event === "string") lines.push(record as WorkerEvent);
-      } catch {}
-    }
-    return lines;
+    return workerEvents(text);
   }
 
   async inspect(

@@ -22,7 +22,6 @@ import {
   type AgentVersion,
   agentActivationOf,
   type BehaviorValues,
-  envNameProblem,
   GITHUB_CEILING_NONE,
   type GitHubRefusal,
   githubFeaturesOverCeiling,
@@ -71,7 +70,12 @@ import {
   type SessionExtensionsDeps,
 } from "../extensions/index.ts";
 import type { GitHubSettingsStore } from "../github/ports/github-settings.ts";
-import { pendingField, viewerFor } from "../sessions/index.ts";
+import {
+  pendingField,
+  type SessionFleetReader,
+  viewerFor,
+  withFleet,
+} from "../sessions/index.ts";
 import type { AgentWelcomable } from "../surface/ports/agent-welcomable.ts";
 import type {
   ActivationIntent,
@@ -201,56 +205,17 @@ export async function releaseNotRunnableReason(
   return release.approved_at === null ? "release_unapproved" : null;
 }
 
-/** The variable names a card declares (`capabilities.env`), none for a card without. */
-export function declaredEnvNames(card: AgentCard): string[] {
-  return (card.capabilities?.env ?? []).map((entry) => entry.name);
-}
-
 /**
- * A card that declares a name the platform sets itself could never start a
- * session, so it is refused where it is saved and where its release is
- * activated, not at the first session.
- */
-export function assertDeclaredEnvNames(card: AgentCard): void {
-  const reserved = declaredEnvNames(card).find(
-    (name) => envNameProblem(name) === "reserved",
-  );
-  if (reserved !== undefined) {
-    throw new SessionServiceError(
-      "VARIABLE_NAME_RESERVED",
-      `The card declares ${reserved}, a name the platform sets itself`,
-    );
-  }
-}
-
-/**
- * A card a save may store: its variable names are its own, and it names no
- * installation catalog MCP server (migration 0304 refuses such a version).
+ * A card a save may store: it names no installation catalog MCP server
+ * (migration 0304 refuses such a version).
  */
 function assertCardWritable(card: AgentCard): void {
-  assertDeclaredEnvNames(card);
   if (card.capabilities.mcp !== undefined && card.capabilities.mcp !== null) {
     throw new SessionServiceError(
       "UNSUPPORTED_CAPABILITY",
       `card.capabilities.mcp: ${RETIRED_CATALOG_MCP_MESSAGE}`,
     );
   }
-}
-
-/** The names the release's card declares; none when the release is gone. */
-export async function agentEnvNames(
-  store: Pick<AgentStore, "findRelease" | "findVersion">,
-  workspaceId: string,
-  releaseId: string,
-): Promise<string[]> {
-  const release = await store.findRelease(workspaceId, releaseId);
-  if (!release || "unreadable" in release) return [];
-  const version = await store.findVersion(
-    workspaceId,
-    release.agent_id,
-    release.version_id,
-  );
-  return version ? declaredEnvNames(version.card) : [];
 }
 
 /** The agent's active release when it is a row this build cannot read. */
@@ -276,8 +241,6 @@ export function agentReleaseReaders(
       agentId?: string,
     ) =>
       resolveAgentRelease({ store, catalog }, workspaceId, releaseId, agentId),
-    envNames: (workspaceId: string, releaseId: string) =>
-      agentEnvNames(store, workspaceId, releaseId),
     notRunnableReason: (
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
@@ -326,6 +289,8 @@ export function createAgentService(deps: {
   /** Where a new release's instruction file is read; absent, none is. */
   releaseInstructions?: ReleaseInstructionsSource;
   extensions?: SessionExtensionsDeps;
+  /** Where a summary's fleet fields are read; absent, it has none. */
+  fleet?: SessionFleetReader;
 }) {
   const { authorization, store, catalog, credentials } = deps;
   const installedKinds = Object.keys(deps.runtimes);
@@ -618,15 +583,6 @@ export function createAgentService(deps: {
       status: "failed",
       reason,
     });
-    // Rollout, migration and unlock re-release a stored card without a save,
-    // so the reserved-name check cannot live only on the save path.
-    if (
-      declaredEnvNames(version.card).some(
-        (name) => envNameProblem(name) === "reserved",
-      )
-    ) {
-      return failed("variable_name_reserved");
-    }
     let run: ReleaseRun;
     try {
       run = usableRun(connectionId);
@@ -1045,9 +1001,15 @@ export function createAgentService(deps: {
       // read; that row goes without a summary. Sessions are counted only
       // where the caller could list them.
       const { viewer, pending } = await viewerFor(authorization, caller);
-      const summaries = await store.summaries(
-        caller.ownerId,
-        page.items.map((agent) => agent.id),
+      const summaries = await withFleet(
+        authorization,
+        deps.fleet,
+        caller,
+        await store.summaries(
+          caller.ownerId,
+          page.items.map((agent) => agent.id),
+          viewer,
+        ),
         viewer,
       );
       return {
@@ -1395,13 +1357,6 @@ export function createAgentService(deps: {
         agentId,
       );
       if (release.agent_id !== agentId.toLowerCase()) throw NOT_FOUND();
-      // A release can predate the reserved list; its card is judged now.
-      const version = await store.findVersion(
-        caller.ownerId,
-        release.agent_id,
-        release.version_id,
-      );
-      if (version) assertDeclaredEnvNames(version.card);
       // Checked again when each session starts, so a binding revoked after
       // this point stops the next session rather than this activation.
       const missing = await credentials.unboundRefs(caller.ownerId, release.id);

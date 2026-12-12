@@ -19,6 +19,7 @@ export interface GitHubRegistryDeps {
     Parameters<typeof createRegisteredGitHubConnections>[0]["store"]
   >;
   logger: StructuredLogger;
+  fetch: typeof fetch;
 }
 
 export type GitHubRegistry = ReturnType<
@@ -29,6 +30,7 @@ export function wireGitHubRegistry(deps: GitHubRegistryDeps): GitHubRegistry {
   return createRegisteredGitHubConnections({
     store: deps.appStore,
     logger: deps.logger,
+    fetch: deps.fetch,
   });
 }
 
@@ -66,6 +68,7 @@ export interface GitHubConnectionsDeps {
   catalog: Parameters<typeof connectionsOf>[0];
   registry: GitHubRegistry;
   logger: StructuredLogger;
+  fetch: typeof fetch;
 }
 
 /** One connection per repository, so one token cache. */
@@ -76,6 +79,7 @@ export function wireGitHubConnections(
 ): GitHubConnections {
   return connectionsOf(deps.catalog, {
     logger: deps.logger,
+    fetch: deps.fetch,
     registered: (role) => deps.registry.connections(role),
   });
 }

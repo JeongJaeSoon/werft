@@ -16,7 +16,7 @@ Werft does not export OpenTelemetry traces until you configure it (off by defaul
 | Cost and tokens | `GET /v1/sessions/{id}/usage` ([Status and lifecycle](/sessions/lifecycle#usage)) |
 | Server health | `GET /readyz`, and the stdout JSON logs of the API and worker |
 
-Events are the canonical record stored in the DB. Values in engine messages that look like secrets are masked as `[REDACTED]` before they are stored. Events can be read only by principals with `sessions:read` who can see that session.
+Events are the canonical record stored in the DB. Values in engine messages that look like secrets are masked as `[REDACTED]` before they are stored, by the same rules as the logs. Only the value changes; the text around it stays. Events can be read only by principals with `sessions:read` who can see that session.
 
 ```bash
 curl -sS -w '\n' "$API/readyz"

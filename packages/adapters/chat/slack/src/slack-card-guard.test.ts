@@ -19,8 +19,8 @@ import {
   slackSettledCard,
 } from "./slack-prompts.ts";
 
-// 94S-2213: a card's model text loses group mentions (G7) and Slack
-// references outside its conversation (A3), first drawn and redrawn.
+// A card's model text loses group mentions and Slack references outside its
+// conversation, first drawn and redrawn.
 const TEAM = "T0TEAM0001";
 const HERE = "C0HERE0001";
 const ELSE = "C0ELSE0001";

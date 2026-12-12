@@ -667,8 +667,10 @@ describe("going on after an emergency stop", () => {
     const worker = await stoppedAndBack(s);
     const sent = await send(s, { message: "second input" });
     expect(sent.outcome).toBe("accepted");
-    const first = await delivered(worker);
+    const { queued_at: queuedAt, ...first } = await delivered(worker);
     expect(first.message).toBe("second input");
+    // Only the first hand-out says when the turn was queued.
+    expect(queuedAt).toBeDefined();
     expect(await delivered(worker)).toEqual(first);
     const [second] = await db
       .select({

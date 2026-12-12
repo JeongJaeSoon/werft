@@ -117,6 +117,7 @@ const deps = () => ({
       async originOf() {
         return { creatorUserId: userId(1), creatorApiKeyId: null };
       },
+      cleanedUp: async () => null,
     },
     agents: {
       async agentOf(_workspaceId, resource) {

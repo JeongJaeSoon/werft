@@ -1,6 +1,6 @@
 import { installationStatusSchema } from "@werft-ai/contracts";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import type { InstallationStatusReader } from "../../installation-status.ts";
+import type { InstallationStatusReader } from "../../installation/installation-status.ts";
 import { mapped } from "../errors.ts";
 
 /** The console's note for an installation without a disk quota. */

@@ -21,7 +21,7 @@ const channel = { place: "channel", engaged: false } as const;
 const same = (handling: TableHandling) =>
   [handling, handling, handling] as const;
 
-// v2.4 5-6, one entry per row; row 4 as decision 48 changed it.
+// One entry per row; row 4 as a later decision changed it.
 const ROWS: Row[] = [
   {
     row: 1,

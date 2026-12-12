@@ -180,7 +180,6 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       store: credentials,
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -195,7 +194,6 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       },
     });
     staleApp = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,

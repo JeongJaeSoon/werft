@@ -206,6 +206,7 @@ type MessageRow = {
     effect: StoredTaskProposal["effect"];
     state: StoredTaskProposal["state"];
     task_closed_reason: StoredTaskProposal["taskClosedReason"];
+    unanswered: boolean;
   } | null;
   from_slack: boolean;
   source_channel_id: string | null;
@@ -312,6 +313,7 @@ export function createPostgresConversationTurnListStore(
             effect: proposal.effect,
             state: proposal.state,
             taskClosedReason: proposal.task_closed_reason,
+            unanswered: proposal.unanswered,
           }),
         thread:
           message?.thread_team_id &&

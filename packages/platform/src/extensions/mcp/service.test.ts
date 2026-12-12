@@ -1511,6 +1511,10 @@ describe("a stored public server, judged again whenever control-host sends to it
       code: "BACKEND_UNAVAILABLE",
       reason: "installation_hosts_pending",
     });
+    const pending = await context.service
+      .refreshTools(admin, created.id)
+      .catch((error: unknown) => error);
+    expect((pending as SessionServiceError).retry).toEqual({ afterSeconds: 1 });
     expect(sent.length).toBe(before);
     expect(
       context.memory.stored(created.id)?.record.connection.refreshFailedAt,

@@ -330,7 +330,7 @@ integration("usage summary on PostgreSQL", () => {
     expect(
       await summary(user("owner", "admin"), { scope: "me", ...period }),
     ).toMatchObject({ session_count: 0, cost_usd: "0", token_count: 0 });
-    // AUTH_MODE=none names no one who started anything.
+    // A caller without a key row started nothing to sum.
     expect(
       await refusal(
         service.getUsageSummary(
@@ -1447,7 +1447,6 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       passwords: new PasswordChecks(),
     };
     app = createApiApp({
-      authMode: "api-key",
       keyStore: new DatabaseApiKeyStore(db),
       identity,
       authorization,

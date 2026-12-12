@@ -18,6 +18,7 @@ import {
   OUTRANKED,
   type PutSecretResult,
   requirePermitted,
+  SECRET_STORE_OFF,
   type SecretAudit,
   type SecretStore,
   type SecretSummary,
@@ -50,13 +51,6 @@ const FORBIDDEN_WEB_ONLY = () =>
   );
 
 const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
-const STORE_OFF = () =>
-  new SessionServiceError(
-    "BACKEND_UNAVAILABLE",
-    "The secret store is off: the API was started without PLATFORM_SECRET_KEY",
-    undefined,
-    { reason_code: "secret_store_off" },
-  );
 
 export function slackSecretSummaryOf(
   summary: SecretSummary | null,
@@ -135,7 +129,7 @@ export function createSlackSecretService(deps: {
     workspaceId: string,
   ): Promise<SecretStore> {
     await permitted(caller, workspaceId);
-    if (deps.store === null) throw STORE_OFF();
+    if (deps.store === null) throw SECRET_STORE_OFF();
     return deps.store;
   }
 
@@ -144,7 +138,7 @@ export function createSlackSecretService(deps: {
     workspaceId: string,
   ): Promise<SlackConfigTokens> {
     await permitted(caller, workspaceId);
-    if (deps.tokens === null) throw STORE_OFF();
+    if (deps.tokens === null) throw SECRET_STORE_OFF();
     return deps.tokens;
   }
 

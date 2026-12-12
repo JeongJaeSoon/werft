@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { createExchangeLine } from "./exchange-line.ts";
 import { createProxyLogger } from "./logger.ts";
+import { LINE_HOLD_MS, type LineGrade } from "./provider-line-hold.ts";
 import {
-  BodyCrowdedError,
   BodyStalledError,
   BodyTooLargeError,
   bodyRoomOf,
@@ -9,7 +11,6 @@ import {
   bodyRoomsFor,
   containerMemoryMib,
   createHeldBodies,
-  type HeldBody,
   queueRoomMibFor,
   readWhole,
   throwIfStalled,
@@ -26,15 +27,8 @@ const chunksOf = (...sizes: number[]) =>
       controller.close();
     },
   });
-const read = (body: ReadableStream<Uint8Array>, max: number, held: HeldBody) =>
-  readWhole(body, new AbortController().signal, max, 1_000, held);
-/** Nothing held yet, in a room of `other` bytes for the routes that are no model call. */
-function emptyIn(other: number) {
-  const reserve = createHeldBodies({ stored: 0, called: 0, other });
-  const held = reserve(0, "mcp");
-  if (held === null) throw new Error("no room");
-  return { reserve, held };
-}
+const read = (body: ReadableStream<Uint8Array>, max: number) =>
+  readWhole(body, new AbortController().signal, max, 1_000);
 
 describe("bodyRoomOf", () => {
   test("the object store and model calls have a room each; every other route shares the third", () => {
@@ -191,57 +185,150 @@ describe("bodyRoomsAtStart", () => {
 });
 
 describe("createHeldBodies", () => {
-  test("each room is counted apart, and a release frees its bytes once", () => {
+  const line = createExchangeLine({ slots: 1, holdMs: LINE_HOLD_MS });
+  const tokenOf = () => randomBytes(12).toString("hex");
+  /** A token the authorizer has said is of `grade`. */
+  const graded = (grade: LineGrade) => {
+    const token = tokenOf();
+    line.learned(line.place(token), grade);
+    return token;
+  };
+  const far = () => performance.now() + 60_000;
+  const never = new AbortController().signal;
+  type Reserve = ReturnType<typeof createHeldBodies>;
+  /** Reserves `bytes` of an exchange arriving now; `served` gets `name` once held. */
+  const reserving = (
+    reserve: Reserve,
+    bytes: number,
+    name: string,
+    served: string[],
+    options: { token?: string; endsAt?: number; gone?: AbortSignal } = {},
+  ) =>
+    reserve(bytes, "provider", {
+      place: line.place(options.token ?? tokenOf()),
+      endsAt: options.endsAt ?? far(),
+      gone: options.gone ?? never,
+    }).then((held) => {
+      if (held !== null) served.push(name);
+      return held;
+    });
+  /** What `pending` has settled to after a turn of the loop, or "waiting". */
+  const stateOf = async (pending: Promise<unknown>): Promise<unknown> => {
+    const waiting = Symbol("waiting");
+    const seen = await Promise.race([
+      pending,
+      Bun.sleep(20).then(() => waiting),
+    ]);
+    return seen === waiting ? "waiting" : seen;
+  };
+
+  test("each room is counted apart, and a release frees its bytes once", async () => {
     const reserve = createHeldBodies({ stored: 10, called: 10, other: 10 });
-    const tool = reserve(10, "mcp");
+    const wait = () => ({
+      place: line.place(tokenOf()),
+      endsAt: far(),
+      gone: never,
+    });
+    const tool = await reserve(10, "mcp", wait());
     expect(tool).not.toBeNull();
-    expect(reserve(1, "judgment")).toBeNull();
-    expect(reserve(10, "provider")).not.toBeNull();
-    expect(reserve(10, "object_store")).not.toBeNull();
+    const judgment = reserve(1, "judgment", wait());
+    expect(await stateOf(judgment)).toBe("waiting");
+    expect(await reserve(10, "provider", wait())).not.toBeNull();
+    expect(await reserve(10, "object_store", wait())).not.toBeNull();
     tool?.release();
     tool?.release();
-    expect(reserve(10, "repository")).not.toBeNull();
-    expect(reserve(1, "packages")).toBeNull();
+    // The one release let the waiting 1 in, and 9 are left.
+    expect(await judgment).not.toBeNull();
+    expect(await reserve(9, "repository", wait())).not.toBeNull();
+    expect(await stateOf(reserve(1, "packages", wait()))).toBe("waiting");
   });
 
-  test("a growth that does not fit holds nothing more, and giving back makes room", () => {
-    const reserve = createHeldBodies({ stored: 0, called: 0, other: 10 });
-    const held = reserve(4, "mcp");
-    expect(held?.grow(7)).toBe(false);
-    expect(held?.grow(6)).toBe(true);
-    expect(reserve(1, "mcp")).toBeNull();
-    expect(held?.grow(-5)).toBe(true);
-    expect(reserve(5, "mcp")).not.toBeNull();
+  test("a full room makes a body wait, not refuses it, and lets it in once the room frees; a body that fits exactly goes in at once", async () => {
+    const reserve = createHeldBodies({ stored: 0, called: 1_000, other: 0 });
+    const served: string[] = [];
+    const first = await reserving(reserve, 600, "first", served);
+    const second = reserving(reserve, 600, "second", served);
+    expect(await stateOf(second)).toBe("waiting");
+    first?.release();
+    (await second)?.release();
+    expect(served).toEqual(["first", "second"]);
+    expect(await reserving(reserve, 1_000, "exact", served)).not.toBeNull();
+  });
+
+  test("only the first in line takes room: a small body behind a large one waits though it would fit", async () => {
+    const reserve = createHeldBodies({ stored: 0, called: 1_000, other: 0 });
+    const served: string[] = [];
+    const held = await reserving(reserve, 600, "held", served);
+    const large = reserving(reserve, 1_000, "large", served);
+    const small = reserving(reserve, 400, "small", served);
+    expect(await stateOf(small)).toBe("waiting");
+    held?.release();
+    (await large)?.release();
+    await small;
+    expect(served).toEqual(["held", "large", "small"]);
+  });
+
+  test("the room's line keeps the exchange line's order: a first-grade body that came later goes ahead of a second-grade one", async () => {
+    const reserve = createHeldBodies({ stored: 0, called: 1_000, other: 0 });
+    const served: string[] = [];
+    const held = await reserving(reserve, 1_000, "held", served);
+    const second = reserving(reserve, 1_000, "second", served, {
+      token: graded("second"),
+    });
+    await Bun.sleep(5);
+    const first = reserving(reserve, 1_000, "first", served, {
+      token: graded("first"),
+    });
+    held?.release();
+    (await first)?.release();
+    await second;
+    expect(served).toEqual(["held", "first", "second"]);
+  });
+
+  test("a wait ends with null at its end, or once its caller is gone, and the next in line may then go in", async () => {
+    const reserve = createHeldBodies({ stored: 0, called: 1_000, other: 0 });
+    const served: string[] = [];
+    await reserving(reserve, 600, "held", served);
+    const startedAt = performance.now();
+    const ended = reserving(reserve, 1_000, "ended", served, {
+      endsAt: startedAt + 50,
+    });
+    const behindIt = reserving(reserve, 400, "behind", served);
+    expect(await ended).toBeNull();
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(45);
+    // The large one gone, the small one behind it fits.
+    expect(await behindIt).not.toBeNull();
+
+    const hangUp = new AbortController();
+    const quitter = reserving(reserve, 1, "quitter", served, {
+      gone: hangUp.signal,
+    });
+    hangUp.abort();
+    expect(await quitter).toBeNull();
+    expect(served).toEqual(["held", "behind"]);
+  });
+
+  test("a body larger than its whole room is refused at once; one with no bytes never waits", async () => {
+    const reserve = createHeldBodies({ stored: 0, called: 1_000, other: 0 });
+    const served: string[] = [];
+    expect(await reserving(reserve, 1_001, "larger", served)).toBeNull();
+    await reserving(reserve, 1_000, "full", served);
+    const waiting = reserving(reserve, 1, "waiting", served);
+    expect(await reserving(reserve, 0, "empty", served)).not.toBeNull();
+    expect(await stateOf(waiting)).toBe("waiting");
   });
 });
 
 describe("readWhole", () => {
-  test("a chunked body holds what came, block by block, and only the body once gathered", async () => {
-    const { reserve, held } = emptyIn(1024 * KiB);
-
-    const body = await read(chunksOf(100, 70 * KiB), LARGEST, held);
+  test("a chunked body is gathered whole", async () => {
+    const body = await read(chunksOf(100, 70 * KiB), LARGEST);
 
     expect(body?.byteLength).toBe(100 + 70 * KiB);
     expect(body?.every((byte) => byte === 7)).toBe(true);
-    // 70 KiB + 100 bytes held, and the rest of the room free.
-    expect(reserve(1024 * KiB - (70 * KiB + 100), "mcp")).not.toBeNull();
-    expect(reserve(1, "mcp")).toBeNull();
   });
 
-  test("a chunked body is crowded out once the bytes that came no longer fit", async () => {
-    const { reserve, held } = emptyIn(128 * KiB);
-
-    const reading = read(chunksOf(64 * KiB, 64 * KiB, 1), LARGEST, held);
-
-    await expect(reading).rejects.toBeInstanceOf(BodyCrowdedError);
-    held.release();
-    expect(reserve(128 * KiB, "judgment")).not.toBeNull();
-  });
-
-  test("a chunked body past the route's largest is too large, whatever its room", async () => {
-    const { held } = emptyIn(1024 * KiB);
-
-    await expect(read(chunksOf(10, 10), 15, held)).rejects.toBeInstanceOf(
+  test("a body past the route's largest is too large", async () => {
+    await expect(read(chunksOf(10, 10), 15)).rejects.toBeInstanceOf(
       BodyTooLargeError,
     );
   });

@@ -133,7 +133,6 @@ export type SlotPressure = {
   launchableBlocked: number;
   /** Workers already on their way out: room that is coming. */
   stopping: number;
-  perPassCap: number;
 };
 
 export type IdleStopVerdict =
@@ -145,21 +144,18 @@ export type IdleStopVerdict =
 
 /**
  * How many idle workers a full slot limit asks to go: one for each session
- * that would launch in the room, less the workers already going, at most
- * `perPassCap`. Which ones is the store's call, under its lock.
+ * that would launch in the room, less the workers already going. Which ones
+ * is the store's call, under its lock.
  */
 export function idleStopsWanted(pressure: SlotPressure): IdleStopVerdict {
-  const { free, launchableBlocked, perPassCap, slotLimit, stopping } = pressure;
+  const { free, launchableBlocked, slotLimit, stopping } = pressure;
   if (slotLimit === 0) return { kind: "none", why: "no_slots" };
   if (free > 0) return { kind: "none", why: "room_free" };
   if (launchableBlocked === 0) return { kind: "none", why: "no_demand" };
   if (stopping >= launchableBlocked) {
     return { kind: "none", why: "room_on_its_way" };
   }
-  return {
-    kind: "request",
-    count: Math.min(launchableBlocked - stopping, perPassCap),
-  };
+  return { kind: "request", count: launchableBlocked - stopping };
 }
 
 /**

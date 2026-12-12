@@ -8,7 +8,7 @@ import {
   type TurnEnd,
 } from "@werft-ai/contracts";
 
-import type { EventCodec } from "@werft-ai/runtime-core";
+import type { EventCodec, ToolCallDescription } from "@werft-ai/runtime-core";
 
 const PLATFORM_SUBTYPES = new Set<string>(PLATFORM_SYSTEM_SUBTYPE_VALUES);
 const ENGINE_CATEGORIES: Record<string, EngineEvent["category"]> = {
@@ -90,13 +90,15 @@ function tokens(usage: unknown): number | null {
  * (`assistant`/`tool_use` with one content block, `tool_result` with a
  * `tool_use_id`, `result`, `system`): it adds the engine-neutral fields beside
  * them. `unknownSession` is what the mapper writes for an engine session it
- * did not learn the id of.
+ * did not learn the id of. `describeToolCall` reads the engine's own tool
+ * names and inputs, which differ for each engine.
  */
 export function createV1EventCodec(options: {
   kind: RuntimeKind;
   unknownSession: string;
+  describeToolCall: (call: ToolCall) => ToolCallDescription;
 }): EventCodec {
-  const { kind, unknownSession } = options;
+  const { kind, unknownSession, describeToolCall } = options;
 
   function resultFields(data: Record<string, unknown>) {
     const turn: TurnEnd = {
@@ -145,6 +147,7 @@ export function createV1EventCodec(options: {
 
   return {
     kind,
+    describeToolCall,
     withNeutralFields(event) {
       const added = neutralFields(event);
       const data = event.data as Record<string, unknown>;

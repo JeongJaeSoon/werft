@@ -4,10 +4,9 @@ import {
   restoreExecutionAtomic,
   revokeExecutionAtomic,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
-import { withJobDatabase } from "../job-database.ts";
 import { readArgs, withUsage } from "./cli-args.ts";
+import { runParsedDatabaseCommand } from "./database-command.ts";
 
 // The operator's execution Grant command. Alpha has no Grant management API or
 // UI, so this runs where keys.ts runs: inside the API image, against its
@@ -88,26 +87,10 @@ export function describeGrantsResult(
 }
 
 export async function runCommand(): Promise<void> {
-  let command: GrantsCommand;
-  try {
-    command = parseGrantsCommand(Bun.argv.slice(2));
-  } catch (error) {
-    // An operator's typo, not a crash: the message and usage, no stack.
-    console.error(messageOf(error));
-    process.exitCode = 1;
-    return;
-  }
-  const databaseUrl = Bun.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.error("DATABASE_URL is required");
-    process.exitCode = 1;
-    return;
-  }
-  await withJobDatabase(
+  await runParsedDatabaseCommand(
     "grants",
-    databaseUrl,
-    createLogger(),
-    async ({ db }) => {
+    parseGrantsCommand,
+    async (command, db) => {
       const input = {
         sessionId: command.sessionId,
         reason: command.reason,

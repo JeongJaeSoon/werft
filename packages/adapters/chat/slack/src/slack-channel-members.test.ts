@@ -274,7 +274,7 @@ describe("Slack channel member check", () => {
     const invalidate = createSlackMemberCacheInvalidator({
       agents: { resolveSlackEvent: async () => resolved },
       members: t.memory.store,
-      // Answer 15 (94S-2000): a push card's requester may be the one.
+      // A push card's requester may be the one.
       cards: {
         markChoiceCardsDueIn: async (input) => {
           redrawn.push(input);
@@ -639,9 +639,9 @@ describe("Slack channel member check for an answer", () => {
   });
 });
 
-// Answer 15 (PR2): a session's direct message is checked against the account
-// it is addressed to. MEMBER is linked to U0MEMBER now; a row queued for an
-// account MEMBER linked before is asked about as that account.
+// A session's direct message is checked against the account it is addressed
+// to. MEMBER is linked to U0MEMBER now; a row queued for an account MEMBER
+// linked before is asked about as that account.
 describe("Slack channel member check for one account", () => {
   test("asks about the account itself, not whoever links it now", async () => {
     const t = setup();
@@ -667,9 +667,9 @@ describe("Slack channel member check for one account", () => {
   });
 });
 
-// 94S-2270 (Architect answer): a read across sessions takes the cached list
-// alone. Nothing cached is pending, read in the background; a member event
-// voids at once and has the slack role read the channel again.
+// A read across sessions takes the cached list alone. Nothing cached is
+// pending, read in the background; a member event voids at once and has the
+// slack role read the channel again.
 describe("Slack channel member check from the cache", () => {
   const gated = () => {
     let open = () => {};
@@ -911,8 +911,7 @@ describe("Slack channel member check from the cache", () => {
   });
 });
 
-// Codex review of 94S-2270: the inline check, the read ahead of the TTL and
-// the failed holds.
+// The inline check, the read ahead of the TTL and the failed holds.
 describe("Slack channel member reads that race or fail", () => {
   const question = (channelId: string, userId: string) => ({
     workspaceId: WORKSPACE,

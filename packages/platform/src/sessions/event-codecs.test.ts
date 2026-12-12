@@ -7,7 +7,11 @@ import {
   workerEventSchema,
 } from "@werft-ai/contracts";
 import type { EventCodec, RuntimeKind } from "@werft-ai/runtime-core";
-import { createNeutralizer, neutralFieldsOf } from "./event-codecs.ts";
+import {
+  createNeutralizer,
+  createToolCallDescriber,
+  neutralFieldsOf,
+} from "./event-codecs.ts";
 
 // A second engine with an event shape of its own, in the fields the contract
 // keeps opaque (`message`, a result's or a tool result's own keys): its codec
@@ -15,6 +19,13 @@ import { createNeutralizer, neutralFieldsOf } from "./event-codecs.ts";
 // names, since a result's neutral `runtime.kind` is checked against it.
 const secondEngine: EventCodec = {
   kind: "claude_agent_sdk",
+  describeToolCall: (call) =>
+    call.name === "shell"
+      ? {
+          kind: "run",
+          target: String((call.input as { command: string }).command),
+        }
+      : { kind: "other", target: null },
   withNeutralFields(event) {
     const data = event.data as Record<string, unknown>;
     const item = (data.item ?? data.message) as
@@ -84,6 +95,28 @@ const stream: SessionEventPayload[] = [
   },
 ] as SessionEventPayload[];
 
+describe("createToolCallDescriber", () => {
+  const call = { id: "c1", name: "shell", input: { command: "ls -la" } };
+
+  test("asks the codec the session's runtime kind names", () => {
+    expect(
+      createToolCallDescriber([secondEngine])("claude_agent_sdk", call),
+    ).toEqual({ kind: "run", target: "ls -la" });
+  });
+
+  test("a runtime no installed codec reads tells every call as other, with no target", () => {
+    const describe = createToolCallDescriber([secondEngine]);
+    const other = "other_runtime" as string as RuntimeKind;
+    for (const kind of [null, other, "pi_coding_agent" as const]) {
+      expect(describe(kind, call)).toEqual({ kind: "other", target: null });
+    }
+    expect(createToolCallDescriber([])("claude_agent_sdk", call)).toEqual({
+      kind: "other",
+      target: null,
+    });
+  });
+});
+
 describe("createNeutralizer", () => {
   test("picks the codec the session spec's runtime kind names", () => {
     const unknown: Array<string | null> = [];
@@ -107,6 +140,7 @@ describe("createNeutralizer", () => {
   test("fields the contract refuses are not added, with a warning", () => {
     const broken: EventCodec = {
       kind: "claude_agent_sdk",
+      describeToolCall: () => ({ kind: "other", target: null }),
       withNeutralFields: (event) =>
         ({
           ...event,

@@ -12,8 +12,8 @@ import {
   stripSlackGroupMentions,
 } from "./slack-outbox-render.ts";
 
-// v2.4 9-1 G7 and A3: what the outbox sends names no group, and links or
-// names no Slack channel outside the conversation it speaks in.
+// What the outbox sends names no group, and links or names no Slack channel
+// outside the conversation it speaks in.
 
 const TEAM = "T08TEAM111";
 const HERE = "C08HERE111";

@@ -13,6 +13,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   requirePermitted,
+  SECRET_STORE_OFF,
   type SecretStore,
   SessionServiceError,
   type SurfaceAppLookup,
@@ -461,12 +462,7 @@ export function createSlackChannelSearchService(deps: {
         id: agentId,
       });
       if (deps.apps === null || deps.secrets === null) {
-        throw new SessionServiceError(
-          "BACKEND_UNAVAILABLE",
-          "The secret store is off: the API was started without PLATFORM_SECRET_KEY",
-          undefined,
-          { reason_code: "secret_store_off" },
-        );
+        throw SECRET_STORE_OFF();
       }
       const secrets = deps.secrets;
       const app = await deps.apps.findForAgent(caller.ownerId, agentId);

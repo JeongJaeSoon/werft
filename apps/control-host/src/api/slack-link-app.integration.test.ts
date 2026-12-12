@@ -123,7 +123,6 @@ integration("the workspace's link app, made on the first Slack link", () => {
     const appStore = createPostgresSlackAppStore(db, key);
     const logger = new StructuredLogger({ sinks: [logs] });
     app = createApiApp({
-      authMode: "api-key",
       keyStore: new DatabaseApiKeyStore(db),
       identity,
       logger,

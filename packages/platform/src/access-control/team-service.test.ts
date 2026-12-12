@@ -21,7 +21,7 @@ import type { Team, TeamBudgetUsage, TeamStore } from "./ports/team-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
 import { createTeamService } from "./team-service.ts";
 
-// Design 4.7 and D23: only an owner or an admin changes a team. An agent's
+// Only an owner or an admin changes a team. An agent's
 // admin — directly or through a team — and a team's own members do not.
 
 // The store calls the tests below never reach.

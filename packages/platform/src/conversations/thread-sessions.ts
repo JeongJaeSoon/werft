@@ -49,6 +49,8 @@ export type ThreadOpening = {
   origin: SessionOrigin;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
+  /** The traceparent its first turn links back to: the Slack event's. */
+  traceContext?: string;
 };
 
 /**
@@ -224,6 +226,9 @@ export function createThreadSessionRouter(deps: {
             }),
         origin: opening.origin,
         ...(opening.task === undefined ? {} : { task: opening.task }),
+        ...(opening.traceContext === undefined
+          ? {}
+          : { traceContext: opening.traceContext }),
       });
       const attached = await deps.links.attachSession(
         link.id,

@@ -381,7 +381,7 @@ integration("agent access on PostgreSQL", () => {
       "not_found",
     );
     // Shared to them by name, the session reaches them again, but a managed
-    // agent's name does not (#1801).
+    // agent's name does not.
     expect(
       (
         await shares().set({

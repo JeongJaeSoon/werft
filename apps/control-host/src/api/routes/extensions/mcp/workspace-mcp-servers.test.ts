@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../../route-error-coverage.ts";
+import { bearerFor } from "../../../test-support/bearer.ts";
 import { registerWorkspaceMcpServerRoutes } from "./workspace-mcp-servers.ts";
 
 const createApiApp = recordRouteErrors(
@@ -26,7 +27,10 @@ const createApiApp = recordRouteErrors(
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const SERVER_ID = "019a0000-0000-7000-8000-00000000c0a1";
 const ADMIN = "019a0000-0000-7000-8000-00000000a0a1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const base = "/v1/workspace/mcp-servers";
 const one = `${base}/${SERVER_ID}`;
 const FAKE_TOKEN = "example-token-not-real";
@@ -86,7 +90,6 @@ const fail = (code: ConstructorParameters<typeof SessionServiceError>[0]) => {
 
 function app(service: Partial<WorkspaceMcpService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerWorkspaceMcpServerRoutes(router, service as WorkspaceMcpService),
   });

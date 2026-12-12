@@ -52,8 +52,10 @@ describe("slack role startup", () => {
       failure(() => slackRoleStartup({ DATABASE_URL: base.DATABASE_URL })),
     ).toContain("PLATFORM_SECRET_KEY is required");
     expect(
-      failure(() => slackRoleStartup({ ...base, SLACK_ROLE_LEASE_SEC: "0" })),
-    ).toContain("SLACK_ROLE_LEASE_SEC");
+      failure(() =>
+        slackRoleStartup({ ...base, SLACK_ROLE_INPUT_HOLD_SEC: "0" }),
+      ),
+    ).toContain("SLACK_ROLE_INPUT_HOLD_SEC");
     expect(
       failure(() => slackRoleStartup({ PLATFORM_SECRET_KEY: KEY })),
     ).toContain("DATABASE_URL or QUEUE_DATABASE_URL is required");

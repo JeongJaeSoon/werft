@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { main } from "./main.ts";
+import { egressProxyConfigFromEnv } from "./config.ts";
+import { createProxyLogger } from "./logger.ts";
+import { listenerOptions, main } from "./main.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-the-main-test-000000";
 const WORKER_TOKEN = "worker-attempt-token";
@@ -146,4 +148,20 @@ test("stopped, the proxy says so to the authorizer while it still answers, and u
   await expect(
     fetch(`http://127.0.0.1:${credentialPort}/healthz`),
   ).rejects.toThrow();
+});
+
+test("the forward proxy and the credential routes count their waiting connections in one room, a quarter of the open files", () => {
+  const config = egressProxyConfigFromEnv({
+    EGRESS_PRIVATE_ALLOWLIST: "127.0.0.1:1",
+    EGRESS_AUTHORIZER_URL: "http://127.0.0.1:2",
+    EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
+  });
+  const { forward, credential } = listenerOptions(config, {
+    logger: createProxyLogger("error"),
+    openFiles: 1024,
+    queueRoomMib: 64,
+    rooms: { stored: 1, called: 1, other: 1 },
+  });
+  expect(forward.waitRoom?.size).toBe(256);
+  expect(credential?.waitRoom).toBe(forward.waitRoom);
 });

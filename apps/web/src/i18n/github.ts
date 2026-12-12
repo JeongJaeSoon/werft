@@ -103,6 +103,10 @@ export const githubKo = {
     "GitHub가 이 App ID와 키를 받지 않았습니다. App ID와, 그 App에서 받은 키인지 확인하세요.",
   "github.saveUnreachable":
     "GitHub에 연결하지 못해 저장하지 않았습니다. 잠시 뒤 다시 시도하세요.",
+  "github.saveRefused":
+    "GitHub가 App 확인 요청을 거절해 저장하지 않았습니다. 다시 해도 낫지 않습니다. App의 키와 권한, GitHub의 IP allow list 등을 확인하세요.",
+  "github.saveApiBase":
+    "GitHub가 App을 찾지 못해 저장하지 않았습니다. 설치의 GitHub API 주소와 그 App에 대한 접근 권한을 확인하세요.",
   "github.newApp": "새 App 만들기",
   "github.newAppHint":
     "GitHub에서 Create를 한 번 누르면 콘솔이 App ID·개인 키·client secret을 받아 저장합니다. pem 파일을 다루지 않습니다.",
@@ -436,6 +440,10 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "GitHub did not accept this App ID and key. Check the App ID and that the key belongs to that App.",
   "github.saveUnreachable":
     "GitHub could not be reached, so nothing was saved. Try again shortly.",
+  "github.saveRefused":
+    "GitHub refused the request to check the App, so nothing was saved. Trying again does not help. Check the App's key and permissions, GitHub's IP allow list and the like.",
+  "github.saveApiBase":
+    "GitHub did not find the App, so nothing was saved. Check this installation's GitHub API address and the access to that App.",
   "github.newApp": "Create a new App",
   "github.newAppHint":
     "Click Create once on GitHub and the console receives and stores the App ID, private key and client secret. No .pem file to handle.",
@@ -774,6 +782,10 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "GitHub がこの App ID と鍵を受け付けませんでした。App ID と、その App の鍵かどうかを確認してください。",
   "github.saveUnreachable":
     "GitHub に接続できなかったため、保存しませんでした。しばらくしてから再試行してください。",
+  "github.saveRefused":
+    "GitHub が App の確認要求を拒否したため、保存しませんでした。再試行しても解決しません。App の鍵と権限、GitHub の IP allow list などを確認してください。",
+  "github.saveApiBase":
+    "GitHub が App を見つけられなかったため、保存しませんでした。このインストールの GitHub API アドレスと、その App へのアクセス権限を確認してください。",
   "github.newApp": "新しい App を作成",
   "github.newAppHint":
     "GitHub で Create を一度押すと、コンソールが App ID・秘密鍵・client secret を受け取って保存します。pem ファイルを扱う必要はありません。",

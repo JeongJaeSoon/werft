@@ -36,6 +36,10 @@ import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
+import {
+  bearerFor,
+  storedKeys,
+} from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   allowingPolicy,
@@ -157,7 +161,7 @@ integration("worker lease on the monotonic clock end to end", () => {
         },
       });
       const app = createApiApp({
-        authMode: "none",
+        keyStore: storedKeys(db),
         logger,
         registerRoutes: (router) => registerSessionRoutes(router, sessions),
         registerInternalRoutes: (router) =>
@@ -202,7 +206,7 @@ integration("worker lease on the monotonic clock end to end", () => {
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
       },
       body: JSON.stringify({
         agent_release_id: releaseId,
