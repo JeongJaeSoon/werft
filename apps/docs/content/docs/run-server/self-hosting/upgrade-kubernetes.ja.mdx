@@ -268,7 +268,7 @@ mkdir -p "$TAG" && curl -fsSL -o "$TAG/release-manifest.json" \
 <a id="업그레이드-전-검사" />
 #### アップグレード前検査
 
-`helm upgrade` は migrate より先に（hook weight -5）、`upgrade-check` Job を対象リリースの api イメージで実行します。Job は未回収 checkpoint のあるセッションごとにポインターの組み合わせを読み、対象の `images.worker`・`images.workerPrevious` のどちらでも再開できないセッションを選びます。組み合わせを記録する前に commit されたポインターも選びます。まだ slot を持つ launch（claim 前を含む）が使うイメージも読みます。worker が claim してまだ slot を持つ launch のセッションも読み、この upgrade で終了する worker を選びます（下の「この upgrade で終了する worker」）。結果は Job ログの JSON 一行です。
+`helm upgrade` は migrate より先に（hook weight -5）、`upgrade-check` Job を対象リリースの api イメージで実行します。Job は未回収 checkpoint のあるセッションごとにポインターの組み合わせを読み、対象の `images.worker`・`images.workerPrevious` のどちらでも再開できないセッションを選びます。組み合わせを記録する前に commit されたポインターも選びます。まだ slot を持つ launch（claim 前を含む）が使うイメージも読みます。worker が claim してまだ slot を持つ launch のセッションも読み、この upgrade で終了する worker を選びます（下の「この upgrade で終了する worker」）。結果は Job ログの JSON 一行です。登録済みのユーザー変数や、その値をコピーして持つ未終了のセッションがあれば、同じ行の `userVariables` にその数（`registered`、`openSessionsWithValues`）が出ます。ユーザー変数は廃止され、新しいセッションは変数なしで動きます。値をコピーして持つ未終了のセッションは、終了するまでその値を持ち続けます。この数は知らせるだけで判定を変えず、名前と値は出ません。
 
 ```bash
 kubectl -n werft logs job/werft-upgrade-check
