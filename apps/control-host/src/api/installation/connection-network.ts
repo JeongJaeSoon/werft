@@ -5,17 +5,17 @@ import {
   OutboundRefusedError,
 } from "@werft-ai/platform";
 import {
-  freshLookup,
-  type InstallationHostsWatch,
-} from "./installation-hosts.ts";
-import {
   createProviderRequest,
   hostPortOf,
   type Lookup,
   type PinnedRequest,
-} from "./oidc/provider-http.ts";
-import { refusedHost, registeredNetwork } from "./oidc/registered-network.ts";
-import { outboundUnder } from "./outbound-http.ts";
+} from "../oidc/provider-http.ts";
+import { refusedHost, registeredNetwork } from "../oidc/registered-network.ts";
+import { outboundUnder } from "../outbound-http.ts";
+import {
+  freshLookup,
+  type InstallationHostsWatch,
+} from "./installation-hosts.ts";
 
 const LOOKUP_TIMEOUT_MS = 10_000;
 

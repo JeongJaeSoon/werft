@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { OutboundRefusedError, publicUpstreamJudge } from "@werft-ai/platform";
+import { createProviderRequest } from "../oidc/provider-http.ts";
+import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
 import {
   carryOperatorPrivateConnections,
   carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
 } from "./connection-network.ts";
-import { createProviderRequest } from "./oidc/provider-http.ts";
-import { recordedExchange } from "./oidc/test-support/recorded-exchange.ts";
 
 const resolving =
   (answers: Record<string, string[]>, asked: string[] = []) =>
