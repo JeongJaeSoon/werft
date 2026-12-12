@@ -13,14 +13,28 @@ import { join } from "node:path";
  * apps/egress-proxy, apps/web and packages/, not tests, fixtures, testkit
  * or generated files. A name is read when it appears as
  * - `process.env.X`, `Bun.env.X`, `import.meta.env.X`;
- * - `env.X`, `environment.X`, `env["X"]`;
- * - a helper's argument after the environment: `seconds(environment, "X")`;
+ * - `env.X`, `environment.X`, `env["X"]`, and the same one object deep
+ *   (`io.env.X`); comments are left out, so a doc line naming `a.b.env.X`
+ *   is not a read;
+ * - a helper's argument after the environment: `seconds(environment, "X")`,
+ *   `pick(environment, ["X", "Y"])`;
  * - `const { X } = process.env`;
  * - a constant that holds names: `const X_ENV = "X"`, `const ENV = { a: "X" }`.
  *
+ * What it does not see, by design:
+ * - A lower-case name (`https_proxy`): the scan reads upper-case names only.
+ * - `const { X }: Record<string, string> = process.env`: the destructure
+ *   form ends at `=`, and a type between the braces and `=` breaks it.
+ * - A name built at run time, such as ``environment[`${prefix}_X`]``: no
+ *   text holds the whole name. Such names are listed in `UNSEEN`.
+ * A file that indexes the environment by a variable (`environment[name]`)
+ * can read any name, so those files are listed in `INDEXES_BY_NAME`: a file
+ * that starts to, or stops, fails until the list says so.
+ *
  * The test is a ratchet: a name read outside the lists fails, and so does a
  * listed name no longer read, so the lists only shrink. A new name goes in
- * `ADDED` with the reason it cannot be a setting or a code constant.
+ * `ADDED` with the reason it cannot be a setting or a code constant, and a
+ * name the scan cannot see goes in `UNSEEN` with its reason.
  */
 const NAME = "[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*";
 const ENVIRONMENT = String.raw`(?:env|environment|process\.env|Bun\.env|options\.env)`;
@@ -31,7 +45,7 @@ const FORMS = [
     "g",
   ),
   new RegExp(
-    String.raw`(?<![.\w])(?:env|environment|processEnv|runtimeEnv)\??\.(${NAME})\b`,
+    String.raw`(?<![.\w])(?:\w+\.)?(?:env|environment|processEnv|runtimeEnv)\??\.(${NAME})\b`,
     "g",
   ),
   new RegExp(
@@ -44,6 +58,13 @@ const FORMS = [
     "g",
   ),
 ];
+const ARGUMENT_LIST = new RegExp(
+  String.raw`\(\s*${ENVIRONMENT}\s*,\s*\[([^\]]*)\]`,
+  "g",
+);
+/** A name read by indexing the environment with a variable, not a quoted name. */
+const INDEXES =
+  /\b(?:env|environment|processEnv|runtimeEnv)\??\.?\[\s*[^\s"'`\]]/;
 const HELD =
   /\b(?:const|let)\s+(?:[A-Z][A-Z0-9_]*_)?(?:ENV|SETTINGS|VARIABLES)\b[^=\n]*=\s*[[{]([^\]}]*)[\]}]/g;
 const DESTRUCTURE =
@@ -63,14 +84,32 @@ export function isServiceFile(path: string): boolean {
   );
 }
 
+/** `text` without its comments: whole-line `//` lines and block comments that start a line. */
+export function withoutComments(text: string): string {
+  return text
+    .replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, "")
+    .replace(/^[ \t]*\/\/.*$/gm, "");
+}
+
+/** Whether `text` indexes the environment by a variable, so it can read any name. */
+export function indexesByName(text: string): boolean {
+  return INDEXES.test(withoutComments(text));
+}
+
 /** The environment variable names `text` reads, in the forms above. */
-export function namesRead(text: string): Set<string> {
+export function namesRead(source: string): Set<string> {
+  const text = withoutComments(source);
   const names = new Set<string>();
   const add = (name = "") => {
     if (name.length >= 3) names.add(name);
   };
   for (const form of FORMS)
     for (const match of text.matchAll(form)) add(match[1]);
+  for (const match of text.matchAll(ARGUMENT_LIST))
+    for (const given of (match[1] ?? "").matchAll(
+      new RegExp(quoted(NAME), "g"),
+    ))
+      add(given[1]);
   for (const match of text.matchAll(HELD))
     for (const held of (match[1] ?? "").matchAll(new RegExp(quoted(NAME), "g")))
       if (held[1]?.includes("_")) add(held[1]);
@@ -82,24 +121,63 @@ export function namesRead(text: string): Set<string> {
   return names;
 }
 
-/** What `found` has outside the lists, what the lists name that `found` lacks, and the lists' own faults. */
+/**
+ * Whether service code `text` holds `name` whole, or the first words of a
+ * name built from a prefix and a suffix (`LOGIN_IP_FAILURE` of
+ * `LOGIN_IP_FAILURE_LIMIT`; a head shorter than nine letters is too common
+ * to count). A name nothing in the code holds is gone.
+ */
+export function appearsIn(name: string, text: string): boolean {
+  const heads = [name];
+  for (let at = name.indexOf("_"); at >= 0; at = name.indexOf("_", at + 1))
+    if (at >= 9) heads.push(name.slice(0, at));
+  return heads.some((head, index) =>
+    new RegExp(
+      `(?<![A-Z0-9_])${head}${index === 0 ? "(?![A-Z0-9_])" : "(?![A-Z0-9])"}`,
+    ).test(text),
+  );
+}
+
+/** What `found` has outside the lists, what the lists name that the code lacks, and the lists' own faults. */
 export function againstBaseline(
   found: ReadonlySet<string>,
   lists: {
     seen: readonly string[];
-    unseen: readonly string[];
+    unseen: Readonly<Record<string, string>>;
     added: Readonly<Record<string, string>>;
+    /** All the service code's text, for the names `found` cannot show. */
+    text: string;
   },
 ): { added: string[]; gone: string[]; nowSeen: string[]; noReason: string[] } {
   const listed = new Set([...lists.seen, ...Object.keys(lists.added)]);
-  const unseen = new Set(lists.unseen);
+  const unseen = Object.keys(lists.unseen);
+  const blank = ([, reason]: [string, string]) => reason.trim() === "";
   return {
-    added: [...found].filter((n) => !listed.has(n) && !unseen.has(n)).sort(),
-    gone: [...listed].filter((n) => !found.has(n)).sort(),
-    nowSeen: [...unseen].filter((n) => found.has(n)).sort(),
-    noReason: Object.entries(lists.added)
-      .filter(([, reason]) => reason.trim() === "")
-      .map(([name]) => name),
+    added: [...found]
+      .filter((n) => !listed.has(n) && !(n in lists.unseen))
+      .sort(),
+    gone: [
+      ...[...listed].filter((n) => !found.has(n)),
+      ...unseen.filter((n) => !appearsIn(n, lists.text)),
+    ].sort(),
+    nowSeen: unseen.filter((n) => found.has(n)).sort(),
+    noReason: [
+      ...Object.entries(lists.added).filter(blank),
+      ...Object.entries(lists.unseen).filter(blank),
+    ]
+      .map(([name]) => name)
+      .sort(),
+  };
+}
+
+/** The files that index the environment by a variable, against the list of them. */
+export function againstIndexList(
+  indexing: readonly string[],
+  listed: readonly string[],
+): { added: string[]; gone: string[] } {
+  return {
+    added: indexing.filter((path) => !listed.includes(path)).sort(),
+    gone: listed.filter((path) => !indexing.includes(path)).sort(),
   };
 }
 
@@ -231,6 +309,7 @@ const SEEN = [
   "PLATFORM_SECRET_KEY",
   "PLATFORM_SECRET_KEY_FILE",
   "PORT",
+  "POSTGRES_APP_PASSWORD",
   "QUEUE_DATABASE_URL",
   "RECONCILER_BATCH_SIZE",
   "RECONCILER_DRY_RUN",
@@ -248,6 +327,7 @@ const SEEN = [
   "SESSION_ARCHIVE_DRY_RUN",
   "SESSION_TITLE_EGRESS_URL",
   "SLACK_API_URL",
+  "SLACK_BOT_TOKEN",
   "SLACK_EVENTS_PUBLIC_URL",
   "SLACK_OIDC_CLIENT_ID",
   "SLACK_OIDC_CLIENT_SECRET",
@@ -262,6 +342,7 @@ const SEEN = [
   "SLACK_ROLE_MAX_CONSECUTIVE_FAILURES",
   "SLACK_ROLE_PASS_TIMEOUT_SEC",
   "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+  "SSE_REPLAY_MAX_BYTES",
   "TOKEN",
   "TRACE_CONTENT_MAX_BYTES",
   "TRACE_CONTENT_MODE",
@@ -328,40 +409,73 @@ const SEEN = [
   "WORKSPACE_ENFORCE",
 ] as const;
 
+const BUILT = "built from a prefix and a suffix at run time";
+const CARRIED = "migrate carries the old value into settings once";
+const REMOVED = "a removed setting, named in a warning when it is still set";
+
 /**
- * Names service code reads in forms the scan does not see: a wrapper that
- * takes the name alone, a name built from a prefix, migrate's one carry of
- * an old value into settings. Listed so the rule knows them; a scan that
- * comes to see one fails until it moves to `SEEN`.
+ * Names service code reads in forms the scan does not see, each with the
+ * reason it is hidden: a name built from a prefix, migrate's one carry of an
+ * old value into settings. A scan that comes to see one fails until it moves
+ * to `SEEN`, and a name the code no longer holds fails as gone. A name added
+ * here after 2026-12-12 needs its own reason, as in `ADDED`.
  */
-const UNSEEN = [
-  "AUTH_IP_REQUEST_LIMIT",
-  "AUTH_IP_REQUEST_WINDOW_SEC",
-  "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
-  "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-  "LOGIN_ACCOUNT_FAILURE_LIMIT",
-  "LOGIN_ACCOUNT_FAILURE_WINDOW_SEC",
-  "LOGIN_IP_FAILURE_LIMIT",
-  "LOGIN_IP_FAILURE_WINDOW_SEC",
-  "MAX_TURN_SECONDS",
-  "PENDING_REQUEST_TTL_SEC",
-  "POSTGRES_APP_PASSWORD",
-  "PROVIDER_MAX_RETRIES",
-  "QUEUED_INPUT_LIMIT_PER_SESSION",
-  "RECONCILER_STATUS_FILE",
-  "SCHEDULER_STATUS_FILE",
-  "SESSION_ARCHIVE_AFTER_DAYS",
-  "SESSION_COST_LIMIT_USD",
-  "SESSION_TOKEN_LIMIT",
-  "SLACK_ROLE_STATUS_FILE",
-  "SSE_MAX_STREAMS",
-  "SSE_MAX_STREAMS_PER_OWNER",
-  "SSE_REPLAY_MAX_BYTES",
-  "STORAGE_LIMIT_BYTES",
-] as const;
+const UNSEEN: Readonly<Record<string, string>> = {
+  AUTH_IP_REQUEST_LIMIT: BUILT,
+  AUTH_IP_REQUEST_WINDOW_SEC: BUILT,
+  EXECUTION_WORKSPACE_PAUSED_TTL_SEC: CARRIED,
+  EXECUTION_WORKSPACE_STOPPED_TTL_SEC: CARRIED,
+  LOGIN_ACCOUNT_FAILURE_LIMIT: BUILT,
+  LOGIN_ACCOUNT_FAILURE_WINDOW_SEC: BUILT,
+  LOGIN_IP_FAILURE_LIMIT: BUILT,
+  LOGIN_IP_FAILURE_WINDOW_SEC: BUILT,
+  MAX_TURN_SECONDS: CARRIED,
+  PENDING_REQUEST_TTL_SEC: CARRIED,
+  PROVIDER_MAX_RETRIES: CARRIED,
+  RECONCILER_STATUS_FILE: BUILT,
+  SCHEDULER_STATUS_FILE: BUILT,
+  SESSION_ARCHIVE_AFTER_DAYS: CARRIED,
+  SESSION_COST_LIMIT_USD: CARRIED,
+  SESSION_TOKEN_LIMIT: CARRIED,
+  SLACK_ROLE_STATUS_FILE: BUILT,
+  SSE_MAX_STREAMS: REMOVED,
+  SSE_MAX_STREAMS_PER_OWNER: REMOVED,
+  STORAGE_LIMIT_BYTES: CARRIED,
+};
 
 /** Each name added since, with why it cannot be a setting or a code constant. */
 const ADDED: Readonly<Record<string, string>> = {};
+
+/**
+ * Service files that index the environment by a variable, so each can read a
+ * name no text shows. A file reads through a constant (`X_ENV`) or a helper
+ * argument where it can; a new file that indexes fails until it is listed
+ * here, with the reason in the pull request.
+ */
+const INDEXES_BY_NAME: readonly string[] = [
+  "apps/control-host/src/api/api-settings.ts",
+  "apps/control-host/src/api/catalog-config.ts",
+  "apps/control-host/src/api/installation/installation-hosts.ts",
+  "apps/control-host/src/api/readiness.ts",
+  "apps/control-host/src/api/slack-config.ts",
+  "apps/control-host/src/api/tracing-startup.ts",
+  "apps/control-host/src/reconciler/main.ts",
+  "apps/control-host/src/scheduler/config.ts",
+  "apps/control-host/src/scheduler/main.ts",
+  "apps/control-host/src/wiring/installation-config.ts",
+  "apps/egress-proxy/src/config.ts",
+  "apps/worker/src/conversation/config.ts",
+  "apps/worker/src/workspace.ts",
+  "packages/adapters/execution/kubernetes/src/config.ts",
+  "packages/adapters/execution/local-docker/src/config.ts",
+  "packages/adapters/runtimes/claude/src/profile.ts",
+  "packages/contracts/src/shared/settings.ts",
+  "packages/db/src/access-control/env-variables.ts",
+  "packages/observability/src/tracing/config.ts",
+  "packages/observability/src/tracing/otel-tracer.ts",
+  "packages/platform/src/extensions/builtin/version.ts",
+  "packages/platform/src/scheduler/worker-images.ts",
+];
 
 const root = join(import.meta.dir, "..");
 
@@ -373,14 +487,22 @@ describe("environment variable names", () => {
       .stdout.toString()
       .split("\n")
       .filter(isServiceFile);
-    const found = new Set(
-      files.flatMap((path) => [
-        ...namesRead(readFileSync(join(root, path), "utf8")),
-      ]),
-    );
+    const texts = files.map((path) => readFileSync(join(root, path), "utf8"));
+    const found = new Set(texts.flatMap((text) => [...namesRead(text)]));
     expect(
-      againstBaseline(found, { seen: SEEN, unseen: UNSEEN, added: ADDED }),
+      againstBaseline(found, {
+        seen: SEEN,
+        unseen: UNSEEN,
+        added: ADDED,
+        text: texts.join("\n"),
+      }),
     ).toEqual({ added: [], gone: [], nowSeen: [], noReason: [] });
+    expect(
+      againstIndexList(
+        files.filter((_, at) => indexesByName(texts[at] ?? "")),
+        INDEXES_BY_NAME,
+      ),
+    ).toEqual({ added: [], gone: [] });
   }, 60_000);
 
   test("each read form gives its name", () => {
@@ -398,6 +520,10 @@ describe("environment variable names", () => {
       'const REMOVED_X_ENV = ["A_TWELVE", "B_TWELVE"];': "A_TWELVE B_TWELVE",
       'export const ENV = {\n  one: "A_THIRTEEN",\n  home: "HOME",\n};':
         "A_THIRTEEN",
+      "const url = io.env.A_FOURTEEN;": "A_FOURTEEN",
+      "const url = io.env?.A_FIFTEEN;": "A_FIFTEEN",
+      'setVariables(environment, ["A_SIXTEEN", ...REST, "B_SIXTEEN"])':
+        "A_SIXTEEN B_SIXTEEN",
     };
     for (const [code, names] of Object.entries(forms))
       expect([...namesRead(code)].sort()).toEqual(names.split(" ").sort());
@@ -411,9 +537,47 @@ describe("environment variable names", () => {
           "const a = options.A_ONE;",
           "const b = config.env2.A_TWO;",
           "const c = env.AB;",
+          "const d = mcpServers.notion.env.A_THREE;",
+          "const e = [process.env.PATH, env.https_proxy];",
         ].join("\n"),
       ),
-    ]).toEqual([]);
+    ]).toEqual(["PATH"]);
+  });
+
+  test("a name in a comment is not read; a name after code on the same line is", () => {
+    expect(
+      [
+        ...namesRead(
+          [
+            "// They hold `io.env.A_ONE`.",
+            "  /**",
+            "   * Reads `environment.A_TWO` and `process.env.A_THREE`.",
+            "   */",
+            "const url = 'http://a.example'; // a trailing note",
+            "const a = environment.A_FOUR;",
+            "const b = process.env.A_FIVE; // kept",
+          ].join("\n"),
+        ),
+      ].sort(),
+    ).toEqual(["A_FIVE", "A_FOUR"]);
+  });
+
+  test("indexing the environment by a variable is seen; a quoted name, a template and another object are not", () => {
+    for (const code of [
+      "const v = environment[name];",
+      "const v = process.env[name] ?? '';",
+      "const v = env?.[key];",
+      "env[entry.name] = entry.value;",
+    ])
+      expect(indexesByName(code)).toBe(true);
+    for (const code of [
+      'const v = environment["A_ONE"];',
+      "const v = env[`A_TWO`];",
+      `const v = environment[\`\${role.prefix}_STATUS_FILE\`];`,
+      "const v = settings[name];",
+      "// environment[name] is how it was",
+    ])
+      expect(indexesByName(code)).toBe(false);
   });
 
   test("test, fixture, testkit, docs and generated files are not read; service files are", () => {
@@ -443,7 +607,12 @@ describe("environment variable names", () => {
   });
 
   test("a new name, a gone name, an unseen name now seen and an empty reason each fail", () => {
-    const lists = { seen: ["A_ONE"], unseen: ["B_ONE"], added: {} };
+    const lists = {
+      seen: ["A_ONE"],
+      unseen: { B_ONE: "built from a prefix" },
+      added: {},
+      text: 'const x = "B_ONE";',
+    };
     const clean = { added: [], gone: [], nowSeen: [], noReason: [] };
     expect(againstBaseline(new Set(["A_ONE"]), lists)).toEqual(clean);
     expect(againstBaseline(new Set(["A_ONE", "C_ONE"]), lists)).toEqual({
@@ -470,5 +639,65 @@ describe("environment variable names", () => {
         added: { C_ONE: " " },
       }),
     ).toEqual({ ...clean, noReason: ["C_ONE"] });
+  });
+
+  test("an unseen name needs a reason, and one no service text holds is gone", () => {
+    const clean = { added: [], gone: [], nowSeen: [], noReason: [] };
+    const base = {
+      seen: [],
+      added: {},
+      text: 'prefix: "LOGIN_IP_FAILURE"; env: "MAX_TURN_SECONDS"; MAX_TURN_SECONDS_MAX',
+    };
+    const held = {
+      LOGIN_IP_FAILURE_LIMIT: "built from a prefix",
+      MAX_TURN_SECONDS: "carried",
+    };
+    expect(againstBaseline(new Set(), { ...base, unseen: held })).toEqual(
+      clean,
+    );
+    expect(
+      againstBaseline(new Set(), {
+        ...base,
+        unseen: { ...held, VL_ZZ_ELEVEN: "added later" },
+      }),
+    ).toEqual({ ...clean, gone: ["VL_ZZ_ELEVEN"] });
+    expect(
+      againstBaseline(new Set(), {
+        ...base,
+        unseen: { ...held, MAX_TURN_SECONDS: " " },
+      }),
+    ).toEqual({ ...clean, noReason: ["MAX_TURN_SECONDS"] });
+    expect(
+      againstBaseline(new Set(), {
+        ...base,
+        text: "MAX_TURN_SECONDS_MAX",
+        unseen: { MAX_TURN_SECONDS: "carried" },
+      }),
+    ).toEqual({ ...clean, gone: ["MAX_TURN_SECONDS"] });
+  });
+
+  test("a name is traced to a whole word or to the first words of a built name", () => {
+    expect(appearsIn("A_LONG_NAME", 'x("A_LONG_NAME")')).toBe(true);
+    expect(appearsIn("A_LONG_NAME", "A_LONG_NAME_MAX")).toBe(false);
+    expect(appearsIn("LOGIN_IP_FAILURE_LIMIT", '"LOGIN_IP_FAILURE"')).toBe(
+      true,
+    );
+    expect(appearsIn("LOGIN_IP_FAILURE_LIMIT", "LOGIN_IP")).toBe(false);
+    expect(appearsIn("VL_ZZ_ELEVEN", "VL_ZZ")).toBe(false);
+  });
+
+  test("a service file that begins or stops indexing the environment by a variable fails", () => {
+    expect(againstIndexList(["a.ts"], ["a.ts"])).toEqual({
+      added: [],
+      gone: [],
+    });
+    expect(againstIndexList(["a.ts", "b.ts"], ["a.ts"])).toEqual({
+      added: ["b.ts"],
+      gone: [],
+    });
+    expect(againstIndexList(["a.ts"], ["a.ts", "b.ts"])).toEqual({
+      added: [],
+      gone: ["b.ts"],
+    });
   });
 });
