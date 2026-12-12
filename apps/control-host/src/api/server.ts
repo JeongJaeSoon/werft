@@ -1829,6 +1829,8 @@ const werftMcpGrantKey =
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
 // Skill trees live in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
+// One host reader for the repository gate and the review screen, so they agree.
+const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
 // Repository versions and uploads share one gate and its concurrency limit.
 const skillGate = {
@@ -1842,7 +1844,7 @@ const skillBundles =
     : createExtensionBundleService({
         store: createPostgresExtensionBundleStore(db),
         objects: skillObjects,
-        hosts: renderedHostExtractor,
+        hosts: skillHosts,
         gate: skillGate,
       });
 // Registered repositories list their skills switched off; without the bucket
@@ -1901,7 +1903,7 @@ const skills =
         authorization,
         ...skillStoresFor(db),
         objects: skillObjects,
-        hosts: renderedHostExtractor,
+        hosts: skillHosts,
         gate: skillGate,
         gitSources: (workspaceId) => skillGitSources.list(workspaceId),
         ...(skillRepositories === undefined
