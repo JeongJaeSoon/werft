@@ -2514,6 +2514,62 @@ describe("a decision the store could not give", () => {
     ]);
   });
 
+  test("an MCP route the gateway does not serve and a judge out of reach answer the same bytes whichever retry flag they carry", async () => {
+    const bearer = "authorizer-bearer-for-unserved-routes";
+    const routes = [
+      {
+        method: "authorizeMcpEgress",
+        message: "This gateway does not serve the MCP route",
+        body: {
+          purpose: "mcp",
+          server: "fake",
+          rpc: { method: "tools/call", tool: "whoami" },
+        },
+      },
+      {
+        method: "authorizeJudgmentEgress",
+        message: "No judge is reachable for this workspace",
+        body: { purpose: "judgment" },
+      },
+    ] as const;
+    for (const { method, message, body } of routes) {
+      const answers: string[] = [];
+      // true is what the gateway said before these two became false.
+      for (const retryable of [true, false]) {
+        const answer = createEgressAuthorizer({
+          gateway: {
+            ...gateway,
+            [method]: async () => {
+              throw new WorkerGatewayError(
+                503,
+                "BACKEND_UNAVAILABLE",
+                message,
+                retryable,
+              );
+            },
+          },
+          logger: createLogger({ sinks: [] }),
+          token: bearer,
+        });
+        const response = await answer(
+          new Request(`http://authorizer.invalid${EGRESS_AUTHORIZER_PATH}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${bearer}`,
+            },
+            body: JSON.stringify({ token: "egress-call", ...body }),
+          }),
+        );
+        expect(response.status).toBe(503);
+        expect(response.headers.get("retry-after")).toBeNull();
+        answers.push(await response.text());
+      }
+      const bytes = JSON.stringify({ code: "BACKEND_UNAVAILABLE", message });
+      expect(answers).toEqual([bytes, bytes]);
+    }
+  });
+
   test("a refusal stays a refusal", async () => {
     const response = await ask({ token: "weg_unknown", purpose: "provider" });
     expect(response.status).toBe(401);

@@ -146,7 +146,7 @@ describe("the instruction snapshot against its branch head (a1/S3)", () => {
     }
   });
 
-  test("GitHub failing or hanging is BACKEND_UNAVAILABLE", async () => {
+  test("GitHub failing or hanging is BACKEND_UNAVAILABLE, worth asking again", async () => {
     for (const options of [
       {
         head: async () => {
@@ -161,6 +161,9 @@ describe("the instruction snapshot against its branch head (a1/S3)", () => {
         .catch((error: unknown) => error);
       expect(failed).toBeInstanceOf(SessionServiceError);
       expect((failed as SessionServiceError).code).toBe("BACKEND_UNAVAILABLE");
+      expect((failed as SessionServiceError).retry).toEqual({
+        afterSeconds: 5,
+      });
     }
   });
 

@@ -73,6 +73,7 @@ export function createInstructionsHeadService(deps: {
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
           "GitHub could not be read",
+          { afterSeconds: 5 },
         );
       }
       if (read.kind !== "head") return { state: "unread", reason: read.kind };
