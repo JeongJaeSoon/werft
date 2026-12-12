@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { RecordedRequest } from "../packages/testkit/src/fake-anthropic.ts";
+import { createAdmissionLog } from "../packages/testkit/src/fake-bucket.ts";
 import {
   callPlanOf,
   costOf,
@@ -21,6 +22,7 @@ import {
   stats,
 } from "../scripts/seat-load/company-chat.ts";
 import {
+  admittedRequests,
   apiErrorRow,
   buildRun,
   checksOf,
@@ -961,6 +963,54 @@ describe("seat-load company scenes", () => {
       ],
     });
     expect(refusedRequests([], started, planned)).toEqual({
+      missed: 0,
+      requests: [],
+    });
+  });
+
+  test("admitted_requests: each request the fake let through by time, class and tokens; past its 1,000 kept the run counts the rest as missed", () => {
+    const ask = `seat-${crypto.randomUUID()}`;
+    const started = Date.parse("2026-12-13T09:00:00.000Z");
+    const planned = new Map([[ask, { tag: "ask", seconds: 10 }]]);
+    let at = started;
+    const log = createAdmissionLog(1000, () => {
+      at += 250;
+      return new Date(at);
+    });
+    for (let i = 0; i < 1500; i += 1)
+      log.add(i % 2 === 0 ? ask : "m1", {
+        input: i % 2 === 0 ? 6000 : 4000,
+        output: i % 2 === 0 ? 300 : 150,
+        class: i % 2 === 0 ? 0 : 2,
+      });
+    // The run read nothing until all 1,500 were in: the first 500 fell off.
+    const admitted = admittedRequests(log.after(0), started, planned);
+    expect(admitted.missed).toBe(500);
+    expect(admitted.requests).toHaveLength(1000);
+    expect(admitted.requests.slice(0, 2)).toEqual([
+      {
+        t_sec: 125.25,
+        class: 0,
+        person_waits: true,
+        spec_id: ask,
+        tag: "ask",
+        input_tokens: 6000,
+        output_tokens: 300,
+      },
+      {
+        t_sec: 125.5,
+        class: 2,
+        person_waits: false,
+        spec_id: "m1",
+        tag: null,
+        input_tokens: 4000,
+        output_tokens: 150,
+      },
+    ]);
+    // Read again past the last one held: nothing new, nothing more missed.
+    const held = log.after(0);
+    expect(log.after(held.at(-1)?.n ?? 0)).toEqual([]);
+    expect(admittedRequests([], started, planned)).toEqual({
       missed: 0,
       requests: [],
     });

@@ -16,10 +16,14 @@
  * next scene starts clean.
  */
 import { readFile, writeFile } from "node:fs/promises";
-import type { Refusal } from "../../packages/testkit/src/fake-bucket.ts";
+import type {
+  Admission,
+  Refusal,
+} from "../../packages/testkit/src/fake-bucket.ts";
 import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
 import { playChat, setUpChat, stats } from "./company-chat.ts";
 import {
+  admittedRequests,
   apiErrorRow,
   buildRun,
   checksOf,
@@ -597,20 +601,26 @@ log(`t0: ${attachedIds.length} sessions hold their slots`);
 // The fake model keeps its last 1,000 calls: read them often, keeping each
 // spec's first call (the log stamps a call once the fake's own delay is spent).
 const firstCall = new Map<string, number>();
-// The fake model's 429s, each once, read past the last one held.
+// The fake model's 429s and the requests it let through, each once, read
+// past the last one held.
 const refusals: Refusal[] = [];
-async function readRefusals() {
-  if (!scenario.provider) return;
-  const after = refusals.at(-1)?.n ?? 0;
-  const more = await fetch(`${messagesUrl}/refused?after=${after}`);
+const admissions: Admission[] = [];
+async function readLog<T extends { n: number }>(path: string, held: T[]) {
+  const after = held.at(-1)?.n ?? 0;
+  const more = await fetch(`${messagesUrl}${path}?after=${after}`);
   if (!more.ok)
     throw new RequestError(
       "GET",
-      "/refused",
+      path,
       more.status,
-      `/refused answered ${more.status}`,
+      `${path} answered ${more.status}`,
     );
-  refusals.push(...((await more.json()) as Refusal[]));
+  held.push(...((await more.json()) as T[]));
+}
+async function readBucketLogs() {
+  if (!scenario.provider) return;
+  await readLog("/refused", refusals);
+  await readLog("/admitted", admissions);
 }
 let pollingCalls = scenario.req_gap_sec !== undefined;
 const callPoll = (async () => {
@@ -624,7 +634,7 @@ const callPoll = (async () => {
       for (const entry of entries)
         if (entry.spec_id !== null && !firstCall.has(entry.spec_id))
           firstCall.set(entry.spec_id, Date.parse(entry.at));
-      await readRefusals();
+      await readBucketLogs();
     } catch (error) {
       noteError(error);
     }
@@ -658,7 +668,7 @@ await Bun.sleep(Math.max(0, stopAt - Date.now()));
 const chat = await chatDone;
 pollingCalls = false;
 await callPoll;
-await readRefusals().catch((error) => noteError(error, true));
+await readBucketLogs().catch((error) => noteError(error, true));
 
 // ---- measure, read-only
 const ids = Object.keys(sessions);
@@ -784,6 +794,7 @@ const company =
               n429: (bucket as { refused?: number } | null)?.refused ?? null,
               bucket,
               refused_requests: refusedRequests(refusals, started, planned),
+              admitted_requests: admittedRequests(admissions, started, planned),
             }
           : null,
       };

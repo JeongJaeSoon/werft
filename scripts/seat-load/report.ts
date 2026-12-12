@@ -7,7 +7,10 @@
  * a message's wait runs from the message to its turn's start, a queue wait
  * from wanting a slot to being given one.
  */
-import type { Refusal } from "../../packages/testkit/src/fake-bucket.ts";
+import type {
+  Admission,
+  Refusal,
+} from "../../packages/testkit/src/fake-bucket.ts";
 import {
   type Opening,
   type Scenario,
@@ -710,7 +713,28 @@ export function refusedRequests(
   startedMs: number,
   planned: Planned,
 ) {
-  const sorted = [...refusals].sort((a, b) => a.n - b.n);
+  return numberedRequests(refusals, startedMs, planned, () => ({}));
+}
+
+/** The fake model's admitted requests (its /admitted log), as refused_requests, with the tokens each took. */
+export function admittedRequests(
+  admissions: Admission[],
+  startedMs: number,
+  planned: Planned,
+) {
+  return numberedRequests(admissions, startedMs, planned, (a) => ({
+    input_tokens: a.input_tokens,
+    output_tokens: a.output_tokens,
+  }));
+}
+
+function numberedRequests<T extends Refusal, M extends object>(
+  rows: T[],
+  startedMs: number,
+  planned: Planned,
+  more: (row: T) => M,
+) {
+  const sorted = [...rows].sort((a, b) => a.n - b.n);
   const last = sorted.at(-1)?.n ?? 0;
   return {
     missed: last - sorted.length,
@@ -720,6 +744,7 @@ export function refusedRequests(
       person_waits: r.class === 0,
       spec_id: r.spec_id,
       tag: r.spec_id === null ? null : (planned.get(r.spec_id)?.tag ?? null),
+      ...more(r),
     })),
   };
 }
