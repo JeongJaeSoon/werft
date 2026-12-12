@@ -4190,6 +4190,38 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
     expect(turns.at(-1)?.message).toBe("summarize the thread");
     expect(threadNotices).toHaveLength(1);
   });
+
+  test("a person's mention received before the bot turns and handled after them still takes its turn, with no line", async () => {
+    const fixture = await agentInSlack();
+    await allowBots(fixture, [REVIEW_BOT]);
+    const { handle, threadNotices } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    await answerAll(session?.id);
+    for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+      await deliver(fixture, botMention(ts, { thread_ts: "100.000100" }));
+      await drain(handle);
+      await answerAll(session?.id);
+    }
+    expect(await turnsOf(session?.id)).toHaveLength(4);
+
+    // The talk counts a person's post from when it was received, so a mention
+    // handled late (a failed first try, an expired lease) is older than the
+    // bot turns that ended meanwhile.
+    await deliver(fixture, mention("100.000205", { thread_ts: "100.000100" }));
+    await db.execute(sql`
+      UPDATE slack_inbound_events SET received_at = (
+        SELECT min(created_at) - interval '1 second' FROM turns
+        WHERE session_id = ${session?.id ?? ""}::uuid
+          AND requester_kind = 'slack_bot')
+      WHERE payload->'event'->>'ts' = '100.000205'`);
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    const turns = await turnsOf(session?.id);
+    expect(turns).toHaveLength(5);
+    expect(turns.at(-1)?.message).toBe("summarize the thread");
+    expect(threadNotices).toEqual([]);
+  });
 });
 
 describe.each(ENGINES)(
