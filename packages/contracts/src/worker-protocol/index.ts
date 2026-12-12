@@ -470,10 +470,9 @@ export const runtimeConfigSchema = z
     // Absent for a session created without it (revision 0), so its claims
     // and fingerprints stay what they were.
     platform_prompt: platformPromptSchema.optional(),
-    // The user variables the session's engine process starts with. Only sent
-    // to a worker that announced `user_env`, and absent when there are none,
-    // so a session without variables claims exactly as before. Not part of
-    // any fingerprint: changing a value must not break a running session.
+    // Retired user variables: this server never sends it. Kept so a worker
+    // takes an older server's claim that still carries it, and drops it
+    // unread. Remove in the next release.
     env: runtimeEnvSchema.optional(),
     // In the strict claim config, so a worker that does not know the field
     // refuses the claim instead of running without a required bundle.
