@@ -2188,7 +2188,11 @@ describe("updateAgent without a release, when the store answers stale", () => {
   // the store itself gives up on a call far beyond any sane retry.
   const RUNAWAY = 25;
 
-  /** `movedBy`: the revision the first stale answer moves; null moves none. */
+  /**
+   * `movedBy`: the revision the first stale answer moves; null moves none. The
+   * second answer is stale too, so only a read that differs from the first
+   * keeps the save going; the third is the one that lands.
+   */
   function staleStore(
     movedBy: null | "behavior_revision" | "activation_revision",
   ) {
@@ -2209,9 +2213,8 @@ describe("updateAgent without a release, when the store answers stale", () => {
         if (movedBy !== null && calls.update === 1) {
           if (movedBy === "behavior_revision") behavior = 1;
           else activation = 0;
-          return { outcome: "stale" };
         }
-        return movedBy === null
+        return movedBy === null || calls.update < 3
           ? { outcome: "stale" }
           : { outcome: "updated", detail, saved: null };
       },
@@ -2250,7 +2253,7 @@ describe("updateAgent without a release, when the store answers stale", () => {
       name: "x",
     });
     expect(answer.release.status).toBe("unchanged");
-    expect(calls.update).toBe(2);
+    expect(calls.update).toBe(3);
   }, 2000);
 
   test("stale, then only activation_revision changed, saves again", async () => {
@@ -2259,6 +2262,6 @@ describe("updateAgent without a release, when the store answers stale", () => {
       name: "x",
     });
     expect(answer.release.status).toBe("unchanged");
-    expect(calls.update).toBe(2);
+    expect(calls.update).toBe(3);
   }, 2000);
 });
