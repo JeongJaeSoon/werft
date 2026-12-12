@@ -10,27 +10,27 @@ import {
   WERFT_MCP_UPSTREAM_PATH,
 } from "@werft-ai/platform";
 import { z } from "zod";
-import { answerWithinDeadline } from "./egress/answer.ts";
-import { serveBuiltinMcp } from "./egress/builtin-mcp.ts";
-import type { EgressAuthorizerDeps } from "./egress/deps.ts";
+import { answerWithinDeadline } from "./answer.ts";
+import { serveBuiltinMcp } from "./builtin-mcp.ts";
+import type { EgressAuthorizerDeps } from "./deps.ts";
 import {
   exchangeRequestSchema,
   recordExchange,
   recordJudgmentExchange,
-} from "./egress/exchanges.ts";
+} from "./exchanges.ts";
 import {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
   firstHeaderMsOf,
   proxyKeepsTo,
-} from "./egress/headers.ts";
-import { problem, readAtMost, undecided } from "./egress/http.ts";
-import { authorizeObjectStore } from "./egress/object-store.ts";
-import { authorizeProvider, lineFailedFor } from "./egress/provider.ts";
-import { noteThrottle } from "./egress/throttle.ts";
-import { recordUsage, usageReportSchema } from "./egress/usage.ts";
+} from "./headers.ts";
+import { problem, readAtMost, undecided } from "./http.ts";
+import { authorizeObjectStore } from "./object-store.ts";
+import { authorizeProvider, lineFailedFor } from "./provider.ts";
+import { noteThrottle } from "./throttle.ts";
+import { recordUsage, usageReportSchema } from "./usage.ts";
 
-export type { EgressAuthorizerDeps } from "./egress/deps.ts";
+export type { EgressAuthorizerDeps } from "./deps.ts";
 export {
   EGRESS_ASK_AGAIN_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
@@ -46,9 +46,9 @@ export {
   EGRESS_PROVIDER_RETRY_AFTER_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
   EGRESS_UNCACHED_REQUEST_BYTES_HEADER,
-} from "./egress/headers.ts";
-export { PROVIDER_REQUEST_TOO_LARGE } from "./egress/provider.ts";
-export { throttleSecondsOf } from "./egress/throttle.ts";
+} from "./headers.ts";
+export { PROVIDER_REQUEST_TOO_LARGE } from "./provider.ts";
+export { throttleSecondsOf } from "./throttle.ts";
 
 /**
  * The egress proxy's line to the gateway. Every request a worker

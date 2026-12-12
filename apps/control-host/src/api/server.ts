@@ -314,17 +314,21 @@ import {
   databaseComponent,
 } from "./database-addresses.ts";
 import { apiDatabases } from "./databases.ts";
-import { workerEgressHosts } from "./egress-allowlist.ts";
+import { workerEgressHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
   githubMcpGrantKeyOf,
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
-} from "./egress-authorizer.ts";
-import { egressDenialRoutes } from "./egress-denial-routes.ts";
-import { egressDestinationRoutes } from "./egress-destination-routes.ts";
-import { routeEgressReports } from "./egress-forward.ts";
+} from "./egress/egress-authorizer.ts";
+import { egressDenialRoutes } from "./egress/egress-denial-routes.ts";
+import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
+import { routeEgressReports } from "./egress/egress-forward.ts";
+import {
+  createPackageHoldHandler,
+  routePackageHolds,
+} from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   githubApiEnvWarnings,
@@ -370,10 +374,6 @@ import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
-import {
-  createPackageHoldHandler,
-  routePackageHolds,
-} from "./package-holds.ts";
 import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysFromEnv,
