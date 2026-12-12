@@ -763,17 +763,22 @@ export function HomeScreen() {
           <Alert variant="amber">
             <AlertTitle>{t("home.mentionsWaiting.title")}</AlertTitle>
             <AlertDescription>
-              {t("home.mentionsWaiting.body", {
-                count: number.format(mentionsWaiting.count),
-                since: mentionsWaiting.oldest_received_at
-                  ? formatRelativeTime(
-                      mentionsWaiting.oldest_received_at,
-                      locale,
-                      now,
-                      { inSentence: true },
-                    )
-                  : "",
-              })}
+              {t(
+                mentionsWaiting.count === 1
+                  ? "home.mentionsWaiting.body.one"
+                  : "home.mentionsWaiting.body",
+                {
+                  count: number.format(mentionsWaiting.count),
+                  since: mentionsWaiting.oldest_received_at
+                    ? formatRelativeTime(
+                        mentionsWaiting.oldest_received_at,
+                        locale,
+                        now,
+                        { inSentence: true },
+                      )
+                    : "",
+                },
+              )}
             </AlertDescription>
           </Alert>
         ) : null}
