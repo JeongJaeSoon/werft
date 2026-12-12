@@ -4,7 +4,81 @@ import {
   type SlackNoticeMessage,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { type StoppedWork, unaskedTurnText } from "@werft-ai/platform";
+import {
+  isStopRequest,
+  type StoppedWork,
+  unaskedTurnText,
+} from "@werft-ai/platform";
+import type { SlackThreadMessage } from "./slack-config-api.ts";
+import { unescapeSlackText } from "./slack-entities.ts";
+import { SLACKBOT_USER_ID } from "./slack-events-service.ts";
+import { mentionsBot } from "./slack-mention.ts";
+
+/** At most this many posts are read for the replies a stop left unheard. */
+export const SLACK_HELD_REPLY_MAX = 50;
+
+/** Whether Slack ts `a` is before `b`: `<seconds>.<micros>`, past a double's digits. */
+export function slackTsBefore(a: string, b: string): boolean {
+  const [aSec = "0", aMicro = ""] = a.split(".");
+  const [bSec = "0", bMicro = ""] = b.split(".");
+  const [x, y] = [BigInt(aSec), BigInt(bSec)];
+  return x === y
+    ? BigInt(aMicro.padEnd(6, "0")) < BigInt(bMicro.padEnd(6, "0"))
+    : x < y;
+}
+
+/**
+ * Of the posts Slack gave for a thread, the replies a stop left unheard that
+ * a turn may carry: a person's, written from `from` and before the post the
+ * turn is made of, none of `own` (the posts it is made of), none from before
+ * the channel's approval, oldest first, of at most SLACK_HELD_REPLY_MAX read.
+ * A mention of the agent is left out, as it had its own answer, unless the
+ * replies were held by a hidden session's days (`hidden`): nothing answered
+ * a post then.
+ */
+export function heldReplyPosts(
+  posts: readonly SlackThreadMessage[],
+  held: {
+    threadTs: string;
+    postTs: string;
+    own: ReadonlySet<string>;
+    from: string;
+    hidden: boolean;
+    approvedAt: Date | null;
+    agent: { botUserId: string; werftBotUserIds: readonly string[] };
+  },
+): { ts: string; body: string; slackUserId: string }[] {
+  // The thread's first message aside, at most SLACK_HELD_REPLY_MAX of what
+  // Slack gave, oldest first, whatever order it gave them in.
+  const replies = posts
+    .filter((post) => post.ts !== held.threadTs)
+    .sort((a, b) =>
+      slackTsBefore(a.ts, b.ts) ? -1 : slackTsBefore(b.ts, a.ts) ? 1 : 0,
+    )
+    .slice(0, SLACK_HELD_REPLY_MAX);
+  return replies.flatMap((post) => {
+    if (
+      held.own.has(post.ts) ||
+      slackTsBefore(post.ts, held.from) ||
+      !slackTsBefore(post.ts, held.postTs) ||
+      post.user === undefined ||
+      post.botId !== undefined ||
+      (post.subtype !== undefined && post.subtype !== "thread_broadcast") ||
+      post.user === held.agent.botUserId ||
+      post.user === SLACKBOT_USER_ID ||
+      held.agent.werftBotUserIds.includes(post.user) ||
+      (!held.hidden && mentionsBot(post.text, held.agent.botUserId)) ||
+      (held.approvedAt !== null &&
+        Number(post.ts) * 1000 < held.approvedAt.getTime())
+    ) {
+      return [];
+    }
+    const body = unescapeSlackText(post.text);
+    return messageTextSchema.safeParse(body).success && !isStopRequest(body)
+      ? [{ ts: post.ts, body, slackUserId: post.user }]
+      : [];
+  });
+}
 
 /** Tells the turn's model the replies written while its work was stopped are no request. */
 export const HELD_REPLY_REFERENCE_LINE =
@@ -60,6 +134,9 @@ export function stoppedWorkNotice(stopped: StoppedWork): SlackNoticeMessage {
   if (stopped.pauseReason === "emergency_stopped") {
     return "workPausedEmergencyStop";
   }
+  if (stopped.pauseReason === "heavy_token_use") {
+    return "workPausedHeavyTokenUse";
+  }
   return "workPaused";
 }
 
@@ -79,8 +156,10 @@ export function stoppedWorkLocale(stopped: StoppedWork): {
  * none is a turn but a `resume` that takes and a `take`. `resume`: the
  * session's resume is asked for whoever called, and one it refuses (no right
  * to control it, nothing to restore) is `tell_alone`. `take`: the work is
- * parked for a person's answer and the call is kept as its turn, run once
- * the answer carries the work on. The one place the branches are.
+ * parked for a person's answer, or paused for heavy token use, and the call
+ * is kept as its turn: a person's wakes a park whose requests all lapsed and
+ * a token pause within the session's limits, a bot's wakes neither, and the
+ * session judges which. The one place the branches are.
  */
 export type StoppedWorkHandling =
   | "resume"
@@ -102,7 +181,9 @@ export function stoppedWorkHandling(post: {
   // unsaid once the channel is on again.
   if (post.emergencyStopHolds) return "nothing";
   // Set only while the work is pausing or paused.
-  const parked = post.pauseReason === "awaiting_input";
+  const parked =
+    post.pauseReason === "awaiting_input" ||
+    post.pauseReason === "heavy_token_use";
   // A bot reads no line and resumes nothing.
   if (post.fromBot) return parked && post.called ? "take" : "nothing";
   if (!post.called) return "tell_thread";
@@ -114,12 +195,52 @@ export function stoppedWorkHandling(post: {
 
 /**
  * The thread line's once-key: one line a stop (`episode`) for its kind, so a
- * stop and a pause in one episode each have theirs.
+ * stop and a pause in one episode each have theirs. `held`: the line a call
+ * the session's limits hold gets (stoppedWorkKeptNotice).
  */
 export function stoppedWorkLineKey(
   place: { installationId: string; surfaceRef: string; sessionId: string },
   episode: string,
-  kind: "stopped" | "paused",
+  kind: "stopped" | "paused" | "held",
 ): string {
   return `${place.installationId}:${place.surfaceRef}:stopped_work:${place.sessionId}:${episode}:${kind}`;
+}
+
+/**
+ * The line a person's call kept as the turn of paused work gets, to them
+ * alone, by what the session said of it (`appended`), with its once-key;
+ * null for none. Parked for an answer: told it was kept, once a post. Paused
+ * for heavy token use: told nothing when the call woke the work, or when it
+ * only waits (the pause still drains, the workspace is reclaimed, or a
+ * server older than `held_by` took it); held past the session's limits, told
+ * why, once a pause in the thread, however often it is called again. The
+ * one place it is chosen.
+ */
+export function stoppedWorkKeptNotice(
+  stopped: Pick<StoppedWork, "pauseReason" | "episode">,
+  appended: {
+    resumed?: true | undefined;
+    held_by?: "session_limit" | undefined;
+  },
+  post: {
+    installationId: string;
+    surfaceRef: string;
+    sessionId: string;
+    slackUserId: string;
+    ts: string;
+  },
+): { message: SlackNoticeMessage; onceKey: string } | null {
+  if (appended.resumed) return null;
+  if (stopped.pauseReason !== "heavy_token_use") {
+    return {
+      message: "workPausedInputHeld",
+      onceKey: `${post.installationId}:${post.surfaceRef}:${post.slackUserId}:stopped_work:${post.ts}`,
+    };
+  }
+  return appended.held_by === "session_limit"
+    ? {
+        message: "workPausedOverBudget",
+        onceKey: stoppedWorkLineKey(post, stopped.episode, "held"),
+      }
+    : null;
 }

@@ -65,6 +65,7 @@ import {
   DEFAULT_PAUSED_WORKSPACE_TTL_MS,
   DEFAULT_STOPPED_WORKSPACE_TTL_MS,
   DRAIN_FINALIZE_GRACE_MS,
+  LAUNCH_STARTS_AT_ONCE,
   launchRetryDelayMs,
   reclaimNetworks,
   reclaimWorkspaces,
@@ -1053,6 +1054,17 @@ class FakeBackend implements ExecutionBackend {
         state: "running",
       };
     }
+    // As the real backend: with room counted, one launch at a time goes
+    // from the count to its network (here, its container) being there.
+    if (this.roomLimit === undefined) return this.create(intent);
+    const created = this.roomTurn.then(() => this.create(intent));
+    this.roomTurn = created.catch(() => undefined);
+    return created;
+  }
+
+  private roomTurn: Promise<unknown> = Promise.resolve();
+
+  private async create(intent: LaunchIntent): Promise<EnsureExecutionResult> {
     if (
       this.roomLimit !== undefined &&
       this.containers.size >= this.roomLimit
@@ -1269,7 +1281,6 @@ function harness(
   options: {
     drainDeadlineMs?: number;
     engineOfKind?: (kind: string) => string | undefined;
-    idleStopsPerPass?: number;
     imageRuntime?: ImageRuntime;
     longWork?: () => Promise<LongWorkSettings>;
     now?: () => Date;
@@ -1282,7 +1293,6 @@ function harness(
     stop?: AbortSignal;
     stopDeadlineMs?: number;
     turnYield?: () => Promise<TurnYieldSettings>;
-    turnYieldsPerPass?: number;
     workerLimits?: () => Promise<WorkerLimits>;
     workspaceGc?: boolean;
     workspaceTtls?: () => Promise<WorkspaceTtls>;
@@ -1324,9 +1334,6 @@ function harness(
       ...(options.drainDeadlineMs === undefined
         ? {}
         : { drainDeadlineMs: options.drainDeadlineMs }),
-      ...(options.idleStopsPerPass === undefined
-        ? {}
-        : { idleStopsPerPass: options.idleStopsPerPass }),
       ...(options.stopDeadlineMs === undefined
         ? {}
         : { stopDeadlineMs: options.stopDeadlineMs }),
@@ -1340,9 +1347,6 @@ function harness(
       ...(options.turnYield === undefined
         ? {}
         : { turnYield: options.turnYield }),
-      ...(options.turnYieldsPerPass === undefined
-        ? {}
-        : { turnYieldsPerPass: options.turnYieldsPerPass }),
       store,
     });
   const reclaim = () =>
@@ -4952,24 +4956,65 @@ describe("runScheduler launch failures", () => {
     expect(after.failedLaunches).toEqual([]);
   });
 
-  test("the pass that reaches the limit gives the slot back in that same pass", async () => {
+  test("the slot the limit gives back is filled in that pass or the next, never later", async () => {
     const { backend, run, store } = harness(1);
     const [bad, good] = store.addUnassigned(2);
     if (!bad || !good) throw new Error("no sessions");
     backend.failEnsureFor.add(bad);
-    const quarantinedIn: number[] = [];
-    for (let pass = 1; pass <= DEFAULT_LAUNCH_FAILURE_LIMIT; pass += 1) {
-      const summary = await run();
-      if (summary.launchesQuarantined.length > 0) {
-        quarantinedIn.push(pass);
-        expect(summary.killed).toEqual(summary.launchesQuarantined);
-        expect(summary.launched).toHaveLength(1);
-      } else {
-        expect(summary.launched).toEqual([]);
-      }
+    // The give-up is a step 1 rebuild's, and step 3 counts its slots while
+    // that rebuild is still out: as on a database, the writes that give a
+    // slot back answer only once step 3 is done.
+    const record = store.recordLaunchFailure.bind(store);
+    const gone = store.confirmExecutionGone.bind(store);
+    let step3Done = Promise.withResolvers<void>();
+    store.recordLaunchFailure = async (ref, input) => {
+      if (input.quarantine) await step3Done.promise;
+      return record(ref, input);
+    };
+    store.confirmExecutionGone = async (...args) => {
+      await step3Done.promise;
+      return gone(...args);
+    };
+    const summaries: SchedulerRunSummary[] = [];
+    for (let pass = 0; pass < DEFAULT_LAUNCH_FAILURE_LIMIT + 3; pass += 1) {
+      step3Done = Promise.withResolvers<void>();
+      const running = run();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      step3Done.resolve();
+      summaries.push(await running);
       store.elapse(PAST_ANY_BACKOFF);
     }
-    expect(quarantinedIn).toEqual([DEFAULT_LAUNCH_FAILURE_LIMIT]);
+    const gaveUpIn = summaries.findIndex((s) => s.launchesQuarantined.length);
+    const launchedIn = summaries.findIndex((s) => s.launched.length);
+    expect(gaveUpIn).toBe(DEFAULT_LAUNCH_FAILURE_LIMIT - 1);
+    expect(launchedIn).toBeGreaterThanOrEqual(gaveUpIn);
+    expect(launchedIn).toBeLessThanOrEqual(gaveUpIn + 1);
+    const upTo = summaries.slice(0, launchedIn + 1);
+    expect(upTo.flatMap((s) => s.launchesQuarantined)).toHaveLength(1);
+    expect(upTo.flatMap((s) => s.killed)).toHaveLength(1);
+    expect(
+      summaries.flatMap((s) => s.launched).map((ref) => sessionOf(store, ref)),
+    ).toEqual([good]);
+  });
+
+  test("a launch step 3 gives up on is killed in that pass", async () => {
+    const { backend, logger, store } = harness(1);
+    const [bad] = store.addUnassigned(1);
+    if (!bad) throw new Error("no session");
+    backend.failEnsureFor.add(bad);
+
+    const summary = await runScheduler({
+      backend,
+      image: "worker:test",
+      launchFailureLimit: 1,
+      logger,
+      resources: RESOURCES,
+      slotLimit: 1,
+      store,
+    });
+    expect(summary.launchesQuarantined).toHaveLength(1);
+    expect(summary.killed).toEqual(summary.launchesQuarantined);
+    expect(backend.terminateCalls).toEqual(summary.launchesQuarantined);
   });
 
   test("a worker that crashes before it claims is retried in place, never cycled into new generations", async () => {
@@ -5623,8 +5668,9 @@ describe("a pass that launches past its time", () => {
   }
 
   /**
-   * Ten sessions in line for ten free slots, on a provider that takes three
-   * seconds to build each, under a pass interval of five.
+   * Ten sessions in line for ten free slots, with three seconds passing
+   * between one reservation and the next (the clock moves as each start goes
+   * out), under a pass interval of five.
    */
   function slowLine(options: Parameters<typeof harness>[1] = {}) {
     const clock = clockAt();
@@ -5647,7 +5693,7 @@ describe("a pass that launches past its time", () => {
   test("stops reserving two intervals after its first launch and says more; the passes after it take the rest of the line in order", async () => {
     const { line, order, records, run } = slowLine();
 
-    // Launches begin at 0, 3, 6 and 9 seconds; at 12 the ten seconds are up.
+    // Reserved at 0, 3, 6 and 9 seconds; at 12 the ten seconds are up.
     const first = await run();
     expect(first.launched).toHaveLength(4);
     expect(first.moreToLaunch).toBe(true);
@@ -5685,12 +5731,12 @@ describe("a pass that launches past its time", () => {
   });
 
   test.each([
-    // Launches begin at 0 and 5 seconds; at 10 the time is up exactly.
+    // Reserved at 0 and 5 seconds; at 10 the time is up exactly.
     [5_000, 2],
-    // At 0, 4.999 and 9.998 seconds: the third begins just inside it.
+    // At 0, 4.999 and 9.998 seconds: the third is reserved just inside it.
     [4_999, 3],
   ])(
-    "launches that take %i ms each: %i begin before two intervals of five seconds are up",
+    "reservations %i ms apart: %i are made before two intervals of five seconds are up",
     async (buildMs, launched) => {
       const clock = clockAt();
       const { backend, run, store } = harness(10, {
@@ -5810,6 +5856,425 @@ describe("a pass that launches past its time", () => {
         }),
       ).rejects.toThrow("passIntervalMs");
     }
+  });
+});
+
+describe("starts out at the provider at once", () => {
+  const AT_ONCE = LAUNCH_STARTS_AT_ONCE;
+
+  /** Holds each start `held` names at the provider until the test lets it go. */
+  function holdStarts(
+    backend: FakeBackend,
+    held: (sessionId: string) => boolean = () => true,
+  ) {
+    const gates = new Map<string, () => void>();
+    let holding = true;
+    backend.beforeCreate = async ({ sessionId }) => {
+      if (!holding || !held(sessionId)) return;
+      const gate = Promise.withResolvers<void>();
+      gates.set(sessionId, gate.resolve);
+      await gate.promise;
+    };
+    return {
+      release(sessionId: string) {
+        gates.get(sessionId)?.();
+        gates.delete(sessionId);
+      },
+      releaseAll() {
+        holding = false;
+        for (const open of gates.values()) open();
+        gates.clear();
+      },
+    };
+  }
+
+  /** Lets everything that is not held run on to where it waits. */
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  const firstOf = (line: string[]): string => {
+    const [first] = line;
+    if (first === undefined) throw new Error("empty line");
+    return first;
+  };
+
+  test("a start that hangs does not hold up the line behind it; launched stays in line order", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(10);
+    const starts = holdStarts(h.backend, (id) => id === firstOf(line));
+
+    const pass = h.run();
+    await settle();
+
+    expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual(line);
+    expect(h.backend.containers.size).toBe(9);
+
+    starts.release(firstOf(line));
+    const summary = await pass;
+
+    expect(launchedSessions(h, summary.launched)).toEqual(line);
+    expect(summary.failedLaunches).toEqual([]);
+  });
+
+  test("with as many starts out as go at once, the next in line is reserved only once one answers", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(10);
+    const starts = holdStarts(h.backend);
+
+    const pass = h.run();
+    await settle();
+
+    expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual(
+      line.slice(0, AT_ONCE),
+    );
+    expect(h.store.executions.size).toBe(AT_ONCE);
+
+    starts.release(firstOf(line));
+    await settle();
+
+    expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual(
+      line.slice(0, AT_ONCE + 1),
+    );
+    expect(h.store.executions.size).toBe(AT_ONCE + 1);
+
+    starts.releaseAll();
+    const summary = await pass;
+
+    expect(launchedSessions(h, summary.launched)).toEqual(line);
+    expect(summary.failedLaunches).toEqual([]);
+    expect(summary.waitingForRoom).toEqual([]);
+    expect(summary.moreToLaunch).toBe(false);
+  });
+
+  test.each([
+    [9_999, AT_ONCE + 1],
+    [10_000, AT_ONCE],
+  ])(
+    "the pass's time is judged after the wait for a start: %i ms spent waiting leaves %i reserved",
+    async (waitedMs, reserved) => {
+      let at = Date.parse("2026-12-12T03:00:00.000Z");
+      const h = harness(10, {
+        now: () => new Date(at),
+        passIntervalMs: 5_000,
+      });
+      const line = h.store.addUnassigned(10);
+      const starts = holdStarts(h.backend);
+
+      const pass = h.run();
+      await settle();
+      at += waitedMs;
+      starts.release(firstOf(line));
+      await settle();
+
+      expect(h.store.executions.size).toBe(reserved);
+      expect(h.backend.ensureCalls).toHaveLength(reserved);
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(summary.moreToLaunch).toBe(reserved === AT_ONCE);
+    },
+  );
+
+  test("a pass cut at its time logs what it launched once every start out has answered", async () => {
+    let at = Date.parse("2026-12-12T03:00:00.000Z");
+    const h = harness(10, { now: () => new Date(at), passIntervalMs: 5_000 });
+    const line = h.store.addUnassigned(10);
+    const starts = holdStarts(h.backend);
+
+    const pass = h.run();
+    await settle();
+    at += 10_000;
+    starts.release(firstOf(line));
+    await settle();
+    starts.releaseAll();
+    const summary = await pass;
+
+    expect(summary.moreToLaunch).toBe(true);
+    expect(launchedSessions(h, summary.launched)).toEqual(
+      line.slice(0, AT_ONCE),
+    );
+    expect(
+      h.records.filter(
+        (r) =>
+          r.message ===
+          "Launching stopped at the pass's time; the next pass goes on",
+      ),
+    ).toEqual([
+      {
+        fields: { free: 10 - AT_ONCE, launched_count: AT_ONCE },
+        level: "info",
+        message: "Launching stopped at the pass's time; the next pass goes on",
+      },
+    ]);
+  });
+
+  test("a start that fails beside one that is slow: launched and failedLaunches each keep line order", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(3);
+    const [first, second, third] = line;
+    if (!first || !second || !third) throw new Error("short line");
+    h.backend.failEnsureFor.add(second);
+    const starts = holdStarts(h.backend, (id) => id === first);
+
+    const pass = h.run();
+    await settle();
+
+    expect(h.backend.containers.size).toBe(1);
+
+    starts.release(first);
+    const summary = await pass;
+
+    expect(launchedSessions(h, summary.launched)).toEqual([first, third]);
+    expect(launchedSessions(h, summary.failedLaunches)).toEqual([second]);
+  });
+
+  test("a lock lost with starts out reserves nothing more and ends the pass only once they all answered", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(10);
+    const starts = holdStarts(h.backend);
+
+    let ended = false;
+    const pass = h.run().finally(() => {
+      ended = true;
+    });
+    await settle();
+    expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+
+    h.store.loseLock();
+    starts.release(firstOf(line));
+    await settle();
+
+    expect(h.store.executions.size).toBe(AT_ONCE);
+    expect(ended).toBe(false);
+    expect(h.store.locked).toBe(true);
+
+    starts.releaseAll();
+    await expect(pass).rejects.toThrow("pass lock connection ended");
+
+    expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+    expect(h.store.executions.size).toBe(AT_ONCE);
+    expect(h.store.locked).toBe(false);
+  });
+
+  test("a start whose record fails ends the pass with that error: nothing more is reserved or sent to the provider", async () => {
+    const h = harness(10);
+    const line = h.store.addUnassigned(10);
+    const first = firstOf(line);
+    const starts = holdStarts(h.backend);
+    const record = h.store.recordObservation.bind(h.store);
+    h.store.recordObservation = async (ref, observation) => {
+      if (h.store.executions.get(ref.executionId)?.sessionId === first) {
+        throw new Error("observation write refused");
+      }
+      return record(ref, observation);
+    };
+
+    let ended = false;
+    const pass = h.run().finally(() => {
+      ended = true;
+    });
+    await settle();
+    expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+
+    starts.release(first);
+    await settle();
+
+    expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+    expect(h.store.executions.size).toBe(AT_ONCE);
+    expect(ended).toBe(false);
+
+    starts.releaseAll();
+    await expect(pass).rejects.toThrow("observation write refused");
+
+    expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual(
+      line.slice(0, AT_ONCE),
+    );
+    expect(h.store.executions.size).toBe(AT_ONCE);
+    expect(h.store.locked).toBe(false);
+  });
+
+  describe("step 1's rebuilds", () => {
+    /** Launches `count`, then loses their containers: the next pass rebuilds each. */
+    async function missing(
+      h: ReturnType<typeof harness>,
+      count: number,
+    ): Promise<string[]> {
+      const rows = h.store.addUnassigned(count);
+      await h.run();
+      h.backend.containers.clear();
+      h.backend.ensureCalls.length = 0;
+      return rows;
+    }
+
+    const sent = (h: ReturnType<typeof harness>) =>
+      h.backend.ensureCalls.map((i) => i.sessionId);
+
+    test("go out as many at once as starts do; the next row's waits until one answers", async () => {
+      const h = harness(10);
+      const rows = await missing(h, AT_ONCE + 2);
+      const starts = holdStarts(h.backend);
+
+      const pass = h.run();
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      starts.release(firstOf(sent(h)));
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE + 1);
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(new Set(sent(h))).toEqual(new Set(rows));
+      expect(summary.reensured).toHaveLength(AT_ONCE + 2);
+      expect(summary.reconcileFailed).toEqual([]);
+    });
+
+    test("step 3's launches go out beside them, within the same number at once", async () => {
+      const h = harness(10);
+      const rows = await missing(h, 2);
+      const line = h.store.addUnassigned(AT_ONCE);
+      const starts = holdStarts(h.backend);
+
+      const pass = h.run();
+      await settle();
+
+      expect(new Set(sent(h).slice(0, 2))).toEqual(new Set(rows));
+      expect(sent(h).slice(2)).toEqual(line.slice(0, AT_ONCE - 2));
+
+      starts.release(firstOf(rows));
+      await settle();
+
+      expect(sent(h).slice(2)).toEqual(line.slice(0, AT_ONCE - 1));
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(summary.reensured).toHaveLength(2);
+      expect(launchedSessions(h, summary.launched)).toEqual(line);
+    });
+
+    test("one that hangs holds up neither the other rows' rebuilds nor step 3", async () => {
+      const h = harness(10);
+      await missing(h, 3);
+      const line = h.store.addUnassigned(2);
+      let slow: string | undefined;
+      const starts = holdStarts(h.backend, (id) => {
+        slow ??= id;
+        return slow === id;
+      });
+
+      let ended = false;
+      const pass = h.run().finally(() => {
+        ended = true;
+      });
+      await settle();
+
+      expect(sent(h)).toHaveLength(5);
+      expect(sent(h).slice(3)).toEqual(line);
+      expect(h.backend.containers.size).toBe(4);
+      expect(ended).toBe(false);
+
+      starts.release(slow ?? "");
+      const summary = await pass;
+
+      expect(summary.reensured).toHaveLength(3);
+      expect(launchedSessions(h, summary.launched)).toEqual(line);
+    });
+
+    test("once one's record fails, none more goes out: its row and the rows after it are left for the next pass", async () => {
+      const h = harness(10);
+      await missing(h, AT_ONCE + 2);
+      h.store.addUnassigned(2);
+      const starts = holdStarts(h.backend);
+      let failing: string | undefined;
+      const record = h.store.recordObservation.bind(h.store);
+      h.store.recordObservation = async (ref, observation) => {
+        const row = h.store.executions.get(ref.executionId);
+        if (failing !== undefined && row?.sessionId === failing) {
+          throw new Error("observation write refused");
+        }
+        return record(ref, observation);
+      };
+
+      const pass = h.run();
+      await settle();
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      failing = firstOf(sent(h));
+      starts.release(failing);
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(summary.reensured).toHaveLength(AT_ONCE - 1);
+      expect(summary.reconcileFailed).toHaveLength(3);
+      expect(summary.launched).toEqual([]);
+      expect(h.store.executions.size).toBe(AT_ONCE + 2);
+      expect(
+        h.records
+          .filter(
+            (r) => r.message === "Reconciling execution failed; row left as is",
+          )
+          .map((r) => (r.fields as { error: string }).error),
+      ).toEqual([
+        "observation write refused",
+        "Another start threw this pass; none more goes out",
+        "Another start threw this pass; none more goes out",
+      ]);
+    });
+
+    test("a lock lost with rebuilds out sends none more and ends the pass only once they all answered", async () => {
+      const h = harness(10);
+      await missing(h, AT_ONCE + 2);
+      const starts = holdStarts(h.backend);
+
+      let ended = false;
+      const pass = h.run().finally(() => {
+        ended = true;
+      });
+      await settle();
+      expect(sent(h)).toHaveLength(AT_ONCE);
+
+      h.store.loseLock();
+      starts.release(firstOf(sent(h)));
+      await settle();
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(ended).toBe(false);
+      expect(h.store.locked).toBe(true);
+
+      starts.releaseAll();
+      await expect(pass).rejects.toThrow("pass lock connection ended");
+
+      expect(sent(h)).toHaveLength(AT_ONCE);
+      expect(h.store.locked).toBe(false);
+    });
+
+    test("a stop only a rebuild saw still fails the pass, once it answered", async () => {
+      const stop = new AbortController();
+      const h = harness(10, { stop: stop.signal });
+      await missing(h, 1);
+      const gate = Promise.withResolvers<void>();
+      h.backend.beforeCreate = async () => {
+        await gate.promise;
+        throw new Error("docker unavailable");
+      };
+
+      const pass = h.run();
+      await settle();
+      stop.abort(new Error("stopping"));
+      gate.resolve();
+
+      await expect(pass).rejects.toThrow("stopping");
+      expect(h.store.locked).toBe(false);
+    });
   });
 });
 
@@ -7316,33 +7781,20 @@ describe("a full slot limit", () => {
     expect(reserved).toEqual([short1, back]);
   });
 
-  test("asks ten at most in one pass, and the rest on the next", async () => {
-    const h = harness(12);
-    const workers = Array.from({ length: 12 }, (_, i) =>
+  test("thirty sessions waiting ask thirty idle workers to stop in one pass, the ones idle longest, and leave the thirty-first", async () => {
+    const h = harness(31);
+    const workers = Array.from({ length: 31 }, (_, i) =>
       idleWorker(h, `idle-${String(i).padStart(2, "0")}`, 1_000 + i),
     );
-    h.store.addUnassigned(12);
+    h.store.addUnassigned(30);
 
     const first = await h.run();
     expect(first.idleWorkersStopped).toEqual(
-      workers.slice(0, 10).map((w) => w.ref),
+      workers.slice(0, 30).map((w) => w.ref),
     );
-    const second = await h.run();
-    expect(second.idleWorkersStopped).toEqual(
-      workers.slice(10).map((w) => w.ref),
-    );
-  });
-
-  test("the per-pass cap is the scheduler's option", async () => {
-    const h = harness(5, { idleStopsPerPass: 3 });
-    const workers = Array.from({ length: 5 }, (_, i) =>
-      idleWorker(h, `idle-${i}`, 1_000 + i),
-    );
-    h.store.addUnassigned(5);
-
-    expect((await h.run()).idleWorkersStopped).toEqual(
-      workers.slice(0, 3).map((w) => w.ref),
-    );
+    expect(workers[30]?.row.drainRequestedAt).toBeUndefined();
+    // All thirty are on their way: the next pass asks for no more.
+    expect((await h.run()).idleWorkersStopped).toEqual([]);
   });
 
   test("never asks a worker with a turn open, nor one whose checkpoint leaves a turn uncovered; the next idle one goes instead", async () => {
@@ -7449,31 +7901,12 @@ describe("a full slot limit", () => {
     expect(h.store.held.size).toBe(0);
   });
 
-  test("rejects a per-pass cap that cannot be honoured", async () => {
-    const { backend, store } = harness();
-    const { logger } = recordingLogger();
-    for (const idleStopsPerPass of [-1, 1.5]) {
-      await expect(
-        runScheduler({
-          backend,
-          idleStopsPerPass,
-          image: "worker:test",
-          logger,
-          resources: RESOURCES,
-          slotLimit: 1,
-          store,
-        }),
-      ).rejects.toThrow("idleStopsPerPass");
-    }
-  });
-
   type Step = "input" | "pass" | "exit" | "claim" | "busy" | "idle";
 
-  test("model check: across inputs, passes, exits, claims and turns, each pass asks only idle workers, no more than the cap or the demand, none while a slot is free, and every input launches in the end", async () => {
+  test("model check: across inputs, passes, exits, claims and turns, each pass asks only idle workers, no more than the demand, none while a slot is free, and every input launches in the end", async () => {
     await assertProperty(
       fc.asyncProperty(
         fc.integer({ min: 1, max: 4 }),
-        fc.integer({ min: 1, max: 3 }),
         // Long enough that more sessions wait than there are slots.
         fc.array(
           fc.constantFrom<Step>(
@@ -7486,8 +7919,8 @@ describe("a full slot limit", () => {
           ),
           { minLength: 10, maxLength: 60, size: "max" },
         ),
-        async (slotLimit, cap, steps) => {
-          const h = harness(slotLimit, { idleStopsPerPass: cap });
+        async (slotLimit, steps) => {
+          const h = harness(slotLimit);
           const rows = () => [...h.store.executions.values()];
           const live = () => rows().filter((r) => !r.slotReleased);
           const inputs: string[] = [];
@@ -7510,7 +7943,6 @@ describe("a full slot limit", () => {
               const row = h.store.executions.get(ref.executionId);
               expect(row && busyBefore.has(row.sessionId)).toBe(false);
             }
-            expect(asked.length).toBeLessThanOrEqual(cap);
             if (after.length < slotLimit) expect(asked).toEqual([]);
             if (asked.length > 0) {
               const stopping = after.filter(
@@ -7816,22 +8248,20 @@ describe("turns asked to yield", () => {
     ).toHaveLength(1);
   });
 
-  test("the per-pass cap of new asks is the scheduler's option, and must be a whole number", async () => {
-    const h = harness(3, {
-      turnYield: async () => YIELD,
-      turnYieldsPerPass: 1,
-    });
-    const turns = [1, 2, 3].map((n) => runningTurn(h, `busy-${n}`, LONG_S + n));
-    h.store.addUnassigned(3);
+  test("twenty short sessions waiting with every slot taken ask twenty turns to yield in one pass", async () => {
+    const h = harness(20, { turnYield: async () => YIELD });
+    const turns = Array.from({ length: 20 }, (_, n) =>
+      runningTurn(h, `busy-${String(n).padStart(2, "0")}`, LONG_S + n),
+    );
+    h.store.addUnassigned(20);
 
-    expect((await h.run()).yieldsRequested).toHaveLength(1);
-    expect((await h.run()).yieldsRequested).toHaveLength(1);
-    expect(turns.filter((turn) => turn.asked)).toHaveLength(2);
+    const first = await h.run();
 
-    for (const turnYieldsPerPass of [-1, 1.5]) {
-      const bad = harness(1, { turnYieldsPerPass });
-      await expect(bad.run()).rejects.toThrow("turnYieldsPerPass");
-    }
+    expect(first.launched).toEqual([]);
+    expect(first.yieldsRequested).toHaveLength(20);
+    expect(turns.filter((turn) => turn.asked)).toHaveLength(20);
+    // All twenty are asked and still wanted: the next pass asks no more.
+    expect((await h.run()).yieldsRequested).toEqual([]);
   });
 
   test("with no turn that ran the yield time, the line is not read again", async () => {
@@ -7921,6 +8351,38 @@ describe("turns that hold a slot while they wait on a person", () => {
     ]);
     // Their room is on its way: the next pass asks for no more.
     expect((await h.run()).parksHastened).toEqual([]);
+  });
+
+  test("thirty sessions waiting, ten idle workers and twenty-five turns on a person: one pass stops the ten and brings twenty parks forward, those asked longest ago", async () => {
+    const h = harness(35);
+    const idle = Array.from({ length: 10 }, (_, i) => {
+      const executionId = `idle-${String(i).padStart(2, "0")}`;
+      const row = h.store.seedActive({
+        claimed: true,
+        executionId,
+        image: "worker:test",
+        observedState: "running",
+      });
+      h.backend.containers.set(`${executionId}#1`, {
+        exited: false,
+        generation: 1,
+        operationId: row.operationId ?? "op",
+        sessionId: row.sessionId,
+      });
+      h.store.idleSince.set(row.sessionId, 1_000 + i);
+      return { executionId, generation: 1 };
+    });
+    const waits = Array.from({ length: 25 }, (_, i) =>
+      waitingTurn(h, `wait-${String(i).padStart(2, "0")}`, 10_000 + i),
+    );
+    h.store.addUnassigned(30);
+
+    const summary = await h.run();
+
+    expect(summary.launched).toEqual([]);
+    expect(summary.idleWorkersStopped).toEqual(idle);
+    expect(summary.parksHastened).toEqual(waits.slice(0, 20).map(refOf));
+    expect(h.store.personWaiting.later).toEqual(waits.slice(20));
   });
 
   test("a free slot or nobody in line brings no park forward", async () => {

@@ -74,7 +74,7 @@ import {
 } from "./agent-detail/release-tab.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
-// Console v4: 24px under the tabs, sections 32px apart.
+// 24px under the tabs, sections 32px apart.
 const PANEL = "@container flex flex-col gap-8 pt-2";
 
 export function AgentDetailScreen() {

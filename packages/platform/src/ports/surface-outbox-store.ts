@@ -10,6 +10,7 @@ import type {
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
   TaskProposalId,
+  TaskProposalState,
   UserLocale,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
@@ -239,10 +240,12 @@ export type SurfaceOutboxBody = {
   /**
    * On the thread line of stopped work, written with the row and moved by
    * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
-   * for, and the session's last turn then.
+   * for, and the session's last turn then. `held_kind` `hidden`: the line of
+   * a session the cleanup hides, whose mentions went unanswered too.
    */
   held_from_ts?: string;
   held_turns?: number;
+  held_kind?: "hidden";
   /**
    * On a `notice`: a line its person must read either way, posted in the
    * thread when Slack will not show it to them alone.
@@ -792,7 +795,17 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "closed"
-  | "done";
+  | "done"
+  | "started";
+
+/** A task proposal's post as its redraw reads it. */
+export type SurfaceCardProposal = {
+  state: TaskProposalState;
+  /** Its task's session, once it opened. */
+  sessionId: string | null;
+  /** Its starter's linked Slack account in the post's team, if any. */
+  starterSlackUserId: string | null;
+};
 
 export type SurfaceCardFence = { id: string; claimToken: string };
 
@@ -834,7 +847,8 @@ export interface SurfaceCardSettleStore {
   /**
    * Marks `due` the sent cards whose request moved on from what they show:
    * answered or closed (web, expiry, session close), a push closed, a
-   * turn's notice whose turn waits no more. Returns how many.
+   * turn's notice whose turn waits no more, a task proposal that expired.
+   * Returns how many.
    */
   markDue(): Promise<number>;
   /** Marks one card `due` (its press), unless abandoned. */
@@ -866,6 +880,11 @@ export interface SurfaceCardSettleStore {
   card(claim: SurfaceCardClaim): Promise<SurfacePromptCard | null>;
   /** True while the card is a turn's notice whose turn still waits. */
   turnWaits(claim: SurfaceCardClaim): Promise<boolean>;
+  /**
+   * The proposal a `task_proposal` card names; null for any other card, or
+   * a proposal that is gone.
+   */
+  proposal(claim: SurfaceCardClaim): Promise<SurfaceCardProposal | null>;
   /** The edit's start, or null when the lease is lost or nearly over. */
   beginSend(
     fence: SurfaceCardFence,

@@ -1222,6 +1222,7 @@ export function createMemorySlackInboundEventStore(
           // A row recorded without its payload is processed, never claimed.
           payload: row.payload ?? {},
           installationStatus: options.installationStatus?.() ?? "verified",
+          traceContext: row.traceContext ?? null,
         });
       }
       return out;

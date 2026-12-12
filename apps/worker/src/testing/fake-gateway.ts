@@ -98,9 +98,12 @@ type Queued = {
   turnId: string;
   coAuthor?: CoAuthor;
   traceContext?: string;
+  queued?: Queue;
   contentMode?: "full" | "metadata";
   memoryAccess?: MemoryAccess;
 };
+/** ISO times the input says it was queued at and first handed out at. */
+type Queue = { at: string; deliveredAt: string };
 
 /**
  * An in-memory stand-in for the Worker Gateway that keeps the parts of the
@@ -135,6 +138,10 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   readonly delivered: ParkedDelivery[] = [];
   /** Handed to the claim as its `grants`; absent while empty. */
   grants: PermissionGrant[] = [];
+  /** Handed to the claim as its `launched_at`; absent while undefined. */
+  launchedAt: string | undefined;
+  /** Handed to the claim as its `claimed_at`; absent while undefined. */
+  claimedAt: string | undefined;
   /** Every allow check, session allows and grants alike, as sent. */
   readonly allowChecks: AllowCheckRequest[] = [];
   /** Throws what it returns before `allowed` is asked. */
@@ -306,6 +313,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     options: {
       coAuthor?: CoAuthor;
       traceContext?: string;
+      queued?: Queue;
       contentMode?: "full" | "metadata";
       memoryAccess?: MemoryAccess;
     } = {},
@@ -320,6 +328,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(options.traceContext === undefined
         ? {}
         : { traceContext: options.traceContext }),
+      ...(options.queued === undefined ? {} : { queued: options.queued }),
       ...(options.contentMode === undefined
         ? {}
         : { contentMode: options.contentMode }),
@@ -454,6 +463,10 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       restore: this.options.restore ?? null,
       remaining_budget_usd: this.options.remainingBudgetUsd,
       ...(this.grants.length === 0 ? {} : { grants: [...this.grants] }),
+      ...(this.launchedAt === undefined
+        ? {}
+        : { launched_at: this.launchedAt }),
+      ...(this.claimedAt === undefined ? {} : { claimed_at: this.claimedAt }),
       ...(this.options.agentMemory === true
         ? { agent_memory: true as const }
         : {}),
@@ -503,7 +516,11 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
               turn_id: next.turnId,
               input_id: next.inputId,
               message: next.message,
-              delivery_started_at: new Date().toISOString(),
+              delivery_started_at:
+                next.queued?.deliveredAt ?? new Date().toISOString(),
+              ...(next.queued === undefined
+                ? {}
+                : { queued_at: next.queued.at }),
               ...(next.coAuthor === undefined
                 ? {}
                 : { co_author: next.coAuthor }),

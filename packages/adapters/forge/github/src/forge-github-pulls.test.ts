@@ -946,6 +946,18 @@ describe("reading a pull request for the outcome refresher", () => {
     });
   });
 
+  test("a branch read GitHub's rate limit refused carries when the next one may go", async () => {
+    const { forge } = await appForge();
+    github.rateLimitNext(1, "secondary", 3600);
+    const before = Date.now();
+    const limited = await callError(forge.getBranchHead("main"));
+    expect(limited).toBeInstanceOf(GitHubCallError);
+    const { status, retryAt } = limited as GitHubCallError;
+    expect(status).toBe(403);
+    expect(retryAt?.getTime()).toBeGreaterThanOrEqual(before + 3_600_000);
+    expect(retryAt?.getTime()).toBeLessThanOrEqual(Date.now() + 3_600_000);
+  });
+
   test("file statuses are read 100 a page, one request a page, no more pages than asked", async () => {
     const { forge, warnings } = await appForge();
     await forge.getPullRequest(1);

@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import {
+  type ConversationTurnId,
+  TASK_PROPOSAL_OPEN_FOR_MS,
+  type TaskProposalId,
+  type UserId,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresTaskProposalStore } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
@@ -10,7 +16,12 @@ import {
   createPostgresConversationProposals,
   taskProposalDedupeKey,
 } from "./conversation-proposals.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
+import {
+  createPostgresTaskProposalMessages,
+  TASK_PROPOSAL_NOT_POSTED,
+} from "./task-proposal-messages.ts";
 
 // An agent's own turn's "propose_task" decision opens its proposal and posts
 // it with the [Start] in the topic's thread, together, once; or leaves on the
@@ -151,7 +162,8 @@ async function turnOf(input: {
   return turn;
 }
 
-const proposals = () => createPostgresConversationProposals(db);
+const proposals = (openForMs = TASK_PROPOSAL_OPEN_FOR_MS) =>
+  createPostgresConversationProposals(db, { openForMs: async () => openForMs });
 
 const effectOf = async (turnId: string) =>
   (
@@ -229,6 +241,19 @@ describe("an agent's own turn's propose_task decision", () => {
       decision: "propose_task",
       task_effect: "proposed",
     });
+  });
+
+  test("a proposal stays open as long as the installation says when it opens", async () => {
+    const topic = await topicOf(oldTs());
+    const turnId = await turnOf({ topic, sourceTs: oldTs() });
+    expect(await proposals(90 * 60 * 1000).propose(turnId)).toBe("proposed");
+    const [row] = (
+      await client.query<{ open_ms: string }>(
+        "SELECT (extract(epoch FROM expires_at - opened_at) * 1000)::bigint AS open_ms FROM task_proposals WHERE turn_id = $1",
+        [turnId],
+      )
+    ).rows;
+    expect(Number(row?.open_ms)).toBe(90 * 60 * 1000);
   });
 
   test("the messages the turn read, the ones its proposal rests on among them, are the proposal's sources and its post's: places alone", async () => {
@@ -403,6 +428,228 @@ describe("an agent's own turn's propose_task decision", () => {
     expect(await proposalsOf(topic)).toEqual([]);
     expect(await rowsOfTurn(turnId)).toEqual([]);
     expect((await effectOf(turnId))?.task_effect).toBeNull();
+  });
+});
+
+describe("an expired proposal's post", () => {
+  const messages = () => createPostgresTaskProposalMessages(db);
+  const cards = () => {
+    const store = createPostgresSlackOutboxStore(db).cards;
+    if (store === undefined) throw new Error("no card store");
+    return store;
+  };
+
+  /** A proposal opened and, unless told, posted in a thread of its own. */
+  async function proposed(posted = true) {
+    const topic = await topicOf(oldTs());
+    const turnId = await turnOf({ topic, sourceTs: oldTs() });
+    expect(await proposals().propose(turnId)).toBe("proposed");
+    if (posted) {
+      await client.query(
+        "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE conversation_turn_id = $1",
+        [turnId, oldTs()],
+      );
+    }
+    const [row] = await proposalsOf(topic);
+    if (row === undefined) throw new Error("no proposal");
+    return { topic, turnId, proposalId: row.id };
+  }
+
+  const pastExpiry = (proposalId: string) =>
+    client.query(
+      "UPDATE task_proposals SET opened_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE id = $1",
+      [proposalId],
+    );
+
+  /** Expires every open proposal past its time, as the reconciler does. */
+  const expireDue = async () =>
+    (
+      await createPostgresTaskProposalStore(db).expireDue({
+        limit: 100,
+        dryRun: false,
+      })
+    ).expired;
+
+  const postOf = async (turnId: string) =>
+    (
+      await client.query<{
+        status: string;
+        settle_state: string | null;
+        error_code: string | null;
+      }>(
+        "SELECT status, settle_state, error_code FROM slack_outbox WHERE conversation_turn_id = $1",
+        [turnId],
+      )
+    ).rows[0];
+
+  test("closeExpired marks that proposal's posted message due, and no other's", async () => {
+    const expiring = await proposed();
+    const other = await proposed();
+    await pastExpiry(expiring.proposalId);
+    const expired = await expireDue();
+    const closing = expired.find((p) => p.proposalId === expiring.proposalId);
+    if (closing === undefined) throw new Error("not expired");
+
+    await messages().closeExpired(closing);
+    expect(await postOf(expiring.turnId)).toMatchObject({
+      status: "sent",
+      settle_state: "due",
+    });
+    expect(await postOf(other.turnId)).toMatchObject({ settle_state: null });
+  });
+
+  test("closeExpired of a proposal whose post was never sent throws not_posted, and that post goes nowhere", async () => {
+    const waiting = await proposed(false);
+    await pastExpiry(waiting.proposalId);
+    const closing = (await expireDue()).find(
+      (p) => p.proposalId === waiting.proposalId,
+    );
+    if (closing === undefined) throw new Error("not expired");
+
+    await expect(messages().closeExpired(closing)).rejects.toThrow(
+      TASK_PROPOSAL_NOT_POSTED,
+    );
+    await createPostgresSlackOutboxStore(db).closeUnaddressed();
+    expect(await postOf(waiting.turnId)).toEqual({
+      status: "failed",
+      settle_state: null,
+      error_code: "not_addressed",
+    });
+  });
+
+  test("the card pass marks an expired proposal's posted card due, never an open or started one, and reads its state", async () => {
+    const expiring = await proposed();
+    const open = await proposed();
+    const started = await proposed();
+    expect(
+      await createPostgresTaskProposalStore(db).startAtomic({
+        proposalId: started.proposalId as TaskProposalId,
+        agentId: AGENT,
+        starter: crypto.randomUUID() as UserId,
+      }),
+    ).toMatchObject({ outcome: "started" });
+    await pastExpiry(expiring.proposalId);
+    await pastExpiry(started.proposalId);
+    await expireDue();
+
+    await cards().markDue();
+    expect(await postOf(expiring.turnId)).toMatchObject({
+      settle_state: "due",
+    });
+    expect(await postOf(open.turnId)).toMatchObject({ settle_state: null });
+    expect(await postOf(started.turnId)).toMatchObject({ settle_state: null });
+
+    const claimed = await cards().claim({
+      limit: 10,
+      leaseMs: 60_000,
+      graceMs: 30_000,
+    });
+    const mine = claimed.filter(
+      (claim) => claim.dedupeKey === taskProposalDedupeKey(expiring.turnId),
+    );
+    expect(mine).toHaveLength(1);
+    const [claim] = mine;
+    if (claim === undefined) throw new Error("not claimed");
+    expect(claim.body).toMatchObject({ text: WORDS });
+    expect(await cards().proposal(claim)).toEqual({
+      state: "expired",
+      sessionId: null,
+      starterSlackUserId: null,
+    });
+  });
+
+  const linkSlack = (userId: string, teamId: string, slackUserId: string) =>
+    client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, $5, 'slack_oidc', now())",
+      [crypto.randomUUID(), WORKSPACE, userId, teamId, slackUserId],
+    );
+
+  /** Started by a new person; its session recorded unless told. */
+  async function startedBy(proposalId: string, sessionOpened = true) {
+    const starter = crypto.randomUUID() as UserId;
+    const store = createPostgresTaskProposalStore(db);
+    expect(
+      await store.startAtomic({
+        proposalId: proposalId as TaskProposalId,
+        agentId: AGENT,
+        starter,
+      }),
+    ).toMatchObject({ outcome: "started" });
+    const sessionId = crypto.randomUUID();
+    if (sessionOpened) {
+      await store.recordSession({
+        proposalId: proposalId as TaskProposalId,
+        agentId: AGENT,
+        sessionId: sessionId as never,
+      });
+    }
+    return { starter, sessionId };
+  }
+
+  const claimOf = async (turnId: string) => {
+    const claimed = await cards().claim({
+      limit: 10,
+      leaseMs: 60_000,
+      graceMs: 30_000,
+    });
+    const claim = claimed.find(
+      (c) =>
+        c.dedupeKey === taskProposalDedupeKey(turnId as ConversationTurnId),
+    );
+    if (claim === undefined) throw new Error("not claimed");
+    return claim;
+  };
+
+  test("closeStarted marks that started proposal's posted message due, and no other's; the card pass reads its session and its starter's Slack account in the post's team", async () => {
+    const starting = await proposed();
+    const other = await proposed();
+    const { starter, sessionId } = await startedBy(starting.proposalId);
+    await linkSlack(starter, "T0ELSEWHERE", "U0ELSEWHERE");
+    await linkSlack(starter, TEAM, "U0STARTER");
+
+    await messages().closeStarted({
+      turnId: starting.turnId as ConversationTurnId,
+      agentId: AGENT,
+    });
+    expect(await postOf(starting.turnId)).toMatchObject({
+      status: "sent",
+      settle_state: "due",
+    });
+    expect(await postOf(other.turnId)).toMatchObject({ settle_state: null });
+
+    expect(await cards().proposal(await claimOf(starting.turnId))).toEqual({
+      state: "started",
+      sessionId,
+      starterSlackUserId: "U0STARTER",
+    });
+  });
+
+  test("a starter with no Slack account in the post's team is read as none, and a session not opened as none", async () => {
+    const starting = await proposed();
+    const { starter } = await startedBy(starting.proposalId, false);
+    await linkSlack(starter, "T0ELSEWHERE", "U0ELSEWHERE2");
+
+    await messages().closeStarted({
+      turnId: starting.turnId as ConversationTurnId,
+      agentId: AGENT,
+    });
+    expect(await cards().proposal(await claimOf(starting.turnId))).toEqual({
+      state: "started",
+      sessionId: null,
+      starterSlackUserId: null,
+    });
+  });
+
+  test("closeStarted of a proposal whose post was never sent throws not_posted", async () => {
+    const waiting = await proposed(false);
+    await startedBy(waiting.proposalId);
+    await expect(
+      messages().closeStarted({
+        turnId: waiting.turnId as ConversationTurnId,
+        agentId: AGENT,
+      }),
+    ).rejects.toThrow(TASK_PROPOSAL_NOT_POSTED);
+    expect(await postOf(waiting.turnId)).toMatchObject({ settle_state: null });
   });
 });
 

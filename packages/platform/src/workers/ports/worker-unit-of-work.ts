@@ -26,8 +26,12 @@ import type {
   SessionWorkspaceMcp,
 } from "../../catalog/index.ts";
 import type { CheckpointPointer } from "../../checkpoints/ports/checkpoint-store.ts";
-import type { CheckpointOutputObject } from "../../checkpoints/ports/checkpoint-verifier.ts";
 import type {
+  CheckpointChanges,
+  CheckpointOutputObject,
+} from "../../checkpoints/ports/checkpoint-verifier.ts";
+import type {
+  CallNetwork,
   PricedBy,
   ProviderUsage,
   SessionBudget,
@@ -75,6 +79,11 @@ export type WorkerBinding = {
   // The lease left on the database clock at an instant read after the claim
   // arrived; what the worker tracks, on its own monotonic clock.
   leaseRemainingMs: number;
+  // When the scheduler reserved the launch the attempt claimed, and when the
+  // claim took it: both on the database clock. A replayed claim has no
+  // claimedAt, since the time it first took the launch is not kept.
+  launchedAt?: Date;
+  claimedAt?: Date | undefined;
   // The session's spec, verified against its digests: what the claim runs.
   spec: SpecSource;
   specDigest: string;
@@ -126,10 +135,7 @@ export type WorkerBinding = {
   // The combination the launch was reserved under; absent when it assumed
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
-  launchRuntime?: ImageRuntime;
-  // The plain values the session took when it was accepted, by name. Absent
-  // when it took none, so a session without variables binds as before.
-  env?: Readonly<Record<string, string>>;
+  launchRuntime?: ImageRuntime | undefined;
 };
 
 export type ClaimInput = {
@@ -176,14 +182,11 @@ export type ClaimInput = {
   credentialTtlMs: number;
   leaseTtlMs: number;
   now: Date;
-  // The worker announced `user_env`. A session that holds variables is not
-  // bound to one that did not: its claim could not carry them.
-  userEnv?: true;
   // The worker announced `workspace_mcp`. A session with workspace servers
-  // is not bound to one that did not, as with `userEnv`.
+  // is not bound to one that did not: its claim could not carry them.
   workspaceMcp?: true;
   // The worker announced `workspace_mcp_wide`. A session whose claim would
-  // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
+  // hold more than LEGACY_WORKER_MCP_SERVERS workspace servers is not
   // bound to one that did not: that worker's claim schema refuses them.
   workspaceMcpWide?: true;
   // The worker announced `workspace_mcp_ordered`. A session whose claim would
@@ -269,14 +272,19 @@ export type EgressAuthorization =
 // asked with the session row locked, since whether the session is billed
 // decides the price. `requestModel` is the model the call's open reserved
 // for, read from its exchange row; null when the report finds no row of its
-// own. A call priced by `unknown` has no amount (`costUsd` 0): it is marked,
-// and a metered session calls no model after it.
+// own. `network` is the session's connection's, from its stored row. A call
+// priced by `unknown` has no amount (`costUsd` 0): it is marked, and the
+// session calls no model of unknown price after it.
 export type ProviderUsageInput = {
   exchangeId: string;
   sessionId: string;
   attemptId: string;
   usage: ProviderUsage;
-  priceFor(session: { unmetered: boolean; requestModel: string | null }): {
+  priceFor(session: {
+    unmetered: boolean;
+    requestModel: string | null;
+    network: CallNetwork;
+  }): {
     costUsd: number;
     pricedBy: PricedBy;
   };
@@ -324,16 +332,9 @@ export type ClaimResult =
   // in the same transaction: the session is `failed` with CATALOG_MISMATCH
   // and the launch is asked to go.
   | { outcome: "catalog_mismatch" }
-  // The session's variable snapshot is refused under the names the platform
-  // reserves now. The session is `failed` and its launch given up in the same
-  // transaction, one `reject_session_env` receipt written; nothing was bound.
-  | { outcome: "variables_refused" }
-  // The session holds variables and this worker did not announce `user_env`.
-  // Nothing was bound and nothing changed: another worker, or this one after
-  // an update, claims it later.
-  | { outcome: "user_env_unsupported" }
   // The session has workspace servers and this worker did not announce
-  // `workspace_mcp`. Nothing was bound and nothing changed, as above.
+  // `workspace_mcp`. Nothing was bound and nothing changed: another worker,
+  // or this one after an update, claims it later.
   | { outcome: "workspace_mcp_unsupported" }
   // The session has more workspace servers than this worker announced it
   // takes (`workspace_mcp_wide`). Nothing was bound and no token rotated.
@@ -408,6 +409,8 @@ export type DeliveredInput = {
   actorId: string | null;
   /** The traceparent of the request that queued the turn; null when untraced. */
   traceContext: string | null;
+  /** When the turn was queued; absent on a redelivery. */
+  queuedAt?: Date;
   /**
    * How the agent's memory folder reaches the turn, as its row says. A turn
    * an older API handed out has none: nobody judged its place, so it is `off`.
@@ -519,6 +522,7 @@ export type FinalizeInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointRuntime?: RuntimeFingerprint;
+  checkpointChanges?: CheckpointChanges | undefined;
 };
 export type FinalizeOutcome = {
   turnId: string;
@@ -561,6 +565,7 @@ export type CommitCheckpointInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointRuntime?: RuntimeFingerprint;
+  checkpointChanges?: CheckpointChanges | undefined;
 };
 export type CheckpointCommitted = {
   outcome: "committed" | "replayed";

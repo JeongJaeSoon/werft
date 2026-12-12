@@ -16,7 +16,7 @@ import { taskClosePayloadHash } from "./close-control.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-// 94S-2539 (M5): a pull request saved under the session's lock, as saving
+// A pull request saved under the session's lock, as saving
 // one takes it, is seen by a close that waited on that lock, whatever the
 // pass read when it chose the task.
 integration("a pull request close's reason on PostgreSQL", () => {

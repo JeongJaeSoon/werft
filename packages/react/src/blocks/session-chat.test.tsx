@@ -442,6 +442,55 @@ describe("chatItems for a turn's wait on an answer", () => {
   });
 });
 
+describe("chatItems for a pause for heavy token use (T14)", () => {
+  const status = (id: string, data: Record<string, unknown>) =>
+    frame(id, "1", "2", {
+      event: "status",
+      data: { phase: "idle", ...data },
+    } as SessionEventFrame["payload"]);
+
+  test("is one notice line at the pause, saying how to go on; no other status is a line", () => {
+    expect(
+      chatItems(
+        [
+          status("5", { admission_state: "active" }),
+          status("6", {
+            admission_state: "pausing",
+            pause_reason: "heavy_token_use",
+          }),
+          status("7", {
+            admission_state: "pausing",
+            pause_reason: "awaiting_input",
+          }),
+        ],
+        [],
+        (part) => part.key,
+      ),
+    ).toEqual([
+      {
+        kind: "notice",
+        id: "6",
+        at: "2026-11-23T01:02:00.000Z",
+        text: "session.event.heavyTokenUsePaused",
+      },
+    ]);
+  });
+
+  test("reads in each language as the product says it", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) =>
+          defaultMessages[locale]["session.event.heavyTokenUsePaused"],
+      ),
+    ).toEqual([
+      "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
+      "Paused because this work has used a lot of tokens. Send a message to keep going.",
+      "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
+    ]);
+  });
+});
+
 describe("chatItems for paths a restore left out", () => {
   test("is one notice line naming them", () => {
     expect(

@@ -327,7 +327,8 @@ describe("native SDK message mapping", () => {
       "run --api-key=[REDACTED] --verbose",
     );
 
-    // Where the value's end is unclear, nothing is shown.
+    // Where the value's end is unclear, the text up to the name is shown
+    // and nothing after it.
     for (const command of [
       `API_KEY=$'${value} two' ./run`,
       `API_KEY="${value}\\"two" ./run`,
@@ -344,7 +345,13 @@ describe("native SDK message mapping", () => {
       `password: [REDACTED] ${value}`,
       `api_key=x:${value}"`,
     ]) {
-      expect(shown(command)).toBe("[REDACTED]");
+      const kept = shown(command);
+      expect(kept).toEndWith("[REDACTED]");
+      expect(kept).not.toContain(value);
+      expect(command.startsWith(kept.slice(0, -"[REDACTED]".length))).toBe(
+        true,
+      );
+      expect(kept.length).toBeGreaterThan("[REDACTED]".length);
     }
   });
 
@@ -352,7 +359,7 @@ describe("native SDK message mapping", () => {
     const command = `${"api_key=x:".repeat(50_000)}"`;
     const event = approvalView("Bash", { command });
     expect(event.kind === "permission" ? event.display : null).toEqual({
-      command: "[REDACTED]",
+      command: "api_key=[REDACTED]",
     });
   });
 

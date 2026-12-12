@@ -153,6 +153,8 @@ class FakeDocker {
   inodeHelperExit = 0;
   /** Every inode helper create waits on this before the daemon takes it. */
   holdHelperCreates: Promise<void> | null = null;
+  /** Every worker create waits on this before the daemon takes it. */
+  holdWorkerCreates: Promise<void> | null = null;
   /** Every inode helper started, in order. */
   readonly inodeHelperRuns: ContainerCreateBody[] = [];
   /** Ids of every inode helper ever created, removed or not. */
@@ -321,6 +323,7 @@ class FakeDocker {
         this.inodeHelperIds.add(helper.id);
         return json({ Id: helper.id, Warnings: [] }, 201);
       }
+      await this.holdWorkerCreates;
       if (this.pruneVolumesOnCreate) this.volumes.clear();
       if (this.conflictEveryCreate) {
         return json({ message: "Conflict. Lost the create race" }, 409);
@@ -971,18 +974,6 @@ test("hands the worker the operator's idle lifetime when it is set", () => {
       "nonce-abc",
     ),
   ).toContain("WORKER_IDLE_TIMEOUT_SEC=600");
-});
-
-test("hands the worker the operator's turn tool call limit when it is set", () => {
-  const intent = intentFor();
-  const base = configFor("unix:///fake.sock");
-  const without = workerEnvironmentFor(base, intent, "nonce-abc");
-  expect(without.some((entry) => entry.startsWith(ENV.maxTurnToolCalls))).toBe(
-    false,
-  );
-  expect(
-    workerEnvironmentFor({ ...base, maxTurnToolCalls: 5 }, intent, "nonce-abc"),
-  ).toContain("WORKER_MAX_TURN_TOOL_CALLS=5");
 });
 
 test("hands the worker no OTEL_* key even when the scheduler's own environment has them", () => {
@@ -2459,7 +2450,6 @@ describe("LocalDockerBackend worker networks", () => {
     const { worker } = await legacyWorker(intent);
     docker.containers.delete(worker.name);
 
-    // It used to be removed and made again with the host kept off it.
     await expect(backend.ensureExecution(intent)).rejects.toThrow(
       "gives the host an address on it",
     );
@@ -2475,7 +2465,6 @@ describe("LocalDockerBackend worker networks", () => {
     const intent = intentFor();
     const { worker } = await legacyWorker(intent);
 
-    // It used to keep the network until the teardown took both.
     await expect(backend.assertReplaceable(intent)).rejects.toThrow(
       "gives the host an address on it",
     );
@@ -2684,7 +2673,6 @@ describe("LocalDockerBackend worker networks", () => {
 
     const refusal = await backend.assertReplaceable(intent).catch((e) => e);
     expect(String(refusal)).toContain("is not on this daemon");
-    // It used to be taken off the shared network.
     expect(String(refusal)).not.toContain("taken off");
     expect(
       Object.keys(
@@ -2935,6 +2923,24 @@ describe("LocalDockerBackend worker network limit", () => {
     expect(workerNetworks()).toBe(2);
   });
 
+  test("two launches sent at once are not both let in on one count: the first is built, the second waits for room", async () => {
+    const backend = limited(1);
+
+    const [built, refused] = await Promise.allSettled([
+      backend.ensureExecution(intentFor()),
+      backend.ensureExecution(second()),
+    ]);
+
+    expect(workerNetworks()).toBe(1);
+    expect(built?.status).toBe("fulfilled");
+    expect(
+      refused?.status === "rejected" ? refused.reason : refused,
+    ).toBeInstanceOf(ExecutionRoomError);
+    expect(docker.containers.has(containerNameFor(second(), "test-a"))).toBe(
+      false,
+    );
+  });
+
   test("a launch refused for room is built once one before it is terminated", async () => {
     const backend = limited(1);
     const first = intentFor();
@@ -3067,6 +3073,34 @@ describe("LocalDockerBackend.reconcileNetworks", () => {
       repaired: [],
     });
     expect(docker.networks.size).toBe(0);
+  });
+
+  test("the network of an ensure still building its container is kept, and removed once that ensure failed", async () => {
+    const intent = intentFor();
+    const name = networkNameFor(intent, "test-a");
+    const hold = Promise.withResolvers<void>();
+    docker.holdWorkerCreates = hold.promise;
+    const ensured = backend.ensureExecution(intent).then(
+      () => "built",
+      (error: unknown) => error,
+    );
+    try {
+      while (!docker.networks.has(name)) await Bun.sleep(1);
+
+      expect(await backend.reconcileNetworks()).toEqual({
+        failed: [],
+        removed: [],
+        repaired: [],
+      });
+      expect(docker.networks.has(name)).toBe(true);
+
+      docker.conflictEveryCreate = true;
+    } finally {
+      hold.resolve();
+    }
+    expect(await ensured).toBeInstanceOf(Error);
+
+    expect((await backend.reconcileNetworks()).removed).toEqual([name]);
   });
 
   test("a network whose container still exists is kept, even if it has stopped", async () => {
@@ -3530,7 +3564,7 @@ describe("LocalDockerBackend.verifyNetworkIsolation", () => {
     expect(error.status).toBe(400);
     // The daemon really did echo the body, so the redaction is not vacuous.
     expect(error.message).toContain(`${ENV.objectBucket}=claude-sessions`);
-    expect(error.message).toContain(`${ENV.bootstrapNonce}=[redacted]`);
+    expect(error.message).toContain(`${ENV.bootstrapNonce}=[REDACTED]`);
     for (const text of [error.message, error.body, JSON.stringify(error)]) {
       expect(text).not.toContain("nonce-secret-xyz");
     }
@@ -3570,7 +3604,6 @@ describe("LocalDockerBackend workspace volumes", () => {
   });
 
   test("an unlabelled volume under the old derived name is not the session's workspace", async () => {
-    // It used to be found by that name and refused for its missing ceiling.
     docker.addVolume(legacyName, {});
     await backend.ensureExecution(intentFor());
     expect(
@@ -4044,7 +4077,6 @@ describe("LocalDockerBackend workspace GC", () => {
     docker.addVolume(legacyVolume, {});
     docker.addVolume("werft-ws-test-a-session-1", ours);
 
-    // The unlabelled one used to be listed by the session its name derives from.
     expect(
       (await backend.listWorkspaces()).map((w) => [w.id, w.sessionId]),
     ).toEqual([["werft-ws-test-a-session-1", "session-1"]]);
@@ -4077,7 +4109,6 @@ describe("LocalDockerBackend workspace GC", () => {
     expect(await backend.removeWorkspace(legacyVolume)).toEqual({
       outcome: "not_ours",
     });
-    // It used to be removed for the session its name derives from.
     expect(
       await backend.removeWorkspace(legacyVolume, { sessionId: legacySession }),
     ).toEqual({ outcome: "not_ours" });

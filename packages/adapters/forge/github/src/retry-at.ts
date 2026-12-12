@@ -26,8 +26,9 @@ export function rateLimitOf(
 /**
  * When a request GitHub refused for its rate limit may be sent again, read
  * from the refusal the throttling plugin let through: the primary limit's
- * reset, a secondary limit's `retry-after`, or GraphQL's RATE_LIMITED (an
- * answer of 200 the plugin throws). Null for any other failure.
+ * reset, a secondary limit's `retry-after` (a 403 that carries one is a
+ * secondary limit whatever its words), or GraphQL's RATE_LIMITED (an answer
+ * of 200 the plugin throws). Null for any other failure.
  */
 export function githubRetryAt(error: unknown, now: Date): Date | null {
   const failed = error as {
@@ -43,6 +44,7 @@ export function githubRetryAt(error: unknown, now: Date): Date | null {
   const throttled =
     failed?.status === 429 ||
     headers?.["x-ratelimit-remaining"] === "0" ||
+    (failed?.status === 403 && headers?.["retry-after"] !== undefined) ||
     (typeof failed?.message === "string" &&
       /\bsecondary rate\b/i.test(failed.message)) ||
     (Array.isArray(errors) &&
