@@ -111,16 +111,14 @@ export const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
 /**
  * Request body bytes the object store's exchanges together may hold, and as
  * many again model calls'; the other routes have their own room
- * (request-bodies.ts). Bun takes a body off the socket as fast as the client
- * sends it, read or not, so a body is held from the moment its request arrives,
- * waiting for a slot or not, until its exchange ends: the upstream answers from
- * its head, while the body may still be going out. Each request reserves its
- * declared length on arrival, and one that does not fit is answered at once,
- * before Bun has taken any of it: waiting would hold the same bytes. A chunked
- * body reserves as it arrives. The rooms are counted apart, so bundles going to
- * the object store (two of the largest fit) leave a model call its room. main
- * solves the three from the container's memory (bodyRoomsFor); this is the room
- * when no memory is set.
+ * (request-bodies.ts). Bun leaves a body on the socket until it is read, so a
+ * request holds no body bytes while it waits: it reserves its declared length
+ * once it has a slot, waiting its turn for room if need be, and holds it until
+ * its exchange ends, since the upstream answers from its head while the body
+ * may still be going out. A chunked body reserves its route's largest. The
+ * rooms are counted apart, so bundles going to the object store (two of the
+ * largest fit) leave a model call its room. main solves the three from the
+ * container's memory (bodyRoomsFor); this is the room when no memory is set.
  */
 export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
 /**

@@ -26,8 +26,8 @@ import {
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
 
-// The list's word for a session whose last turn a lost lease cut off
-// (94S-2261), and the filter and count the console's tabs read it by.
+// The list's word for a session whose last turn a lost lease cut off,
+// and the filter and count the console's tabs read it by.
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000c");
 const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };

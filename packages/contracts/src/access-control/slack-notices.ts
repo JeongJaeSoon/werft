@@ -178,6 +178,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   emergencyStop: "관리자가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
     "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
+  // Paused for heavy token use: a person's mention carries it on, unless its
+  // spend is past the session's limits; then whoever mentioned it first in
+  // that pause is told why, alone.
+  workPausedHeavyTokenUse: "토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요",
+  workPausedOverBudget:
+    "관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.",
   taskRepository:
     "고른 저장소는 이 에이전트가 쓸 수 없어서 작업을 시작하지 않았어요",
   // A message a conversation turn hands to an open task. The two
@@ -259,6 +265,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // To its starter alone, when the task's session could not open yet.
   proposalStartUnfinished:
     "지금은 시작을 마치지 못했어요. 잠시 뒤 다시 누르면 이어서 열어요",
+  // To its starter alone, when the reply it started with could not be read
+  // again for the task's first turn.
+  proposalStartWordsUnread:
+    "처음 답에 쓴 말을 다시 읽지 못해서, 그 말을 빼고 초안만으로 작업을 열었어요",
   // Once per notice in the thread of a session long unused, its {days} the
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
@@ -266,6 +276,17 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
   cleanupNoticeSession:
     "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+  // Once per deletion in the thread of a session the cleanup hides, for the
+  // first post there since: {time} the last moment it may be restored. It
+  // names nothing of the session, as anyone's post may bring it.
+  cleanupHiddenTask:
+    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 관리자가 되살릴 수 있어요.",
+  cleanupHiddenSession:
+    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 관리자가 되살릴 수 있어요.",
+  // Once per deletion in the thread of a deleted session put back as its
+  // restore days ran out, a push request or recovery decision still open.
+  cleanupDeferredTask: "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
+  cleanupDeferredSession: "이 세션은 정할 일이 남아 정리를 미뤘어요.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -403,6 +424,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     emergencyStop: "管理者がこのエージェントを停止しました",
     workPausedEmergencyStop:
       "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
+    workPausedHeavyTokenUse:
+      "トークンを多く使いました。続けるには一言残してください。",
+    workPausedOverBudget:
+      "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
     taskRepository:
       "選ばれたリポジトリはこのエージェントでは使えないため、作業を始めませんでした",
     routeConnect:
@@ -457,10 +482,20 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "今はこの提案を開始できません。しばらくしてからもう一度押してください",
     proposalStartUnfinished:
       "今は開始を完了できませんでした。しばらくしてからもう一度押すと、続きから開きます",
+    proposalStartWordsUnread:
+      "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
     cleanupNoticeTask:
       "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
       "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+    cleanupHiddenTask:
+      "この作業セッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
+    cleanupHiddenSession:
+      "このセッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
+    cleanupDeferredTask:
+      "この作業セッションには決めることが残っているため、整理を延期しました。",
+    cleanupDeferredSession:
+      "このセッションには決めることが残っているため、整理を延期しました。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -588,6 +623,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     emergencyStop: "An admin stopped this agent",
     workPausedEmergencyStop:
       "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
+    workPausedHeavyTokenUse:
+      "This work has used a lot of tokens. Reply here to keep going.",
+    workPausedOverBudget:
+      "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
     taskRepository:
       "The chosen repository isn't one this agent can use, so the task wasn't started",
     routeConnect:
@@ -642,10 +681,20 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This proposal can't start right now. Press again in a moment",
     proposalStartUnfinished:
       "Starting didn't finish just now. Press again in a moment to carry on",
+    proposalStartWordsUnread:
+      "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
     cleanupNoticeTask:
       "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
     cleanupNoticeSession:
       "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+    cleanupHiddenTask:
+      "This task session was deleted after going unused. An admin can restore it until {time}.",
+    cleanupHiddenSession:
+      "This session was deleted after going unused. An admin can restore it until {time}.",
+    cleanupDeferredTask:
+      "This task session still has something to decide, so its cleanup was put off.",
+    cleanupDeferredSession:
+      "This session still has something to decide, so its cleanup was put off.",
   },
 };
 
@@ -674,6 +723,7 @@ const NOTICE_FOR: Record<
   self_approval: "noRight",
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
+  cleaned_up: "outOfShare",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   last_admin: "noRight",
@@ -706,19 +756,28 @@ export type SlackNotice = {
   message: SlackNoticeMessage;
   /** What a message's `{count}` stands for. */
   count?: number;
+  /** What a message's `{time}` stands for, as a Slack date. */
+  time?: Date;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
 
-/** A notice's words in one language, its `{count}` filled in. */
+/** A notice's words in one language, its `{count}` and `{time}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count">,
+  notice: Pick<SlackNotice, "message" | "count" | "time">,
 ): string {
-  const text = SLACK_NOTICE_MESSAGES[locale][notice.message];
-  return notice.count === undefined
-    ? text
-    : text.replaceAll("{count}", String(notice.count));
+  let text: string = SLACK_NOTICE_MESSAGES[locale][notice.message];
+  if (notice.count !== undefined) {
+    text = text.replaceAll("{count}", String(notice.count));
+  }
+  if (notice.time !== undefined) {
+    if (Number.isNaN(notice.time.getTime())) {
+      throw new RangeError("time must be a valid date");
+    }
+    text = text.replaceAll("{time}", slackDateTime(notice.time));
+  }
+  return text;
 }
 
 /**

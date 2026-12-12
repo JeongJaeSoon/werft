@@ -25,20 +25,21 @@ export function untilEnded<T>(
 
 /**
  * What an admitted request may make Bun hold: its declared length, or for a
- * body sent chunked nothing yet, since it reserves as it arrives. An object
- * store body has to declare its length, since that length is what the
- * authorizer signs.
+ * body sent chunked the route's largest, taken whole at once: reserved as
+ * it arrived, half-read bodies could share a room out and each wait on the
+ * others. An object store body has to declare its length, since that length
+ * is what the authorizer signs.
  */
 export function bodyReservation(
   headers: Headers,
   purpose: EgressPurpose,
-): { bytes: number; chunked?: true } | { refused: 411 | 413 } {
+): { bytes: number } | { refused: 411 | 413 } {
   const cap =
     purpose === "object_store" ? MAX_OBJECT_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
   if (headers.has("transfer-encoding")) {
     return purpose === "object_store"
       ? { refused: 411 }
-      : { bytes: 0, chunked: true };
+      : { bytes: MAX_REQUEST_BODY_BYTES };
   }
   const declared = Number(headers.get("content-length") ?? "0");
   return Number.isSafeInteger(declared) && declared >= 0 && declared <= cap

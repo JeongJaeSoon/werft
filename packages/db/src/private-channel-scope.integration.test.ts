@@ -24,7 +24,7 @@ import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 /**
- * 94S-2001: sessions from private channels made before private_channel
+ * Sessions from private channels made before private_channel
  * existed are moved by the operator command, through the same store call a
  * conversion event makes.
  */

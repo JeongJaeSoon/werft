@@ -25,7 +25,7 @@ import {
 import { mapCodeAndText } from "./slack-presentation.ts";
 import { slackTextSections } from "./slack-sections.ts";
 
-// v1-b/G2: every post under the agent's name ends with the AI line while its
+// Every post under the agent's name ends with the AI line while its
 // conversation rollout is `on`, and is as before while it is not.
 
 // Whether each kind carries the line; a kind missing here fails the test.

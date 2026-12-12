@@ -29,7 +29,10 @@ import {
   finalizeCheckpoint,
   structuralBundleVerifier,
 } from "../testing/checkpoints.ts";
-import { createCheckpointCollector } from "./checkpoint-collector.ts";
+import {
+  createCheckpointCollector,
+  SESSION_ARCHIVE_PREFIX,
+} from "./checkpoint-collector.ts";
 import {
   createCheckpointService,
   manifestRefFor,
@@ -1486,6 +1489,128 @@ describe("finalize against transcript collection", () => {
       dryRun: false,
     });
     expect(await present(versionOf(dropped))).toBe(false);
+  });
+});
+
+describe("a session being purged", () => {
+  const other = "66666666-6666-4666-8666-666666666666";
+  const archivePrefix = `${SESSION_ARCHIVE_PREFIX}${sessionId}/`;
+
+  /** Three revisions, a file no manifest names, and a held archive chunk. */
+  async function filled() {
+    const part = await transcriptPart(0);
+    for (let revision = 0; revision < 3; revision += 1) {
+      await commit(revision, "attempt-a", [part]);
+    }
+    await upload(`${prefix}workspace/notes.md`, encode("no manifest\n"));
+    const chunk = await upload(
+      `${archivePrefix}events-1-2-0011223344556677.jsonl.gz`,
+      encode("archived\n"),
+    );
+    await objects.hold?.(chunk.key, chunk.version as string);
+    return (await objects.listVersions(prefix)).length;
+  }
+
+  test("loses every object under its prefix and its archived events, and no other session's", async () => {
+    const owned = await filled();
+    const theirs = [
+      await upload(
+        `${sessionObjectPrefix(other)}checkpoints/0000000000/attempt-z/p/manifest.json`,
+        encode("theirs\n"),
+      ),
+      await upload(
+        `${SESSION_ARCHIVE_PREFIX}${other}/events-1-2-8899aabbccddeeff.jsonl.gz`,
+        encode("their archive\n"),
+      ),
+      // Starts with the session's id, and is not under its prefix.
+      await upload(`sessions/${sessionId}-copy/notes.md`, encode("near\n")),
+      await upload("elsewhere/notes.md", encode("outside\n")),
+    ];
+
+    expect(await collector().purgeSession(sessionId)).toEqual({
+      archiveObjects: 1,
+      objects: owned,
+    });
+
+    expect(owned).toBeGreaterThan(9);
+    expect(await objects.listVersions(prefix)).toEqual([]);
+    expect(await objects.listVersions(archivePrefix)).toEqual([]);
+    for (const entry of theirs) {
+      expect(await present(versionOf(entry))).toBe(true);
+    }
+    // The pointer's own row too: nothing of the session is restored again.
+    expect([...session.collected].sort()).toEqual([0, 1, 2]);
+    expect([...session.purged].sort()).toEqual([0, 1, 2]);
+  });
+
+  test("stopped by a delete that failed, its rows stay counted, and the next call deletes the rest", async () => {
+    const owned = await filled();
+    const [refused] = await objects.listVersions(archivePrefix);
+    let failures = 1;
+    const failing = createCheckpointCollector({
+      codecs: { [runtime.engine]: codec },
+      collector: {
+        listVersions: (under) => objects.listVersions(under),
+        async purge(entry) {
+          if (entry.key === refused?.key && failures > 0) {
+            failures -= 1;
+            throw new Error("AccessDenied");
+          }
+          await objects.purge(entry);
+        },
+      },
+      objectProtection: "locked",
+      objects,
+      store: session.store,
+    });
+
+    await expect(failing.purgeSession(sessionId)).rejects.toThrow(
+      "AccessDenied",
+    );
+    // Marked before any object went, so a backup skips the rows; not marked
+    // purged, so their stored bytes stay counted until every delete worked.
+    expect([...session.collected].sort()).toEqual([0, 1, 2]);
+    expect([...session.purged]).toEqual([]);
+    expect(await objects.listVersions(archivePrefix)).toHaveLength(1);
+
+    const again = await failing.purgeSession(sessionId);
+
+    expect(again?.archiveObjects).toBe(1);
+    expect(again?.objects).toBeLessThan(owned);
+    expect(await objects.listVersions(prefix)).toEqual([]);
+    expect(await objects.listVersions(archivePrefix)).toEqual([]);
+    expect([...session.purged].sort()).toEqual([0, 1, 2]);
+    expect(await failing.purgeSession(sessionId)).toEqual({
+      archiveObjects: 0,
+      objects: 0,
+    });
+  });
+
+  test("with no checkpoint committed, loses what a worker left under its prefix", async () => {
+    const left = await upload(
+      `${prefix}checkpoints/0000000000/attempt-a/p/workspace.bundle`,
+      encode("never committed\n"),
+    );
+
+    expect(await collector().purgeSession(sessionId)).toEqual({
+      archiveObjects: 0,
+      objects: 1,
+    });
+
+    expect(await present(versionOf(left))).toBe(false);
+    expect([...session.collected]).toEqual([]);
+  });
+
+  test("an unversioned deployment's objects are left where they are, and no row is marked", async () => {
+    const owned = await filled();
+
+    expect(
+      await collector({ unversioned: true }).purgeSession(sessionId),
+    ).toBeNull();
+
+    expect(await objects.listVersions(prefix)).toHaveLength(owned);
+    expect(await objects.listVersions(archivePrefix)).toHaveLength(1);
+    expect([...session.collected]).toEqual([]);
   });
 });
 

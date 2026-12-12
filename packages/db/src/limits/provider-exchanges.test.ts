@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   admitsReservations,
   type BudgetChoice,
+  type CallNetwork,
+  chargeSettledUsage,
   type HeldSpend,
   PRICE_VERSION,
   type ProviderUsage,
-  priceSettledUsage,
   reservationCostUsd,
   reservationTokens,
 } from "@werft-ai/platform";
@@ -24,6 +26,7 @@ import {
   attempts,
   budgetAccounts,
   budgetReservations,
+  providerConnections,
   providerExchanges,
   providerUsage,
   sessions,
@@ -1329,7 +1332,11 @@ describe("a model nothing prices", () => {
 
   // A report priced as the gateway prices it, with what it was asked for.
   function settle(who: Owner, exchangeId: string, usage: ProviderUsage) {
-    const asked: { unmetered: boolean; requestModel: string | null }[] = [];
+    const asked: {
+      unmetered: boolean;
+      requestModel: string | null;
+      network: CallNetwork;
+    }[] = [];
     return createPostgresWorkerUnitOfWork(db)
       .recordProviderUsageAtomic({
         exchangeId,
@@ -1337,7 +1344,7 @@ describe("a model nothing prices", () => {
         usage,
         priceFor: (call) => {
           asked.push(call);
-          return priceSettledUsage(usage, call.requestModel);
+          return chargeSettledUsage(usage, call);
         },
         priceVersion: PRICE_VERSION,
       })
@@ -1574,7 +1581,9 @@ describe("a model nothing prices", () => {
     const spoofed = crypto.randomUUID();
     await ledger.open({ exchangeId: spoofed, ...who, reserve: UNPRICED });
     const { result, asked } = await settle(who, spoofed, used("gpt-5.5"));
-    expect(asked).toEqual([{ unmetered: false, requestModel: UNPRICED.model }]);
+    expect(asked).toEqual([
+      { unmetered: false, requestModel: UNPRICED.model, network: "public" },
+    ]);
     expect(result).toMatchObject({ outcome: "recorded", pricedBy: "unknown" });
     expect(await settled(spoofed)).toEqual([
       {
@@ -1612,7 +1621,9 @@ describe("a model nothing prices", () => {
     const exchangeId = crypto.randomUUID();
     await ledgerOf().release({ exchangeId, ...who, reserve: UNPRICED });
     const { asked } = await settle(who, exchangeId, used("gpt-5.5"));
-    expect(asked).toEqual([{ unmetered: false, requestModel: UNPRICED.model }]);
+    expect(asked).toEqual([
+      { unmetered: false, requestModel: UNPRICED.model, network: "public" },
+    ]);
   });
 
   test("a report that finds no exchange row of its own is priced by the model that answered alone", async () => {
@@ -1620,7 +1631,9 @@ describe("a model nothing prices", () => {
     // No open at all.
     const unopened = crypto.randomUUID();
     const none = await settle(who, unopened, used("gpt-5.5"));
-    expect(none.asked).toEqual([{ unmetered: false, requestModel: null }]);
+    expect(none.asked).toEqual([
+      { unmetered: false, requestModel: null, network: "public" },
+    ]);
     expect(await settled(unopened)).toEqual([
       {
         model: "gpt-5.5",
@@ -1635,7 +1648,9 @@ describe("a model nothing prices", () => {
     const foreign = crypto.randomUUID();
     await ledgerOf().open({ exchangeId: foreign, ...other, reserve: UNPRICED });
     const theirs = await settle(who, foreign, used("gpt-5.5"));
-    expect(theirs.asked).toEqual([{ unmetered: false, requestModel: null }]);
+    expect(theirs.asked).toEqual([
+      { unmetered: false, requestModel: null, network: "public" },
+    ]);
     expect(theirs.result).toMatchObject({ ledgerForeignRow: true });
   });
 
@@ -1658,6 +1673,241 @@ describe("a model nothing prices", () => {
     expect((await settle(who, moved, USED)).result).toMatchObject({
       outcome: "recorded",
       reservedWithPriceVersion: "litellm@an-older-release/r1",
+    });
+  });
+
+  describe("by the network of the session's connection", () => {
+    // A million input and a hundred thousand output tokens: $2 + $1 on
+    // claude-sonnet-5, $5 + $2.50 on claude-opus-5.
+    const answer = (model: string): ProviderUsage => ({
+      ...RESERVE,
+      model,
+      inputTokens: 1_000_000,
+      outputTokens: 100_000,
+      inferenceGeo: "global",
+      estimated: false,
+    });
+    const asking = (model: string): ProviderUsage => ({ ...RESERVE, model });
+    const RELAY = "http://litellm:4000";
+
+    // A session on a connection row as the settings store keeps it.
+    async function on(connection: {
+      network: "public" | "private" | null;
+      endpoint: string;
+      billing?: "none" | "per_token";
+    }): Promise<Owner> {
+      const who = await owner();
+      const id = `conn-${crypto.randomUUID()}`;
+      await db.insert(providerConnections).values({
+        id,
+        definition: {
+          kind: "litellm",
+          endpoint: connection.endpoint,
+          auth: { kind: "api_key", stored: `connection:${id}` },
+          ...(connection.billing === undefined
+            ? {}
+            : { billing: connection.billing }),
+        },
+        credentialSource: "stored",
+        origin: "console",
+        network: connection.network,
+      });
+      const digest = createHash("sha256").update(id).digest("hex");
+      await db
+        .update(sessions)
+        .set({
+          runtimeSpec: { connection: { id } },
+          specSource: {},
+          specSourceDigest: digest,
+          specDigest: digest,
+          // As the session was accepted on it.
+          unmetered: connection.billing === "none",
+        })
+        .where(eq(sessions.id, who.sessionId));
+      return who;
+    }
+    const inside = () => on({ network: "private", endpoint: RELAY });
+    const outside = () =>
+      on({ network: "public", endpoint: "https://llm.example.com" });
+
+    // Opened under a $25 limit, then reported with `used`.
+    async function called(who: Owner, asked: string, used: string) {
+      const exchangeId = crypto.randomUUID();
+      const opened = await createProviderExchangeLedger(db, {
+        admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+      }).open({ exchangeId, ...who, reserve: asking(asked) });
+      const [row] = await db
+        .select({ pricedBy: providerExchanges.pricedBy })
+        .from(providerExchanges)
+        .where(eq(providerExchanges.exchangeId, exchangeId));
+      const reported =
+        opened.outcome === "created"
+          ? (await settle(who, exchangeId, answer(used))).result
+          : null;
+      const [usage] = await settled(exchangeId);
+      const [session] = await db
+        .select({ costUsd: sessions.costUsd })
+        .from(sessions)
+        .where(eq(sessions.id, who.sessionId));
+      return {
+        opened: opened.outcome,
+        reservedBy: row?.pricedBy,
+        reported,
+        priceUnknown: usage?.priceUnknown,
+        sessionCostUsd: session?.costUsd,
+      };
+    }
+    const nextOpen = async (who: Owner, model = "claude-sonnet-5") =>
+      metered().open({
+        exchangeId: crypto.randomUUID(),
+        ...who,
+        reserve: asking(model),
+      });
+
+    test("a priced model called through a relay inside the operator's network is charged its price", async () => {
+      expect(
+        await called(await inside(), "claude-sonnet-5", "claude-sonnet-5"),
+      ).toEqual({
+        opened: "created",
+        reservedBy: "table",
+        reported: { outcome: "recorded", costUsd: 3, pricedBy: "table" },
+        priceUnknown: false,
+        sessionCostUsd: 3,
+      });
+    });
+
+    test("an alias the relay is asked for is charged as the priced model that answered", async () => {
+      const who = await inside();
+      expect(await called(who, "fast", "claude-sonnet-5")).toEqual({
+        opened: "created",
+        // Nothing prices the alias, so the open holds no amount.
+        reservedBy: "unmetered",
+        reported: { outcome: "recorded", costUsd: 3, pricedBy: "table" },
+        priceUnknown: false,
+        sessionCostUsd: 3,
+      });
+      expect(await nextOpen(who)).toEqual({ outcome: "created" });
+    });
+
+    test("an alias the relay answers with is charged as the priced model asked for", async () => {
+      expect(
+        await called(
+          await inside(),
+          "claude-sonnet-5",
+          "sonnet-internal-build7",
+        ),
+      ).toEqual({
+        opened: "created",
+        reservedBy: "table",
+        reported: { outcome: "recorded", costUsd: 3, pricedBy: "table" },
+        priceUnknown: false,
+        sessionCostUsd: 3,
+      });
+    });
+
+    test("two priced names are charged the dearer, inside the operator's network or not", async () => {
+      for (const who of [await inside(), await outside()]) {
+        expect(await called(who, "claude-opus-5", "claude-sonnet-5")).toEqual({
+          opened: "created",
+          reservedBy: "table",
+          reported: { outcome: "recorded", costUsd: 7.5, pricedBy: "table" },
+          priceUnknown: false,
+          sessionCostUsd: 7.5,
+        });
+      }
+    });
+
+    test("no priced name costs nothing inside the operator's network, and the next call opens", async () => {
+      const who = await inside();
+      expect(
+        await called(
+          who,
+          "qwen3-coder-nothing-prices",
+          "qwen3-coder-nothing-prices:latest",
+        ),
+      ).toEqual({
+        opened: "created",
+        reservedBy: "unmetered",
+        reported: { outcome: "recorded", costUsd: 0, pricedBy: "unmetered" },
+        priceUnknown: false,
+        sessionCostUsd: 0,
+      });
+      expect(await nextOpen(who, "qwen3-coder-nothing-prices")).toEqual({
+        outcome: "created",
+      });
+    });
+
+    test("on a public endpoint a model nothing prices is refused before the call, and nothing is held", async () => {
+      const who = await outside();
+      expect(await nextOpen(who, "qwen3-coder-nothing-prices")).toEqual(
+        REFUSED,
+      );
+      expect(await rows()).toEqual([]);
+    });
+
+    test("on a public endpoint an answer under a name nothing prices leaves the call unpriced, and the next is refused", async () => {
+      const who = await outside();
+      expect(
+        await called(who, "claude-sonnet-5", "sonnet-internal-build7"),
+      ).toEqual({
+        opened: "created",
+        reservedBy: "table",
+        reported: { outcome: "recorded", costUsd: 0, pricedBy: "unknown" },
+        priceUnknown: true,
+        sessionCostUsd: 0,
+      });
+      expect(await nextOpen(who)).toEqual(REFUSED);
+    });
+
+    test("a connection that declared billing: none still charges nothing, a priced model included", async () => {
+      const who = await on({
+        network: "private",
+        endpoint: RELAY,
+        billing: "none",
+      });
+      expect(await called(who, "claude-sonnet-5", "claude-sonnet-5")).toEqual({
+        opened: "created",
+        reservedBy: "unmetered",
+        reported: { outcome: "recorded", costUsd: 0, pricedBy: "unmetered" },
+        priceUnknown: false,
+        sessionCostUsd: 0,
+      });
+    });
+
+    test("an older per_token connection with no network stored is inside the operator's network by its host, and a model nothing prices there costs nothing", async () => {
+      const who = await on({
+        network: null,
+        endpoint: "http://ollama.internal:11434",
+        billing: "per_token",
+      });
+      expect(
+        await called(
+          who,
+          "qwen3-coder-nothing-prices",
+          "qwen3-coder-nothing-prices",
+        ),
+      ).toEqual({
+        opened: "created",
+        reservedBy: "unmetered",
+        reported: { outcome: "recorded", costUsd: 0, pricedBy: "unmetered" },
+        priceUnknown: false,
+        sessionCostUsd: 0,
+      });
+    });
+
+    test("an answer an older image marked as of unknown price refuses no call inside the operator's network", async () => {
+      const who = await inside();
+      const exchangeId = crypto.randomUUID();
+      await ledgerOf().open({ exchangeId, ...who, reserve: RESERVE });
+      // Priced as an older image priced every connection.
+      await createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
+        exchangeId,
+        ...who,
+        usage: answer("qwen3-coder-nothing-prices"),
+        priceFor: () => ({ costUsd: 0, pricedBy: "unknown" }),
+      });
+      expect(await settled(exchangeId)).toMatchObject([{ priceUnknown: true }]);
+      expect(await nextOpen(who)).toEqual({ outcome: "created" });
     });
   });
 });

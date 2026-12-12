@@ -9,7 +9,7 @@ import {
 import type { ProxyLogger } from "./logger.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
-import { BodyCrowdedError, BodyTooLargeError } from "./request-bodies.ts";
+import { BodyTooLargeError } from "./request-bodies.ts";
 
 /** The answers the credential routes give in place of an upstream's. */
 export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
@@ -58,28 +58,33 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     return response;
   }
 
+  /**
+   * A body larger than its whole room, which an operator set under the
+   * route's largest body: no wait lets it in.
+   */
   function crowded(purpose: EgressPurpose, fields: Record<string, unknown>) {
     logger.warn("Credential exchange answered 503: body bytes in flight", {
       purpose,
       ...fields,
     });
-    const answer = retryLater(purpose, "too many request bytes in flight");
-    // Given up unread or half read: the rest of the body may still be on its
-    // way, and a request sent after it would be read as its remainder.
+    return unread(retryLater(purpose, "too many request bytes in flight"));
+  }
+
+  // Given up unread: the body is still on its way, and a request sent after
+  // it would be read as its remainder.
+  function unread(answer: Response): Response {
     answer.headers.set("connection", "close");
     return answer;
   }
 
-  /** The answer to a body given up for its own size or for its room's. */
+  /** The answer to a body given up for its own size. */
   function bodyRefused(
     error: unknown,
     purpose: EgressPurpose,
-    fields: Record<string, unknown>,
   ): Response | null {
-    if (error instanceof BodyTooLargeError) {
-      return reply(413, "request body too large", purpose);
-    }
-    return error instanceof BodyCrowdedError ? crowded(purpose, fields) : null;
+    return error instanceof BodyTooLargeError
+      ? reply(413, "request body too large", purpose)
+      : null;
   }
 
   function builtinUnavailable(): Response {
@@ -136,6 +141,7 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     undecidedReply,
     stalledReply,
     crowded,
+    unread,
     bodyRefused,
     builtinUnavailable,
     budgetExceededReply,

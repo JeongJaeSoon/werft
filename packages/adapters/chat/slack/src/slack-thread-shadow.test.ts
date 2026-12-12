@@ -117,6 +117,7 @@ async function run(
     // No unasked turn answered the reply.
     boundReplies: {
       stoppedWork: async () => null,
+      hiddenWork: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],

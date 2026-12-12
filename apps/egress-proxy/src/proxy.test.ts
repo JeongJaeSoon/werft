@@ -1755,26 +1755,38 @@ describe("egress proxy", () => {
       }
     });
 
-    test("waiting connections are held to the same counts, and past them the 503 is at once", async () => {
+    test("however many of one client's connections wait past its count, none is refused: each is served once a slot of its own frees", async () => {
       const server = await waitingProxy({
         maxConnectionsPerClient: 1,
       });
       try {
         const first = await connect(server.port);
+        // Past the old refusal: as many waiting as may be open, and one more.
         const second = await connect(server.port);
+        second.send(get("/second"));
+        await Bun.sleep(20);
         const third = await connect(server.port);
-        expect(await third.waitFor("503", 2_000)).toContain("this client");
-        expect(second.text()).toBe("");
-        for (const one of [first, second, third]) one.close();
+        third.send(get("/third"));
+        await Bun.sleep(100);
+        expect([second.text(), third.text()]).toEqual(["", ""]);
+        first.close();
+        expect(await second.waitFor("upstream /second")).toContain(
+          "HTTP/1.1 200",
+        );
+        // The second's answer closed its connection, and its slot with it.
+        expect(await third.waitFor("upstream /third")).toContain(
+          "HTTP/1.1 200",
+        );
+        for (const one of [second, third]) one.close();
       } finally {
         server.stop();
       }
     });
 
-    test("a client that hangs up while it waits on its own count gives that place back at once", async () => {
-      // One may wait per client: were the quitter's place still held, the
-      // next would be refused at once rather than wait.
-      const server = await waitingProxy({ maxConnectionsPerClient: 1 });
+    test("a connection that hangs up while it waits gives its place in the waiting back at once", async () => {
+      // One may wait in all: were the quitter's place still held, the next
+      // would be refused at once rather than wait.
+      const server = await waitingProxy({ maxConnections: 1 });
       try {
         const first = await connect(server.port);
         const quitter = await connect(server.port);
@@ -1793,26 +1805,32 @@ describe("egress proxy", () => {
       }
     });
 
-    test("one client's waiting does not hold back another client", async () => {
+    test("a client holding its count with sixty-four more waiting does not hold back another client", async () => {
       const server = await waitingProxy({
         hostname: "::",
         maxConnectionsPerClient: 1,
       });
       try {
         const mine = await connect(server.port);
-        const mineWaiting = await connect(server.port);
-        mineWaiting.send(get("/mine"));
+        const mineWaiting: Conversation[] = [];
+        for (let n = 0; n < 64; n += 1) {
+          const one = await connect(server.port);
+          one.send(get(`/mine-${n}`));
+          mineWaiting.push(one);
+        }
         const theirs = await connect(server.port, 0, "::1");
         theirs.send(get("/theirs"));
         expect(await theirs.waitFor("upstream /theirs")).toContain(
           "HTTP/1.1 200",
         );
-        expect(mineWaiting.text()).toBe("");
-        for (const one of [mine, mineWaiting, theirs]) one.close();
+        expect(mineWaiting.map((one) => one.text())).toEqual(
+          mineWaiting.map(() => ""),
+        );
+        for (const one of [mine, ...mineWaiting, theirs]) one.close();
       } finally {
         server.stop();
       }
-    });
+    }, 20_000);
 
     test("freed slots go to the waiting clients in turn, not in arrival order alone", async () => {
       const server = await waitingProxy({
@@ -2124,7 +2142,7 @@ describe("egress proxy", () => {
       }
     });
 
-    test("calls to the gateway are counted per client too: one past the count waits, and one past as many waiting is refused at once", async () => {
+    test("calls to the gateway are counted per client too: those past the count wait, however many, and are served in turn", async () => {
       const server = await gatewayProxy({ maxConnectionsPerClient: 1 });
       try {
         const first = await connect(server.port);
@@ -2138,13 +2156,71 @@ describe("egress proxy", () => {
         expect(second.text()).toBe("");
         const third = await connect(server.port);
         third.send(call("/internal/worker/release"));
-        expect(await third.waitFor("503", 2_000)).toContain("this client");
+        await Bun.sleep(100);
+        expect(third.text()).toBe("");
         first.close();
         expect(
           await second.waitFor("upstream /internal/worker/finalize"),
         ).toContain("HTTP/1.1 200");
-        expect(server.stood().control.connections).toBe(1);
+        expect(
+          await third.waitFor("upstream /internal/worker/release"),
+        ).toContain("HTTP/1.1 200");
+        expect(server.stood().control.connections).toBe(2);
         for (const one of [second, third]) one.close();
+      } finally {
+        server.stop();
+      }
+    });
+
+    test("the gateway's line lets as many wait in all as the work line may open, and one past that is refused at once", async () => {
+      const server = await gatewayProxy({
+        maxConnections: 1,
+        maxConnectionsPerClient: 1,
+      });
+      try {
+        const first = await connect(server.port);
+        first.send(
+          call("/internal/worker/heartbeat", "connection: keep-alive"),
+        );
+        await first.waitFor("upstream /internal/worker/heartbeat");
+        const second = await connect(server.port);
+        second.send(call("/internal/worker/finalize"));
+        await Bun.sleep(100);
+        expect(second.text()).toBe("");
+        const past = await connect(server.port);
+        past.send(call("/internal/worker/release"));
+        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        first.close();
+        expect(
+          await second.waitFor("upstream /internal/worker/finalize"),
+        ).toContain("HTTP/1.1 200");
+        for (const one of [second, past]) one.close();
+      } finally {
+        server.stop();
+      }
+    });
+
+    test("the gateway's line waits in the work line's wait room: with work filling it, a call past its client's count is refused at once", async () => {
+      const server = await gatewayProxy({
+        maxConnections: 1,
+        maxConnectionsPerClient: 1,
+      });
+      try {
+        const holder = await connect(server.port);
+        const waiting = await connect(server.port);
+        waiting.send(work("/waits"));
+        await Bun.sleep(50);
+        const first = await connect(server.port);
+        first.send(
+          call("/internal/worker/heartbeat", "connection: keep-alive"),
+        );
+        await first.waitFor("upstream /internal/worker/heartbeat");
+        const past = await connect(server.port);
+        past.send(call("/internal/worker/finalize"));
+        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        holder.close();
+        expect(await waiting.waitFor("other /waits")).toContain("HTTP/1.1 200");
+        for (const one of [waiting, first, past]) one.close();
       } finally {
         server.stop();
       }

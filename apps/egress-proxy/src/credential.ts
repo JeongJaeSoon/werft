@@ -1,6 +1,6 @@
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
+import { createAdmission, type WaitRoom } from "./admission.ts";
 import { tracked } from "./answer-body.ts";
 import {
   arrivingBody,
@@ -29,7 +29,6 @@ import {
   LEDGER_TIMEOUT_MS,
   MAX_ERROR_BODY_BYTES,
   MAX_OBJECT_BODY_BYTES,
-  MAX_REQUEST_BODY_BYTES,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
   REFUSAL_EXCERPT_CHARS,
@@ -80,10 +79,12 @@ import {
   routeOf,
 } from "./credential-route.ts";
 import { createExchangeLine } from "./exchange-line.ts";
+import { waitTurn } from "./exchange-wait.ts";
 import { outsideLimits } from "./granted-request.ts";
 import { hostKey } from "./host-key.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
+import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
 import {
   createOwnAddressesHandler,
   OWN_ADDRESSES_PATH,
@@ -130,10 +131,15 @@ import {
   lineWait,
   PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
+  RECEIPT_ID,
+  receiptOf,
+  refusalBody,
+  refusalOf,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
   UNREACHABLE,
   type Undecided,
+  unanswerableOf,
   undecidedOf,
   waitingHeaders,
   withErrorType,
@@ -145,6 +151,7 @@ import { REDACTED, sanitizeText } from "./redaction.ts";
 import {
   type BodyRoom,
   BodyStalledError,
+  bodyRoomOf,
   createHeldBodies,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
   readWhole,
@@ -294,11 +301,21 @@ export type CredentialProxyOptions = {
    */
   exchangeDeadline?: (timeoutMs: number) => AbortSignal;
   hostname?: string;
+  /**
+   * Bun's idle clock, in seconds, where nothing else sets it: before a
+   * request is authorized, and after an answer. 30 when unset.
+   */
+  idleSeconds?: number;
   logger?: ProxyLogger;
   maxExchanges?: number;
   maxExchangesPerClient?: number;
-  /** How long an exchange that is no model call waits for a slot. */
-  admissionWaitMs?: number;
+  /**
+   * Where exchanges waiting past their client's count are counted, from all
+   * clients: once it is full the next is answered 503 at once. Each holds a
+   * file descriptor, so main gives the forward proxy's room; unset, a room
+   * of the forward proxy's share (open-files.ts).
+   */
+  waitRoom?: number | WaitRoom;
   /** Rooms in bytes, as main solves them from the container's memory. */
   bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
@@ -328,7 +345,10 @@ export type CredentialProxyOptions = {
    * also how long any request's body may stop arriving.
    */
   undecidedHold?: { ms?: number; backoffMs?: readonly number[] };
-  /** How long a call is held for its turn, by grade (LINE_HOLD_MS). */
+  /**
+   * How long a call is held for its turn, by grade (LINE_HOLD_MS); any
+   * exchange waits as long for its slot and its body's room.
+   */
   lineHoldMs?: Readonly<Record<LineGrade, number>> & { conversation?: number };
   /** Roots for https upstreams; tests name a private CA. */
   upstreamCa?: string;
@@ -351,22 +371,12 @@ type Refused = {
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
   unreachable?: { reasonCode: string; retryAfterSeconds?: number };
+  unanswerable?: string;
 };
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
   | Refused
   | Undecided;
-
-const RECEIPT_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-function receiptOf(body: unknown): string | null {
-  if (typeof body !== "object" || body === null) return null;
-  const { receipt_id } = body as { receipt_id?: unknown };
-  return typeof receipt_id === "string" && RECEIPT_ID.test(receipt_id)
-    ? receipt_id
-    : null;
-}
 
 type PackagesOff = { agentId: string | null; cause: string | null };
 
@@ -407,16 +417,18 @@ export function startCredentialProxy(
   const turnLine = createExchangeLine({
     slots: options.maxExchanges ?? DEFAULT_MAX_EXCHANGES,
     holdMs: { ...LINE_HOLD_MS, ...options.lineHoldMs },
-    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
   // One client's count, ahead of the line; the line holds the count in all.
-  // No wait is set: an exchange past it stands until one of its client's
-  // own ends or it hangs up, as the forward proxy's connections do.
+  // An exchange past it waits until one of its client's own ends, its wait
+  // in the line ends, or it hangs up. No one client's waiting is turned
+  // away; only the wait room in all is, as the forward proxy's is.
   const clientSlots = createAdmission({
     total: Number.POSITIVE_INFINITY,
     perClient:
       options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
+    waitRoom: options.waitRoom ?? connectionsFor(openFileLimitAtStart()),
   });
+  const idleSeconds = options.idleSeconds ?? UNAUTHORIZED_IDLE_SECONDS;
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
@@ -450,12 +462,13 @@ export function startCredentialProxy(
     allowPrivate: [],
   };
   const releaseTimes = new ReleaseTimes();
-  const reserveBody = createHeldBodies({
+  const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
     called: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
     other: DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
     ...options.bodyRooms,
-  });
+  };
+  const reserveBody = createHeldBodies(bodyRooms);
 
   const {
     reply,
@@ -463,6 +476,7 @@ export function startCredentialProxy(
     undecidedReply,
     stalledReply,
     crowded,
+    unread,
     bodyRefused,
     builtinUnavailable,
     budgetExceededReply,
@@ -520,10 +534,7 @@ export function startCredentialProxy(
     if (response.status !== 200) {
       // Its reasons stay with it: the worker learns only that it was refused,
       // and whether the session's budget is spent, which its turn reports.
-      const refusal: unknown =
-        response.status === 403 || response.status === 503
-          ? await response.json().catch(() => null)
-          : await response.body?.cancel();
+      const refusal = await refusalBody(response);
       if (response.status === 503 && isUndecided(refusal)) {
         const undecided = undecidedOf(refusal, response.headers);
         // A call told to wait its turn is decided; each ask of it says so.
@@ -535,6 +546,8 @@ export function startCredentialProxy(
         });
         return undecided;
       }
+      const unanswerable = unanswerableOf(response.status, refusal);
+      if (unanswerable) return { kind: "refused", status: 503, unanswerable };
       const status = [401, 403, 409].includes(response.status)
         ? response.status
         : 503;
@@ -669,7 +682,7 @@ export function startCredentialProxy(
           signal,
         ]),
       });
-      const answer: unknown = await response.json().catch(() => null);
+      const answer = refusalOf(await response.json().catch(() => null));
       const state =
         typeof answer === "object" && answer !== null
           ? (answer as { state?: unknown }).state
@@ -1021,7 +1034,7 @@ export function startCredentialProxy(
       }
     } catch (error) {
       await (wroteNothing(error) ? ledger?.release() : ledger?.cut());
-      const refused = bodyRefused(error, route.purpose, fields);
+      const refused = bodyRefused(error, route.purpose);
       if (refused !== null) return refused;
       if (error instanceof RefusedAtConnection) {
         return refusedPrivate(error.verdict, fields, route.purpose);
@@ -1337,12 +1350,12 @@ export function startCredentialProxy(
       (response.status === 401 || response.status === 403)
     ) {
       const excerpt = text?.slice(0, REFUSAL_EXCERPT_CHARS) ?? "";
-      // Said here rather than left to the logger, which would replace a
-      // secret-shaped excerpt with a bare [REDACTED] and no reason.
+      // Said here rather than left to the logger, which would replace what
+      // is secret-shaped in the excerpt with [REDACTED] and no reason.
+      const masked = sanitizeText(excerpt).includes(REDACTED);
       const withheld = conversationCall
         ? "conversation_call"
-        : (unsafe ??
-          (sanitizeText(excerpt) === REDACTED ? "redacted_pattern" : null));
+        : (unsafe ?? (masked ? "redacted_pattern" : null));
       logger.warn("Provider upstream refused the credential route", {
         ...fields,
         status: response.status,
@@ -1384,7 +1397,7 @@ export function startCredentialProxy(
   const server: Server<undefined> = Bun.serve({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port ?? DEFAULT_CREDENTIAL_PORT,
-    idleTimeout: UNAUTHORIZED_IDLE_SECONDS,
+    idleTimeout: idleSeconds,
     // The object store's cap; the other routes hold to their own below.
     maxRequestBodySize: MAX_OBJECT_BODY_BYTES,
     async fetch(request, server) {
@@ -1436,74 +1449,44 @@ export function startCredentialProxy(
         );
       }
       const client = server.requestIP(request)?.address ?? "unknown";
-      // Reserved before any wait: Bun takes the body off the socket while
-      // the request waits for a slot, so a waiting body is held too, and a
-      // wait would save none of it. The one answer no turn is waited for.
-      const bodyHeld = reserveBody(reservation.bytes, route.purpose);
-      if (bodyHeld === null) {
+      if (reservation.bytes > bodyRooms[bodyRoomOf(route.purpose)]) {
         return crowded(route.purpose, { client, bytes: reservation.bytes });
       }
       const reading = new AbortController();
-      // A chunked body is read from arrival, reserving what comes: the
-      // route's whole cap reserved would crowd out others for bytes never
-      // sent. A body given up while it waits for a slot ends the wait.
-      const cut = new AbortController();
-      const early = reservation.chunked
-        ? readWhole(
-            request.body,
-            AbortSignal.any([request.signal, reading.signal]),
-            MAX_REQUEST_BODY_BYTES,
-            holdMs,
-            bodyHeld,
-          )
-        : undefined;
-      early?.catch((error) => cut.abort(error));
-      const place = turnLine.place(
-        token,
-        route.purpose === "provider" && route.path === "/v1/messages",
+      const place = turnLine.place(token);
+      // Nothing asked, sent or read before the wait ends, at the place's end
+      // at the latest: the idle clock is off until a second past it.
+      const waitS = (turnLine.waitEndsAt(place) - performance.now()) / 1_000;
+      server.timeout(request, Math.ceil(waitS) + 1);
+      const turn = await waitTurn(
+        { clientSlots, turnLine, reserveBody },
+        { client, place, bytes: reservation.bytes, purpose: route.purpose },
+        request.signal,
       );
-      // No authorizer ask and nothing upstream before a slot. The line ends
-      // the wait itself, so the idle clock is off for it.
-      server.timeout(request, 0);
-      const waits = AbortSignal.any([request.signal, cut.signal]);
-      const ownSlot = await clientSlots.admit(client, waits);
-      const admitted =
-        ownSlot === null ? null : await turnLine.enter(place, waits);
-      if (admitted === null) {
-        ownSlot?.();
-        bodyHeld.release();
-        reading.abort(new Error("exchange ended"));
-        const fields = { purpose: route.purpose, client };
-        if (cut.signal.reason instanceof BodyStalledError) {
-          return stalledReply(route.purpose, fields);
-        }
-        const refused = bodyRefused(cut.signal.reason, route.purpose, fields);
-        if (refused !== null) return refused;
-        if (ownSlot === null) {
-          logger.warn("Refusing a credential exchange over the cap", {
-            client,
-            waited_ms: Math.round(performance.now() - place.arrivedAt),
-          });
-          return reply(
-            503,
-            "too many exchanges from this client",
-            route.purpose,
-          );
-        }
-        if (!request.signal.aborted) {
+      if (turn === "wait_room") {
+        logger.warn("Credential exchange past the wait room", { client });
+        return unread(
+          retryLater(route.purpose, "proxy is at its connection limit"),
+        );
+      }
+      if (typeof turn === "string") {
+        if (turn !== "gone") {
           logger.warn("Credential route wait ended", {
-            ended: "line",
+            ended: turn,
+            room: turn === "body_room" ? bodyRoomOf(route.purpose) : undefined,
             grade: place.grade,
             client,
             waited_ms: Math.round(performance.now() - place.arrivedAt),
           });
         }
-        return retryLater(
+        const answer = retryLater(
           route.purpose,
           "no slot came free while the exchange waited its turn; retry in a few seconds",
         );
+        server.timeout(request, idleSeconds);
+        return turn === "body_room" ? unread(answer) : answer;
       }
-      server.timeout(request, UNAUTHORIZED_IDLE_SECONDS);
+      server.timeout(request, idleSeconds);
       const revocation = new AbortController();
       // Aborted with the `BodyStalledError` once the body stopped arriving.
       const bodyStall = new AbortController();
@@ -1533,9 +1516,7 @@ export function startCredentialProxy(
         clearTimeout(regrant);
         ends.removeEventListener("abort", hungUp);
         reading.abort(new Error("exchange ended"));
-        bodyHeld.release();
-        admitted();
-        ownSlot?.();
+        turn.release();
       };
       ends.addEventListener("abort", hungUp);
       // Not once the upstream has answered: nothing waits on the rest of the
@@ -1543,20 +1524,16 @@ export function startCredentialProxy(
       const stalled = (error: BodyStalledError) => {
         if (!answered) bodyStall.abort(error);
       };
-      // Read from admission on, so what Bun takes off the socket moves into
-      // the reservation rather than piling up beside it while the
-      // authorizer is asked, and so the body's silence is timed from the
-      // request's admission, not counting its wait for a slot: whole for the
-      // routes that send it whole, into a stream for the object store. A
-      // chunked body, read since its arrival, now ends with the exchange.
+      // Read from admission on, while the authorizer is asked, so the body's
+      // silence is timed from the request's admission, not counting its
+      // wait for a slot and room: whole for the routes that send it whole,
+      // into a stream for the object store.
       ends.addEventListener("abort", () => reading.abort(ends.reason));
       const arriving = AbortSignal.any([ends, reading.signal]);
       let whole =
         route.purpose === "object_store"
           ? null
-          : early !== undefined
-            ? Promise.resolve(early)
-            : readWhole(request.body, arriving, reservation.bytes, holdMs);
+          : readWhole(request.body, arriving, reservation.bytes, holdMs);
       whole?.catch((error) => {
         if (error instanceof BodyStalledError) stalled(error);
       });
@@ -1704,8 +1681,9 @@ export function startCredentialProxy(
             }
             return undecidedReply(route.purpose, answer);
           }
-          const { unreachable } = answer;
+          const { unreachable, unanswerable } = answer;
           if (unreachable) return undecidedReply(route.purpose, unreachable);
+          if (unanswerable) return reply(503, unanswerable, route.purpose);
           if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
           }
@@ -1747,10 +1725,7 @@ export function startCredentialProxy(
           lineGradeOf(authorized) === null
         ) {
           // Silent for the whole hold, so the idle clock is moved past it.
-          server.timeout(
-            request,
-            UNAUTHORIZED_IDLE_SECONDS + Math.ceil(holdMs / 1000),
-          );
+          server.timeout(request, idleSeconds + Math.ceil(holdMs / 1000));
           authorized = await Promise.race([
             // The first ask is part of the hold, not ahead of it.
             decidedWithin(
@@ -1952,7 +1927,7 @@ export function startCredentialProxy(
         });
       } catch (error) {
         release();
-        const refused = bodyRefused(error, route.purpose, { client });
+        const refused = bodyRefused(error, route.purpose);
         if (refused !== null) return refused;
         if (bodyStall.signal.aborted) {
           return stalledReply(route.purpose, {
