@@ -10,6 +10,7 @@ import {
 import { createNeutralizer } from "@werft-ai/platform";
 import { installedEventCodecs } from "@werft-ai/runtime-codecs";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerTurnToolCallRoutes } from "./turn-tool-calls.ts";
 
 const createApiApp = recordRouteErrors(
@@ -18,7 +19,7 @@ const createApiApp = recordRouteErrors(
 
 const SESSION = crypto.randomUUID();
 const HIDDEN = crypto.randomUUID();
-const headers = { "X-Owner-Id": "owner-a" };
+const headers = { Authorization: bearerFor("owner-a") };
 const neutralize = createNeutralizer(installedEventCodecs);
 
 // What the Claude adapter's mapper publishes, stored as is and read back
@@ -121,7 +122,6 @@ const frames: SseEvent[] = claude.map(([event, data, second], index) => {
 });
 
 const app = createApiApp({
-  authMode: "none",
   registerRoutes: (router) =>
     registerTurnToolCallRoutes(router, {
       authorization: {

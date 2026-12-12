@@ -51,9 +51,15 @@ const principal = {
   authRevision: 0,
 } as const;
 
-function build(telemetry: ClaimTelemetrySource | undefined) {
+type Attribution = Parameters<typeof createWorkerGateway>[0]["attribution"];
+
+function build(
+  telemetry: ClaimTelemetrySource | undefined,
+  bound = binding,
+  attribution?: Attribution,
+) {
   const work = {
-    claimAtomic: async () => ({ outcome: "claimed", binding }),
+    claimAtomic: async () => ({ outcome: "claimed", binding: bound }),
     nextInputAtomic: async (input: { now: Date }) => ({
       outcome: "ok",
       leaseExpiresAt: new Date(input.now.getTime() + 30_000),
@@ -74,6 +80,7 @@ function build(telemetry: ClaimTelemetrySource | undefined) {
     pending: {} as unknown as WorkerPendingStore,
     checkpoints: acceptAllCheckpoints,
     ...(telemetry === undefined ? {} : { telemetry }),
+    ...(attribution === undefined ? {} : { attribution }),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -82,8 +89,12 @@ function build(telemetry: ClaimTelemetrySource | undefined) {
   });
 }
 
-function claim(telemetry: ClaimTelemetrySource | undefined) {
-  return build(telemetry).bootstrapClaim(
+function claim(
+  telemetry: ClaimTelemetrySource | undefined,
+  bound = binding,
+  attribution?: Attribution,
+) {
+  return build(telemetry, bound, attribution).bootstrapClaim(
     { kind: "bootstrap" },
     {
       execution_id: "e",
@@ -130,6 +141,45 @@ describe("claim telemetry", () => {
 
   test("without a source the claim has no telemetry key, as before", async () => {
     expect("telemetry" in (await claim(undefined))).toBe(false);
+  });
+});
+
+describe("claim launched_at", () => {
+  test("carries when the launch was reserved and when it was claimed", async () => {
+    const launchedAt = new Date("2026-09-22T00:00:01Z");
+    const claimedAt = new Date("2026-09-22T00:00:02Z");
+    const response = await claim(source("full"), {
+      ...binding,
+      launchedAt,
+      claimedAt,
+    });
+    expect(response.launched_at).toBe(launchedAt.toISOString());
+    expect(response.claimed_at).toBe(claimedAt.toISOString());
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
+  });
+
+  test("a binding without them sends no key on the wire, as before", async () => {
+    const wire = JSON.parse(JSON.stringify(await claim(source("full"))));
+    expect("launched_at" in wire).toBe(false);
+    expect("claimed_at" in wire).toBe(false);
+    expect(bootstrapClaimResponseSchema.safeParse(wire).success).toBe(true);
+  });
+});
+
+describe("claim git beside the launch times", () => {
+  test("a session with no attribution record still names its page for the trailer", async () => {
+    const response = await claim(source("full"), binding, {
+      store: {
+        attribution: async () => null,
+        githubLinkOf: async () => null,
+      },
+      consoleOrigin: "https://console.example",
+    });
+    expect(response.git).toEqual({
+      co_author: null,
+      session_url: `https://console.example/sessions/${SESSION}`,
+    });
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
   });
 });
 

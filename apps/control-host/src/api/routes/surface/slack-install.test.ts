@@ -126,7 +126,6 @@ function appWith(
   const authorization = createAuthorizationPolicy({ agents: agentAuthority });
   const logger = new StructuredLogger({ sinks: [logs], level: "debug" });
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     logger,
