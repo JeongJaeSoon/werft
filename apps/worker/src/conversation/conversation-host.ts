@@ -210,6 +210,11 @@ export class ConversationHost {
   /**
    * What cuts a turn: after a stop, its lease's end, past which the control
    * host has closed it; at once, the end of a run on a refused poll.
+   *
+   * The timer compares the API's `lease_expires_at` with this runtime's clock:
+   * a clock more than 15 s behind the API's cuts too late, and the process
+   * is killed first (the stop grace outlasts a lease by 15 s). No answer is lost by that, since the control
+   * host has closed the turn as `lease_expired` and would refuse it anyway.
    */
   private cutOf(turn: ConversationRuntimeTurn): {
     signal: AbortSignal;
