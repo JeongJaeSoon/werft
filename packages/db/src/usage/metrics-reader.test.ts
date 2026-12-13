@@ -567,6 +567,39 @@ describe("conversation turns", () => {
   });
 });
 
+describe("overheard posts dropped as listening stopped", () => {
+  test("every channel's unlistened tally summed, other tallies left out; none reads 0", async () => {
+    await client.query("DELETE FROM judgment_channel_tallies");
+    expect((await read()).overheardUnlistenedDropped).toBe(0);
+    await client.exec("SET session_replication_role = replica");
+    try {
+      for (const [channel, unlistened, unjudged] of [
+        ["C0ONE", 3, 5],
+        ["C0TWO", 4, 0],
+        ["C0THREE", 0, 9],
+      ] as const) {
+        await client.query(
+          `INSERT INTO judgment_channel_tallies (workspace_id, agent_id,
+             slack_team_id, slack_channel_id, unlistened_count, unjudged_count,
+             updated_at)
+           VALUES ($1, $2, 'T0METRIC', $3, $4, $5, now())`,
+          [
+            crypto.randomUUID(),
+            crypto.randomUUID(),
+            channel,
+            unlistened,
+            unjudged,
+          ],
+        );
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+    expect((await read()).overheardUnlistenedDropped).toBe(7);
+    await client.query("DELETE FROM judgment_channel_tallies");
+  });
+});
+
 describe("worker images", () => {
   const at = (minute: number) =>
     new Date(Date.UTC(2026, 9, 1, 0, minute)).toISOString();

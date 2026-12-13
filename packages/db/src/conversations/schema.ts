@@ -989,6 +989,10 @@ export const judgmentChannelTallies = pgTable(
       .default(0),
     staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
     crowded: bigint("crowded_count", { mode: "number" }).notNull().default(0),
+    /** Removed unread as the agent stopped listening to the channel. */
+    unlistenedCount: bigint("unlistened_count", { mode: "number" })
+      .notNull()
+      .default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [
@@ -1004,6 +1008,10 @@ export const judgmentChannelTallies = pgTable(
     check(
       "judgment_channel_tallies_count_check",
       sql`${table.rateLimitedCount} >= 0 AND ${table.unjudgedCount} >= 0`,
+    ),
+    check(
+      "judgment_channel_tallies_unlistened_check",
+      sql`${table.unlistenedCount} >= 0`,
     ),
     check(
       "judgment_channel_tallies_slack_check",

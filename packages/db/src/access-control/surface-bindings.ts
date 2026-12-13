@@ -35,6 +35,8 @@ import {
   deleteChannelSummary,
   dropUnlistenedBuffer,
   holdChannelSummary,
+  lockAgentsForTally,
+  lockBindingAgents,
 } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -63,6 +65,7 @@ import { lockedAdministers } from "./agent-admins.ts";
 import { callerHoldsRight } from "./agent-identities.ts";
 import { lockedRole } from "./api-keys.ts";
 import {
+  channelOf,
   isLiveConflict,
   recordOf,
   writeReceipt,
@@ -102,16 +105,6 @@ const columns = {
   createdAt: surfaceBindings.createdAt,
   revokedAt: surfaceBindings.revokedAt,
 };
-
-function channelOf(installationId: string, channelId: string | null) {
-  return and(
-    eq(surfaceBindings.installationId, installationId),
-    channelId === null
-      ? eq(surfaceBindings.surfaceKind, "dm")
-      : eq(surfaceBindings.externalSurfaceId, channelId),
-    isNull(surfaceBindings.revokedAt),
-  );
-}
 
 async function set(
   db: Database,
@@ -780,6 +773,7 @@ export function createPostgresSurfaceBindingStore(
     async recordExternalShared(agentId, channelId, shared, at) {
       if (!UUID.test(agentId)) return false;
       return db.transaction(async (tx) => {
+        if (shared) await lockAgentsForTally(tx, sql`${agentId}::uuid`);
         const written = await tx
           .update(surfaceBindings)
           .set({ externalShared: shared, externalSharedAt: at })
@@ -981,6 +975,7 @@ async function lockBinding(
   tx: Database,
   where: ReturnType<typeof and>,
 ): Promise<LockedBinding | null> {
+  await lockBindingAgents(tx, where);
   const [found] = await tx
     .select({
       ...columns,

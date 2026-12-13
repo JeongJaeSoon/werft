@@ -51,6 +51,12 @@ export const slackJudgmentChannelSchema = z
         })
         .strict(),
     ),
+    /**
+     * Overheard posts removed unread since counting began, because the agent
+     * stopped listening to the channel; not bound to the window. An api
+     * before it sends none, read as 0.
+     */
+    unlistened_dropped: z.number().int().nonnegative().default(0),
   })
   .strict();
 

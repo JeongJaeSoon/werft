@@ -5,9 +5,22 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
+import { and, eq, isNull } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
+import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
+
+/** The live binding of an install's channel, or its DM row (`null`). */
+export function channelOf(installationId: string, channelId: string | null) {
+  return and(
+    eq(surfaceBindings.installationId, installationId),
+    channelId === null
+      ? eq(surfaceBindings.surfaceKind, "dm")
+      : eq(surfaceBindings.externalSurfaceId, channelId),
+    isNull(surfaceBindings.revokedAt),
+  );
+}
 
 const LIVE_UNIQUE_INDEXES = new Set([
   "surface_bindings_channel_live_uniq",

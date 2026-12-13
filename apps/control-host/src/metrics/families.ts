@@ -367,6 +367,12 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       })),
     },
     {
+      name: "conversation_overheard_unlistened_dropped_total",
+      type: "counter",
+      help: "Overheard channel posts removed from the judgment buffer before any judgment read them, because the agent stopped listening to the channel.",
+      samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
+    },
+    {
       name: "input_queue_oldest_age_seconds",
       type: "gauge",
       help: "Age of the oldest visible input no worker has claimed, 0 when there is none.",

@@ -75,6 +75,8 @@ export {
   editBufferedMessage,
   holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
+  lockAgentsForTally,
+  lockBindingAgents,
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
