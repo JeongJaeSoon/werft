@@ -9,7 +9,14 @@ import type { ToolDecisionObserver } from "./tool-decision.ts";
 export type AgentInput = {
   message: string;
   uuid: string;
+  /**
+   * Named texts that go with the message, after it and in this order, as
+   * material for the engine to read and not as the sender's words. They are
+   * part of the one message: the engine takes the whole as one turn.
+   */
+  attachments?: readonly AgentInputAttachment[];
 };
+export type AgentInputAttachment = { title: string; text: string };
 
 /**
  * A run either starts a fresh engine session or resumes one from the handle

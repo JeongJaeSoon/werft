@@ -236,6 +236,47 @@ describe("Claude SDK input flush", () => {
     expect(await settledNow(handed)).toBe(true);
   });
 
+  test("an input's message is the user message's content as a bare string; with attachments it is one message of the text, then a named plain-text document each, in order", async () => {
+    const input = new InputStream();
+    const reader = input[Symbol.asyncIterator]();
+    input.push({ message: "what is the status?", uuid: "a" });
+    input.push({ message: "what is the status?", uuid: "b", attachments: [] });
+    input.push({
+      message: "what is the status?",
+      uuid: "c",
+      attachments: [
+        { title: "read_thread — read again 12:03 UTC", text: '{"n":1}' },
+        { title: "read_turns — read again 12:03 UTC", text: '{"n":2}' },
+      ],
+    });
+    for (const uuid of ["a", "b"]) {
+      expect((await reader.next()).value).toEqual({
+        type: "user",
+        message: { role: "user", content: "what is the status?" },
+        parent_tool_use_id: null,
+        uuid,
+      });
+    }
+    const document = (title: string, data: string) => ({
+      type: "document",
+      source: { type: "text", media_type: "text/plain", data },
+      title,
+    });
+    expect((await reader.next()).value).toEqual({
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "what is the status?" },
+          document("read_thread — read again 12:03 UTC", '{"n":1}'),
+          document("read_turns — read again 12:03 UTC", '{"n":2}'),
+        ],
+      },
+      parent_tool_use_id: null,
+      uuid: "c",
+    });
+  });
+
   test("finishing the input still waits for what it queued", async () => {
     const input = new InputStream();
     const reader = input[Symbol.asyncIterator]();

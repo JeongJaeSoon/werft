@@ -87,7 +87,26 @@ export class InputStream implements AsyncIterable<SDKUserMessage> {
     if (this.finished) throw new Error("Input stream is closed");
     const message: SDKUserMessage = {
       type: "user",
-      message: { role: "user", content: input.message },
+      message: {
+        role: "user",
+        // With nothing attached the content stays the bare string, as every
+        // input was sent before attachments: its request bytes do not change.
+        content:
+          input.attachments === undefined || input.attachments.length === 0
+            ? input.message
+            : [
+                { type: "text", text: input.message },
+                ...input.attachments.map(({ title, text }) => ({
+                  type: "document" as const,
+                  source: {
+                    type: "text" as const,
+                    media_type: "text/plain" as const,
+                    data: text,
+                  },
+                  title,
+                })),
+              ],
+      },
       parent_tool_use_id: null,
       uuid: input.uuid as NonNullable<SDKUserMessage["uuid"]>,
     };
