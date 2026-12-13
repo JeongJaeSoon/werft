@@ -12,6 +12,7 @@ import {
   limitsChanged,
   reensure,
   runsRetracted,
+  supersedingImage,
 } from "./launch.ts";
 import {
   DRAIN_FINALIZE_GRACE_MS,
@@ -184,7 +185,8 @@ async function stillRunning(
       (execution.resources?.workerLimits == null &&
         ctx.workerLimits !== null) ||
       limitsChanged(ctx, execution) ||
-      (await runsRetracted(ctx, execution))
+      (await runsRetracted(ctx, execution)) ||
+      (await supersedingImage(ctx, execution)) !== null
     ) {
       continue;
     }
@@ -645,6 +647,7 @@ async function reconcile(
 }
 
 type Outdated =
+  | "image_superseded"
   | "isolation_contract"
   | "isolation_network"
   | "isolation_settings"
@@ -719,6 +722,23 @@ async function outdatedBy(
       state: observed.state,
     });
     outdated.push("retracted_image");
+    // Its session moves off it too, but under that reason's deadline.
+    return outdated;
+  }
+  const next = await supersedingImage(ctx, execution);
+  if (next !== null) {
+    // Its session's next launch takes another image. The turn it runs ends
+    // on the image it started on, however long it runs; an idle one goes
+    // now.
+    logger.info("Execution resource runs an image its session moves off", {
+      ...fieldsOf(ref),
+      image: execution.image,
+      next_image: next,
+      provider_ref: observed.providerRef,
+      session_id: execution.sessionId,
+      state: observed.state,
+    });
+    outdated.push("image_superseded");
   }
   return outdated;
 }
