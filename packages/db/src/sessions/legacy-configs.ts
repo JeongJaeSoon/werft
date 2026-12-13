@@ -1,14 +1,14 @@
 import { specSourceSchema } from "@werft-ai/contracts";
 import {
   LEGACY_CONFIG_TOKEN,
-  runtimeConfigOfSpec,
+  sessionRuntimeConfig,
   withEarlierConfig,
-  withoutDeniedTools,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { sessionRepositoryOf } from "./session-repository.ts";
 
 /**
  * What `sessions.legacy_runtime_configs` holds once the session is pinned to
@@ -22,9 +22,13 @@ export async function earlierConfigs(
 ): Promise<unknown> {
   const [held] = await tx
     .select({
+      id: sessions.id,
       specSource: sessions.specSource,
       platformPrompt: sessions.platformPrompt,
       repositoryMode: sessions.repositoryMode,
+      repositoryId: sessions.repositoryId,
+      repoUrl: sessions.repoUrl,
+      branch: sessions.branch,
       legacy: sessions.legacyRuntimeConfigs,
       callerLimit: sessions.callerLimit,
     })
@@ -34,23 +38,18 @@ export async function earlierConfigs(
   if (held === undefined) return null;
   const source = specSourceSchema.safeParse(held.specSource);
   if (!source.success) return held.legacy ?? null;
-  const config = runtimeConfigOfSpec(
-    source.data,
-    LEGACY_CONFIG_TOKEN,
-    held.repositoryMode !== "none",
-  );
-  // The limit is pinned when the session is made, so every checkpoint it
+  // What a claim's binding holds of the row, read the way the claim reads
+  // it. The limit is pinned when the session is made, so every checkpoint it
   // wrote was digested over the list the limit left.
-  const limited = {
-    ...config,
-    tools: withoutDeniedTools(
-      config.tools,
-      builtinToolsDenyOf(held.callerLimit),
-    ),
-  };
-  const ran = held.platformPrompt
-    ? { ...limited, platform_prompt: held.platformPrompt }
-    : limited;
+  const ran = sessionRuntimeConfig(
+    {
+      spec: source.data,
+      platformPrompt: held.platformPrompt,
+      repository: sessionRepositoryOf(held),
+      callerToolsDeny: builtinToolsDenyOf(held.callerLimit),
+    },
+    LEGACY_CONFIG_TOKEN,
+  );
   // A digest scheme 1 checkpoint hashed the mode the spec recorded, which a
   // claim no longer runs; it is kept next to the one the session runs.
   const recorded = source.data.permission_mode;

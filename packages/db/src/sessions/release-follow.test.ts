@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { RuntimeConfig, SpecSource } from "@werft-ai/contracts";
+import type {
+  PlatformPrompt,
+  RuntimeConfig,
+  SpecSource,
+} from "@werft-ai/contracts";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -423,6 +427,85 @@ describe("a session with no worker when its agent's settings changed", () => {
     expect(
       (kept?.legacy as RuntimeConfig[]).map((config) => config.model),
     ).toEqual(["claude-opus-5", "claude-sonnet-5"]);
+  });
+});
+
+describe("the config a session ran, kept when its pin moves", () => {
+  const PROMPT: PlatformPrompt = {
+    prompt_revision: 6,
+    agent_identity: { name: "fixture agent", description: null },
+    origin_surface: "console",
+    language: "en",
+    repository: null,
+  };
+  /** A limit pinned at the session's start that takes Bash from its tools. */
+  const WITHOUT_BASH = {
+    v: 1,
+    tools_deny: ["Bash"],
+    repositories: null,
+    mcp_servers: null,
+    credentials_deny: [],
+    revision: 1,
+  };
+
+  /**
+   * The config the first claim handed its worker, and the claim after the
+   * pin moved, which offers the configs kept.
+   */
+  async function movedAfterOneTurn(repository: boolean) {
+    const relA = await makeFixtureRelease(db, {
+      spec: { project_settings: { claude_md: true } },
+    });
+    const sessionId = await queuedSession(relA);
+    await db
+      .update(schema.sessions)
+      .set({
+        platformPrompt: PROMPT,
+        callerLimit: WITHOUT_BASH,
+        ...(repository
+          ? {}
+          : {
+              repositoryMode: "none" as const,
+              repositoryId: null,
+              repoUrl: null,
+              branch: null,
+            }),
+      })
+      .where(eq(schema.sessions.id, sessionId));
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    await confirmExecutionGone(db, first.worker.executionId);
+    await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+    const second = await claim(sessionId);
+    const ran = first.claimed.runtime_config;
+    return {
+      ran,
+      // The config kept, under the token of the claim that offers it.
+      offered: second.claimed.restore_runtime_configs ?? [],
+      asServedNow: {
+        ...ran,
+        provider: {
+          ...ran.provider,
+          auth: second.claimed.runtime_config.provider.auth,
+        },
+      },
+    };
+  }
+
+  test("is the very config its claim built, with the tools its caller limit left, its platform prompt and its repository's project settings", async () => {
+    const { ran, offered, asServedNow } = await movedAfterOneTurn(true);
+    expect(ran.tools).toEqual(["Read", "Edit"]);
+    expect(ran.platform_prompt).toEqual(PROMPT);
+    expect(ran.project_settings).toEqual({ claude_md: true });
+    expect(offered).toContainEqual(asServedNow);
+  });
+
+  test("is the very config its claim built for a session with no repository: no project settings in either", async () => {
+    const { ran, offered, asServedNow } = await movedAfterOneTurn(false);
+    expect(ran.tools).toEqual(["Read", "Edit"]);
+    expect(ran.project_settings).toBeUndefined();
+    expect(offered).toContainEqual(asServedNow);
   });
 });
 
