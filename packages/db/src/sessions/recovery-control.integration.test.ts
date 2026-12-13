@@ -22,6 +22,7 @@ import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresTurnInterrupts,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -305,10 +306,12 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
 
   /**
    * A session whose turn 1 was delivered to a worker that then vanished
-   * without a terminate (crash, lease loss): turn 1 outcome_unknown,
-   * admission recovery_required, execution gone. A second input is queued
-   * behind it when `queuedBehind` is set; a terminate would have cancelled
-   * it, which is why the exit is observed directly here.
+   * with a person's interrupt of that turn still waiting: nobody can say
+   * what the turn did, so turn 1 is outcome_unknown, admission
+   * recovery_required, execution gone. (A worker that vanishes with no stop
+   * asked of it fails its turn as gone and keeps the session.) A second
+   * input is queued behind it when `queuedBehind` is set; a terminate would
+   * have cancelled it, which is why the stop asked here is an interrupt.
    */
   async function unknownSession(
     name: string,
@@ -332,6 +335,14 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
     const behind = options.queuedBehind
       ? await append(session, "second input")
       : null;
+    const interrupt = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: { ownerId: session.ownerId },
+      sessionId: session.session_id,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: next.input.turn_id,
+    });
+    if (interrupt.outcome !== "accepted") throw new Error(interrupt.outcome);
     if (options.checkpointRevision !== undefined) {
       const [turn1] = await db
         .select({ id: turns.id })

@@ -1,6 +1,7 @@
 import {
   ENDED_ATTEMPT_STATES,
   KILL_RECEIPT_OPERATIONS,
+  TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
 import {
   type ConfirmExecutionGoneInput,
@@ -68,7 +69,10 @@ import {
   resumeLaunchesSpent,
 } from "./resume-control.ts";
 import { recordStatus } from "./session-events.ts";
-import { settleTurnInterrupts } from "./turn-interrupts.ts";
+import {
+  openTurnInterruptAsked,
+  settleTurnInterrupts,
+} from "./turn-interrupts.ts";
 
 /*
  * The steps confirmExecutionGoneAtomic takes, in one transaction and in the
@@ -88,6 +92,13 @@ export const WORKER_OWNERSHIP_LOST_END: LostWorkerTurnEnd = {
   reason: WORKER_OWNERSHIP_LOST_REASON,
   message:
     "the worker lost its lease before the turn was finalized; the session goes on from its last checkpoint",
+};
+
+/** A worker that went away with no word, where no person asked for the stop. */
+export const WORKER_GONE_END: LostWorkerTurnEnd = {
+  reason: TURN_WORKER_GONE_REASON,
+  message:
+    "the worker went away before the turn was finalized; the session goes on from its last checkpoint",
 };
 
 type Settled = { settled: ConfirmExecutionGoneResult };
@@ -366,18 +377,52 @@ type LostTurnsInput = {
 };
 
 /**
+ * Whether a person asked for the stop this exit is the end of: the session
+ * is being terminated or closed, its execution was revoked, or an interrupt
+ * of an open turn still waits. Nobody can say what such a turn did, so it is
+ * left unknown. Not read from the execution's desired state, which the lease
+ * sweep writes as a person's terminate does.
+ */
+async function personAskedForStop(
+  tx: Database,
+  session: Pick<SessionRow, "id" | "admissionState" | "executionRevokedAt">,
+): Promise<boolean> {
+  return (
+    session.admissionState === "stopping" ||
+    session.admissionState === "closing" ||
+    session.admissionState === "closed" ||
+    session.executionRevokedAt !== null ||
+    (await openTurnInterruptAsked(tx, session.id))
+  );
+}
+
+/**
  * Which exits fail their open turns rather than leave them unknown, and how
- * those turns end: only a worker that gave its lease up by itself, once that
- * lease has run out (`ownership` "lost").
+ * those turns end: a worker that gave its lease up by itself, once that
+ * lease has run out (`ownership` "lost"), and any other worker that went
+ * away where no person asked for the stop.
  */
 export async function failLostWorkerTurns(
   tx: Database,
-  input: LostTurnsInput & { ownership: "lost" | "no" },
+  input: Omit<LostTurnsInput, "sessionId"> & {
+    session: Pick<SessionRow, "id" | "admissionState" | "executionRevokedAt">;
+    ownership: "lost" | "no";
+  },
 ): Promise<{ turns: ExitTurn[]; end: LostWorkerTurnEnd | null }> {
-  const { ownership, ...rest } = input;
-  if (ownership !== "lost") return { turns: [], end: null };
-  const end = WORKER_OWNERSHIP_LOST_END;
-  return { turns: await endLostWorkerTurns(tx, { ...rest, end }), end };
+  const { ownership, session, ...rest } = input;
+  const end =
+    ownership === "lost"
+      ? WORKER_OWNERSHIP_LOST_END
+      : (await personAskedForStop(tx, session))
+        ? null
+        : WORKER_GONE_END;
+  if (end === null) return { turns: [], end };
+  const turns = await endLostWorkerTurns(tx, {
+    ...rest,
+    sessionId: session.id,
+    end,
+  });
+  return { turns, end };
 }
 
 /**
@@ -904,6 +949,8 @@ export async function recordExitStatus(
       extra: {
         admission_state: session.admissionState,
         code: "WORKER_OWNERSHIP_LOST",
+        // Which of the two ends it was: the code is the same for both.
+        terminal_reason: lostEnd.reason,
         message: lostEnd.message,
         failed_turn_count: settlement.lostCount,
       },

@@ -3245,6 +3245,8 @@ describe("a turn its worker's lost lease cut off", () => {
   } as SessionDetail;
   const CUT =
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.";
+  const GONE = "하던 턴이 끊겼습니다.";
+  const GONE_NOTE = "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.";
   const CONTINUE = { name: "이어서 하기" };
   const continuePath = `/v1/sessions/${SESSION_ID}/turns/1/continue`;
 
@@ -3276,6 +3278,23 @@ describe("a turn its worker's lost lease cut off", () => {
       expect((await head()).textContent).toContain("중단됨"),
     );
     expect((await head()).textContent).not.toContain("쉬는 중");
+    // What may remain is said only of a worker that went away.
+    expect(screen.queryByText(GONE_NOTE)).toBeNull();
+  });
+
+  test("a turn whose worker went away says so with no cause, with the way on and what may remain beside it", async () => {
+    render(() => [{ ...lost, terminal_reason: "worker_gone" }]);
+    const notice = (await screen.findAllByText(GONE))
+      .map((line) => line.closest("[data-slot='chat-message']"))
+      .find((message) => message !== null) as HTMLElement;
+    expect(notice.getAttribute("data-side")).toBe("other");
+    expect(within(notice).getByRole("button", CONTINUE)).toBeTruthy();
+    expect(within(notice).getByText(GONE_NOTE)).toBeTruthy();
+    // Not the lost lease's words: no connection dropped.
+    expect(screen.queryByText(CUT)).toBeNull();
+    await waitFor(async () =>
+      expect((await head()).textContent).toContain("중단됨"),
+    );
   });
 
   test("a press queues one turn, and the button goes with the turn it went on from", async () => {
@@ -7053,6 +7072,52 @@ describe("session steps", () => {
         name: "이 단계 이어서 하기",
       }),
     ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).queryByText(
+        "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+      ),
+    ).toBeNull();
+  });
+
+  test("a step whose worker went away says so with no cause, and what may remain beside the way on", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: "idle",
+          current_turn_id: null,
+          pending_request_count: 0,
+          attention: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [turn("1", "failed", { terminal_reason: "worker_gone" })],
+          next_cursor: null,
+        }),
+    });
+    const list = await openSteps();
+    const [only] = within(list).getAllByRole("listitem");
+    expect(
+      await within(only as HTMLElement).findByText("하던 턴이 끊겼습니다."),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).getByText(
+        "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).getByRole("button", {
+        name: "이 단계 이어서 하기",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).queryByText(
+        "작업자가 세션을 놓쳐 이 단계가 중간에 끊겼습니다.",
+      ),
+    ).toBeNull();
   });
 
   test.each([
