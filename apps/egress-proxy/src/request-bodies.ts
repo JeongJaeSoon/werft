@@ -67,7 +67,7 @@ const QUEUE_ROOM_FLOOR_MIB = 8;
  * Memory the solved rooms leave untaken: a forward queue can run tens of MiB
  * past its 4 MiB in one read event (infra/compose.core.yml), and several at
  * once would otherwise meet the OOM killer. Only the solving takes it off;
- * `fits` does not.
+ * `fits` does not, and the start log warns when the rooms' floors leave less.
  */
 export const BODY_ROOM_HEADROOM_MIB = 512;
 
@@ -164,14 +164,28 @@ export function bodyRoomsFor(
     called: given.called ?? solved("called"),
     other: given.other ?? solved("other"),
   };
-  const bodies = rooms.stored + rooms.called + rooms.other;
   const fits =
     memoryMib === null ||
-    bodies * RSS_PER_BODY_BYTE +
-      BESIDE_QUEUES_MIB +
-      queueRoomMibFor(memoryMib, rooms) * RSS_PER_QUEUE_BYTE <=
-      memoryMib;
+    leftMibOf(memoryMib, rooms, queueRoomMibFor(memoryMib, rooms)) >= 0;
   return { rooms, fits };
+}
+
+/**
+ * What the memory has left, in MiB, with the rooms and the queue room full:
+ * their RSS and Bun and the response queues taken off, the headroom not.
+ */
+function leftMibOf(
+  memoryMib: number,
+  rooms: Record<BodyRoom, number>,
+  queueRoomMib: number,
+): number {
+  const bodies = rooms.stored + rooms.called + rooms.other;
+  return (
+    memoryMib -
+    bodies * RSS_PER_BODY_BYTE -
+    BESIDE_QUEUES_MIB -
+    queueRoomMib * RSS_PER_QUEUE_BYTE
+  );
 }
 
 /**
@@ -212,6 +226,8 @@ export function bodyRoomsAtStart(
 ): Record<BodyRoom, number> {
   const { rooms, fits } = bodyRoomsFor(memoryMib, given);
   const queueRoomMib = queueRoomMibFor(memoryMib, rooms);
+  const leftMib =
+    memoryMib === null ? null : leftMibOf(memoryMib, rooms, queueRoomMib);
   const roomFields = {
     memoryMib,
     objectStoreMib: rooms.stored,
@@ -219,11 +235,18 @@ export function bodyRoomsAtStart(
     otherMib: rooms.other,
     queueRoomMib,
     queueRssMib: queueRssMibOf(queueRoomMib),
+    leftMib: leftMib === null ? null : Math.round(leftMib),
   };
   logger.info("Request body rooms set from container memory", roomFields);
   if (!fits) {
     logger.warn(
       "Request body rooms take more than the container memory leaves for them; bodies piling up may run the proxy out of memory",
+      roomFields,
+    );
+  } else if (leftMib !== null && leftMib < BODY_ROOM_HEADROOM_MIB) {
+    // The rooms' floors can keep the solving from leaving the headroom.
+    logger.warn(
+      `Request body rooms and the queue room leave ${Math.round(leftMib)} MiB of the container memory free when full, under the ${BODY_ROOM_HEADROOM_MIB} MiB headroom; queues running past their sizes in one read may run the proxy out of memory`,
       roomFields,
     );
   }

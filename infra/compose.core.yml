@@ -291,11 +291,12 @@ services:
     #     their set sizes, which with the 512 MiB headroom is 5119 MiB, under
     #     5120 MiB (2327 + 64 + 1960 + 256 = 4607)
     # Past 6928 MiB the queue room stays at 2048 MiB and the rooms grow, 4:4:1;
-    # the 512 MiB headroom is left at every size. Under about 2040 MiB the
-    # object store room at its largest single body takes the sum past the
-    # memory, and the proxy logs a warning at start, with the queue room and
-    # its RSS estimate beside the rooms. EGRESS_BODY_ROOM_*_MIB set a room by
-    # hand.
+    # the 512 MiB headroom is left from 4096 MiB up. Below it the rooms' floors
+    # can take some: 461 MiB at 3072 MiB, where the proxy logs a warning at start
+    # with that number in it. Under about 2040 MiB the object store room at its
+    # largest single body takes the sum past the memory, and the proxy logs a
+    # warning at start, with the queue room and its RSS estimate beside the
+    # rooms. EGRESS_BODY_ROOM_*_MIB set a room by hand.
     mem_limit: 5120m
 
   # `apps` profile: the sessions API and the scheduler.

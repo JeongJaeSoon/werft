@@ -256,6 +256,20 @@ describe("bodyRoomsAtStart", () => {
     });
   });
 
+  test("at 3072 MiB the rooms' floors leave 461 MiB, and the start log warns with 461 and the 512 headroom in it; 4096 and 5120 leave the headroom and do not", () => {
+    // 3072 - (512 + 492 + 123) x 2.02 - 320 - 8 x 1.84 = 460.7
+    const { warnings } = start(3072);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain("461 MiB");
+    expect(warnings[0]?.message).toContain("under the 512 MiB headroom");
+    expect(warnings[0]?.fields).toMatchObject({
+      memoryMib: 3072,
+      leftMib: 461,
+    });
+    expect(start(4096).warnings).toEqual([]);
+    expect(start(5120).warnings).toEqual([]);
+  });
+
   test("a room the env sets under its largest single body starts, with one warning naming it", () => {
     const { rooms, warnings } = start(null, { called: 16, other: 64 });
     expect(rooms).toEqual({ stored: 512, called: 16, other: 64 });
