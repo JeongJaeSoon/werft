@@ -2347,8 +2347,9 @@ export function createPostgresWorkerUnitOfWork(
                   judgedAt,
                   input.now,
                 );
-          if (givenUp !== "followed")
+          if (givenUp !== "followed") {
             return { outcome: givenUp ?? "no_session" };
+          }
           candidate = await selectCandidate();
           if (!candidate) return { outcome: "no_session" };
         }
