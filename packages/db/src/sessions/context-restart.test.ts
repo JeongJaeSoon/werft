@@ -16,6 +16,7 @@ import {
   pendingRequests,
   queueMessages,
   sessions,
+  turnContinuations,
   turns,
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
@@ -256,7 +257,7 @@ describe("asking for a restart", () => {
     });
   });
 
-  test("settles a parked turn's requests as cancelled, so an answer carries nothing on into the new context", async () => {
+  test("settles a parked turn's requests as cancelled and cancels the turn queued to carry it on, so nothing of it goes into the new context", async () => {
     const worker = await claimedSession(db, gateway, {
       ownerId: crypto.randomUUID(),
     });
@@ -279,8 +280,38 @@ describe("asking for a restart", () => {
       expiresAt: new Date(Date.now() + 3_600_000),
       parkedAt: new Date(),
     });
+    // An answer already queued the turn that carries the parked one on.
+    await send(session.id, session.ownerId, "the answers");
+    const [carrying] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 2)));
+    if (!carrying) throw new Error("no carrying turn");
+    await db
+      .insert(turnContinuations)
+      .values({ turnId: carrying.id, parkedTurnId: turn.id });
+    const carryingStatus = async () =>
+      (
+        await db
+          .select({ status: turns.status })
+          .from(turns)
+          .where(eq(turns.id, carrying.id))
+      )[0]?.status;
 
-    await restart(session);
+    // A stop leaves that turn: it is the platform's, no input of a person's.
+    await createPostgresSessionStops(db).cancelQueued({
+      principal: { ownerId: session.ownerId },
+      sessionId: session.id,
+      idempotencyKey: "stop:first",
+    });
+    expect(await carryingStatus()).toBe("queued");
+
+    // A restart cancels it too, and counts no input for it.
+    expect(await restart(session)).toMatchObject({
+      outcome: "cancelled",
+      cancelled: 0,
+    });
+    expect(await carryingStatus()).toBe("cancelled");
 
     const [request] = await db
       .select({
@@ -401,6 +432,68 @@ describe("the checkpoint kept for its workspace", () => {
       contextResetCheckpointRevision: 0,
     });
     expect(hasRestorePoint(committed)).toBe(true);
+  });
+
+  test("is what a plan for a workspace alone reads, and no longer once the new context committed", async () => {
+    const { session } = await restartedWithInput();
+    await applied(session.id);
+    const second = await launched(session.id);
+    const worker = {
+      ...workerOf(await second.claim(CARRIES), second.executionId),
+      sessionId: session.id,
+    };
+    const state = () =>
+      createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+        fence: fenceOf(worker),
+        now: new Date(),
+      });
+
+    expect(await state()).toMatchObject({
+      outcome: "ok",
+      pointer: { revision: 0 },
+      restorable: false,
+      workspaceRestore: true,
+    });
+
+    expect((await commit(worker, 1)).outcome).toBe("committed");
+    const committed = await state();
+    expect(committed).toMatchObject({ outcome: "ok", restorable: true });
+    expect("workspaceRestore" in committed).toBe(false);
+  });
+
+  test("a resume from paused is ready onto it with no revision restored; with nothing kept, that report fails the resume as before", async () => {
+    const ready = (worker: Worker) =>
+      createPostgresWorkerUnitOfWork(db).readyAtomic({
+        fence: fenceOf(worker),
+        now: new Date(),
+        restoredRevision: null,
+      });
+    // As a resume leaves a session while its worker starts.
+    const resuming = (sessionId: string) =>
+      db
+        .update(sessions)
+        .set({ admissionState: "resuming" })
+        .where(eq(sessions.id, sessionId));
+
+    const { session } = await restartedWithInput();
+    await applied(session.id);
+    const second = await launched(session.id);
+    const worker = {
+      ...workerOf(await second.claim(CARRIES), second.executionId),
+      sessionId: session.id,
+    };
+    await resuming(session.id);
+
+    expect(await ready(worker)).toEqual({ outcome: "ok", activated: true });
+    expect((await sessionRow(session.id)).admissionState).toBe("active");
+
+    const plain = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(plain);
+    await resuming(plain.sessionId);
+
+    expect(await ready(plain)).toEqual({ outcome: "restore_mismatch" });
   });
 
   test("a worker that did not announce workspace_restore is passed over, with nothing bound or counted, and the next one that did claims", async () => {
