@@ -1048,7 +1048,7 @@ export function createConversationRuntimeTurns(deps: {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
   pollMs?: number;
-  wakeup?: ConversationTurnWakeup;
+  wakeup?: ConversationTurnWakeup | undefined;
   /** How often a poll that hears the queue change looks again all the same. */
   fallbackPollMs?: number;
   leaseMs?: number;
