@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 
+import { createProxyLogger } from "../../apps/egress-proxy/src/logger.ts";
 import { createConsoleLogger } from "../../apps/worker/src/console-logger.ts";
-import { workerEvents } from "./harness.ts";
+import { proxyStopCuts, workerEvents } from "./harness.ts";
 import { leaseLossPassed } from "./lease-loss.ts";
 
 /** Lines the worker's own logger writes, read back the way the gate reads a container's log. */
@@ -51,5 +52,34 @@ describe("the gate reads the worker's log as the worker writes it", () => {
       turn_id: "2",
       input_id: "i-1",
     });
+  });
+});
+
+describe("the gate reads the proxy's log as the proxy writes it", () => {
+  function cut(sessionId: string, purpose: string): string {
+    let line = "";
+    createProxyLogger("info", (written) => {
+      line = written;
+    }).info("Credential exchange cut: its turn was stopped", {
+      purpose,
+      session_id: sessionId,
+      attempt_id: "att_1",
+      status: 409,
+    });
+    return line;
+  }
+
+  test("S5 counts a provider cut of its own session's stopped turn", () => {
+    const sessionId = crypto.randomUUID();
+    const mine = cut(sessionId, "provider");
+    const log = [
+      mine,
+      cut(crypto.randomUUID(), "provider"),
+      cut(sessionId, "repository"),
+      "not json",
+    ].join("\n");
+
+    expect(JSON.parse(mine)).toMatchObject({ session_id: sessionId });
+    expect(proxyStopCuts(log, sessionId)).toEqual([mine]);
   });
 });

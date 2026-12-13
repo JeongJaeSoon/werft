@@ -379,9 +379,9 @@ describe("closeSession", () => {
     expect(sink.records).toHaveLength(1);
     expect(sink.records[0]).toMatchObject({
       event: "session_close_requested",
+      session_id: SESSION,
       fields: {
         by: "operator_cli",
-        session_id: SESSION,
         owner_id: "ws-1",
         receipt_id: "r-1",
         admission_state: "closing",

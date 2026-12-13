@@ -11,6 +11,7 @@ import {
   type ModelRequest,
   PublicApi,
   prompt,
+  proxyStopCuts,
   run,
   Slack,
   type SlackPlace,
@@ -673,19 +674,10 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
         "logs",
         `${env?.project}-egress-proxy-1`,
       ]);
-      const cutForStop = `${proxyLog.stdout}\n${proxyLog.stderr}`
-        .split("\n")
-        .filter((line) => {
-          if (!line.includes("Credential exchange cut: its turn was stopped")) {
-            return false;
-          }
-          const { fields } = JSON.parse(line) as {
-            fields?: { purpose?: string; session_id?: string };
-          };
-          return (
-            fields?.purpose === "provider" && fields.session_id === sessionId
-          );
-        });
+      const cutForStop = proxyStopCuts(
+        `${proxyLog.stdout}\n${proxyLog.stderr}`,
+        sessionId,
+      );
       evidence.s5 = {
         session: sessionId,
         accepted_at: acceptedAt.toISOString(),

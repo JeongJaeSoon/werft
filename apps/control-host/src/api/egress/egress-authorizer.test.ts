@@ -612,16 +612,17 @@ describe("the provider exchange ledger route", () => {
       estimated: true,
     });
     expect((await spendOf(claim.session_id))?.costUsd).toBe(usage?.costUsd);
-    expect(
-      records.find(
-        (record) =>
-          record.message ===
-          "Provider exchange cut before its answer settled as estimated",
-      )?.fields,
-    ).toEqual({
-      exchange_id: call.exchange_id,
+    const cutLine = records.find(
+      (record) =>
+        record.message ===
+        "Provider exchange cut before its answer settled as estimated",
+    );
+    expect(cutLine).toMatchObject({
       session_id: claim.session_id,
       attempt_id: claim.attempt_id,
+    });
+    expect(cutLine?.fields).toEqual({
+      exchange_id: call.exchange_id,
       cost_usd: usage?.costUsd,
     });
     // Again, as a retried cut: settled once.
@@ -793,11 +794,9 @@ describe("the provider exchange ledger route", () => {
     ).toEqual([
       expect.objectContaining({
         level: "warn",
-        fields: {
-          exchange_id: exchangeId,
-          session_id: reporter.session_id,
-          attempt_id: reporter.attempt_id,
-        },
+        session_id: reporter.session_id,
+        attempt_id: reporter.attempt_id,
+        fields: { exchange_id: exchangeId },
       }),
     ]);
   });
@@ -2208,10 +2207,12 @@ describe("the budget account an open holds its call on", () => {
     const logged = records.find(
       (record) => record.message === "Provider exchange refused for the budget",
     );
-    expect(logged?.fields).toEqual({
+    expect(logged).toMatchObject({
       session_id: call.session_id,
       attempt_id: call.attempt_id,
       turn_id: "3",
+    });
+    expect(logged?.fields).toEqual({
       refused_by: "account",
       budget_root_kind: "user",
       budget_account_id: ACCOUNT,
@@ -2247,14 +2248,14 @@ describe("the budget account an open holds its call on", () => {
         owner: "team",
       },
     ]);
-    expect(
-      told.find((record) => record.message === "Budget account refusal kept")
-        ?.fields,
-    ).toEqual({
+    const keptLine = told.find(
+      (record) => record.message === "Budget account refusal kept",
+    );
+    expect(keptLine).toMatchObject({
       session_id: call.session_id,
       attempt_id: call.attempt_id,
-      result: "recorded",
     });
+    expect(keptLine?.fields).toEqual({ result: "recorded" });
 
     const records: LogRecord[] = [];
     const failing = authorizerWith(refusal, records, async () => {
@@ -2265,15 +2266,14 @@ describe("the budget account an open holds its call on", () => {
     expect(((await still.json()) as { code: string }).code).toBe(
       "BUDGET_EXCEEDED",
     );
-    expect(
-      records.find(
-        (record) => record.message === "Budget account refusal not recorded",
-      )?.fields,
-    ).toEqual({
+    const notKept = records.find(
+      (record) => record.message === "Budget account refusal not recorded",
+    );
+    expect(notKept).toMatchObject({
       session_id: call.session_id,
       attempt_id: call.attempt_id,
-      error: "Error",
     });
+    expect(notKept?.fields).toEqual({ error: "Error" });
   });
 
   test("a session's refusal is not kept as an account's", async () => {
@@ -2359,15 +2359,14 @@ describe("the budget account an open holds its call on", () => {
     expect((await failing.send({ op: "open", ...call })).status).toBe(403);
     // A ledger that names no limit reads as the spend's.
     expect(kept[1]).toMatchObject({ limit: "spend" });
-    expect(
-      failed.find(
-        (record) => record.message === "Session limit refusal not recorded",
-      )?.fields,
-    ).toEqual({
+    const notRecorded = failed.find(
+      (record) => record.message === "Session limit refusal not recorded",
+    );
+    expect(notRecorded).toMatchObject({
       session_id: call.session_id,
       attempt_id: call.attempt_id,
-      error: "Error",
     });
+    expect(notRecorded?.fields).toEqual({ error: "Error" });
   });
 
   test("a session's refusal names the session and no account", async () => {

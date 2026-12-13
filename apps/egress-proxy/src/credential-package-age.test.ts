@@ -175,13 +175,15 @@ describe("the packages route's wait on new releases", () => {
     expect(
       messages(logged).find(
         (line) => line.message === "Credential route releases withheld",
-      )?.fields,
+      ),
     ).toMatchObject({
-      package: "left-pad",
-      min_release_age_days: 7,
-      withheld: 1,
-      versions: ["2.0.0"],
       session_id: "sess-age",
+      fields: {
+        package: "left-pad",
+        min_release_age_days: 7,
+        withheld: 1,
+        versions: ["2.0.0"],
+      },
     });
   });
 

@@ -271,6 +271,87 @@ describe("structured logging", () => {
     );
   });
 
+  test("lifts the identity keys out of fields, masked, the turn as text, in the record's order", () => {
+    const { sink, logger } = logged();
+
+    logger.withContext({ request_id: "req_1" }, () =>
+      logger.warn("Exchange refused", {
+        event: "egress.refused",
+        stage: "open",
+        workspace_id: "ws_1",
+        attempt_id: "Bearer abc123",
+        turn_id: 7,
+        session_id: "https://agent:tok123@fake-git:3000/a.git",
+      }),
+    );
+
+    const record = sink.records[0];
+    expect(JSON.stringify(record)).not.toMatch(/abc123|tok123/);
+    expect(record).toMatchObject({
+      request_id: "req_1",
+      session_id: `https://${REDACTED}@fake-git:3000/a.git`,
+      turn_id: "7",
+      attempt_id: `Bearer ${REDACTED}`,
+      workspace_id: "ws_1",
+      fields: { stage: "open" },
+    });
+    expect(Object.keys(record ?? {})).toEqual([
+      "timestamp",
+      "level",
+      "event",
+      "message",
+      "request_id",
+      "session_id",
+      "turn_id",
+      "attempt_id",
+      "workspace_id",
+      "fields",
+    ]);
+  });
+
+  test("an identity key a call gives wins over the context's, and an empty one is left out", () => {
+    const { sink, logger } = logged();
+
+    logger.withContext({ session_id: "ses_context" }, () =>
+      logger.info("probe", { session_id: "ses_call", turn_id: null }),
+    );
+
+    expect(sink.records[0]?.session_id).toBe("ses_call");
+    expect(sink.records[0]).not.toHaveProperty("turn_id");
+    expect(sink.records[0]).not.toHaveProperty("fields");
+  });
+
+  test("an Error given as the error field becomes the record's masked error, its stack only at debug", () => {
+    const failure = () =>
+      Object.assign(new TypeError("push refused with Bearer abc123"), {
+        code: "E_PUSH Bearer abc123",
+      });
+    const at = (level: "info" | "debug") => {
+      const sink = new MemoryLogSink();
+      createLogger({ level, sinks: [sink] }).error("Push failed", {
+        error: failure(),
+        remote: "origin",
+      });
+      return sink.records[0];
+    };
+
+    const info = at("info");
+    expect(JSON.stringify(info)).not.toContain("abc123");
+    expect(info?.error).toEqual({
+      kind: "TypeError",
+      message: `push refused with Bearer ${REDACTED}`,
+      code: `E_PUSH Bearer ${REDACTED}`,
+    });
+    expect(info?.fields).toEqual({ remote: "origin" });
+    expect(Object.keys(info ?? {}).slice(-2)).toEqual(["error", "fields"]);
+
+    const debug = at("debug");
+    expect(JSON.stringify(debug)).not.toContain("abc123");
+    expect(debug?.error?.stack).toStartWith(
+      `TypeError: push refused with Bearer ${REDACTED}`,
+    );
+  });
+
   test("does not propagate logging preparation failures", () => {
     const logger = createLogger({
       sinks: [new MemoryLogSink()],
@@ -337,19 +418,16 @@ describe("M0 async flow simulation", () => {
     const sink = new MemoryLogSink();
     const logger = createLogger({ sinks: [sink] });
 
-    await logger.withContext(
-      { session_id: "session-1", pod_id: "worker-1" },
-      async () => {
-        logger.info("api.accepted", { route: "/sessions" });
+    await logger.withContext({ session_id: "session-1" }, async () => {
+      logger.info("api.accepted", { route: "/sessions" });
+      await Promise.resolve();
+      logger.info("worker.claimed");
+      await logger.withContext({ turn_id: 7 }, async () => {
+        logger.info("turn.started", { body: "private prompt" });
         await Promise.resolve();
-        logger.info("worker.claimed");
-        await logger.withContext({ turn_id: 7 }, async () => {
-          logger.info("turn.started", { body: "private prompt" });
-          await Promise.resolve();
-          logger.info("checkpoint.stored");
-        });
-      },
-    );
+        logger.info("checkpoint.stored");
+      });
+    });
 
     expect(sink.records.map((record) => record.message)).toEqual([
       "api.accepted",
@@ -364,7 +442,8 @@ describe("M0 async flow simulation", () => {
       "session-1",
     ]);
     expect(sink.records.slice(2).map((record) => record.turn_id)).toEqual([
-      7, 7,
+      "7",
+      "7",
     ]);
     expect(sink.records[2]?.fields).toBeUndefined();
   });

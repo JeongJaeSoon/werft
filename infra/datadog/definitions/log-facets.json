@@ -1,6 +1,7 @@
 {
   "facets": [
     { "path": "@event", "type": "string", "display_name": "Event" },
+    { "path": "@error.kind", "type": "string", "display_name": "Error kind" },
     {
       "path": "@fields.operation",
       "type": "string",
@@ -107,9 +108,10 @@
   "excluded_high_cardinality_attributes": [
     "@session_id",
     "@turn_id",
+    "@attempt_id",
     "@request_id",
+    "@trace_id",
     "@fields.control_id",
-    "@fields.session_id",
     "@fields.session_ids",
     "@fields.execution_id",
     "@fields.provider_ref"
