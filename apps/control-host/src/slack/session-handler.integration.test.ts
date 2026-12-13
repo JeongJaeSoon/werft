@@ -16121,6 +16121,23 @@ describe.each(ENGINES)("Slack `!` commands on %s", (engine) => {
     expect(await sessionsOf(fixture)).toEqual([]);
   });
 
+  test("`!help` unmentioned in a thread bound to work is the work's input", async () => {
+    const fixture = await agentInSlack();
+    const view = handler();
+    await deliver(fixture, mention("100.000100"));
+    await deliver(
+      fixture,
+      message("100.000200", { text: "!help", thread_ts: "100.000100" }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    const [session] = await sessionsOf(fixture);
+    expect(await turnsOf(session?.id)).toMatchObject([
+      { sequence: 1 },
+      { sequence: 2, message: "!help" },
+    ]);
+    expect(view.notices).toEqual([]);
+  });
+
   test("in a DM, `!help` alone is a command with no mention", async () => {
     const fixture = await agentInSlack();
     const view = handler();
