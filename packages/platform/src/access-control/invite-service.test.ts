@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SESSION_SCOPE_VALUES, type WorkspaceRole } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { createInviteService, INVITE_TTL_MS } from "./invite-service.ts";
 import { type Caller, callerFor, createAuthorizationPolicy } from "./policy.ts";
@@ -11,6 +12,7 @@ import {
   revokeRefusal,
   roleRefusal,
 } from "./ports/identity-store.ts";
+import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const ADMIN = "019a0000-0000-7000-8000-0000000000a1";
@@ -293,4 +295,148 @@ describe("invite service", () => {
       assignable_roles: ["admin", "member"],
     });
   });
+});
+
+describe("each store outcome keeps its code, words, status and answer byte for byte", () => {
+  const RUN = {
+    issue: ["createInvite", EVERY_ENTRY.issueInvite],
+    revoke: ["revokeInvite", EVERY_ENTRY.revokeInvite],
+    role: ["changeMemberRole", EVERY_ENTRY.changeMemberRole],
+  } as const;
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const NOT_A_MANAGER = error(
+    "FORBIDDEN",
+    "This principal no longer manages the members of the workspace",
+    403,
+  );
+  const VIEW = {
+    user_id: MEMBER,
+    email: "member@example.com",
+    display_name: "Member",
+    role: "admin",
+    disabled_at: null,
+    created_at: "2026-10-11T00:00:00.000Z",
+  };
+
+  const ROWS: [keyof typeof RUN, Record<string, unknown>, unknown][] = [
+    ["issue", { outcome: "created", invite: INVITE }, INVITE],
+    [
+      "issue",
+      { outcome: "already_member" },
+      error(
+        "ALREADY_EXISTS",
+        "This email already belongs to a member of the workspace",
+        409,
+        { field: "email", reason_code: "already_member" },
+      ),
+    ],
+    ["issue", { outcome: "actor_inactive" }, NOT_A_MANAGER],
+    ["revoke", { outcome: "revoked" }, undefined],
+    ["revoke", { outcome: "already_revoked" }, undefined],
+    ["revoke", { outcome: "not_found" }, NOT_FOUND],
+    [
+      "revoke",
+      { outcome: "accepted" },
+      error("INVITE_USED", "The invite was already accepted", 409),
+    ],
+    ["revoke", { outcome: "actor_inactive" }, NOT_A_MANAGER],
+    ["role", { outcome: "changed", member: MEMBER_ROW }, VIEW],
+    ["role", { outcome: "unchanged", member: MEMBER_ROW }, VIEW],
+    ["role", { outcome: "not_found" }, NOT_FOUND],
+    [
+      "role",
+      { outcome: "last_admin" },
+      error(
+        "LAST_ADMIN",
+        "The workspace must keep at least one live admin",
+        409,
+      ),
+    ],
+    [
+      "role",
+      { outcome: "emergency_admin" },
+      error(
+        "REVISION_CONFLICT",
+        "This person is the emergency admin; name another admin first",
+        409,
+        { reason_code: "emergency_admin" },
+      ),
+    ],
+    ["role", { outcome: "actor_inactive" }, NOT_A_MANAGER],
+    [
+      "role",
+      { outcome: "self_protected" },
+      error("SELF_PROTECTED", "A manager cannot change their own role", 403),
+    ],
+    [
+      "role",
+      { outcome: "member_disabled" },
+      error(
+        "MEMBER_DISABLED",
+        "The membership is disabled; enable it first",
+        409,
+      ),
+    ],
+    [
+      "role",
+      { outcome: "account_disabled" },
+      error(
+        "ACCOUNT_DISABLED",
+        "The account is suspended; lift the suspension first",
+        409,
+      ),
+    ],
+    // A kind no write answers, or a name every object inherits, is no
+    // refusal: it goes the success way, where a role change has no member.
+    ...(
+      [
+        ["issue", undefined],
+        ["revoke", undefined],
+        ["role", { thrown: "TypeError" }],
+      ] as const
+    ).flatMap(
+      ([method, answer]): [
+        keyof typeof RUN,
+        Record<string, unknown>,
+        unknown,
+      ][] =>
+        ["somewhere_else", "toString", "constructor", "__proto__"].map(
+          (outcome) => [method, { outcome }, answer],
+        ),
+    ),
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}`, async () => {
+      const [storeMethod, run] = RUN[method];
+      let seen: unknown;
+      try {
+        seen = await run(
+          service({
+            [storeMethod]: async () => result,
+          } as Partial<InviteStore>),
+          user(ADMIN, "admin"),
+        );
+      } catch (thrown) {
+        seen =
+          thrown instanceof SessionServiceError
+            ? {
+                code: thrown.code,
+                message: thrown.message,
+                status: API_ERROR_DEFINITIONS[thrown.code].status,
+                retry: thrown.retry,
+                details: thrown.details,
+              }
+            : { thrown: (thrown as object).constructor.name };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });

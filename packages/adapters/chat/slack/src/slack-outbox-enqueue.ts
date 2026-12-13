@@ -628,6 +628,7 @@ export async function enqueueSlackTurnAnswers(deps: {
           locale,
           sessionId: turn.sessionId,
           turnId: turn.turnId,
+          reason: turn.terminalReason,
           ...(link_url === undefined ? {} : { linkUrl: link_url }),
         })
       : startFresh

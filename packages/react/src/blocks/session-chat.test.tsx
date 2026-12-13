@@ -282,6 +282,62 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     expect(items[2]).toMatchObject({ error: true, ownershipLost: "1" });
     expect(items.filter((item) => "ownershipLost" in item)).toHaveLength(1);
   });
+
+  test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
+    const marks = (terminal_reason: string) => {
+      const [, cut] = chatItems(
+        [],
+        [
+          {
+            ...turn("1", "Run the ten steps", null),
+            status: "failed",
+            terminal_reason,
+            ended_at: "2026-11-23T01:01:30.000Z",
+          },
+        ],
+        () => "",
+      );
+      return cut;
+    };
+    expect(marks("worker_ownership_lost")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: false,
+      emergencyStopped: false,
+    });
+    expect(marks("worker_gone")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: true,
+      emergencyStopped: false,
+    });
+    expect(marks("emergency_stopped")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: false,
+      emergencyStopped: true,
+    });
+  });
+
+  test("a gone worker's notice reads in each language as the product says it", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map((locale) => [
+        defaultMessages[locale]["session.event.workerGone"],
+        defaultMessages[locale]["session.event.workerGoneNote"],
+      ]),
+    ).toEqual([
+      [
+        "하던 턴이 끊겼습니다.",
+        "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+      ],
+      [
+        "The turn was cut off.",
+        "Work done after the last save may still be there.",
+      ],
+      [
+        "作業中のターンが途切れました。",
+        "最後の保存の後に行った作業は残っている場合があります。",
+      ],
+    ]);
+  });
 });
 
 describe("chatItems for a turn stopped by the workspace limit", () => {

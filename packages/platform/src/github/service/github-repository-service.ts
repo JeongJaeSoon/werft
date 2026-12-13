@@ -73,6 +73,36 @@ const refused = (reasonCode: string, message: string) =>
     reason_code: reasonCode,
   });
 
+// What each refusal a catalog or pin store answers becomes. A kind the table
+// lacks gets the method's own last word.
+const REFUSALS: Record<string, () => SessionServiceError> = {
+  not_found: NOT_FOUND,
+  revision_conflict: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "The repository changed since it was read; read it again",
+    ),
+};
+
+/** `stored` comes back, narrowed; any other outcome throws its error. */
+function stored<R extends { outcome: string }>(
+  result: R,
+  last: () => SessionServiceError,
+  own: { [K in R["outcome"]]?: () => SessionServiceError } = {},
+): Extract<R, { outcome: "stored" }> {
+  if (result.outcome === "stored") {
+    return result as Extract<R, { outcome: "stored" }>;
+  }
+  const table: Record<string, () => SessionServiceError> = {
+    ...REFUSALS,
+    ...own,
+  };
+  const make = Object.hasOwn(table, result.outcome)
+    ? table[result.outcome]
+    : undefined;
+  throw (make ?? last)();
+}
+
 const installationNotFound = () =>
   new SessionServiceError(
     "NOT_FOUND",
@@ -731,30 +761,20 @@ export function createGitHubRepositoryService(deps: {
       const write = await managed(caller, workspaceId);
       const body = await readBody();
       const receiptId = newId();
-      const result = await store.setBranch({
-        ...write,
-        receiptId,
-        id: repositoryId,
-        branch: body.branch,
-        version: body.version,
-      });
-      switch (result.outcome) {
-        case "stored": {
-          await reload();
-          const [repository] = await rowViews(workspaceId, [result.repository]);
-          if (repository === undefined) throw NOT_FOUND();
-          return { repository, receipt_id: receiptId };
-        }
-        case "revision_conflict":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The repository changed since it was read; read it again",
-          );
-        case "not_found":
-          throw NOT_FOUND();
-        default:
-          throw ACTOR_INACTIVE();
-      }
+      const result = stored(
+        await store.setBranch({
+          ...write,
+          receiptId,
+          id: repositoryId,
+          branch: body.branch,
+          version: body.version,
+        }),
+        ACTOR_INACTIVE,
+      );
+      await reload();
+      const [repository] = await rowViews(workspaceId, [result.repository]);
+      if (repository === undefined) throw NOT_FOUND();
+      return { repository, receipt_id: receiptId };
     },
 
     async agentPage(
@@ -910,6 +930,8 @@ export function createGitHubRepositoryService(deps: {
         throw SECRET_STORE_OFF();
       }
       const connectionId = body.connection_id.toLowerCase();
+      const notOfRole = () =>
+        refused("role_mismatch", `That connection is not a ${role} GitHub App`);
       const app = (await credentials(workspaceId, role)).find(
         (held) => held.id === connectionId,
       );
@@ -917,10 +939,7 @@ export function createGitHubRepositoryService(deps: {
         if ((await deps.apps.get(workspaceId, connectionId)) === null) {
           throw NOT_FOUND();
         }
-        throw refused(
-          "role_mismatch",
-          `That connection is not a ${role} GitHub App`,
-        );
+        throw notOfRole();
       }
       let reached: boolean;
       try {
@@ -935,31 +954,25 @@ export function createGitHubRepositoryService(deps: {
         );
       }
       const receiptId = newId();
-      const result = await deps.pins.set({
-        workspaceId,
-        repositoryId: row.id,
+      const result = stored(
+        await deps.pins.set({
+          workspaceId,
+          repositoryId: row.id,
+          role,
+          connectionId,
+          actor: write.actor,
+          requestId: write.requestId,
+          receiptId,
+        }),
+        NOT_FOUND,
+        { role_mismatch: notOfRole },
+      );
+      return {
+        catalog_id: row.id,
         role,
-        connectionId,
-        actor: write.actor,
-        requestId: write.requestId,
-        receiptId,
-      });
-      switch (result.outcome) {
-        case "stored":
-          return {
-            catalog_id: row.id,
-            role,
-            connection_id: connectionId,
-            receipt_id: result.changed ? receiptId : null,
-          };
-        case "role_mismatch":
-          throw refused(
-            "role_mismatch",
-            `That connection is not a ${role} GitHub App`,
-          );
-        default:
-          throw NOT_FOUND();
-      }
+        connection_id: connectionId,
+        receipt_id: result.changed ? receiptId : null,
+      };
     },
   };
 }
