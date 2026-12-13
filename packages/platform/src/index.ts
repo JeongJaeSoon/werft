@@ -64,6 +64,7 @@ export * from "./decision/index.ts";
 export * from "./surface/action-notice.ts";
 export * from "./surface/inbound-handling.ts";
 export * from "./surface/stop-request.ts";
+export * from "./surface/thread-command.ts";
 export * from "./surface/model-cut-notice.ts";
 export * from "./surface/checkpoint-fallback-notice.ts";
 export * from "./surface/checkpoint-storage-limit-notice.ts";

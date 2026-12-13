@@ -337,6 +337,56 @@ describe("the agent's switch", () => {
   });
 });
 
+describe("a `!` command", () => {
+  const places = [
+    { ...channel, work: "none" },
+    { ...channel, work: "open", engaged: true },
+    { ...channel, work: "closed", engaged: true },
+    { place: "dm", engaged: false, work: "none" },
+    { place: "dm", engaged: true, work: "open" },
+  ] as const;
+
+  test("is run, never judged, whatever the thread's work, the listen setting and the switch", () => {
+    for (const place of places) {
+      for (const listen of BINDING_LISTEN_VALUES) {
+        for (const rollout of ["off", "shadow", "on"] as const) {
+          expect(
+            inboundHandling(
+              on({ ...place, input: "command" }, listen, { rollout }),
+            ),
+          ).toEqual({ kind: "table", handling: "run_command" });
+        }
+      }
+    }
+  });
+
+  test("is not received where the binding's mode is off, as any Slack input", () => {
+    for (const rollout of ["off", "shadow", "on"] as const) {
+      expect(
+        inboundHandling(
+          on({ ...channel, work: "open", input: "command" }, "free", {
+            mode: "off",
+            rollout,
+          }),
+        ),
+      ).toEqual({ kind: "table", handling: "not_received" });
+    }
+  });
+
+  test("comes after a lifecycle stop, even with the switch off", () => {
+    for (const lifecycleStop of LIFECYCLE_STOP_VALUES) {
+      expect(
+        inboundHandling(
+          on({ ...channel, work: "none", input: "command" }, "mention", {
+            lifecycleStop,
+            rollout: "off",
+          }),
+        ),
+      ).toEqual({ kind: "table", handling: "lifecycle_stopped" });
+    }
+  });
+});
+
 describe("a binding whose mode is off", () => {
   const slackInputs = ROWS.filter(
     (entry) =>

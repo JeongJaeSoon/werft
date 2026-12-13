@@ -55,6 +55,7 @@ import {
   type SessionStop,
   shareScopeOf,
   type TableHandling,
+  threadCommandOf,
 } from "@werft-ai/platform";
 import {
   observeChannelSharing,
@@ -108,6 +109,7 @@ import {
   stoppedWorkNotice,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
+import { runThreadCommand } from "./slack-thread-commands.ts";
 import { dmOffHandling, lineOnceADay } from "./slack-thread-day-lines.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
@@ -856,9 +858,11 @@ export function createSlackSessionHandler(
           engaged: true,
           input: isStopRequest(withoutBotMention(event.text, agent.botUserId))
             ? "stop_request"
-            : mentioned
-              ? "mention"
-              : "reply",
+            : command !== null
+              ? "command"
+              : mentioned
+                ? "mention"
+                : "reply",
           rollout: place.rollout,
           mode: live.mode,
           listen: live.listen,
@@ -1224,7 +1228,7 @@ export function createSlackSessionHandler(
         place: dm ? "dm" : "channel",
         work: "none",
         engaged: false,
-        input: "mention",
+        input: command === null ? "mention" : "command",
         rollout: place.rollout,
         mode: live.mode,
         listen: live.listen,
@@ -2007,6 +2011,13 @@ export function createSlackSessionHandler(
 
     const mentioned =
       event.type === "app_mention" || mentionsBot(event.text, agent.botUserId);
+    // A person's `!` command alone, mentioning the agent or in a DM.
+    const command =
+      fromBot || !(mentioned || dm)
+        ? null
+        : threadCommandOf(
+            unescapeSlackText(withoutBotMention(event.text, agent.botUserId)),
+          );
     // A DM calls the agent as a mention does; the text alone decides, so a
     // retry or the post's other event judges the same.
     const openedAs: EngagementKind = dm || mentioned ? "mention" : "reply";
@@ -2218,7 +2229,11 @@ export function createSlackSessionHandler(
         ? await mentionTableHandling()
         : { handling: "current_path" as const };
     const mentionHandling = mentionTable.handling;
-    if (mentionHandling !== "current_path" && mentionHandling !== "m2") {
+    if (
+      mentionHandling !== "current_path" &&
+      mentionHandling !== "m2" &&
+      mentionHandling !== "run_command"
+    ) {
       deps.logger.info("Slack mention not made a turn", {
         ...ids,
         handling: mentionHandling,
@@ -2521,6 +2536,27 @@ export function createSlackSessionHandler(
         return;
       }
       await dayLine(mentionTable.notice, {});
+      return;
+    }
+    // Once the channel checks pass, before the decision to submit: `!help`
+    // asks for no linked account. Someone from another organization's goes on
+    // as their mention, which the decision refuses.
+    if (
+      command !== null &&
+      slackUserKindOf(user, claim.teamId) !== "external" &&
+      (await runThreadCommand(deps, {
+        ...agent,
+        command,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs,
+        ts: event.ts,
+        slackUserId: event.user,
+        dm,
+        ids,
+      }))
+    ) {
       return;
     }
 
