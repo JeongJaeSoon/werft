@@ -635,6 +635,13 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
   const bindingsOf = (config: RuntimeConfig) =>
     (config.mcp_servers ?? []).map(({ name, binding }) => ({ name, binding }));
 
+  /**
+   * The configs offered on the model the earlier release ran, tokens apart:
+   * the one kept, once, with no server or tool of the claim that offers it.
+   */
+  const earlierOf = (offered: RuntimeConfig[], ran: RuntimeConfig) =>
+    offered.filter((config) => config.model === ran.model).map(tokenless);
+
   test("a workspace server: the claim after a release that changed the model only still offers the config the first claim ran, with that release's binding", async () => {
     const { ran, now, restore, offered } = await movedAfterOneTurn({
       wiki: true,
@@ -646,7 +653,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     expect(now.tools).toEqual(ran.tools);
     expect(bindingsOf(now)[0]?.binding).not.toBe(bindingsOf(ran)[0]?.binding);
     expect(restore).toMatchObject({ revision: 0 });
-    expect(offered.map(tokenless)).toContainEqual(tokenless(ran));
+    expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
   });
 
   test("a workspace server: a later release that denies one of its tools still offers the first claim's config, with both tools", async () => {
@@ -656,7 +663,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     );
     expect(now.tools).toEqual(["Read", "Edit", "Bash", "mcp__wiki__search"]);
     expect(ran.tools).toEqual(["Read", "Edit", "Bash", ...WIKI_TOOLS]);
-    expect(offered.map(tokenless)).toContainEqual(tokenless(ran));
+    expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
   });
 
   test("the built-in github server: the claim after the pin moved still offers the first claim's config, with the earlier release's binding", async () => {
@@ -664,7 +671,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     expect(bindingsOf(ran).map(({ name }) => name)).toEqual(["github"]);
     expect(now.tools).toEqual(ran.tools);
     expect(bindingsOf(now)[0]?.binding).not.toBe(bindingsOf(ran)[0]?.binding);
-    expect(offered.map(tokenless)).toContainEqual(tokenless(ran));
+    expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
   });
 
   test("both: the config kept names the workspace server and github in the claim's order", async () => {
@@ -673,7 +680,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
       github: true,
     });
     expect(bindingsOf(ran).map(({ name }) => name)).toEqual(["wiki", "github"]);
-    expect(offered.map(tokenless)).toContainEqual(tokenless(ran));
+    expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
   });
 
   test("the row holds no token of any claim, only the stand-in; the claim that offers the config puts its own in", async () => {
@@ -704,9 +711,9 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     expect(marked?.trusted?.length).toBeGreaterThan(0);
     expect(JSON.stringify(stored)).not.toContain("trusted");
     const { platform: _platform, trusted: _trusted, ...plain } = marked ?? {};
-    expect(offered.map(tokenless)).toContainEqual(
+    expect(earlierOf(offered, ran)).toEqual([
       tokenless({ ...ran, mcp_servers: [plain] } as RuntimeConfig),
-    );
+    ]);
   });
 });
 
