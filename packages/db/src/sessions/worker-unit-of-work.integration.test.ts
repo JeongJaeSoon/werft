@@ -4465,7 +4465,7 @@ integration("worker gateway on PostgreSQL", () => {
     expect(redelivered.input?.message).toBe("second input");
   });
 
-  test("an execution that ends mid-turn leaves an unknown outcome, not work in progress", async () => {
+  test("an execution that ends mid-turn, with no stop asked of it, fails the turn as gone, not work in progress", async () => {
     const partition = partitionFor("unk");
     const { session, launch: l } = await claimAndDeliver(partition);
     expect(await confirmExecutionGone(db, l.executionId)).toEqual({
@@ -4488,8 +4488,8 @@ integration("worker gateway on PostgreSQL", () => {
       .where(eq(sessions.id, session.session_id));
     expect(row).toEqual({
       podId: null,
-      status: "failed",
-      admissionState: "recovery_required",
+      status: "idle",
+      admissionState: "active",
     });
     const [turn] = await db
       .select({
@@ -4500,22 +4500,25 @@ integration("worker gateway on PostgreSQL", () => {
       .from(turns)
       .where(eq(turns.sessionId, session.session_id));
     expect(turn).toEqual({
-      status: "outcome_unknown",
-      outcomeUnknown: true,
-      terminalReason: "execution_gone",
+      status: "failed",
+      outcomeUnknown: false,
+      terminalReason: "worker_gone",
     });
     const [receipt] = await db
-      .select({ status: receipts.status })
+      .select({ status: receipts.status, error: receipts.error })
       .from(receipts)
       .where(eq(receipts.id, session.receipt_id));
-    expect(receipt?.status).toBe("unknown");
-    // The input stays on the queue for the operator decision.
+    expect(receipt?.status).toBe("failed");
+    expect((receipt?.error as { code?: string } | null)?.code).toBe(
+      "WORKER_OWNERSHIP_LOST",
+    );
+    // The failed turn's input leaves the queue: only a person continues it.
     expect(
       await db
         .select()
         .from(queueMessages)
         .where(eq(queueMessages.sessionId, session.session_id)),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   });
 
   test("a heartbeat cannot walk the attempt back to allocated or end it", async () => {

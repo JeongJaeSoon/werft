@@ -381,6 +381,44 @@ export async function heldInLine<A extends Answer>(
   }
 }
 
+/** What a log line says of the time a call stood in its provider's line. */
+export type LineWait = { line_grade: LineGrade; line_wait_ms: number };
+
+/**
+ * Times the holds of one call in its provider's line (heldInLine) for the log
+ * line that ends them. `take` hands the time over once and starts again, so
+ * a call asked for again after a caught busy answer logs only its own wait,
+ * and a call that never waited adds nothing to a line.
+ */
+export function lineWaited() {
+  let ms = 0;
+  let grade: LineGrade | undefined;
+  return {
+    async hold<A extends Answer>(
+      held: LineGrade,
+      ask: (withinMs: number) => Promise<A>,
+      waiting: A & Undecided,
+      until: number,
+      clock: HoldClock,
+    ): Promise<A> {
+      const from = clock.now();
+      grade = held;
+      try {
+        return await heldInLine(ask, waiting, until, clock);
+      } finally {
+        ms += clock.now() - from;
+      }
+    },
+    take(): LineWait | Record<string, never> {
+      if (grade === undefined) return {};
+      const taken = { line_grade: grade, line_wait_ms: Math.round(ms) };
+      ms = 0;
+      grade = undefined;
+      return taken;
+    },
+  };
+}
+
 /** The error types a provider's 503 names when it turns calls away for load. */
 const BUSY_ERROR_TYPES: ReadonlySet<string> = new Set([
   "overloaded_error",

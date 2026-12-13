@@ -426,7 +426,7 @@ domains:
       - file: tests/d2-gate/reconciler-sweep.e2e.test.ts
         test: "(unnamed)"
       - file: tests/d2-gate/reconciler-sweep.e2e.test.ts
-        test: "R1: a worker whose heartbeat stopped is fenced by the periodic pass and its turn settled unknown"
+        test: "R1: a worker whose heartbeat stopped is fenced by the periodic pass, and its turn fails as gone with the session kept"
       - file: tests/d2-gate/reconciler-sweep.e2e.test.ts
         test: "R2: an interrupt its heartbeating worker cannot settle is sent to terminate and its receipt ends unknown"
       # stop scenes (API interrupt, Slack stop word, emergency stop, grant
