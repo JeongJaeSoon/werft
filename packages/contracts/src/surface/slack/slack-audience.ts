@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SlackUserKind } from "./authorization.ts";
+import type { SlackUserKind } from "../../access-control/authorization.ts";
 
 /**
  * `external`: shared with another organization (Slack Connect). A channel

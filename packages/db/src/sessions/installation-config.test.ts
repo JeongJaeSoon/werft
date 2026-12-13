@@ -58,6 +58,41 @@ test("the first save of conversation_cells names the conversation_slots value it
   ]);
 });
 
+test("turning the cleanup of unused sessions on, changing its period and turning it off each leave a receipt with the value and the one before", async () => {
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
+  const store = createPostgresInstallationConfigStore(db);
+  const written: unknown[] = [];
+  for (const days of [30, 90, 90, 0]) {
+    const save = audit();
+    await store.setValues({
+      values: { session_cleanup_after_days: days },
+      audit: save,
+    });
+    const [row] = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.id, save.receiptId));
+    if (row) written.push(row.result);
+  }
+  // Saving the value it already holds changes nothing and writes none.
+  expect(written).toEqual([
+    {
+      values: { session_cleanup_after_days: 30 },
+      previous: { session_cleanup_after_days: null },
+    },
+    {
+      values: { session_cleanup_after_days: 90 },
+      previous: { session_cleanup_after_days: 30 },
+    },
+    {
+      values: { session_cleanup_after_days: 0 },
+      previous: { session_cleanup_after_days: 90 },
+    },
+  ]);
+});
+
 test("a save of conversation_cells with no row under either key has a previous of null", async () => {
   await db
     .insert(workspaces)

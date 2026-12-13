@@ -198,7 +198,7 @@ import {
   closeGoneWorkerRequests,
   endOpenAttempts,
   failDrainOnUnknownTurn,
-  failOwnershipLostTurns,
+  failLostWorkerTurns,
   judgeExitSettlement,
   lockLaunchForExit,
   lockSessionForExit,
@@ -234,7 +234,7 @@ import {
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
 import { leaseRemainingMs } from "./heartbeat.ts";
-import { heartbeatLane } from "./heartbeat-batch.ts";
+import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
@@ -2154,13 +2154,12 @@ export type WorkerSources = InputSources &
 export function createPostgresWorkerUnitOfWork(
   db: Database,
   sources: WorkerSources,
-  options: {
-    logger?: StructuredLogger;
-    // The heartbeat's own connections: see heartbeatLane.
-    heartbeatDb?: Database;
+  options: Parameters<typeof heartbeatLane>[1] & {
+    // A lane made outside, so its caller can read how many beats wait.
+    beats?: BeatBatcher;
   } = {},
 ): WorkerUnitOfWork {
-  const writeBeat = heartbeatLane(db, options);
+  const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
   return {
@@ -3927,26 +3926,21 @@ export function confirmExecutionGone(
         endReason: input.endReason,
         now,
       });
-      const lostTurns =
-        ownership === "lost"
-          ? await failOwnershipLostTurns(tx, {
-              sessionId: session.id,
-              now,
-              controlResults,
-              settlePushIntents: (turnRowId) =>
-                settleTurnPushIntents(tx, {
-                  turnRowId,
-                  completedRevision: null,
-                }),
-            })
-          : [];
+      const lost = await failLostWorkerTurns(tx, {
+        sessionId: session.id,
+        now,
+        ownership,
+        controlResults,
+        settlePushIntents: (turnRowId) =>
+          settleTurnPushIntents(tx, { turnRowId, completedRevision: null }),
+      });
       const unresolved = await markUnresolvedTurns(tx, {
         sessionId: session.id,
         now,
         controlResults,
       });
       // Each thread's failure line is the Slack role's to post.
-      if (lostTurns.length + unresolved.length > 0) {
+      if (lost.turns.length + unresolved.length > 0) {
         await wakeSlack(tx, "turn_ended");
       }
       await closeGoneWorkerRequests(tx, session.id, now);
@@ -3960,7 +3954,7 @@ export function confirmExecutionGone(
         session,
         launch,
         unresolved,
-        lostTurns,
+        lost,
       });
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);

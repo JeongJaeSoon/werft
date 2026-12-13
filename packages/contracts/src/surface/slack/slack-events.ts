@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { agentIdSchema } from "../shared/index.ts";
-import { SLACK_EVENT_DROP_REASON_VALUES } from "./agent-identities.ts";
+import { SLACK_EVENT_DROP_REASON_VALUES } from "../../access-control/agent-identities.ts";
+import { agentIdSchema } from "../../shared/index.ts";
 
 /**
  * Slack's events request bound: larger than the API's own body limit, since

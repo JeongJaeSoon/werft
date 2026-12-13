@@ -24,12 +24,11 @@ The agent calls the model with the model key this organization connected. Messag
 | Channel summary | Lines the agent wrote in its own words while judging, with the place and speaker of their source messages. The original text is not copied; a line that repeats more than 40 characters of a judged message is not written | The current version stays. Older versions stay only if they were current within the last 7 days. A line goes when its source message is deleted in Slack, and a line made from the text before an edit goes when the message is edited. When a channel is deleted, its whole summary is deleted |
 | Engagement records | The place and kind (mention, reply and so on) of messages the agent took part in. No text | Not deleted automatically |
 | The input copy of a message never answered | The encrypted input of a mention, a DM or a [web one-to-one conversation](/agents/dm) message whose conversation turn kept trying, never answered, and was given up | Kept 7 days from when it was given up; only copies past those 7 days are removed. A kept copy is not used for a next try, and no screen or API shows it. Removed at once when the message is deleted in Slack |
-| Work requests (session input) and session records | The text of messages received as requests, the agent's answers, session events | For now, kept with no time limit |
-| Session metadata | Session id, times, cost ledger, audit records (receipts) | Kept |
+| Work requests (session input) and session records | The text of messages received as requests, the agent's answers, session events | When an installation admin turns on **Unused session cleanup** (off by default), a session nobody spoke to and that ran no work for the set period (30 to 3650 days) is deleted. Seven days before, one line in the session's thread says so (a session with no thread is shown only on the admin console's list), and speaking in the thread meanwhile keeps it. A deleted session can be restored by a workspace admin for 7 days, then is purged together with its workspace files. A session waiting on a person's answer or running work is not deleted. While the cleanup is off, kept until you delete them |
+| Session metadata | Session id, times, cost ledger, audit records (receipts), pull request list | Kept, also for a purged session |
 
 At an organization admin's request, an operator can delete the engagement records, channel summary and judgment buffer of one channel conversation. See [Admin delete of conversation records](/run-server/self-hosting/reference/storage#admin-delete-of-conversation-records).
 
 ## Not yet
 
-- No retention period is set yet for work requests (session input). When one is set, this page says so.
 - For now, deleting the app does not delete stored records automatically.

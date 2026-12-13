@@ -35,6 +35,7 @@ import { modelsJa } from "./models.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
+import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
@@ -478,6 +479,7 @@ export const ja: Record<MessageKey, string> = {
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,
+  ...sessionCleanupsJa,
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceMcpJa,
