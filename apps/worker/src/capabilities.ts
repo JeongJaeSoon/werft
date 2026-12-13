@@ -61,4 +61,8 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // egress proxy before the claim reaches the host, and hands the host a
   // claim without the token when that fails (egress-bind.ts).
   egress_start_bind: true,
+  // session-checkpoints.ts brings the claim's `workspace_restore` back, its
+  // workspace alone, where the volume holds none, and starts a new engine
+  // session either way.
+  workspace_restore: true,
 };

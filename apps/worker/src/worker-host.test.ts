@@ -4388,6 +4388,63 @@ describe("WorkerHost restoring a checkpoint", () => {
     expect(claudeMds).toEqual(["as pinned\n"]);
   });
 
+  test("a restarted session's workspace is left to the restore where the volume holds none: nothing is cloned, and the new engine session reads the CLAUDE.md the checkpoint pinned", async () => {
+    const kept = {
+      revision: 3,
+      manifest_ref: "manifests/3.json",
+      manifest_sha256: "b".repeat(64),
+    };
+    const prepared: unknown[] = [];
+    const { claudeMds, host } = harness([{ type: "await-input" }], {
+      checkpoints: {
+        workspaceRestore: async (claim) =>
+          claim.restore === null ? kept : null,
+        restorePlan: async () => ({
+          mode: "new",
+          committedInstructions: () => "as pinned\n",
+        }),
+        capture: async () => null,
+      },
+      workspace: {
+        ...noWorkspace,
+        committedInstructions: () => "as prepared\n",
+        async prepare({ restore }) {
+          prepared.push(restore);
+          return "restore";
+        },
+      },
+    });
+
+    await host.runLoop();
+
+    expect(prepared).toEqual([kept]);
+    expect(claudeMds).toEqual(["as pinned\n"]);
+  });
+
+  test("a port that keeps the volume's workspace has it prepared as for any claim with nothing to restore", async () => {
+    const prepared: unknown[] = [];
+    const { claudeMds, host } = harness([{ type: "await-input" }], {
+      checkpoints: {
+        workspaceRestore: async () => null,
+        restorePlan: async () => ({ mode: "new" }),
+        capture: async () => null,
+      },
+      workspace: {
+        ...noWorkspace,
+        committedInstructions: () => "as prepared\n",
+        async prepare({ restore }) {
+          prepared.push(restore);
+          return "reuse";
+        },
+      },
+    });
+
+    await host.runLoop();
+
+    expect(prepared).toEqual([null]);
+    expect(claudeMds).toEqual(["as prepared\n"]);
+  });
+
   test("a stop during the restore waits for it to stop before releasing", async () => {
     const order: string[] = [];
     const gateway = new (class extends FakeWorkerGateway {
