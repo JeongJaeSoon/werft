@@ -5,6 +5,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  createPostgresSessionControl,
   createPostgresSessionStops,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
@@ -453,6 +454,57 @@ describe("the checkpoint kept for its workspace", () => {
       subtype: CHECKPOINT_OBJECTS_LOST_REASON,
       retired_checkpoint_revision: 0,
     });
+  });
+
+  test("is given up with an operator's start_fresh, which says so as it did before: the next worker brings nothing back", async () => {
+    const { session } = await restartedWithInput();
+    await applied(session.id);
+    // Stopped before the new context saved anything: nothing to resume from,
+    // so how it goes on is an operator's to decide.
+    await db
+      .update(sessions)
+      .set({ admissionState: "stopped", status: "stopped" })
+      .where(eq(sessions.id, session.id));
+    const held = await sessionRow(session.id);
+    expect(held.workspaceRestoreRevision).toBe(0);
+
+    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
+      {
+        principal: { ownerId: session.ownerId },
+        sessionId: session.id,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        decision: {
+          decision: "start_fresh",
+          expected_revision: held.revision,
+          reason: "the files of the restarted session are given up",
+        },
+        now: new Date(),
+      },
+    );
+
+    expect(decided.outcome).toBe("accepted");
+    expect(await sessionRow(session.id)).toMatchObject({
+      admissionState: "active",
+      contextRestartRequestedAt: null,
+      workspaceRestoreRevision: null,
+      contextResetCheckpointRevision: 0,
+    });
+    const said = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(and(eq(events.sessionId, session.id), eq(events.type, "system")))
+      .orderBy(asc(events.id));
+    expect(said.at(-1)?.payload).toMatchObject({
+      type: "system",
+      subtype: "recovery_decision",
+      decision: "start_fresh",
+      retired_checkpoint_revision: 0,
+    });
+    const third = await launched(session.id);
+    const claimed = await third.claim(CARRIES);
+    expect(claimed.restore).toBeNull();
+    expect(claimed.workspace_restore).toBeUndefined();
   });
 });
 

@@ -3698,7 +3698,7 @@ export function createWorkerGateway(deps: {
       const service = requireProtocol();
       const state = await work.checkpointStateAtomic({ fence, now: now() });
       if (state.outcome !== "ok") rejected(state);
-      // The workspace of a pointer a restart retired: the conversation is not
+      // The workspace of a pointer a restart retired: the engine session is not
       // resumed, so no runtime is refused, no earlier revision stands in for
       // a damaged one, and the session's restore base is left as it is.
       if (request.workspace_only === true) {
