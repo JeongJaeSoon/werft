@@ -9,7 +9,7 @@ import {
 
 describe("removedTimerSettingsWarning", () => {
   test("names the removed settings that are set, in one line, never a value", () => {
-    expect(REMOVED_TIMER_SETTINGS).toHaveLength(29);
+    expect(REMOVED_TIMER_SETTINGS).toHaveLength(30);
     expect(removedTimerSettingsWarning({})).toBeUndefined();
     expect(
       removedTimerSettingsWarning({
@@ -21,6 +21,19 @@ describe("removedTimerSettingsWarning", () => {
       "Ignored removed settings: SCHEDULER_INTERVAL_SEC, WORKER_CLAIM_TIMEOUT_SEC",
     );
   });
+
+  test.each(["true", "1", "maybe"])(
+    "the turn dispatch switch left set to %j is named, without its value",
+    (value) => {
+      const warning = removedTimerSettingsWarning({
+        CONVERSATION_TURN_DISPATCH: value,
+      });
+      expect(warning).toBe(
+        "Ignored removed settings: CONVERSATION_TURN_DISPATCH",
+      );
+      expect(warning).not.toContain(value);
+    },
+  );
 
   test("a blank one, as Compose passes an unset variable, is not named", () => {
     expect(
