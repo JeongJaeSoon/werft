@@ -12,6 +12,7 @@ import {
   loadSecretKey,
   MasterKeyError,
   masterKeyConfigured,
+  restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
   SECRET_KEY_FILE_SETTING,
   SECRET_KEY_SETTING,
@@ -254,6 +255,26 @@ describe("installed runtimes", () => {
       }),
     })?.accepted;
     expect(codex).toEqual([]);
+  });
+
+  test("the earlier builds a worker's build resumes come from its configured image, and none without one", () => {
+    const build = {
+      engine: "claude",
+      sdkVersion: "0.3.334",
+      cliVersion: "2.1.334",
+    };
+    const earlier = { sdkVersion: "0.3.319", cliVersion: "2.1.319" };
+    const of = restorableRuntimesFromEnv({
+      WORKER_IMAGE_RUNTIME: JSON.stringify({
+        ...build,
+        restorableRuntimes: [earlier],
+      }),
+    });
+    expect(of(build)).toEqual([earlier]);
+    expect(
+      of({ ...build, sdkVersion: "0.3.319", cliVersion: "2.1.319" }),
+    ).toEqual([]);
+    expect(restorableRuntimesFromEnv({})(build)).toEqual([]);
   });
 
   test("a session waits without an image only when every listed image of its own engine is retracted", () => {
