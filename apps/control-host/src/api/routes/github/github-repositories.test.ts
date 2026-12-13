@@ -256,7 +256,6 @@ const LISTED_CEILING: RepositoryCeiling = {
 
 function appWith() {
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),

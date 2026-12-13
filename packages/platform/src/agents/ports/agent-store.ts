@@ -57,9 +57,9 @@ export type AgentRecord = Omit<AgentDetail, "effective_behavior">;
 
 export type CreateAgentResult =
   | { outcome: "created"; detail: AgentRecord }
+  | { outcome: "slug_taken" }
   | {
       outcome:
-        | "slug_taken"
         | "team_not_found"
         | "team_not_allowed"
         | "team_holding"
@@ -97,7 +97,8 @@ export type ArchiveAgentResult =
 
 export type InsertReleaseResult =
   | { outcome: "created" | "exists"; release: AgentRelease }
-  | { outcome: "not_found" | "github_settings_exist" }
+  | { outcome: "not_found" }
+  | { outcome: "github_settings_exist" }
   | Inactive
   | Outranked;
 

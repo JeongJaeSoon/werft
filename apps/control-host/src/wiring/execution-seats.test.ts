@@ -55,7 +55,6 @@ describe("execution seats from the scheduler's row", () => {
       reader: createPostgresUsageReader(db),
       limits: async () => ({
         executionSeats: await seats(),
-        queuedInputLimitPerSession: 20,
         storageLimitBytes: 1_073_741_824,
         sessionCostLimitUsd: 25,
         sessionTokenLimit: null,

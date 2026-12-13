@@ -21,6 +21,7 @@ import {
   turns,
 } from "../schema.ts";
 import { turnQueueRead } from "./queue-keys.ts";
+import { HEAVY_TOKEN_USE } from "./token-pause.ts";
 
 // A turn already carried on, or whose requests a close cancelled, is no
 // group any more.
@@ -140,15 +141,21 @@ function parkedForAnswer(session: Admitted): boolean {
 /**
  * Whether the session takes no new input. An active one takes it, and so
  * does one parked for a person's answer, whose input waits queued until the
- * answer, or its expiry, carries the parked turn on. A person's pause and
- * every other admission state take none.
+ * answer, or its expiry, carries the parked turn on; so does one paused for
+ * heavy token use, whose input waits until a person's input or a resume
+ * lifts the pause. A person's pause and every other admission state take
+ * none.
  */
 export function refusesInput<S extends Admitted>(
   session: S,
 ): session is S & {
   admissionState: Exclude<S["admissionState"], "active">;
 } {
-  return session.admissionState !== "active" && !parkedForAnswer(session);
+  return (
+    session.admissionState !== "active" &&
+    !parkedForAnswer(session) &&
+    session.pauseReason !== HEAVY_TOKEN_USE
+  );
 }
 
 /**

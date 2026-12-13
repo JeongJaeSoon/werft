@@ -41,7 +41,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createEgressAuthorizer } from "../apps/control-host/src/api/egress-authorizer.ts";
+import { createEgressAuthorizer } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
 import { oneHostOutbound } from "../apps/control-host/src/api/outbound-http.ts";
 import { wireConversationCallExecutor } from "../apps/control-host/src/wiring/conversation-calls.ts";
 import {

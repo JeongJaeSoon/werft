@@ -4,16 +4,16 @@ import {
   healthResponseSchema,
   readyResponseSchema,
 } from "@werft-ai/contracts";
-import type { ReadinessResult } from "./readiness.ts";
+import { expectedMigrationHead } from "@werft-ai/db";
+import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import { API_READINESS_REQUIRED_ENV } from "./api-settings.ts";
+import { createReadinessProbe, type ReadinessResult } from "./readiness.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
 
 const createApiApp = recordRouteErrors("probes.test.ts");
 
 function app(result?: ReadinessResult) {
-  return createApiApp({
-    authMode: "api-key",
-    ...(result ? { readiness: async () => result } : {}),
-  });
+  return createApiApp(result ? { readiness: async () => result } : {});
 }
 
 describe("GET /healthz", () => {
@@ -77,6 +77,40 @@ describe("GET /readyz", () => {
     // the marker: a uuid, hex only, can never spell it.
     expect(body.error.request_id).toBe("aa243477-8602-4291-a70e-2270003cb766");
     expect(JSON.stringify(body)).not.toContain("pg.internal.example");
+  });
+
+  test("answers 503 with AUTH_MODE=none, logging that api-key is the only mode", async () => {
+    // Every query answers no rows: the database is up and the schema has
+    // nothing to differ from, so only the configuration decides.
+    const probeWith = (mode: string) =>
+      createReadinessProbe({
+        db: { query: async () => ({ rows: [] }) },
+        requiredEnv: API_READINESS_REQUIRED_ENV,
+        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: mode },
+        expected: { head: expectedMigrationHead(), migrations: [] },
+      });
+    const reason = "configuration: AUTH_MODE must be one of api-key";
+    expect(await probeWith("none")()).toEqual({
+      ready: false,
+      check: "config",
+      reason,
+    });
+    expect(await probeWith("api-key")()).toEqual({ ready: true });
+
+    const logs = new MemoryLogSink();
+    const response = await createApiApp({
+      logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
+      readiness: probeWith("none"),
+    }).request("/readyz");
+    expect(response.status).toBe(503);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({ code: "NOT_READY", details: { check: "config" } });
+    expect(
+      logs.records.find(
+        (record) => record.message === "API readiness check failed",
+      )?.fields,
+    ).toEqual({ check: "config", reason });
   });
 
   test("answers 503 when no probe was wired", async () => {

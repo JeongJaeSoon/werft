@@ -238,15 +238,7 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 
 リンクが「この設定リンクは使えません」で開く場合は、すでに使ったか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。有効な admin がいなければ、コマンドを再実行して新しいリンクを受け取ります。CLI の owner id に workspace id を指定しないでください。
 
-`admin bootstrap-owner` が `usage: bun run src/main.ts <api|metrics> | …(got admin)` で終わるか、`scripts/test-ops.sh setup-link --email …` が使い方だけを出力する場合、そのイメージはこのコマンドがない以前のリリース（`v0.4.0` まで）のものです。そのイメージでは、`bun run apps/control-host/src/api/setup-link.ts`（test-ops 単一サーバーでは引数なしの `scripts/test-ops.sh setup-link`）がリンクを stdout に一度だけ出力し、ファイルは作りません。リンクはメールアドレスに結び付きません。ブラウザなしで作るには、出力を画面に出さずにトークンのファイルに受け取り、[ブラウザなしで作る](#브라우저-없이-만들기)のトークンの取り出しだけを飛ばして進めます。
-
-```bash
-(umask 077 && set -C && { scripts/test-ops.sh setup-link | sed -n 's/.*#setup=//p'; } >"$DEPLOYMENT_DIR/admin-setup-token")
-(umask 077 && set -C && { kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/api/setup-link.ts | sed -n 's/.*#setup=//p'; } >admin-setup-token)
-```
-
-最初の行は test-ops 単一サーバー用、その下の 2 行は Kubernetes 用の 1 つのコマンドです。設置に合うものを 1 つだけ実行します。test-ops 単一サーバーでは、バンドルのディレクトリの中にファイルを置くと次の実行が止まるため、トークンのファイルは `DEPLOYMENT_DIR` に作り、続くコマンドもそのディレクトリで実行します。`admin-setup-token` が空なら、リンクは出ていません（admin がすでにいる場合など）。ファイルを削除し、コマンドのエラーを確かめます。
+`admin bootstrap-owner` が `usage: bun run src/main.ts <api|metrics> | …(got admin)` で終わるか、`scripts/test-ops.sh setup-link --email …` が使い方だけを出力する場合、そのイメージはこのコマンドがない古いものです。いまの release のイメージでインストールします。
 
 <a id="되돌리기" />
 ## 元に戻す

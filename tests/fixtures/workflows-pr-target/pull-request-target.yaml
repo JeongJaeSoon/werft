@@ -1,0 +1,9 @@
+name: Fixture, never run
+on:
+  pull_request_target:
+    types: [opened]
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"

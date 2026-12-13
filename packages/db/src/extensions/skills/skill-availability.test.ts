@@ -399,7 +399,7 @@ describe("a session that pinned a repository skill", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: ws.owner,
       idempotencyKey: randomUUID(),
       payloadHash: randomUUID(),
@@ -542,7 +542,7 @@ describe("a GitHub version whose source was removed", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: ws.owner,
       idempotencyKey: randomUUID(),
       payloadHash: randomUUID(),

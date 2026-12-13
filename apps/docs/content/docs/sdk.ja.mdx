@@ -9,7 +9,7 @@ description: "@werft-ai/sdk がリトライ、エラー、イベントストリ�
 
 - `apiKey` は `Authorization: Bearer <key>` としてのみ送ります。エラーメッセージ、`inspect`、JSON のどこにも出ません。
 - 型は OpenAPI から生成した型に名前を付けて取り込んでいます。レスポンス型の enum は開いた union なので、サーバーが新しい値(新しい状態、新しいエラーコード)を返しても型とコードは壊れません。リクエスト型は閉じています。
-- SDK はレスポンス本文を API の契約で検査しません。そのため、サーバーがレスポンスに新しいフィールドを加えても SDK は失敗しません。レスポンスを検査するのは `@werft-ai/client` の `validate` です([セッションブロックの組み込み](/ui/session-blocks))。
+- SDK はレスポンス本文を API の契約で検査しません。そのため、サーバーがレスポンスに新しいフィールドを加えても SDK は失敗しません。レスポンスを検査するのは `@werft-ai/client` の `validate` です。
 - `sessions.list` と `turns.list` は、`await` すると最初のページ、`for await` するとすべての項目を返します。`page.nextPage()` は最後のページで `null` です。
 - pause・resume・terminate・close の `expected_revision` は呼び出し側が渡します。SDK が代わりに読んで埋めることはなく、`REVISION_CONFLICT` でも自動では再送しません。
 - `limits.get`(`GET /v1/limits`)は、ログインした workspace admin だけが読めます。API キーで呼ぶと 403 です。
@@ -96,7 +96,7 @@ console.log(turn.status); // "failed" もエラーではなく値
 - handler はセキュリティの境界です。完全に一致する入力だけを許可し、残りは拒否します。拒否には型上 `reason` が必要です。
 - handler が `undefined` を返すか、その kind の handler がなければ、リクエストを開いたままにして、コンソールや Slack の人に任せます。
 - 答えの結果(`AnswerOutcome`): `accepted`(保存された。receipt が後で failed になることがある)、`left_open`、`too_late`(`REQUEST_EXPIRED`・`REQUEST_STALE`)、`conflict`(別の答えが先に保存された)。
-- 答えるには、キーに `sessions:approve` が必要です。なければ 403 で待機が失敗します。`sessions.requests.answer`、`answerPending`、`waitForTurn` の `onRequest` はクライアントのキーで答えます。workspace のキー(個人・エージェント)は `sessions:approve` があっても 403 `FORBIDDEN`(`reason_code: role`)になり、これらで答えられるのは workspace の外の呼び出し元(開発用サーバーの運用者キー、`AUTH_MODE=none`)だけです。それ以外は handler なしで待ち、Web コンソールか Slack でログインした人が答えます。
+- 答えるには、キーに `sessions:approve` が必要です。なければ 403 で待機が失敗します。`sessions.requests.answer`、`answerPending`、`waitForTurn` の `onRequest` はクライアントのキーで答えます。workspace のキー(個人・エージェント)は `sessions:approve` があっても 403 `FORBIDDEN`(`reason_code: role`)になり、これらで答えられるのは workspace の外の呼び出し元(開発用サーバーの運用者キー)だけです。それ以外は handler なしで待ち、Web コンソールか Slack でログインした人が答えます。
 - 期限は `signal` だけです。質問を開いたまま待つと、人が答えるまで待ちます。
 - `events` を有効にすると、ストリームをもう 1 つ使います。ストリームが失敗しても polling で続けます。
 

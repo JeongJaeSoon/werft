@@ -20,7 +20,6 @@ import {
 import { GITHUB_WEBHOOK_PATH } from "./routes/github/github-webhook.ts";
 import { parseEventsPublicUrl } from "./slack-config.ts";
 
-/** The URL an App's webhook is set to, for a saved base. */
 export const githubWebhookUrlOf = (base: string): string =>
   `${base}${GITHUB_WEBHOOK_PATH}`;
 

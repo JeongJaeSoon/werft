@@ -21,6 +21,7 @@ import type {
 import type {
   BudgetAmount,
   BudgetRoot,
+  CallNetwork,
   PricedBy,
   ProviderUsage,
 } from "../../limits/index.ts";
@@ -165,8 +166,15 @@ export interface ConversationCallStore {
     callId: ConversationCallId;
     exchangeId: string;
     usage: ProviderUsage;
-    /** `model` is the one the call was issued for, which its request names. */
-    priceFor(call: { unmetered: boolean; model: string }): {
+    /**
+     * `requestModel` is the one the call was issued for, which its request
+     * names; `network` its connection's, from the connection's stored row.
+     */
+    priceFor(call: {
+      unmetered: boolean;
+      requestModel: string;
+      network: CallNetwork;
+    }): {
       costUsd: number;
       pricedBy: ConversationCallPricedBy;
     };
@@ -332,6 +340,11 @@ export type ConversationMentionTurnInput = Omit<
    * marked set back, held by this one; `duplicate` once it moved already.
    */
   retryOf?: ConversationTurnId;
+  /**
+   * The mention's event row's traceparent, kept on the turn; a try again
+   * keeps the try it follows' instead.
+   */
+  traceContext?: string;
   /**
    * Posts behind the mention in its thread, released with it and taken into
    * its one turn: the mentions among them are engaged by this turn, and

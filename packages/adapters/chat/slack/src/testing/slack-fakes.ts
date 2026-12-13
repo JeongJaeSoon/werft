@@ -1,4 +1,9 @@
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import type { SurfaceCardSettleStore } from "@werft-ai/platform";
+import {
+  SLACK_CARD_SETTLE_TIMING,
+  settleSlackCards,
+} from "../slack-card-settle.ts";
 import type { SlackEventsGate } from "../slack-events-service.ts";
 import type {
   SlackNoticeRecord,
@@ -41,4 +46,31 @@ export function createMemorySlackNoticeSink() {
     },
   };
   return { sink, notices, threadNotices };
+}
+
+/**
+ * One run of the `slack` role's card step over one posted card, Slack a
+ * stand-in that keeps the edits it was sent.
+ */
+export async function settleOneSlackCard(input: {
+  store: SurfaceCardSettleStore;
+  card: { channelId: string; messageTs: string };
+  consoleOrigin: string | null;
+}): Promise<{ text: string; blocks: unknown[] }[]> {
+  const edits: { text: string; blocks: unknown[] }[] = [];
+  await settleSlackCards({
+    store: input.store,
+    slack: {
+      updateMessage: async (_token, message) => {
+        edits.push({ text: message.text, blocks: message.blocks ?? [] });
+      },
+    } as Parameters<typeof settleSlackCards>[0]["slack"],
+    botToken: async () => "bot-token-for-tests",
+    logger: { info: () => {}, warn: () => {} },
+    consoleOrigin: input.consoleOrigin,
+    batchSize: 1,
+    deadline: Date.now() + SLACK_CARD_SETTLE_TIMING.leaseMs,
+    only: input.card,
+  });
+  return edits;
 }

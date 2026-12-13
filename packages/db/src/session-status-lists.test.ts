@@ -33,7 +33,7 @@ import {
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000002a");
 const OTHER = testCaller("00000000-0000-4000-8000-00000000002b");
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

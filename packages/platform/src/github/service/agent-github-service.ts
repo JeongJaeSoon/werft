@@ -106,6 +106,51 @@ function enterpriseApp(repository: Repository | undefined): boolean {
   );
 }
 
+const refused = (field: string, reason: string) =>
+  new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
+    field,
+    reason_code: reason,
+  });
+
+// What each refusal an agent's GitHub store answers becomes, whichever write
+// answered it. A kind the table lacks, `not_found` among them, is NOT_FOUND.
+const REFUSALS: Record<string, () => SessionServiceError> = {
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+  seed_unavailable: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "The agent has no saved GitHub settings and no active release to start them from",
+      undefined,
+      { reason_code: "settings_seed_unavailable" },
+    ),
+  app_gone: () => refused("repository", "no_author_app"),
+  name_held: () => refused("repository", "name_held"),
+  repository_not_found: () => refused("repository", "repository_not_found"),
+};
+
+/** `saved` comes back, narrowed; any other outcome throws its error. */
+function saved<R extends { outcome: string }>(
+  result: R,
+  own: {
+    [K in R["outcome"]]?: (
+      result: Extract<R, { outcome: K }>,
+    ) => SessionServiceError;
+  } = {},
+): Extract<R, { outcome: "saved" }> {
+  if (result.outcome === "saved") {
+    return result as Extract<R, { outcome: "saved" }>;
+  }
+  const table: Record<string, (result: never) => SessionServiceError> = {
+    ...REFUSALS,
+    ...own,
+  };
+  const make = Object.hasOwn(table, result.outcome)
+    ? table[result.outcome]
+    : undefined;
+  throw (make ?? NOT_FOUND)(result as never);
+}
+
 const writes = (level: string | undefined) =>
   level === "write" || level === "admin";
 const reads = (level: string | undefined) => level === "read" || writes(level);
@@ -413,23 +458,16 @@ export function createAgentGitHubService(deps: {
           "An agent's GitHub switch is turned from a signed-in console session, not with an API key",
         );
       }
-      const result = await store.setEnabled({
-        workspaceId: caller.ownerId,
-        agentId,
-        enabled,
-        principal: caller,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
-      });
-      switch (result.outcome) {
-        case "saved":
-          return { enabled, receipt_id: result.receiptId };
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      const result = saved(
+        await store.setEnabled({
+          workspaceId: caller.ownerId,
+          agentId,
+          enabled,
+          principal: caller,
+          managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
+        }),
+      );
+      return { enabled, receipt_id: result.receiptId };
     },
 
     /**
@@ -450,16 +488,6 @@ export function createAgentGitHubService(deps: {
           "An agent's GitHub settings are saved from a signed-in console session, not with an API key",
         );
       }
-      const refused = (field: string, reason: string) =>
-        new SessionServiceError(
-          "BAD_REQUEST",
-          `${field}: ${reason}`,
-          undefined,
-          {
-            field,
-            reason_code: reason,
-          },
-        );
       const settings: AgentGitHubSettings = {
         ...request.settings,
         repositories: [...new Set(request.settings.repositories)],
@@ -469,7 +497,7 @@ export function createAgentGitHubService(deps: {
       }
       const workspaceId = caller.ownerId;
       const workspace = await deps.githubSettings.get(workspaceId);
-      const result = await store.putSettings({
+      const put = await store.putSettings({
         workspaceId,
         agentId,
         expectedRevision: request.expected_revision,
@@ -517,24 +545,17 @@ export function createAgentGitHubService(deps: {
           }
         },
       });
-      switch (result.outcome) {
-        case "saved":
-          return {
-            settings_revision: result.revision,
-            receipt_id: result.receiptId,
-          };
-        case "conflict":
-          throw new SessionServiceError(
+      const result = saved(put, {
+        conflict: ({ revision }) =>
+          new SessionServiceError(
             "REVISION_CONFLICT",
-            `The GitHub settings are at revision ${result.revision ?? "none"}, not ${request.expected_revision ?? "none"}`,
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+            `The GitHub settings are at revision ${revision ?? "none"}, not ${request.expected_revision ?? "none"}`,
+          ),
+      });
+      return {
+        settings_revision: result.revision,
+        receipt_id: result.receiptId,
+      };
     },
 
     /**
@@ -555,13 +576,6 @@ export function createAgentGitHubService(deps: {
           "An agent's GitHub repositories are turned on or off from a signed-in console session, not with an API key",
         );
       }
-      const refuse = (field: string, reason: string) =>
-        new SessionServiceError(
-          "BAD_REQUEST",
-          `${field}: ${reason}`,
-          undefined,
-          { field, reason_code: reason },
-        );
       const named = request.repository;
       let selected: Awaited<
         ReturnType<NonNullable<typeof deps.selection>>
@@ -569,11 +583,11 @@ export function createAgentGitHubService(deps: {
       let target: Parameters<typeof store.setRepository>[0]["target"];
       if ("ref" in named) {
         const id = catalogIdOfRef(named.ref);
-        if (id === null) throw refuse("repository.ref", "invalid_ref");
+        if (id === null) throw refused("repository.ref", "invalid_ref");
         target = { kind: "catalog", id };
       } else {
         if (deps.selection === undefined) {
-          throw refuse("repository", "no_author_app");
+          throw refused("repository", "no_author_app");
         }
         selected = await deps.selection(caller, agentId, named);
         const { repository, app } = selected;
@@ -597,7 +611,7 @@ export function createAgentGitHubService(deps: {
             : null,
         };
       }
-      const result = await store.setRepository({
+      const set = await store.setRepository({
         workspaceId: caller.ownerId,
         agentId,
         enabled: request.enabled,
@@ -608,13 +622,13 @@ export function createAgentGitHubService(deps: {
         managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
         check: (repository, ceiling) => {
           if (repository.heldCount >= AGENT_GITHUB_REPOSITORIES_MAX) {
-            throw refuse("repository", "too_many_repositories");
+            throw refused("repository", "too_many_repositories");
           }
           // A repository from an installation is picked only where the
           // ceiling runs on the App's repositories, as `pick` does.
           const installed = ceiling.github_app_repositories === "installed";
           if (repository.via === "github" && !installed) {
-            throw refuse("repository", "repository_not_allowed");
+            throw refused("repository", "repository_not_allowed");
           }
           if (
             !ceiling.repository_ids.includes(repository.id) &&
@@ -624,56 +638,36 @@ export function createAgentGitHubService(deps: {
                 repository.authKind === "github_app_explicit")
             )
           ) {
-            throw refuse("repository", "repository_not_allowed");
+            throw refused("repository", "repository_not_allowed");
           }
           if (
             repository.authKind !== "github_app" &&
             repository.authKind !== "github_app_explicit"
           ) {
-            throw refuse("repository", "app_required");
+            throw refused("repository", "app_required");
           }
         },
       });
-      switch (result.outcome) {
-        case "saved":
-          if (result.catalogChanged) await selected?.reload();
-          return {
-            settings_revision: result.revision,
-            receipt_id: result.receiptId,
-            enabled: request.enabled,
-            repository: {
-              ref: repositoryRefOf(result.repository.id),
-              repository: result.repository.label,
-              private: null,
-            },
-          };
-        case "conflict":
-          throw new SessionServiceError(
+      const result = saved(set, {
+        conflict: ({ revision }) =>
+          new SessionServiceError(
             "REVISION_CONFLICT",
-            `The GitHub settings are at revision ${result.revision ?? "none"}, not ${request.expected_revision ?? "none"}`,
+            `The GitHub settings are at revision ${revision ?? "none"}, not ${request.expected_revision ?? "none"}`,
             undefined,
-            { revision: result.revision },
-          );
-        case "seed_unavailable":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The agent has no saved GitHub settings and no active release to start them from",
-            undefined,
-            { reason_code: "settings_seed_unavailable" },
-          );
-        case "app_gone":
-          throw refuse("repository", "no_author_app");
-        case "name_held":
-          throw refuse("repository", "name_held");
-        case "repository_not_found":
-          throw refuse("repository", "repository_not_found");
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+            { revision },
+          ),
+      });
+      if (result.catalogChanged) await selected?.reload();
+      return {
+        settings_revision: result.revision,
+        receipt_id: result.receiptId,
+        enabled: request.enabled,
+        repository: {
+          ref: repositoryRefOf(result.repository.id),
+          repository: result.repository.label,
+          private: null,
+        },
+      };
     },
 
     async activity(

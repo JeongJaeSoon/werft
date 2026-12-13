@@ -1,5 +1,38 @@
 import type { SlackNoticeMessage, SlackUserKind } from "@werft-ai/contracts";
+import {
+  type LifecycleStop,
+  lifecycleStopOf,
+  type TableHandling,
+} from "@werft-ai/platform";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+
+/** The line for a mention the agent's own stop leaves unheard. */
+const UNHEARD_MENTION_NOTICE: Partial<
+  Record<LifecycleStop, SlackNoticeMessage>
+> = {
+  agent_inactive: "agentInactive",
+};
+
+/**
+ * The line a mention or a DM with no work bound to its thread gets for the
+ * table's handling. Only where the bot may still speak: an agent stop over a
+ * channel archived, left or waiting for approval says nothing there.
+ */
+export function unheardMentionNotice(
+  dm: boolean,
+  handling: TableHandling,
+  place: { agentActive: boolean; channelState: string },
+  live: { mode: string; status: string },
+): SlackNoticeMessage | undefined {
+  if (dm) return live.mode === "off" ? "dmOff" : undefined;
+  if (handling === "drop_with_off_notice") return "channelOff";
+  const stop = lifecycleStopOf(place, live);
+  if (handling !== "lifecycle_stopped" || stop === null) return undefined;
+  if (stop === "pending_approval") return "pendingApproval";
+  return lifecycleStopOf({ ...place, agentActive: true }, live) === null
+    ? UNHEARD_MENTION_NOTICE[stop]
+    : undefined;
+}
 
 /**
  * What a person's DM to an agent comes to by its one-to-one setting: off,
