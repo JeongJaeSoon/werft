@@ -20,6 +20,9 @@ export const REQUESTER_KIND_VALUES = [
   "slack_bot",
   // A turn the platform queues as the agent's own work; no person asked.
   "agent",
+  // A routine's run: the agent's work too. Whoever turned the routine on is
+  // kept with the routine, never as this turn's requester.
+  "routine",
 ] as const;
 export const requesterKindSchema = z.enum(REQUESTER_KIND_VALUES);
 export type RequesterKind = z.infer<typeof requesterKindSchema>;
@@ -33,6 +36,7 @@ export const turnRequesterSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("api_key"), id: opaqueIdSchema }),
   z.object({ kind: z.literal("slack_bot"), id: opaqueIdSchema }),
   z.object({ kind: z.literal("agent"), id: agentIdSchema }),
+  z.object({ kind: z.literal("routine"), id: z.uuid() }),
 ]);
 export type TurnRequester = z.infer<typeof turnRequesterSchema>;
 

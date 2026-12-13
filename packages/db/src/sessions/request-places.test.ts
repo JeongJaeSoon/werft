@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { RequestPlace } from "@werft-ai/platform";
-import { requesterOfPlace, sessionAllowCovers } from "./request-places.ts";
+import { randomUUID } from "node:crypto";
+import { approverRule, type RequestPlace } from "@werft-ai/platform";
+import {
+  approvalPlaceOf,
+  requesterOfPlace,
+  sessionAllowCovers,
+} from "./request-places.ts";
 
 const KEY_MAKER = "019a0000-0000-7000-8000-0000000000b1";
 const STARTER = "019a0000-0000-7000-8000-0000000000b2";
@@ -69,6 +74,53 @@ describe("requesterOfPlace", () => {
         creatorKeyCreator: null,
       }),
     ).toBe(KEY_MAKER);
+  });
+});
+
+describe("approvalPlaceOf", () => {
+  const ROUTINE = randomUUID();
+  const SESSIONS = [
+    { conversationKind: "channel", behind: false, channel: "slack" },
+    { conversationKind: "channel", behind: true, channel: "slack" },
+    { conversationKind: "dm", behind: false, channel: "slack" },
+    { conversationKind: null, behind: false, channel: "web" },
+  ];
+  const placeOf = (
+    session: (typeof SESSIONS)[number],
+    turnKind: string | null,
+    turnAuth: unknown = null,
+  ) =>
+    approvalPlaceOf({ ...session, creatorApiKeyId: null, turnKind, turnAuth });
+
+  test("a routine's run, and a push follow-up of one, is asked where only the agent's admins answer, wherever it runs", () => {
+    const followUp = {
+      method: "push_decision",
+      root: { requester_kind: "routine", requester_id: ROUTINE },
+    };
+    for (const session of SESSIONS) {
+      for (const [kind, auth] of [
+        ["routine", null],
+        ["routine", { method: "routine" }],
+        ["agent", followUp],
+      ] as const) {
+        const place = placeOf(session, kind, auth);
+        expect(place).toBe("scheduled");
+        expect(approverRule(place)).toMatchObject({
+          requester: false,
+          agentAdmins: true,
+          managers: false,
+        });
+      }
+    }
+  });
+
+  test("a person's turn in the same session is asked where it was", () => {
+    expect(SESSIONS.map((session) => placeOf(session, "user"))).toEqual([
+      "public_channel",
+      "private_channel",
+      "dm",
+      "console",
+    ]);
   });
 });
 

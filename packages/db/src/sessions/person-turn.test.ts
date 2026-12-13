@@ -5,7 +5,7 @@ import {
   conversationTurnIdSchema,
   type WebSessionId,
 } from "@werft-ai/contracts";
-import { type Caller, callerFor } from "@werft-ai/platform";
+import { type Caller, callerFor, providerCallGrade } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -25,7 +25,7 @@ import {
 } from "../testing/slack-acceptance.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
-import { personTurn } from "./queue-keys.ts";
+import { personTurn, turnPersonFlags } from "./queue-keys.ts";
 import { sessionCallTargetOf } from "./session-connection.ts";
 
 // Whether a person sent a turn's input themselves, as each entrance writes
@@ -329,6 +329,20 @@ describe("whether a requester is a person who sent the input", () => {
     expect(personTurn({ requesterKind: "user", requesterAuth: null })).toBe(
       false,
     );
+  });
+
+  test("not a routine's run, whose model calls are second-grade", () => {
+    for (const requesterAuth of [null, { method: "routine" }]) {
+      const flags = turnPersonFlags({
+        requesterKind: "routine",
+        requesterAuth,
+        handedOn: false,
+      });
+      expect(flags).toEqual({ sentByPerson: false, fromPersonMessage: false });
+      expect(providerCallGrade({ call: "session", turn: flags })).toBe(
+        "second",
+      );
+    }
   });
 
   test("not a person's turn carried on from another", () => {

@@ -121,6 +121,7 @@ function rootOfColumns(turn: StoredTurnRequester): BudgetRoot | null {
     case "slack_bot":
       return { kind: "slack_bot" };
     case "agent":
+    case "routine":
       return { kind: "none" };
     default:
       return null;

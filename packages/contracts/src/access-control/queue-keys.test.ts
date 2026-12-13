@@ -12,6 +12,7 @@ const USER = randomUUID();
 const KEY = randomUUID();
 const KEY_AGENT = randomUUID();
 const INSTALLATION = randomUUID();
+const ROUTINE = randomUUID();
 
 type Case = {
   kind: string | null;
@@ -197,6 +198,45 @@ describe("queue keys", () => {
         "chat",
       ],
       [
+        "a routine's run: its agent's, in the routine's line",
+        { kind: "routine", id: ROUTINE, auth: null },
+        `agent:${AGENT}`,
+        `routine:${ROUTINE}`,
+      ],
+      [
+        "a routine's run with a credential this release does not know",
+        { kind: "routine", id: ROUTINE, auth: { method: "routine" } },
+        `agent:${AGENT}`,
+        `routine:${ROUTINE}`,
+      ],
+      [
+        "a push follow-up of a routine's run: the routine's",
+        {
+          kind: "agent",
+          id: AGENT,
+          auth: pushDecision({
+            requester_kind: "routine",
+            requester_id: ROUTINE,
+            requester_auth: null,
+            via: [],
+          }),
+        },
+        `agent:${AGENT}`,
+        `routine:${ROUTINE}`,
+      ],
+      [
+        "a routine's run, no agent",
+        { kind: "routine", id: ROUTINE, auth: null, agent: null },
+        `session:${SESSION}`,
+        "chat",
+      ],
+      [
+        "a routine's run with no id",
+        { kind: "routine", id: null, auth: null },
+        `session:${SESSION}`,
+        "chat",
+      ],
+      [
         "nothing recorded",
         { kind: null, id: null, auth: null },
         `session:${SESSION}`,
@@ -275,7 +315,8 @@ describe("queue keys", () => {
     const own = { owner: `session:${SESSION}`, source: "chat" };
     for (const row of [
       // A kind a later release writes.
-      { kind: "routine", id: "r-1", auth: { method: "routine", run_id: "x" } },
+      { kind: "watch", id: "w-1", auth: { method: "watch", run_id: "x" } },
+      { kind: "watch", id: "w-1", auth: null },
       // A credential of a shape this release does not know.
       { kind: "user", id: USER, auth: { method: "passkey" } },
       { kind: "user", id: USER, auth: "web_session" },
