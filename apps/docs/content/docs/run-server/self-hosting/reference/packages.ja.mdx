@@ -85,7 +85,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 <a id="직접-빌드한-이미지의-runtime" />
 ## 自前ビルドのイメージの runtime
 
-API と slack role は `WORKER_IMAGE_RUNTIME` と `WORKER_IMAGE_PREVIOUS_RUNTIME` から現在・直前の worker イメージの runtime の組み合わせを読み取ります。値は手入力せず、images.yml が出力した worker digest JSON の `runtime` フィールドをそのまま使います（`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`）。`engine` は現在 `claude` のみで、chart は他の名前をレンダリング時に `images.worker.runtime.engine must be one of: claude` として拒否します。自前ビルドのイメージにはその JSON がありません。images.yml と同じコマンドでイメージから読み取ります。
+API と slack role は `WORKER_IMAGE_RUNTIME` と `WORKER_IMAGE_PREVIOUS_RUNTIME` から現在・直前の worker イメージの runtime の組み合わせを読み取ります。値は手入力せず、images.yml が出力した worker digest JSON の `runtime` フィールドをそのまま使います（`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`）。リリースの runtime にイメージが出力しない `restorableRuntimes` が加わっていれば、それも外しません（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。`engine` は現在 `claude` のみで、chart は他の名前をレンダリング時に `images.worker.runtime.engine must be one of: claude` として拒否します。自前ビルドのイメージにはその JSON がありません。images.yml と同じコマンドでイメージから読み取ります。
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \

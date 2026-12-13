@@ -85,7 +85,7 @@ GitHub Releases for `v*` include `werft-test-ops-<tag>.tar.gz`, containing Compo
 <a id="직접-빌드한-이미지의-runtime" />
 ## Runtime of custom-built images
 
-API and slack roles read current/previous worker runtime combinations from `WORKER_IMAGE_RUNTIME` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. Do not type these manually: copy the `runtime` field from the worker digest JSON produced by images.yml (`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). The only current `engine` is `claude`; other names fail chart rendering with `images.worker.runtime.engine must be one of: claude`. Custom-built images lack that JSON. Extract it with the same command as images.yml:
+API and slack roles read current/previous worker runtime combinations from `WORKER_IMAGE_RUNTIME` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. Do not type these manually: copy the `runtime` field from the worker digest JSON produced by images.yml (`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). When a release's runtime also carries `restorableRuntimes`, which the image does not print, keep it ([configuration reference](/run-server/self-hosting/reference/configuration)). The only current `engine` is `claude`; other names fail chart rendering with `images.worker.runtime.engine must be one of: claude`. Custom-built images lack that JSON. Extract it with the same command as images.yml:
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \
