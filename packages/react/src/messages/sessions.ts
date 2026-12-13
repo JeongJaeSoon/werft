@@ -235,17 +235,19 @@ export const sessionsKo = {
   "session.release.version": "버전 {version}",
   "session.release.notActive": "활성 릴리스 아님",
   "session.release.unapplied.engineChanged":
-    "새 설정을 적용하지 못함:엔진이 다름",
+    "새 설정을 적용하지 못함: 엔진이 다름",
   "session.release.unapplied.connectionMissing":
-    "새 설정을 적용하지 못함:모델 연결이 꺼졌거나 없음",
+    "새 설정을 적용하지 못함: 모델 연결이 꺼졌거나 없음",
   "session.release.unapplied.modelRemoved":
-    "새 설정을 적용하지 못함:모델이 연결의 사용할 모델에서 빠짐",
+    "새 설정을 적용하지 못함: 모델이 연결의 사용할 모델에서 빠짐",
   "session.release.unapplied.runtimeUnshipped":
-    "새 설정을 적용하지 못함:worker 이미지에 그 런타임 버전이 없음",
+    "새 설정을 적용하지 못함: worker 이미지에 그 런타임 버전이 없음",
   "session.release.unapplied.credentialUnbound":
-    "새 설정을 적용하지 못함:자격 증명이 에이전트에 연결되지 않음",
+    "새 설정을 적용하지 못함: 자격 증명이 에이전트에 연결되지 않음",
+  "session.release.unapplied.callerLimited":
+    "새 설정을 적용하지 못함: 기다리는 메시지를 보낸 사람이 새 설정을 쓸 수 없게 제한됨",
   "session.release.unapplied.specUnverified":
-    "새 설정을 적용하지 못함:설정을 확인하지 못함",
+    "새 설정을 적용하지 못함: 설정을 확인하지 못함",
   "session.controls.title": "세션 조작",
   "session.tabs.chat": "대화",
   "session.tabs.outputs": "성과물",
@@ -711,6 +713,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "New settings not applied: the worker images do not ship their runtime version",
   "session.release.unapplied.credentialUnbound":
     "New settings not applied: a credential they use is not bound to the agent",
+  "session.release.unapplied.callerLimited":
+    "New settings not applied: a caller limit keeps who sent a waiting message from them",
   "session.release.unapplied.specUnverified":
     "New settings not applied: they could not be verified",
   "session.controls.title": "Session controls",
@@ -1175,6 +1179,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "新しい設定は未適用: ランタイムのバージョンが worker イメージに入っていない",
   "session.release.unapplied.credentialUnbound":
     "新しい設定は未適用: 認証情報がエージェントに紐づいていない",
+  "session.release.unapplied.callerLimited":
+    "新しい設定は未適用: 待機中のメッセージの送信者が新しい設定を使えないよう制限されている",
   "session.release.unapplied.specUnverified":
     "新しい設定は未適用: 設定を確認できなかった",
   "session.controls.title": "セッション操作",

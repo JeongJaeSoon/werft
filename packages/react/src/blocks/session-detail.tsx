@@ -898,6 +898,7 @@ const RELEASE_UNAPPLIED: Record<ReleaseUnappliedReason, ModuleMessageKey> = {
   model_removed: "session.release.unapplied.modelRemoved",
   runtime_unshipped: "session.release.unapplied.runtimeUnshipped",
   credential_unbound: "session.release.unapplied.credentialUnbound",
+  caller_limited: "session.release.unapplied.callerLimited",
   spec_unverified: "session.release.unapplied.specUnverified",
 };
 
