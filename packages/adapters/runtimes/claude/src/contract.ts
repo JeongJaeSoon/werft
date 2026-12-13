@@ -318,6 +318,9 @@ export function claudeStartConfig(
     ...(config.localTranscriptResume === true
       ? { localTranscriptResume: true as const }
       : {}),
+    ...(config.instructionsChanged === true
+      ? { instructionsChanged: true as const }
+      : {}),
   };
 }
 

@@ -153,11 +153,11 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-다음으로 제어 영역을 바꾼다. 대화 런타임을 켠 설치(`conversationRuntime.enabled`, 기본 꺼짐)는 먼저 아래 명령으로 런타임을 내리고 Pod가 끝나기를 기다린다.
+다음으로 제어 영역을 바꾼다. 대화 런타임을 켠 설치(`conversationRuntime.enabled`, 기본 꺼짐)는 먼저 아래 명령으로 런타임을 내리고 Pod가 끝나기를 기다린다. 런타임은 돌던 턴을 끝까지 돌리고 내려가므로 길어야 165초 걸린다.
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
-  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=120s
+  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
 그리고 제어 영역 명령에 `--set conversationRuntime.enabled=false`를 더해, 이 upgrade가 런타임을 다시 띄우지 않게 한다. 2단계의 명령은 설치 values대로 런타임을 새 worker 이미지로 다시 띄운다.
