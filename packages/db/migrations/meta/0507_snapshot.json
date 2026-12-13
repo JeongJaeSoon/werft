@@ -1,5 +1,5 @@
 {
-  "id": "207fea5d-fc8c-483c-bf09-7517cb3382af",
+  "id": "70779ac8-19ad-4eb9-825a-506cd7dc3d9a",
   "prevId": "cf88ac10-0914-460c-bcb0-e156725d0bf5",
   "version": "7",
   "dialect": "postgresql",
@@ -5845,190 +5845,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.session_forks": {
-      "name": "session_forks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "request_key": {
-          "name": "request_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_session_id": {
-          "name": "source_session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_revision": {
-          "name": "source_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_manifest_ref": {
-          "name": "source_manifest_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_manifest_sha256": {
-          "name": "source_manifest_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_manifest_version": {
-          "name": "source_manifest_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'requested'"
-        },
-        "failure_reason": {
-          "name": "failure_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "copied": {
-          "name": "copied",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "first_input": {
-          "name": "first_input",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "origin": {
-          "name": "origin",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "settled_at": {
-          "name": "settled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cleaned_at": {
-          "name": "cleaned_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "session_forks_copy_idx": {
-          "name": "session_forks_copy_idx",
-          "columns": [
-            {
-              "expression": "updated_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"session_forks\".\"status\" IN ('requested', 'copying')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "session_forks_source_idx": {
-          "name": "session_forks_source_idx",
-          "columns": [
-            {
-              "expression": "source_session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"session_forks\".\"status\" IN ('requested', 'copying')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "session_forks_uncleaned_idx": {
-          "name": "session_forks_uncleaned_idx",
-          "columns": [
-            {
-              "expression": "settled_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"session_forks\".\"status\" = 'failed' AND \"session_forks\".\"cleaned_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "session_forks_request_uniq": {
-          "name": "session_forks_request_uniq",
-          "nullsNotDistinct": false,
-          "columns": ["owner_id", "request_key"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "session_forks_status_check": {
-          "name": "session_forks_status_check",
-          "value": "\"session_forks\".\"status\" IN ('requested', 'copying', 'copied', 'opened', 'failed') AND (\"session_forks\".\"status\" = 'failed') = (\"session_forks\".\"failure_reason\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('copied', 'opened')) = (\"session_forks\".\"copied\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('opened', 'failed')) = (\"session_forks\".\"settled_at\" IS NOT NULL) AND (\"session_forks\".\"cleaned_at\" IS NULL OR \"session_forks\".\"status\" = 'failed')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.channel_contexts": {
       "name": "channel_contexts",
       "schema": "",
@@ -8650,6 +8466,13 @@
           "notNull": true,
           "default": 0
         },
+        "unlistened_count": {
+          "name": "unlistened_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -8681,6 +8504,10 @@
         "judgment_channel_tallies_count_check": {
           "name": "judgment_channel_tallies_count_check",
           "value": "\"judgment_channel_tallies\".\"rate_limited_count\" >= 0 AND \"judgment_channel_tallies\".\"unjudged_count\" >= 0"
+        },
+        "judgment_channel_tallies_unlistened_check": {
+          "name": "judgment_channel_tallies_unlistened_check",
+          "value": "\"judgment_channel_tallies\".\"unlistened_count\" >= 0"
         },
         "judgment_channel_tallies_slack_check": {
           "name": "judgment_channel_tallies_slack_check",
@@ -17001,18 +16828,6 @@
         "checkpoint_collection_settled_at": {
           "name": "checkpoint_collection_settled_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "forked_from_session_id": {
-          "name": "forked_from_session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "forked_from_revision": {
-          "name": "forked_from_revision",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },

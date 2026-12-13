@@ -40,7 +40,7 @@ images:
     # profileDigestScheme: 1}. An image that also resumes older checkpoints
     # adds restorableSchemes: [1, 2] (it must include profileDigestScheme). Empty launches every session on this image, and
     # an upgrade can then keep this image but not replace it
-    # (the Kubernetes install page of the docs site (operate/kubernetes-deployment)).
+    # (the Kubernetes upgrade page of the docs site (upgrade-kubernetes)).
     runtime: {}
   # The release before, so a session whose checkpoint the current image
   # cannot restore resumes on it (WORKER_IMAGE_PREVIOUS). Its digest and
@@ -322,8 +322,9 @@ egressProxy:
 # refused from the api Pods the runtime is not asking.
 conversationRuntime:
   enabled: false
-  # Above the few seconds it takes to cut a running turn and report it.
-  terminationGracePeriodSeconds: 30
+  # A stopped runtime lets its running turns end, each until its lease (150s)
+  # is up, then cuts one still running and reports it: the lease and 15s.
+  terminationGracePeriodSeconds: 165
   # The runtime reads its memory limit at start and runs (limit - 512Mi) /
   # 250Mi turns of different topics at once, keeping as many topic sessions,
   # each an engine process kept between turns: one idle after a turn measured
@@ -345,7 +346,7 @@ migrate:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
 
-# The platform metrics (apps/docs/content/docs/run-server/self-hosting/operate/metrics.mdx): GET /metrics on port 9464
+# The platform metrics (apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx): GET /metrics on port 9464
 # in the Prometheus text format, computed from the database at each scrape.
 # Off by default. One replica, replaced with Recreate: every replica would
 # report the same installation-wide totals, so a second one is a duplicate
@@ -356,7 +357,7 @@ metrics:
   port: 9464
   # How the collector finds the Pod: Prometheus annotations, or a Datadog
   # Agent openmetrics check under ad.datadoghq.com/metrics.checks
-  # (apps/docs/content/docs/run-server/self-hosting/operate/metrics.mdx). For example:
+  # (apps/docs/content/docs/run-server/self-hosting/collect-metrics.mdx). For example:
   #   prometheus.io/scrape: "true"
   #   prometheus.io/port: "9464"
   podAnnotations: {}
@@ -486,7 +487,7 @@ ingress:
   console:
     # Routes "/" (the web console the api serves) and answers /internal with
     # an ALB fixed-response 404 ahead of it; needs className alb. Read
-    # the Kubernetes install page of the docs site (operate/kubernetes-deployment) before turning it on.
+    # the access page of the docs site (access) before turning it on.
     enabled: false
 
 networkPolicy:
