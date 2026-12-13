@@ -15,6 +15,7 @@ const cache = new Map<
     links: string[];
     guides: Record<string, string>;
     headings: Set<string>;
+    move: { to: string; anchors: Record<string, string> } | undefined;
   }
 >();
 
