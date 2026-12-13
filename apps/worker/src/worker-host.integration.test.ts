@@ -717,9 +717,9 @@ describe("WorkerHost resuming after the repository's instructions changed, again
   const BRAVO = "End every answer with the word BRAVO.";
 
   /**
-   * One turn in a process whose workspace's instructions say ALPHA, then one
-   * in a new process resuming that engine session with `second`; the body of
-   * the request that second turn sent.
+   * One turn in a process whose workspace's instructions say ALPHA, then two
+   * in a new process resuming that engine session with `second`; the messages
+   * of the request each of those two sent.
    */
   async function resumedWith(
     second: Pick<
@@ -777,6 +777,7 @@ describe("WorkerHost resuming after the repository's instructions changed, again
       firstTurn: 2,
     });
     secondGateway.enqueue("second turn, in a new process");
+    secondGateway.enqueue("third turn, in the same process");
     const secondSummary = await new WorkerHost({
       checkpoints: new RecordingCheckpoints({
         mode: "resume",
@@ -795,38 +796,52 @@ describe("WorkerHost resuming after the repository's instructions changed, again
 
     expect(secondSummary.turns).toEqual([
       { turnId: "2", status: "completed", reason: null },
+      { turnId: "3", status: "completed", reason: null },
     ]);
-    expect(server.requests).toHaveLength(2);
-    const body = server.requests[1]?.body;
-    if (body === undefined) throw new Error("The resumed turn sent nothing");
-    return body;
+    expect(server.requests).toHaveLength(3);
+    const [, first, next] = server.requests.map(({ body }) =>
+      JSON.stringify(body.messages),
+    );
+    if (first === undefined || next === undefined) {
+      throw new Error("The resumed process sent too little");
+    }
+    return { first, next };
   }
 
   test("the first request of a resume whose instructions changed carries the new ones ahead of the input, once", async () => {
-    const body = await resumedWith({
+    const { first, next } = await resumedWith({
       committedInstructions: () => `${BRAVO}\n`,
       instructionsChanged: true,
     });
 
-    const sent = JSON.stringify(body.messages);
-    expect(sent.split(NOTICE)).toHaveLength(2);
-    const notice = sent.indexOf(NOTICE);
-    expect(notice).toBeLessThan(sent.indexOf(BRAVO));
-    expect(sent.indexOf(BRAVO)).toBeLessThan(
-      sent.indexOf("second turn, in a new process"),
+    expect(first.split(NOTICE)).toHaveLength(2);
+    const notice = first.indexOf(NOTICE);
+    expect(notice).toBeLessThan(first.indexOf(BRAVO));
+    expect(first.indexOf(BRAVO)).toBeLessThan(
+      first.indexOf("second turn, in a new process"),
     );
     // After the first turn of the conversation: the history stays as it was.
-    expect(sent.indexOf("first turn")).toBeLessThan(notice);
+    expect(first.indexOf("first turn")).toBeLessThan(notice);
+    // The next input goes alone: the notice is there once, as history.
+    expect(next.split(NOTICE)).toHaveLength(2);
+    expect(next.indexOf(NOTICE)).toBeLessThan(
+      next.indexOf("second turn, in a new process"),
+    );
+    expect(next.indexOf("second turn, in a new process")).toBeLessThan(
+      next.indexOf("third turn, in the same process"),
+    );
   }, 90_000);
 
   test("the first request of a resume whose instructions did not change carries no notice", async () => {
-    const body = await resumedWith({
+    const { first, next } = await resumedWith({
       committedInstructions: () => `${ALPHA}\n`,
     });
 
-    const sent = JSON.stringify(body.messages);
-    expect(sent).toContain("second turn, in a new process");
-    expect(sent).not.toContain(NOTICE);
-    expect(sent).not.toContain(BRAVO);
+    expect(first).toContain("second turn, in a new process");
+    expect(next).toContain("third turn, in the same process");
+    for (const sent of [first, next]) {
+      expect(sent).not.toContain(NOTICE);
+      expect(sent).not.toContain(BRAVO);
+    }
   }, 90_000);
 });
