@@ -2899,6 +2899,13 @@
       "when": 1797167381733,
       "tag": "0508_conversation_lease_beat",
       "breakpoints": true
+    },
+    {
+      "idx": 509,
+      "version": "7",
+      "when": 1797179364809,
+      "tag": "0509_session_forks",
+      "breakpoints": true
     }
   ]
 }
