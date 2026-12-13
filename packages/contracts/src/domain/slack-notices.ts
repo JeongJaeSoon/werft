@@ -111,6 +111,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskStoppedBeforeStartQueued:
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
   nothingToStop: "지금 멈출 작업이 없어요.",
+  // `!help`, to its writer alone: only the commands there are now. The stop
+  // line is for an agent whose rollout is on, the only one that hears a stop.
+  commandHelp:
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)",
+  commandHelpStop:
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
+  // A `!` word alone that names no command: no turn is made of it.
+  commandUnknown:
+    "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
   // A bot's mention in a thread where bot talk repeated itself or made no
   // progress with no person in it: no turn until a person writes there.
   botTalkWaitsForPerson:
@@ -392,6 +401,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskStoppedBeforeStartQueued:
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
+    commandHelp:
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）",
+    commandHelpStop:
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
+    commandUnknown:
+      "知らないコマンドです。`!help`で使えるコマンドを見られます。",
     botTalkWaitsForPerson:
       "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
     stopNotPermitted: "作業を依頼した人だけが止められます",
@@ -597,6 +612,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskStoppedBeforeStartQueued:
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
+    commandHelp:
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)",
+    commandHelpStop:
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• Stop: the person who asked for a task writes only `stop` in its thread",
+    commandUnknown:
+      "I don't know that command. Write `!help` to see the commands you can use.",
     botTalkWaitsForPerson:
       "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
     stopNotPermitted: "Only the person who asked for this task can stop it",

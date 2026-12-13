@@ -79,6 +79,23 @@ describe("slackNoticeFor", () => {
     }
   });
 
+  test("the `!help` list names a stop only in its stop wording, and there says who may stop", () => {
+    const WHO = {
+      ko: "작업을 맡긴 사람",
+      en: "the person who asked",
+      ja: "作業を依頼した人",
+    } as const;
+    const STOP = { ko: "멈추기", en: "Stop:", ja: "止める" } as const;
+    for (const locale of USER_LOCALE_VALUES) {
+      const messages = SLACK_NOTICE_MESSAGES[locale];
+      expect(messages.commandHelp).not.toContain(STOP[locale]);
+      expect(messages.commandHelp).not.toContain("stop");
+      expect(messages.commandHelpStop).toContain(messages.commandHelp);
+      expect(messages.commandHelpStop).toContain(STOP[locale]);
+      expect(messages.commandHelpStop).toContain(WHO[locale]);
+    }
+  });
+
   test("every language says every notice, in its own words", () => {
     const keys = Object.keys(SLACK_NOTICE_MESSAGES.ko).sort();
     for (const locale of USER_LOCALE_VALUES) {
