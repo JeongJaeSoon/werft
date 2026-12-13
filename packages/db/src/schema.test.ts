@@ -153,6 +153,7 @@ describe("database schema", () => {
       "edited_sources",
       "egress_allow_request_agents",
       "egress_allow_requests",
+      "egress_cas",
       "egress_denials",
       "env_variable_grants",
       "env_variables",
