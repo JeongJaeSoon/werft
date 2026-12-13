@@ -49797,6 +49797,12 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "unjudged_dropped": {
+                  "default": 0,
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -49807,7 +49813,8 @@
                 "judgments",
                 "speak",
                 "reasons",
-                "unlistened_dropped"
+                "unlistened_dropped",
+                "unjudged_dropped"
               ],
               "additionalProperties": false
             }
