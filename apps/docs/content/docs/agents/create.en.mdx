@@ -182,7 +182,7 @@ The responsible team is the team an agent belongs to. Its members, team leads or
 
 ## Bind to a session
 
-Put `agent_release_id` in the session create request. The session runs on that release's connection and model. If the connection was disabled or the model left its list, the answer is 409 `RELEASE_SPEC_UNAVAILABLE`; make a new release on another connection or model. Use an agent key of that agent. Issue an agent key in the web console, or with the web login cookie by sending `kind: "agent"` and `agent_id` to `POST /v1/api-keys` ([API key](/api-keys)). The SDK has no method for issuing it. Keep the secret in a variable only.
+Put `agent_release_id` in the session create request. It names the agent. A session always runs the agent's settings as they are now, the connection and model of its active release, and an older release sent starts on the active one. A [preview](#try-it-before-you-publish) is the exception and runs the release sent. If the connection of the release it runs was disabled or the model left its list, the answer is 409 `RELEASE_SPEC_UNAVAILABLE`; make a new release on another connection or model. Use an agent key of that agent. Issue an agent key in the web console, or with the web login cookie by sending `kind: "agent"` and `agent_id` to `POST /v1/api-keys` ([API key](/api-keys)). The SDK has no method for issuing it. Keep the secret in a variable only.
 
 Find the agents you can use and their active release ids with `GET /v1/usable-agents`. It lists only the agents a session could start on now, oldest first, 200 per page. When another page follows, the answer has `next_cursor`; send it as `cursor` to get the next page. The last page has no `next_cursor`. Put an item's `active_release_id` in `agent_release_id`.
 

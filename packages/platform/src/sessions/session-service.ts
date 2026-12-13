@@ -293,6 +293,12 @@ export function createSessionService(deps: {
         | "approved_at"
       >
     >;
+    // The active release of the agent the release belongs to; null when no
+    // such release or no active one.
+    activeReleaseOf(
+      workspaceId: string,
+      releaseId: string,
+    ): Promise<string | null>;
     // Why a new session cannot run the release (paused or archived agent,
     // release never approved), or null.
     notRunnableReason(
@@ -524,7 +530,16 @@ export function createSessionService(deps: {
     if ((actor.subject.principal?.workspace_id ?? null) === null) {
       throw NOT_FOUND();
     }
-    return deps.releases.resolveRelease(actor.ownerId, body.agent_release_id);
+    // `agent_release_id` names the agent; a session runs the agent's settings
+    // as they are now, a preview alone the release it names.
+    const releaseId =
+      body.preview === true
+        ? body.agent_release_id
+        : ((await deps.releases.activeReleaseOf(
+            actor.ownerId,
+            body.agent_release_id,
+          )) ?? body.agent_release_id);
+    return deps.releases.resolveRelease(actor.ownerId, releaseId);
   }
 
   function signedInPerson(actor: Caller): boolean {

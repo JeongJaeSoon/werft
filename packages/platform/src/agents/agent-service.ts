@@ -231,7 +231,10 @@ function unreadableActiveOf(
 
 /** The release readers a session service takes, over one agent store. */
 export function agentReleaseReaders(
-  store: Pick<AgentStore, "findRelease" | "findVersion" | "agentStatus">,
+  store: Pick<
+    AgentStore,
+    "findRelease" | "findVersion" | "agentStatus" | "get"
+  >,
   catalog: Pick<SessionCatalogView, "connections">,
 ) {
   return {
@@ -241,6 +244,17 @@ export function agentReleaseReaders(
       agentId?: string,
     ) =>
       resolveAgentRelease({ store, catalog }, workspaceId, releaseId, agentId),
+    // Read raw: the release named only identifies its agent, so its own
+    // connection or readability must not refuse a start on the active one.
+    async activeReleaseOf(
+      workspaceId: string,
+      releaseId: string,
+    ): Promise<string | null> {
+      const named = await store.findRelease(workspaceId, releaseId);
+      if (named === null) return null;
+      const record = await store.get(workspaceId, named.agent_id);
+      return record?.agent.active_release_id ?? null;
+    },
     notRunnableReason: (
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,

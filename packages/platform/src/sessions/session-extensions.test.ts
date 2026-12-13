@@ -141,6 +141,7 @@ function setup(options: {
         github_app_repositories: "listed",
       }),
       notRunnableReason: async () => null,
+      activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
       async resolveRelease(_workspaceId, releaseId) {
         return {
           id: releaseId,

@@ -93,6 +93,7 @@ function setup(options: {
       sessionTokenLimit: null,
     },
     releases: {
+      activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
       async resolveRelease(_workspaceId, releaseId) {
         resolved++;
         if (releaseId !== "rel-1") {

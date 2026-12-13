@@ -583,7 +583,7 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     });
   });
 
-  test("a release no activation approved, and a paused agent, answer 409 AGENT_NOT_RUNNABLE before any credential check", async () => {
+  test("a release no activation approved is judged as the active release, and a paused agent answers 409 AGENT_NOT_RUNNABLE before any credential check", async () => {
     // A new version gives a release whose content differs, which nothing
     // has activated.
     const edited = await send(
@@ -610,6 +610,8 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     ).release.id;
     expect(unapprovedId).not.toBe(releaseId);
 
+    // The release sent only names the agent: the start runs the active
+    // release, refused here for the credential unbound above.
     const unapproved = await createSession(
       bearer(agentKey),
       crypto.randomUUID(),
@@ -617,12 +619,8 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     );
     expect(unapproved.status).toBe(409);
     expect(await errorOf(unapproved)).toMatchObject({
-      code: "AGENT_NOT_RUNNABLE",
-      details: {
-        reason_code: "release_unapproved",
-        agent_id: agentId,
-        release_id: unapprovedId,
-      },
+      code: "CREDENTIAL_UNBOUND",
+      details: { reason_code: "credential_unbound", agent_id: agentId },
     });
 
     await db

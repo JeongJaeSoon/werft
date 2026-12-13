@@ -23,6 +23,7 @@ import {
 } from "../testing/catalog-fakes.ts";
 import {
   type AgentService,
+  agentReleaseReaders,
   createAgentService,
   resolveAgentRelease,
 } from "./agent-service.ts";
@@ -1667,6 +1668,63 @@ describe("a release row this build cannot read", () => {
       (thrown: unknown) => thrown,
     );
     expect((error as SessionServiceError).code).toBe("NOT_FOUND");
+  });
+});
+
+describe("the active release of the agent a release names", () => {
+  const OLD =
+    "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+  const ACTIVE =
+    "sha256:4444444444444444444444444444444444444444444444444444444444444444";
+  const activeReleaseOf = (
+    findRelease: AgentStore["findRelease"],
+    activeReleaseId: string | null,
+  ) => {
+    const asked: string[] = [];
+    const readers = agentReleaseReaders(
+      {
+        ...memoryStore().store,
+        findRelease,
+        get: async (_workspace, agentId) => {
+          asked.push(agentId);
+          return {
+            ...detail,
+            agent: { ...detail.agent, active_release_id: activeReleaseId },
+          };
+        },
+      },
+      catalogOf(CONNECTION),
+    );
+    return { asked, answer: readers.activeReleaseOf(WORKSPACE, OLD) };
+  };
+
+  test("an older release this build cannot read still leads to its agent's active release", async () => {
+    const { asked, answer } = activeReleaseOf(
+      async () => ({
+        unreadable: { id: OLD, reason_code: "policy_pins_unreadable" },
+        agent_id: AGENT,
+      }),
+      ACTIVE,
+    );
+    expect(await answer).toBe(ACTIVE);
+    expect(asked).toEqual([AGENT]);
+  });
+
+  test("a release that is not there leads nowhere", async () => {
+    const { asked, answer } = activeReleaseOf(async () => null, ACTIVE);
+    expect(await answer).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  test("an agent with no active release leads nowhere", async () => {
+    const { answer } = activeReleaseOf(
+      async () => ({
+        unreadable: { id: OLD, reason_code: "policy_pins_unreadable" },
+        agent_id: AGENT,
+      }),
+      null,
+    );
+    expect(await answer).toBeNull();
   });
 });
 
