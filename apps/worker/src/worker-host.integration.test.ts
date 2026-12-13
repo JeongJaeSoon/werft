@@ -370,9 +370,10 @@ describe("WorkerHost against the actual Claude SDK", () => {
     const resume = firstCheckpoints.resumeHandle;
     if (resume === undefined) throw new Error("No engine session was captured");
 
-    // Only the model differs: the agent's new release names another one.
+    // Only the model differs: the agent's new release names another one. Not
+    // the engine's own default, which it would also send with no model given.
     const secondGateway = new FakeWorkerGateway({
-      runtimeConfig: configOn("claude-opus-5-5"),
+      runtimeConfig: configOn("claude-haiku-5-5"),
       sessionId: SESSION_ID,
       attemptId: "att_fake_2",
       firstTurn: 3,
@@ -400,7 +401,7 @@ describe("WorkerHost against the actual Claude SDK", () => {
     expect(server.requests.map((request) => request.body.model)).toEqual([
       MODEL,
       MODEL,
-      "claude-opus-5-5",
+      "claude-haiku-5-5",
     ]);
     // The whole earlier conversation, in order, went to the new model.
     const resumedBody = JSON.stringify(server.requests[2]?.body.messages);
