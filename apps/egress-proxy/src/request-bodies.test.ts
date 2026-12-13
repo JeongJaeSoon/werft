@@ -56,20 +56,29 @@ describe("queueRoomMibFor", () => {
     ).toBe(2048);
   });
 
-  test("at 5120 MiB the rooms and the headroom leave 1093 MiB, counted at 1.84 RSS per queue byte", () => {
-    // (5120 - (512 + 492 + 123) x 2.02 - 320 - 512) / 1.84 = 1093.19
-    expect(queueRoomMibFor(5120, roomsAt(5120))).toBe(1093);
+  test("at 5120 MiB the three rooms at their defaults and the headroom leave 1065 MiB, counted at 1.84 RSS per queue byte", () => {
+    // (5120 - (512 + 512 + 128) x 2.02 - 320 - 512) / 1.84 = 1065.7
+    expect(queueRoomMibFor(5120, roomsAt(5120))).toBe(1065);
   });
 
-  test("less memory leaves less: 574 MiB at 3072, 28 MiB at 2048", () => {
-    // (3072 - (512 + 42 + 32) x 2.02 - 320 - 512) / 1.84 = 574.07
-    expect(queueRoomMibFor(3072, roomsAt(3072))).toBe(574);
-    // (2048 - (512 + 32 + 32) x 2.02 - 320 - 512) / 1.84 = 28.52
-    expect(queueRoomMibFor(2048, roomsAt(2048))).toBe(28);
+  test("the queue room rises with the memory: 509 MiB at 4096, 1065 at 5120, 1622 at 6144", () => {
+    // (4096 - 2327.04 - 832) / 1.84 = 509.2
+    expect(queueRoomMibFor(4096, roomsAt(4096))).toBe(509);
+    // (6144 - 2327.04 - 832) / 1.84 = 1622.3
+    expect(queueRoomMibFor(6144, roomsAt(6144))).toBe(1622);
   });
 
-  test("never under one connection's two queues, 8 MiB", () => {
-    // 1024 - 1163.52 - 832 is below zero
+  test("it reaches 2048 MiB at 6927.36 MiB and stays there while the rooms grow", () => {
+    // 2327.04 + 2048 x 1.84 + 832 = 6927.36
+    expect(queueRoomMibFor(6927, roomsAt(6927))).toBe(2047);
+    expect(queueRoomMibFor(6928, roomsAt(6928))).toBe(2048);
+    expect(queueRoomMibFor(8192, roomsAt(8192))).toBe(2048);
+    expect(queueRoomMibFor(16384, roomsAt(16384))).toBe(2048);
+  });
+
+  test("when the memory is short the rooms come first and the queue room is the 8 MiB floor", () => {
+    // 3072: rooms 512 + 492 + 123 = 1127 x 2.02 = 2276.5, 3072 - 2276.5 - 832 is below zero
+    expect(queueRoomMibFor(3072, roomsAt(3072))).toBe(8);
     expect(queueRoomMibFor(1024, roomsAt(1024))).toBe(8);
   });
 
@@ -81,7 +90,7 @@ describe("queueRoomMibFor", () => {
   });
 
   test("the queue room's RSS estimate is its size times 1.84", () => {
-    expect(queueRssMibOf(1093)).toBe(2011);
+    expect(queueRssMibOf(1065)).toBe(1960);
     expect(queueRssMibOf(2048)).toBe(3768);
   });
 });
@@ -97,16 +106,68 @@ describe("bodyRoomsFor", () => {
     written: Record<string, string>,
     given: Parameters<typeof bodyRoomsFor>[1] = {},
   ) => bodyRoomsFor(containerMemoryMib(files(written)), given);
+  const GiB = 1024 * 1024 * 1024;
+  const at = (memoryMib: number) => bodyRoomsFor(memoryMib, {});
+  const sum = (rooms: Record<"stored" | "called" | "other", number>) =>
+    rooms.stored + rooms.called + rooms.other;
 
-  test("memory.max 5120 MiB gives 492 and 123 MiB after the headroom, and the object store keeps room for its largest body", () => {
+  test("memory.max 5120 MiB gives the three rooms their defaults, 512, 512 and 128 MiB", () => {
     expect(roomsFrom({ [v2]: "5368709120\n" })).toEqual({
+      rooms: { stored: 512, called: 512, other: 128 },
+      fits: true,
+    });
+  });
+
+  test("4096 MiB still gives the defaults, and 3072 MiB shares 4:4:1 with the object store at its floor", () => {
+    expect(at(4096).rooms).toEqual({ stored: 512, called: 512, other: 128 });
+    // (3072 - 320 - 512) / 2.02 = 1108.9 body MiB: 492.8, 492.8, 123.2
+    expect(at(3072)).toEqual({
       rooms: { stored: 512, called: 492, other: 123 },
       fits: true,
     });
   });
 
-  test("memory.max 3072 MiB gives 42 MiB to model calls, and the other rooms keep room for their largest bodies", () => {
-    expect(roomsFrom({ [v2]: "3221225472\n" })).toEqual({
+  test("the rooms are served before the queue room: both are filled at 4096 and 3072 before the queue room grows", () => {
+    for (const memory of [4096, 3072]) {
+      const { rooms } = at(memory);
+      expect(rooms.called).toBeGreaterThanOrEqual(492);
+      expect(queueRoomMibFor(memory, rooms)).toBeLessThan(512);
+    }
+  });
+
+  test("more memory never takes from the queue room: it rises 5120 < 6144 < 8192 up to 2048", () => {
+    const queueAt = (memory: number) =>
+      queueRoomMibFor(memory, at(memory).rooms);
+    expect(queueAt(5120)).toBe(1065);
+    expect(queueAt(6144)).toBe(1622);
+    expect(queueAt(8192)).toBe(2048);
+    for (let memory = 3072; memory < 9216; memory += 64) {
+      expect(queueAt(memory + 64)).toBeGreaterThanOrEqual(queueAt(memory));
+    }
+  });
+
+  test("the rooms stay at their defaults until the queue room is full, then grow 4:4:1", () => {
+    expect(at(6927).rooms).toEqual({ stored: 512, called: 512, other: 128 });
+    // (8192 - 320 - 512) / 2.02 - 1152 - 2048 x 1.84 / 2.02 = 626.0 body MiB
+    // past the queue room: 278, 278, 69 on top of the defaults
+    expect(at(8192)).toEqual({
+      rooms: { stored: 790, called: 790, other: 197 },
+      fits: true,
+    });
+    expect(sum(at(16384).rooms)).toBeGreaterThan(sum(at(8192).rooms));
+  });
+
+  test("with every room full and the queue room full, 512 MiB of the memory is left", () => {
+    for (const memory of [4096, 5120, 6144, 8192, 16384]) {
+      const { rooms } = at(memory);
+      const queueMib = queueRoomMibFor(memory, rooms);
+      const rss = sum(rooms) * 2.02 + 64 + 256 + queueMib * 1.84;
+      expect(rss).toBeLessThanOrEqual(memory - 512);
+    }
+  });
+
+  test("memory.max 1024 MiB gives 42 MiB to model calls, and the other rooms keep room for their largest bodies", () => {
+    expect(roomsFrom({ [v2]: String(1024 * 1024 * 1024) })).toEqual({
       rooms: { stored: 512, called: 42, other: 32 },
       fits: false,
     });
@@ -127,10 +188,10 @@ describe("bodyRoomsFor", () => {
   });
 
   test("cgroup v1 is read when v2 is absent, and its unset value is no memory", () => {
-    expect(roomsFrom({ [v1]: "5368709120\n" }).rooms).toEqual({
-      stored: 512,
-      called: 492,
-      other: 123,
+    expect(roomsFrom({ [v1]: String(8 * GiB) }).rooms).toEqual({
+      stored: 790,
+      called: 790,
+      other: 197,
     });
     expect(roomsFrom({ [v1]: "9223372036854771712\n" }).rooms).toEqual({
       stored: 512,
@@ -139,8 +200,8 @@ describe("bodyRoomsFor", () => {
     });
   });
 
-  test("under 2880 MiB every room is its largest single body", () => {
-    expect(roomsFrom({ [v2]: "2147483648" })).toEqual({
+  test("under 980 MiB every room is its largest single body", () => {
+    expect(roomsFrom({ [v2]: String(512 * 1024 * 1024) })).toEqual({
       rooms: { stored: 512, called: 32, other: 32 },
       fits: false,
     });
@@ -148,7 +209,7 @@ describe("bodyRoomsFor", () => {
 
   test("a room the env sets wins over memory; the others are still solved", () => {
     expect(roomsFrom({ [v2]: "5368709120" }, { called: 100 })).toEqual({
-      rooms: { stored: 512, called: 100, other: 123 },
+      rooms: { stored: 512, called: 100, other: 128 },
       fits: true,
     });
     expect(roomsFrom({}, { stored: 7, called: 8, other: 9 }).rooms).toEqual({
@@ -182,25 +243,17 @@ describe("bodyRoomsAtStart", () => {
     const { lines, warnings } = start(5120);
     expect(warnings).toEqual([]);
     expect(lines[0]?.fields).toMatchObject({
-      queueRoomMib: 1093,
-      queueRssMib: 2011,
+      queueRoomMib: 1065,
+      queueRssMib: 1960,
     });
-    // 3072 MiB: the rooms at their largest single bodies take more than it leaves.
-    const small = start(3072);
+    // 1024 MiB: the rooms at their largest single bodies take more than it leaves.
+    const small = start(1024);
     expect(small.warnings).toHaveLength(1);
     expect(small.warnings[0]?.message).toContain("take more than");
     expect(small.warnings[0]?.fields).toMatchObject({
-      queueRoomMib: 574,
-      queueRssMib: 1056,
+      queueRoomMib: 8,
+      queueRssMib: 15,
     });
-  });
-
-  test("the default 5120 MiB starts with no warning and leaves at least 400 MiB past the rooms' sum", () => {
-    const { rooms, warnings } = start(5120);
-    expect(warnings).toEqual([]);
-    const taken =
-      (rooms.stored + rooms.called + rooms.other) * 2.02 + 64 + 2048 + 256;
-    expect(5120 - taken).toBeGreaterThanOrEqual(400);
   });
 
   test("a room the env sets under its largest single body starts, with one warning naming it", () => {

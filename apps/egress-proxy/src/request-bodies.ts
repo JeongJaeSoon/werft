@@ -60,9 +60,6 @@ export const QUEUE_ROOM_MIB = 2048;
 /** Response queues 64 + Bun itself 256. */
 const BESIDE_QUEUES_MIB = 64 + 256;
 
-/** Response queues, forward proxy queues and Bun itself. */
-const BESIDE_BODIES_MIB = BESIDE_QUEUES_MIB + QUEUE_ROOM_MIB;
-
 /** One connection's two queues at their floors (proxy.ts): never less. */
 const QUEUE_ROOM_FLOOR_MIB = 8;
 
@@ -105,12 +102,31 @@ export function containerMemoryMib(
   return null;
 }
 
+/** The three rooms' shares of what is left over: 4:4:1, as the defaults are. */
+const ROOM_PARTS: Readonly<Record<BodyRoom, number>> = {
+  stored: 4,
+  called: 4,
+  other: 1,
+};
+const ROOM_PARTS_SUM = 9;
+
+const DEFAULT_BODIES_MIB =
+  DEFAULT_BODY_ROOM_MIB.stored +
+  DEFAULT_BODY_ROOM_MIB.called +
+  DEFAULT_BODY_ROOM_MIB.other;
+
 /**
- * Each room in MiB, solved from the container's memory:
- * rooms x 2.02 + 2368 MiB + 512 MiB headroom < memory, shared 4:4:1 as the
- * defaults are, each at least its largest single body. `given` (the env)
- * wins. `fits` is false when the rooms take more than the memory leaves for
- * them, headroom not counted.
+ * Each room in MiB, solved from the container's memory, once the response
+ * queues, Bun and the headroom are taken off, in this order:
+ * 1. the three rooms to their defaults (512, 512, 128); when the memory is
+ *    short of that, shared 4:4:1, each at least its largest single body;
+ * 2. the forward proxy's queue room to 2048 MiB, at 1.84 RSS per queue byte;
+ * 3. what is still left to the three rooms, 4:4:1, at 2.02 RSS per body byte.
+ * "The rooms first" only says who is served first when memory is short. A
+ * room the env gives (`given`) wins and stands in for step 1 of its own;
+ * steps 2 and 3 count the rooms as they end up. `fits` is false when the
+ * rooms and the queue room they leave take more than the memory, headroom
+ * not counted.
  */
 export function bodyRoomsFor(
   memoryMib: number | null,
@@ -119,21 +135,42 @@ export function bodyRoomsFor(
   const spare =
     memoryMib === null
       ? null
-      : (memoryMib - BESIDE_BODIES_MIB - BODY_ROOM_HEADROOM_MIB) /
+      : (memoryMib - BESIDE_QUEUES_MIB - BODY_ROOM_HEADROOM_MIB) /
         RSS_PER_BODY_BYTE;
-  const solved = (room: BodyRoom, parts: number) =>
+  // The body MiB the memory carries once the queue room is full.
+  const pastQueues =
     spare === null
-      ? DEFAULT_BODY_ROOM_MIB[room]
-      : Math.max(BODY_ROOM_FLOOR_MIB[room], Math.floor((spare * parts) / 9));
+      ? null
+      : spare -
+        DEFAULT_BODIES_MIB -
+        (QUEUE_ROOM_MIB * RSS_PER_QUEUE_BYTE) / RSS_PER_BODY_BYTE;
+  const solved = (room: BodyRoom) => {
+    if (spare === null || pastQueues === null)
+      return DEFAULT_BODY_ROOM_MIB[room];
+    const parts = ROOM_PARTS[room];
+    if (spare < DEFAULT_BODIES_MIB) {
+      return Math.max(
+        BODY_ROOM_FLOOR_MIB[room],
+        Math.floor((spare * parts) / ROOM_PARTS_SUM),
+      );
+    }
+    return (
+      DEFAULT_BODY_ROOM_MIB[room] +
+      Math.floor((Math.max(0, pastQueues) * parts) / ROOM_PARTS_SUM)
+    );
+  };
   const rooms = {
-    stored: given.stored ?? solved("stored", 4),
-    called: given.called ?? solved("called", 4),
-    other: given.other ?? solved("other", 1),
+    stored: given.stored ?? solved("stored"),
+    called: given.called ?? solved("called"),
+    other: given.other ?? solved("other"),
   };
   const bodies = rooms.stored + rooms.called + rooms.other;
   const fits =
     memoryMib === null ||
-    bodies * RSS_PER_BODY_BYTE + BESIDE_BODIES_MIB <= memoryMib;
+    bodies * RSS_PER_BODY_BYTE +
+      BESIDE_QUEUES_MIB +
+      queueRoomMibFor(memoryMib, rooms) * RSS_PER_QUEUE_BYTE <=
+      memoryMib;
   return { rooms, fits };
 }
 
