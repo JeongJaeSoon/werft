@@ -43,7 +43,10 @@ export async function runCheckpointGc(input: {
     DATABASE_URL?: string;
   };
   logger: StructuredLogger;
-  /** Tests substitute the stores; the product path builds them from env. */
+  /**
+   * Tests substitute the stores; the product path checks the bucket holds
+   * versions and builds them from env.
+   */
   connect?: (config: { bucket: string; databaseUrl: string }) => Promise<
     Pick<
       CheckpointCollectorDependencies,
@@ -70,7 +73,6 @@ export async function runCheckpointGc(input: {
   }
   const databaseUrl = environment.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required");
-  await assertCheckpointBucketProtection(config);
   const stores = await (input.connect ?? connect(config, logger))({
     bucket: config.bucket,
     databaseUrl,
@@ -137,6 +139,7 @@ function connect(
     bucket: string;
     databaseUrl: string;
   }) => {
+    await assertCheckpointBucketProtection(config);
     const { client, db, close } = openJobConnections({
       s3: config,
       databaseUrl,
