@@ -112,6 +112,67 @@ describe("conversation turns over the memory queue", () => {
     });
   });
 
+  test("a runtime's first poll ends the turns another runtime holds before it leases, and logs how many and whose; a poll that does not say so leaves them to their leases", async () => {
+    let clock = START.getTime();
+    const logged: unknown[] = [];
+    const queue = createMemoryConversationTurnQueue();
+    const turns = createConversationRuntimeTurns({
+      queue,
+      now: () => new Date(clock),
+      logger: { info: (message, fields) => logged.push({ message, fields }) },
+    });
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const held = queued();
+    const behind = queued(held);
+    await queue.enqueue(held, entryAt(new Date(clock)));
+    await queue.enqueue(behind, entryAt(new Date(clock)));
+    expect(
+      (await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }))?.turn_id,
+    ).toBe(held.turn_id);
+
+    for (const firstPoll of [undefined, false]) {
+      expect(
+        await turns.nextTurn({
+          runtimeId: runtimeB,
+          waitMs: 0,
+          ...(firstPoll === undefined ? {} : { firstPoll }),
+        }),
+      ).toBeNull();
+    }
+    expect(await queue.outcome(held.turn_id, new Date(clock))).toBe("pending");
+    expect(logged).toEqual([]);
+
+    clock += 1_000;
+    expect(
+      (
+        await turns.nextTurn({
+          runtimeId: runtimeB,
+          waitMs: 0,
+          firstPoll: true,
+        })
+      )?.turn_id,
+    ).toBe(behind.turn_id);
+    expect(await queue.outcome(held.turn_id, new Date(clock))).toEqual({
+      outcome: "failed",
+      reason: "lease_expired",
+    });
+    expect(logged).toEqual([
+      {
+        message: "Turns of a runtime gone ended on a new one's poll",
+        fields: { turns: 1, runtime_ids: [runtimeA] },
+      },
+    ]);
+
+    // Its own turns it never ends, and with none of another's, it says nothing.
+    expect(
+      await turns.nextTurn({ runtimeId: runtimeB, waitMs: 0, firstPoll: true }),
+    ).toBeNull();
+    expect(await queue.outcome(behind.turn_id, new Date(clock))).toBe(
+      "pending",
+    );
+    expect(logged).toHaveLength(1);
+  });
+
   test("a poll waits for a turn up to its wait, and says so to whoever asks if a runtime is there", async () => {
     const h = harness();
     expect(h.turns.runtimePolledWithin(60_000)).toBe(false);

@@ -1815,6 +1815,85 @@ export async function contractsBehaviour(repo: string): Promise<Counts> {
   return tally(found);
 }
 
+const APP_ERROR_FILE = "packages/runtime-core/src/app-error.ts";
+const TX_ABORT_FILE = "packages/db/src/tx-abort.ts";
+
+/**
+ * E2: error classes that extend Error itself, per product file from the
+ * repository root. A new one extends AppError (or a family under it), so it
+ * carries its kind and is logged by its own name; AppError's own file is the
+ * one place that extends Error, and TxAbort the one class besides: it is a
+ * transaction control signal, not an error, so it has no category (the same
+ * reason as AppError's file).
+ */
+export async function plainErrorClasses(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (path === APP_ERROR_FILE || /(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          (ts.isClassDeclaration(node) || ts.isClassExpression(node)) &&
+          !(path === TX_ABORT_FILE && node.name?.text === "TxAbort") &&
+          node.heritageClauses?.some(
+            (clause) =>
+              clause.token === ts.SyntaxKind.ExtendsKeyword &&
+              clause.types.some(
+                (type) => type.expression.getText(source) === "Error",
+              ),
+          )
+        )
+          found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
+const STATUS_CARRIERS = new Set(["ApiHttpError", "WorkerGatewayError"]);
+
+/** A number, or a conditional whose two branches are each one (nested too). */
+const isNumberedStatus = (expression: ts.Expression): boolean =>
+  ts.isNumericLiteral(expression) ||
+  (ts.isConditionalExpression(expression) &&
+    isNumberedStatus(expression.whenTrue) &&
+    isNumberedStatus(expression.whenFalse));
+
+/**
+ * E3: HTTP answers built with a status written as a number, per product file
+ * from the repository root. A service error carries only its code, and the
+ * API's error hook reads the status from the code table.
+ *
+ * Not counted: a number in parentheses, a unary `+`, a class alias, a
+ * subclass calling `super(<number>)`, and an `as` form (none is in product
+ * code today).
+ */
+export async function numberedStatuses(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          ts.isNewExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          STATUS_CARRIERS.has(node.expression.text) &&
+          node.arguments?.[0] !== undefined &&
+          isNumberedStatus(node.arguments[0])
+        )
+          found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
 const TOOL_HANDLERS_FILE =
   "packages/platform/src/action/tools/github-handlers.ts";
 
@@ -4890,6 +4969,123 @@ describe("architecture", () => {
       "api/bad.ts class": 1,
       "api/bad.ts async": 2,
       "api/bad.ts handler": 3,
+    });
+  });
+
+  test("E2: no error class extends Error itself beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E2",
+        await plainErrorClasses(root),
+        baselineCounts("plainErrorClasses"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E2 counts a class that extends Error, and skips AppError's file, its subclasses, tests and testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            "export class GoneError extends Error {}",
+            "export const Late = class extends Error {};",
+            "export class Kept extends AppError {}",
+            "export class Typed extends TypeError {}",
+          ].join("\n"),
+          "packages/a/src/bad.test.ts": "class InATest extends Error {}",
+          "packages/a/src/testing/fake.ts": "class Fake extends Error {}",
+          "packages/runtime-core/package.json": manifestOf("runtime-core"),
+          "packages/runtime-core/src/app-error.ts":
+            "export class AppError extends Error {}",
+          "packages/testkit/package.json": manifestOf("testkit"),
+          "packages/testkit/src/kit.ts": "class Kit extends Error {}",
+        },
+        plainErrorClasses,
+      ),
+    ).toEqual({ "packages/a/src/bad.ts": 2 });
+  });
+
+  test("E3: no HTTP answer writes its status as a number beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E3",
+        await numberedStatuses(root),
+        baselineCounts("numberedStatuses"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E3 counts an HTTP or worker gateway answer built with a number, not one built from a variable, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/route.ts": [
+            'throw new ApiHttpError(404, "NOT_FOUND", "gone");',
+            'throw new WorkerGatewayError(409, "LEASE_EXPIRED", "late");',
+            'throw new ApiHttpError(status, "NOT_FOUND", "gone");',
+            'throw new SessionServiceError("NOT_FOUND", "gone");',
+            'throw new ApiHttpError(f ? 404 : 409, "NOT_FOUND", "gone");',
+          ].join("\n"),
+          "packages/a/src/route.test.ts":
+            'new ApiHttpError(400, "BAD_REQUEST", "x");',
+          "packages/a/src/testing/fake.ts":
+            'new ApiHttpError(400, "BAD_REQUEST", "x");',
+        },
+        numberedStatuses,
+      ),
+    ).toEqual({ "packages/a/src/route.ts": 3 });
+  });
+
+  test("E3 counts a conditional status only when both branches are numbers, nested ones too", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/route.ts": [
+            'new ApiHttpError(a ? 404 : b ? 409 : 410, "X", "x");',
+            'new WorkerGatewayError(a ? 403 : 503, "X", "x");',
+            'new ApiHttpError(a ? 404 : status, "X", "x");',
+            'new ApiHttpError(a ? status : 409, "X", "x");',
+            'new ApiHttpError(a ? 404 : b ? status : 410, "X", "x");',
+          ].join("\n"),
+        },
+        numberedStatuses,
+      ),
+    ).toEqual({ "packages/a/src/route.ts": 2 });
+  });
+
+  test("E2 skips only the class TxAbort in tx-abort.ts: another class there, or a TxAbort elsewhere, counts", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/db/package.json": manifestOf("db"),
+          "packages/db/src/tx-abort.ts": [
+            "export class TxAbort extends Error {}",
+            "export class TxAbortLike extends Error {}",
+            "export class Other extends Error {}",
+            "export const Late = class extends Error {};",
+          ].join("\n"),
+          "packages/db/src/elsewhere.ts": "class TxAbort extends Error {}",
+          "packages/other/package.json": manifestOf("other"),
+          "packages/other/src/tx-abort.ts":
+            "export class TxAbort extends Error {}",
+        },
+        plainErrorClasses,
+      ),
+    ).toEqual({
+      "packages/db/src/tx-abort.ts": 3,
+      "packages/db/src/elsewhere.ts": 1,
+      "packages/other/src/tx-abort.ts": 1,
     });
   });
 

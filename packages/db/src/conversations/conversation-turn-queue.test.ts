@@ -1794,3 +1794,86 @@ describe("how long a reply waits for its judgment", () => {
     });
   }, 60_000);
 });
+
+describe("a new runtime's first poll ending the turns another runtime holds", () => {
+  const gone = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  const asking = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  const now = new Date("2026-12-13T00:00:00.000Z");
+  const at = (ms: number) => new Date(now.getTime() + ms);
+  const entry = () => ({
+    inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+    attempt: 1,
+    priorityClass: "called" as const,
+    requester: { kind: "user" as const, id: "U0FIRSTPOLL" },
+    takeBy: at(30_000),
+    now,
+  });
+
+  test("a topic's turn the asking runtime takes after the topic is picked and before its update stays leased: nothing ends, and its report is recorded", async () => {
+    const { db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const secret = key();
+    const queue = createPostgresConversationTurnQueue(db, secret);
+    const lease = (runtimeId: typeof gone, ms: number) =>
+      queue.lease({
+        runtimeId,
+        now: at(ms),
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+      });
+    const first = await fixture.turn();
+    const behind = await fixture.turn(first);
+    await queue.enqueue(first, entry());
+    await queue.enqueue(behind, entry());
+    const held = await lease(gone, 0);
+    if (held === null) throw new Error("not taken");
+    expect(held.turn_id).toBe(first.turn_id);
+
+    // The topic is picked while the gone runtime holds its turn; before the
+    // update's transaction that turn is reported and the asker leases the
+    // next one of the same topic.
+    let taken: Awaited<ReturnType<typeof lease>> | undefined;
+    let crossed = false;
+    const across = new Proxy(db, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (prop === "transaction" && !crossed) {
+          return async (...args: Parameters<Database["transaction"]>) => {
+            crossed = true;
+            expect(
+              await queue.report({
+                turnId: held.turn_id,
+                leaseId: held.lease_id,
+                runtimeId: gone,
+                result: { outcome: "completed", text: "the answer" },
+                now: at(1_000),
+              }),
+            ).toBe("recorded");
+            taken = await lease(asking, 1_000);
+            return target.transaction(...args);
+          };
+        }
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const ended = await createPostgresConversationTurnQueue(
+      across,
+      secret,
+    ).endHeldByOthers({ runtimeId: asking, now: at(1_000) });
+
+    expect(crossed).toBe(true);
+    if (taken === undefined || taken === null) throw new Error("not taken");
+    expect(taken.turn_id).toBe(behind.turn_id);
+    expect(ended).toEqual([]);
+    expect(await queue.outcome(behind.turn_id, at(2_000))).toBe("pending");
+    expect(
+      await queue.report({
+        turnId: taken.turn_id,
+        leaseId: taken.lease_id,
+        runtimeId: asking,
+        result: { outcome: "completed", text: "the answer" },
+        now: at(2_000),
+      }),
+    ).toBe("recorded");
+  }, 60_000);
+});

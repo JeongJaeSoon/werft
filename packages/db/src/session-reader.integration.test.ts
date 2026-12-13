@@ -85,19 +85,18 @@ integration("session reader on PostgreSQL", () => {
     }).getSession(OWNER, sessionId);
     expect(detail?.durability.checkpoint_pending_reason).toBe("unknown");
     expect(
-      sink.records.map(({ level, message, fields }) => ({
+      sink.records.map(({ level, message, session_id, fields }) => ({
         level,
         message,
+        session_id,
         fields,
       })),
     ).toEqual([
       {
         level: "warn",
         message: "Stored checkpoint pending reason is unknown",
-        fields: {
-          session_id: sessionId,
-          checkpoint_pending_reason: "future_reason",
-        },
+        session_id: sessionId,
+        fields: { checkpoint_pending_reason: "future_reason" },
       },
     ]);
 
