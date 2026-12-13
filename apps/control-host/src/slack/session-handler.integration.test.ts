@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  BOT_TALK_HELD_MORE_LINE,
   createOutboxSlackNoticeSink,
   createRowDelivery,
   createSlackAudienceCache,
@@ -4059,6 +4060,208 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
     expect(turns).toHaveLength(5);
     expect(turns.at(-1)?.message).toBe("summarize the thread");
     expect(threadNotices).toEqual([]);
+  });
+
+  describe("the bot mentions that waited", () => {
+    afterEach(() => slack.threads.clear());
+    const THREAD = "100.000100";
+    const ROOT = {
+      ts: THREAD,
+      user: PERSON,
+      text: `<@${BOT_USER}> summarize the thread`,
+    };
+    const inThread = (ts: string) => botMention(ts, { thread_ts: THREAD });
+    /** The review bot's mention of the agent as Slack gives it back. */
+    const posted = (ts: string) => ({
+      ts,
+      user: REVIEW_BOT,
+      botId: "B0REVIEW",
+      text: `<@${BOT_USER}> review this`,
+    });
+    const asHeld = (ts: string) => ({
+      ts,
+      body: `<@${BOT_USER}> review this`,
+      slackUserId: REVIEW_BOT,
+    });
+    /** Every bot talk line's mark, as its outbox row keeps it. */
+    const marks = async () =>
+      (
+        await db
+          .select({ body: schema.slackOutbox.body })
+          .from(schema.slackOutbox)
+          .where(sql`${schema.slackOutbox.body}->>'held_kind' = 'bot_talk'`)
+      ).map(({ body }) => ({
+        from: body.held_from_ts,
+        turns: body.held_turns,
+        text: body.text,
+      }));
+    /**
+     * A thread whose bot talk went the same way three times, its lines in
+     * the outbox as in the role, and the two bot mentions that then waited.
+     */
+    async function waitedTwice() {
+      const fixture = await agentInSlack();
+      await allowBots(fixture, [REVIEW_BOT]);
+      const { handle } = handler(
+        undefined,
+        logger,
+        undefined,
+        LIMITS,
+        undefined,
+        createOutboxSlackNoticeSink(schema.createPostgresSlackOutboxStore(db)),
+      );
+      await deliver(fixture, mention(THREAD));
+      await drain(handle);
+      const [session] = await sessionsOf(fixture);
+      if (session === undefined) throw new Error("the mention opened none");
+      await answerAll(session.id);
+      for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+        await deliver(fixture, inThread(ts));
+        await drain(handle);
+        await answerAll(session.id);
+      }
+      await deliver(fixture, inThread("100.000204"));
+      await deliver(fixture, inThread("100.000205"));
+      expect(await drain(handle)).toMatchObject({ processed: 2 });
+      expect(await turnsOf(session.id)).toHaveLength(4);
+      return { fixture, handle, sessionId: session.id };
+    }
+
+    test("two bot mentions that waited ride the person's next turn as reference lines, and the turn after has none", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      slack.threads.set(`${CHANNEL}/${THREAD}`, [
+        ROOT,
+        posted("100.000204"),
+        posted("100.000205"),
+        { ts: "100.000300", user: PERSON, text: `<@${BOT_USER}> go on` },
+      ]);
+      await deliver(fixture, mention("100.000300", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      const carried = withHeldReplies(
+        "summarize the thread",
+        [asHeld("100.000204"), asHeld("100.000205")],
+        { more: false },
+      );
+      expect(carried.kept).toBe(2);
+      expect(carried.text).not.toContain(BOT_TALK_HELD_MORE_LINE);
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(carried.text);
+
+      await answerAll(sessionId);
+      await deliver(fixture, mention("100.000400", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(
+        "summarize the thread",
+      );
+    });
+
+    test("the bot mentions that wait leave their mark on the line until a person's turn, 31 minutes on too", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      const line = SLACK_NOTICE_MESSAGES.en.botTalkWaitsForPerson;
+      expect(await marks()).toEqual([
+        { from: "100.000204", turns: 4, text: line },
+      ]);
+      const earlier = (table: string, column: string) =>
+        db.execute(
+          sql.raw(
+            `UPDATE ${table} SET ${column} = ${column} - interval '31 minutes'`,
+          ),
+        );
+      await earlier("turns", "created_at");
+      await earlier("turns", "ended_at");
+      await earlier("slack_inbound_events", "received_at");
+      await earlier("slack_outbox", "created_at");
+      await deliver(fixture, inThread("100.000206"));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect(await turnsOf(sessionId)).toHaveLength(4);
+      expect(await marks()).toEqual([
+        { from: "100.000204", turns: 4, text: line },
+      ]);
+
+      slack.threads.set(`${CHANNEL}/${THREAD}`, [
+        ROOT,
+        posted("100.000204"),
+        posted("100.000205"),
+        posted("100.000206"),
+        { ts: "100.000300", user: PERSON, text: `<@${BOT_USER}> go on` },
+      ]);
+      await deliver(fixture, mention("100.000300", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(
+        withHeldReplies(
+          "summarize the thread",
+          ["100.000204", "100.000205", "100.000206"].map(asHeld),
+          { more: false },
+        ).text,
+      );
+    });
+
+    test("more bot mentions than one read of the thread gives: the turn says the rest are in the thread", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      const waited = Array.from(
+        { length: 52 },
+        (_, i) => `100.${String(204 + i).padStart(6, "0")}`,
+      );
+      slack.threads.set(`${CHANNEL}/${THREAD}`, [
+        ROOT,
+        ...waited.map(posted),
+        { ts: "100.000900", user: PERSON, text: `<@${BOT_USER}> go on` },
+      ]);
+      await deliver(fixture, mention("100.000900", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      const turn = (await turnsOf(sessionId)).at(-1)?.message ?? "";
+      expect(turn).toBe(
+        withHeldReplies(
+          "summarize the thread",
+          waited.slice(0, 50).map(asHeld),
+          {
+            more: true,
+          },
+        ).text,
+      );
+      expect(turn.endsWith(BOT_TALK_HELD_MORE_LINE)).toBe(true);
+    });
+
+    test("Slack would not give the thread: the person's turn says the mentions that waited are in the thread", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      slack.failures.set("conversations.replies", "internal_error");
+      await deliver(fixture, mention("100.000300", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(
+        `summarize the thread\n\n${BOT_TALK_HELD_MORE_LINE}`,
+      );
+    });
+
+    test("a person's reply that is no turn lets the bot go on, and the bot's next turn carries the mentions that waited", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      await deliver(
+        fixture,
+        message("100.000300", {
+          subtype: "file_share",
+          thread_ts: THREAD,
+          text: "here",
+        }),
+      );
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect(await turnsOf(sessionId)).toHaveLength(4);
+      slack.threads.set(`${CHANNEL}/${THREAD}`, [
+        ROOT,
+        posted("100.000204"),
+        posted("100.000205"),
+        { ts: "100.000300", user: PERSON, subtype: "file_share", text: "here" },
+        posted("100.000301"),
+      ]);
+      await deliver(fixture, inThread("100.000301"));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      const turns = await turnsOf(sessionId);
+      expect(turns).toHaveLength(5);
+      expect(turns.at(-1)?.message).toBe(
+        withHeldReplies(
+          "review this",
+          [asHeld("100.000204"), asHeld("100.000205")],
+          { more: false },
+        ).text,
+      );
+    });
   });
 });
 
@@ -15443,6 +15646,32 @@ describe.each(ENGINES)(
         "summarize the thread",
         "from the web",
         "carry on",
+      ]);
+    });
+
+    test("a bot's mention after a person's reply to stopped work and a resume on the web is its turn alone: the reply was no bot talk's wait, so it is not carried", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await allowBots(fixture, [REVIEW_BOT]);
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "the staging one is flaky"));
+      await drain(handle);
+      expect(await told(fixture)).toEqual([inThread(LINES.workStopped)]);
+      await control(sessionId, "resume");
+      slack.threads.set(SLACK_THREAD, [
+        ROOT,
+        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
+        {
+          ts: at(2),
+          user: REVIEW_BOT,
+          botId: "B0REVIEW",
+          text: `<@${BOT_USER}> review this`,
+        },
+      ]);
+      await deliver(fixture, botMention(at(2), { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      expect(await messagesOf(sessionId)).toEqual([
+        "summarize the thread",
+        "review this",
       ]);
     });
 

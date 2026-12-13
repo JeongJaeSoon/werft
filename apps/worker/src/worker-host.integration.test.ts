@@ -316,6 +316,112 @@ describe("WorkerHost against the actual Claude SDK", () => {
     expect(thirdSummary.outcome).toBe("drained");
     expect(exited).toHaveLength(3);
   }, 90_000);
+
+  test("a new process continues the conversation on the model its claim names, not the one the conversation began on", async () => {
+    isolated = await createIsolatedWorkspace({ prefix: "94s-2983-" });
+    const { home, workspace } = isolated;
+    server = startFakeAnthropicServer((_request, index) =>
+      textReply(`turn-${index + 1}`),
+    );
+    const endpoint = server.url;
+    const spawned: number[] = [];
+    const engines = new EngineProcesses();
+    const registry = (): RuntimeRegistry =>
+      sdkRuntimes(endpoint, home, workspace, {
+        onSpawn: (pid) => {
+          spawned.push(pid);
+          engines.onSpawn(pid);
+        },
+        onExit: (pid) => engines.onExit(pid),
+      });
+    const configOn = (model: string): RuntimeConfig => ({
+      model,
+      tools: [],
+      permission_mode: "default",
+      provider: {
+        kind: "anthropic",
+        endpoint,
+        auth: { kind: "egress_token", token: crypto.randomUUID() },
+      },
+    });
+
+    const firstGateway = new FakeWorkerGateway({
+      runtimeConfig: configOn(MODEL),
+      sessionId: SESSION_ID,
+    });
+    const firstCheckpoints = new RecordingCheckpoints({ mode: "new" });
+    firstGateway.enqueue("first turn");
+    firstGateway.enqueue("second turn");
+    const firstSummary = await new WorkerHost({
+      checkpoints: firstCheckpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      engines,
+      gateway: firstGateway,
+      logger: silent,
+      runtimes: registry(),
+      timeouts,
+      workspace: noWorkspace,
+    }).runLoop();
+
+    expect(firstSummary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    const resume = firstCheckpoints.resumeHandle;
+    if (resume === undefined) throw new Error("No engine session was captured");
+
+    // Only the model differs: the agent's new release names another one. Not
+    // the engine's own default, which it would also send with no model given.
+    const secondGateway = new FakeWorkerGateway({
+      runtimeConfig: configOn("claude-haiku-5-5"),
+      sessionId: SESSION_ID,
+      attemptId: "att_fake_2",
+      firstTurn: 3,
+    });
+    secondGateway.enqueue("third turn, on another model");
+    const secondSummary = await new WorkerHost({
+      checkpoints: new RecordingCheckpoints({
+        mode: "resume",
+        resume,
+        localTranscriptResume: true,
+      }),
+      execution: { bootstrapNonce: "wln_test", generation: 2, id: "exec-1" },
+      engines,
+      gateway: secondGateway,
+      logger: silent,
+      runtimes: registry(),
+      timeouts,
+      workspace: noWorkspace,
+    }).runLoop();
+
+    expect(secondSummary.turns).toEqual([
+      { turnId: "3", status: "completed", reason: null },
+    ]);
+    expect(spawned).toHaveLength(2);
+    expect(server.requests.map((request) => request.body.model)).toEqual([
+      MODEL,
+      MODEL,
+      "claude-haiku-5-5",
+    ]);
+    // The whole earlier conversation, in order, went to the new model.
+    const resumedBody = JSON.stringify(server.requests[2]?.body.messages);
+    const said = [
+      "first turn",
+      "turn-1",
+      "second turn",
+      "turn-2",
+      "third turn, on another model",
+    ].map((text) => resumedBody.indexOf(text));
+    expect(said.every((at) => at >= 0)).toBe(true);
+    expect(said).toEqual([...said].sort((a, b) => a - b));
+    expect(
+      secondGateway.events.some(
+        (event) =>
+          event.event === "result" &&
+          (event.data as { session_id?: string }).session_id === resume,
+      ),
+    ).toBe(true);
+  }, 90_000);
 });
 
 /** Resolves once the SDK gives up the request, or after `ms` regardless. */

@@ -99,6 +99,7 @@ import {
 } from "./slack-reply-batch.ts";
 import {
   closedNotice,
+  heldOf,
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
@@ -1919,24 +1920,23 @@ export function createSlackSessionHandler(
      * marked with (`holdFrom`) up to this post, oldest first, of at most
      * SLACK_HELD_REPLY_MAX posts read. Read from Slack as they are now: one
      * deleted there is not among them, and one edited reads as edited. None
-     * for a DM or a bot's post, when no line was marked since the last turn,
-     * or when Slack would not give them: the turn goes on without.
+     * for a DM, for a bot's post off a bot talk's mark, when no line was marked
+     * since the last turn, or when Slack gives none: the turn goes on without.
      */
     const heldReplies = async (
       sessionId: string,
       botToken: string,
       approvedAt: Date | null,
-    ): Promise<{ ts: string; body: string; slackUserId: string }[]> => {
-      if (fromBot || dm) return [];
+    ): Promise<ReturnType<typeof heldOf>> => {
+      if (dm) return heldOf([]);
       const from = await deps.boundReplies.heldSince(sessionId);
-      if (from === null) return [];
+      if (from === null || (fromBot && !from.bots)) return heldOf([]);
       let posts: Awaited<ReturnType<SlackThreadApi["threadReplies"]>>;
       try {
         posts = await deps.slack.threadReplies(botToken, {
           channelId: event.channel,
           threadTs,
-          // The thread's first message comes with them.
-          limit: SLACK_HELD_REPLY_MAX + 1,
+          limit: SLACK_HELD_REPLY_MAX + 1, // the thread's first message too
           oldest: from.ts,
         });
       } catch (error) {
@@ -1945,14 +1945,14 @@ export function createSlackSessionHandler(
           session_id: sessionId,
           code: error instanceof SlackApiError ? error.code : "error",
         });
-        return [];
+        return heldOf([], from.bots);
       }
       const written = heldReplyPosts(posts.messages, {
         threadTs,
         postTs: event.ts,
         own: new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]),
+        ...from,
         from: from.ts,
-        hidden: from.hidden,
         approvedAt,
         agent,
       });
@@ -1972,7 +1972,7 @@ export function createSlackSessionHandler(
       const held: typeof written = [];
       for (const post of written) {
         if (deleted.has(post.ts)) continue;
-        let may = heard.get(post.slackUserId);
+        let may = post.bot ?? heard.get(post.slackUserId);
         if (may === undefined) {
           may =
             (await deps.audience.unheardReason({
@@ -2006,7 +2006,7 @@ export function createSlackSessionHandler(
         }
         held.push(post);
       }
-      return held;
+      return heldOf(held, from.bots, posts, event.ts);
     };
 
     const mentioned =
@@ -2718,15 +2718,15 @@ export function createSlackSessionHandler(
     ) {
       await waitOutClosedWork(found, sessionId);
     }
-    // Work stopped or paused: no turn, and a line enqueued, unless this
-    // mention resumes it and goes on to ask for its turn. A bot's mention
-    // waits for a person where the bot talk loops or makes no progress.
+    // Work stopped or paused: no turn and a line, unless this mention resumes
+    // it for its turn. A bot's mention waits where the bot talk goes nowhere.
     if (
       found !== null &&
       sessionId !== null &&
       found.openedByTs !== event.ts &&
       ((await stoppedWorkEnds(caller, found, sessionId)) ||
-        (fromBot && (await botTalkWaits(deps, claim, found, sessionId))))
+        (fromBot &&
+          (await botTalkWaits(deps, claim, found, sessionId, event.ts))))
     ) {
       return;
     }
@@ -2735,7 +2735,7 @@ export function createSlackSessionHandler(
     const unheard =
       found !== null && sessionId !== null && found.openedByTs !== event.ts
         ? await heldReplies(sessionId, botToken, allowedOn?.approvedAt ?? null)
-        : [];
+        : heldOf([]);
     const slackMessage: SlackMessageRef = {
       team_id: claim.teamId,
       channel_id: event.channel,
@@ -2828,9 +2828,9 @@ export function createSlackSessionHandler(
         });
       } else {
         // Read for the session this thread was found with: none for another.
-        const held = joined === sessionId ? unheard : [];
-        const sent = withHeldReplies(message, held);
-        attached = held.slice(0, sent.kept).map((post) => post.ts);
+        const held = joined === sessionId ? unheard : heldOf([]);
+        const sent = withHeldReplies(message, held.posts, held.botTalk);
+        attached = held.posts.slice(0, sent.kept).map((post) => post.ts);
         const taken = batch === undefined ? {} : carriedInput(batch);
         const appended = await deps.threadSessions.append(caller, joined, {
           idempotencyKey: `${claim.teamId}:${event.channel}:${event.ts}`,
@@ -2851,7 +2851,7 @@ export function createSlackSessionHandler(
                 : {
                     carried: [
                       ...(taken.carried ?? []),
-                      ...held.slice(0, sent.kept).map((post) => ({
+                      ...held.posts.slice(0, sent.kept).map((post) => ({
                         ts: post.ts,
                         requester: {
                           kind: "slack_user" as const,
