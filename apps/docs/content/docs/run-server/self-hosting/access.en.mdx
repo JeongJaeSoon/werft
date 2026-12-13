@@ -7,43 +7,45 @@ audience: "Network operators"
 outcome: "Verify secure console and SSE access"
 ---
 
-<a id="무엇을-하게-되나" />
-## What you will do
+## What you will do [#무엇을-하게-되나]
 
-Before remote bootstrap, configure an SSH tunnel or a TLS-protected, network-restricted access path, then check the console, API, and SSE. If you connect Slack, also configure a public entrance that opens only the Slack paths.
+Network operators configure an SSH tunnel or a TLS-protected, network-restricted access path before remote bootstrap and verify console, API, and SSE behavior. If the installation connects to Slack, you also configure a public https entrance that exposes only the Slack webhook paths.
 
-<a id="준비물" />
-## Before you begin
+## Before you begin [#준비물]
 
-You need an installed server and SSH access, or organizational TLS certificates and a VPN/IP allowlist. Do not expose PostgreSQL or the Docker socket externally. Clients must trust private CAs; do not bypass verification with curl `-k`.
+- An installed Werft server with SSH access, or organizational TLS certificates, internal DNS, and a VPN/IP allowlist
+- Clients configured to trust any private CA (do not bypass verification with `curl` `-k`)
+- PostgreSQL and the Docker socket kept strictly unexposed on every path
 
-<a id="단계" />
-## Steps
+## Steps [#단계]
 
-### Compose: SSH tunnel
+### Compose: SSH tunnel [#compose-ssh-tunnel]
+
+To connect without a reverse proxy, open an SSH port-forward.
 
 ```bash
 ssh -N -L 3000:127.0.0.1:3000 <user>@<server>
 ```
 
-Leave this terminal open and connect to `http://127.0.0.1:3000` from another terminal or browser.
+Keep this terminal open and connect to `http://127.0.0.1:3000` from another terminal or browser.
 
-### Compose: TLS reverse proxy
+### Compose: TLS reverse proxy [#compose-tls-reverse-proxy]
 
-API (default 3000) and PostgreSQL (default 5432) bind only to host loopback. Users enter through an SSH tunnel; operators use PostgreSQL only on the server. Allow only SSH and the selected TLS endpoint through the firewall.
+On a Compose installation, API (default 3000) and PostgreSQL (default 5432) bind only to host loopback. Allow only SSH and the chosen TLS endpoint through the firewall, use PostgreSQL only on the host, and keep the Docker socket internal to the scheduler without enabling a host TCP socket.
 
-To expose the API through an internal DNS name, put a reverse proxy in front, retaining upstream `127.0.0.1:3000`. Restrict access to VPN ranges or an IP allowlist and terminate TLS at the proxy. Preserve the browser's `Host` when forwarding upstream. The API rejects browser state changes when the `Origin` host differs from `Host`; replacing it with the upstream host breaks console mutations. SSE connections are long-lived: disable `proxy_buffering` and request buffering, and use long read/send timeouts such as 1 hour. Keep PostgreSQL and the Docker socket inside the proxy/firewall boundary on every path. Only the scheduler uses the socket to manage workers; do not enable a host TCP socket.
+To expose the API and console under an internal DNS name, place a reverse proxy in front of `127.0.0.1:3000` with the rules below. Use the console entrance `server` block in [Public entrance](#공개-입구-slack-경로만-열기) below as the full example.
 
-Use your organization's certificate paths, internal DNS name, and permitted ranges. Explicitly allow loopback if test requests from the same server should work. Match `Host` with browser `Origin` and disable SSE buffering. The console entrance `server` block in [Public entrance](#공개-입구-slack-경로만-열기) below is an example.
+- **Access restriction and TLS**: Limit access to a VPN range or IP allowlist (explicitly allow loopback if requests from the same host must work) and terminate TLS at the proxy.
+- **Preserve `Host`**: Forward the browser's `Host` including port unchanged. The API rejects state-changing browser requests when `Origin`'s host differs from `Host`, so rewriting it breaks console mutations.
+- **SSE streaming**: Because event streams stay open, disable `proxy_buffering` and request buffering and raise read/send timeouts to at least 1 hour.
 
-<a id="공개-입구-slack-경로만-열기" />
-### Public entrance: open only the Slack paths
+### Public entrance: open only the Slack paths [#공개-입구-slack-경로만-열기]
 
-To receive Slack events and button or modal interactions, Slack needs a public https entrance. Slack calls only two addresses, `POST /v1/slack/events/{agent_id}` and `POST /v1/slack/interactions/{agent_id}`, and both check the agent app's signing secret signature instead of a cookie or API key. The public entrance forwards only these two paths to the api and answers everything else with 404 at the proxy. The OAuth redirects of Slack app install and account linking bring the browser back to the console address (`CONSOLE_ORIGIN`), so do not open them on the public entrance.
+Receiving Slack events and button/modal interactions requires a public https entrance reachable by Slack. Slack calls only `POST /v1/slack/events/{agent_id}` and `POST /v1/slack/interactions/{agent_id}`, both authenticated by each agent app's signing secret rather than a cookie or API key. Forward only those two paths to api and return `404` for everything else at the proxy (Slack OAuth redirects return the browser to `CONSOLE_ORIGIN`, so never open them on the public entrance).
 
-Port 3000 of the api serves the console and the `/v1` API. Workers' `/internal` is served on port 3200 alone, and the api answers `/internal` on port 3000 with 404. Compose does not bind port 3200 on the host, and the chart opens it only on a ClusterIP Service inside the cluster. Up to v0.4.0 the api image also serves `/internal` on port 3000, so a tunnel or proxy that publishes all of port 3000 exposes `/internal` to the internet too. Split the public entrance (Slack paths only) and the console entrance (behind a VPN or IP allowlist) onto different DNS names, and block `/internal` on the console entrance as well. Bun turns a backslash into `/`, which slips a path past an `/internal` rule, so whatever the proxy, refuse a path containing `\` or `%5C` with 400.
+Port 3000 of api serves the console and `/v1` API, while worker `/internal` is served only on port 3200 (api answers `/internal` on port 3000 with `404`). Compose never binds port 3200 on the host, and the chart exposes it only on an in-cluster ClusterIP Service. For defense in depth, split the public entrance (Slack paths only) and console entrance (behind a VPN/IP allowlist) onto separate DNS names, and block `/internal` on the console entrance too. Because Bun rewrites backslashes to `/` and can slip paths past `/internal` rules, reject any path containing `\` or `%5C` with `400` on every proxy.
 
-The example below splits the two entrances with nginx on a Compose server. `<hooks-host>` is the public DNS name, `<console-host>` the host of `CONSOLE_ORIGIN`, and `<allowed-cidr>` the range allowed into the console. Use your organization's certificate paths.
+1. Split the public and console entrances in nginx on a Compose host, replacing `<hooks-host>` (public DNS), `<console-host>` (`CONSOLE_ORIGIN` host), `<allowed-cidr>` (allowed console CIDR), and your certificate paths.
 
 ```nginx
 # Public entry: only the two request URLs Slack calls reach the API.
@@ -96,14 +98,15 @@ server {
 }
 ```
 
-- The public entrance's `location` matches only when the path nginx decoded and normalized is one of the two Slack paths followed by an `agent_id` (a lowercase UUID). The api is sent that normalized path (`$uri`), not the original request line, so whatever `..` or backslashes a request mixes in, only a Slack path reaches the api. Everything else gets 404, and a request other than POST gets 403. The query is not forwarded; the addresses Slack is sent have none.
-- The console entrance answers `/internal` and everything under it with 404. nginx decodes and normalizes encoded paths such as `/%69nternal/x` and `/x/../internal/x` before choosing a `location`, so those get 404 too. nginx does not treat a backslash as a path separator, but Bun in front of the api turns it into `/`, making `/x/..\internal/x` into `/internal/x`. So a request line with `\` or `%5C` is refused with 400.
-- `Host` is passed as `$http_host`, the browser's value with its port. `$host` drops the port, so a console on a port other than 443 would have its changes refused for not matching `Origin`.
-- The console entrance carries the event stream (SSE), so it turns buffering off and sets read and send timeouts of 1 hour.
+- The public entrance matches only when nginx's normalized path (`$uri`) is one of the two Slack paths plus a lowercase UUID `agent_id`, without forwarding query strings. Requests with `..` or backslashes never reach other routes; everything else returns `404` and non-`POST` methods return `403`.
+- The console entrance blocks `/internal` and its subpaths with `404`. nginx normalizes `/%69nternal/x` and `/x/../internal/x` before matching `location`, and any backslash (`\` or `%5C`) returns `400`.
+- Use `$http_host` so non-443 ports stay intact (`$host` strips the port and breaks `Origin` checks). Disable SSE buffering and keep 1 hour read/send timeouts on the console entrance.
 
-When the public entrance's DNS name differs from the console's, an admin saves `https://<hooks-host>` as the events entrance under **Settings > Integrations > Slack** (`PUT /v1/slack-settings`). A path prefix in the saved address is kept in the URL Slack is sent; the example above does not strip a prefix, so save the host only. Saving sends the new address to every agent app made before, and shows per app whether it was sent and why not. **Send the apps not sent again** retries the ones that were not.
+2. If the public entrance DNS differs from the console, have an admin save `https://<hooks-host>` (host only, no path prefix) under **Settings > Integrations > Slack** ("Events entrance URL", `PUT /v1/slack-settings`). Saving pushes the new URL to all existing agent apps and shows per-app results; use **Resend to failed apps** for any failures.
 
-A tunnel (for example Cloudflare Tunnel) as the public entrance follows the same rules. Send only the two Slack paths on the public hostname to `http://127.0.0.1:3000`, let everything else answer 404, and keep the console on another hostname behind access restrictions. Tunnel products normalize paths differently, so after writing the rules run the check below against the public address.
+When using a tunnel such as Cloudflare Tunnel, apply the same rule: forward only the two Slack paths on the public hostname to `http://127.0.0.1:3000`, return `404` for everything else, and place the console on a separate restricted hostname.
+
+3. Probe the public entrance and verify only the first line reaches api (4xx with `application/json` due to missing signature) while all other lines return `404` from the proxy (`text/html` for nginx). If any other line returns `application/json`, take down the public entrance immediately and fix the rules.
 
 ```bash
 for p in /v1/slack/events/00000000-0000-0000-0000-000000000000 /v1/auth/login-methods / /internal/x /%69nternal/x /x/../internal/x '/x/..\internal/x'; do
@@ -111,42 +114,12 @@ for p in /v1/slack/events/00000000-0000-0000-0000-000000000000 /v1/auth/login-me
 done
 ```
 
-Only the first line is the api's answer (4xx without a signature, `application/json`); every other line is the proxy's 404 (`text/html` from nginx). An `application/json` on any other line means that path reached the api: take the public entrance down and fix the rules. For the console entrance, run the loop in [Verify](#확인) against `<console-host>`. With the nginx example, the two lines with a backslash give 400, the rest 404, and no line is `application/json`.
+### Kubernetes: internal ALB [#kubernetes-내부망-alb]
 
-<a id="kubernetes-내부망-alb" />
-### Kubernetes: internal ALB
+On AWS, copy `deploy/helm/werft/values-aws.example.yaml` to a per-install file, fill in the placeholders (account id, ARN, host, digest), and layer it over `values.yaml`.
 
-Copy `values-aws.example.yaml` to an installation-specific file, fill placeholders (account id, ARN, host, digest), and layer it over `values.yaml`. Rendering below runs locally; applying its output is **AWS-only**.
-
-**The AWS example assumes an internal ALB.** Its Ingress `scheme` annotation is already `internal`; do not change it to `internet-facing` in your installation file. `render-check` rejects `internet-facing` when rendering the example. After applying, verify the ALB was created in internal subnets (**AWS-only**).
-
-<a id="웹-콘솔과-internal" />
-### Web console and `/internal`
-
-api serves the web console on port 3000. With `ingress.console.enabled: true` (default `false`), Ingress routes `/` (Prefix) to the api Service. The api does not serve `/internal` on that port (images up to v0.4.0 do), but the `/` Prefix also matches `/internal`. The chart therefore places an `/internal` (Prefix) rule before `/`, pointing to the fixed-response action (404, `text/plain`) in `alb.ingress.kubernetes.io/actions.block-internal`, rather than api. AWS Load Balancer Controller evaluates longer prefixes first, so the ALB returns 404 for `/internal` and its children. `render-check` verifies ordering, the 404 action, and that other paths reach the api Service's `http` port (3000).
-
-This rule works only on ALB. Other controllers might skip the nonexistent `block-internal` Service and expose `/internal` through `/`, so chart rendering rejects `ingress.className` values other than `alb`. Rendering also rejects `ingress.annotations` entries that can bypass the 404 rule: `alb.ingress.kubernetes.io/` `actions.*`, `conditions.*`, `transforms.*`, `group.*`, and `kubernetes.io/ingress.class`. If the IngressClass's `IngressClassParams` groups this Ingress with another, earlier Ingress rules take precedence. Before enabling the console, confirm the `alb` IngressClass does not force a group (**AWS-only**).
-
-**Enabling conditions.** api routes using percent-decoded paths. ALB path patterns cannot contain `%`, so encoded paths such as `/%69nternal/…` bypass the `/internal` rule and reach api through `/`. api routes to workers only when the undecoded path begins with `/internal`; encoded variants return 404 `NOT_FOUND`. Enable `ingress.console.enabled` only with an api image containing this behavior.
-
-Bun normalizes dot segments (`/x/../internal/…`, `/%2e/internal/…`) and backslashes (`/internal\…`, `/x/..\internal/…`) to `/internal/…` before api receives them, making them indistinguishable there. ALB must block these. ALB normalizes URIs before rule evaluation, but its documentation does not specify the transformations. After enabling the console, send the following requests from the internal network (**AWS-only**). `/%69nternal/x` should return api's 404 (`application/json`); ALB normalization returning `text/plain` 404 is also safe. All other paths should return ALB's 404 (`text/plain`). api `/internal` routes always return `application/json`, regardless of status. A JSON response for a dot-segment or backslash path means ALB forwarded it to api: disable console ingress again. An ALB-generated rejection such as 400 is safe. With an api image that has no `/internal` on port 3000, the api answers such a forwarded path with 404 `NOT_FOUND` and it reaches no worker route. A JSON response still means the ALB rule missed that path, so treat it as above.
-
-```bash
-for p in /internal/x /%69nternal/x /x/../internal/x /%2e/internal/x '/internal\x' '/x/..\internal/x'; do
-  curl -s --path-as-is -o /dev/null -w "$p %{http_code} %{content_type}\n" "https://<host>$p"
-done
-```
-
-To enable, add the following to the installation file. Disabling removes both `/` and `/internal` rules while retaining `/v1`, `/docs`, `/healthz`, and `/readyz`.
-
-```yaml
-ingress:
-  className: alb
-  console:
-    enabled: true
-```
-
-After applying, check from the internal network (**AWS-only**). `curl -s -o /dev/null -w '%{http_code}\n' https://<host>/` should return 200. `curl -si -X POST https://<host>/internal/worker/x` should return 404 with `content-type: text/plain` and no api-added `x-request-id`. api's 404 uses `application/json` and includes `x-request-id`, so status alone cannot prove ALB blocked the request.
+- **Internal ALB only**: The example sets annotation `scheme` to `internal`; never change it to `internet-facing` (`render-check` rejects `internet-facing`). Confirm after apply that the ALB was created in internal subnets (**AWS only**).
+- `helm lint` and `helm template` below validate rendering locally; `helm upgrade --install` applies to real AWS resources (**AWS only**).
 
 ```bash
 helm lint deploy/helm/werft -f deploy/helm/werft/values-aws.example.yaml   # render only
@@ -156,8 +129,28 @@ helm upgrade --install werft deploy/helm/werft \
   --namespace werft -f values-aws-<installation>.yaml --timeout 10m               # requires AWS resources
 ```
 
-<a id="확인" />
-## Verify
+### Web console and `/internal` [#웹-콘솔과-internal]
+
+The web console is served by api on port 3000; setting `ingress.console.enabled: true` (default `false`) routes `/` (Prefix) to the api Service. The chart inserts an `/internal` (Prefix) rule ahead of `/` that returns a fixed response (`404`, `text/plain`) via `alb.ingress.kubernetes.io/actions.block-internal`. Because AWS Load Balancer Controller matches longer prefixes first, ALB rejects `/internal` and its subpaths with `404`, and `render-check` verifies the rule order and `http` (3000) api Service target.
+
+Because this block rule works only on ALB, the chart refuses to render if `ingress.className` is not `alb` or if `ingress.annotations` contains annotations that could bypass `/internal` (`actions.*`, `conditions.*`, `transforms.*`, `group.*` under `alb.ingress.kubernetes.io/`, or `kubernetes.io/ingress.class`). Also confirm the `alb` IngressClass's `IngressClassParams` does not force this Ingress into a shared group with other Ingresses (**AWS only**).
+
+1. Enable the console Ingress in your per-install values file (disabling removes both `/` and `/internal` while keeping `/v1`, `/docs`, `/healthz`, and `/readyz`).
+
+```yaml
+ingress:
+  className: alb
+  console:
+    enabled: true
+```
+
+2. From inside the private network (**AWS only**), verify `curl -s -o /dev/null -w '%{http_code}\n' https://<host>/` returns `200`, and `curl -si -X POST https://<host>/internal/worker/x` returns `404` with `content-type: text/plain` and no `x-request-id` header (api's `404` returns `application/json` with `x-request-id`).
+
+3. Check percent-encoding, dot-segment, and backslash normalization using the loop in [Verify](#확인) (**AWS only**). ALB path patterns cannot include `%`, so `/%69nternal/x` can reach api, which routes to worker endpoints only when the undecoded path starts with `/internal` and returns `404` `NOT_FOUND` (`application/json`) for encoded variants (an ALB `text/plain` `404` is also safe). Dot segments (`/x/../internal/x`, `/%2e/internal/x`) and backslashes (`/internal\x`, `/x/..\internal/x`) are normalized to `/internal/…` by Bun, so ALB must block them with `404` (`text/plain`) or its own error such as `400`. Although api on port 3000 answers `/internal` with `404` `NOT_FOUND` and never reaches worker routes, receiving `application/json` on dot-segment or backslash paths means ALB missed the rule, so turn the console Ingress off.
+
+## Verify [#확인]
+
+Run the loop below against the console entrance (`<console-host>` or AWS ALB `<host>`) to confirm `/internal` and its variants are blocked. With the nginx example above, the two backslash paths return `400`, the rest return `404`, and no line returns `application/json`.
 
 ```bash
 for p in /internal/x /%69nternal/x /x/../internal/x /%2e/internal/x '/internal\x' '/x/..\internal/x'; do
@@ -165,19 +158,24 @@ for p in /internal/x /%69nternal/x /x/../internal/x /%2e/internal/x '/internal\x
 done
 ```
 
-Check `/readyz`, `/docs`, `/docs/scalar.js`, and the console through the selected path. For an authenticated event stream, use `curl -sSN --max-time 5` to observe content. Distinguish the timeout ending curl from the persistent connection you observed. Requests outside the allowlist must be blocked. Also check login cookies and Origin validation for mutations. Local checks in this document do not prove actual internal DNS, VPN, or AWS ALB paths.
+Also check the following over your chosen path (real internal DNS, VPN, and AWS ALB paths cannot be proved by local checks alone):
 
-<a id="자주-막히는-곳" />
-## Troubleshooting
+- `/readyz`, `/docs`, `/docs/scalar.js`, and the web console respond normally.
+- Authenticated SSE streams deliver events immediately under `curl -sSN --max-time 5` (distinguish the timeout exit from a dropped connection).
+- Access outside the allowlist is blocked, and login cookies plus `Origin` validation on mutations work.
 
-Untrusted TLS certificates make browsers block connections. Replacing Host with the upstream value rejects console mutations. If ALB normalization tests forward internal paths to the API, disable console Ingress immediately.
+## Troubleshooting [#자주-막히는-곳]
 
-<a id="되돌리기" />
-## Roll back
+- **Browser blocks the TLS connection**: The private CA or certificate chain is not trusted by the client. Install the CA into the client's trust store.
+- **Console mutations are rejected**: The reverse proxy overwrote `Host` with the upstream host or stripped the port with `$host`, breaking `Origin` checks. Keep `proxy_set_header Host $http_host;`.
+- **ALB normalization test returns `application/json` for dot-segment or backslash paths**: ALB forwarded those paths to api. Set `ingress.console.enabled` back to `false` immediately.
 
-End the tunnel in its terminal. Restore the reverse proxy changes from backup. Remove the public entrance's `server` block (or tunnel rules); Slack events stop arriving after that. For Kubernetes, restore `ingress.console.enabled` to false in installation values and apply. Confirm `/internal` and the authorizer are not exposed externally.
+## Roll back [#되돌리기]
 
-<a id="다음에-읽을-곳" />
-## Next steps
+- **SSH tunnel**: Stop the process in the tunnel terminal.
+- **TLS reverse proxy and public entrance**: Restore your proxy config backup and remove the public entrance `server` block (or tunnel rule); Slack events stop arriving afterward.
+- **Kubernetes ALB console**: Set `ingress.console.enabled` back to `false` in per-install values, reapply, and verify `/internal` and the authorizer are not exposed.
 
-[First admin and keys](/run-server/self-hosting/users-and-keys).
+## Next steps [#다음에-읽을-곳]
+
+[Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys).
