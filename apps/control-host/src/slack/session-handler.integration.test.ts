@@ -4952,7 +4952,7 @@ describe.each(ENGINES)(
         {
           slackUserId: PERSON,
           threadTs: "100.000100",
-          notice: { message: "commandHelp" },
+          notice: { message: "commandHelpStop" },
         },
       ]);
     });
@@ -16268,10 +16268,20 @@ describe.each(ENGINES)("Slack `!` commands on %s", (engine) => {
       notice,
       threadTs,
     }));
-  const helpTo = (slackUserId: string, threadTs: string) => ({
+  // The list names a stop only where the rollout is on.
+  const helpTo = (
+    slackUserId: string,
+    threadTs: string,
+    rollout: "off" | "shadow" | "on" = "off",
+  ) => ({
     slackUserId,
     reason: "command_help",
-    notice: { message: "commandHelp" as const },
+    notice: {
+      message:
+        rollout === "on"
+          ? ("commandHelpStop" as const)
+          : ("commandHelp" as const),
+    },
     threadTs,
   });
   const unknownTo = (slackUserId: string, threadTs: string) => ({
@@ -16291,9 +16301,54 @@ describe.each(ENGINES)("Slack `!` commands on %s", (engine) => {
       expect(await sessionsOf(fixture)).toEqual([]);
       expect(await conversationTurnsOf(fixture)).toEqual([]);
       expect(view.threadNotices).toEqual([]);
-      expect(told(view)).toEqual([helpTo(PERSON, "100.000100")]);
+      expect(told(view)).toEqual([helpTo(PERSON, "100.000100", rollout)]);
     });
   }
+
+  test("with the switch on and the channel's listening off, a mention that is `!help` alone gets the list, no line that the channel is off and no turn", async () => {
+    const fixture = await agentInSlack("main", {
+      rollout: "on",
+      listen: "off",
+    });
+    const view = handler();
+    await deliver(fixture, mention("100.000100", HELP));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(await conversationTurnsOf(fixture)).toEqual([]);
+    expect(view.threadNotices).toEqual([]);
+    expect(told(view)).toEqual([helpTo(PERSON, "100.000100", "on")]);
+  });
+
+  test("two `!help` posts with the same ts in two channels are two commands: each gets its list", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    const view = handler();
+    slack.channels.set("C0NEWOPEN", { isPrivate: false });
+    await deliver(
+      fixture,
+      {
+        type: "member_joined_channel",
+        user: BOT_USER,
+        channel: "C0NEWOPEN",
+        channel_type: "C",
+      },
+      { thread: false },
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    await deliver(fixture, mention("100.000100", HELP));
+    await deliver(
+      fixture,
+      mention("100.000100", { ...HELP, channel: "C0NEWOPEN" }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(view.notices.map(({ channelId }) => channelId).sort()).toEqual(
+      [CHANNEL, "C0NEWOPEN"].sort(),
+    );
+    expect(told(view)).toEqual([
+      helpTo(PERSON, "100.000100", "on"),
+      helpTo(PERSON, "100.000100", "on"),
+    ]);
+    expect(await conversationTurnsOf(fixture)).toEqual([]);
+  });
 
   for (const rollout of ["off", "on"] as const) {
     test(`with the switch ${rollout}, \`!help\` with other words is a plain mention`, async () => {

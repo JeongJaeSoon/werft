@@ -40,11 +40,17 @@ export function slackCommandKey(post: {
   return `slack-cmd:${post.teamId}:${post.channelId}:${post.ts}`;
 }
 
-// What the writer alone reads back.
-const ANSWER: Record<ThreadCommand["name"], SlackNoticeMessage> = {
-  help: "commandHelp",
-  unknown: "commandUnknown",
-};
+// What the writer alone reads back. The list names a stop only where the
+// agent's rollout is on, the one place a stop word is heard.
+const ANSWER = (
+  name: ThreadCommand["name"],
+  rolloutOn: boolean,
+): SlackNoticeMessage =>
+  name === "unknown"
+    ? "commandUnknown"
+    : rolloutOn
+      ? "commandHelpStop"
+      : "commandHelp";
 
 export type ThreadCommandDeps = {
   buffer: Pick<JudgmentBufferStore, "place">;
@@ -137,7 +143,7 @@ export async function runThreadCommand(
         threadTs: post.threadTs,
         slackUserId: post.event.user,
         reason: `command_${name}`,
-        notice: { message: ANSWER[name] },
+        notice: { message: ANSWER(name, place.rollout === "on") },
         onceKey: `${post.installationId}:${slackCommandKey(post)}`,
       });
       break;
