@@ -1381,11 +1381,15 @@ describe("seat-load company scenes", () => {
       // Answered 503, then not at all: the retry names the latest failure.
       answer = 503;
       await send("Ev2");
-      const refusedAt = performance.now();
-      await expect(send("Ev2", 1, goneUrl)).rejects.toThrow();
-      // A refusal is at once; a delivery that used up its 10 s timeout was not
-      // refused (a host that drops the connection attempt).
-      expect(performance.now() - refusedAt).toBeLessThan(2_000);
+      // A refusal is at once; a delivery still waiting after 2 s was not
+      // refused (a host that drops the connection attempt), and fails here
+      // rather than at the mock's 10 s timeout.
+      await expect(
+        Promise.race([
+          send("Ev2", 1, goneUrl),
+          Bun.sleep(2_000).then(() => "no refusal within 2 s"),
+        ]),
+      ).rejects.toThrow();
       answer = 200;
       await send("Ev2", 2);
       expect(seen).toEqual([

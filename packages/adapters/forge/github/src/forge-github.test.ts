@@ -779,16 +779,20 @@ describe("createGitHubAppDirectory", () => {
     await expect(rejected).rejects.toBeInstanceOf(GitHubAppCheckError);
     const wrongId = directory.describe({ ...app(), appId: 999 });
     await expect(wrongId).rejects.toMatchObject({ reason: "github_rejected" });
-    const started = performance.now();
+    // A refusal is at once; a request still waiting after this was not
+    // refused (a host that drops the connection attempt), and fails here
+    // rather than at the 15 s request timeout.
     await expect(
-      directory.describe({
-        ...app(),
-        apiBase: `http://127.0.0.1:${REFUSING_PORT}`,
-      }),
+      Promise.race([
+        directory.describe({
+          ...app(),
+          apiBase: `http://127.0.0.1:${REFUSING_PORT}`,
+        }),
+        Bun.sleep(2_000).then(() => {
+          throw new Error("GitHub was not refused within 2 s");
+        }),
+      ]),
     ).rejects.toMatchObject({ reason: "github_unreachable" });
-    // A refusal is at once; a request that used up its timeout was not
-    // refused (a host that drops the connection attempt).
-    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 

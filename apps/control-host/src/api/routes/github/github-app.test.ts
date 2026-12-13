@@ -591,14 +591,18 @@ describe("the GitHub App API", () => {
   test("GitHub not answering is 503 on register and a failed check on read", async () => {
     const owner = cookieFor("admin");
     const down = appWith({ apiBase: `http://127.0.0.1:${REFUSING_PORT}` });
-    const started = performance.now();
-    const refused = await down("PUT", {
-      cookie: owner,
-      body: body({ app_id: APP_ID, private_key: privateKey }),
-    });
-    // A refusal is at once; a request that used up its timeout was not
-    // refused (a host that drops the connection attempt).
-    expect(performance.now() - started).toBeLessThan(2_000);
+    // A refusal is at once; a request still waiting after this was not
+    // refused (a host that drops the connection attempt), and fails here
+    // rather than at GitHub's 15 s request timeout.
+    const refused = await Promise.race([
+      down("PUT", {
+        cookie: owner,
+        body: body({ app_id: APP_ID, private_key: privateKey }),
+      }),
+      Bun.sleep(2_000).then(() => {
+        throw new Error("GitHub was not refused within 2 s");
+      }),
+    ]);
     expect(refused.status).toBe(503);
     expect(code(refused.json).details).toEqual({
       reason_code: "github_unreachable",
