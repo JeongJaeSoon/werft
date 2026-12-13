@@ -171,6 +171,7 @@ const KINDS = {
   server: SpanKind.SERVER,
   client: SpanKind.CLIENT,
   internal: SpanKind.INTERNAL,
+  consumer: SpanKind.CONSUMER,
 } as const;
 
 function toOtelContext(parent: SpanContext | undefined): Context {

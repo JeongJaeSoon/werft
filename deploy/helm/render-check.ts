@@ -2330,6 +2330,60 @@ for (const declaration of [undefined, false, true]) {
     errors.push("trace collector: migrate gets TRACE_INGEST_URL");
   }
 }
+// The slack role exports to the api's collector under the api's tenant rule:
+// it gets those keys from the api's extraEnv, and none the api keeps to
+// itself (its listener, its content ceiling, its service name).
+{
+  const exported = {
+    OTEL_TRACES_EXPORTER: "otlp",
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      "http://collector.example.com:4318/v1/traces",
+    OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
+    OTEL_EXPORTER_OTLP_HEADERS: "x-team=werft",
+    OTEL_EXPORTER_OTLP_TRACES_HEADERS: "x-signal=traces",
+    OTEL_TRACES_SAMPLER: "traceidratio",
+    OTEL_TRACES_SAMPLER_ARG: "0.5",
+    TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
+    TRACE_TENANT_HEADERS_FILE: "/etc/werft/trace-tenants.json",
+    TRACE_INSTALL_TENANT: "install",
+  };
+  const kept = {
+    OTEL_SERVICE_NAME: "werft-api-eu",
+    TRACE_INGEST_URL: "http://api:4319",
+    TRACE_CONTENT_MODE: "metadata",
+  };
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "--set-json",
+    `api.extraEnv=${JSON.stringify({ ...exported, ...kept })}`,
+  ]);
+  const slack = manifests.find(
+    (x) => componentOf(x) === "slack" && podSpecOf(x) !== undefined,
+  );
+  const env: { name: string; value?: string }[] =
+    slack === undefined ? [] : podSpecOf(slack).containers[0].env;
+  const got = new Map(env.map((e) => [e.name, e.value]));
+  for (const [name, value] of Object.entries(exported)) {
+    if (got.get(name) !== value) {
+      errors.push(
+        `slack traces: slack ${name} is ${got.get(name)}, not ${value}`,
+      );
+    }
+  }
+  for (const name of Object.keys(kept)) {
+    if (got.has(name)) errors.push(`slack traces: slack gets ${name}`);
+  }
+  const off = render(["-f", ciDigests]).find(
+    (x) => componentOf(x) === "slack" && podSpecOf(x) !== undefined,
+  );
+  const offEnv: { name: string }[] =
+    off === undefined ? [] : podSpecOf(off).containers[0].env;
+  if (offEnv.some((e) => e.name.startsWith("OTEL_"))) {
+    errors.push("slack traces: slack gets an OTEL_ key the api was not given");
+  }
+}
 // The worker limits are carried as the scheduler read them, which started
 // the workers: its extraEnv over config.limits; the api's extraEnv never
 // reached a worker.

@@ -10,4 +10,6 @@ export const SPAN_NAMES = {
   permissionWait: "werft.permission_wait",
   questionWait: "werft.question_wait",
   checkpoint: "werft.checkpoint",
+  slackEvent: "werft.slack_event",
+  slackDelivery: "werft.slack_delivery",
 } as const;

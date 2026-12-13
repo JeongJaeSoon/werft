@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createLogger, MemoryLogSink } from "../index.ts";
-import { parseTracingSettings, type SamplerKind } from "./config.ts";
+import {
+  parseCollectorSettings,
+  parseTracingSettings,
+  type SamplerKind,
+} from "./config.ts";
 import {
   createTelemetryPolicy,
   effectiveContentMode,
@@ -249,6 +253,65 @@ describe("tenant headers file", () => {
     expect(() =>
       settings({ TRACE_TENANT_HEADERS_FILE: "/nonexistent/secret-dir/h.json" }),
     ).toThrow("TRACE_TENANT_HEADERS_FILE cannot be read");
+  });
+});
+
+describe("the collector's part, as the slack role reads it", () => {
+  test("is off as the API's is", () => {
+    expect(parseCollectorSettings({})).toBeUndefined();
+    expect(
+      parseCollectorSettings({ OTEL_TRACES_EXPORTER: "none" }),
+    ).toBeUndefined();
+  });
+
+  test("reads the API's collector, sampler and tenant rule without the listener or content keys", () => {
+    const file = headersFile(
+      JSON.stringify({ "ws-1": { "X-Scope-OrgID": "tenant-from-file" } }),
+    );
+    const shared = {
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
+      OTEL_EXPORTER_OTLP_HEADERS: "x-api-team=werft",
+      OTEL_TRACES_SAMPLER: "traceidratio",
+      OTEL_TRACES_SAMPLER_ARG: "0.25",
+      TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
+      TRACE_TENANT_HEADERS_FILE: file,
+      TRACE_INSTALL_TENANT: "install",
+    };
+    const api = settings(shared);
+    // No TRACE_INGEST_URL, and a content mode the API would stop on.
+    const collector = parseCollectorSettings({
+      ...shared,
+      TRACE_CONTENT_MODE: "unreadable",
+    });
+    if (collector === undefined) throw new Error("tracing should be on");
+    expect(collector.endpoint).toBe(api.endpoint);
+    expect(collector.headers).toEqual(api.headers);
+    expect(collector.sampler).toEqual({ kind: "traceidratio", ratio: 0.25 });
+    for (const workspace of ["ws-1", "ws-2", undefined]) {
+      expect(collector.tenantHeaders(workspace)).toEqual(
+        api.tenantHeaders(workspace),
+      );
+    }
+    expect(collector.tenantHeaders("ws-2")).toEqual({
+      "x-scope-orgid": "ws-2",
+    });
+    expect(collector.tenantHeaders(undefined)).toEqual({
+      "x-scope-orgid": "install",
+    });
+  });
+
+  test("a bad collector value stops it and names its key", () => {
+    expect(() =>
+      parseCollectorSettings({
+        OTEL_TRACES_EXPORTER: "otlp",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
+        OTEL_EXPORTER_OTLP_PROTOCOL: "grpc",
+      }),
+    ).toThrow("OTEL_EXPORTER_OTLP_PROTOCOL");
+    expect(() =>
+      parseCollectorSettings({ OTEL_TRACES_EXPORTER: "otlp" }),
+    ).toThrow("OTEL_EXPORTER_OTLP_ENDPOINT");
   });
 });
 

@@ -1,4 +1,5 @@
-// Reads the tracing keys of the API service (the only process that reads them).
+// Reads the tracing keys of the processes that export to the collector: the
+// API reads all of them, the slack role the collector's part alone.
 // Pure parsing: no OpenTelemetry import, so it can run before the adapter loads.
 
 import { readFileSync, statSync } from "node:fs";
@@ -35,6 +36,12 @@ export interface TracingSettings {
     workspaceId: string | undefined,
   ) => Readonly<Record<string, string>>;
 }
+
+/** Where spans go and under which tenant: the same for every exporting process. */
+export type CollectorSettings = Pick<
+  TracingSettings,
+  "sampler" | "endpoint" | "headers" | "tenantHeaders"
+>;
 
 const SAMPLERS: readonly SamplerKind[] = [
   "always_on",
@@ -269,9 +276,12 @@ export function traceCollectorEndpoint(env: Env): string | undefined {
 /**
  * Returns undefined when tracing is off (OTEL_TRACES_EXPORTER unset or `none`),
  * so the caller keeps `noopTracer` and no exporter is ever built. A bad value
- * throws with the key's name, so the process stops at startup.
+ * throws with the key's name, so the process stops at startup. The slack role
+ * reads this part alone: the listener's and the content keys are the API's.
  */
-export function parseTracingSettings(env: Env): TracingSettings | undefined {
+export function parseCollectorSettings(
+  env: Env,
+): CollectorSettings | undefined {
   const exporter = blankToUndefined(env.OTEL_TRACES_EXPORTER) ?? "none";
   if (exporter === "none") return undefined;
   if (exporter !== "otlp") {
@@ -308,8 +318,34 @@ export function parseTracingSettings(env: Env): TracingSettings | undefined {
     tenantFile === undefined ? undefined : readTenantHeadersFile(tenantFile);
 
   return {
-    serviceName: blankToUndefined(env.OTEL_SERVICE_NAME) ?? "werft-api",
     sampler,
+    endpoint,
+    headers,
+    tenantHeaders(workspaceId) {
+      const tenant = workspaceId ?? installTenant;
+      if (tenant === undefined) return {};
+      const fromTemplate: Record<string, string> = {};
+      if (tenantHeader !== undefined) {
+        const value = tenantHeader.template.replaceAll(
+          "{workspace_id}",
+          tenant,
+        );
+        // The workspace id comes from a span attribute; never let it break the request.
+        if (validHeaderValue(value)) fromTemplate[tenantHeader.name] = value;
+      }
+      // The file is the more specific source, so it wins a shared name.
+      return { ...fromTemplate, ...fileHeaders?.get(tenant) };
+    },
+  };
+}
+
+/** The API's settings: the collector's part, then the listener and content. */
+export function parseTracingSettings(env: Env): TracingSettings | undefined {
+  const collector = parseCollectorSettings(env);
+  if (collector === undefined) return undefined;
+  return {
+    ...collector,
+    serviceName: blankToUndefined(env.OTEL_SERVICE_NAME) ?? "werft-api",
     content: {
       mode: parseContentMode(env),
       maxBytes: parseLimit(env, "TRACE_CONTENT_MAX_BYTES", 32_768),
@@ -333,23 +369,6 @@ export function parseTracingSettings(env: Env): TracingSettings | undefined {
         20 * 1024 * 1024,
       ),
       fencedGraceSec: 300,
-    },
-    endpoint,
-    headers,
-    tenantHeaders(workspaceId) {
-      const tenant = workspaceId ?? installTenant;
-      if (tenant === undefined) return {};
-      const fromTemplate: Record<string, string> = {};
-      if (tenantHeader !== undefined) {
-        const value = tenantHeader.template.replaceAll(
-          "{workspace_id}",
-          tenant,
-        );
-        // The workspace id comes from a span attribute; never let it break the request.
-        if (validHeaderValue(value)) fromTemplate[tenantHeader.name] = value;
-      }
-      // The file is the more specific source, so it wins a shared name.
-      return { ...fromTemplate, ...fileHeaders?.get(tenant) };
     },
   };
 }

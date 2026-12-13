@@ -55,7 +55,8 @@ import {
   JOB_POOL_TIMEOUTS,
   SEQUENTIAL_ROLE_POOL_MAX,
 } from "@werft-ai/db/pool";
-import type { StructuredLogger } from "@werft-ai/observability";
+import { noopTracer, type StructuredLogger } from "@werft-ai/observability";
+import type { OtelTracer } from "@werft-ai/observability/otel";
 import {
   agentReleaseReaders,
   type ConversationRouteOutcome,
@@ -123,6 +124,13 @@ import {
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
+import {
+  flushSlackSpans,
+  slackFetch,
+  slackTracer,
+  tracedSlackDelivery,
+  tracedSlackInbound,
+} from "../wiring/slack-tracing.ts";
 import {
   type SlackOutbound,
   wireSlackInbound,
@@ -224,6 +232,8 @@ export function slackSessionHandler(deps: {
   leaseMs: number;
   notices: SlackNoticeSink;
   slackApiUrl?: string;
+  /** What the Slack calls that take one send through. */
+  fetch?: typeof fetch;
   inbox?: Pick<SurfaceInboundEventStore, "renew" | "followers">;
   /** What a stop word interrupts a running turn with. */
   interrupts?: Pick<ReturnType<typeof createInterruptService>, "interrupt">;
@@ -328,14 +338,17 @@ function slackSessionServices(deps: {
   logger: StructuredLogger;
   secretKey: SecretKey;
   slackApiUrl?: string;
+  fetch?: typeof fetch;
   catalog: ReturnType<typeof slackCatalog>;
 }) {
   const { db, environment, logger, catalog } = deps;
+  const send = deps.fetch === undefined ? {} : { fetch: deps.fetch };
   const credentials = createPostgresCredentialBindingStore(db);
   // A press on a card outside the session's channel asks Slack.
   const { authorization, channelMembers } = wireAuthorization({
     db,
     apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+    ...send,
     appStore: createPostgresSlackAppStore(db, deps.secretKey),
     secrets: () => createPostgresSecretStore(db, deps.secretKey),
     logger,
@@ -365,6 +378,7 @@ function slackSessionServices(deps: {
     limits: installationConfigOf(db, logger).sessionLimits,
     place: wireSlackSessionPlace({
       apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+      ...send,
       appStore: createPostgresSlackAppStore(db, deps.secretKey),
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
       bindings: createPostgresSurfaceBindingStore(db),
@@ -451,6 +465,7 @@ export function slackConversationTasks(deps: {
   botToken: SlackOutbound["botToken"];
   outbox: SurfaceOutboxWriter;
   slackApiUrl?: string;
+  fetch?: typeof fetch;
 }): {
   spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
@@ -642,12 +657,18 @@ function nextStatusesFirst(): boolean {
   statusesFirst = !statusesFirst;
   return statusesFirst;
 }
+// Built once per pass child; each pass sends what it drew before it ends.
+let tracerOnce: Promise<OtelTracer | undefined> | undefined;
 
 export async function main(
   environment: Environment = process.env,
 ): Promise<SlackInboxDrain> {
   const settings = slackRoleSettings(environment);
   const logger = roleLogger(environment);
+  tracerOnce ??= slackTracer(environment);
+  const otel = await tracerOnce;
+  const tracer = otel ?? noopTracer;
+  const send = otel === undefined ? {} : { fetch: slackFetch(otel) };
   const pool = createEnforcedPool(
     queueDatabaseUrl(environment),
     logger,
@@ -677,18 +698,22 @@ export async function main(
     });
     const drain = await drainSlackInbox({
       inbox: slackInbox(db, logger),
-      handler: slackSessionHandler({
-        db,
-        pool,
-        environment,
-        logger,
-        secretKey,
-        leaseMs: settings.leaseMs,
-        notices: createOutboxSlackNoticeSink(outbox),
-        catalog,
-        audienceCache,
-        taskReplyWaitMs: settings.taskReplyWaitMs,
-      }),
+      handler: tracedSlackInbound(
+        tracer,
+        slackSessionHandler({
+          db,
+          pool,
+          environment,
+          logger,
+          secretKey,
+          ...send,
+          leaseMs: settings.leaseMs,
+          notices: createOutboxSlackNoticeSink(outbox),
+          catalog,
+          audienceCache,
+          taskReplyWaitMs: settings.taskReplyWaitMs,
+        }),
+      ),
       logger,
       concurrency: SLACK_INBOX_CONCURRENCY,
       leaseMs: settings.leaseMs,
@@ -725,6 +750,7 @@ export async function main(
         slack: slackApi,
         botToken,
         outbox,
+        ...send,
       }),
       limit: settings.batchSize,
       // The pass's timeout: a pass still holding a claim then is gone.
@@ -741,12 +767,13 @@ export async function main(
       outbox,
       slack: slackApi,
       botToken,
-      delivery,
+      delivery: tracedSlackDelivery(tracer, delivery),
       bindings: createPostgresSurfaceBindingStore(db),
       // An approval wait's direct message the reconciler could not place in
       // a private channel asks Slack here, where Slack may be asked.
       members: wireSlackChannelMembers({
         apiUrl: slackApiUrlFrom(environment),
+        ...send,
         appStore: createPostgresSlackAppStore(db, secretKey),
         secrets: () => createPostgresSecretStore(db, secretKey),
         store: createPostgresChannelMemberStore(db),
@@ -769,5 +796,6 @@ export async function main(
   } finally {
     await pool.end();
     await notices.close();
+    await flushSlackSpans(otel);
   }
 }
