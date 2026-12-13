@@ -4221,6 +4221,16 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
       expect(turn.endsWith(BOT_TALK_HELD_MORE_LINE)).toBe(true);
     });
 
+    test("Slack would not give the thread: the person's turn says the mentions that waited are in the thread", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      slack.failures.set("conversations.replies", "internal_error");
+      await deliver(fixture, mention("100.000300", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(
+        `summarize the thread\n\n${BOT_TALK_HELD_MORE_LINE}`,
+      );
+    });
+
     test("a person's reply that is no turn lets the bot go on, and the bot's next turn carries the mentions that waited", async () => {
       const { fixture, handle, sessionId } = await waitedTwice();
       await deliver(
@@ -15606,6 +15616,32 @@ describe.each(ENGINES)(
         "summarize the thread",
         "from the web",
         "carry on",
+      ]);
+    });
+
+    test("a bot's mention after a person's reply to stopped work and a resume on the web is its turn alone: the reply was no bot talk's wait, so it is not carried", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await allowBots(fixture, [REVIEW_BOT]);
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "the staging one is flaky"));
+      await drain(handle);
+      expect(await told(fixture)).toEqual([inThread(LINES.workStopped)]);
+      await control(sessionId, "resume");
+      slack.threads.set(SLACK_THREAD, [
+        ROOT,
+        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
+        {
+          ts: at(2),
+          user: REVIEW_BOT,
+          botId: "B0REVIEW",
+          text: `<@${BOT_USER}> review this`,
+        },
+      ]);
+      await deliver(fixture, botMention(at(2), { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      expect(await messagesOf(sessionId)).toEqual([
+        "summarize the thread",
+        "review this",
       ]);
     });
 

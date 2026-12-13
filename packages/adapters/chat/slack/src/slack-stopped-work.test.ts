@@ -5,12 +5,68 @@ import {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,
   HELD_REPLY_REFERENCE_LINE,
+  heldOf,
   heldReplyPosts,
+  SLACK_HELD_REPLY_MAX,
   stoppedWorkHandling,
   stoppedWorkKeptNotice,
   stoppedWorkNotice,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
+
+describe("whether a bot talk's turn says more is in the thread (heldOf)", () => {
+  const POST = "100.000500";
+  /** `n` posts of the thread, oldest first, all written before the turn's post. */
+  const before = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      ts: `100.${String(100 + i).padStart(6, "0")}`,
+    }));
+  /** The same, the last of them the turn's post. */
+  const reaching = (n: number) => [...before(n - 1), { ts: POST }];
+  const overflow = SLACK_HELD_REPLY_MAX + 2;
+
+  test.each([
+    {
+      name: "Slack gave none: the read failed",
+      read: null,
+      more: true,
+    },
+    {
+      name: "no cursor and no more than a read holds",
+      read: { messages: before(3), nextCursor: null },
+      more: false,
+    },
+    {
+      name: "a cursor, and all they gave are from before the post",
+      read: { messages: before(3), nextCursor: "c" },
+      more: true,
+    },
+    {
+      name: "a cursor, and what they gave reaches the post",
+      read: { messages: reaching(3), nextCursor: "c" },
+      more: false,
+    },
+    {
+      name: "past the first message and SLACK_HELD_REPLY_MAX, all from before the post",
+      read: { messages: before(overflow), nextCursor: null },
+      more: true,
+    },
+    {
+      name: "past the first message and SLACK_HELD_REPLY_MAX, reaching the post",
+      read: { messages: reaching(overflow), nextCursor: null },
+      more: false,
+    },
+  ])("$name: more is $more", ({ read, more }) => {
+    expect(heldOf([], true, read, POST).botTalk).toEqual({ more });
+  });
+
+  test("no bot talk's mark: the posts alone, whatever the read was", () => {
+    expect(heldOf([], false, null, POST)).toEqual({ posts: [] });
+    expect(
+      heldOf([], false, { messages: before(60), nextCursor: "c" }, POST),
+    ).toEqual({ posts: [] });
+  });
+});
 
 describe("the replies a turn carries for reference", () => {
   const posts = [
