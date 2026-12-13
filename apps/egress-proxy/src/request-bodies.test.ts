@@ -12,6 +12,7 @@ import {
   containerMemoryMib,
   createHeldBodies,
   queueRoomMibFor,
+  queueRssMibOf,
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
@@ -55,27 +56,33 @@ describe("queueRoomMibFor", () => {
     ).toBe(2048);
   });
 
-  test("at 5120 MiB and over the rooms leave the whole 2048 MiB", () => {
-    // 5120 - (512 + 492 + 123) x 2.02 - 64 - 256 = 2523.46, over 2048
-    expect(queueRoomMibFor(5120, roomsAt(5120))).toBe(2048);
-    expect(queueRoomMibFor(8192, roomsAt(8192))).toBe(2048);
+  test("at 5120 MiB the rooms and the headroom leave 1093 MiB, counted at 1.84 RSS per queue byte", () => {
+    // (5120 - (512 + 492 + 123) x 2.02 - 320 - 512) / 1.84 = 1093.19
+    expect(queueRoomMibFor(5120, roomsAt(5120))).toBe(1093);
   });
 
-  test("less memory leaves less: 1568 MiB at 3072, 564 MiB at 2048", () => {
-    // 3072 - (512 + 42 + 32) x 2.02 - 320 = 1568.28
-    expect(queueRoomMibFor(3072, roomsAt(3072))).toBe(1568);
-    // 2048 - (512 + 32 + 32) x 2.02 - 320 = 564.48
-    expect(queueRoomMibFor(2048, roomsAt(2048))).toBe(564);
+  test("less memory leaves less: 574 MiB at 3072, 28 MiB at 2048", () => {
+    // (3072 - (512 + 42 + 32) x 2.02 - 320 - 512) / 1.84 = 574.07
+    expect(queueRoomMibFor(3072, roomsAt(3072))).toBe(574);
+    // (2048 - (512 + 32 + 32) x 2.02 - 320 - 512) / 1.84 = 28.52
+    expect(queueRoomMibFor(2048, roomsAt(2048))).toBe(28);
   });
 
   test("never under one connection's two queues, 8 MiB", () => {
+    // 1024 - 1163.52 - 832 is below zero
     expect(queueRoomMibFor(1024, roomsAt(1024))).toBe(8);
   });
 
   test("without credential routes there are no rooms to leave memory for", () => {
+    // (5120 - 320 - 512) / 1.84 = 2330.4, over 2048
     expect(queueRoomMibFor(5120, null)).toBe(2048);
-    // 1024 - 64 - 256
-    expect(queueRoomMibFor(1024, null)).toBe(704);
+    // (1024 - 320 - 512) / 1.84 = 104.3
+    expect(queueRoomMibFor(1024, null)).toBe(104);
+  });
+
+  test("the queue room's RSS estimate is its size times 1.84", () => {
+    expect(queueRssMibOf(1093)).toBe(2011);
+    expect(queueRssMibOf(2048)).toBe(3768);
   });
 });
 
@@ -164,8 +171,29 @@ describe("bodyRoomsAtStart", () => {
       given,
       createProxyLogger("info", (line) => lines.push(JSON.parse(line))),
     );
-    return { rooms, warnings: lines.filter((line) => line.level === "warn") };
+    return {
+      rooms,
+      lines,
+      warnings: lines.filter((line) => line.level === "warn"),
+    };
   };
+
+  test("the start line and the does-not-fit warning both carry the queue room and its RSS estimate", () => {
+    const { lines, warnings } = start(5120);
+    expect(warnings).toEqual([]);
+    expect(lines[0]?.fields).toMatchObject({
+      queueRoomMib: 1093,
+      queueRssMib: 2011,
+    });
+    // 3072 MiB: the rooms at their largest single bodies take more than it leaves.
+    const small = start(3072);
+    expect(small.warnings).toHaveLength(1);
+    expect(small.warnings[0]?.message).toContain("take more than");
+    expect(small.warnings[0]?.fields).toMatchObject({
+      queueRoomMib: 574,
+      queueRssMib: 1056,
+    });
+  });
 
   test("the default 5120 MiB starts with no warning and leaves at least 400 MiB past the rooms' sum", () => {
     const { rooms, warnings } = start(5120);

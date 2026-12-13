@@ -1525,8 +1525,44 @@ describe("egress proxy", () => {
       talk.resumeReading();
       expect(await waitFor(() => talk.isClosed(), 10_000)).toBe(true);
       expect(talk.byteCount()).toBeLessThan(BIG.length);
+      expect(fellBehindFields(warnings)).toMatchObject({ cause: "stall" });
     } finally {
       strict.stop();
+    }
+  }, 30_000);
+
+  test("a connection dropped while all queues together were past their room says so, with the bytes queued", async () => {
+    const warnings: string[] = [];
+    const crowded = await startEgressProxy({
+      selfAddresses: noSelf,
+      logger: createProxyLogger("warn", (line) => warnings.push(line)),
+      queueRoomBytes: 64 * 1024,
+      policy: {
+        allow: [],
+        allowPrivate: [{ host: "gateway.test", port: upstreamPort }],
+      },
+      port: 0,
+      resolve,
+      stallTimeoutMs: 300,
+    });
+    try {
+      const talk = await connect(crowded.port);
+      talk.send(
+        request(`GET http://gateway.test:${upstreamPort}/large HTTP/1.1`),
+      );
+      talk.stopReading();
+      const dropped = await waitFor(
+        () => warnings.some((line) => line.includes("client fell behind")),
+        10_000,
+      );
+      expect(dropped).toBe(true);
+      const fields = fellBehindFields(warnings);
+      expect(fields).toMatchObject({ cause: "room" });
+      expect(Number(fields?.queuedBytes)).toBeGreaterThan(64 * 1024);
+      talk.resumeReading();
+      expect(await waitFor(() => talk.isClosed(), 10_000)).toBe(true);
+    } finally {
+      crowded.stop();
     }
   }, 30_000);
 
@@ -2678,6 +2714,16 @@ async function waitFor(
     await Bun.sleep(20);
   }
   return false;
+}
+
+/** The fields of the "fell behind" warning among the proxy's log lines. */
+function fellBehindFields(
+  lines: string[],
+): Record<string, unknown> | undefined {
+  const line = lines.find((text) => text.includes("fell behind"));
+  return line === undefined
+    ? undefined
+    : (JSON.parse(line) as { fields?: Record<string, unknown> }).fields;
 }
 
 function request(...lines: string[]): string {

@@ -38,10 +38,18 @@ export const BODY_ROOM_FLOOR_MIB: Readonly<Record<BodyRoom, number>> = {
 };
 
 /**
- * Measured on Linux (oven/bun:1.3.14, VmRSS): the most resident memory per
- * body byte held across four runs. The working is in infra/compose.core.yml.
+ * Measured on Linux (VmRSS): the most resident memory per body byte held
+ * across four runs on oven/bun:1.3.14. Bun 1.4.5 measured 1.80; this stays at
+ * the more cautious 2.02. The working is in infra/compose.core.yml.
  */
 const RSS_PER_BODY_BYTE = 2.02;
+
+/**
+ * Resident memory per forward proxy queue byte: the peak of the second
+ * measurement, at 256 tunnels (main 3d78bb1c, Bun 1.4.5, Linux VmRSS). The
+ * roughly 1 MiB each flowing tunnel adds beside its queues is already in it.
+ */
+export const RSS_PER_QUEUE_BYTE = 1.84;
 
 /**
  * What all the forward proxy's queues together may hold when the
@@ -130,12 +138,12 @@ export function bodyRoomsFor(
 }
 
 /**
- * What all the forward proxy's queues together may hold, in MiB: the 2048
- * the body rooms are solved beside, or what the container's memory leaves
- * once the rooms (none without credential routes), the response queues
- * and Bun are taken, where that is less. As for `fits`, the headroom is not
- * counted. The forward proxy counts what its queues hold rather than how
- * many connections it has: a connection at rest holds nothing.
+ * What all the forward proxy's queues together may hold, in MiB: 2048, or
+ * what the container's memory leaves once the rooms (none without credential
+ * routes), the response queues, Bun and the headroom are taken, counted at
+ * what a queue byte costs in RSS, where that is less. The forward proxy counts
+ * what its queues hold rather than how many connections it has: a connection
+ * at rest holds nothing.
  */
 export function queueRoomMibFor(
   memoryMib: number | null,
@@ -143,11 +151,20 @@ export function queueRoomMibFor(
 ): number {
   if (memoryMib === null) return QUEUE_ROOM_MIB;
   const bodies = rooms === null ? 0 : rooms.stored + rooms.called + rooms.other;
-  const left = memoryMib - bodies * RSS_PER_BODY_BYTE - BESIDE_QUEUES_MIB;
+  const left =
+    memoryMib -
+    bodies * RSS_PER_BODY_BYTE -
+    BESIDE_QUEUES_MIB -
+    BODY_ROOM_HEADROOM_MIB;
   return Math.max(
     QUEUE_ROOM_FLOOR_MIB,
-    Math.min(QUEUE_ROOM_MIB, Math.floor(left)),
+    Math.min(QUEUE_ROOM_MIB, Math.floor(left / RSS_PER_QUEUE_BYTE)),
   );
+}
+
+/** What a queue room of `queueRoomMib` full costs in resident memory, in MiB. */
+export function queueRssMibOf(queueRoomMib: number): number {
+  return Math.round(queueRoomMib * RSS_PER_QUEUE_BYTE);
 }
 
 /** `bodyRoomsFor`, with the startup log lines it calls for. */
@@ -157,11 +174,14 @@ export function bodyRoomsAtStart(
   logger: ProxyLogger,
 ): Record<BodyRoom, number> {
   const { rooms, fits } = bodyRoomsFor(memoryMib, given);
+  const queueRoomMib = queueRoomMibFor(memoryMib, rooms);
   const roomFields = {
     memoryMib,
     objectStoreMib: rooms.stored,
     modelMib: rooms.called,
     otherMib: rooms.other,
+    queueRoomMib,
+    queueRssMib: queueRssMibOf(queueRoomMib),
   };
   logger.info("Request body rooms set from container memory", roomFields);
   if (!fits) {

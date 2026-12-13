@@ -29,7 +29,13 @@ import {
   stopReading,
 } from "./proxy-sockets.ts";
 import type { ClientState, Lane, UpstreamAttempt } from "./proxy-state.ts";
-import { resendable } from "./proxy-state.ts";
+import {
+  clearHeadTimer,
+  clearHelloTimer,
+  clearStallTimer,
+  owed,
+  resendable,
+} from "./proxy-state.ts";
 import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
@@ -1347,7 +1353,9 @@ export async function startEgressProxy(
   ): void {
     stopReading(source);
     if (socket.data.stallTimer !== undefined) return;
-    arm(socket, reason);
+    // "room": all queues together are past their room; "stall": this
+    // connection's own queue is past its floor.
+    arm(socket, reason, queued > queueRoom ? "room" : "stall");
   }
 
   /**
@@ -1356,21 +1364,21 @@ export async function startEgressProxy(
    * timeout to clear a full queue, and cutting it there would be the
    * truncation this exists to remove.
    */
-  function arm(socket: Socket<ClientState>, reason: string): void {
+  function arm(
+    socket: Socket<ClientState>,
+    reason: string,
+    cause: "room" | "stall",
+  ): void {
     socket.data.stallBytes = owed(socket.data);
     socket.data.stallTimer = setTimeout(() => {
       if (owed(socket.data) < socket.data.stallBytes) {
-        arm(socket, reason);
+        arm(socket, reason, cause);
         return;
       }
       socket.data.stallTimer = undefined;
-      logger.warn(reason);
+      logger.warn(reason, { cause, queuedBytes: queued });
       drop(socket);
     }, stallTimeoutMs);
-  }
-
-  function owed(state: ClientState): number {
-    return state.toClient.bytes + state.toUpstream.bytes;
   }
 
   /**
@@ -1411,24 +1419,6 @@ export async function startEgressProxy(
     if (socket.data.toUpstream.chunks.length > 0) return;
     clearTimeout(socket.data.stallTimer);
     socket.data.stallTimer = undefined;
-  }
-
-  function clearStallTimer(state: ClientState): void {
-    if (state.stallTimer === undefined) return;
-    clearTimeout(state.stallTimer);
-    state.stallTimer = undefined;
-  }
-
-  function clearHelloTimer(state: ClientState): void {
-    if (state.helloTimer === undefined) return;
-    clearTimeout(state.helloTimer);
-    state.helloTimer = undefined;
-  }
-
-  function clearHeadTimer(state: ClientState): void {
-    if (state.headTimer === undefined) return;
-    clearTimeout(state.headTimer);
-    state.headTimer = undefined;
   }
 
   function release(socket: Socket<ClientState>): void {

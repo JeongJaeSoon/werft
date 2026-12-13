@@ -28,6 +28,7 @@ import {
   bodyRoomsAtStart,
   containerMemoryMib,
   queueRoomMibFor,
+  queueRssMibOf,
 } from "./request-bodies.ts";
 import { sourceDigest } from "./source.ts";
 
@@ -64,6 +65,7 @@ export async function main(
   logger.info("Forward proxy queue room set from container memory", {
     memoryMib,
     queueRoomMib,
+    queueRssMib: queueRssMibOf(queueRoomMib),
   });
   // A workspace's allowed addresses are told by the same authorizer.
   const forwardAllow =

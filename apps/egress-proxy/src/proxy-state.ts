@@ -129,3 +129,26 @@ export type ClientState = {
   resend: Queue | null;
   upstream: Socket<undefined> | null;
 };
+
+/** What the connection's two queues hold together, in bytes. */
+export function owed(state: ClientState): number {
+  return state.toClient.bytes + state.toUpstream.bytes;
+}
+
+export function clearStallTimer(state: ClientState): void {
+  if (state.stallTimer === undefined) return;
+  clearTimeout(state.stallTimer);
+  state.stallTimer = undefined;
+}
+
+export function clearHelloTimer(state: ClientState): void {
+  if (state.helloTimer === undefined) return;
+  clearTimeout(state.helloTimer);
+  state.helloTimer = undefined;
+}
+
+export function clearHeadTimer(state: ClientState): void {
+  if (state.headTimer === undefined) return;
+  clearTimeout(state.headTimer);
+  state.headTimer = undefined;
+}
