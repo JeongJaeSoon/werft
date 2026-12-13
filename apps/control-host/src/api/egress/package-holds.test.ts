@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import {
+  expectRefusal,
+  recordingLogger,
+} from "../../testing/listener-refusal.ts";
+import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysFromEnv,
 } from "../packages-config.ts";
@@ -42,6 +46,53 @@ function handler(record?: () => Promise<{ outcome: string }>) {
     );
   return { handle, post, recorded };
 }
+
+describe("refusals", () => {
+  test("each refusal keeps its status, in the /v1 shape, and its log line names the same request id", async () => {
+    const bearer = "holds-listener-bearer";
+    const ask = (
+      init: { method?: string; bearer?: string; body?: unknown } = {},
+      headers: Record<string, string> = {},
+    ) =>
+      new Request(`http://authorizer${PACKAGE_HOLDS_PATH}`, {
+        method: init.method ?? "POST",
+        headers: {
+          authorization: `Bearer ${init.bearer ?? bearer}`,
+          ...headers,
+        },
+        ...((init.method ?? "POST") === "POST"
+          ? {
+              body:
+                typeof init.body === "string"
+                  ? init.body
+                  : JSON.stringify(init.body ?? BODY),
+            }
+          : {}),
+      });
+    // Each status is the one this listener answered before the `/v1` shape.
+    const cases: Array<[number, string, Request, "store down"?]> = [
+      [405, "BAD_REQUEST", ask({ method: "GET" })],
+      [401, "UNAUTHORIZED", ask({ bearer: "another" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({}, { "content-length": "4097" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({ body: "x".repeat(4097) })],
+      [400, "BAD_REQUEST", ask({ body: "not json" })],
+      [400, "BAD_REQUEST", ask({ body: { registry: "npm" } })],
+      [503, "BACKEND_UNAVAILABLE", ask(), "store down"],
+    ];
+    for (const [status, code, request, down] of cases) {
+      const { logger, records } = recordingLogger();
+      const handle = createPackageHoldHandler({
+        record: async () => {
+          if (down) throw new Error("down");
+          return { outcome: "recorded" };
+        },
+        logger,
+        token: bearer,
+      });
+      await expectRefusal(await handle(request), records, status, code);
+    }
+  });
+});
 
 describe("the package hold report", () => {
   test("a report behind the proxy's bearer is recorded with the token's hash", async () => {

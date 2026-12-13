@@ -1,6 +1,7 @@
 import { startFakeAnthropicServer } from "./fake-anthropic.ts";
 import {
   bucketFrom,
+  createAdmissionLog,
   createRefusalLog,
   rateLimitResponse,
 } from "./fake-bucket.ts";
@@ -22,6 +23,7 @@ const log = createRequestLog(KEEP_RECORDED);
 // Both off unless a load run's stack sets them (tests/e2e/compose.yml).
 const bucket = bucketFrom(process.env.FAKE_MESSAGES_BUCKET);
 const refusals = createRefusalLog(KEEP_RECORDED);
+const admissions = createAdmissionLog(KEEP_RECORDED);
 // While a test holds them (POST /decisions/hold on the control port), the
 // Decisions answers wait, so it can read the judgment's ledger mid-call.
 let holdingDecisions = false;
@@ -46,7 +48,10 @@ const server = startFakeAnthropicServer(
           admit: (request) => {
             const cost = costOf(request);
             const refused = bucket.take(cost);
-            if (refused === null) return undefined;
+            if (refused === null) {
+              admissions.add(specIdOf(request), cost);
+              return undefined;
+            }
             refusals.add(specIdOf(request), cost.class);
             return rateLimitResponse(refused.retryAfterSec);
           },
@@ -78,6 +83,14 @@ Bun.serve({
         ? new Response("no bucket", { status: 404 })
         : Response.json(
             refusals.after(Number(url.searchParams.get("after") ?? 0) || 0),
+          );
+    }
+    // ... and each request it let through, with its class and tokens.
+    if (url.pathname === "/admitted") {
+      return bucket === undefined
+        ? new Response("no bucket", { status: 404 })
+        : Response.json(
+            admissions.after(Number(url.searchParams.get("after") ?? 0) || 0),
           );
     }
     if (url.pathname === "/decisions/hold" && request.method === "POST") {

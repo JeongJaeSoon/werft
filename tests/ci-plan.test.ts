@@ -466,6 +466,7 @@ const PUBLISH_PATHS = [
   "apps/web/package.json",
   "THIRD_PARTY_NOTICES.md",
   "scripts/third-party-notices.ts",
+  "scripts/image-packages.ts",
   "tests/e2e/owner-cookie.ts",
   "tests/e2e/client.ts",
   "tests/fixtures/settings/fake-model.json",

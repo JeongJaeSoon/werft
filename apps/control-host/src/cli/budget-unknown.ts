@@ -7,7 +7,7 @@ import {
 import {
   type Database,
   resolveUnknownBudget,
-  tellCellFreed,
+  tellPlaceFreed,
   UNKNOWN_BUDGET_RESOLVE_MAX,
   type UnknownBudgetResolveLine,
   unknownBudgetByAccount,
@@ -248,7 +248,7 @@ async function run(
       dryRun: command.dryRun,
       runId,
     },
-    { unknownEnded: tellCellFreed },
+    { unknownEnded: tellPlaceFreed },
   );
   if (result.outcome === "not_admin") {
     return {

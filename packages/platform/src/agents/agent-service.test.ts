@@ -7,6 +7,7 @@ import {
   type RepositoryCeiling,
   storedAgentCardSchema,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
   callerFor,
@@ -20,13 +21,17 @@ import {
   testConnection,
   testToolCatalogs,
 } from "../testing/catalog-fakes.ts";
-import { createAgentService, resolveAgentRelease } from "./agent-service.ts";
+import {
+  type AgentService,
+  createAgentService,
+  resolveAgentRelease,
+} from "./agent-service.ts";
 import type {
   AgentReader,
   AgentRecord,
   AgentStore,
 } from "./ports/agent-store.ts";
-import { deriveReleaseId } from "./release-ids.ts";
+import { cardContentSha256, deriveReleaseId } from "./release-ids.ts";
 import type {
   ReleaseInstructionsReader,
   ReleaseInstructionsSource,
@@ -1663,4 +1668,600 @@ describe("a release row this build cannot read", () => {
     );
     expect((error as SessionServiceError).code).toBe("NOT_FOUND");
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const PREVIOUS = crypto.randomUUID();
+  const TEAM_ID = crypto.randomUUID();
+  const saved = cardWith(["Read"]);
+  const RECORD: AgentRecord = {
+    ...detail,
+    versions: [
+      {
+        id: VERSION,
+        agent_id: AGENT,
+        version_no: 1,
+        card: saved,
+        content_sha256: cardContentSha256(saved),
+        created_by: OWNER,
+        created_at: AT,
+      },
+    ],
+  };
+  const PENDING = {
+    outcome: "updated",
+    detail: RECORD,
+    saved: { status: "pending", versionId: VERSION, behaviorRevision: 1 },
+  };
+  const STORED = {
+    created_at: AT,
+    approved_by: null,
+    approved_at: null,
+    label: "2026-10-11_09:00:00",
+    activated_at: null,
+    deactivated_at: null,
+  };
+
+  type Act = (service: AgentService) => Promise<unknown>;
+  type Row = [
+    name: string,
+    act: Act,
+    store: Partial<AgentStore>,
+    expected: unknown,
+  ];
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+  const KEEPS_CHANGING = error(
+    "REVISION_CONFLICT",
+    "The agent keeps changing; try the save again",
+    409,
+  );
+  const CRASH = { thrown: "TypeError" };
+  // A kind outside every result type, and a name every object inherits.
+  const ODD = ["mystery", "toString"];
+
+  const ok = (answer: unknown, welcomed: string[] = []) => ({
+    answer,
+    welcomed,
+  });
+  const UNCHANGED = ok({
+    status: "unchanged",
+    reason: null,
+    release_id: null,
+    version_id: null,
+  });
+  const saveRelease = (
+    status: string,
+    reason: string | null = null,
+    made = false,
+  ) =>
+    ok(
+      { status, reason, release_id: made ? "made" : null, version_id: VERSION },
+      made ? ["made"] : [],
+    );
+  const APPLIED = saveRelease("applied", null, true);
+
+  /** The store answers each call to `method` in turn, the last one ever after. */
+  const answers = (
+    method: keyof AgentStore,
+    ...results: unknown[]
+  ): Partial<AgentStore> => ({
+    [method]: async () => (results.length > 1 ? results.shift() : results[0]),
+  });
+  const inserted = (outcome: "created" | "exists"): Partial<AgentStore> => ({
+    insertRelease: async (input) => ({
+      outcome,
+      release: { ...input.release, ...STORED },
+    }),
+  });
+  const refusals = (
+    label: string,
+    act: Act,
+    method: keyof AgentStore,
+    base: Partial<AgentStore> = {},
+  ): Row[] =>
+    (
+      [
+        ["not_found", NOT_FOUND],
+        ["actor_inactive", INACTIVE],
+        ["outranked", OUTRANKED],
+      ] as const
+    ).map(([outcome, expected]) => [
+      `${label} → ${outcome}`,
+      act,
+      { ...base, ...answers(method, { outcome }) },
+      expected,
+    ]);
+  const odd = (
+    label: string,
+    act: Act,
+    method: keyof AgentStore,
+    expected: unknown,
+    base: Partial<AgentStore> = {},
+  ): Row[] =>
+    ODD.map((outcome) => [
+      `${label} → ${outcome}`,
+      act,
+      { ...base, ...answers(method, { outcome }) },
+      expected,
+    ]);
+
+  const create: Act = (s) =>
+    s
+      .createAgent(owner, {
+        slug: "finance",
+        name: "재무 분석가",
+        managing_team_id: TEAM_ID,
+        card: saved,
+      })
+      .then((answer) => answer.release);
+  const remove: Act = (s) => s.deleteAgent(owner, AGENT);
+  const make: Act = (s) =>
+    s
+      .createRelease(owner, AGENT, release)
+      .then((answer) => ({ created: answer.created, id: answer.release.id }));
+  const activate: Act = async (s) => {
+    const { release: made } = await s.createRelease(owner, AGENT, release);
+    return s.activateAgent(owner, AGENT, {
+      release_id: made.id,
+      expected_revision: -1,
+    });
+  };
+  const rename: Act = (s) =>
+    s.updateAgent(owner, AGENT, { name: "x" }).then((answer) => answer.release);
+  const resave: Act = (s) =>
+    s
+      .updateAgent(owner, AGENT, { card: saved, connection_id: "conn-1" })
+      .then((answer) => answer.release);
+  const pending = answers("update", PENDING);
+
+  const ROWS: Row[] = [
+    [
+      "createAgent → created",
+      create,
+      answers("create", { outcome: "created", detail }),
+      UNCHANGED,
+    ],
+    [
+      "createAgent → slug_taken",
+      create,
+      answers("create", { outcome: "slug_taken" }),
+      error("ALREADY_EXISTS", "An agent with slug finance already exists", 409),
+    ],
+    [
+      "createAgent → team_not_found",
+      create,
+      answers("create", { outcome: "team_not_found" }),
+      error("NOT_FOUND", "No team in this workspace has that id", 404),
+    ],
+    [
+      "createAgent → team_not_allowed",
+      create,
+      answers("create", { outcome: "team_not_allowed" }),
+      error("FORBIDDEN", "The caller may not name that team here", 403, {
+        reason_code: "team_not_allowed",
+      }),
+    ],
+    [
+      "createAgent → team_holding",
+      create,
+      answers("create", { outcome: "team_holding" }),
+      error(
+        "FORBIDDEN",
+        "That team only holds agents that had no managing team; pick another team",
+        403,
+        { reason_code: "team_holding" },
+      ),
+    ],
+    [
+      "createAgent → team_empty",
+      create,
+      answers("create", { outcome: "team_empty" }),
+      error(
+        "LAST_AGENT_ADMIN",
+        "The managing team has no active member; add one first",
+        409,
+        { agent_ids: [] },
+      ),
+    ],
+    [
+      "createAgent → actor_inactive",
+      create,
+      answers("create", { outcome: "actor_inactive" }),
+      INACTIVE,
+    ],
+    ...odd("createAgent", create, "create", CRASH),
+
+    [
+      "deleteAgent → archived",
+      remove,
+      answers("archive", { outcome: "archived", receiptId: RECEIPT }),
+      ok({ receipt_id: RECEIPT }),
+    ],
+    ...refusals("deleteAgent", remove, "archive"),
+    ...odd("deleteAgent", remove, "archive", OUTRANKED),
+
+    [
+      "createRelease → created",
+      make,
+      inserted("created"),
+      ok({ created: true, id: "made" }),
+    ],
+    [
+      "createRelease → exists",
+      make,
+      inserted("exists"),
+      ok({ created: false, id: "made" }),
+    ],
+    ...refusals("createRelease", make, "insertRelease"),
+    [
+      "createRelease → github_settings_exist",
+      make,
+      answers("insertRelease", { outcome: "github_settings_exist" }),
+      error(
+        "ALREADY_EXISTS",
+        "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not in a release",
+        409,
+        { field: "github", reason_code: "github_settings_exist" },
+      ),
+    ],
+    ...odd("createRelease", make, "insertRelease", CRASH),
+
+    [
+      "activateAgent → activated",
+      activate,
+      answers("activate", {
+        outcome: "activated",
+        revision: 1,
+        previousReleaseId: PREVIOUS,
+        receiptId: RECEIPT,
+      }),
+      ok(
+        {
+          active_release_id: "made",
+          previous_release_id: PREVIOUS,
+          activation_revision: 1,
+          receipt_id: RECEIPT,
+        },
+        ["made"],
+      ),
+    ],
+    [
+      "activateAgent → unchanged",
+      activate,
+      answers("activate", {
+        outcome: "unchanged",
+        revision: 1,
+        previousReleaseId: null,
+      }),
+      ok({
+        active_release_id: "made",
+        previous_release_id: null,
+        activation_revision: 1,
+        receipt_id: null,
+      }),
+    ],
+    [
+      "activateAgent → conflict",
+      activate,
+      answers("activate", {
+        outcome: "conflict",
+        activeReleaseId: null,
+        revision: 7,
+      }),
+      error("REVISION_CONFLICT", "Activation revision is 7, not -1", 409),
+    ],
+    [
+      "activateAgent → superseded",
+      activate,
+      answers("activate", { outcome: "superseded" }),
+      { thrown: "Error", message: "a direct activation was superseded" },
+    ],
+    [
+      "activateAgent → runtime_unsupported",
+      activate,
+      answers("activate", { outcome: "runtime_unsupported" }),
+      error(
+        "RELEASE_SPEC_UNAVAILABLE",
+        "Connection conn-1 of this release ran a runtime this build does not run; release the version again on an enabled connection",
+        409,
+        { reason_code: "connection_missing", connection_id: "conn-1" },
+      ),
+    ],
+    ...refusals("activateAgent", activate, "activate"),
+    ...odd(
+      "activateAgent",
+      activate,
+      "activate",
+      ok({ active_release_id: "made" }, ["made"]),
+    ),
+
+    [
+      "updateAgent, no release → updated",
+      rename,
+      answers("update", { outcome: "updated", detail, saved: null }),
+      UNCHANGED,
+    ],
+    [
+      "updateAgent, no release → stale, then updated",
+      rename,
+      answers(
+        "update",
+        { outcome: "stale" },
+        { outcome: "updated", detail, saved: null },
+      ),
+      UNCHANGED,
+    ],
+    ...refusals("updateAgent, no release", rename, "update"),
+    ...odd("updateAgent, no release", rename, "update", OUTRANKED),
+
+    ["updateAgent, release → updated", resave, pending, APPLIED],
+    [
+      "updateAgent, release → stale every time",
+      resave,
+      answers("update", { outcome: "stale" }),
+      KEEPS_CHANGING,
+    ],
+    ...refusals("updateAgent, release", resave, "update"),
+    ...odd("updateAgent, release", resave, "update", OUTRANKED),
+
+    [
+      "updateAgent, release insert → created",
+      resave,
+      { ...pending, ...inserted("created") },
+      APPLIED,
+    ],
+    [
+      "updateAgent, release insert → exists",
+      resave,
+      { ...pending, ...inserted("exists") },
+      APPLIED,
+    ],
+    [
+      "updateAgent, release insert → github_settings_exist every time",
+      resave,
+      {
+        ...pending,
+        ...answers("insertRelease", { outcome: "github_settings_exist" }),
+      },
+      saveRelease("failed", "revision_conflict"),
+    ],
+    ...refusals(
+      "updateAgent, release insert",
+      resave,
+      "insertRelease",
+      pending,
+    ),
+    ...odd(
+      "updateAgent, release insert",
+      resave,
+      "insertRelease",
+      CRASH,
+      pending,
+    ),
+
+    [
+      "updateAgent, release activate → activated",
+      resave,
+      {
+        ...pending,
+        ...answers("activate", {
+          outcome: "activated",
+          revision: 0,
+          previousReleaseId: null,
+          receiptId: RECEIPT,
+        }),
+      },
+      APPLIED,
+    ],
+    [
+      "updateAgent, release activate → unchanged",
+      resave,
+      {
+        ...pending,
+        ...answers("activate", {
+          outcome: "unchanged",
+          revision: 0,
+          previousReleaseId: null,
+        }),
+      },
+      ok({
+        status: "applied",
+        reason: null,
+        release_id: "made",
+        version_id: VERSION,
+      }),
+    ],
+    [
+      "updateAgent, release activate → conflict every time",
+      resave,
+      {
+        ...pending,
+        ...answers("activate", {
+          outcome: "conflict",
+          activeReleaseId: null,
+          revision: 0,
+        }),
+      },
+      saveRelease("failed", "revision_conflict"),
+    ],
+    [
+      "updateAgent, release activate → superseded",
+      resave,
+      { ...pending, ...answers("activate", { outcome: "superseded" }) },
+      saveRelease("superseded"),
+    ],
+    [
+      "updateAgent, release activate → runtime_unsupported",
+      resave,
+      {
+        ...pending,
+        ...answers("activate", { outcome: "runtime_unsupported" }),
+      },
+      saveRelease("failed", "runtime_unsupported"),
+    ],
+    ...refusals("updateAgent, release activate", resave, "activate", pending),
+    ...odd(
+      "updateAgent, release activate",
+      resave,
+      "activate",
+      APPLIED,
+      pending,
+    ),
+  ];
+
+  /** What `act` answers over a store answering as `store` says, release ids named "made". */
+  async function seen(store: Partial<AgentStore>, act: Act): Promise<unknown> {
+    const memory = memoryStore();
+    const made: string[] = [];
+    const welcomed: string[] = [];
+    const insert = store.insertRelease ?? memory.store.insertRelease;
+    const service = createAgentService({
+      authorization: createAuthorizationPolicy(),
+      store: {
+        ...memory.store,
+        ...store,
+        insertRelease: async (input) => {
+          made.push(input.release.id);
+          return insert(input);
+        },
+      },
+      catalog: catalogOf(),
+      credentials: { unboundRefs: async () => [] },
+      runtimes: TEST_RUNTIMES,
+      welcome: {
+        activated: async (_workspaceId, _agentId, releaseId) => {
+          welcomed.push(releaseId);
+          return null;
+        },
+      },
+    });
+    try {
+      const text = JSON.stringify({ answer: await act(service), welcomed });
+      const id = made.at(-1);
+      return JSON.parse(id === undefined ? text : text.replaceAll(id, "made"));
+    } catch (thrown) {
+      if (thrown instanceof SessionServiceError) {
+        return {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      if (thrown instanceof TypeError) return CRASH;
+      return {
+        thrown: (thrown as Error).name,
+        message: (thrown as Error).message,
+      };
+    }
+  }
+
+  for (const [name, act, store, expected] of ROWS) {
+    test(name, async () => {
+      expect(await seen(store, act)).toEqual(expected);
+    });
+  }
+});
+
+describe("updateAgent without a release, when the store answers stale", () => {
+  // A save that never ends would starve the timer behind the test timeout, so
+  // the store itself gives up on a call far beyond any sane retry.
+  const RUNAWAY = 25;
+
+  /**
+   * `movedBy`: the revision the first stale answer moves; null moves none. The
+   * second answer is stale too, so only a read that differs from the first
+   * keeps the save going; the third is the one that lands.
+   */
+  function staleStore(
+    movedBy: null | "behavior_revision" | "activation_revision",
+  ) {
+    const memory = memoryStore();
+    let behavior = 0;
+    let activation = -1;
+    const calls = { update: 0 };
+    const store: AgentStore = {
+      ...memory.store,
+      get: async () => ({
+        ...detail,
+        behavior_revision: behavior,
+        agent: { ...detail.agent, activation_revision: activation },
+      }),
+      update: async () => {
+        calls.update += 1;
+        if (calls.update > RUNAWAY) throw new Error("the save never ended");
+        if (movedBy !== null && calls.update === 1) {
+          if (movedBy === "behavior_revision") behavior = 1;
+          else activation = 0;
+        }
+        return movedBy === null || calls.update < 3
+          ? { outcome: "stale" }
+          : { outcome: "updated", detail, saved: null };
+      },
+    };
+    return { store, calls };
+  }
+
+  test("stale on an agent read unchanged ends in a conflict, not a loop", async () => {
+    const { store, calls } = staleStore(null);
+    const error = await serviceOver(store)
+      .updateAgent(owner, AGENT, { name: "x" })
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(SessionServiceError);
+    const conflict = error as SessionServiceError;
+    expect({
+      code: conflict.code,
+      status: API_ERROR_DEFINITIONS[conflict.code].status,
+      message: conflict.message,
+      details: conflict.details,
+    }).toEqual({
+      code: "REVISION_CONFLICT",
+      status: 409,
+      message:
+        "The save is out of date and the agent has not changed since; try the save again",
+      details: null,
+    });
+    expect(calls.update).toBe(2);
+  }, 2000);
+
+  test("stale, then only behavior_revision changed, saves again", async () => {
+    const { store, calls } = staleStore("behavior_revision");
+    const answer = await serviceOver(store).updateAgent(owner, AGENT, {
+      name: "x",
+    });
+    expect(answer.release.status).toBe("unchanged");
+    expect(calls.update).toBe(3);
+  }, 2000);
+
+  test("stale, then only activation_revision changed, saves again", async () => {
+    const { store, calls } = staleStore("activation_revision");
+    const answer = await serviceOver(store).updateAgent(owner, AGENT, {
+      name: "x",
+    });
+    expect(answer.release.status).toBe("unchanged");
+    expect(calls.update).toBe(3);
+  }, 2000);
 });

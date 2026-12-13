@@ -145,6 +145,15 @@ const WRITES: ReadonlyArray<{
     status: 200,
     args: ["console", { models: ["claude-sonnet-5"] }],
   },
+  {
+    method: "POST",
+    path: `${BASE}/connections/console/model-billing`,
+    service: "setConnectionModelBilling",
+    body: { model: "claude-sonnet-5", billing: "none" },
+    invalid: { model: "claude-sonnet-5", billing: "free" },
+    status: 200,
+    args: ["console", { model: "claude-sonnet-5", billing: "none" }],
+  },
 ];
 
 describe("GET /v1/installation/settings/{kind}", () => {
@@ -325,6 +334,24 @@ describe("settings console writes", () => {
       });
       expect(refused.status).toBe(400);
     }
+  });
+
+  test("a model billing save answers the warning of the priced models it made cost nothing", async () => {
+    const warned = {
+      ...CHANGED,
+      warning: "paid_model_zeroed",
+      zeroed_models: ["claude-sonnet-5"],
+    };
+    const answered = await request(
+      { setConnectionModelBilling: async () => warned as never },
+      "POST",
+      `${BASE}/connections/console/model-billing`,
+      { model: "claude-sonnet-5", billing: "none" },
+    );
+    expect(answered.status).toBe(200);
+    expect(settingsChangeResponseSchema.parse(await answered.json())).toEqual(
+      warned as never,
+    );
   });
 
   for (const write of WRITES) {

@@ -122,7 +122,7 @@ async function workspaceSession(channelId?: string) {
   const by: Caller = await person(db, workspaceId, "admin");
   await joinFixtureTeam(db, workspaceId, by.actor?.userId ?? "");
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: by,
     callerSubject:
       channelId === undefined

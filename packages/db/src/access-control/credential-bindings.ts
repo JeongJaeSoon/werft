@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ReceiptActor } from "@werft-ai/contracts";
 import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
-import type {
-  AgentContact,
-  CredentialBinding,
-  CredentialBindingStore,
-  Principal,
-} from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
+import type { AgentContact, CredentialBindingStore } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { agentExists, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
@@ -23,6 +17,7 @@ import {
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { holdsRight, lockedRole } from "./api-keys.ts";
 
 // Bindings made from the web or the API. Lock order follows the
@@ -154,29 +149,6 @@ export async function releaseCredentialRefs(
     )
     .returning({ credentialRef: credentialBindings.credentialRef });
   return rows.map((row) => row.credentialRef).sort();
-}
-
-async function writeReceipt(
-  tx: Database,
-  principal: Principal,
-  input: {
-    id: string;
-    operation: "bind_credential" | "unbind_credential";
-    binding: CredentialBinding;
-  },
-) {
-  await insertPrincipalReceipt(tx, principal, {
-    id: input.id,
-    ownerId: principal.ownerId,
-    actor: receiptActorOf(principal),
-    operation: input.operation,
-    targetRef: {
-      resource: { kind: "agent", id: input.binding.agentId },
-      workspace_id: principal.ownerId,
-    },
-    status: "succeeded",
-    result: { credential_ref: input.binding.credentialRef },
-  });
 }
 
 // The release's names (`RELEASE_CARD_REFS`) for a session it starts or its
@@ -327,10 +299,12 @@ export function createPostgresCredentialBindingStore(
         if (written.outcome === "already_bound") {
           return { outcome: "already_bound", binding };
         }
-        await writeReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
           operation: "bind_credential",
-          binding,
+          resource: { kind: "agent", id: binding.agentId },
+          workspaceId: input.principal.ownerId,
+          result: { credential_ref: binding.credentialRef },
         });
         return { outcome: "bound", binding };
       });
@@ -375,10 +349,12 @@ export function createPostgresCredentialBindingStore(
           .from(credentialBindings)
           .where(eq(credentialBindings.id, revoked.id));
         if (!binding) throw new Error("credential binding vanished in its tx");
-        await writeReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
           operation: "unbind_credential",
-          binding,
+          resource: { kind: "agent", id: binding.agentId },
+          workspaceId: input.principal.ownerId,
+          result: { credential_ref: binding.credentialRef },
         });
         return { outcome: "revoked", binding };
       });

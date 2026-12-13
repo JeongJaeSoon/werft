@@ -142,7 +142,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -319,10 +319,24 @@ integration("crash park on an approval-wait checkpoint", () => {
     return row;
   }
 
+  /** A person asked for the stop: nobody can say what the turn did. */
   async function expectUnknown(sessionId: string, worker: Worker) {
     expect((await turnRow(worker)).status).toBe("outcome_unknown");
     expect(await sessionRow(sessionId)).toMatchObject({
       admissionState: "recovery_required",
+      checkpointRevision: null,
+    });
+  }
+
+  /** Not parked, and no person asked for the stop: the turn failed as gone. */
+  async function expectGone(sessionId: string, worker: Worker) {
+    expect(await turnRow(worker)).toMatchObject({
+      status: "failed",
+      terminalReason: "worker_gone",
+      outcomeUnknown: false,
+    });
+    expect(await sessionRow(sessionId)).toMatchObject({
+      admissionState: "active",
       checkpointRevision: null,
     });
   }
@@ -479,7 +493,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     expect(pause?.status).toBe("succeeded");
   });
 
-  test("a worker killed while a person's pause is open leaves the turn unknown, as before", async () => {
+  test("a worker killed while a person's pause is open is not parked: the turn fails as gone and the pause fails", async () => {
     const { sessionId, worker } = await runningSession();
     await register(worker, { checkpoint: checkpointOf(worker) });
     await db
@@ -489,10 +503,9 @@ integration("crash park on an approval-wait checkpoint", () => {
 
     await executionGone(worker);
 
-    expect((await turnRow(worker)).status).toBe("outcome_unknown");
-    expect((await sessionRow(sessionId)).admissionState).toBe(
-      "recovery_required",
-    );
+    // A pause is not a stop of the turn. No checkpoint to pause on: the
+    // session is active again, as after any lost worker.
+    await expectGone(sessionId, worker);
   });
 
   test("the promotion queues an achievement judgment, as a finalize's checkpoint does", async () => {
@@ -576,7 +589,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     expect(pointer?.manifestRef).toBe(later.manifest_ref);
   });
 
-  test("a tool admitted after the checkpoint leaves the turn unknown", async () => {
+  test("a tool admitted after the checkpoint fails the turn as gone", async () => {
     const { sessionId, worker } = await runningSession();
     const checkpoint = checkpointOf(worker);
     await register(worker, { checkpoint });
@@ -594,7 +607,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     ).toEqual({ invalidated: false });
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
   test("an invalidation that lands before its registration still voids the checkpoint", async () => {
@@ -611,7 +624,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     await register(worker, { checkpoint });
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
   test("another session's invalidation of the same ref does not stand in for this one's", async () => {
@@ -627,10 +640,10 @@ integration("crash park on an approval-wait checkpoint", () => {
     await register(worker, { checkpoint });
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
-  test("an answer delivered past what the worker had applied at the capture leaves the turn unknown", async () => {
+  test("an answer delivered past what the worker had applied at the capture fails the turn as gone", async () => {
     const { owner, sessionId, worker } = await runningSession();
     const requestId = await register(worker, {
       checkpoint: checkpointOf(worker, { answersThrough: 0 }),
@@ -645,10 +658,10 @@ integration("crash park on an approval-wait checkpoint", () => {
     expect((await request(requestId)).deliveredAt).not.toBeNull();
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
-  test("an answer delivered and applied after the capture leaves the turn unknown", async () => {
+  test("an answer delivered and applied after the capture fails the turn as gone", async () => {
     const { owner, sessionId, worker } = await runningSession();
     const first = await register(worker, {
       checkpoint: checkpointOf(worker),
@@ -673,10 +686,10 @@ integration("crash park on an approval-wait checkpoint", () => {
     });
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
-  test("a delivered answer the worker never settled leaves the turn unknown", async () => {
+  test("a delivered answer the worker never settled fails the turn as gone", async () => {
     const { owner, sessionId, worker } = await runningSession();
     const applied = await register(worker, { inputHash: HASH_A });
     await answer(owner, sessionId, applied);
@@ -693,7 +706,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     });
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
   test("a delivery the checkpoint already accounts for does not hold it back", async () => {
@@ -724,17 +737,17 @@ integration("crash park on an approval-wait checkpoint", () => {
     expect((await request(applied)).parkedAt).toBeNull();
   });
 
-  test("a request registered without a checkpoint leaves the turn unknown", async () => {
+  test("a request registered without a checkpoint fails the turn as gone", async () => {
     const { sessionId, worker } = await runningSession();
     await register(worker, { checkpoint: checkpointOf(worker) });
     // Its capture ran past the deadline: no checkpoint covers this one.
     await register(worker, { inputHash: HASH_B });
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
-  test("a request past its expiry leaves the turn unknown", async () => {
+  test("a request past its expiry fails the turn as gone", async () => {
     const { sessionId, worker } = await runningSession();
     const requestId = await register(worker, {
       checkpoint: checkpointOf(worker),
@@ -745,7 +758,7 @@ integration("crash park on an approval-wait checkpoint", () => {
       .where(eq(pendingRequests.requestId, requestId));
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
   test("an interrupt waiting on the turn leaves it unknown", async () => {
@@ -764,13 +777,13 @@ integration("crash park on an approval-wait checkpoint", () => {
     await expectUnknown(sessionId, worker);
   });
 
-  test("a second turn in flight leaves the turn unknown", async () => {
+  test("a second turn in flight fails the turn as gone", async () => {
     const { owner, sessionId, worker } = await runningSession();
     await register(worker, { checkpoint: checkpointOf(worker) });
     const appended = await createPostgresSessionUnitOfWork(
       db,
     ).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       sessionId,
       idempotencyKey: crypto.randomUUID(),
@@ -786,10 +799,10 @@ integration("crash park on an approval-wait checkpoint", () => {
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
 
     await executionGone(worker);
-    await expectUnknown(sessionId, worker);
+    await expectGone(sessionId, worker);
   });
 
-  test("a checkpoint the pointer has moved past leaves the turn unknown", async () => {
+  test("a checkpoint the pointer has moved past fails the turn as gone", async () => {
     const { sessionId, worker } = await runningSession();
     await register(worker, { checkpoint: checkpointOf(worker) });
     // A commit after the capture took the revision it was taken for.
@@ -808,7 +821,10 @@ integration("crash park on an approval-wait checkpoint", () => {
 
     await executionGone(worker);
 
-    expect((await turnRow(worker)).status).toBe("outcome_unknown");
+    expect(await turnRow(worker)).toMatchObject({
+      status: "failed",
+      terminalReason: "worker_gone",
+    });
     expect((await sessionRow(sessionId)).checkpointRevision).toBe(0);
   });
 

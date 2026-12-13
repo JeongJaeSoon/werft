@@ -163,7 +163,6 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   LOGIN_LINK_REQUIRED: 409,
   NOT_READY: 503,
   PAYLOAD_TOO_LARGE: 413,
-  PERMISSION_WAIT_ABOVE_LIMIT: 400,
   REQUEST_TIMEOUT: 408,
   STALE_EPOCH: 409,
   UNAUTHORIZED: 401,
@@ -220,7 +219,7 @@ const bodyOf = (
 
 describe("the answer to each service error code, pinned byte for byte", () => {
   test("the table names every code once", () => {
-    expect(Object.keys(STATUS_TODAY)).toHaveLength(96);
+    expect(Object.keys(STATUS_TODAY)).toHaveLength(95);
   });
 
   test.each(Object.entries(STATUS_TODAY))(
@@ -340,23 +339,39 @@ describe("the answer to each service error code, pinned byte for byte", () => {
     );
   });
 
-  test("a service error a route did not pass through mapped() is 500 INTERNAL_ERROR, logged by its class name alone", async () => {
+  test("a service error a route did not pass through mapped() answers as through it, and is not logged", async () => {
     const answer = await answerOf(async () => {
       throw new SessionServiceError("NOT_FOUND", "pinned");
     });
-    expect(answer.status).toBe(500);
+    expect(answer.status).toBe(404);
     expect(answer.text).toBe(
       bodyOf(answer.requestId, {
-        code: "INTERNAL_ERROR",
-        message: "Internal server error",
+        code: "NOT_FOUND",
+        message: "pinned",
         retryable: false,
         details: null,
       }),
     );
-    expect(answer.errorNames).toEqual(["SessionServiceError"]);
+    expect(answer.errorNames).toEqual([]);
   });
 
-  test("any other thrown error is the same 500, logged by its class name", async () => {
+  test("an invalid cursor a route did not pass through mapped() is 400 BAD_REQUEST", async () => {
+    const answer = await answerOf(async () => {
+      throw new InvalidCursorError();
+    });
+    expect(answer.status).toBe(400);
+    expect(answer.text).toBe(
+      bodyOf(answer.requestId, {
+        code: "BAD_REQUEST",
+        message: "Invalid cursor",
+        retryable: false,
+        details: null,
+      }),
+    );
+    expect(answer.errorNames).toEqual([]);
+  });
+
+  test("any other thrown error is 500 INTERNAL_ERROR, logged by its class name", async () => {
     const answer = await answerOf(async () => {
       throw new TypeError("pinned");
     });

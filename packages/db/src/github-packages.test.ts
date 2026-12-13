@@ -172,7 +172,7 @@ describe("the GitHub Packages store", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: owner },
       idempotencyKey: randomUUID(),
       payloadHash: "hash",
@@ -215,7 +215,7 @@ describe("the GitHub Packages store", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: workspaceId },
       idempotencyKey: randomUUID(),
       payloadHash: "hash",

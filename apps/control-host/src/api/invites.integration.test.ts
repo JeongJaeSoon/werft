@@ -250,6 +250,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     ).toBe("pending");
 
     const [receipt] = await receiptsOf("invite_member");
+    expect(receipt?.status).toBe("succeeded");
+    expect(receipt?.targetRef).toEqual({
+      resource: { kind: "invite", id: issued.invite_id },
+      workspace_id: workspaceId,
+    });
     expect(receiptActorSchema.parse(receipt?.actor)).toEqual({
       principal: { kind: "user", id: ownerId },
       actor_user_id: ownerId,
@@ -290,6 +295,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
 
     const [receipt] = await receiptsOf("accept_invite");
     expect(receipt?.ownerId).toBe(workspaceId);
+    expect(receipt?.status).toBe("succeeded");
+    expect(receipt?.targetRef).toEqual({
+      resource: { kind: "invite", id: second.invite_id },
+      workspace_id: workspaceId,
+    });
     expect(receipt?.actor).toEqual({
       principal: { kind: "user", id: memberId },
       actor_user_id: memberId,
@@ -317,6 +327,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect(deleted.status).toBe(204);
     expect((await accept(revoked.invite_token)).status).toBe(410);
     const [receipt] = await receiptsOf("revoke_invite");
+    expect(receipt?.status).toBe("succeeded");
+    expect(receipt?.targetRef).toEqual({
+      resource: { kind: "invite", id: revoked.invite_id },
+      workspace_id: workspaceId,
+    });
     expect(receipt?.actor).toMatchObject({ actor_user_id: ownerId });
 
     const expired = await invite(ownerCookie, "expired@example.com");
@@ -562,6 +577,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect(promoted.status).toBe(200);
     expect((await promoted.json()).role).toBe("admin");
     const [receipt] = await receiptsOf("change_member_role");
+    expect(receipt?.status).toBe("succeeded");
+    expect(receipt?.targetRef).toEqual({
+      user_id: memberId,
+      workspace_id: workspaceId,
+    });
     expect(receipt?.actor).toMatchObject({ actor_user_id: ownerId });
     expect(receipt?.result).toEqual({ from: "member", to: "admin" });
 

@@ -92,7 +92,9 @@ const verifier: GitHubPackagesTokenVerifier = {
         scopes: ["read:packages", "repo"],
       };
     }
-    if (value === DOWN) return { outcome: "unavailable" };
+    if (value === DOWN) {
+      return { outcome: "unavailable", failure: { kind: "transient" } };
+    }
     return { outcome: "rejected", reason: "invalid", scopes: [] };
   },
 };
@@ -277,6 +279,7 @@ describe("the GitHub Packages API", () => {
       body: { token: DOWN },
     });
     expect(down.status).toBe(503);
+    expect(error(down.json).retryable).toBe(true);
     expect(memory.stored()).toBeNull();
     for (const body of [{}, { token: "short" }, { token: "has space x" }]) {
       expect(

@@ -265,13 +265,25 @@ integration("teams as agent admins on PostgreSQL", () => {
     const agentId = await agent(workspaceId, idOf(owner));
     const team = await newTeam(owner);
     await member(owner, team.id, lead);
+    const roleReceiptId = randomUUID();
     await teams().setMemberRole({
       actor: acting(owner),
-      receiptId: randomUUID(),
+      receiptId: roleReceiptId,
       teamId: team.id,
       userId: idOf(lead),
       role: "lead",
     });
+    const [roleReceipt] = await db
+      .select()
+      .from(receipts)
+      .where(eq(receipts.id, roleReceiptId));
+    expect(roleReceipt?.operation).toBe("set_team_member_role");
+    expect(roleReceipt?.status).toBe("succeeded");
+    expect(roleReceipt?.targetRef).toEqual({
+      user_id: idOf(lead),
+      workspace_id: workspaceId,
+    });
+    expect(roleReceipt?.actor).toMatchObject({ actor_user_id: idOf(owner) });
     const change = (
       by: Caller,
       subject: { kind: "user" | "team"; id: string },

@@ -1,4 +1,7 @@
 import type {
+  EgressDenialSummary,
+  ListEgressDenialSummariesQuery,
+  ListEgressDenialSummariesResponse,
   ListSessionEgressDenialsQuery,
   ListSessionEgressDenialsResponse,
   SessionEgressDenial,
@@ -6,6 +9,7 @@ import type {
 import {
   type AuthorizationPolicy,
   type Caller,
+  NOT_FOUND,
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
@@ -19,6 +23,22 @@ export interface EgressDenialReadStore {
     cursor?: string;
     limit: number;
   }): Promise<{ items: SessionEgressDenial[]; nextCursor: string | null }>;
+  /**
+   * The workspace's sessions' refusals, one line per agent, host and port,
+   * the latest refused first. With `agentId`, that agent's alone, and null
+   * when it is no live agent of the workspace. With `address`, that
+   * host:port's line alone.
+   */
+  summaries(input: {
+    workspaceId: string;
+    agentId?: string;
+    address?: { host: string; port: number };
+    cursor?: string;
+    limit: number;
+  }): Promise<{
+    items: EgressDenialSummary[];
+    nextCursor: string | null;
+  } | null>;
 }
 
 /**
@@ -54,7 +74,57 @@ export function createEgressDenialReadService(deps: {
       });
       return { items: page.items, next_cursor: page.nextCursor };
     },
+
+    /** Every agent's lines: the workspace's admins only. */
+    async listWorkspaceEgressDenials(
+      caller: Caller,
+      query: ListEgressDenialSummariesQuery,
+    ): Promise<ListEgressDenialSummariesResponse> {
+      await requirePermitted(authorization, caller, "egress_denial.read", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+      return summaryPage(
+        await store.summaries({
+          workspaceId: caller.ownerId,
+          ...pageOf(query),
+        }),
+      );
+    },
+
+    /** One agent's lines: the workspace's admins and the agent's admins. */
+    async listAgentEgressDenials(
+      caller: Caller,
+      rawAgentId: string,
+      query: ListEgressDenialSummariesQuery,
+    ): Promise<ListEgressDenialSummariesResponse> {
+      const agentId = rawAgentId.toLowerCase();
+      await requirePermitted(authorization, caller, "egress_denial.read", {
+        kind: "agent",
+        id: agentId,
+      });
+      // A manager is allowed whatever the id names.
+      return summaryPage(
+        await store.summaries({
+          workspaceId: caller.ownerId,
+          agentId,
+          ...pageOf(query),
+        }),
+      );
+    },
   };
+}
+
+const pageOf = (query: ListEgressDenialSummariesQuery) => ({
+  ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+  limit: query.limit,
+});
+
+function summaryPage(
+  page: { items: EgressDenialSummary[]; nextCursor: string | null } | null,
+): ListEgressDenialSummariesResponse {
+  if (page === null) throw NOT_FOUND();
+  return { items: page.items, next_cursor: page.nextCursor };
 }
 
 /** The agent's judgment records, or the workspace's for a session without one. */

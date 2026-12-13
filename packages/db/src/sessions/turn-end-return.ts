@@ -8,6 +8,7 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import {
+  BOT_STARTED_REQUESTER_KIND,
   checkpointReasonHoldsWork,
   holdSecondsFor,
   returnsSlotAtTurnEnd,
@@ -129,7 +130,7 @@ export async function handsSlotBack(
     /** The queued turn the attempt would be handed. */
     turn: Pick<
       typeof turns.$inferSelect,
-      "queueOwner" | "queueSource" | "sentByPerson"
+      "queueOwner" | "queueSource" | "sentByPerson" | "requesterKind"
     >;
     seats: SeatSettings | undefined;
     budget: SessionBudget;
@@ -228,10 +229,14 @@ export async function handsSlotBack(
       owners: line.owners,
       waiting: line.waiting,
       // Long as the line will read the session once it waits there; a turn
-      // a person sent next is short work all the same.
+      // a person sent next is short work all the same, and one a bot
+      // started is long work.
       session: {
         ...mine,
-        long: seat.mine_long === true && !input.turn.sentByPerson,
+        long:
+          !input.turn.sentByPerson &&
+          (seat.mine_long === true ||
+            input.turn.requesterKind === BOT_STARTED_REQUESTER_KIND),
       },
       now: parseDbNow(seat.now_ms),
       // A session with a turn no checkpoint covers would go to an operator,

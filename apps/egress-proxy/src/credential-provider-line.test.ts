@@ -303,6 +303,106 @@ describe("a Messages call held for its turn in the provider's line", () => {
   });
 });
 
+describe("the time a call stood in its provider's line, in the proxy's log", () => {
+  const MARKER = "line-wait-body-marker";
+  const marked = `{"model":"m-call","max_tokens":64,"messages":[{"role":"user","content":"${MARKER}"}]}`;
+  /** The proxy's log lines that say `message`, parsed. */
+  const recorded = () => {
+    const lines: string[] = [];
+    const logger = createProxyLogger("info", (line) => lines.push(line));
+    const said = (message: string) =>
+      lines.filter((line) => JSON.parse(line).message === message);
+    return { logger, lines, said };
+  };
+  const fieldsOf = (line: string | undefined) =>
+    (JSON.parse(line ?? "{}") as { fields?: Record<string, unknown> }).fields;
+
+  test("a call let go after its wait says its grade and the milliseconds on the route line it already has, and the line holds no name beyond the fixed ones: nothing of the request's body, headers or key", async () => {
+    const up = provider([answered]);
+    const auth = authorizer((asked) =>
+      asked < 2 ? waitInLine("second") : sessionGrant(up.port, "second"),
+    );
+    const { logger, lines, said } = recorded();
+    const server = proxy(auth.url, up.port, { logger });
+
+    expect((await messages(server.port, marked)).status).toBe(200);
+
+    expect(said("Credential route")).toHaveLength(1);
+    const fields = fieldsOf(said("Credential route")[0]);
+    expect(
+      Object.keys(JSON.parse(said("Credential route")[0] ?? "{}")),
+    ).toEqual([
+      "timestamp",
+      "level",
+      "message",
+      "session_id",
+      "attempt_id",
+      "fields",
+    ]);
+    expect(Object.keys(fields ?? {}).sort()).toEqual([
+      "client",
+      "host",
+      "line_grade",
+      "line_wait_ms",
+      "port",
+      "purpose",
+      "status",
+    ]);
+    expect(fields).toMatchObject({ line_grade: "second", status: 200 });
+    // Two waits of 20 ms.
+    expect(fields?.line_wait_ms).toBeGreaterThanOrEqual(30);
+    expect(fields?.line_wait_ms).toBeLessThan(900);
+    expect(Number.isInteger(fields?.line_wait_ms)).toBe(true);
+    const text = lines.join("\n");
+    expect(text).not.toContain(MARKER);
+    expect(text).not.toContain("provider-key");
+    expect(text).not.toContain("x-api-key");
+  });
+
+  test("a call that never waited adds no wait to its route line", async () => {
+    const up = provider([answered]);
+    const auth = authorizer(() => sessionGrant(up.port, "first"));
+    const { logger, said } = recorded();
+    const server = proxy(auth.url, up.port, { logger });
+
+    expect((await messages(server.port)).status).toBe(200);
+
+    const fields = fieldsOf(said("Credential route")[0]);
+    expect(fields).toBeDefined();
+    expect(Object.keys(fields ?? {})).not.toContain("line_wait_ms");
+    expect(Object.keys(fields ?? {})).not.toContain("line_grade");
+  });
+
+  test("a hold that runs out says how long the call stood on the wait-ended line it already has", async () => {
+    const up = provider([answered]);
+    const lineHoldMs = { first: 900, second: 250 };
+    const auth = authorizer(() => waitInLine("second"));
+    const { logger, said } = recorded();
+    const server = proxy(auth.url, up.port, { logger, lineHoldMs });
+
+    expect((await messages(server.port, marked)).status).toBe(503);
+
+    const ended = said("Credential route wait ended");
+    expect(ended).toHaveLength(1);
+    const fields = fieldsOf(ended[0]);
+    expect(Object.keys(fields ?? {}).sort()).toEqual([
+      "client",
+      "ended",
+      "grade",
+      "line_grade",
+      "line_wait_ms",
+    ]);
+    expect(fields).toMatchObject({
+      ended: "hold",
+      grade: "second",
+      line_grade: "second",
+    });
+    expect(fields?.line_wait_ms).toBeGreaterThanOrEqual(lineHoldMs.second - 60);
+    expect(fields?.line_wait_ms).toBeLessThan(lineHoldMs.first);
+    expect(up.bodies).toEqual([]);
+  });
+});
+
 describe("the provider's 429 on a call out of the line", () => {
   test("a 429 with a wait in seconds is kept from the worker: reported as asked again with how many in a row, and the same body sent again as a new exchange once the line lets the call go; the worker sees the one answer", async () => {
     const up = provider([
@@ -620,5 +720,108 @@ describe("a call no wait lets through", () => {
     });
     expect(up.bodies).toEqual([]);
     expect(auth.asked).toHaveLength(2);
+  });
+});
+
+describe("an authorizer's 503: refused for good, or an outage", () => {
+  const OUTAGE_LOG = "Egress authorizer unreachable";
+  const logged = () => {
+    const lines: string[] = [];
+    const logger = createProxyLogger("info", (line) => lines.push(line));
+    return { logger, lines };
+  };
+  const answered503 = (body: Record<string, unknown>) => () =>
+    Response.json(
+      { code: "BACKEND_UNAVAILABLE", message: "no judge", ...body },
+      { status: 503 },
+    );
+
+  test("retryable false with a reason is refused for good: no retry in its words or headers, and no outage logged", async () => {
+    const up = provider([answered]);
+    const auth = authorizer(
+      answered503({
+        retryable: false,
+        details: { reason_code: "judge_unavailable" },
+      }),
+    );
+    const { logger, lines } = logged();
+    const server = proxy(auth.url, up.port, { logger });
+
+    const response = await messages(server.port);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBeNull();
+    const words = await response.text();
+    expect(words).toContain("judge_unavailable");
+    expect(words).toContain("asking again does not change it");
+    expect(words).not.toMatch(/retry/i);
+    expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toEqual([]);
+    expect(auth.asked).toHaveLength(1);
+    expect(up.bodies).toEqual([]);
+  });
+
+  test("a 503 that does not say retryable false, as an older authorizer's, stays an outage: retry, and logged", async () => {
+    for (const body of [
+      {},
+      { details: { reason_code: "judge_unavailable" } },
+      { retryable: false },
+    ]) {
+      const up = provider([answered]);
+      const auth = authorizer(answered503(body));
+      const { logger, lines } = logged();
+      const server = proxy(auth.url, up.port, { logger });
+
+      const response = await messages(server.port);
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).not.toBeNull();
+      expect(await response.text()).toContain(
+        "authorizer_unreachable: egress authorizer unreachable",
+      );
+      expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toHaveLength(1);
+    }
+  });
+
+  test("retryable false with a reason code no log may carry (upper case, a space, past 64 characters) stays an outage", async () => {
+    for (const reason of [
+      "Judge_unavailable",
+      "judge unavailable",
+      `j${"a".repeat(64)}`,
+    ]) {
+      const up = provider([answered]);
+      const auth = authorizer(
+        answered503({ retryable: false, details: { reason_code: reason } }),
+      );
+      const { logger, lines } = logged();
+      const server = proxy(auth.url, up.port, { logger });
+
+      const response = await messages(server.port);
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).not.toBeNull();
+      expect(await response.text()).toContain("authorizer_unreachable");
+      expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toHaveLength(1);
+    }
+  });
+
+  test("an authorizer no connection reaches is an outage: retry, and logged", async () => {
+    const up = provider([answered]);
+    const gone = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response(),
+    });
+    const goneUrl = `http://127.0.0.1:${gone.port}`;
+    gone.stop(true);
+    const { logger, lines } = logged();
+    const server = proxy(goneUrl, up.port, { logger });
+
+    const response = await messages(server.port);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).not.toBeNull();
+    expect(await response.text()).toContain("authorizer_unreachable");
+    expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toHaveLength(1);
+    expect(up.bodies).toEqual([]);
   });
 });

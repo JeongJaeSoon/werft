@@ -573,7 +573,7 @@ integration("agent access on PostgreSQL", () => {
     const inputs = () => createPostgresSessionUnitOfWork(db);
     const create = (caller: Caller, releaseId: string) =>
       inputs().acceptInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: caller,
         idempotencyKey: randomUUID(),
         payloadHash: randomUUID(),

@@ -612,16 +612,17 @@ describe("the provider exchange ledger route", () => {
       estimated: true,
     });
     expect((await spendOf(claim.session_id))?.costUsd).toBe(usage?.costUsd);
-    expect(
-      records.find(
-        (record) =>
-          record.message ===
-          "Provider exchange cut before its answer settled as estimated",
-      )?.fields,
-    ).toEqual({
-      exchange_id: call.exchange_id,
+    const cutLine = records.find(
+      (record) =>
+        record.message ===
+        "Provider exchange cut before its answer settled as estimated",
+    );
+    expect(cutLine).toMatchObject({
       session_id: claim.session_id,
       attempt_id: claim.attempt_id,
+    });
+    expect(cutLine?.fields).toEqual({
+      exchange_id: call.exchange_id,
       cost_usd: usage?.costUsd,
     });
     // Again, as a retried cut: settled once.
@@ -793,11 +794,9 @@ describe("the provider exchange ledger route", () => {
     ).toEqual([
       expect.objectContaining({
         level: "warn",
-        fields: {
-          exchange_id: exchangeId,
-          session_id: reporter.session_id,
-          attempt_id: reporter.attempt_id,
-        },
+        session_id: reporter.session_id,
+        attempt_id: reporter.attempt_id,
+        fields: { exchange_id: exchangeId },
       }),
     ]);
   });
@@ -2208,10 +2207,12 @@ describe("the budget account an open holds its call on", () => {
     const logged = records.find(
       (record) => record.message === "Provider exchange refused for the budget",
     );
-    expect(logged?.fields).toEqual({
+    expect(logged).toMatchObject({
       session_id: call.session_id,
       attempt_id: call.attempt_id,
       turn_id: "3",
+    });
+    expect(logged?.fields).toEqual({
       refused_by: "account",
       budget_root_kind: "user",
       budget_account_id: ACCOUNT,
@@ -2247,14 +2248,14 @@ describe("the budget account an open holds its call on", () => {
         owner: "team",
       },
     ]);
-    expect(
-      told.find((record) => record.message === "Budget account refusal kept")
-        ?.fields,
-    ).toEqual({
+    const keptLine = told.find(
+      (record) => record.message === "Budget account refusal kept",
+    );
+    expect(keptLine).toMatchObject({
       session_id: call.session_id,
       attempt_id: call.attempt_id,
-      result: "recorded",
     });
+    expect(keptLine?.fields).toEqual({ result: "recorded" });
 
     const records: LogRecord[] = [];
     const failing = authorizerWith(refusal, records, async () => {
@@ -2265,15 +2266,14 @@ describe("the budget account an open holds its call on", () => {
     expect(((await still.json()) as { code: string }).code).toBe(
       "BUDGET_EXCEEDED",
     );
-    expect(
-      records.find(
-        (record) => record.message === "Budget account refusal not recorded",
-      )?.fields,
-    ).toEqual({
+    const notKept = records.find(
+      (record) => record.message === "Budget account refusal not recorded",
+    );
+    expect(notKept).toMatchObject({
       session_id: call.session_id,
       attempt_id: call.attempt_id,
-      error: "Error",
     });
+    expect(notKept?.fields).toEqual({ error: "Error" });
   });
 
   test("a session's refusal is not kept as an account's", async () => {
@@ -2359,15 +2359,14 @@ describe("the budget account an open holds its call on", () => {
     expect((await failing.send({ op: "open", ...call })).status).toBe(403);
     // A ledger that names no limit reads as the spend's.
     expect(kept[1]).toMatchObject({ limit: "spend" });
-    expect(
-      failed.find(
-        (record) => record.message === "Session limit refusal not recorded",
-      )?.fields,
-    ).toEqual({
+    const notRecorded = failed.find(
+      (record) => record.message === "Session limit refusal not recorded",
+    );
+    expect(notRecorded).toMatchObject({
       session_id: call.session_id,
       attempt_id: call.attempt_id,
-      error: "Error",
     });
+    expect(notRecorded?.fields).toEqual({ error: "Error" });
   });
 
   test("a session's refusal names the session and no account", async () => {
@@ -2405,6 +2404,12 @@ describe("a decision the store could not give", () => {
     const records: LogRecord[] = [];
     const answer = createEgressAuthorizer({
       gateway: { ...gateway, authorizeMeteredCallEgress },
+      storagePressure: () => ({
+        pool_waiting: 4,
+        pool_total: 8,
+        pool_idle: 0,
+        heartbeat_waiting: 2,
+      }),
       logger: createLogger({
         sinks: [{ write: (record) => void records.push(record) }],
       }),
@@ -2442,6 +2447,35 @@ describe("a decision the store could not give", () => {
     expect(records.map((record) => record.message)).toEqual([
       "Egress authorization undecided: storage unavailable",
     ]);
+    expect(records[0]?.fields).toEqual({
+      purpose: "provider",
+      cause: "connection_lost",
+      sqlstate: null,
+      pool_waiting: 4,
+      pool_total: 8,
+      pool_idle: 0,
+      heartbeat_waiting: 2,
+    });
+  });
+
+  test("the undecided line names the cause and the counts, never the error's text", async () => {
+    const leak = "leak-marker-e5k9";
+    const { ask, records } = asking(async () => {
+      throw new Error(`Failed query: select $1 params: ${leak}`, {
+        cause: new Error(`timeout exceeded when trying to connect ${leak}`),
+      });
+    });
+    expect((await ask()).status).toBe(503);
+    expect(records[0]?.fields).toEqual({
+      purpose: "provider",
+      cause: "pool_wait",
+      sqlstate: null,
+      pool_waiting: 4,
+      pool_total: 8,
+      pool_idle: 0,
+      heartbeat_waiting: 2,
+    });
+    expect(JSON.stringify(records)).not.toContain(leak);
   });
 
   test("a decision past its deadline is retryable the same way", async () => {
@@ -2512,6 +2546,101 @@ describe("a decision the store could not give", () => {
     expect(records.map((record) => record.message)).toEqual([
       "Egress authorization failed",
     ]);
+  });
+
+  test("an MCP route the gateway does not serve and a judge out of reach answer the same bytes whichever retry flag they carry", async () => {
+    const bearer = "authorizer-bearer-for-unserved-routes";
+    const routes = [
+      {
+        method: "authorizeMcpEgress",
+        message: "This gateway does not serve the MCP route",
+        body: {
+          purpose: "mcp",
+          server: "fake",
+          rpc: { method: "tools/call", tool: "whoami" },
+        },
+      },
+      {
+        method: "authorizeJudgmentEgress",
+        message: "No judge is reachable for this workspace",
+        body: { purpose: "judgment" },
+      },
+    ] as const;
+    for (const { method, message, body } of routes) {
+      const answers: string[] = [];
+      // true is what the gateway said before these two became false.
+      for (const retryable of [true, false]) {
+        const answer = createEgressAuthorizer({
+          gateway: {
+            ...gateway,
+            [method]: async () => {
+              throw new WorkerGatewayError(
+                503,
+                "BACKEND_UNAVAILABLE",
+                message,
+                retryable,
+              );
+            },
+          },
+          logger: createLogger({ sinks: [] }),
+          token: bearer,
+        });
+        const response = await answer(
+          new Request(`http://authorizer.invalid${EGRESS_AUTHORIZER_PATH}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${bearer}`,
+            },
+            body: JSON.stringify({ token: "egress-call", ...body }),
+          }),
+        );
+        expect(response.status).toBe(503);
+        expect(response.headers.get("retry-after")).toBeNull();
+        answers.push(await response.text());
+      }
+      const bytes = JSON.stringify({ code: "BACKEND_UNAVAILABLE", message });
+      expect(answers).toEqual([bytes, bytes]);
+    }
+  });
+
+  test("a 503 the gateway names a reason for and no retry says retryable false outright, so a proxy reads it as no outage", async () => {
+    const secret = "authorizer-secret-unanswerable";
+    const answer = createEgressAuthorizer({
+      gateway: {
+        ...gateway,
+        authorizeJudgmentEgress: async () => {
+          throw new WorkerGatewayError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "No judge is reachable for this workspace",
+            false,
+            undefined,
+            "judge_unavailable",
+          );
+        },
+      },
+      logger: createLogger({ sinks: [] }),
+      token: secret,
+    });
+    const response = await answer(
+      new Request(`http://authorizer.invalid${EGRESS_AUTHORIZER_PATH}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${secret}`,
+        },
+        body: JSON.stringify({ token: "egress-token", purpose: "judgment" }),
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBeNull();
+    expect(await response.json()).toEqual({
+      code: "BACKEND_UNAVAILABLE",
+      message: "No judge is reachable for this workspace",
+      retryable: false,
+      details: { reason_code: "judge_unavailable" },
+    });
   });
 
   test("a refusal stays a refusal", async () => {

@@ -1,6 +1,7 @@
 import type {
   EgressDestinationId,
   EgressDestinationNetwork,
+  EgressDestinationSource,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { InstallationHostsCause } from "../../extensions/index.ts";
@@ -13,6 +14,7 @@ export type EgressDestinationRecord = {
   host: string;
   port: number;
   network: EgressDestinationNetwork;
+  source: EgressDestinationSource;
   createdBy: { userId: string; displayName: string } | null;
   createdAt: Date;
 };
@@ -26,6 +28,14 @@ export type EgressDestinationChange = {
 
 export type EgressDestinationStore = {
   list(workspaceId: string): Promise<EgressDestinationRecord[]>;
+  /**
+   * The rows that apply to one agent: the whole workspace's and its own.
+   * Null when it is no live agent of the workspace.
+   */
+  listOfAgent(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<EgressDestinationRecord[] | null>;
   /**
    * Adds the row with its receipt, or answers the row the workspace already
    * has for that scope and host:port, writing nothing.

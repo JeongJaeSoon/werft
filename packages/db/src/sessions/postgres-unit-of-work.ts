@@ -110,11 +110,6 @@ import {
   recordUnboundRefusal,
 } from "../access-control/credential-bindings.ts";
 import {
-  captureEnvStart,
-  recordEnvRefusal,
-  recordEnvResolution,
-} from "../access-control/env-variables.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
@@ -195,9 +190,9 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
-import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
+import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
-import { type ContinuationSources, wakeLapsedPark } from "./parked-group.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -226,6 +221,7 @@ import {
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
+import { wakeForInput } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
@@ -673,34 +669,6 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return unbound(input.agentReleaseId);
         }
-        // After the credentials, in the same transaction: the rows are locked
-        // FOR SHARE, so the session stores the values that were checked.
-        const envCapture =
-          input.agentReleaseId === undefined
-            ? ({ outcome: "none" } as const)
-            : await captureEnvStart(tx, {
-                workspaceId: scope.principal,
-                releaseId: input.agentReleaseId,
-                names: input.envNames ?? [],
-              });
-        if (envCapture.outcome === "refused") {
-          // `agentReleaseId` is set: an empty name list never refuses.
-          const { receiptId } = await recordEnvRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            reason: envCapture.reason,
-            target: {
-              releaseId: input.agentReleaseId as string,
-              idempotencyKey: input.idempotencyKey,
-            },
-          });
-          return {
-            outcome: "variables_refused" as const,
-            reason: envCapture.reason,
-            receiptId,
-          };
-        }
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
         // count's lock and the GitHub policy's rows below.
@@ -749,8 +717,6 @@ export function createPostgresSessionUnitOfWork(
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
-          envStart:
-            envCapture.outcome === "resolved" ? envCapture.envStart : null,
           title: input.title ?? null,
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
@@ -823,17 +789,6 @@ export function createPostgresSessionUnitOfWork(
             text: input.task.requestText,
           });
         }
-
-        if (envCapture.outcome === "resolved") {
-          await recordEnvResolution(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            sessionId,
-            envStart: envCapture.envStart,
-          });
-        }
-
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {
           session_id: sessionId,
@@ -1248,18 +1203,16 @@ export function createPostgresSessionUnitOfWork(
             now: new Date(),
           });
         }
-        // A person's input wakes a park whose requests all lapsed
-        // unanswered; a bot's, a key's or the platform's waits with it.
+        // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
-        const resumed = await wakeLapsedPark(tx, woke, continued);
-
+        const woken = await wakeForInput(tx, woke, continued, input.limits);
         const receiptId = randomUUID();
         const turnId = String(sequence);
         const response: PostSessionMessageResponse = {
           turn_id: turnId,
           receipt_id: receiptId,
           receipt_status: "accepted",
-          ...(resumed ? { resumed: true } : {}),
+          ...woken,
         };
         await recordAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
@@ -1517,7 +1470,7 @@ export function createPostgresSessionReader(
     // Where archived events are read; a session with archived chunks cannot
     // be read without it.
     archivedEvents?: ArchivedEventSource | undefined;
-    line?: LineRules;
+    line?: () => Promise<LineRead>;
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,
 ): SessionReader {
@@ -1709,6 +1662,7 @@ export function createPostgresSessionReader(
     }[],
     // READ_AT of the statement that read awaitingInput.
     readAt: string,
+    line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
     // agent. Absent for a read that never reaches a person (internal).
     viewer?: SessionViewer,
@@ -1811,9 +1765,7 @@ export function createPostgresSessionReader(
           inArray(turns.status, UNFINISHED_TURN_STATUSES),
         ),
       );
-
-    const waits = await sessionWaits(executor, ids, options.line);
-
+    const waits = await sessionWaits(executor, ids, line);
     const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
       viewer === undefined || agentIds.length === 0
@@ -1839,7 +1791,6 @@ export function createPostgresSessionReader(
                 )
             ).map((agent) => agent.id),
           );
-
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1955,6 +1906,7 @@ export function createPostgresSessionReader(
       viewer: SessionViewer,
     ) {
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
+      const line = await options.line?.();
       // One snapshot, as the detail: an answer committed between the page
       // and its summary read showed needs_input beside input_wait null.
       return db.transaction(
@@ -2017,7 +1969,9 @@ export function createPostgresSessionReader(
           const page = rows.slice(0, query.limit);
           const last = page[page.length - 1];
           return {
-            items: last ? await summarize(tx, page, last.readAt, viewer) : [],
+            items: last
+              ? await summarize(tx, page, last.readAt, line, viewer)
+              : [],
             next_cursor:
               rows.length > query.limit && last
                 ? encodeCreatedAtCursor({
@@ -2030,12 +1984,12 @@ export function createPostgresSessionReader(
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
-
-    getSession(
+    async getSession(
       ownerId: string,
       sessionId: string,
       viewer?: SessionViewer,
     ): Promise<SessionDetailRecord | null> {
+      const line = await options.line?.();
       // One snapshot for every field: read one by one, a turn starting
       // between two reads showed running beside current_turn_id null.
       // A reader built on a caller's transaction gets a savepoint here and
@@ -2072,6 +2026,7 @@ export function createPostgresSessionReader(
               },
             ],
             read.readAt,
+            line,
             viewer,
           );
           if (!summary) return null;
@@ -2205,7 +2160,7 @@ export function createPostgresSessionReader(
               PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
               null,
             pending_request_count: read.pendingCount,
-            wait_position: await waitPosition(tx, summary, options.line),
+            wait_position: await waitPosition(tx, summary, line),
             attention:
               (row.sourceDeletedAt === null
                 ? null

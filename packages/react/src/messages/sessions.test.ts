@@ -109,3 +109,23 @@ describe("보일 이름이 없는 경로 알림", () => {
     );
   });
 });
+
+// The settings screen's badge and the usage screen's section use the same
+// words (apps/web/src/i18n/settings.ts), so a session's line reads as the
+// same mark.
+describe("관리자가 0원으로 바꾼 호출의 표시", () => {
+  const MARK = {
+    ko: "관리자가 0원으로 바꿈: ",
+    en: "Set to no cost by an admin: ",
+    ja: "管理者が0円に変更: ",
+  } as const;
+  for (const { name, catalog } of CATALOGS) {
+    test(`${name}: 세션 사용량의 줄은 같은 표시로 시작하고 모델·호출·토큰을 모두 싣는다`, () => {
+      const line = catalog["session.usage.adminZeroed"];
+      expect(line.startsWith(MARK[name])).toBe(true);
+      for (const part of ["{models}", "{count}", "{tokens}"]) {
+        expect(line).toContain(part);
+      }
+    });
+  }
+});

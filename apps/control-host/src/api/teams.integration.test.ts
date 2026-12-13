@@ -174,6 +174,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
 
   let workspaceId = "";
   let owner = "";
+  let ownerId = "";
   let admin = "";
   let member = "";
   let memberId = "";
@@ -205,7 +206,9 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       }),
     });
     expect(boot.status).toBe(201);
-    workspaceId = bootstrapResponseSchema.parse(await boot.json()).workspace.id;
+    const bootstrapped = bootstrapResponseSchema.parse(await boot.json());
+    workspaceId = bootstrapped.workspace.id;
+    ownerId = bootstrapped.user_id;
     owner = await login("owner@example.com");
     await addUser("admin@example.com", "admin");
     memberId = await addUser("member@example.com", "member");
@@ -283,9 +286,11 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       .where(eq(receipts.id, receipt_id ?? ""));
     expect(notice).toMatchObject({
       operation: "add_team_member",
+      status: "succeeded",
       targetRef: { user_id: memberId, workspace_id: workspaceId },
       result: { team_id: teamId, team_name: "research admins" },
     });
+    expect(notice?.actor).toMatchObject({ actor_user_id: ownerId });
 
     const detail = teamDetailSchema.parse(
       await (await send("GET", `/v1/teams/${teamId}`, admin)).json(),
@@ -353,6 +358,21 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       owner,
     );
     expect(removed.status).toBe(200);
+    const [leaving] = await db
+      .select()
+      .from(receipts)
+      .where(
+        eq(
+          receipts.id,
+          teamChangeResponseSchema.parse(await removed.json()).receipt_id ?? "",
+        ),
+      );
+    expect(leaving).toMatchObject({
+      operation: "remove_team_member",
+      status: "succeeded",
+      targetRef: { user_id: memberId, workspace_id: workspaceId },
+    });
+    expect(leaving?.actor).toMatchObject({ actor_user_id: ownerId });
     const refused = await editCard("v3");
     expect(refused.status).toBe(403);
     expect(await errorOf(refused)).toMatchObject({

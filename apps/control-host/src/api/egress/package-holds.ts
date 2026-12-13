@@ -1,7 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import { z } from "zod";
+import { listenerProblem } from "../listener-problem.ts";
 
 /**
  * Where the egress proxy reports a download its packages route refused for
@@ -48,19 +50,17 @@ export function routePackageHolds(
       : rest(request);
 }
 
-function problem(status: number, code: string, message: string): Response {
-  return Response.json({ error: { code, message } }, { status });
-}
-
 export function createPackageHoldHandler(deps: {
   record: PackageHoldRecorder;
   logger: StructuredLogger;
   token: string;
 }): (request: Request) => Promise<Response> {
   const expected = hashToken(`Bearer ${deps.token}`);
+  const problem = (status: number, code: ApiErrorCode, message: string) =>
+    listenerProblem(deps.logger, status, code, message);
   return async (request) => {
     if (request.method !== "POST") {
-      return problem(405, "METHOD_NOT_ALLOWED", "Only POST is served here");
+      return problem(405, "BAD_REQUEST", "Only POST is served here");
     }
     if (
       !timingSafeEqual(
@@ -82,11 +82,11 @@ export function createPackageHoldHandler(deps: {
     try {
       body = JSON.parse(text);
     } catch {
-      return problem(400, "VALIDATION_ERROR", "Body is not JSON");
+      return problem(400, "BAD_REQUEST", "Body is not JSON");
     }
     const parsed = reportSchema.safeParse(body);
     if (!parsed.success) {
-      return problem(400, "VALIDATION_ERROR", "Not a package hold report");
+      return problem(400, "BAD_REQUEST", "Not a package hold report");
     }
     const report = parsed.data;
     const what = {
@@ -109,7 +109,7 @@ export function createPackageHoldHandler(deps: {
         ...what,
         error: error instanceof Error ? error.message : String(error),
       });
-      return problem(503, "STORAGE_UNAVAILABLE", "Hold not recorded");
+      return problem(503, "BACKEND_UNAVAILABLE", "Hold not recorded");
     }
     return new Response(null, { status: 204 });
   };

@@ -46,7 +46,7 @@ describe("the limits the settings default to", () => {
 
   test("with other keys saved the same inputs get the same answers", async () => {
     expectFixedAnswers(
-      await answers({ pending_request_ttl_sec: 60, timed_park_enabled: true }),
+      await answers({ pending_request_ttl_sec: 60, queue_long_turn_sec: 120 }),
     );
   });
 

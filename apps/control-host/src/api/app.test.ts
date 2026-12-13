@@ -7,8 +7,13 @@ import {
   healthResponseSchema,
   postSessionMessageRequestSchema,
 } from "@werft-ai/contracts";
+import { RequestDeadlineExceededError } from "@werft-ai/db/pool";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import { InstallationConfigUnavailableError } from "@werft-ai/platform";
+import {
+  AuthorizationUndecidedError,
+  InstallationConfigUnavailableError,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import {
   INTERACTIVE_CONFIGURATION_ATTRIBUTE,
   STYLE_NONCE_SCRIPT,
@@ -457,92 +462,199 @@ describe("API authentication", () => {
         retryable: true,
       },
     });
-    expect(sink.records).toContainEqual(
-      expect.objectContaining({
-        level: "warn",
-        message: "Storage unavailable during API request",
-      }),
-    );
+    expect(
+      sink.records.find(
+        (r) => r.message === "Storage unavailable during API request",
+      ),
+    ).toMatchObject({
+      level: "warn",
+      // Without a storagePressure there are no counts on the line.
+      fields: {
+        method: "GET",
+        path: "/v1",
+        cause: "connection_lost",
+        sqlstate: null,
+      },
+    });
     expect(sink.records.some((record) => record.level === "error")).toBe(false);
   });
 
+  // Put into every error's text and parameters: none of it may reach the log.
+  const leak = "leak-marker-q7w2";
+  const pressure = () => ({
+    pool_waiting: 3,
+    pool_total: 8,
+    pool_idle: 0,
+    heartbeat_waiting: 5,
+  });
   test.each([
-    ["pg socket drop", new Error("Connection terminated unexpectedly")],
-    ["pg connect timeout", new Error("timeout expired")],
+    [
+      "pg socket drop",
+      new Error(`Connection terminated unexpectedly ${leak}`),
+      "connection_lost",
+      null,
+    ],
+    [
+      "pg connect timeout",
+      new Error(`timeout expired ${leak}`),
+      "pool_wait",
+      null,
+    ],
     [
       "pg-pool acquisition timeout on a saturated pool",
-      new Error("timeout exceeded when trying to connect"),
+      new Error(`timeout exceeded when trying to connect ${leak}`),
+      "pool_wait",
+      null,
     ],
     [
       "pg-pool timeout wrapping a socket error",
-      new Error("Connection terminated due to connection timeout", {
-        cause: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }),
+      new Error(`Connection terminated due to connection timeout ${leak}`, {
+        cause: Object.assign(new Error(`timeout ${leak}`), {
+          code: "ETIMEDOUT",
+        }),
       }),
+      "pool_wait",
+      null,
+    ],
+    [
+      "request deadline",
+      new RequestDeadlineExceededError(),
+      "request_deadline",
+      null,
     ],
     [
       "SQLSTATE 57P01",
-      Object.assign(new Error("terminating"), { code: "57P01" }),
+      Object.assign(new Error(`terminating ${leak}`), {
+        code: "57P01",
+        detail: leak,
+      }),
+      "sqlstate",
+      "57P01",
     ],
     [
       "SQLSTATE 53300 too many connections",
-      Object.assign(new Error("too many connections"), { code: "53300" }),
+      Object.assign(new Error(`too many connections ${leak}`), {
+        code: "53300",
+      }),
+      "sqlstate",
+      "53300",
     ],
     [
       "SQLSTATE 57014 statement_timeout cancel",
-      Object.assign(new Error("canceling statement due to statement timeout"), {
-        code: "57014",
-      }),
+      Object.assign(
+        new Error(`canceling statement due to statement timeout ${leak}`),
+        { code: "57014", where: leak },
+      ),
+      "sqlstate",
+      "57014",
     ],
     [
       "SQLSTATE 40P01 deadlock",
-      Object.assign(new Error("deadlock detected"), { code: "40P01" }),
+      Object.assign(new Error(`deadlock detected ${leak}`), { code: "40P01" }),
+      "sqlstate",
+      "40P01",
     ],
     [
       "SQLSTATE 55P03 lock_timeout",
-      Object.assign(new Error("canceling statement due to lock timeout"), {
-        code: "55P03",
-      }),
+      Object.assign(
+        new Error(`canceling statement due to lock timeout ${leak}`),
+        { code: "55P03" },
+      ),
+      "sqlstate",
+      "55P03",
     ],
     [
       "SQLSTATE 40001 serialization failure",
-      Object.assign(new Error("could not serialize access"), {
+      Object.assign(new Error(`could not serialize access ${leak}`), {
         code: "40001",
       }),
+      "sqlstate",
+      "40001",
     ],
-    ["pg client query_timeout", new Error("Query read timeout")],
+    [
+      "08006 connection failure",
+      Object.assign(new Error(`connection failure ${leak}`), {
+        code: "08006",
+      }),
+      "connection_lost",
+      "08006",
+    ],
+    [
+      "pg client query_timeout",
+      new Error(`Query read timeout ${leak}`),
+      "read_timeout",
+      null,
+    ],
     [
       "database host that stopped resolving",
-      Object.assign(new Error("getaddrinfo ENOTFOUND db"), {
+      Object.assign(new Error(`getaddrinfo ENOTFOUND ${leak}`), {
         code: "ENOTFOUND",
       }),
+      "connection_lost",
+      null,
     ],
     [
       "network that went down",
-      Object.assign(new Error("connect ENETDOWN"), { code: "ENETDOWN" }),
+      Object.assign(new Error(`connect ENETDOWN ${leak}`), {
+        code: "ENETDOWN",
+      }),
+      "connection_lost",
+      null,
+    ],
+    [
+      // Five capital letters like a SQLSTATE, but a socket code.
+      "broken pipe",
+      Object.assign(new Error(`write EPIPE ${leak}`), { code: "EPIPE" }),
+      "connection_lost",
+      null,
     ],
     [
       "statement queued behind an evicted client",
       new Error(
-        "Client has encountered a connection error and is not queryable",
+        `Client has encountered a connection error and is not queryable ${leak}`,
       ),
+      "connection_lost",
+      null,
     ],
     [
       "statement queued behind a closed client",
-      new Error("Client was closed and is not queryable"),
+      new Error(`Client was closed and is not queryable ${leak}`),
+      "connection_lost",
+      null,
     ],
-  ])("maps a %s during key lookup to 503", async (_name, failure) => {
-    const keyStore: ApiKeyStore = {
-      async find() {
-        throw new Error("Failed query", { cause: failure });
-      },
-    };
-    const app = createApiApp({ keyStore });
-    const response = await app.request("/v1", {
-      headers: { Authorization: "Bearer csp_any" },
-    });
-    expect(response.status).toBe(503);
-    expect(response.headers.get("Retry-After")).toBe("1");
-  });
+  ])(
+    "maps a %s during key lookup to 503",
+    async (_name, failure, cause, sqlstate) => {
+      const { logger, sink } = loggerWithMemory();
+      const keyStore: ApiKeyStore = {
+        async find() {
+          throw new Error(`Failed query: select $1 params: ${leak}`, {
+            cause: failure,
+          });
+        },
+      };
+      const app = createApiApp({ keyStore, logger, storagePressure: pressure });
+      const response = await app.request("/v1", {
+        headers: { Authorization: "Bearer csp_any" },
+      });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe("1");
+      const line = sink.records.find(
+        (r) => r.message === "Storage unavailable during API request",
+      );
+      expect(line?.fields).toEqual({
+        method: "GET",
+        path: "/v1",
+        cause,
+        sqlstate,
+        pool_waiting: 3,
+        pool_total: 8,
+        pool_idle: 0,
+        heartbeat_waiting: 5,
+      });
+      expect(JSON.stringify(sink.records)).not.toContain(leak);
+    },
+  );
 
   test("keeps 500 for a key lookup failure that is not a storage outage", async () => {
     const { logger, sink } = loggerWithMemory();
@@ -718,9 +830,7 @@ describe("API validation and errors", () => {
     const app = createApiApp({
       registerRoutes(router) {
         router.get("/blocked", () => {
-          throw new InstallationConfigUnavailableError(
-            "queued_input_limit_per_session",
-          );
+          throw new InstallationConfigUnavailableError("storage_limit_bytes");
         });
         router.get("/stale", () => {
           throw new InstallationConfigUnavailableError(null);
@@ -736,7 +846,7 @@ describe("API validation and errors", () => {
       code: "BACKEND_UNAVAILABLE",
       retryable: true,
     });
-    expect(error.message).toContain("queued_input_limit_per_session");
+    expect(error.message).toContain("storage_limit_bytes");
     const stale = await app.request("/v1/stale", {
       headers: { Authorization: bearerFor("local-owner") },
     });
@@ -744,6 +854,68 @@ describe("API validation and errors", () => {
     expect(apiErrorResponseSchema.parse(await stale.json()).error.message).toBe(
       "the installation settings could not be read",
     );
+  });
+
+  test("an unwrapped AuthorizationUndecidedError answers the storage 503 and logs the storage warning", async () => {
+    const { logger, sink } = loggerWithMemory();
+    const app = createApiApp({
+      logger,
+      registerRoutes(router) {
+        router.get("/undecided", () => {
+          throw new AuthorizationUndecidedError(
+            Object.assign(new Error("terminating connection"), {
+              code: "57P01",
+            }),
+          );
+        });
+      },
+    });
+    const response = await app.request("/v1/undecided", {
+      headers: { Authorization: bearerFor("local-owner") },
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("1");
+    expect(apiErrorResponseSchema.parse(await response.json())).toMatchObject({
+      error: {
+        code: "BACKEND_UNAVAILABLE",
+        message: "Storage is unavailable, retry later",
+        retryable: true,
+      },
+    });
+    expect(
+      sink.records.find(
+        (r) => r.message === "Storage unavailable during API request",
+      ),
+    ).toMatchObject({
+      level: "warn",
+      fields: {
+        method: "GET",
+        path: "/v1/undecided",
+        cause: "sqlstate",
+        sqlstate: "57P01",
+      },
+    });
+  });
+
+  test("a service refusal with no storage cause logs no storage warning", async () => {
+    const { logger, sink } = loggerWithMemory();
+    const app = createApiApp({
+      logger,
+      registerRoutes(router) {
+        router.get("/refused", () => {
+          throw new SessionServiceError("NOT_FOUND", "gone");
+        });
+      },
+    });
+    const response = await app.request("/v1/refused", {
+      headers: { Authorization: bearerFor("local-owner") },
+    });
+    expect(response.status).toBe(404);
+    expect(
+      sink.records.some(
+        (r) => r.message === "Storage unavailable during API request",
+      ),
+    ).toBe(false);
   });
 
   test("validates responses before serializing them", async () => {
