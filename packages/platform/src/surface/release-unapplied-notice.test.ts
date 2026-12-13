@@ -24,6 +24,6 @@ test("every reason has its own words in each language", () => {
     const texts = RELEASE_UNAPPLIED_REASONS.map((reason) =>
       releaseUnappliedNoticeText(locale, "Reviewer", reason),
     );
-    expect(new Set(texts).size).toBe(6);
+    expect(new Set(texts).size).toBe(RELEASE_UNAPPLIED_REASONS.length);
   }
 });
