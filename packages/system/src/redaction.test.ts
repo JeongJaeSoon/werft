@@ -70,7 +70,7 @@ describe("masking", () => {
     // after the underscore.
     for (const fake of secretShapes()) {
       if (fake.shape === "github_fine_grained") continue;
-      for (const lead of ["ab", "9"]) {
+      for (const lead of ["ab", "9", "Q"]) {
         if (sanitizeText(`${lead}${fake.value}`) !== `${lead}${fake.value}`) {
           masked.push(`${fake.shape} after ${lead}`);
         }
@@ -102,7 +102,7 @@ describe("masking", () => {
     const masked: string[] = [];
     for (const fake of secretShapes()) {
       if (fake.shape !== "aws_access_key") continue;
-      for (const tail of ["ab", "9"]) {
+      for (const tail of ["ab", "9", "Q"]) {
         if (sanitizeText(`${fake.value}${tail}`) !== `${fake.value}${tail}`) {
           masked.push(`${fake.shape} before ${tail}`);
         }
@@ -142,6 +142,18 @@ describe("masking", () => {
         `got x_${name}: ${REDACTED}`,
       );
     }
+  });
+
+  test("a sensitive name or Bearer glued to letters or digits is part of a word, its value stays", () => {
+    const word = crypto.randomUUID();
+    const said: string[] = [];
+    for (const lead of ["ab", "9", "Q"]) {
+      for (const name of ["token", "secret", "password", "api_key"]) {
+        said.push(`${lead}${name}=${word} next`, `${lead}${name}: ${word}`);
+      }
+      said.push(`${lead}Bearer ${word}`);
+    }
+    expect(said.map((text) => sanitizeText(text))).toEqual(said);
   });
 
   test("reads a long input once, whatever it is made of", () => {
