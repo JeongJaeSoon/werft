@@ -1304,7 +1304,7 @@ export function createWorkerGateway(deps: {
         ? []
         : recordedOf(unlimited)),
       ...legacyConfigsFromRow(binding.legacyRuntimeConfigs).map((config) =>
-        servedLegacyConfig(config, providerToken),
+        servedLegacyConfig(config, providerToken, mcpToken),
       ),
     ];
     // Every config a claim offers for the session's servers `mcp`; `running`
