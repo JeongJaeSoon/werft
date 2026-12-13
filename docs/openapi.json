@@ -49792,6 +49792,12 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "unlistened_dropped": {
+                  "default": 0,
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -49801,7 +49807,8 @@
                 "m1_judgments_per_hour",
                 "judgments",
                 "speak",
-                "reasons"
+                "reasons",
+                "unlistened_dropped"
               ],
               "additionalProperties": false
             }

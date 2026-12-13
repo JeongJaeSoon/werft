@@ -1941,13 +1941,13 @@ const conversationTurns = createConversationRuntimeTurns({
   ...(conversationTurnNotifier === undefined
     ? {}
     : { wakeup: conversationTurnNotifier }),
-  // A turn's calls end at its runtime's lease's end, however late this runs.
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
       turnId: turn.turn_id,
       until: new Date(turn.lease_expires_at),
     }),
   topicSessions: topicSessionChecks,
+  logger,
 });
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({
