@@ -493,6 +493,65 @@ describe("a checkpoint copied for a fork", () => {
     );
   });
 
+  test("every pass gets further: it copies only what the fork's place lacks, and reads no copy before all are there", async () => {
+    const source = await sourceSession();
+    const { fork, objects } = source;
+    const queue = forkQueue(fork);
+    const prefix = sessionObjectPrefix(fork.id);
+    const copied: string[] = [];
+    const read: string[] = [];
+    let clock = 0;
+    // Each pass as the process it is: a copier of its own, with time for one
+    // object.
+    const pass = () => {
+      clock = 0;
+      return createSessionForkCopier({
+        codecs,
+        digestParts,
+        now: () => {
+          clock += 1_000;
+          return clock;
+        },
+        objects: {
+          ...objects,
+          async copy(from, toKey) {
+            copied.push(toKey);
+            return objects.copy?.(from, toKey);
+          },
+          async head(key, version) {
+            if (key.startsWith(prefix)) read.push(key);
+            return objects.head(key, version);
+          },
+        },
+        store: queue.store,
+      }).pass({ budgetMs: 1_500 });
+    };
+
+    const statuses: string[] = [];
+    while (statuses.at(-1) !== "copied" && statuses.length < 20) {
+      const before = copied.length;
+      const readBefore = read.length;
+      statuses.push((await pass())?.outcome.status ?? "none");
+      if (statuses.at(-1) === "pending") {
+        expect(copied.length).toBe(before + 1);
+        expect(read.length).toBe(readBefore);
+      }
+    }
+
+    // Two transcript parts, the bundle, the untracked file and the output:
+    // one a pass, the last of which goes on to the manifest.
+    expect(statuses).toEqual([
+      "pending",
+      "pending",
+      "pending",
+      "pending",
+      "copied",
+    ]);
+    // Those five and the ignored-paths note, each copied once.
+    expect(new Set(copied).size).toBe(copied.length);
+    expect(copied.length).toBe(6);
+  });
+
   test("a second pass on a fork already copied answers the same checkpoint", async () => {
     const source = await sourceSession();
     const first = await copied(source);

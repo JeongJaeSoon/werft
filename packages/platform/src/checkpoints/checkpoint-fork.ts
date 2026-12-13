@@ -43,6 +43,9 @@ export const FORK_REVISION = 1;
 // directory no worker is handed.
 const FORK_DIRECTORY = `checkpoints/${String(FORK_REVISION).padStart(10, "0")}/fork/`;
 
+// Object store requests in flight for one fork: copies, reads and holds.
+const COPIES_AT_ONCE = 32;
+
 /**
  * The id of the session a fork opens: the same for the same owner and
  * request key, so asking twice names one session and one place for its
@@ -162,7 +165,9 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     if (loose !== undefined) {
       return failed("source_damaged", `${loose.key} names no version`);
     }
-    await inBatches(refs, 32, (ref) => hold(ref.key, ref.version as string));
+    await inBatches(refs, COPIES_AT_ONCE, (ref) =>
+      hold(ref.key, ref.version as string),
+    );
     await hold(stored.ref, stored.version);
     const prefix = sessionObjectPrefix(fork.id);
     const checkpoint: ForkedCheckpoint = {
@@ -214,8 +219,13 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
         `${source.manifestRef} is not a checkpoint of session ${source.sessionId}`,
       );
     }
-    const written = await storedManifest(target);
-    if (written !== undefined) return settle(fork, written);
+    // What earlier passes left. Read from the store each time, since a pass
+    // is a process of its own and keeps nothing for the next.
+    const left = new Set(await objects.list(sessionObjectPrefix(fork.id)));
+    if (left.has(target)) {
+      const written = await storedManifest(target);
+      if (written !== undefined) return settle(fork, written);
+    }
 
     const bytes = await objects.get(source.manifestRef, source.manifestVersion);
     if (bytes === undefined) {
@@ -229,10 +239,17 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
         `${source.manifestRef} is not the manifest the source pointer recorded`,
       );
     }
-    const copies = new Map<string, { key: string; version: string }>();
+    type Wanted = {
+      key: string;
+      ref: ObjectRef;
+      token: string;
+      version: string;
+    };
+    const wanted = new Map<string, Wanted>();
+    const claims = new Map<string, number>();
     for (const ref of everyRef(manifest)) {
       const token = JSON.stringify([ref.key, ref.version]);
-      if (copies.has(token)) continue;
+      if (wanted.has(token)) continue;
       const key = forkedKey(source.sessionId, fork.id, ref.key);
       if (key === undefined || ref.version === undefined) {
         return failed(
@@ -240,28 +257,55 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
           `${ref.key} is not a versioned object of session ${source.sessionId}`,
         );
       }
-      if (now() > deadline) return { status: "pending" };
-      // An earlier pass may have copied it: the bytes are the source
-      // version's either way, so any copy of the right size is taken.
-      const found = await objects.head(key);
-      const version =
-        found?.version !== undefined && found.bytes === ref.bytes
-          ? found.version
-          : await copyObject(
-              { bytes: ref.bytes, key: ref.key, version: ref.version },
-              key,
-            );
-      if (version === undefined) {
-        return failed("source_missing", `${ref.key} is gone`);
-      }
-      copies.set(token, { key, version });
+      wanted.set(token, { key, ref, token, version: ref.version });
+      claims.set(key, (claims.get(key) ?? 0) + 1);
+    }
+    const copies = new Map<string, { key: string; version: string }>();
+    const seen: { gone?: string; late: boolean } = { late: false };
+    const copyOf = async ({ key, ref, token, version }: Wanted) => {
+      const made = await copyObject(
+        { bytes: ref.bytes, key: ref.key, version },
+        key,
+      );
+      if (made === undefined) seen.gone = ref.key;
+      else copies.set(token, { key, version: made });
+    };
+    // What is not there yet, for as long as the pass has. A key two source
+    // versions share is copied every time: its copy there may be the other's.
+    await inBatches([...wanted.values()], COPIES_AT_ONCE, async (want) => {
+      if (left.has(want.key) && claims.get(want.key) === 1) return;
+      seen.late ||= now() > deadline;
+      if (!seen.late) await copyOf(want);
+    });
+    if (seen.gone !== undefined) {
+      return failed("source_missing", `${seen.gone} is gone`);
+    }
+    if (seen.late) return { status: "pending" };
+    // Every object is there: the versions of the copies earlier passes made.
+    // Not cut by the pass's time, which would start it over each pass; what
+    // one manifest may name bounds it. The bytes are the source version's
+    // whoever copied them, so any copy of the right size is taken.
+    await inBatches(
+      [...wanted.values()].filter((want) => !copies.has(want.token)),
+      COPIES_AT_ONCE,
+      async (want) => {
+        const found = await objects.head(want.key);
+        if (found?.version !== undefined && found.bytes === want.ref.bytes) {
+          copies.set(want.token, { key: want.key, version: found.version });
+        } else {
+          await copyOf(want);
+        }
+      },
+    );
+    if (seen.gone !== undefined) {
+      return failed("source_missing", `${seen.gone} is gone`);
     }
     // Beside the manifest and named by no version: what .gitignore kept out.
     const ignored = ignoredPathsKey(source.manifestRef);
     const ignoredHead = await objects.head(ignored);
     if (
       ignoredHead?.version !== undefined &&
-      (await objects.head(ignoredPathsKey(target))) === undefined
+      !left.has(ignoredPathsKey(target))
     ) {
       await copyObject(
         {

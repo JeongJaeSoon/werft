@@ -119,8 +119,10 @@ serviceAccounts:
   # The reconciler copies the checkpoint of a session being forked inside the
   # object store. With secrets.objectStoreKeys false, give it a role that may
   # read object versions, write objects and place a legal hold on the bucket:
-  # s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectLegalHold.
-  # It needs no delete and lifts no hold; the checkpoint GC does both.
+  # s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectLegalHold on
+  # its objects and s3:ListBucket on the bucket (without it S3 answers 403,
+  # not 404, for an object not copied yet). It needs no delete and lifts no
+  # hold; the checkpoint GC does both.
   reconciler:
     annotations: {}
 
