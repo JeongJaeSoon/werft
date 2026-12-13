@@ -1,34 +1,29 @@
 ---
 title: "지시문과 설명"
-description: 이름·설명과 저장소의 CLAUDE.md·AGENTS.md의 차이, 에이전트에게 일하는 방식을 알려 주는 법, 카드 필드, version이 쌓이는 방식, 지금 모델이 실제로 읽는 지시
+description: 에이전트의 저장소 지시 파일(AGENTS.md·CLAUDE.md), 응답 언어 고정, 카드 필드, 시스템 프롬프트 반영과 버전 갱신 방법을 설명합니다.
 ---
 
-에이전트에는 사람이 보는 값과 실행에 쓰이는 값이 따로 있다.
+이 페이지에서는 에이전트 관리자가 저장소 지시 파일로 역할과 규칙을 작성하고, 카드의 모델·응답 언어·도구 정책을 release에 반영하는 방법을 설명한다.
 
-| 값 | 자리 | 바꾸면 | 모델이 읽나 |
+| 항목 | 위치 | 변경 시 반영 | 모델 전달 |
 | --- | --- | --- | --- |
-| 이름(`name`)·설명(`description`) | 에이전트 행 | 바로 바뀐다. version·release가 생기지 않는다 | 읽지 않는다 |
-| 카드 필드(모델, 도구 등) | 카드 | 새 version이 생긴다. 그 version의 release로 시작한 세션부터 쓰인다 | 모델과 도구가 정해진다. 글은 읽지 않는다 |
-| 저장소의 `AGENTS.md`·`CLAUDE.md` | 저장소 | 커밋하면 바뀐다. 새 version·release가 필요 없다 | 읽는다 |
-
-이름과 설명은 목록과 상세 화면에서 에이전트를 알아보게 하는 값이다. 모델에는 전달되지 않는다. 에이전트가 어떻게 일할지는 저장소의 `AGENTS.md`나 `CLAUDE.md`에 적는다.
+| `name`·`description` | 에이전트 행 | 즉시 반영 (version·release 없음) | 미전달 |
+| 카드 필드 | 카드 | 새 version·release 생성 후 새 세션부터 | 설정값만 반영 |
+| `AGENTS.md`·`CLAUDE.md` | 저장소 루트 | 커밋하면 새 세션부터 (release 불필요) | 시스템 프롬프트 |
 
 ## 일하는 방식은 저장소 파일에 적는다
 
-에이전트에게 일하는 방식, 답하는 말투, 지켜야 할 규칙을 알려 주는 방법은 하나다. 세션이 일하는 저장소의 루트에 `AGENTS.md`(없으면 `CLAUDE.md`)를 두는 것이다. 카드에는 그런 글을 넣는 칸이 없다.
+에이전트의 역할, 말투, 작업 규칙은 카드가 아니라 작업 저장소 루트의 `AGENTS.md`(없으면 `CLAUDE.md`)에 적는다.
 
-- 파일은 저장소에 커밋한다. 세션이 시작될 때 커밋된 내용을 읽으므로, 파일을 고치면 새 세션부터 바뀐다. version이나 release를 만들 필요가 없다.
-- release는 저장소가 있는 세션에서 이 파일을 읽도록 고정한다(`project_settings.claude_md: true`). 저장소가 없는 세션에는 읽을 파일이 없다.
-- 세션은 시작한 저장소의 파일을 읽는다. 저장소가 다른 에이전트가 같은 파일을 공유한다.
-- 대화 판단(채널 글에 에이전트가 끼어들지 정하는 판단)은 저장소를 읽지 않는다. release를 만들 때 release 저장소의 branch가 가리키는 커밋에서 세션과 같은 규칙으로 이 파일을 한 번 읽어 release에 저장하고, 판단은 그 저장본의 앞 4KB만 쓴다. 파일을 고치면 다음 release부터 판단에 반영된다. 세션은 지금처럼 파일 전체(64KiB까지)를 읽는다. 저장소가 없는 에이전트의 판단에는 지침이 없다.
+1. 저장소 루트에 `AGENTS.md` 또는 `CLAUDE.md`를 작성해 커밋한다.
+2. 새 세션은 시작할 때 커밋된 파일 전체(최대 64 KiB)를 읽는다(release가 `project_settings.claude_md: true`로 고정). 체크포인트에서 복원된 세션도 복원 시점의 세션 브랜치 끝 커밋에서 지침 파일을 다시 읽어 적용하며, 가져오지 못하면 체크포인트 지침으로 이어 간다.
+3. Slack 채널 대화 판단(끼어들지 판정)은 저장소를 직접 읽지 않고 release 생성 시점에 저장한 앞 4 KB만 쓰므로, 판단에 반영하려면 새 release를 만든다.
 
-### 쓰는 법
+같은 저장소를 쓰는 에이전트는 같은 지침 파일을 공유하며, 저장소가 없는 세션과 에이전트에는 저장소 지침이 없다.
 
-에이전트의 역할은 만든 사람이 정한다. 플랫폼은 역할이나 성격을 정하는 문장을 넣지 않고, 플랫폼만 아는 사실만 전한다. 그 내용은 [지금 모델이 읽는 것](#지금-모델이-읽는-것)에 있다.
+### 지시 작성 원칙
 
-- 연차나 과장된 수식을 쓰지 않는다. "30년 차 최고의 시니어 개발자" 같은 말은 무슨 일을 맡는지 알려 주지 않는다.
-- 담당 범위는 한 줄로 쓴다.
-- 허용할 행동은 구체적인 동사로 쓰고 이유를 붙인다. 이유가 있으면 적어 두지 않은 상황에서도 같은 기준으로 판단할 수 있다.
+플랫폼은 역할·성격 문장을 넣지 않고 플랫폼 사실만 전한다([모델이 읽는 시스템 프롬프트](#모델이-읽는-시스템-프롬프트)). 과장 수식("30년 차 최고의 시니어 개발자")은 피하고, 담당 범위는 한 줄로, 허용·금지 행동은 구체적인 동사와 이유로 쓴다.
 
 ```text
 결제 장애 분석을 맡는다.
@@ -36,57 +31,42 @@ description: 이름·설명과 저장소의 CLAUDE.md·AGENTS.md의 차이, 에�
 변경은 담당 팀이 검토하므로 코드는 고치지 않는다.
 ```
 
-### 이전 카드의 값
-
-예전 카드에는 "역할"(`role`)과 "지시 사항"(`instructions`) 칸, 그 뒤에는 "에이전트 지시문"(`agent_instructions`) 칸이 있었다. 앞의 두 값은 모델에 전달된 적이 없고, 에이전트 지시문 칸은 없앴다.
-
-- 새로 만드는 카드는 이 값들을 보내지 않는다. 이미 저장된 version의 값은 그대로 남지만 화면에 보이지 않고 실행에도 쓰이지 않는다.
-- 옛 클라이언트가 `agent_instructions`를 보내도 요청은 거절되지 않는다. 그 키는 버려지고 저장되지 않는다.
-- 이전에 에이전트 지시문에 적어 둔 내용을 계속 쓰려면 저장소의 `AGENTS.md`나 `CLAUDE.md`로 옮긴다.
-
 ## 카드 필드
 
 | 필드 | 필수 | 내용 |
 | --- | --- | --- |
-| `model` | 예 | 모델 이름. release를 만들 때 고른 연결의 모델 목록에 있어야 한다 |
-| `capabilities.mcp` | 예 | 없어진 설치 카탈로그 MCP의 칸이다. `null`로 두며, 서버를 적은 새 버전·release는 거절된다. MCP 서버는 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)로 등록하면 모든 에이전트가 기본으로 쓰고, 에이전트의 접근 탭에서 끈다 |
+| `model` | 예 | release 연결의 모델 목록에 있는 모델 이름 |
+| `capabilities.mcp` | 예 | `null` 고정 (서버를 적으면 거절) |
 | `capabilities.tool_policy` | | `per_tool`에 MCP 도구별 `allow`·`ask`·`deny` |
-| `capabilities.credential_refs` | | 쓸 자격 증명의 이름(값이 아니다). [권한](/agents/permissions) |
-| `language` | | 답변 언어: `follow-user`(기본, 사용자 언어를 따른다), `ko`, `en`, `ja`. 생략하면 `follow-user`다. `ko`·`en`·`ja`는 사용자가 다른 언어로 써도 그 언어로 답하게 하며, 새 릴리스부터 적용되고 이미 시작한 세션은 그대로다 |
-| `rules` | | `{id, text, source}` 목록. `source`는 `user` 또는 `correction` |
-| `role`·`instructions` | | 이전 카드의 값. 모델에 전달되지 않는다. 새 카드에는 보내지 않는다 |
+| `capabilities.credential_refs` | | 쓸 자격 증명 이름 목록 (값 아님, [권한](/agents/permissions)) |
+| `language` | | 답변 언어: `follow-user`(기본), `ko`, `en`, `ja` |
+| `rules` | | `{id, text, source}` 목록 (`source`: `user`·`correction`, 모델 미전달) |
 
-이름(1자부터 120자까지)과 설명(2,000자까지)은 카드가 아니라 에이전트의 필드다. `POST /v1/agents`와 `PATCH /v1/agents/{id}`에 `name`·`description`으로 보낸다.
+- **이름·설명**: `name`(1~120자)·`description`(0~2,000자)은 카드가 아닌 에이전트 필드로 `POST /v1/agents`·`PATCH /v1/agents/{id}`에 보낸다.
+- **응답 언어**: 생략 시 `follow-user`(사용자 언어 따름). `ko`·`en`·`ja`는 Claude Agent SDK `settings.language`로 전달되어(시스템 프롬프트 미포함) 새 release부터 해당 언어로 고정한다.
+- **도구·MCP**: release가 런타임 내장 도구 전부를 고정한다([권한](/agents/permissions)). MCP 서버와 도구 권한은 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)에서 관리하고 접근 탭에서 끈다.
+- **호환 키**: `role`, `instructions`, `agent_instructions`(미저장), `capabilities.tools`, `tool_policy.default`, `tool_policy.per_tool` 내장 도구, 비었거나 내장 도구만 든 `capabilities.forbidden`은 무시된다. `capabilities.forbidden`에 MCP 도구가 있으면 `400`이다.
 
-## 내장 도구
+## 모델이 읽는 시스템 프롬프트
 
-카드는 내장 도구를 고르지 않는다. release는 연결의 런타임이 가진 내장 도구 전부를 고정하고, 무엇을 사람에게 묻는지는 권한 모드와 플랫폼에 들어 있는 작업 공간 규칙이 정한다([권한](/agents/permissions)).
+워커가 시스템 프롬프트에 덧붙이는 지시는 두 가지뿐이다.
 
-- 예전 카드 형식의 `capabilities.tools`, 내장 도구 이름이 든 `tool_policy.per_tool` 항목, `tool_policy.default`는 오류 없이 받되 저장하지 않는다. MCP 도구 항목만 남는다.
-- 없앤 `capabilities.forbidden`은 빈 목록이나 내장 도구 이름만 든 목록이면 오류 없이 받고 저장하지 않는다. MCP 도구 이름이 하나라도 있으면 요청이 400으로 거절된다. 이 칸은 아무것도 막지 않았으므로, MCP 도구는 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)의 도구 권한에서 막는다. 이미 저장된 version의 값은 그대로 남지만 읽을 때 빠진다.
+1. 저장소 없는 세션: `out/`이 체크포인트 성과물 디렉터리라는 사실 한 줄(작업 공간 루트에 `AGENTS.md`와 링크 `CLAUDE.md`로 놓고 `.git/info/exclude`에 등록, 기존 파일 미덮어쓰기).
+2. 저장소 루트의 커밋된 `AGENTS.md`(없으면 `CLAUDE.md`; 링크나 `@AGENTS.md` 한 줄이면 1회만 읽음).
 
-
-## 지금 모델이 읽는 것
-
-worker가 모델의 시스템 프롬프트에 덧붙이는 지시는 이 순서다.
-
-1. 저장소 없는 세션이면, `out/`이 체크포인트가 성과물로 모으는 디렉터리라는 사실 한 줄.
-2. 저장소 루트의 `AGENTS.md`. 없으면 `CLAUDE.md`. 커밋된 내용을 읽는다. `CLAUDE.md`가 `AGENTS.md`로 가는 링크이거나 `@AGENTS.md` 한 줄이면 한 번만 읽는다.
-
-1번의 글은 작업 공간 루트에도 `AGENTS.md`로 놓이고, `CLAUDE.md`는 그 파일로 가는 링크다. 둘 다 `.git/info/exclude`에 올라가 커밋에 섞이지 않는다. 저장소가 `AGENTS.md`나 `CLAUDE.md`를 이미 가지고 있으면 덮어쓰지 않는다. 그때도 모델은 같은 글을 시스템 프롬프트로 받는다.
-
-플랫폼은 이 밖의 문단을 모델에 덧붙이지 않는다. 역할이나 행동을 정하는 문장은 플랫폼이 쓰지 않고, 사실만 전한다.
 <Callout type="warn">
-카드의 `role`·`instructions`·`rules`와 에이전트 이름·설명은 모델에 전달되지 않는다. 모델이 알아야 하는 것은 저장소의 `AGENTS.md`나 `CLAUDE.md`에 적는다. 카드의 `language`는 `ko`·`en`·`ja`일 때만 Claude Agent SDK의 언어 설정(`settings.language`)으로 전달되고, 시스템 프롬프트에는 들어가지 않는다. `follow-user`는 아무것도 전달하지 않는다.
+카드의 `role`·`instructions`·`rules`와 `name`·`description`은 모델에 전달되지 않는다. 모델 지시는 `AGENTS.md`·`CLAUDE.md`에 적는다.
 </Callout>
 
-## 고치기와 version
+## 카드 수정과 버전 반영
 
-카드를 보내면 `PATCH /v1/agents/{id}`가 새 version을 더한다. 이름이나 설명만 바꿀 때는 `name`·`description`만 보낸다. 이때는 version이 생기지 않는다. 이미 있는 version과 같은 카드를 보내면 아무것도 더하지 않는다. [만들기](/agents/create)의 `AID`와 `WEB`을 이어 쓴다.
+`PATCH /v1/agents/{id}`에 `name`·`description`만 보내면 버전과 release 없이 즉시 반영된다(`release.status: unchanged`). `card`를 보내면 새 version이 추가되고 release가 생성·즉시 활성화되며(`release.status: applied`, `activation_revision` 증가), 이후 직접 활성화할 때는 오른 `activation_revision`을 `expected_revision`으로 보낸다. 현재 활성 카드와 같으면 `unchanged`다. 콘솔 상세 설정의 **저장**도 같게 동작한다.
+
+[만들기](/agents/create)의 `AID`와 `WEB`을 이어 쓴다.
 
 ```bash
 curl -sS -X PATCH "$API/v1/agents/$AID" "${WEB[@]}" -d '{
-  "description": "저장소를 읽고 질문에 답한다",
+  "description": "Reads the repository and answers questions",
   "card": {
     "model": "claude-sonnet-5",
     "language": "en",
@@ -101,9 +81,7 @@ curl -sS -X PATCH "$API/v1/agents/$AID" "${WEB[@]}" -d '{
 {"version_no":2,"language":"en"}
 ```
 
-카드를 보낸 PATCH는 그 카드로 release를 만들어 바로 활성화한다. 응답의 `release.status`는 `applied`이고 활성 release가 새 version의 것으로 바뀌며 `activation_revision`이 오른다. 그 뒤 직접 활성화하려면 오른 `activation_revision`을 `expected_revision`으로 보낸다. 보낸 카드가 지금 도는 것과 같거나 이름·설명만 바꾸면 `release.status`는 `unchanged`이고 release가 생기지 않는다. 웹 콘솔에서는 상세 설정의 "저장"이 같은 일을 한다.
-
 ## 다음 단계
 
-- [모델 연결](/run-server/self-hosting/model-connections): release가 고르는 연결과 그 모델 목록
-- [권한](/agents/permissions): 도구 권한과 에이전트 관리자
+- [모델 연결](/run-server/self-hosting/model-connections): release가 고르는 연결과 모델 목록
+- [권한](/agents/permissions): 도구 권한 모드, 워크스페이스 MCP 서버, 에이전트 관리자
