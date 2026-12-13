@@ -71,7 +71,7 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 | `message` | Yes | The input of the first turn. Up to 32,768 UTF-8 bytes |
 | `model` | | One of the models the release's connection offers. If omitted, the release card's model |
 | `title` | | The session's name. If omitted, derived from the first `message` ([Title](#title)) |
-| `agent_release_id` | Yes | The agent release the session runs ([Bind to a session](/agents/create#bind-to-a-session)). If its connection was disabled or the model left the connection's list, 409 `RELEASE_SPEC_UNAVAILABLE` |
+| `agent_release_id` | Yes | Names the agent, by any release of it. A session always runs the agent's settings as they are now (its active release). The session's detail shows the release it ran in `agent` (`release_label`, `release_version_no`, `release_is_active`). A preview is the exception and runs the release sent ([Bind to a session](/agents/create#bind-to-a-session)). If that release's connection was disabled or the model left the connection's list, 409 `RELEASE_SPEC_UNAVAILABLE` |
 
 The response is 201. The request is only accepted; read the result by fetching the turn ([Status and lifecycle](/sessions/lifecycle)).
 

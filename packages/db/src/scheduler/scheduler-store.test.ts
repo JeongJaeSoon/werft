@@ -419,12 +419,12 @@ describe("PostgresSchedulerStore", () => {
     expect(logSink.records).toContainEqual(
       expect.objectContaining({
         event: "control.result",
+        session_id: sessionId,
         fields: expect.objectContaining({
           control_id: controlId,
           operation: "terminate",
           outcome: "succeeded",
           reason_code: "execution_gone",
-          session_id: sessionId,
         }),
       }),
     );
