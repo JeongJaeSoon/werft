@@ -1,4 +1,7 @@
-import type { ReleaseUnappliedReason } from "@werft-ai/contracts";
+import {
+  RELEASE_UNAPPLIED_REASONS,
+  type ReleaseUnappliedReason,
+} from "@werft-ai/contracts";
 import { type ClaimCatalog, placementRefusal } from "@werft-ai/platform";
 import { and, asc, eq, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -22,14 +25,6 @@ import {
   type SessionSpecPin,
   sessionPinFromRelease,
 } from "./session-spec-pin.ts";
-
-export type ReleaseFollow =
-  | { outcome: "same" }
-  // The row as the pin left it.
-  | { outcome: "moved"; session: SessionRow }
-  | { outcome: "kept"; reason: ReleaseUnappliedReason };
-
-const SAME = { outcome: "same" } as const;
 
 const held = alias(agentReleases, "held_release");
 
@@ -96,17 +91,21 @@ function pinOnActive(
  * turn first in line carries on a parked one: that is the later part of a
  * turn the held release began, and its grants are for that release's tools.
  *
- * A release the session cannot run leaves it as it is (`kept`): it carries on
- * with the release it holds, and its thread is told once for that release.
- * Every boundary asks again, so the release applies at the first turn after
- * what held it back was put right.
+ * A release the session cannot run leaves it as it is: it carries on with the
+ * release it holds, and its thread is told once for that release. Every
+ * boundary asks again, so the release applies at the first turn after what
+ * held it back was put right.
+ *
+ * Gives the row as the pin left it, or null when the session keeps the
+ * release it holds.
  */
 export async function followActiveRelease(
   tx: Database,
   session: SessionRow,
-  input: { runnable: ClaimCatalog; now: Date },
-): Promise<ReleaseFollow> {
-  if (session.preview || session.agentReleaseId === null) return SAME;
+  runnable: ClaimCatalog,
+  now: Date,
+): Promise<SessionRow | null> {
+  if (session.preview || session.agentReleaseId === null) return null;
   const [active] = await tx
     .select({
       id: agentReleases.id,
@@ -124,7 +123,7 @@ export async function followActiveRelease(
       and(eq(held.id, session.agentReleaseId), ne(agentReleases.id, held.id)),
     )
     .limit(1);
-  if (active === undefined) return SAME;
+  if (active === undefined) return null;
   const [next] = await tx
     .select({ parked: turnContinuations.parkedTurnId })
     .from(turns)
@@ -132,9 +131,9 @@ export async function followActiveRelease(
     .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")))
     .orderBy(asc(turns.sequence))
     .limit(1);
-  if (next !== undefined && next.parked !== null) return SAME;
+  if (next !== undefined && next.parked !== null) return null;
 
-  const placed = pinOnActive(session, active, input.runnable);
+  const placed = pinOnActive(session, active, runnable);
   // The names the session itself holds, on the active release's card: what a
   // message to the session is refused for.
   const unbound =
@@ -160,7 +159,7 @@ export async function followActiveRelease(
         reason: judged,
       });
     }
-    return { outcome: "kept", reason: judged };
+    return null;
   }
   // The release, the four spec columns and the model in one statement
   // (`sessions_pin_required`), with the config the session ran until now
@@ -174,11 +173,11 @@ export async function followActiveRelease(
       legacyRuntimeConfigs: await earlierConfigs(tx, session.id),
       releaseUnappliedId: null,
       releaseUnappliedReason: null,
-      updatedAt: input.now,
+      updatedAt: now,
     })
     .where(eq(sessions.id, session.id))
     .returning();
-  if (moved === undefined) return SAME;
+  if (moved === undefined) return null;
   await recordEvent(tx, {
     sessionId: session.id,
     type: "system",
@@ -191,5 +190,50 @@ export async function followActiveRelease(
     turnRowId: null,
     now: await dbNow(tx),
   });
-  return { outcome: "moved", session: moved };
+  return moved;
+}
+
+/**
+ * Whether a worker asking for its next turn goes instead of being handed it.
+ * A worker runs the config its claim gave it, so it goes when this boundary
+ * pins the session to another release, and when the session already names
+ * another than the attempt claimed on: an earlier poll pinned it. The next
+ * claim runs the turn. A caller that sends no catalog follows nothing.
+ */
+export async function leavesForRelease(
+  tx: Database,
+  session: SessionRow,
+  attempt: { agentReleaseId: string | null },
+  runnable: ClaimCatalog | undefined,
+  now: Date,
+): Promise<boolean> {
+  if (runnable === undefined) return false;
+  return (
+    (await followActiveRelease(tx, session, runnable, now)) !== null ||
+    (attempt.agentReleaseId !== null &&
+      attempt.agentReleaseId !== session.agentReleaseId)
+  );
+}
+
+/**
+ * How the release a session holds stands against its agent's active one, as
+ * the session's response says it. The reason is of the release active now: one
+ * kept from a release activated before it says nothing of this one.
+ */
+export function releaseStanding(
+  session: Pick<SessionRow, "releaseUnappliedId" | "releaseUnappliedReason">,
+  release: { releaseId: string; activeReleaseId: string | null },
+): {
+  release_is_active: boolean;
+  release_unapplied_reason: ReleaseUnappliedReason | null;
+} {
+  return {
+    release_is_active: release.activeReleaseId === release.releaseId,
+    release_unapplied_reason:
+      session.releaseUnappliedId === release.activeReleaseId
+        ? (RELEASE_UNAPPLIED_REASONS.find(
+            (reason) => reason === session.releaseUnappliedReason,
+          ) ?? null)
+        : null,
+  };
 }
