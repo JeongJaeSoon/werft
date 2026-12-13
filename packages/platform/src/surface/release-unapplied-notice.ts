@@ -26,6 +26,8 @@ const WHY: Record<UserLocale, Record<ReleaseUnappliedReason, string>> = {
       "새 설정의 런타임 버전을 지금 worker 이미지가 싣지 않아요",
     credential_unbound:
       "새 설정이 쓰는 자격 증명이 에이전트에 연결되지 않았어요",
+    caller_limited:
+      "기다리는 메시지를 보낸 사람은 새 설정을 쓸 수 없게 제한돼 있어요",
     spec_unverified: "새 설정을 확인하지 못했어요",
   },
   ja: {
@@ -37,6 +39,8 @@ const WHY: Record<UserLocale, Record<ReleaseUnappliedReason, string>> = {
       "新しい設定のランタイムのバージョンが今の worker イメージに入っていません",
     credential_unbound:
       "新しい設定が使う認証情報がエージェントに紐づいていません",
+    caller_limited:
+      "待機中のメッセージの送信者は、新しい設定を使えないよう制限されています",
     spec_unverified: "新しい設定を確認できませんでした",
   },
   en: {
@@ -49,6 +53,8 @@ const WHY: Record<UserLocale, Record<ReleaseUnappliedReason, string>> = {
       "the worker images do not ship the runtime version of the new settings",
     credential_unbound:
       "a credential the new settings use is not bound to the agent",
+    caller_limited:
+      "a caller limit keeps who sent a waiting message from the new settings",
     spec_unverified: "the new settings could not be verified",
   },
 };

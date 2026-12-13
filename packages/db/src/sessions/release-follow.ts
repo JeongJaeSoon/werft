@@ -25,6 +25,7 @@ import {
   type SessionSpecPin,
   sessionPinFromRelease,
 } from "./session-spec-pin.ts";
+import { queuedTurnLimitedOn } from "./turn-caller-limit.ts";
 
 const held = alias(agentReleases, "held_release");
 
@@ -144,7 +145,16 @@ export async function followActiveRelease(
           releaseId: active.id,
           sessionId: session.id,
         });
-  const judged = unbound.length > 0 ? "credential_unbound" : placed;
+  // A turn already in line was let in against the release the session holds.
+  // While the active one reaches what a requester in line may not, the
+  // session keeps the release those turns were let in for.
+  const judged =
+    unbound.length > 0
+      ? "credential_unbound"
+      : typeof placed !== "string" &&
+          (await queuedTurnLimitedOn(tx, session.id, active.id))
+        ? "caller_limited"
+        : placed;
   if (typeof judged === "string") {
     // Once for the release: a boundary that meets it again, for this reason
     // or another, writes nothing and tells no one.

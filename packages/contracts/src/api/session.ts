@@ -513,6 +513,7 @@ export const RELEASE_UNAPPLIED_REASONS = [
   "model_removed",
   "runtime_unshipped",
   "credential_unbound",
+  "caller_limited",
   "spec_unverified",
 ] as const;
 export type ReleaseUnappliedReason = (typeof RELEASE_UNAPPLIED_REASONS)[number];

@@ -7783,7 +7783,7 @@ export interface components {
                 /** @default null */
                 release_is_active: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "spec_unverified") | null;
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -7934,7 +7934,7 @@ export interface components {
                 /** @default null */
                 release_is_active: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "spec_unverified") | null;
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;

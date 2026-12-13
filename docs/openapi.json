@@ -5339,6 +5339,7 @@
                           "model_removed",
                           "runtime_unshipped",
                           "credential_unbound",
+                          "caller_limited",
                           "spec_unverified"
                         ]
                       },
@@ -5926,6 +5927,7 @@
                           "model_removed",
                           "runtime_unshipped",
                           "credential_unbound",
+                          "caller_limited",
                           "spec_unverified"
                         ]
                       },

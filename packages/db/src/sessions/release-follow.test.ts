@@ -19,6 +19,7 @@ import {
   workerOf,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import { person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
   makeFixtureRelease,
@@ -899,5 +900,116 @@ describe("a session that cannot run its agent's active release", () => {
       reason: "model_removed",
     });
     expect((await poll(worker)).input?.message).toBe("first input");
+  });
+
+  test("keeps its release while a turn in line came from where a caller limit denies a tool the active release adds, is told once, and is pinned once no such turn waits", async () => {
+    const CHANNEL = "C0LIMITED";
+    // Caller limits are a workspace's: its admin's session of its agent.
+    const workspaceId = randomUUID();
+    const relA = await makeFixtureRelease(db, {
+      workspaceId,
+      spec: { tools: ["Read", "Edit"] },
+    });
+    const by = await person(db, workspaceId, "admin");
+    const uow = createPostgresSessionUnitOfWork(db);
+    const accepted = await uow.acceptInputAtomic({
+      limits: LIMITS,
+      principal: by,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      agentReleaseId: relA,
+      model: TEST_MODEL,
+      repository: "none",
+      message: "first input",
+    });
+    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+    const sessionId = accepted.response.session_id;
+    const send = async (message: string) => {
+      const appended = await uow.appendInputAtomic({
+        principal: by,
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        message,
+        limits: LIMITS,
+      });
+      if (appended.outcome !== "accepted") throw new Error(appended.outcome);
+    };
+    const thread = await fixtureSessionThread(db, sessionId);
+    const key = `release-unapplied:${thread.workspaceId}:${sessionId}`;
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    const [release] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, relA));
+    const agentId = release?.agentId ?? "";
+    await db
+      .insert(schema.agentUsage)
+      .values({ agentId, workspaceId })
+      .onConflictDoNothing();
+    await db.insert(schema.agentCallerLimits).values({
+      agentId,
+      workspaceId,
+      toolsDeny: ["Bash"],
+      targetKind: "channel",
+      channelId: CHANNEL,
+    });
+    /** An input let in from the limited channel: the release it met has no Bash. */
+    const sendFromLimited = async (message: string, sequence: number) => {
+      await send(message);
+      await db
+        .update(schema.turns)
+        .set({ callerChannel: CHANNEL })
+        .where(
+          sql`${schema.turns.sessionId} = ${sessionId} and ${schema.turns.sequence} = ${sequence}`,
+        );
+    };
+    const withBash = ["Read", "Edit", "Bash"];
+    const relB = await activated(
+      relA,
+      { tools: withBash },
+      { effectiveTools: { tools: withBash, mcp: [] } },
+    );
+    await send("from anyone");
+    await sendFromLimited("from the limited channel", 3);
+
+    // The limited turn is second in line: any turn waiting holds the pin.
+    expect((await poll(worker)).input?.message).toBe("from anyone");
+    expect(await pinned(sessionId)).toEqual({
+      release: relA,
+      model: "claude-sonnet-5",
+      unapplied: relB,
+      reason: "caller_limited",
+    });
+    expect(await told(sessionId)).toEqual([`${key}:${relB}:${thread.linkId}`]);
+
+    await finish(worker, "2");
+    const limited = await poll(worker);
+    expect(limited.input?.message).toBe("from the limited channel");
+    await finish(worker, "3");
+    await sendFromLimited("from the limited channel again", 4);
+    expect((await poll(worker)).input?.message).toBe(
+      "from the limited channel again",
+    );
+    // Run on the release they were let in for, none refused, told no more.
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "completed", release: relA },
+      { status: "completed", release: relA },
+      { status: "completed", release: relA },
+      { status: "running", release: relA },
+    ]);
+    expect(await told(sessionId)).toHaveLength(1);
+
+    await finish(worker, "4");
+    await send("from anyone, later");
+    expect(await poll(worker)).toMatchObject(DRAINING);
+    expect(await pinned(sessionId)).toEqual({
+      release: relB,
+      model: "claude-sonnet-5",
+      unapplied: null,
+      reason: null,
+    });
+    expect(await told(sessionId)).toHaveLength(1);
   });
 });
