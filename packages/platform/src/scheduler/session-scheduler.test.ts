@@ -2266,6 +2266,55 @@ describe("worker image per session", () => {
       expect(summary.replaced).toEqual([]);
       expect(read).toEqual([]);
     });
+
+    test("a worker no session has claimed yet is left on its image though the session's next launch takes another", async () => {
+      const { backend, ref, row, run, store } = await claimedOn("sha256:old", {
+        imageRuntime: current,
+      });
+      row.claimed = false;
+      backend.imageIds.set("worker:test", "sha256:new");
+      const ensured = backend.ensureCalls.length;
+      const summary = await run();
+      expect(summary.draining).toEqual([]);
+      expect(summary.replaced).toEqual([]);
+      expect(summary.launchesRetracted).toEqual([]);
+      expect(backend.terminateCalls).toEqual([]);
+      expect(backend.ensureCalls.slice(ensured)).toEqual([]);
+      expect(row.drainRequestedAt).toBeUndefined();
+      expect(row.image).toBe("sha256:old");
+      expect(store.executions.get(ref.executionId)?.observedState).toBe(
+        "running",
+      );
+    });
+
+    test("a pass that cannot pin the images drains no claimed worker, the one on the newest image included", async () => {
+      for (const { id, options, newer } of [
+        { id: "sha256:old", options: { imageRuntime: current }, newer: true },
+        { id: "sha256:worker:test", options: twoImages, newer: false },
+      ]) {
+        const { backend, ref, row, run, sessionId, store } = await claimedOn(
+          id,
+          options,
+        );
+        if (newer) backend.imageIds.set("worker:test", "sha256:new");
+        store.busySessions.add(sessionId);
+        backend.failResolveImage = true;
+        const resolved = backend.resolveCalls.length;
+        const summary = await run();
+        expect(backend.resolveCalls.length).toBeGreaterThan(resolved);
+        expect(summary.draining).toEqual([]);
+        expect(summary.replaced).toEqual([]);
+        expect(backend.terminateCalls).toEqual([]);
+        expect(row.drainRequestedAt).toBeUndefined();
+        expect(store.executions.get(ref.executionId)?.observedState).toBe(
+          "running",
+        );
+        // Idle, the same worker would go at once on a pass that pinned them.
+        store.busySessions.delete(sessionId);
+        expect((await run()).replaced).toEqual([]);
+        expect(backend.terminateCalls).toEqual([]);
+      }
+    });
   });
 });
 
