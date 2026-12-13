@@ -6,8 +6,34 @@ import {
   carryOperatorPrivateConnections,
   carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
+  judgedOnBeat,
   privateConnectionOutbound,
 } from "./connection-network.ts";
+
+describe("judgedOnBeat", () => {
+  test("holds the last judgment, and none after one that names no network or fails", async () => {
+    const answers: Array<() => Promise<unknown>> = [
+      async () => ({ network: "public" }),
+      async () => ({ problem: "unreachable" }),
+      async () => ({ network: "private" }),
+      async () => {
+        throw new Error("lookup failed");
+      },
+    ];
+    const asked: string[] = [];
+    const at = judgedOnBeat("http://seaweedfs:8333", async (endpoint) => {
+      asked.push(endpoint);
+      return (await (answers.shift() as () => Promise<never>)()) as never;
+    });
+    const seen = [at.network()];
+    for (let beat = 0; beat < 4; beat += 1) {
+      await at.judge();
+      seen.push(at.network());
+    }
+    expect(seen).toEqual([null, "public", null, "private", null]);
+    expect(new Set(asked)).toEqual(new Set(["http://seaweedfs:8333"]));
+  });
+});
 
 const resolving =
   (answers: Record<string, string[]>, asked: string[] = []) =>

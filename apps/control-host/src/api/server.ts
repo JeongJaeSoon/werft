@@ -344,9 +344,11 @@ import {
   createProxyAddressReader,
   databaseComponent,
   INSTALLATION_HOSTS_FIX,
+  type InstallationHostsWatch,
   inspectedByDeployment,
   installationHostNames,
   installationHostsBeat,
+  judgedOnBeat,
   leftOutReporter,
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
@@ -1272,6 +1274,21 @@ setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 // on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
+// The object store's own grant: its host judged on the hosts' beat, and left
+// off the installation's hosts it denies.
+const objectStoreAt = (() => {
+  if (checkpointStorage === "disabled") return undefined;
+  const except = checkpointObjectStoreHost(checkpointStorage);
+  const deny = (watch?: InstallationHostsWatch) =>
+    askInstallationHosts(watch, { except });
+  const at = judgedOnBeat(
+    checkpointStorage.endpoint ?? `https://${except}`,
+    connectionNetworkCheck(deny),
+  );
+  void at.judge();
+  setInterval(() => void at.judge(), 30_000).unref();
+  return { network: at.network, deny: () => deny() };
+})();
 // Where the database could not tell the hosts, a refusal says why.
 const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
@@ -2188,6 +2205,9 @@ const authorizerListener =
                     : {
                         objectStore:
                           checkpointObjectRouteSigner(checkpointStorage),
+                        ...(objectStoreAt === undefined
+                          ? {}
+                          : { objectStoreAt }),
                       }),
                   token: egressAuthorizer.token,
                 }),

@@ -78,17 +78,40 @@ export type ProxyReads = {
   privateMark: boolean;
   /** `registered-public-deny`: a deny list on a grant under the public rules. */
   publicDeny: boolean;
+  /**
+   * `registered-upstream-routes`: the marks on every credential route, not
+   * on the MCP, model and judgment routes alone. A proxy from before drops a
+   * mark anywhere else and holds the upstream to its own lists.
+   */
+  routes: boolean;
 };
 
 /** What a proxy's authorize said it keeps to, as the gateway reads it. */
 export function proxyReads(request: {
   registeredPrivateUpstream?: boolean | undefined;
   registeredPublicDeny?: boolean | undefined;
+  registeredUpstreamRoutes?: boolean | undefined;
 }): ProxyReads {
   return {
     privateMark: request.registeredPrivateUpstream === true,
     publicDeny: request.registeredPublicDeny === true,
+    routes: request.registeredUpstreamRoutes === true,
   };
+}
+
+/**
+ * The `public_https` mark on an upstream judged public, for a proxy that
+ * keeps to it on every route; plain http is never marked, and stays on the
+ * proxy's own lists.
+ */
+export function publicMarked(
+  upstream: EgressUpstream,
+  proxy: ProxyReads,
+): EgressUpstream {
+  if (!proxy.routes || URL.parse(upstream.url)?.protocol !== "https:") {
+    return upstream;
+  }
+  return { ...upstream, allow: "public_https" };
 }
 
 export type PrivateUpstreamRefusal =

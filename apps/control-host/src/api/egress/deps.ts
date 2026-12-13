@@ -70,6 +70,16 @@ export type EgressAuthorizerDeps = {
   /** Absent when the API runs without an object store: the route refuses. */
   objectStore?: ObjectRouteSigner;
   /**
+   * The object store's host as the installation judged it of late
+   * (`public`, `private`, or null with no judgment), and the installation's
+   * own hosts without it, null when they cannot all be told. Absent, its
+   * grants go unmarked and the proxy's own lists decide.
+   */
+  objectStoreAt?: {
+    network: () => "public" | "private" | null;
+    deny: () => Promise<readonly string[] | null>;
+  };
+  /**
    * The installation's own hosts as they are now, null when they cannot
    * all be told: what a private grant's deny list is made of. Absent, the
    * route answers 404 as an older API does and no grant says to ask.

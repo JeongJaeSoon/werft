@@ -6209,6 +6209,33 @@ describe("startCredentialProxy", () => {
         }
       });
 
+      test("an object store the API last judged public that now answers privately is refused as it connects, not dialled", async () => {
+        const up = upstream(() => new Response("reached"));
+        const { server, looked, lines } = marked(
+          () => {
+            // The API's judgment is a beat old: still public.
+            const granted = grantOf(`https://${REGISTERED}:${up.port}`, true);
+            return {
+              ...granted,
+              upstream: { ...granted.upstream, target: "/bucket/key" },
+            };
+          },
+          async () => ["10.0.0.5"],
+        );
+        const response = await fetch(
+          `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+          {
+            headers: {
+              authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+            },
+          },
+        );
+        expect(response.status).toBe(403);
+        expect(looked).toEqual([REGISTERED]);
+        expect(lines.join("\n")).toContain("10.0.0.5 is private, not public");
+        expect(up.seen).toEqual([]);
+      });
+
       test("every ask says the proxy reads the mark, and the built-in server ignores it", async () => {
         const GRANT = "signed-grant-for-one-exchange";
         const features: Array<string | null> = [];

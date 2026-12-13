@@ -23,6 +23,7 @@ import {
   EGRESS_PROVIDER_STATUS_HEADER,
   firstHeaderMsOf,
   proxyKeepsTo,
+  REGISTERED_UPSTREAM_ROUTES,
 } from "./headers.ts";
 import { problem, readAtMost, undecided } from "./http.ts";
 import { authorizeObjectStore } from "./object-store.ts";
@@ -379,7 +380,12 @@ export function createEgressAuthorizer(
       () => {
         switch (body.purpose) {
           case "object_store":
-            return authorizeObjectStore(deps, body.token, body);
+            return authorizeObjectStore(
+              deps,
+              body.token,
+              body,
+              proxyKeepsTo(request, REGISTERED_UPSTREAM_ROUTES),
+            );
           case "mcp":
             return deps.gateway.authorizeMcpEgress({
               ...body,
@@ -394,7 +400,17 @@ export function createEgressAuthorizer(
               ),
             });
           case "packages":
-            return deps.gateway.authorizePackagesEgress(body);
+            return deps.gateway.authorizePackagesEgress({
+              ...body,
+              registeredPublicDeny: proxyKeepsTo(
+                request,
+                "registered-public-deny",
+              ),
+              registeredUpstreamRoutes: proxyKeepsTo(
+                request,
+                REGISTERED_UPSTREAM_ROUTES,
+              ),
+            });
           case "judgment":
             return deps.gateway.authorizeJudgmentEgress({
               ...body,
@@ -405,6 +421,10 @@ export function createEgressAuthorizer(
               registeredPublicDeny: proxyKeepsTo(
                 request,
                 "registered-public-deny",
+              ),
+              registeredUpstreamRoutes: proxyKeepsTo(
+                request,
+                REGISTERED_UPSTREAM_ROUTES,
               ),
             });
           default:

@@ -241,6 +241,7 @@ import {
   proxyReads,
   publicDenied,
   publicDenyAsked,
+  publicMarked,
   registeredUpstream,
 } from "./private-upstream.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
@@ -1559,7 +1560,7 @@ export function createWorkerGateway(deps: {
     );
     if (judged && typeof out === "object") {
       const fenced = await publicDenied(out, asked);
-      if (typeof fenced === "object") return fenced;
+      if (typeof fenced === "object") return publicMarked(fenced, proxy);
       heldPublic(fenced, session);
     }
     if (typeof out !== "string") return out;
@@ -2582,6 +2583,10 @@ export function createWorkerGateway(deps: {
       /** Path and query below the registry; required for GitHub's. */
       path?: string | undefined;
       regrant?: boolean | undefined;
+      /** The proxy said it reads a deny list on a public grant. */
+      registeredPublicDeny?: boolean | undefined;
+      /** The proxy said it keeps to a mark on every route. */
+      registeredUpstreamRoutes?: boolean | undefined;
     }): Promise<EgressGrant> {
       const result = await authorizedEgress({
         token: request.token,
@@ -2643,15 +2648,35 @@ export function createWorkerGateway(deps: {
           { agent_id: packages.agentId, cause: packagesOffCause(packages) },
         );
       }
-      return {
-        session_id: result.sessionId,
-        attempt_id: result.attemptId,
-        upstream: {
+      const proxy = proxyReads(request);
+      // A public registry is held to the public rules by its own name, off
+      // the installation's own hosts, for a proxy that keeps to the mark.
+      let upstream = publicMarked(
+        {
           url: PUBLIC_PACKAGE_REGISTRIES[
             request.registry as keyof typeof PUBLIC_PACKAGE_REGISTRIES
           ],
           headers: [],
         },
+        proxy,
+      );
+      if (upstream.allow === "public_https") {
+        const fenced = await publicDenied(
+          upstream,
+          publicDenyAsked(proxy.publicDeny, deps.privateUpstream),
+        );
+        if (typeof fenced !== "object") {
+          heldPublic(fenced, {
+            sessionId: result.sessionId,
+            attemptId: result.attemptId,
+          });
+        }
+        upstream = fenced;
+      }
+      return {
+        session_id: result.sessionId,
+        attempt_id: result.attemptId,
+        upstream,
         ...((deps.packagesMinReleaseAgeDays ?? 0) > 0
           ? { min_release_age_days: deps.packagesMinReleaseAgeDays }
           : {}),
@@ -2667,6 +2692,8 @@ export function createWorkerGateway(deps: {
       registeredPrivateUpstream?: boolean | undefined;
       /** The proxy said it reads a deny list on a public grant. */
       registeredPublicDeny?: boolean | undefined;
+      /** The proxy said it keeps to a mark on every route. */
+      registeredUpstreamRoutes?: boolean | undefined;
     }): Promise<EgressGrant> {
       if (request.purpose === "provider") {
         // Before the fence, whose first call closes the claim's replay.
@@ -2791,6 +2818,8 @@ export function createWorkerGateway(deps: {
       registeredPrivateUpstream?: boolean | undefined;
       /** The proxy said it reads a deny list on a public grant. */
       registeredPublicDeny?: boolean | undefined;
+      /** The proxy said it keeps to a mark on every route. */
+      registeredUpstreamRoutes?: boolean | undefined;
     }): Promise<JudgmentEgressGrant> {
       const invalid = () =>
         new WorkerGatewayError(
@@ -2920,6 +2949,8 @@ export function createWorkerGateway(deps: {
       registeredPrivateUpstream?: boolean | undefined;
       /** The proxy said it reads a deny list on a public grant. */
       registeredPublicDeny?: boolean | undefined;
+      /** The proxy said it keeps to a mark on every route. */
+      registeredUpstreamRoutes?: boolean | undefined;
     }): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
       return authorizedMeteredEgress(
         request.token,

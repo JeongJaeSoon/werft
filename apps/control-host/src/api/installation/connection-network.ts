@@ -103,6 +103,27 @@ export function connectionNetworkCheck(
 }
 
 /**
+ * A wired host's network judged on a beat rather than on every grant (the
+ * object store's, asked for on every checkpoint request): what the last
+ * judgment said, null before one and while the last one could not tell. Its
+ * grants are held by the proxy to that network's rules as it connects, so a
+ * judgment gone stale refuses rather than opens.
+ */
+export function judgedOnBeat(
+  endpoint: string,
+  judge: (endpoint: string) => Promise<EndpointNetwork>,
+): { network: () => "public" | "private" | null; judge: () => Promise<void> } {
+  let network: "public" | "private" | null = null;
+  return {
+    network: () => network,
+    judge: async () => {
+      const judged = await judge(endpoint).catch(() => null);
+      network = judged !== null && "network" in judged ? judged.network : null;
+    },
+  };
+}
+
+/**
  * Requests control-host itself sends a connection registered as private
  * (its model list): plain http allowed, every address private and none the
  * installation's own, as the egress proxy holds the connection's calls.

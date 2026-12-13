@@ -93,8 +93,6 @@ export const settingsKo = {
   "settings.connections.authKind.api_key": "API 키",
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
-  "settings.connections.egressWarning":
-    "{host}는 egress 자격 증명 허용 목록에 없습니다. 저장은 되지만, 세션이 이 키로 나가려면 운영자가 EGRESS_CREDENTIAL_ALLOWLIST에 더해야 합니다.",
 
   "settings.connections.nav": "모델 연결",
   "settings.mcp.nav": "MCP 서버",
@@ -126,10 +124,6 @@ export const settingsKo = {
     "에이전트가 쓰지 않는 모델 {count}개(임베딩·음성·이미지 등)는 목록에서 뺐습니다.",
   "settings.models.truncated":
     "목록이 길어 앞부분만 보입니다. 빠진 모델은 저장된 것만 아래에 남습니다.",
-  "settings.models.error.credential_allowlist_unset":
-    "egress 자격 증명 허용 목록이 비어 있어 키를 보내 목록을 읽을 수 없습니다. 운영자가 EGRESS_CREDENTIAL_ALLOWLIST를 정해야 합니다.",
-  "settings.models.error.host_not_allowed":
-    "엔드포인트의 호스트가 egress 자격 증명 허용 목록에 없어 키를 보낼 수 없습니다.",
   "settings.models.error.url_insecure":
     "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 허용 목록의 호스트만 씁니다.",
   "settings.models.error.address_not_allowed":
@@ -276,8 +270,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.api_key": "API key",
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
-  "settings.connections.egressWarning":
-    "{host} is not on the egress credential allowlist. It saves, but for a session to go out with this key the operator must add it to EGRESS_CREDENTIAL_ALLOWLIST.",
 
   "settings.connections.nav": "Model connections",
   "settings.mcp.nav": "MCP servers",
@@ -309,10 +301,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "{count} models no agent runs on (embeddings, speech, images and the like) are left out.",
   "settings.models.truncated":
     "The list is long, so only its first part shows. Saved models beyond it stay below.",
-  "settings.models.error.credential_allowlist_unset":
-    "The egress credential allowlist is empty, so the key cannot be sent to read the list. An operator must set EGRESS_CREDENTIAL_ALLOWLIST.",
-  "settings.models.error.host_not_allowed":
-    "The endpoint's host is not on the egress credential allowlist, so the key cannot be sent there.",
   "settings.models.error.url_insecure":
     "The endpoint is not https, so the key cannot be sent there. Only hosts on the private allowlist use http.",
   "settings.models.error.address_not_allowed":
@@ -459,8 +447,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.api_key": "API キー",
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
-  "settings.connections.egressWarning":
-    "{host} は egress 資格情報の許可リストにありません。保存はできますが、セッションがこのキーで外に出るには運用者が EGRESS_CREDENTIAL_ALLOWLIST に追加する必要があります。",
 
   "settings.connections.nav": "モデル接続",
   "settings.mcp.nav": "MCP サーバー",
@@ -492,10 +478,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "エージェントが使わないモデル {count} 件（埋め込み・音声・画像など）は一覧から外しました。",
   "settings.models.truncated":
     "一覧が長いため、先頭の一部だけを表示しています。それより後の保存済みモデルは下に残ります。",
-  "settings.models.error.credential_allowlist_unset":
-    "egress 認証情報の許可リストが空のため、キーを送って一覧を読めません。運用者が EGRESS_CREDENTIAL_ALLOWLIST を設定する必要があります。",
-  "settings.models.error.host_not_allowed":
-    "エンドポイントのホストが egress 認証情報の許可リストにないため、キーを送れません。",
   "settings.models.error.url_insecure":
     "エンドポイントが https ではないため、キーを送れません。http はプライベート許可リストのホストだけが使います。",
   "settings.models.error.address_not_allowed":
