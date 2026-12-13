@@ -255,8 +255,8 @@ describe("the api's heartbeat connections", () => {
       serverFailures(
         swapped(
           server,
-          "const { db, heartbeatDb, beats, storagePressure } = databases;",
-          "const { db, heartbeatDb, storagePressure } = databases;\nconst beats = heartbeatLane(db, { heartbeatDb });",
+          "const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;",
+          "const { db, heartbeatDb, storagePressure, rollouts } = databases;\nconst beats = heartbeatLane(db, { heartbeatDb });",
         ),
       ),
     ).toEqual(["beats not the lane apiDatabases returns"]);

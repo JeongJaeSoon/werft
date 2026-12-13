@@ -56,21 +56,16 @@ export function apiSettingsFromEnv(
   environment: Record<string, string | undefined>,
 ): ApiSettings {
   const { problems, read } = settingProblems();
-  // Unset keeps the platform default.
-  const optionalInteger = (
-    name: string,
-    rule: { min: number; max?: number },
-  ) =>
-    environment[name] === undefined
-      ? undefined
-      : integerSetting(environment, name, rule);
   const leaseTtlMs = read(() =>
     heartbeatTtlMsFromEnv(environment.HEARTBEAT_TTL_SEC),
   );
   const logLevel = read(() => logLevelFromEnv(environment.LOG_LEVEL));
   const sse = {
+    // Unset keeps the platform default.
     batchMaxBytes: read(() =>
-      optionalInteger("SSE_REPLAY_MAX_BYTES", { min: 1 }),
+      environment.SSE_REPLAY_MAX_BYTES === undefined
+        ? undefined
+        : integerSetting(environment, "SSE_REPLAY_MAX_BYTES", { min: 1 }),
     ),
   };
   const rule = (
