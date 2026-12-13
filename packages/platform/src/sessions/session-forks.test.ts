@@ -136,7 +136,12 @@ describe("asking for a fork of a session", () => {
 
     await expect(
       forks.requestSessionFork(KEY, SOURCE, { message: "x", requestKey: "k" }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      // The refusal says why, and who can ask instead.
+      message:
+        "Only the person who asked for a fork can open it, so only a caller with a person behind it can ask for one",
+    });
     expect(requests).toEqual([]);
   });
 

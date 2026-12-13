@@ -87,7 +87,7 @@ export function createSessionForks(deps: {
       if (asker === null) {
         throw new SessionServiceError(
           "FORBIDDEN",
-          "A fork is opened only for the person who asked for it, and this caller has no person behind it",
+          "Only the person who asked for a fork can open it, so only a caller with a person behind it can ask for one",
         );
       }
       const result = await forks.request({
