@@ -15,6 +15,7 @@ import {
 // epoch ms.
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 
 export function parseRoutineTimeZone(value: string): RoutineTimeZone | null {
   return resolvedTimeZone(value) as RoutineTimeZone | null;
@@ -101,6 +102,28 @@ export function nextRunAt(
     if (at > afterMs) return at;
   }
   throw new Error("routine schedule: no run within 31 days");
+}
+
+/**
+ * How many runs come after `nowMs` and no later than 24 elapsed hours from
+ * it. Shown as a count only, so a daily routine near a daylight saving change
+ * may show 0 or 2.
+ */
+export function runsWithinDay(
+  schedule: RoutineSchedule,
+  timeZone: RoutineTimeZone,
+  nowMs: number,
+): number {
+  const end = nowMs + DAY_MS;
+  let count = 0;
+  for (
+    let at = nextRunAt(schedule, timeZone, nowMs);
+    at !== null && at <= end;
+    at = nextRunAt(schedule, timeZone, at)
+  ) {
+    count++;
+  }
+  return count;
 }
 
 type CalendarDay = Pick<LocalDateTime, "year" | "month" | "day">;

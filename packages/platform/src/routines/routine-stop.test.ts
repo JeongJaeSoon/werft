@@ -1,0 +1,152 @@
+import { describe, expect, test } from "bun:test";
+import type { RoutineSkipReason } from "@werft-ai/contracts";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
+import {
+  countsTowardStop,
+  nextFailStreak,
+  type RoutineRunResult,
+  runTokenPauseDue,
+} from "./routine-stop.ts";
+
+function streakOf(results: readonly RoutineRunResult[], from = 0) {
+  let state = { streak: from, stop: false };
+  for (const result of results) state = nextFailStreak(state.streak, result);
+  return state;
+}
+
+describe("countsTowardStop", () => {
+  test("only a server that was down is not counted, for every reason", () => {
+    const table: Record<RoutineSkipReason, boolean> = {
+      previous_run_open: true,
+      failed: true,
+      server_down: false,
+    };
+    for (const [reason, counts] of Object.entries(table)) {
+      expect([reason, countsTowardStop(reason as RoutineSkipReason)]).toEqual([
+        reason,
+        counts,
+      ]);
+    }
+  });
+});
+
+describe("nextFailStreak", () => {
+  test("three failures in a row stop the routine, two do not", () => {
+    expect(streakOf(["failed", "failed"])).toEqual({ streak: 2, stop: false });
+    expect(streakOf(["failed", "failed", "failed"])).toEqual({
+      streak: 3,
+      stop: true,
+    });
+  });
+
+  test("three open previous runs in a row stop the routine", () => {
+    expect(
+      streakOf(["previous_run_open", "previous_run_open", "previous_run_open"]),
+    ).toEqual({ streak: 3, stop: true });
+  });
+
+  test("server_down three times in a row does not stop and leaves the streak as it was", () => {
+    expect(streakOf(["server_down", "server_down", "server_down"])).toEqual({
+      streak: 0,
+      stop: false,
+    });
+    expect(nextFailStreak(2, "server_down")).toEqual({
+      streak: 2,
+      stop: false,
+    });
+  });
+
+  test("server_down between failures neither counts nor clears them", () => {
+    expect(streakOf(["failed", "failed", "server_down", "failed"])).toEqual({
+      streak: 3,
+      stop: true,
+    });
+  });
+
+  test("one success in between clears the streak", () => {
+    expect(streakOf(["failed", "failed", "succeeded", "failed"])).toEqual({
+      streak: 1,
+      stop: false,
+    });
+    expect(nextFailStreak(2, "succeeded")).toEqual({ streak: 0, stop: false });
+  });
+
+  test("the streak is the counted results since the last success", () => {
+    const resultArb = fc.constantFrom<RoutineRunResult>(
+      "succeeded",
+      "previous_run_open",
+      "server_down",
+      "failed",
+    );
+    assertProperty(
+      fc.property(fc.array(resultArb, { maxLength: 30 }), (results) => {
+        const lastSuccess = results.lastIndexOf("succeeded");
+        const counted = results
+          .slice(lastSuccess + 1)
+          .filter((r) => r !== "succeeded" && r !== "server_down").length;
+        const state = streakOf(results);
+        expect(state.streak).toBe(counted);
+        expect(state.stop).toBe(counted >= 3);
+      }),
+    );
+  });
+});
+
+describe("runTokenPauseDue", () => {
+  const use = (over: Partial<Parameters<typeof runTokenPauseDue>[0]>) => ({
+    maxTokens: 1_000,
+    providerTokens: 0,
+    tokenPauseBase: 0,
+    runStartTokens: 0,
+    ...over,
+  });
+
+  test("no allowance never pauses, however many tokens were used", () => {
+    for (const providerTokens of [0, 1, 1_000, 50_000_000]) {
+      expect(runTokenPauseDue(use({ maxTokens: null, providerTokens }))).toBe(
+        false,
+      );
+    }
+  });
+
+  test("pauses once the run has used exactly its allowance, not one token before", () => {
+    const at = (used: number) =>
+      runTokenPauseDue(
+        use({ runStartTokens: 5_000, providerTokens: 5_000 + used }),
+      );
+    expect([at(999), at(1_000), at(1_001)]).toEqual([false, true, true]);
+  });
+
+  test("counts from the later of the run's start and the session's last pause", () => {
+    // Run started at 5,000; a pause resumed at 7,000. 7,999 is 2,999 past the
+    // start but 999 past the pause.
+    const later = { runStartTokens: 5_000, tokenPauseBase: 7_000 };
+    expect(runTokenPauseDue(use({ ...later, providerTokens: 7_999 }))).toBe(
+      false,
+    );
+    expect(runTokenPauseDue(use({ ...later, providerTokens: 8_000 }))).toBe(
+      true,
+    );
+    const swapped = { runStartTokens: 7_000, tokenPauseBase: 5_000 };
+    expect(runTokenPauseDue(use({ ...swapped, providerTokens: 7_999 }))).toBe(
+      false,
+    );
+    expect(runTokenPauseDue(use({ ...swapped, providerTokens: 8_000 }))).toBe(
+      true,
+    );
+  });
+
+  test("an allowance that is not a whole number above zero throws", () => {
+    for (const maxTokens of [
+      0,
+      -1,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      expect(() => runTokenPauseDue(use({ maxTokens }))).toThrow(
+        "maxTokens must be a whole number above zero",
+      );
+    }
+  });
+});
