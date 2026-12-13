@@ -28,7 +28,6 @@ const { cookieFor, identity, keyStore, key: KEY } = fakeWebSessions(WORKSPACE);
 
 function appWith() {
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     registerRoutes: (router) =>

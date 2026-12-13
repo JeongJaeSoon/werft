@@ -226,7 +226,6 @@ integration(
         }),
       };
       app = createApiApp({
-        authMode: "api-key",
         keyStore: { find: async () => null },
         identity,
         registerPublicRoutes: (router) =>

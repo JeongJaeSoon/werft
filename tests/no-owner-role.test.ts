@@ -15,8 +15,6 @@ const ALLOWED_SOURCES: Record<string, string> = {
     "a GitHub connection's owner field: the account the App is installed on",
   "packages/db/src/sessions/turn-projections.ts":
     "a JSON key of a turn's budget projection (who the budget is charged to)",
-  "scripts/dev/demo-rich-seed.ts":
-    "the demo persona key of demo-owner@example.test, whose role is admin",
   "scripts/verify/web-user.mjs":
     "the verify persona named owner, signed in as the first admin",
   "scripts/verify/lib.sh": "the cookie file of the verify persona named owner",

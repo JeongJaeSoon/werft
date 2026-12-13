@@ -11,6 +11,7 @@ import { dmTopicLinkedSince } from "../access-control/index.ts";
 import { replyAwaitsMirror } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { turnNoticeLocale } from "./notice-locale.ts";
 import {
   agentAppInstallJoin,
   slackDmTurnedOff,
@@ -25,6 +26,7 @@ export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
  * row of no session. Everything the row holds is the server's: the answer the
  * decision recorded, the topic's channel and thread, the turn's sources
  * (checked for deletes at send), and the requester the turn was written with.
+ * Its closing AI line reads the language the thread's notices do (`noticeLocale`).
  * An agent's own turn's "propose_task" decision is said here too, by
  * `proposals`, its effect.
  */
@@ -47,7 +49,7 @@ export function createPostgresConversationReplies(
         thread_ts: string | null;
         slack_app_id: string | null;
         requester_name: string | null;
-        requester_locale: UserLocale | null;
+        locale: UserLocale | null;
         awaits_mirror: boolean;
       }>(
         await db.execute(sql`
@@ -61,7 +63,8 @@ export function createPostgresConversationReplies(
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
-            u.display_name AS requester_name, u.locale AS requester_locale,
+            u.display_name AS requester_name,
+            ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
             ${replyAwaitsMirror(sql`t`)} AS awaits_mirror
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
@@ -128,9 +131,7 @@ export function createPostgresConversationReplies(
         sessionId: null,
         body: {
           text: turn.answer_text,
-          ...(turn.requester_locale === null
-            ? {}
-            : { locale: turn.requester_locale }),
+          ...(turn.locale === null ? {} : { locale: turn.locale }),
           ...(name ? { requested_by: name } : {}),
         },
         dedupeKey: conversationReplyDedupeKey(turnId),

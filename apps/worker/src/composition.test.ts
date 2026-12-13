@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { runtimeConfigSchema } from "@werft-ai/contracts";
 import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
@@ -487,18 +488,17 @@ describe("user variables from the claim", () => {
       env === undefined ? runtimeConfig : { ...runtimeConfig, env },
   });
 
-  test("the worker announces user_env now that runtimeStart passes them on", () => {
+  // An older server holds back a session with a copied value from a worker
+  // that does not announce it; the announcement goes in the next release.
+  test("the worker still announces user_env", () => {
     expect(WORKER_CAPABILITIES.user_env).toBe(true);
   });
 
-  test("runtimeStart hands the claim's variables to the engine side, and only then", () => {
-    expect(
-      runtimeStart(config, claude, launch({ REGION: "eu" })).config
-        .userEnvironment,
-    ).toEqual({ REGION: "eu" });
-    expect(
-      "userEnvironment" in runtimeStart(config, claude, launch()).config,
-    ).toBe(false);
+  test("runtimeStart drops the variables an older server's claim carries", () => {
+    const value = `FAKE-SECRET-${randomUUID()}`;
+    const withEnv = runtimeStart(config, claude, launch({ REGION: value }));
+    expect(JSON.stringify(withEnv)).not.toContain(value);
+    expect(withEnv).toEqual(runtimeStart(config, claude, launch()));
   });
 
   test("a variable's value never moves the fingerprint a checkpoint is stamped with", () => {

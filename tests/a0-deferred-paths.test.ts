@@ -11,8 +11,8 @@ const root = join(import.meta.dir, "..");
  * command or runtime path reaches them yet, so the a0 completion check
  * (verify-werft P-A0-DEFERRED) took their integration test output as their
  * real output. Each is named here with the one file that declares it. The
- * context assembler left the list when a1's check gave its real output
- * (P-A1-CONTEXT), the web input when its route did (P-A0-DEFERRED).
+ * context assembler left the list when a1's completion check gave its real
+ * output, the web input when its route did (P-WEBDM-WRITE).
  */
 const deferred = new Map<string, string>([]);
 

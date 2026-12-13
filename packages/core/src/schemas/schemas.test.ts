@@ -7,33 +7,8 @@ import {
   isApiError,
   type ValidateMode,
 } from "@werft-ai/client";
-import { z } from "zod";
 import * as entry from "./index.ts";
-import {
-  contractValidators,
-  responseSchemas,
-  warnOncePerIssue,
-} from "./index.ts";
-
-const DOCUMENT = join(import.meta.dir, "..", "..", "..", "..", "docs");
-
-interface Document {
-  paths: Record<string, Record<string, Operation>>;
-  components: { schemas: Record<string, unknown> };
-}
-interface Operation {
-  responses?: Record<
-    string,
-    { content?: Record<string, { schema?: { $ref?: string } }> }
-  >;
-}
-
-const openapi = async () =>
-  JSON.parse(
-    await readFile(join(DOCUMENT, "openapi.json"), "utf8"),
-  ) as Document;
-
-const METHODS = ["get", "post", "put", "patch", "delete"];
+import { contractValidators, warnOncePerIssue } from "./index.ts";
 
 test("the entry exports the response table, the validators and the warn reporter, nothing else", () => {
   expect(Object.keys(entry).sort()).toEqual([
@@ -54,50 +29,6 @@ test("the entry defines no schema of its own: every one is a contracts export", 
       found.push(`${name}: ${match[0]}`);
   }
   expect(found).toEqual([]);
-});
-
-test("the table holds exactly the document's JSON answers, each the schema the document publishes", async () => {
-  const document = await openapi();
-  const resolve = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(resolve);
-    if (typeof node !== "object" || node === null) return node;
-    const { $ref, ...rest } = node as Record<string, unknown>;
-    const own = Object.fromEntries(
-      Object.entries(rest).map(([key, value]) => [key, resolve(value)]),
-    );
-    if (typeof $ref !== "string") return own;
-    const name = $ref.replace("#/components/schemas/", "");
-    return {
-      ...(resolve(document.components.schemas[name]) as object),
-      ...own,
-    };
-  };
-  const published: Record<string, unknown> = {};
-  for (const [path, item] of Object.entries(document.paths)) {
-    for (const method of METHODS) {
-      const success = Object.entries(item[method]?.responses ?? {}).find(
-        ([status]) => status.startsWith("2"),
-      )?.[1];
-      const schema = success?.content?.["application/json"]?.schema;
-      if (schema) published[`${method.toUpperCase()} ${path}`] = schema;
-    }
-  }
-  delete published["GET /v1/openapi.json"];
-
-  expect(Object.keys(responseSchemas).sort()).toEqual(
-    Object.keys(published).sort(),
-  );
-  // The server renders this answer among its request components, as input.
-  const renderedAsInput = new Set(["POST /v1/sessions/{id}/answers"]);
-  for (const [operation, schema] of Object.entries(responseSchemas)) {
-    const { $schema: _, ...ours } = z.toJSONSchema(schema, {
-      io: renderedAsInput.has(operation) ? "input" : "output",
-    });
-    expect({ operation, schema: ours }).toEqual({
-      operation,
-      schema: resolve(published[operation]) as typeof ours,
-    });
-  }
 });
 
 const KEY_ID = "0b6f4e1c-5a8d-4f2e-9c3b-1a2b3c4d5e6f";

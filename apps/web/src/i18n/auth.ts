@@ -4,6 +4,8 @@ export const authKo = {
   "login.password": "비밀번호",
   "login.submit": "로그인",
   "login.submitting": "로그인하는 중…",
+  "login.wrongCredentials": "이메일 또는 비밀번호가 맞지 않습니다.",
+  "login.tooManyAttempts": "시도가 너무 많습니다 — 잠시 뒤 다시 시도하세요.",
   "login.notice.bootstrapDone":
     "이미 첫 어드민이 있습니다. 그 계정으로 로그인하세요.",
   "login.notice.loggedOut": "로그아웃했습니다.",
@@ -116,6 +118,8 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "login.password": "Password",
   "login.submit": "Log in",
   "login.submitting": "Logging in…",
+  "login.wrongCredentials": "The email or password is wrong.",
+  "login.tooManyAttempts": "Too many attempts — try again shortly.",
   "login.notice.bootstrapDone":
     "A first admin already exists. Log in with that account.",
   "login.notice.loggedOut": "You are logged out.",
@@ -230,6 +234,10 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "login.password": "パスワード",
   "login.submit": "ログイン",
   "login.submitting": "ログイン中…",
+  "login.wrongCredentials":
+    "メールアドレスまたはパスワードが正しくありません。",
+  "login.tooManyAttempts":
+    "試行回数が多すぎます。しばらくしてからもう一度お試しください。",
   "login.notice.bootstrapDone":
     "アドミンはすでに存在します。そのアカウントでログインしてください。",
   "login.notice.loggedOut": "ログアウトしました。",

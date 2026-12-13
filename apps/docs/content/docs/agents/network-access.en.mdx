@@ -1,42 +1,109 @@
 ---
 title: "Allowed addresses"
-description: The list of addresses a workspace's agents may reach without a credential
+description: Add external domains workspace agents may reach without credentials, inspect refused addresses, and handle allow requests.
 ---
 
-The allowed addresses list holds the `host:port` addresses a workspace's agents may reach without a credential. Each address is allowed either for the whole workspace or for one agent. There is no console screen for it; it is read and changed only through the API.
+This page explains how workspace admins and agent admins add and inspect allowed external network destinations for agents, check refused addresses, and handle allow requests.
 
-## When it opens
+By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential.
 
-The egress proxy asks this list about every connection to an address that is not on the operator's lists. An added address opens for new connections after at most 5 seconds, and a removed one is blocked from the next new connection. A connection already open is asked about again every 30 seconds and closed once its row is gone. A connection blocked because the address is not listed is recorded in the session as a [blocked destination](/sessions/lifecycle#blocked-destinations). Before it starts the engine, the worker sends the token each run (attempt) is given to the proxy, which binds it to the worker's source address. A question asked before that bind opens no address on this list. An attempt whose bind fails starts without the token, opens no address on this list, and leaves a `worker.egress_bind.failed` warning in the worker log. An older worker that does not bind binds its token to the source address that first asks with it. When the same token comes from another source address, the token is revoked and no address on this list opens until that attempt ends. The address asked then is recorded as a blocked destination, and the session gets a `revoke_egress_token` receipt (reason `source_address_changed`, the source address changed). A worker's bind that finds the token already bound to another source address revokes it too. No address was asked then, so nothing is recorded as a blocked destination, only the receipt (`via` `start_bind`). The next attempt opens them again with a new token. Even when listed, nothing goes to a metadata address, this installation's own addresses, or an address a credential is carried to. An address on a plaintext port (such as 80) opens unencrypted. The judging and mixed versions are in [Isolation](/run-server/self-hosting/explanation/isolation).
+An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses, this installation's own addresses, and credential-carrying routes never open through this list, and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
 
-## Who changes it
+## Permissions
 
-A workspace admin signed in to the console reads, adds and removes addresses with their own session. Other members and API keys get 403.
+Allowed-address screens and APIs work only from a signed-in web session; API keys are always refused with `403`.
 
-## Add an address
+| Role | Allowed addresses | Refused addresses | Allow requests |
+| --- | --- | --- | --- |
+| Workspace admin | Read, add, and remove all | Read all | Allow and return |
+| Agent admin | Read addresses applying to their agent | Read for their agent | Submit and read status |
+| Regular member · API key | Not allowed (`403`) | Not allowed (`403`) | Not allowed (`403`) |
 
-Send the address to `POST /v1/workspace/egress-destinations`.
+## Add and remove allowed addresses
+
+Workspace admins manage entries in the console under **Settings > Agent connections > Allowed addresses** (`/settings/workspace/network-access`).
+
+1. Under **Add address**, enter the host, port (defaults to `443`, blank is `443`), and scope (whole workspace or one agent).
+2. Entering a plaintext port such as 80 displays an unencrypted-connection warning, which does not block saving.
+3. If the server identifies the address as private (internal network), a second confirmation dialog opens. Only **Allow private address** re-sends the request with `acknowledge_private`; cancelling sends nothing.
+4. To delete an entry, click **Remove** on its row and confirm.
+
+Use the API endpoints below to manage entries programmatically. There is no cap on the number of addresses.
 
 ```json
 { "host": "api.example.com" }
 ```
 
-- `host` is one exact name or IP address. A wildcard, scheme, path, port or zone id in it is 400 `host_invalid`.
-- `port` left out is 443.
-- `agent_id` left out or null allows the address for the whole workspace; an agent id allows it for that agent only. An id that is no agent of this workspace is 404 `agent_not_found`.
-- A host and port a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 `credential_route_host`; the host and the port are judged together. Agents reach that host and port only through that route.
-- Every address the name resolves to is judged. Metadata, loopback, link-local, multicast, reserved and unspecified addresses, this installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`.
-- When every address is private (the internal network), it is added as `private` only with `"acknowledge_private": true`; without it, 400 `private_address_unacknowledged`. Agents' code reaches an internal address with no credential and no request check, so send it only once you have checked they should. The proxy finds the session by the token each run (attempt) is given, so if an attempt's token leaks, another run on the same installation can reach the address by asking before that attempt does. The moment the attempt asks from its own address, the token is revoked, and open connections are cut within 30 seconds.
-- A name that does not resolve is 503 `unreachable`, and nothing is saved.
-- When this installation's own host list is not yet known or cannot be read, it is 503 `installation_hosts_pending` or `installation_hosts_unavailable`, and nothing is saved. A `retry` to try again soon is attached only when the cause is not yet known.
-- When the same `host:port` is already allowed for the same scope, the answer is 200 with that row as it is. A new address is 201 and leaves a receipt (`allow_egress_destination`).
-- The number of addresses is not counted.
+| Action | API | Notes |
+| --- | --- | --- |
+| Add address | `POST /v1/workspace/egress-destinations` | `201` on new (`allow_egress_destination` receipt), `200` if already present |
+| List workspace entries | `GET /v1/workspace/egress-destinations` | Workspace-wide first, then per-agent by `host:port` |
+| List agent entries | `GET /v1/agents/{id}/egress-destinations` | Workspace-wide plus that agent's entries only |
+| Remove address | `DELETE /v1/workspace/egress-destinations/{id}` | Leaves `remove_egress_destination` receipt; another workspace's id is `404` |
 
-## Read and remove
+In `POST /v1/workspace/egress-destinations`, omitting `port` uses `443`, and omitting `agent_id` (or passing `null`) applies to the whole workspace. When every resolved address is private, you must pass `"acknowledge_private": true` to add it as `private`. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
 
-- `GET /v1/workspace/egress-destinations`: the whole workspace's addresses first, then each agent's, by host and port.
-- `DELETE /v1/workspace/egress-destinations/{id}`: removes that row and leaves a receipt (`remove_egress_destination`). Another workspace's id is 404.
+### Error codes when adding an address
+
+| Status · Code | Cause |
+| --- | --- |
+| `400 host_invalid` | `host` contains a wildcard, scheme, path, port, or zone id |
+| `400 credential_route_host` | `host:port` belongs to a credential route (model endpoint, MCP server, package registry, etc.) |
+| `400 address_not_allowed` | Metadata, loopback, link-local, multicast, reserved, unspecified, installation host, or mixed public/private |
+| `400 private_address_unacknowledged` | Private address sent without `"acknowledge_private": true` |
+| `404 agent_not_found` | `agent_id` does not belong to this workspace |
+| `503 unreachable` | Host name failed DNS resolution (nothing saved) |
+| `503 installation_hosts_pending` | Installation's own host list not yet known (includes `retry`; nothing saved) |
+| `503 installation_hosts_unavailable` | Installation's own host list could not be read (nothing saved) |
+
+## Check refused addresses
+
+Connections blocked because their address is not listed appear in the session as [blocked destinations](/sessions/lifecycle#blocked-destinations) and are aggregated per agent and `host:port`. Only host and port are stored, never paths. Each row tracks first refused time, last refused time, and recorded refused turns.
+
+Repeated refusals of the same address within one turn count once. If the same attempt hits the same address again within 5 seconds of a refusal, the egress proxy answers from its refusal cache and records it once. Each attempt records at most 50 refusals, so the turn count and last refused time may be lower or earlier than actual attempts.
+
+Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, paginated with `next_cursor`), and expire once their last refusal passes the workspace's audit retention period.
+
+| Scope | Console screen | API |
+| --- | --- | --- |
+| Whole workspace (admins only) | Allowed addresses › **Refused addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
+| One agent (admins · agent admins) | Agent detail › **Access** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
+
+## Submit and handle allow requests
+
+Agent admins can ask workspace admins to allow a refused destination for their agent. Requests are limited to `host:port` entries with a recorded refusal on that exact agent (matching port required); another agent's refusal does not qualify.
+
+### Agent admins: submit an allow request
+
+1. On the agent's **Access** tab under **Refused addresses**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button.
+2. Optionally add a one-line `note` for the workspace admins and submit. Through the API, send `{"host": "api.example.com", "port": 443, "note": "…"}` to `POST /v1/agents/{id}/egress-allow-requests`.
+3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first/last refused times and `recorded_denied_turns` ("N recorded refused turns").
+4. Track request status (Requested, Allowed, or Returned with reason) on the agent's **Access** tab or via `GET /v1/agents/{id}/egress-allow-requests`. There, `last_returned` references only a returned request that this agent also asked for.
+
+A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
+
+### Workspace admins: review and decide requests
+
+1. Open the **Requests** tab on **Allowed addresses** or call `GET /v1/workspace/egress-allow-requests` (`state=open` by default, or `closed`). `open_count` also appears beside the Settings and Allowed addresses menu items.
+2. To allow, send `{"decision": "allow", "scope": "workspace"}` or `"scope": "agent"` to `POST /v1/workspace/egress-allow-requests/{id}/decision`. With `scope: "agent"`, one entry is added per active requesting agent (archived agents are skipped).
+3. Allowing re-runs the same checks as [adding an address](#add-and-remove-allowed-addresses). Private addresses still require `"acknowledge_private": true`, and any validation failure leaves the request open. On success, adding entries, closing the request, and writing receipts (`decide_egress_request` plus `allow_egress_destination` per row) commit in a single transaction.
+4. To return a request, send `{"decision": "return", "reason": "…"}`. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. To return all open workspace requests with one reason, call `POST /v1/workspace/egress-allow-requests/return-open` (`{"reason": "…"}`).
+
+### Allow request responses and error codes
+
+| Status · Code | Meaning |
+| --- | --- |
+| `201 created` | Created a new allow request |
+| `200 joined` | Joined an existing open request for the same `host:port` |
+| `200 already_requested` | Same agent already requested this address (shown as "Already requested") |
+| `400 not_denied` | No recorded refusal for that `host:port` on this agent |
+| `409 already_allowed` | Already allowed for the workspace or agent (shown as "Already allowed") |
+| `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
+| `409 request_closed` | Request was already allowed or returned |
+| `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
 
 ## Read next
 
-[Permissions](/agents/permissions), [Status and lifecycle](/sessions/lifecycle).
+- [Permissions](/agents/permissions): tool permission modes, agent admins, and workspace MCP servers
+- [Status and lifecycle](/sessions/lifecycle): inspecting blocked destinations in session history
+- [Isolation](/run-server/self-hosting/explanation/isolation): egress proxy judging and token binding

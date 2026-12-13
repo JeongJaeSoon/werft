@@ -5,6 +5,7 @@ import {
   carryInstallationConfig,
   createInstallationConfigSource,
 } from "./installation-config.ts";
+import { carryEgressAllowlist } from "./installation-config-carry.ts";
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
@@ -39,7 +40,7 @@ function memoryStore(initial: Record<string, unknown> = {}) {
 }
 
 const carried = (name: string) =>
-  `${name} was carried into Settings > Workspace > Execution limits and is no longer read; remove it`;
+  `${name} was carried into Settings > Workspace > Execution settings and is no longer read; remove it`;
 const IGNORED = "Ignored removed settings: PENDING_REQUEST_TTL_SEC";
 
 describe("carryInstallationConfig", () => {
@@ -74,7 +75,7 @@ describe("carryInstallationConfig", () => {
     });
   });
 
-  test("every limit the roles read from env is carried in, as each read it", async () => {
+  test("every limit the roles read from env is carried in, as each read it; a removed key's variable is not", async () => {
     const memory = memoryStore();
     await carryInstallationConfig(
       {
@@ -91,7 +92,6 @@ describe("carryInstallationConfig", () => {
       memory.store,
     );
     expect(memory.saved).toEqual({
-      queued_input_limit_per_session: 5,
       storage_limit_bytes: 2048,
       session_cost_limit_usd: 0.5,
       session_token_limit: 0,
@@ -253,6 +253,151 @@ function sourceOver(memory: ReturnType<typeof memoryStore>) {
   };
 }
 
+describe("carryEgressAllowlist", () => {
+  function carrier(
+    outcome: Awaited<
+      ReturnType<
+        Parameters<typeof carryEgressAllowlist>[1]["carryEnvAllowlist"]
+      >
+    > = { outcome: "carried", workspaces: 2, added: 4 },
+  ) {
+    const given: { host: string; port: number }[][] = [];
+    return {
+      given,
+      store: {
+        async carryEnvAllowlist(
+          entries: readonly { host: string; port: number }[],
+        ) {
+          given.push([...entries]);
+          return outcome;
+        },
+      },
+    };
+  }
+
+  test("unset or blank carries nothing and says nothing", async () => {
+    for (const value of [undefined, "", " , "]) {
+      const { given, store } = carrier();
+      expect(
+        await carryEgressAllowlist({ EGRESS_ALLOWLIST: value }, store),
+      ).toEqual([]);
+      expect(given).toEqual([]);
+    }
+  });
+
+  test("each entry as the proxy keeps it, once, and the notes name no host", async () => {
+    const { given, store } = carrier();
+    const notes = await carryEgressAllowlist(
+      {
+        EGRESS_ALLOWLIST:
+          " API.Example.com.:443,b.example.com:8443,api.example.com:443,[2001:DB8::1]:443",
+      },
+      store,
+    );
+    expect(given).toEqual([
+      [
+        { host: "api.example.com", port: 443 },
+        { host: "b.example.com", port: 8443 },
+        { host: "2001:db8::1", port: 443 },
+      ],
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (4 added); the egress proxy still reads it in this release, remove it before the next",
+    ]);
+    expect(notes.join(" ")).not.toContain("example");
+  });
+
+  test("an entry that is no exact host:port is left out and named by its place", async () => {
+    const { given, store } = carrier();
+    const notes = await carryEgressAllowlist(
+      {
+        EGRESS_ALLOWLIST:
+          "*.example.com:443,ok.example.com:443,nohost,bad.example.com:0",
+      },
+      store,
+    );
+    expect(given).toEqual([[{ host: "ok.example.com", port: 443 }]]);
+    expect(notes[0]).toStartWith(
+      "EGRESS_ALLOWLIST entries 1, 3, 4 are no exact host:port",
+    );
+    expect(notes.join(" ")).not.toContain("example");
+  });
+
+  test("the trace collector's host is left out on any port and named by its place, from the collector's address alone", async () => {
+    // Migrate gets the collector's address and none of the API's other trace
+    // settings: neither their absence nor a tenant headers file stops it.
+    for (const endpoint of [
+      { OTEL_EXPORTER_OTLP_ENDPOINT: "http://Collector.Example.com.:4318/" },
+      {
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+          "https://collector.example.com/v1/traces",
+      },
+    ]) {
+      const { given, store } = carrier();
+      const notes = await carryEgressAllowlist(
+        {
+          EGRESS_ALLOWLIST:
+            "a.example.com:443,collector.example.com:4318,COLLECTOR.example.com:443",
+          OTEL_TRACES_EXPORTER: "otlp",
+          TRACE_TENANT_HEADERS_FILE: "/nonexistent/tenant-headers.json",
+          ...endpoint,
+        },
+        store,
+      );
+      expect(given).toEqual([[{ host: "a.example.com", port: 443 }]]);
+      expect(notes[0]).toStartWith(
+        "EGRESS_ALLOWLIST entries 2, 3 name the trace collector's host and were not carried",
+      );
+      expect(notes).toHaveLength(2);
+      expect(notes.join(" ")).not.toContain("example");
+    }
+  });
+
+  test("with tracing off the collector's address is not read, and every entry is carried", async () => {
+    const { given, store } = carrier();
+    await carryEgressAllowlist(
+      {
+        EGRESS_ALLOWLIST: "collector.example.com:4318",
+        OTEL_TRACES_EXPORTER: "none",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+      },
+      store,
+    );
+    expect(given).toEqual([[{ host: "collector.example.com", port: 4318 }]]);
+  });
+
+  test("with no entry left, the store is not asked, so a later fix still carries", async () => {
+    const { given, store } = carrier();
+    const notes = await carryEgressAllowlist(
+      { EGRESS_ALLOWLIST: "*.example.com:443" },
+      store,
+    );
+    expect(given).toEqual([]);
+    expect(notes).toHaveLength(1);
+  });
+
+  test("carried before, or no workspace yet, each says so", async () => {
+    const before = carrier({ outcome: "already_carried" });
+    expect(
+      await carryEgressAllowlist(
+        { EGRESS_ALLOWLIST: "a.example.com:443" },
+        before.store,
+      ),
+    ).toEqual([
+      "EGRESS_ALLOWLIST was carried into the allowed addresses before and is not carried again; the egress proxy still reads it in this release, remove it before the next",
+    ]);
+    const empty = carrier({ outcome: "no_workspace" });
+    expect(
+      await carryEgressAllowlist(
+        { EGRESS_ALLOWLIST: "a.example.com:443" },
+        empty.store,
+      ),
+    ).toEqual([
+      "EGRESS_ALLOWLIST is carried into the allowed addresses by the first migrate after a workspace exists; until the next release the egress proxy reads it",
+    ]);
+  });
+});
+
 describe("createInstallationConfigSource", () => {
   test("nothing saved is the default", async () => {
     const { source } = sourceOver(memoryStore());
@@ -264,7 +409,6 @@ describe("createInstallationConfigSource", () => {
       blocked: false,
     });
     expect(await source.sessionLimits()).toEqual({
-      queuedInputLimitPerSession: 20,
       storageLimitBytes: 1_073_741_824,
       sessionCostLimitUsd: 25,
       sessionTokenLimit: null,
@@ -277,7 +421,7 @@ describe("createInstallationConfigSource", () => {
     expect(source.loaded()).toBe(true);
   });
 
-  test("a request that can park is always given its park terms: nothing saved, the retired switch saved false, or the waits saved", async () => {
+  test("a request that can park is always given its park terms: nothing saved, a false left by the removed switch, or the waits saved", async () => {
     const terms = (saved: Record<string, unknown>) =>
       sourceOver(memoryStore(saved)).source.timedPark();
     const defaults = { parkAfterMs: 300_000, parkedTtlMs: 604_800_000 };
@@ -292,20 +436,37 @@ describe("createInstallationConfigSource", () => {
     ).toEqual({ parkAfterMs: 60_000, parkedTtlMs: 86_400_000 });
   });
 
-  test("the retired timed_park_enabled is still taken and read back: false with nothing saved, then what was saved", async () => {
-    const memory = memoryStore();
-    const { source } = sourceOver(memory);
-    expect(await source.get("timed_park_enabled")).toBe(false);
-    expect((await source.view()).timed_park_enabled).toEqual({
-      value: false,
-      default: false,
-      saved: false,
-      blocked: false,
+  // Rows are never deleted, so an installation that saved either key keeps
+  // its row, a valid value or one migrate could not carry in.
+  for (const left of [
+    { queue_long_share_percent: 60, timed_park_enabled: true },
+    { queue_long_share_percent: 60, timed_park_enabled: false },
+    {
+      queue_long_share_percent: { refused_env: "QUEUE_LONG_SHARE" },
+      timed_park_enabled: "yes",
+    },
+  ]) {
+    test(`rows the long-share and timed-park keys left (${JSON.stringify(left)}) are read past: not shown, blocking nothing, parks still on`, async () => {
+      const { source } = sourceOver(memoryStore(left));
+      const view = await source.view();
+      expect(Object.keys(view)).not.toContain("queue_long_share_percent");
+      expect(Object.keys(view)).not.toContain("timed_park_enabled");
+      expect(
+        Object.entries(view)
+          .filter(([, entry]) => entry.blocked)
+          .map(([key]) => key),
+      ).toEqual([]);
+      expect(await source.timedPark()).toEqual({
+        parkAfterMs: 300_000,
+        parkedTtlMs: 604_800_000,
+      });
+      expect(await source.sessionLimits()).toEqual({
+        storageLimitBytes: 1_073_741_824,
+        sessionCostLimitUsd: 25,
+        sessionTokenLimit: null,
+      });
     });
-    memory.saved.timed_park_enabled = true;
-    const { source: saved } = sourceOver(memory);
-    expect(await saved.get("timed_park_enabled")).toBe(true);
-  });
+  }
 
   describe("conversation_cells, once called conversation_slots", () => {
     const cellsOf = async (saved: Record<string, unknown>) => {
@@ -436,21 +597,39 @@ describe("createInstallationConfigSource", () => {
       "provider_max_retries",
     );
     // The session limits read nothing of it.
-    expect((await source.sessionLimits()).queuedInputLimitPerSession).toBe(20);
+    expect((await source.sessionLimits()).storageLimitBytes).toBe(
+      1_073_741_824,
+    );
   });
 
-  test("a queued-input value its rule refuses blocks no session limit: it echoes the default", async () => {
-    const memory = memoryStore({
+  // Rows are never deleted, so an installation that saved either key keeps
+  // its row, a valid value or one migrate could not carry in.
+  for (const left of [
+    { queued_input_limit_per_session: 5, judgment_buffer_limit_per_channel: 2 },
+    {
       queued_input_limit_per_session: { refused_env: "QUEUED_INPUT_LIMIT" },
+      judgment_buffer_limit_per_channel: 0,
+    },
+  ]) {
+    test(`rows the queued-input and buffer keys left (${JSON.stringify(left)}) are read past: not shown, blocking nothing`, async () => {
+      const { source } = sourceOver(memoryStore(left));
+      expect(await source.sessionLimits()).toEqual({
+        storageLimitBytes: 1_073_741_824,
+        sessionCostLimitUsd: 25,
+        sessionTokenLimit: null,
+      });
+      const view = await source.view();
+      expect(Object.keys(view)).not.toContain("queued_input_limit_per_session");
+      expect(Object.keys(view)).not.toContain(
+        "judgment_buffer_limit_per_channel",
+      );
+      expect(
+        Object.entries(view)
+          .filter(([, entry]) => entry.blocked)
+          .map(([key]) => key),
+      ).toEqual([]);
     });
-    const { source } = sourceOver(memory);
-    expect(await source.sessionLimits()).toEqual({
-      queuedInputLimitPerSession: 20,
-      storageLimitBytes: 1_073_741_824,
-      sessionCostLimitUsd: 25,
-      sessionTokenLimit: null,
-    });
-  });
+  }
 
   test("the workspace TTLs come from one read in milliseconds, and either blocked refuses both", async () => {
     const memory = memoryStore({ workspace_stopped_ttl_sec: 0 });

@@ -46,7 +46,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const BUDGET = { costUsd: 1_000, tokens: null };
 const HOLD_S = SEAT_RULES.slotHoldSec;
 const NO_ROOM = "0/1 nodes are available: 1 Insufficient memory.";

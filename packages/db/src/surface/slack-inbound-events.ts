@@ -124,6 +124,7 @@ export function createPostgresSlackInboundEventStore(
             event.status === "dropped" || event.payload === null
               ? null
               : (event.stopWord ?? null),
+          traceContext: event.traceContext ?? null,
         })
         .onConflictDoNothing({ target: [t.appId, t.eventId] })
         .returning({ id: t.id });
@@ -238,6 +239,7 @@ export function createPostgresSlackInboundEventStore(
             conversationKey: t.conversationKey,
             payload: t.payload,
             installationStatus: installationStatusOf,
+            traceContext: t.traceContext,
           });
         // RETURNING keeps no order; hand them out in channel order.
         return rows

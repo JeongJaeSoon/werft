@@ -41,21 +41,70 @@ export function resolveProxyLogLevel(value: string | undefined): ProxyLogLevel {
   return normalized as ProxyLogLevel;
 }
 
+/** Kept at the top of the record rather than under `fields`. */
+const IDENTITY_KEYS = [
+  "request_id",
+  "session_id",
+  "turn_id",
+  "attempt_id",
+  "workspace_id",
+] as const;
+
+/** An Error as the record's `error`; the stack only when debug is asked for. */
+function errorRecord(error: Error, withStack: boolean) {
+  const code = (error as { code?: unknown }).code;
+  return {
+    kind: sanitizeText(error.name),
+    message: sanitizeText(error.message),
+    ...(withStack && error.stack !== undefined
+      ? { stack: sanitizeText(error.stack) }
+      : {}),
+    ...(typeof code === "string" ? { code: sanitizeText(code) } : {}),
+  };
+}
+
 export function createProxyLogger(
   level: ProxyLogLevel = "info",
   write: (line: string) => void = (line) => {
     console.log(line);
   },
+  identity: { service?: string; version?: string } = {},
 ): ProxyLogger {
   const emit =
     (at: ProxyLogLevel) => (message: string, fields?: ProxyLogFields) => {
       if (rank[at] < rank[level]) return;
+      const { error: raised, ...others } = fields ?? {};
+      const lifted = raised instanceof Error ? raised : undefined;
+      const given = lifted === undefined ? fields : others;
+      const kept: Record<string, unknown> | undefined =
+        given === undefined ? undefined : { ...sanitizeFields(given) };
+      const event = typeof kept?.event === "string" ? kept.event : undefined;
+      if (event !== undefined) delete kept?.event;
+      const top: Record<string, unknown> = {};
+      for (const key of IDENTITY_KEYS) {
+        if (kept === undefined || !(key in kept)) continue;
+        const value = kept[key];
+        delete kept[key];
+        if (value === undefined || value === null) continue;
+        top[key] = key === "turn_id" ? String(value) : value;
+      }
       write(
         JSON.stringify({
-          level: at,
-          message: sanitizeText(message),
           timestamp: new Date().toISOString(),
-          ...(fields === undefined ? {} : { fields: sanitizeFields(fields) }),
+          level: at,
+          service: identity.service,
+          version: identity.version,
+          event,
+          message: sanitizeText(message),
+          ...top,
+          error:
+            lifted === undefined
+              ? undefined
+              : errorRecord(lifted, level === "debug"),
+          fields:
+            kept === undefined || Object.keys(kept).length === 0
+              ? undefined
+              : kept,
         }),
       );
     };

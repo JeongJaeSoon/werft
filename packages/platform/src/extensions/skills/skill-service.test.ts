@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   callerFor,
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
+import { SessionServiceError } from "../../access-control/service-errors.ts";
 import { inProcessSkillGate } from "../../testing/skill-gate.ts";
 import type { SecretFinding } from "../bundles/secret-scan.ts";
 import type {
@@ -71,7 +73,7 @@ const BEFORE_THE_GATE: RepositorySkillGate = {
       return { kind: "scanned", findings: [] };
     },
   },
-  allowedHosts: () => new Set(),
+  allowedHosts: async () => new Set(),
 };
 
 function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
@@ -1026,4 +1028,468 @@ describe("an upload passes the checks a repository's version passes", () => {
     await service.review(web, first.version.id, { decision: "approved" });
     expect(gate.runs).toBe(2);
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const web = caller("web");
+  const RECEIPT = crypto.randomUUID();
+
+  type Method =
+    | "putDefaultInstall"
+    | "register"
+    | "review"
+    | "archive"
+    | "revert"
+    | "attach"
+    | "detach";
+  type Answer = { receipt_id?: string | null } | undefined;
+
+  /** One upload `notes` stored, then the write `method` reaches answers `result`. */
+  async function answered(
+    method: Method,
+    result: (bundle: ExtensionBundle) => Record<string, unknown>,
+  ): Promise<Answer> {
+    const all = setup();
+    const first = await all.service.register(web, upload("notes"));
+    if (first.outcome !== "registered") throw new Error(first.outcome);
+    const bundle = all.rows[0];
+    if (bundle === undefined) throw new Error("not stored");
+    const answer = result(bundle) as never;
+    switch (method) {
+      case "putDefaultInstall":
+        return createSkillService({
+          authorization: createAuthorizationPolicy({}),
+          store: all.store,
+          objects: all.objects,
+          gate: inProcessSkillGate({}),
+          defaultInstalls: {
+            names: async () => new Set(),
+            set: async () => answer,
+          },
+        }).putDefaultInstall(web, "notes", { default_install: true });
+      case "register":
+        Object.assign(all.store, { register: async () => answer });
+        return all.service.register(web, upload("other"));
+      case "review":
+        all.outcomes.review = answer;
+        return all.service.review(web, bundle.id, { decision: "rejected" });
+      case "archive":
+        all.outcomes.archive = answer;
+        return all.service.archive(web, bundle.id);
+      case "revert":
+        all.outcomes.revert = answer;
+        return all.service.revert(web, "notes");
+      case "attach":
+        all.outcomes.attach = answer;
+        return all.service.putWorkspaceAttachment(web, "notes", {
+          version_id: bundle.id,
+          mode: "required",
+        });
+      case "detach":
+        all.attachments.push({
+          scope: "workspace",
+          mode: "required",
+          name: "notes",
+          follows: false,
+          bundle,
+          availability: "ok",
+          ofRepository: false,
+          pinnedBeforeApproval: false,
+        });
+        all.outcomes.attach = answer;
+        return all.service.deleteWorkspaceAttachment(web, "notes");
+    }
+  }
+
+  async function seen(run: Promise<Answer>): Promise<unknown> {
+    try {
+      const answer = await run;
+      return answer === undefined ? answer : { receipt_id: answer.receipt_id };
+    } catch (thrown) {
+      if (thrown instanceof SessionServiceError) {
+        return {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      if (thrown instanceof Error) return { error: thrown.message };
+      throw thrown;
+    }
+  }
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+    retry: unknown = undefined,
+  ) => ({ code, message, status, retry, details });
+  const refused = (reasonCode: string, message: string, more = {}) =>
+    error("BAD_REQUEST", message, 400, { reason_code: reasonCode, ...more });
+  const conflict = (reasonCode: string, message: string) =>
+    error("REVISION_CONFLICT", message, 409, { reason_code: reasonCode });
+  const taken = (reasonCode: string, message: string) =>
+    error("ALREADY_EXISTS", message, 409, { reason_code: reasonCode });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+  const SELF_REVIEW = error(
+    "FORBIDDEN",
+    "Another workspace manager reviews or archives the version you registered",
+    403,
+    { reason_code: "self_review" },
+  );
+  const GATE_UNAVAILABLE = error(
+    "BACKEND_UNAVAILABLE",
+    "The automatic check gave no answer; nothing was written. Try again",
+    503,
+    { reason_code: "gate_unavailable" },
+    { afterSeconds: 5 },
+  );
+  const INVALID = (issues: unknown[]) =>
+    refused("skill_invalid", "The skill did not pass the checks", { issues });
+  const WRITTEN = { receipt_id: RECEIPT };
+  const KEPT = { receipt_id: null };
+  const upTo = (outcome: string) => ({
+    error: `an upload reached the ${outcome} path`,
+  });
+
+  type Row = [Method, (bundle: ExtensionBundle) => object, unknown];
+  const ROWS: Row[] = [
+    [
+      "putDefaultInstall",
+      () => ({ outcome: "saved", receiptId: RECEIPT }),
+      WRITTEN,
+    ],
+    ["putDefaultInstall", () => ({ outcome: "saved", receiptId: null }), KEPT],
+    ["putDefaultInstall", () => ({ outcome: "not_found" }), NOT_FOUND],
+    ["putDefaultInstall", () => ({ outcome: "actor_inactive" }), INACTIVE],
+    ["putDefaultInstall", () => ({ outcome: "outranked" }), OUTRANKED],
+    [
+      "register",
+      (bundle) => ({ outcome: "registered", bundle, receiptId: RECEIPT }),
+      WRITTEN,
+    ],
+    ["register", (bundle) => ({ outcome: "already_registered", bundle }), KEPT],
+    ["register", () => ({ outcome: "actor_inactive" }), INACTIVE],
+    ["register", () => ({ outcome: "outranked" }), OUTRANKED],
+    [
+      "register",
+      () => ({ outcome: "name_taken" }),
+      taken(
+        "name_taken",
+        `"other" is the name of an extension bundle registered before skills`,
+      ),
+    ],
+    [
+      "register",
+      () => ({ outcome: "source_mismatch" }),
+      taken(
+        "source_mismatch",
+        `"other" is a skill from GitHub, or the name the engine calls the repository skill "other:other" by, or these files are already a version of another workspace skill; versions of a skill from GitHub come from its repository`,
+      ),
+    ],
+    [
+      "register",
+      () => ({ outcome: "name_retired" }),
+      taken(
+        "name_retired",
+        `"other" was a GitHub skill registered by path, which was removed; its versions stay archived and the name is not used again`,
+      ),
+    ],
+    ...(
+      [
+        "lease_lost",
+        "stale",
+        "name_conflict",
+        "baseline_changed",
+        "withheld",
+      ] as const
+    ).map(
+      (outcome): Row => [
+        "register",
+        (bundle) => ({ outcome, bundle }),
+        upTo(outcome),
+      ],
+    ),
+    [
+      "review",
+      (bundle) => ({
+        outcome: "reviewed",
+        bundle,
+        receiptId: RECEIPT,
+        selfReview: false,
+      }),
+      WRITTEN,
+    ],
+    ["review", (bundle) => ({ outcome: "unchanged", bundle }), KEPT],
+    ["review", () => ({ outcome: "not_found" }), NOT_FOUND],
+    ["review", () => ({ outcome: "actor_inactive" }), INACTIVE],
+    ["review", () => ({ outcome: "outranked" }), OUTRANKED],
+    ["review", () => ({ outcome: "self_review" }), SELF_REVIEW],
+    [
+      "review",
+      () => ({ outcome: "archived" }),
+      refused("version_archived", "An archived version is not reviewed"),
+    ],
+    [
+      "review",
+      () => ({ outcome: "baseline_changed" }),
+      conflict(
+        "baseline_changed",
+        "The version before it is no longer the one its automatic check compared it with; check the repository again, then approve the version that check leaves waiting",
+      ),
+    ],
+    [
+      "review",
+      () => ({ outcome: "not_latest" }),
+      conflict(
+        "not_latest",
+        "Only the one version of this skill waiting for approval can be approved",
+      ),
+    ],
+    [
+      "review",
+      () => ({ outcome: "repository_changed" }),
+      conflict(
+        "repository_changed",
+        "The repository or the skill's switch changed since its automatic check passed this version; check the repository again",
+      ),
+    ],
+    [
+      "review",
+      () => ({ outcome: "repository_unreadable" }),
+      conflict(
+        "repository_unreadable",
+        "GitHub no longer answers for the repository as it was registered, or the skill is switched off or gone from it; nothing of it is approved",
+      ),
+    ],
+    ["review", () => ({ outcome: "blocked", blocks: [] }), INVALID([])],
+    [
+      "review",
+      () => ({ outcome: "gate_unavailable", detail: "x" }),
+      GATE_UNAVAILABLE,
+    ],
+    [
+      "archive",
+      (bundle) => ({ outcome: "archived", bundle, receiptId: RECEIPT }),
+      WRITTEN,
+    ],
+    ["archive", (bundle) => ({ outcome: "unchanged", bundle }), KEPT],
+    ["archive", () => ({ outcome: "not_found" }), NOT_FOUND],
+    ["archive", () => ({ outcome: "actor_inactive" }), INACTIVE],
+    ["archive", () => ({ outcome: "outranked" }), OUTRANKED],
+    ["archive", () => ({ outcome: "self_review" }), SELF_REVIEW],
+    [
+      "archive",
+      () => ({ outcome: "attached" }),
+      refused(
+        "version_attached",
+        "A version a workspace or agent attaches is not archived; take it back first",
+      ),
+    ],
+    [
+      "archive",
+      () => ({ outcome: "in_use" }),
+      refused(
+        "version_in_use",
+        "A session that has not ended runs this version",
+      ),
+    ],
+    [
+      "archive",
+      () => ({ outcome: "current" }),
+      refused(
+        "version_current",
+        "The skill's current version is not archived; revert or reject it first",
+      ),
+    ],
+    [
+      "revert",
+      (bundle) => ({
+        outcome: "reverted",
+        from: bundle,
+        to: bundle,
+        receiptId: RECEIPT,
+      }),
+      WRITTEN,
+    ],
+    ["revert", () => ({ outcome: "not_found" }), NOT_FOUND],
+    ["revert", () => ({ outcome: "actor_inactive" }), INACTIVE],
+    ["revert", () => ({ outcome: "outranked" }), OUTRANKED],
+    [
+      "revert",
+      () => ({ outcome: "no_previous_version" }),
+      refused(
+        "no_previous_version",
+        "No approved version that is not archived comes before the current one",
+      ),
+    ],
+    [
+      "revert",
+      () => ({ outcome: "repository_skill" }),
+      refused(
+        "repository_skill",
+        "This skill follows its repository, so a step back would be undone by the next check; reject the current version instead",
+      ),
+    ],
+    ...(["attach", "detach"] as const).flatMap((method): Row[] => [
+      [method, () => ({ outcome: "recorded", receiptId: RECEIPT }), WRITTEN],
+      [method, () => ({ outcome: "bundle_not_found" }), NOT_FOUND],
+      [
+        method,
+        () => ({ outcome: "agent_not_found" }),
+        method === "detach" ? KEPT : NOT_FOUND,
+      ],
+      [
+        method,
+        () => ({ outcome: "not_attached" }),
+        method === "detach"
+          ? KEPT
+          : { error: "a detach outcome reached the attach path" },
+      ],
+      [method, () => ({ outcome: "actor_inactive" }), INACTIVE],
+      [method, () => ({ outcome: "outranked" }), OUTRANKED],
+      [
+        method,
+        () => ({ outcome: "not_approved" }),
+        refused(
+          "version_not_approved",
+          "Only an approved version is attached; forbidding a name needs none",
+        ),
+      ],
+      [
+        method,
+        () => ({ outcome: "archived" }),
+        refused("version_archived", "An archived version is not attached"),
+      ],
+      [
+        method,
+        () => ({ outcome: "unavailable", availability: "withdrawn" }),
+        refused(
+          "skill_unavailable",
+          "The skill's repository was removed; it is only taken back or forbidden",
+          { availability: "withdrawn" },
+        ),
+      ],
+      [
+        method,
+        () => ({ outcome: "unavailable", availability: "hidden" }),
+        refused(
+          "skill_unavailable",
+          "The skill is switched off in its repository; it is only taken back or forbidden",
+          { availability: "hidden" },
+        ),
+      ],
+      [
+        method,
+        () => ({ outcome: "repository_skill_workspace" }),
+        refused(
+          "repository_skill_workspace",
+          "A skill of a registered repository is attached to an agent, not to the workspace",
+        ),
+      ],
+    ]),
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    const shown = result({} as ExtensionBundle) as Record<string, unknown>;
+    const more = [shown.availability, shown.receiptId === null ? "null" : ""]
+      .filter((one) => typeof one === "string" && one !== "")
+      .map((one) => ` (${one})`)
+      .join("");
+    test(`${method} → ${shown.outcome}${more}`, async () => {
+      expect(
+        await seen(
+          answered(
+            method,
+            result as (bundle: ExtensionBundle) => Record<string, unknown>,
+          ),
+        ),
+      ).toEqual(expected);
+    });
+  }
+
+  test("register → rejected", async () => {
+    const { service } = setup();
+    expect(
+      await seen(
+        service.register(web, {
+          name: "notes",
+          files: [{ path: "notes.txt", content_base64: b64("x") }],
+        }),
+      ),
+    ).toEqual(
+      INVALID([
+        {
+          path: "skills/notes",
+          code: "missing_skill_file",
+          message: "A skill directory needs a SKILL.md.",
+        },
+      ]),
+    );
+  });
+
+  test("register → blocked", async () => {
+    const { service, gate } = setup();
+    gate.secrets = [
+      { rule: "generic-api-key", path: "skills/notes/SKILL.md", line: 5 },
+    ];
+    expect(await seen(service.register(web, upload("notes")))).toEqual(
+      INVALID([
+        {
+          path: "SKILL.md",
+          code: "secret",
+          message: "The automatic check refused this file.",
+        },
+      ]),
+    );
+  });
+
+  test("register → gate_unavailable", async () => {
+    const { service, gate } = setup();
+    gate.answers = false;
+    expect(await seen(service.register(web, upload("notes")))).toEqual(
+      GATE_UNAVAILABLE,
+    );
+  });
+
+  // A kind the service does not know, or a name every object inherits, is no
+  // refusal: the write answers nothing, and an attachment goes on as written.
+  for (const method of [
+    "putDefaultInstall",
+    "register",
+    "review",
+    "archive",
+    "revert",
+    "attach",
+    "detach",
+  ] as const) {
+    for (const outcome of [
+      "no_such_outcome",
+      "toString",
+      "constructor",
+      "__proto__",
+    ]) {
+      test(`${method} → ${outcome} is no refusal`, async () => {
+        expect(await seen(answered(method, () => ({ outcome })))).toEqual(
+          method === "attach" || method === "detach"
+            ? { receipt_id: undefined }
+            : undefined,
+        );
+      });
+    }
+  }
 });

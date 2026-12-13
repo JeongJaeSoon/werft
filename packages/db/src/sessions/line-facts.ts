@@ -9,6 +9,7 @@ import type {
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
 import {
+  BOT_STARTED_REQUESTER_KIND,
   type LongWorkTimes,
   lineOrderOf,
   type OwnerFacts,
@@ -162,7 +163,9 @@ function gaveSlotByYield(sessionId: AnyPgColumn): SQL<boolean> {
  * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch. A
  * first queued turn a person sent waits as short work however long the
  * session ran: the turns behind it run after it, and its slot is judged
- * again at its end. A session coming back to carry a yielded turn on stands
+ * again at its end. A first queued turn a bot started waits as long work
+ * however short the session ran: no person waits on it. A session coming
+ * back to carry a yielded turn on stands
  * with the sessions coming back even when its first queued turn is a
  * person's.
  */
@@ -178,7 +181,9 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
           ? sql``
           : sql`,
       (NOT COALESCE(head.sent_by_person, false)
-        AND ${workRanLong(sessions.id, longWork)}) AS long_work,
+        AND (${workRanLong(sessions.id, longWork)}
+          OR COALESCE(head.requester_kind = ${BOT_STARTED_REQUESTER_KIND},
+            false))) AS long_work,
       ${carriesYieldedTurn(sessions.id, longWork)} AS carries_yield,
       ${gaveSlotByYield(sessions.id)} AS gave_slot_by_yield`
       }
@@ -188,7 +193,8 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
       SELECT ${turnQueueRead.owner} AS owner_key,
         ${turnQueueRead.source} AS source_key,
         ${turnQueueRead.since} AS line_since,
-        ${turns.sentByPerson} AS sent_by_person
+        ${turns.sentByPerson} AS sent_by_person,
+        ${turns.requesterKind} AS requester_kind
       FROM ${turns}
       WHERE ${turns.sessionId} = ${sessions.id}
         AND ${turns.status} = 'queued'

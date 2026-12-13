@@ -21,6 +21,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../../route-error-coverage.ts";
+import { bearerFor } from "../../../test-support/bearer.ts";
 import { registerSkillRoutes } from "./skills.ts";
 
 const createApiApp = recordRouteErrors(
@@ -31,7 +32,10 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const VERSION_ID = "019a0000-0000-7000-8000-00000000e0a1";
 const AGENT_ID = "019a0000-0000-7000-8000-00000000c0a1";
 const ADMIN = "019a0000-0000-7000-8000-00000000a0a1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const base = "/v1/workspace/skills";
 const versionPath = `${base}/versions/${VERSION_ID}`;
 const agentPath = `/v1/agents/${AGENT_ID}/skills`;
@@ -71,7 +75,6 @@ const send = async (
   body?: string,
 ): Promise<Response> =>
   createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSkillRoutes(router, service as SkillService),
   }).request(path, {

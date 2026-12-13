@@ -61,11 +61,12 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
     "openJobConnections itself: a one-shot job's database",
   ],
   "apps/control-host/src/cli/session-archive.ts": [1, "one-shot job"],
+  "apps/control-host/src/cli/session-purge.ts": [2, "one-shot job"],
   "apps/control-host/src/cli/slack-interaction-sign.ts": [
     1,
     "operator command",
   ],
-  "apps/control-host/src/cli/upgrade-check.ts": [4, "operator command"],
+  "apps/control-host/src/cli/upgrade-check.ts": [5, "operator command"],
   "apps/control-host/src/job-database.ts": [
     3,
     "openJobDatabase itself, withJobDatabase over it, and withRoleDatabase, which wraps what it opens",

@@ -1,0 +1,432 @@
+import { describe, expect, test } from "bun:test";
+import { type Agent, scopesForRole } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import {
+  type AgentAdminService,
+  createAgentAdminService,
+} from "./agent-admin-service.ts";
+import { type AuthorizationPolicy, callerFor } from "./policy.ts";
+import type {
+  AgentAdminStore,
+  AgentAdmins,
+} from "./ports/agent-admin-store.ts";
+import { SessionServiceError } from "./service-errors.ts";
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const WORKSPACE = crypto.randomUUID();
+  const USER = crypto.randomUUID();
+  const AGENT = crypto.randomUUID();
+  const SUBJECT = crypto.randomUUID();
+  const TEAM = crypto.randomUUID();
+  const RECEIPT = crypto.randomUUID();
+  const AGENT_IDS = [crypto.randomUUID(), crypto.randomUUID()];
+  const AT = new Date("2026-12-13T00:00:00.000Z");
+
+  const ADMINS: AgentAdmins = {
+    users: [
+      {
+        userId: SUBJECT,
+        email: "admin@example.invalid",
+        displayName: null,
+        createdBy: USER,
+        createdAt: AT,
+      },
+    ],
+    teams: [{ teamId: TEAM, name: "Finance", createdBy: null, createdAt: AT }],
+  };
+  const ADMINS_VIEW = {
+    users: [
+      {
+        user_id: SUBJECT,
+        email: "admin@example.invalid",
+        display_name: null,
+        created_by: USER,
+        created_at: AT.toISOString(),
+      },
+    ],
+    teams: [
+      {
+        team_id: TEAM,
+        name: "Finance",
+        created_by: null,
+        created_at: AT.toISOString(),
+      },
+    ],
+  };
+  const AGENT_ROW = { id: AGENT } as Agent;
+
+  // Every decision allows: the store's answer alone is under test.
+  const allow: AuthorizationPolicy = {
+    authorize: async () => ({
+      outcome: "allow",
+      reason_code: "ok",
+      effective_scopes: [],
+      policy_version: "test",
+      decision_id: crypto.randomUUID(),
+    }),
+  };
+  const caller = callerFor(
+    {
+      kind: "user",
+      id: USER,
+      workspace_id: WORKSPACE,
+      role: "admin",
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const NO_SUCH_TEAM = error(
+    "NOT_FOUND",
+    "No team in this workspace has that id",
+    404,
+  );
+  const NO_LONGER_ADMIN = error(
+    "FORBIDDEN",
+    "The caller no longer holds agent.admin.manage",
+    403,
+    { reason_code: "role" },
+  );
+  const TEAM_NOT_ALLOWED = error(
+    "FORBIDDEN",
+    "The caller may not name that team here",
+    403,
+    { reason_code: "team_not_allowed" },
+  );
+
+  type Method = "add" | "remove" | "setManagingTeam" | "assignOwnerless";
+  type Run = (service: AgentAdminService) => Promise<unknown>;
+  type Row = [
+    name: string,
+    method: Method,
+    run: Run,
+    result: unknown,
+    expected: unknown,
+  ];
+
+  const RUN = {
+    add:
+      (kind: "users" | "teams"): Run =>
+      (s) =>
+        s.addAgentAdmin(caller, AGENT, kind, SUBJECT),
+    remove:
+      (kind: "users" | "teams"): Run =>
+      (s) =>
+        s.removeAgentAdmin(caller, AGENT, kind, SUBJECT),
+    team: ((s) => s.setManagingTeam(caller, AGENT, TEAM)) as Run,
+    assign:
+      (kind: "users" | "teams"): Run =>
+      (s) =>
+        s.assignOwnerlessAgentAdmin(caller, AGENT, kind, SUBJECT),
+  };
+
+  // A kind outside every result type, and names every object inherits.
+  const ODD = ["mystery", "toString", "constructor", "__proto__"];
+
+  const changeRows = (method: "add" | "remove"): Row[] => {
+    const users = RUN[method]("users");
+    const done = method === "add" ? "added" : "removed";
+    return [
+      [
+        `${method} users → ${done}`,
+        method,
+        users,
+        { outcome: done, admins: ADMINS },
+        { admins: ADMINS_VIEW, receipt_id: RECEIPT },
+      ],
+      [
+        `${method} users → unchanged`,
+        method,
+        users,
+        { outcome: "unchanged", admins: ADMINS },
+        { admins: ADMINS_VIEW, receipt_id: null },
+      ],
+      [
+        `${method} users → not_found`,
+        method,
+        users,
+        { outcome: "not_found" },
+        NOT_FOUND,
+      ],
+      [
+        `${method} users → subject_not_found`,
+        method,
+        users,
+        { outcome: "subject_not_found" },
+        error(
+          "NOT_FOUND",
+          "No active member of this workspace has that user id",
+          404,
+        ),
+      ],
+      [
+        `${method} teams → subject_not_found`,
+        method,
+        RUN[method]("teams"),
+        { outcome: "subject_not_found" },
+        NO_SUCH_TEAM,
+      ],
+      [
+        `${method} users → actor_inactive`,
+        method,
+        users,
+        { outcome: "actor_inactive" },
+        NO_LONGER_ADMIN,
+      ],
+      [
+        `${method} users → team_not_allowed`,
+        method,
+        users,
+        { outcome: "team_not_allowed" },
+        TEAM_NOT_ALLOWED,
+      ],
+      [
+        `${method} users → last_admin`,
+        method,
+        users,
+        { outcome: "last_admin" },
+        error(
+          "LAST_AGENT_ADMIN",
+          "This is the agent's last admin; add another person or team first",
+          409,
+        ),
+      ],
+      ...ODD.map(
+        (outcome): Row => [
+          `${method} users → ${outcome}`,
+          method,
+          users,
+          { outcome, admins: ADMINS },
+          { admins: ADMINS_VIEW, receipt_id: RECEIPT },
+        ],
+      ),
+    ];
+  };
+
+  const ROWS: Row[] = [
+    ...changeRows("add"),
+    ...changeRows("remove"),
+
+    [
+      "setManagingTeam → set",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "set", agent: AGENT_ROW },
+      { agent: AGENT_ROW, receipt_id: RECEIPT },
+    ],
+    [
+      "setManagingTeam → unchanged",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "unchanged", agent: AGENT_ROW },
+      { agent: AGENT_ROW, receipt_id: null },
+    ],
+    [
+      "setManagingTeam → not_found",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "not_found" },
+      NOT_FOUND,
+    ],
+    [
+      "setManagingTeam → team_not_found",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "team_not_found" },
+      NO_SUCH_TEAM,
+    ],
+    [
+      "setManagingTeam → team_not_allowed",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "team_not_allowed" },
+      TEAM_NOT_ALLOWED,
+    ],
+    [
+      "setManagingTeam → team_holding",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "team_holding" },
+      error(
+        "FORBIDDEN",
+        "That team only holds agents that had no managing team; pick another team",
+        403,
+        { reason_code: "team_holding" },
+      ),
+    ],
+    [
+      "setManagingTeam → team_empty (0 agents)",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "team_empty", agentIds: [] },
+      error(
+        "LAST_AGENT_ADMIN",
+        "The managing team has no active member; add one first",
+        409,
+        { agent_ids: [] },
+      ),
+    ],
+    [
+      "setManagingTeam → team_empty (2 agents)",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "team_empty", agentIds: AGENT_IDS },
+      error(
+        "LAST_AGENT_ADMIN",
+        "No active member would be left in the managing team of these agents; add one first",
+        409,
+        { agent_ids: AGENT_IDS },
+      ),
+    ],
+    [
+      "setManagingTeam → actor_inactive",
+      "setManagingTeam",
+      RUN.team,
+      { outcome: "actor_inactive" },
+      NO_LONGER_ADMIN,
+    ],
+    ...ODD.map(
+      (outcome): Row => [
+        `setManagingTeam → ${outcome}`,
+        "setManagingTeam",
+        RUN.team,
+        { outcome, agent: AGENT_ROW },
+        { agent: AGENT_ROW, receipt_id: RECEIPT },
+      ],
+    ),
+
+    [
+      "assignOwnerless users → assigned",
+      "assignOwnerless",
+      RUN.assign("users"),
+      { outcome: "assigned", agent: AGENT_ROW, admins: ADMINS },
+      { agent: AGENT_ROW, admins: ADMINS_VIEW, receipt_id: RECEIPT },
+    ],
+    ...(
+      ["user_disabled", "team_archived", "team_no_active_member"] as const
+    ).map(
+      (reason): Row => [
+        `assignOwnerless users → subject_inactive (${reason})`,
+        "assignOwnerless",
+        RUN.assign("users"),
+        { outcome: "subject_inactive", reason },
+        error(
+          "ADMIN_SUBJECT_INACTIVE",
+          "That person or team has no active member to administer the agent",
+          409,
+          { reason_code: reason },
+        ),
+      ],
+    ),
+    [
+      "assignOwnerless users → not_found",
+      "assignOwnerless",
+      RUN.assign("users"),
+      { outcome: "not_found" },
+      NOT_FOUND,
+    ],
+    [
+      "assignOwnerless users → subject_not_found",
+      "assignOwnerless",
+      RUN.assign("users"),
+      { outcome: "subject_not_found" },
+      error("NOT_FOUND", "No member of this workspace has that user id", 404),
+    ],
+    [
+      "assignOwnerless teams → subject_not_found",
+      "assignOwnerless",
+      RUN.assign("teams"),
+      { outcome: "subject_not_found" },
+      NO_SUCH_TEAM,
+    ],
+    [
+      "assignOwnerless users → not_ownerless",
+      "assignOwnerless",
+      RUN.assign("users"),
+      { outcome: "not_ownerless" },
+      error(
+        "AGENT_NOT_OWNERLESS",
+        "The agent is archived or someone administers it now",
+        409,
+      ),
+    ],
+    [
+      "assignOwnerless users → subject_changing",
+      "assignOwnerless",
+      RUN.assign("users"),
+      { outcome: "subject_changing" },
+      error(
+        "REVISION_CONFLICT",
+        "The team's members kept changing while it was being named; try again",
+        409,
+      ),
+    ],
+    [
+      "assignOwnerless users → actor_inactive",
+      "assignOwnerless",
+      RUN.assign("users"),
+      { outcome: "actor_inactive" },
+      error(
+        "FORBIDDEN",
+        "The caller no longer holds agent.ownerless.manage",
+        403,
+        { reason_code: "role" },
+      ),
+    ],
+    ...ODD.map(
+      (outcome): Row => [
+        `assignOwnerless users → ${outcome}`,
+        "assignOwnerless",
+        RUN.assign("users"),
+        { outcome, agent: AGENT_ROW, admins: ADMINS },
+        { agent: AGENT_ROW, admins: ADMINS_VIEW, receipt_id: RECEIPT },
+      ],
+    ),
+  ];
+
+  const unused = async (): Promise<never> => {
+    throw new Error("not this store method");
+  };
+
+  for (const [name, method, run, result, expected] of ROWS) {
+    test(name, async () => {
+      const store: AgentAdminStore = {
+        list: unused,
+        add: unused,
+        remove: unused,
+        setManagingTeam: unused,
+        listOwnerless: unused,
+        assignOwnerless: unused,
+        listAdministered: unused,
+        [method]: async () => result,
+      };
+      const service = createAgentAdminService({
+        authorization: allow,
+        store,
+        newId: () => RECEIPT,
+      });
+      let seen: unknown;
+      try {
+        seen = await run(service);
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
+});

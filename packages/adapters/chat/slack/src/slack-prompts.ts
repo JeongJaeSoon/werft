@@ -9,6 +9,7 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
+  TURN_WORKER_GONE_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
@@ -393,21 +394,24 @@ export const mention = (slackUserId: string) =>
   SLACK_ID.test(slackUserId) ? `<@${slackUserId}>` : "";
 
 /**
- * The notice of a turn its worker's lost lease ended: what happened, the
- * button that goes on from it, and the console link. `continued`: the same
- * notice once someone pressed, with no button left to press.
+ * The notice of a turn its worker's going away ended: what happened, the
+ * button that goes on from it, and the console link. A `worker_gone` reason
+ * gives no cause and adds what may remain; `continued`: pressed, no button.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
   sessionId: string;
   turnId: number;
+  reason?: string | null | undefined;
   linkUrl?: string;
   continued?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
+  const gone = input.reason === TURN_WORKER_GONE_REASON;
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
+    ...(gone ? { o: TURN_WORKER_GONE_REASON } : {}),
   };
   const elements = [
     ...(input.continued
@@ -434,18 +438,14 @@ export function slackOwnershipLostNotice(input: {
         ]
       : []),
   ];
+  const said = gone ? copy.workerGone : copy.ownershipLost;
+  const note = gone ? copy.workerGoneNote : "";
+  const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
-    text: copy.ownershipLost,
+    text: gone ? `${said} ${note}` : said,
     blocks: [
-      { type: "section", text: plain(copy.ownershipLost) },
-      ...(input.continued
-        ? [
-            {
-              type: "context",
-              elements: [plain(copy.ownershipLostContinued)],
-            },
-          ]
-        : []),
+      { type: "section", text: plain(said) },
+      ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),
       ...(elements.length === 0 ? [] : [{ type: "actions", elements }]),
     ],
   };
@@ -1197,10 +1197,10 @@ function chosenLabels(
 
 type SlackCard = { text: string; blocks: unknown[] };
 
-const linkOf = (url: string | null) =>
+export const linkOf = (url: string | null) =>
   url !== null && isSafeLink(url) ? url : null;
 
-const linkElements = (link: string | null, locale: UserLocale) =>
+export const linkElements = (link: string | null, locale: UserLocale) =>
   link === null
     ? []
     : [

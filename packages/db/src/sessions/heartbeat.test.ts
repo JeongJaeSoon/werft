@@ -743,7 +743,7 @@ describe("the heartbeat lane", () => {
     });
     const lane = heartbeatLane(watched("api", used), {
       heartbeatDb: watched("heartbeat", used, free),
-    });
+    }).beat;
     const answers = workers.map((w) => lane(beatInput(w)));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(used).toEqual(["heartbeat", "heartbeat"]);
@@ -759,7 +759,7 @@ describe("the heartbeat lane", () => {
     const used: string[] = [];
     const lane = heartbeatLane(watched("api", used), {
       heartbeatDb: watched("heartbeat", used),
-    });
+    }).beat;
     expect(
       await lane(
         beatInput({
@@ -771,10 +771,34 @@ describe("the heartbeat lane", () => {
     expect(used).toEqual(["heartbeat"]);
   });
 
+  test("a lane handed to the unit of work carries its beats, so the lane's waiting count is theirs", async () => {
+    const workers = [await worker(), await worker(), await worker()];
+    const used: string[] = [];
+    let release = () => {};
+    const free = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const beats = heartbeatLane(watched("api", used), {
+      heartbeatDb: watched("heartbeat", used, free),
+    });
+    const work = createPostgresWorkerUnitOfWork(db, { beats });
+    expect(beats.waiting()).toBe(0);
+    const answers = workers.map((w) => work.heartbeatAtomic(beatInput(w)));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Two batches hold both heartbeat connections; the third beat waits.
+    expect(used).toEqual(["heartbeat", "heartbeat"]);
+    expect(beats.waiting()).toBe(1);
+    release();
+    for (const answer of await Promise.all(answers)) {
+      expect(answer).toMatchObject({ outcome: "ok" });
+    }
+    expect(beats.waiting()).toBe(0);
+  });
+
   test("without connections of its own, every beat goes over the API's", async () => {
     const w = await worker();
     const used: string[] = [];
-    const lane = heartbeatLane(watched("api", used), {});
+    const lane = heartbeatLane(watched("api", used), {}).beat;
     expect(await lane(beatInput(w))).toMatchObject({ outcome: "ok" });
     expect(used).toEqual(["api"]);
   });

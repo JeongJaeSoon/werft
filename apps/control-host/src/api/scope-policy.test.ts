@@ -43,7 +43,6 @@ function recorder<T>(calls: string[]): T {
 function appWithKey(scopes: readonly SessionScope[], calls: string[]) {
   const token = "csp_matrix";
   const app = createApiApp({
-    authMode: "api-key",
     keyStore: {
       async find(hash) {
         return Buffer.from(hash).equals(Buffer.from(hashApiKey(token)))

@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerAgentIdentityRoutes } from "./agent-identities.ts";
 
 const createApiApp = recordRouteErrors(
@@ -22,7 +23,10 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-0000000000b1";
 const IDENTITY = "019a0000-0000-7000-8000-0000000000d1";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 
 const VIEW: AgentIdentity = {
   id: IDENTITY,
@@ -53,7 +57,6 @@ const outage = () =>
 
 function app(service: Partial<AgentIdentityService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerAgentIdentityRoutes(router, {
         service: service as AgentIdentityService,
