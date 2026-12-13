@@ -167,6 +167,9 @@ services:
       # Carried once into every workspace's allowed addresses. The proxy
       # still reads it below in this release.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
+      # Carried once into the console's packages redirect hosts; the proxy
+      # still reads it below in this release.
+      EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}
       # The trace collector's address, as the API reads it: its host is no
       # allowed address, so the carry leaves it out.
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}

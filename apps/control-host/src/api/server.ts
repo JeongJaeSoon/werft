@@ -2209,6 +2209,8 @@ const authorizerListener =
                   storagePressure,
                   // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
+                  packagesRedirectHosts: () =>
+                    installationConfig.get("packages_redirect_hosts"),
                   ...wireEgressLedgers({
                     db,
                     logger,

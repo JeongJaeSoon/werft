@@ -7190,6 +7190,7 @@ export interface components {
             conversation_cells?: number;
             task_proposal_open_sec?: number;
             task_proposals_closed_per_pass?: number;
+            packages_redirect_hosts?: string[];
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -11006,6 +11007,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            packages_redirect_hosts: {
+                value: string[];
+                default: string[];
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -11181,6 +11188,12 @@ export interface components {
             task_proposals_closed_per_pass: {
                 value: number;
                 default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            packages_redirect_hosts: {
+                value: string[];
+                default: string[];
                 saved: boolean;
                 blocked: boolean;
             };
@@ -26870,6 +26883,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "packages_redirect_hosts": {
+                     *         "value": [],
+                     *         "default": [],
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -27124,6 +27143,12 @@ export interface operations {
                      *       "task_proposals_closed_per_pass": {
                      *         "value": 50,
                      *         "default": 50,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "packages_redirect_hosts": {
+                     *         "value": [],
+                     *         "default": [],
                      *         "saved": false,
                      *         "blocked": false
                      *       },

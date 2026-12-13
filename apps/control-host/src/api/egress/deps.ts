@@ -86,6 +86,12 @@ export type EgressAuthorizerDeps = {
    */
   privateDeny?: () => Promise<readonly string[] | null>;
   /**
+   * The hosts (`host:port`) a package registry's redirect or an LFS object
+   * may be fetched from, as the installation saved them. Absent, no grant
+   * names them and the proxy follows its own list.
+   */
+  packagesRedirectHosts?: () => Promise<readonly string[]>;
+  /**
    * The built-in `github` MCP server, reached by the proxy at
    * GITHUB_MCP_UPSTREAM_PATH with a grant this listener's gateway signed.
    */

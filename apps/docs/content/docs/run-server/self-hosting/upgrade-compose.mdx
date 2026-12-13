@@ -164,6 +164,15 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 - 정확한 `host:port`가 아닌 항목(`*.example.com` 같은 와일드카드, 경로)은 옮기지 않고 목록 안의 순번만 적는다(`entries 1, 3 are no exact host:port`). 그 주소가 필요하면 다음 릴리스 전에 콘솔이나 `POST /v1/workspace/egress-destinations`로 더한다.
 - **다음 릴리스에서 egress proxy가 `EGRESS_ALLOWLIST`를 읽지 않는다.** 그 전에 옮기지 않은 항목을 콘솔에서 더하거나 `EGRESS_PRIVATE_ALLOWLIST`로 옮기고, `EGRESS_ALLOWLIST`(Compose env, Helm `config.egress.allowlist`)를 지운다. `EGRESS_PRIVATE_ALLOWLIST`는 이 릴리스에서 바뀌지 않는다.
 
+#### 패키지 다운로드 주소를 실행 설정으로 옮기는 릴리스
+
+이 릴리스부터 packages route가 레지스트리의 redirect를 따라가고 저장소 route가 Git LFS 객체를 받는 공인 목적지는 설치 설정 `packages_redirect_hosts`(콘솔의 실행 설정 "패키지 다운로드 주소")가 정한다. migrate가 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`를 한 번 읽어 저장한 값이 없을 때만 옮겨 담는다. API는 이 목록을 packages·저장소 grant마다 실어 보내고, 이 릴리스의 egress proxy는 그 목록만 따른다. migration은 없다.
+
+- **올릴 때 따로 할 일은 없다.** release의 compose 파일이 migrate에 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`를 넘긴다. 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}`를 더한다. 빠뜨리면 목록이 비어 redirect와 LFS 객체가 `502`가 된다. 줄을 더한 뒤 migrate를 다시 돌리거나 콘솔에서 저장한다. Kubernetes는 chart가 `egressProxy.extraEnv`의 같은 이름 또는 `config.egress.packagesRedirectAllowlist`를 migrate Job에 넘긴다.
+- 올린 뒤 migrate 로그에 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST was carried into Settings > Workspace > Execution settings and is no longer read; remove it`이 나오면 옮긴 것이다. `host:port`가 아닌 항목이 있으면 옮기지 않고 키를 막는다. 막힌 동안은 빈 목록을 보내 아무 데도 따라가지 않으므로 콘솔에서 값을 저장한다.
+- **egress proxy를 api보다 먼저 올려도 된다.** 앞선 api는 목록을 보내지 않고, 새 proxy는 그동안 자기 env 목록을 따른다. 앞선 proxy는 api가 보내는 목록을 읽지 않고 env 목록을 따른다. 모두 올린 뒤 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`(Compose env, Helm `config.egress.packagesRedirectAllowlist`)를 지운다.
+- **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키 없이 답해도 다른 실행 설정을 보이고 저장하지만, 패키지 다운로드 주소 칸은 api를 올린 뒤에야 보인다.
+
 #### 시험 전용 설정을 운영 설치에서 거절하는 릴리스
 
 이 릴리스부터 운영 설치(`INSTALLATION_PROFILE`이 `production`이거나 비어 있음)는 시험 스택 전용 설정 넷 가운데 하나라도 값이 있으면 시작하지 않는다. api가 읽는 `MOCK_SLACK_API_URL`·`MOCK_SLACK_OIDC_ISSUER`·`MOCK_GITHUB_API_URL`, slack이 읽는 `MOCK_SLACK_API_URL`, scheduler가 읽는 `EXECUTION_TEST_SHARED_NETWORK`다. 오류 글은 이름만 적고 값은 적지 않는다: `<이름> is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`. 설정이 둘 이상 함께 있으면 복수형 `<이름>, <이름> are for test stacks only and this installation is production (INSTALLATION_PROFILE): remove them from its configuration`으로 나온다. 운영자 CLI(`slack-install`, `slack-app`)도 `MOCK_SLACK_API_URL`을 읽을 때 같은 거절을 낸다.

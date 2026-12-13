@@ -244,7 +244,10 @@ describe("the LFS route", () => {
 
   // The repository the session attached is `docs`; `tools` is refused with
   // the gate's receipt, as the gateway answers for one outside the list.
-  function authorizer(repositoryUrl: string): {
+  function authorizer(
+    repositoryUrl: string,
+    grantMore: Record<string, unknown> = {},
+  ): {
     url: string;
     asked: Array<Record<string, unknown>>;
   } {
@@ -282,6 +285,7 @@ describe("the LFS route", () => {
               ["authorization", "Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3NlY3JldA=="],
             ],
           },
+          ...grantMore,
         });
       },
     });
@@ -548,6 +552,46 @@ describe("the LFS route", () => {
             entry.fields?.lfs_object === true,
         )?.fields?.reason,
     ).toBe("93.184.215.22 is this proxy's own");
+  });
+
+  test("a grant that names where objects are fetched from is followed in place of this proxy's list, under the public rules", async () => {
+    const reasonFor = async (redirectHosts: string[]) => {
+      const repo = github(8443);
+      const auth = authorizer(`http://github.test:${repo.port}/o/docs`, {
+        redirect_hosts: redirectHosts,
+      });
+      const { server, logged } = proxy(
+        auth.url,
+        repo.port,
+        [{ host: "storage.test", port: 8443 }],
+        {
+          publicRedirect: [{ host: "storage.test", port: 8443 }],
+          resolve: async (host) =>
+            host === "github.test" ? ["127.0.0.1"] : ["93.184.215.22"],
+          // Public, but this proxy's own: refused before any dial.
+          selfAddresses: () => ["127.0.0.1", "93.184.215.22"],
+        },
+      );
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/repository/docs/.git/info/lfs/objects/${OID}?size=5`,
+        { headers: { authorization: `Bearer ${REPOSITORY_TOKEN}` } },
+      );
+      expect(response.status).toBe(502);
+      return logged
+        .map((line) => JSON.parse(line))
+        .find(
+          (entry) =>
+            entry.message === "Credential route denied" &&
+            entry.fields?.lfs_object === true,
+        )?.fields?.reason;
+    };
+    expect(await reasonFor(["storage.test:8443"])).toBe(
+      "93.184.215.22 is this proxy's own",
+    );
+    // This proxy's list names the host; the grant does not.
+    expect(await reasonFor(["other.test:443"])).toBe(
+      "destination is not allowlisted",
+    );
   });
 
   test("a repository outside the session's list is refused with its receipt, for a batch and an object alike", async () => {

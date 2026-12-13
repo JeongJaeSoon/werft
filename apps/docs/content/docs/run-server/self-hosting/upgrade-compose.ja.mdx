@@ -181,6 +181,16 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - 正確な `host:port` でない項目(`*.example.com` のようなワイルドカード、パス)は移さず、一覧の中の順番だけを書きます(`entries 1, 3 are no exact host:port`)。そのアドレスが必要なら、次のリリースまでにコンソールか `POST /v1/workspace/egress-destinations` で足します。
 - **次のリリースで egress proxy は `EGRESS_ALLOWLIST` を読まなくなります。** それまでに、移されなかった項目をコンソールで足すか `EGRESS_PRIVATE_ALLOWLIST` へ移し、`EGRESS_ALLOWLIST`(Compose の env、Helm の `config.egress.allowlist`)を消します。`EGRESS_PRIVATE_ALLOWLIST` はこのリリースで変わりません。
 
+<a id="패키지-다운로드-주소를-실행-설정으로-옮기는-릴리스" />
+#### パッケージのダウンロード先を実行設定へ移すリリース
+
+このリリースから、packages route がレジストリの redirect を追跡し、リポジトリ route が Git LFS オブジェクトを取得するパブリック宛先は、インストール設定 `packages_redirect_hosts`(コンソールの実行設定「パッケージのダウンロード先」)が決めます。migrate が `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` を一度読み、保存値がないときだけ移します。API はこの一覧を packages・リポジトリ grant ごとに載せて送り、このリリースの egress proxy はその一覧だけに従います。migration はありません。
+
+- **更新時に別途することはありません。** リリースの compose ファイルが migrate に `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` に `EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}` を足します。足さないと一覧が空になり、redirect と LFS オブジェクトが `502` になります。行を足して migrate をもう一度実行するか、コンソールで保存します。Kubernetes では chart が `egressProxy.extraEnv` の同じ名前、または `config.egress.packagesRedirectAllowlist` を migrate Job に渡します。
+- 更新後、migrate ログに `EGRESS_PACKAGES_REDIRECT_ALLOWLIST was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。`host:port` でない項目があると移さずにキーをブロックします。ブロック中は空一覧を送りどこにも追跡しないので、コンソールで値を保存します。
+- **egress proxy を api より先に更新してもかまいません。** 以前の api は一覧を送らず、その間新しい proxy は自分の env 一覧に従います。以前の proxy は api が送る一覧を読まず env 一覧に従います。すべて更新したら `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`(Compose の env、Helm の `config.egress.packagesRedirectAllowlist`)を消します。
+- **api は web より先か同時に更新します。** 新しい web は以前の api がこのキーなしで答えても他の実行設定を表示・保存しますが、パッケージのダウンロード先の欄は api を更新してから表示されます。
+
 <a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
 #### 試験専用の設定を運用インストールで拒否するリリース
 

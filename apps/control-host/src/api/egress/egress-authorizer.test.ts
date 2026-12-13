@@ -13,6 +13,7 @@ import {
   admitsReservations,
   createWorkerGateway,
   hashJudgmentToken,
+  InstallationConfigUnavailableError,
   type ProviderExchangeDeps,
   type ProviderExchangeInput,
   type ProviderExchangeLedger,
@@ -1947,6 +1948,94 @@ describe("egress authorizer: a repository's grant", () => {
         registeredUpstreamRoutes: false,
       },
     ]);
+  });
+});
+
+describe("egress authorizer: where a redirect or an LFS object is followed", () => {
+  const SAVED = ["objects.example.com:443", "[fd00::1]:8443"];
+  const following = (hosts?: () => Promise<readonly string[]>) => {
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    const granted = async () => ({
+      session_id: "s",
+      attempt_id: "a",
+      upstream: { url: "https://registry.npmjs.org", headers: [] },
+    });
+    authorize = createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: granted,
+        authorizeObjectAccess: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
+        authorizePackagesEgress: granted,
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse,
+      },
+      logger: createLogger({ sinks: [] }),
+      token: AUTHORIZER_TOKEN,
+      ...(hosts === undefined ? {} : { packagesRedirectHosts: hosts }),
+    });
+  };
+  const redirectHostsOf = async (body: unknown, features: string) => {
+    const response = await ask(body, {
+      headers: { [EGRESS_FEATURES_HEADER]: features },
+    });
+    const grant = (await response.json()) as { redirect_hosts?: unknown };
+    return { status: response.status, redirect_hosts: grant.redirect_hosts };
+  };
+  const PACKAGES = { token: "t", purpose: "packages", registry: "npm" };
+  const REPOSITORY = { token: "t", purpose: "repository" };
+  const KEEPS = "registered-upstream-routes,registered-redirects";
+
+  test("a packages grant and a repository grant name the saved hosts to a proxy that follows only those", async () => {
+    following(async () => SAVED);
+    for (const body of [PACKAGES, REPOSITORY]) {
+      expect(await redirectHostsOf(body, KEEPS)).toEqual({
+        status: 200,
+        redirect_hosts: SAVED,
+      });
+    }
+  });
+
+  test("a proxy that follows its own list is sent none", async () => {
+    following(async () => SAVED);
+    for (const body of [PACKAGES, REPOSITORY]) {
+      for (const features of [
+        "registered-upstream-routes",
+        "registered-redirects-v2",
+        "",
+      ]) {
+        expect(await redirectHostsOf(body, features)).toEqual({
+          status: 200,
+          redirect_hosts: undefined,
+        });
+      }
+    }
+  });
+
+  test("a list a saved value blocks, or one that cannot be read, is followed to nowhere", async () => {
+    for (const key of ["packages_redirect_hosts", null]) {
+      following(async () => {
+        throw new InstallationConfigUnavailableError(key);
+      });
+      for (const body of [PACKAGES, REPOSITORY]) {
+        expect(await redirectHostsOf(body, KEEPS)).toEqual({
+          status: 200,
+          redirect_hosts: [],
+        });
+      }
+    }
+  });
+
+  test("an API wired without the list names none", async () => {
+    following();
+    expect(await redirectHostsOf(PACKAGES, KEEPS)).toEqual({
+      status: 200,
+      redirect_hosts: undefined,
+    });
   });
 });
 

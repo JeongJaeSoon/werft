@@ -19,6 +19,8 @@ import {
   limitValueOf,
   NUMBER_LIMITS,
   type NumberLimit,
+  REDIRECTS_ENV,
+  redirectHostsOf,
 } from "./execution-limits.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -65,6 +67,7 @@ const DEFAULTS: InstallationConfig = {
   conversation_cells: entry(16),
   task_proposal_open_sec: entry(86_400),
   task_proposals_closed_per_pass: entry(50),
+  packages_redirect_hosts: entry([] as string[]),
   session_archive: { available: true, reason: null },
 };
 
@@ -1165,6 +1168,133 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
   });
 });
 
+describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
+  const LABEL_HOSTS = "패키지 다운로드 주소 (한 줄에 호스트:포트 하나)";
+  const withHosts = (
+    value: string[],
+    saved = value.length > 0,
+    blocked = false,
+  ): InstallationConfig => ({
+    ...DEFAULTS,
+    packages_redirect_hosts: { ...entry(value, saved, blocked), default: [] },
+  });
+  const hostsSection = () => sectionOf("패키지 다운로드 주소");
+  const hosts = (area: HTMLElement) =>
+    within(area).getByRole("textbox", { name: LABEL_HOSTS });
+  const patches = (api: { calls: { method: string; body: unknown }[] }) =>
+    api.calls.filter((call) => call.method === "PATCH").map((c) => c.body);
+
+  test("저장한 값이 없으면 빈 칸과 기본값 없음을 보이고, 적은 줄을 목록으로 그 키만 보낸다", async () => {
+    const saved = ["cdn.example.com:443", "[fd00::1]:8443"];
+    const { api } = renderAt(PAGE, {
+      ...routes(() => withHosts([])),
+      [`PATCH ${API}`]: () =>
+        json(200, { ...withHosts(saved), receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    expect(hosts(area)).toHaveProperty("value", "");
+    expect(area.textContent).toContain(
+      "저장한 값이 없어 기본값(없음)을 씁니다.",
+    );
+    // `[[` types one `[`: user-event reads a lone one as a key name.
+    await user.type(
+      hosts(area),
+      " cdn.example.com:443{Enter}{Enter}[[fd00::1]:8443 ",
+    );
+    await user.click(saveButton());
+    await screen.findByText("패키지 다운로드 주소를 저장했습니다.");
+    expect(patches(api)).toEqual([{ packages_redirect_hosts: saved }]);
+    expect(hosts(area)).toHaveProperty("value", saved.join("\n"));
+  });
+
+  test("같은 목록이면 보내지 않고, 줄을 지우면 빈 목록을 보낸다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => withHosts(["cdn.example.com:443"])),
+      [`PATCH ${API}`]: () =>
+        json(200, { ...withHosts([], true), receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    await user.type(hosts(area), "{Enter}");
+    expect(screen.getByText("저장하지 않은 변경이 없습니다.")).toBeTruthy();
+    await user.clear(hosts(area));
+    await user.click(saveButton());
+    await screen.findByText("패키지 다운로드 주소를 저장했습니다.");
+    expect(patches(api)).toEqual([{ packages_redirect_hosts: [] }]);
+  });
+
+  test("포트가 없거나 범위 밖인 줄은 보내지 않고 칸에 이유를 둔다", async () => {
+    const { api } = renderAt(
+      PAGE,
+      routes(() => withHosts([])),
+    );
+    const user = await setupUser();
+    const area = await hostsSection();
+    for (const typed of ["cdn.example.com", "cdn.example.com:0", "a b:443x"]) {
+      await user.clear(hosts(area));
+      await user.type(hosts(area), typed);
+      await user.click(saveButton());
+      expect(area.textContent).toContain(
+        "한 줄에 하나씩 호스트:포트(예: cdn.example.com:443)를 256개까지 적으세요.",
+      );
+      expect(document.activeElement === hosts(area)).toBe(true);
+    }
+    expect(patches(api)).toEqual([]);
+  });
+
+  test("막힌 키는 옮겨 오지 못한 변수 이름을 알리고, 보이는 빈 목록 그대로 저장할 수 있다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => withHosts([], false, true)),
+      [`PATCH ${API}`]: () =>
+        json(200, { ...withHosts([], true), receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    expect(area.textContent).toContain("EGRESS_PACKAGES_REDIRECT_ALLOWLIST");
+    expect(area.textContent).toContain(
+      "패키지 저장소가 넘겨주는 주소와 LFS 파일을 어디에서도 받아 오지 않습니다.",
+    );
+    await user.click(saveButton());
+    await screen.findByText("패키지 다운로드 주소를 저장했습니다.");
+    expect(patches(api)).toEqual([{ packages_redirect_hosts: [] }]);
+  });
+
+  test("옛 API가 키 없이 답하면 칸이 없다", async () => {
+    const { packages_redirect_hosts: _, ...older } = DEFAULTS;
+    renderAt(
+      PAGE,
+      routes(() => older as InstallationConfig),
+      "ko",
+      "warn",
+    );
+    await section();
+    expect(screen.queryByRole("group", { name: "패키지 다운로드 주소" })).toBe(
+      null,
+    );
+  });
+});
+
+describe("redirectHostsOf", () => {
+  test("takes host:port entries by line or comma, and nothing looser", () => {
+    expect(redirectHostsOf(" a.example:443,\n[::1]:1\n\n")).toEqual([
+      "a.example:443",
+      "[::1]:1",
+    ]);
+    for (const text of [
+      "a.example",
+      "a.example:0",
+      "a.example:65536",
+      "-a:1",
+    ]) {
+      expect([text, redirectHostsOf(text)]).toEqual([text, null]);
+    }
+    const many = Array.from({ length: 257 }, (_, i) => `h${i}.example:443`);
+    expect(redirectHostsOf(many.slice(0, 256).join("\n"))).toHaveLength(256);
+    expect(redirectHostsOf(many.join("\n"))).toBe(null);
+  });
+});
+
 describe("cleanupDaysOf", () => {
   test("takes 0 and whole days from 30 to 3650 only", () => {
     expect(
@@ -1271,6 +1401,7 @@ describe("limitValueOf", () => {
         "session_archive_dry_run",
         "session_cleanup_after_days",
         "turn_yield_enabled",
+        "packages_redirect_hosts",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_session_sec",
         "turn_yield_after_sec",
@@ -1326,6 +1457,24 @@ describe("limitValueOf", () => {
       expect([probe, cleanupDaysOf(`${probe}`) !== null]).toEqual([
         probe,
         cleanup.schema.safeParse(probe).success,
+      ]);
+    }
+    const redirects = INSTALLATION_CONFIG.packages_redirect_hosts;
+    expect(REDIRECTS_ENV).toBe(redirects.env);
+    for (const probe of [
+      ["a.example:443", "[fd00::1]:8443", "10.0.0.5:1"],
+      ["a.example"],
+      ["a.example:0"],
+      ["a.example:65535"],
+      ["a.example:65536"],
+      ["-a.example:443"],
+      ["a.example.:443"],
+      Array.from({ length: 256 }, (_, i) => `h${i}.example:443`),
+      Array.from({ length: 257 }, (_, i) => `h${i}.example:443`),
+    ]) {
+      expect([probe, redirectHostsOf(probe.join("\n")) !== null]).toEqual([
+        probe,
+        redirects.schema.safeParse(probe).success,
       ]);
     }
     for (const limit of NUMBER_LIMITS) {

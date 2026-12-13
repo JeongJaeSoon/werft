@@ -109,10 +109,10 @@ USER 1000:1000
 
 #### 사설 패키지 registry 허용
 
-GitHub Packages(사설 npm·RubyGems)를 쓰려면 egress proxy 설정에 세 항목을 추가한다.
+GitHub Packages(사설 npm·RubyGems)를 쓰려면 아래 세 가지를 설정한다.
 
 1. `EGRESS_CREDENTIAL_ALLOWLIST`에 `npm.pkg.github.com:443,rubygems.pkg.github.com:443`을 포함해 필요한 기본 항목까지 모두 함께 적는다. 빠져 있으면 token을 등록해도 `403 egress denied`가 반환된다.
-2. `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`에 `pkg-npm.githubusercontent.com:443,rubygemsregistryv2prod.blob.core.windows.net:443`을 추가한다. GitHub가 tarball과 `.gem`을 이 호스트로 302 redirect하며, proxy는 token 없이 따라간다.
+2. **설정 > 워크스페이스 > 실행 설정**의 패키지 다운로드 주소에 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 한 줄에 하나씩 추가한다(옛 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`의 값은 migrate가 업그레이드 때 한 번 옮겨 온다). GitHub가 tarball과 `.gem`을 이 호스트로 302 redirect하며, proxy는 token 없이 따라간다.
 3. GitHub Enterprise Server를 쓴다면 `GITHUB_PACKAGES_*_URL`을 설정한다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)).
 
 ## 확인

@@ -108,7 +108,7 @@ CONNECT トンネルは TLS のみ通します。proxy は `200 Connection Estab
 
 要求には attempt ごとに発行される `wek_` 接頭辞 token を `Authorization: Bearer`、URL userinfo（Basic）、またはパスセグメント `/packages/<registry>/_token/<token>/<パス>`（Go 用、proxy が除去して転送しログ未記録）のいずれかで載せます（ヘッダーとパスの同時指定は `401`）。全体の許可は `EGRESS_CREDENTIAL_ALLOWLIST`（[設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)、未登録は `403 egress denied`）で制御し、エージェント単位の切替はアクセスタブの「パッケージレジストリ」（`PATCH /v1/agents/{id}` の `packages_enabled`、新規エージェント既定オフ）で行います。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
 
-redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、`EGRESS_PACKAGES_REDIRECT_ALLOWLIST` のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却、redirect リストが forward リストと重複すると起動拒否）。
+redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、インストール設定[パッケージのダウンロード先](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・プライベートアドレス・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却）。API がこの一覧を grant ごとに載せて送ります。この設定を知らない API につながる proxy だけが `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` に従い、その env 一覧のホストが forward リストと重複すると起動を拒否します。
 
 スイッチがオフ、エージェントが停止・削除済み、またはエージェントなしセッションの場合、authorizer は `packages_off` で拒否し（`x-werft-refusal` ヘッダー付与）、proxy は `Credential route packages off` ログ（`registry`・`agent_id`・`cause`: `switched_off`・`agent_paused`・`agent_deleted`・`no_agent`）を残します（receipt 非作成、API ログ `Egress authorization refused` に記録）。
 

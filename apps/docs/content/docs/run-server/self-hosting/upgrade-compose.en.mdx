@@ -181,6 +181,16 @@ From this release the public destinations a worker reaches without a credential 
 - An entry that is no exact `host:port` (a wildcard such as `*.example.com`, a path) is not carried; only its place in the list is noted (`entries 1, 3 are no exact host:port`). If its address is needed, add it from the console or with `POST /v1/workspace/egress-destinations` before the next release.
 - **In the next release the egress proxy stops reading `EGRESS_ALLOWLIST`.** Before then, add the entries that were not carried from the console or move them to `EGRESS_PRIVATE_ALLOWLIST`, and remove `EGRESS_ALLOWLIST` (the Compose env, Helm `config.egress.allowlist`). `EGRESS_PRIVATE_ALLOWLIST` does not change in this release.
 
+<a id="패키지-다운로드-주소를-실행-설정으로-옮기는-릴리스" />
+#### Release that moves package download hosts into Execution settings
+
+From this release, the public destinations the packages route follows a registry's redirect to, and the repository route fetches Git LFS objects from, are set by the installation setting `packages_redirect_hosts` ("Package download hosts" in the console's Execution settings). migrate reads `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` once and carries it in only while nothing is saved. The API puts the list on every packages and repository grant, and this release's egress proxy follows that list alone. There is no migration.
+
+- **Nothing extra to do when upgrading.** The release's compose file passes `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` to migrate. An installation that runs migrate from its own Compose file adds `EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}` to migrate's `environment`. Without it the list is empty and redirects and LFS objects get `502`; add the line and run migrate again, or save the hosts in the console. On Kubernetes the chart passes the same name from `egressProxy.extraEnv`, or `config.egress.packagesRedirectAllowlist`, to the migrate Job.
+- After upgrading, `EGRESS_PACKAGES_REDIRECT_ALLOWLIST was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. An entry that is not `host:port` is not carried and blocks the key. While it is blocked an empty list is sent and nothing is followed, so save a value in the console.
+- **The egress proxy may be upgraded before the api.** An older api sends no list, and the new proxy follows its own env list meanwhile. An older proxy does not read the list the api sends and follows its env list. Once everything is upgraded, remove `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` (the Compose env, Helm `config.egress.packagesRedirectAllowlist`).
+- **Upgrade the api before or with the web.** A new web still shows and saves the other execution settings when an older api answers without this key, but the Package download hosts row appears only once the api is upgraded.
+
 <a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
 #### Release that refuses test-only settings on a production installation
 

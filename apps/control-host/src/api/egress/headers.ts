@@ -17,6 +17,10 @@ export const EGRESS_FEATURES_HEADER = "x-werft-egress-features";
 // mark on the others, so they are sent it only where a mark changes nothing
 // (`private` on a model or a judge, as before) and go unmarked elsewhere.
 export const REGISTERED_UPSTREAM_ROUTES = "registered-upstream-routes";
+// And: a packages or repository grant's `redirect_hosts` is the only list a
+// redirect or an LFS object is followed to. A proxy without it follows its
+// own list, and is sent none.
+export const REGISTERED_REDIRECTS = "registered-redirects";
 // On a release, and on a conversation call's usage report, after the
 // provider answered an error: its status and its retry-after as sent.
 // Headers for the reason above; a proxy from before sends none.
