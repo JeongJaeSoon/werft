@@ -26,10 +26,12 @@ import { awaitingLaunch, lineEntries, readLineFacts } from "./line-facts.ts";
  * line says nothing of it, only a worker waiting for room; without `seats`
  * its place is not counted.
  */
-export type LineRules = () => Promise<{
+export type LineRules = () => Promise<LineRead>;
+
+export type LineRead = {
   budget: SessionBudget;
   seats: SeatSettings | undefined;
-}>;
+};
 
 type SessionWait = { reason: SessionWaitReason; since: Date };
 
@@ -40,9 +42,9 @@ type SessionWait = { reason: SessionWaitReason; since: Date };
 export async function sessionWaits(
   db: Database,
   ids: readonly string[],
-  line: LineRules | undefined,
+  line: LineRead | undefined,
 ): Promise<Map<string, SessionWait>> {
-  const budget = (await line?.())?.budget;
+  const budget = line?.budget;
   const waits = new Map<string, SessionWait>(
     budget === undefined ? [] : await lineWaits(db, ids, budget),
   );
@@ -75,7 +77,7 @@ export async function sessionWaits(
 export async function waitPosition(
   db: Database,
   session: { id: string; wait_reason?: SessionWaitReason | null | undefined },
-  line: LineRules | undefined,
+  line: LineRead | undefined,
 ) {
   if (
     session.wait_reason !== "waiting_for_slot" &&
@@ -83,10 +85,9 @@ export async function waitPosition(
   ) {
     return null;
   }
-  const rules = await line?.();
-  return rules?.seats === undefined
+  return line?.seats === undefined
     ? null
-    : await linePlace(db, session.id, rules.budget, rules.seats);
+    : await linePlace(db, session.id, line.budget, line.seats);
 }
 
 export type LineWait = {

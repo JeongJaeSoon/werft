@@ -190,7 +190,12 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
-import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
+import {
+  type LineRead,
+  type LineRules,
+  sessionWaits,
+  waitPosition,
+} from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
@@ -1664,6 +1669,7 @@ export function createPostgresSessionReader(
     }[],
     // READ_AT of the statement that read awaitingInput.
     readAt: string,
+    line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
     // agent. Absent for a read that never reaches a person (internal).
     viewer?: SessionViewer,
@@ -1767,7 +1773,7 @@ export function createPostgresSessionReader(
         ),
       );
 
-    const waits = await sessionWaits(executor, ids, options.line);
+    const waits = await sessionWaits(executor, ids, line);
 
     const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
@@ -1910,6 +1916,7 @@ export function createPostgresSessionReader(
       viewer: SessionViewer,
     ) {
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
+      const line = await options.line?.();
       // One snapshot, as the detail: an answer committed between the page
       // and its summary read showed needs_input beside input_wait null.
       return db.transaction(
@@ -1972,7 +1979,9 @@ export function createPostgresSessionReader(
           const page = rows.slice(0, query.limit);
           const last = page[page.length - 1];
           return {
-            items: last ? await summarize(tx, page, last.readAt, viewer) : [],
+            items: last
+              ? await summarize(tx, page, last.readAt, line, viewer)
+              : [],
             next_cursor:
               rows.length > query.limit && last
                 ? encodeCreatedAtCursor({
@@ -1986,11 +1995,15 @@ export function createPostgresSessionReader(
       );
     },
 
-    getSession(
+    async getSession(
       ownerId: string,
       sessionId: string,
       viewer?: SessionViewer,
     ): Promise<SessionDetailRecord | null> {
+      // Read before the transaction opens: the rules may read through the
+      // same pool, and a transaction waiting for a second connection starves
+      // the pool once as many reads as it has connections hold one each.
+      const line = await options.line?.();
       // One snapshot for every field: read one by one, a turn starting
       // between two reads showed running beside current_turn_id null.
       // A reader built on a caller's transaction gets a savepoint here and
@@ -2027,6 +2040,7 @@ export function createPostgresSessionReader(
               },
             ],
             read.readAt,
+            line,
             viewer,
           );
           if (!summary) return null;
@@ -2160,7 +2174,7 @@ export function createPostgresSessionReader(
               PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
               null,
             pending_request_count: read.pendingCount,
-            wait_position: await waitPosition(tx, summary, options.line),
+            wait_position: await waitPosition(tx, summary, line),
             attention:
               (row.sourceDeletedAt === null
                 ? null
