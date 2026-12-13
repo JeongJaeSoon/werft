@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
+  AuthorizationUndecidedError,
   type Caller,
   NOT_FOUND,
   SessionServiceError,
@@ -58,6 +59,8 @@ function scene(
     found?: SessionForkRecord | null;
     refuse?: string;
     requested?: SessionForkRequested;
+    // The action whose decision the policy could not reach.
+    undecided?: { action: string; error: Error };
   } = {},
 ) {
   const asked: { action: string; id: string | null }[] = [];
@@ -70,6 +73,9 @@ function scene(
     authorization: {
       authorize: async (request: AuthorizationRequest) => {
         asked.push({ action: request.action, id: request.resource.id });
+        if (options.undecided?.action === request.action) {
+          throw options.undecided.error;
+        }
         return (options.refuse === request.action
           ? {
               outcome: "deny",
@@ -259,6 +265,23 @@ describe("opening a fork's session", () => {
     });
     expect(created).toEqual([]);
     expect(refused).toEqual([{ asker: ASKER, forkId: id }]);
+  });
+
+  test("when whether the asker may read the source session could not be decided, the open ends as unavailable, starts nothing, and the fork is left to be opened later", async () => {
+    const undecided = new AuthorizationUndecidedError(
+      new Error("connection terminated"),
+    );
+    const { created, forks, found, refused } = scene({
+      undecided: { action: "session.read", error: undecided },
+    });
+
+    await expect(
+      forks.openForkedSession(OWNER, (found as SessionForkRecord).id),
+    ).rejects.toBe(undecided);
+    expect(undecided.code).toBe("BACKEND_UNAVAILABLE");
+    expect(created).toEqual([]);
+    // Not a refusal: failing the fork would have its copies deleted.
+    expect(refused).toEqual([]);
   });
 
   test("a refusal fails the fork; a fork still being copied, or an error that is no answer, leaves it", async () => {
