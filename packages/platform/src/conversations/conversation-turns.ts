@@ -1,4 +1,5 @@
 import {
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -1008,12 +1009,26 @@ export interface ConversationTurnWakeup {
 }
 
 /**
+ * The API's log line for a turn whose lease ran out though its runtime still
+ * beats, with `turn_count` and `turn_ids`: counted to tell how often a live
+ * turn is cut.
+ */
+export const BEATING_RUNTIME_LEASE_RAN_OUT =
+  "Conversation turn lease ran out under a beating runtime";
+
+/**
  * The control host's side of the conversation runtime's protocol, over a turn
  * queue: a runtime's long poll for its next turn and its report of one, and,
  * for whoever queues a turn, the wait for how it ended.
  */
 export function createConversationRuntimeTurns(deps: {
   queue: ConversationTurnQueue;
+  /**
+   * Where a runtime's beats are written: the API's is the same queue on the
+   * heartbeat connections, so a beat never waits behind requests. Absent, the
+   * queue itself.
+   */
+  beats?: Pick<ConversationTurnQueue, "beat">;
   /** Checks a turn's topic session as a runtime takes it, and learns how it ended. */
   topicSessions?: Pick<TopicSessionChecks, "handOut" | "ended">;
   /**
@@ -1208,6 +1223,34 @@ export function createConversationRuntimeTurns(deps: {
         );
       }
       return recorded;
+    },
+
+    /**
+     * Takes a runtime's beat for the leases it holds, timed by this clock as
+     * its leases were, never by the runtime's; answers the turns named that
+     * it holds no longer. One of those whose lease ran out while its runtime
+     * still beats is logged: no beat of it landed for the lease's length.
+     */
+    async beat(input: {
+      runtimeId: ConversationRuntimeId;
+      leases: readonly {
+        turnId: ConversationTurnId;
+        leaseId: ConversationTurnLeaseId;
+      }[];
+    }): Promise<ConversationTurnId[]> {
+      const { lost, expired } = await (deps.beats ?? deps.queue).beat({
+        ...input,
+        now: now(),
+        beatLeaseMs: CONVERSATION_TURN_BEAT_LEASE_MS,
+      });
+      if (expired.length > 0) {
+        deps.logger?.info(BEATING_RUNTIME_LEASE_RAN_OUT, {
+          runtime_id: input.runtimeId,
+          turn_count: expired.length,
+          turn_ids: expired,
+        });
+      }
+      return lost;
     },
 
     /** Whether a runtime asked for a turn within the last `withinMs`. */

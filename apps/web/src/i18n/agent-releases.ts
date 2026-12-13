@@ -4,10 +4,6 @@ export const agentReleasesKo = {
   "agent.releaseLabel": "릴리스 {release} · {connection}",
   "agent.versionLabel": "버전 {version}",
   "agent.versionShort": "v{version}",
-  "agent.versions.title": "버전 기록",
-  "agent.versions.active": "활성",
-  "agent.versions.before": "비교 기준",
-  "agent.versions.after": "비교 대상",
   "agent.releases.title": "릴리스",
   "agent.releases.auto":
     "릴리스는 연결이나 카드가 바뀌면 자동으로 만들어집니다.",
@@ -111,10 +107,6 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "agent.releaseLabel": "Release {release} · {connection}",
   "agent.versionLabel": "Version {version}",
   "agent.versionShort": "v{version}",
-  "agent.versions.title": "Version history",
-  "agent.versions.active": "Active",
-  "agent.versions.before": "Compare from",
-  "agent.versions.after": "Compare to",
   "agent.releases.title": "Releases",
   "agent.releases.auto":
     "Releases are made automatically when the connection or the card changes.",
@@ -219,10 +211,6 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
   "agent.releaseLabel": "リリース {release} · {connection}",
   "agent.versionLabel": "バージョン {version}",
   "agent.versionShort": "v{version}",
-  "agent.versions.title": "バージョン履歴",
-  "agent.versions.active": "有効",
-  "agent.versions.before": "比較元",
-  "agent.versions.after": "比較先",
   "agent.releases.title": "リリース",
   "agent.releases.auto":
     "リリースは、接続やカードが変わると自動で作成されます。",

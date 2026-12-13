@@ -3,9 +3,13 @@ import { CONVERSATION_TURN_DECISION_VALUES } from "../domain/conversation.ts";
 import {
   CONVERSATION_DECISION_TOOL_NAMES,
   CONVERSATION_PROPOSAL_EVIDENCE_MAX,
+  CONVERSATION_RUNTIME_ROUTES,
+  CONVERSATION_TURN_BEAT_LEASE_MS,
+  CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TAKES,
   conversationDecisionSchema,
   conversationDecisionTools,
+  conversationHeartbeatRequestSchema,
   conversationNextTurnRequestSchema,
   conversationRuntimeTurnSchema,
 } from "./conversation-runtime.ts";
@@ -205,6 +209,60 @@ const turn = {
   input: { id: crypto.randomUUID(), text: "hello" },
   fresh_input: { id: crypto.randomUUID(), text: "assembled: hello" },
 };
+
+describe("a runtime's beat for the leases it holds", () => {
+  const lease = () => ({
+    turn_id: crypto.randomUUID(),
+    lease_id: crypto.randomUUID(),
+  });
+  const beat = { runtime_id: crypto.randomUUID(), leases: [lease(), lease()] };
+
+  test("names each turn and its lease, at least one and no more than 256", () => {
+    expect<unknown>(conversationHeartbeatRequestSchema.parse(beat)).toEqual(
+      beat,
+    );
+    for (const leases of [[], Array.from({ length: 257 }, lease)]) {
+      expect(
+        conversationHeartbeatRequestSchema.safeParse({ ...beat, leases })
+          .success,
+      ).toBe(false);
+    }
+    expect(
+      conversationHeartbeatRequestSchema.safeParse({
+        ...beat,
+        leases: Array.from({ length: 256 }, lease),
+      }).success,
+    ).toBe(true);
+  });
+
+  test("carries no time of the runtime's: a beat that names one is refused, on the beat or on a lease", () => {
+    const at = "2026-12-13T00:00:00.000Z";
+    for (const timed of [
+      { ...beat, sent_at: at },
+      { ...beat, now: Date.parse(at) },
+      { ...beat, leases: [{ ...lease(), lease_expires_at: at }] },
+      { ...beat, leases: [{ ...lease(), beat_at: at }] },
+    ]) {
+      expect(conversationHeartbeatRequestSchema.safeParse(timed).success).toBe(
+        false,
+      );
+    }
+  });
+
+  test("is one of the routes the runtime's bearer opens", () => {
+    expect(Object.keys(CONVERSATION_RUNTIME_ROUTES)).toEqual([
+      "/next-turn",
+      "/turn-result",
+      "/heartbeat",
+      "/read-tool",
+      "/decision-tool",
+    ]);
+    expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
+    expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBeLessThan(
+      CONVERSATION_TURN_LEASE_MS,
+    );
+  });
+});
 
 describe("the memory folder a conversation turn carries", () => {
   const file = { path: "notes/a.md", body: "a\n" };

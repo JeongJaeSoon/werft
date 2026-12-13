@@ -47,6 +47,17 @@ export const CONVERSATION_TURN_LIMIT_MS = 2 * 60_000;
  * report it. A turn not reported by then is closed as failed, never run again.
  */
 export const CONVERSATION_TURN_LEASE_MS = CONVERSATION_TURN_LIMIT_MS + 30_000;
+/**
+ * How long a lease lasts from the last beat the control host took for it,
+ * never past the lease's own end: a runtime that beats for a turn and then
+ * goes quiet holds it this long, not the turn's whole lease. A lease never
+ * beaten for runs its whole length. With beats `WORKER_HEARTBEAT_INTERVAL_MS`
+ * apart, each given up after as long, a runtime that cannot reach the control
+ * host for 25 s still holds its turns when it can again.
+ */
+export const CONVERSATION_TURN_BEAT_LEASE_MS = 30_000;
+/** The most leases one beat names: far past what a runtime runs at once. */
+const CONVERSATION_BEAT_LEASES_MAX = 256;
 /** The longest a poll for the next turn is held open. */
 export const CONVERSATION_NEXT_TURN_MAX_WAIT_MS = 20_000;
 export const CONVERSATION_TURN_TEXT_MAX = 16_000;
@@ -397,6 +408,38 @@ export type ConversationTurnResultResponse = z.infer<
 >;
 
 /**
+ * The leases a runtime holds now, each turn it took and has not reported,
+ * told every `WORKER_HEARTBEAT_INTERVAL_MS`. It names no time: a beat's time
+ * is when the control host took it, never the runtime's clock.
+ */
+export const conversationHeartbeatRequestSchema = z
+  .object({
+    runtime_id: conversationRuntimeIdSchema,
+    leases: z
+      .array(
+        z
+          .object({
+            turn_id: conversationTurnIdSchema,
+            lease_id: conversationTurnLeaseIdSchema,
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(CONVERSATION_BEAT_LEASES_MAX),
+  })
+  .strict();
+export type ConversationHeartbeatRequest = z.infer<
+  typeof conversationHeartbeatRequestSchema
+>;
+export const conversationHeartbeatResponseSchema = z
+  // The turns named that this runtime holds no longer: it cuts them.
+  .object({ lost: z.array(conversationTurnIdSchema) })
+  .strict();
+export type ConversationHeartbeatResponse = z.infer<
+  typeof conversationHeartbeatResponseSchema
+>;
+
+/**
  * The runtime's own MCP server for conversation turns, apart from the
  * session worker's built-in `werft` one: its tools read for the one turn
  * that calls them.
@@ -550,6 +593,10 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/turn-result": {
     request: conversationTurnResultRequestSchema,
     response: conversationTurnResultResponseSchema,
+  },
+  "/heartbeat": {
+    request: conversationHeartbeatRequestSchema,
+    response: conversationHeartbeatResponseSchema,
   },
   "/read-tool": {
     request: conversationReadToolRequestSchema,

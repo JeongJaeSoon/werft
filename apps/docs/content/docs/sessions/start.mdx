@@ -71,7 +71,7 @@ SID=$(echo "$created" | jq -r .session_id)
 | `message` | 예 | 첫 turn의 입력. UTF-8 32,768바이트까지 |
 | `model` | | release의 연결이 제공하는 모델 중 하나. 빼면 release 카드의 모델 |
 | `title` | | 세션 이름. 빼면 첫 `message`에서 만든다([제목](#제목)) |
-| `agent_release_id` | 예 | 세션이 돌 에이전트 release([세션에 묶기](/agents/create#세션에-묶기)). 연결이 꺼졌거나 모델이 연결 목록에서 빠졌으면 409 `RELEASE_SPEC_UNAVAILABLE` |
+| `agent_release_id` | 예 | 에이전트를 알아보는 칸이다. 그 에이전트의 release면 어느 것이든 된다. 세션은 늘 에이전트의 지금 설정(활성 release)을 쓴다. 실제로 쓴 release는 세션 상세의 `agent`(`release_label`, `release_version_no`, `release_is_active`)에 보인다. 단 preview(시험)는 예외로, 보낸 release로 돈다([세션에 묶기](/agents/create#세션에-묶기)). 그 release의 연결이 꺼졌거나 모델이 연결 목록에서 빠졌으면 409 `RELEASE_SPEC_UNAVAILABLE` |
 
 응답은 201이다. 접수만 된 것이고 결과는 turn 조회로 본다([상태와 수명](/sessions/lifecycle)).
 
