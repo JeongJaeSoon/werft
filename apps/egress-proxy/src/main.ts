@@ -57,23 +57,12 @@ export async function main(
       {},
     );
   }
-  // The rooms first: what they take of the container's memory is what the
-  // forward proxy's queues are not given.
-  const memoryMib = containerMemoryMib();
-  const solved =
-    config.credential === null
-      ? null
-      : bodyRoomsAtStart(memoryMib, config.bodyRoomMib, logger);
-  const rooms = solved?.rooms ?? null;
-  const connectionMib =
-    solved === null ? connectionMibFor(memoryMib, null) : solved.connectionMib;
-  const queueRoomMib = queueRoomMibFor(memoryMib, rooms, connectionMib);
-  logger.info("Forward proxy queue room set from container memory", {
-    memoryMib,
-    connectionMib,
-    queueRoomMib,
-    queueRssMib: queueRssMibOf(queueRoomMib),
-  });
+  const { rooms, connections, queueRoomMib } = sizedFromMemory(
+    containerMemoryMib(),
+    openFileLimitAtStart(),
+    config.credential === null ? null : config.bodyRoomMib,
+    logger,
+  );
   // A workspace's allowed addresses are told by the same authorizer.
   const forwardAllow =
     config.credential === null
@@ -112,10 +101,7 @@ export async function main(
         });
   const options = listenerOptions(config, {
     logger,
-    connections: connectionsWithin(
-      openFileLimitAtStart(),
-      connectionsInMib(connectionMib),
-    ),
+    connections,
     queueRoomMib,
     rooms,
     ...(forwardAllow === null ? {} : { forwardAllow }),
@@ -155,6 +141,44 @@ export async function main(
       holds.stop();
     },
   };
+}
+
+/**
+ * What the container's memory and the files the process may open, both read
+ * once at start, size: the request body rooms (null without credential routes), how
+ * many connections the forward proxy works on, and its queue room. The rooms
+ * first: what they take of the memory is what the forward proxy's queues are
+ * not given. It reads nothing itself, so the numbers can be tried.
+ */
+export function sizedFromMemory(
+  memoryMib: number | null,
+  openFiles: number | null,
+  bodyRoomMib: Partial<Record<BodyRoom, number>> | null,
+  logger: ProxyLogger,
+): {
+  rooms: Record<BodyRoom, number> | null;
+  connections: ReturnType<typeof connectionsWithin>;
+  queueRoomMib: number;
+} {
+  const solved =
+    bodyRoomMib === null
+      ? null
+      : bodyRoomsAtStart(memoryMib, bodyRoomMib, logger);
+  const rooms = solved?.rooms ?? null;
+  const connectionMib =
+    solved === null ? connectionMibFor(memoryMib, null) : solved.connectionMib;
+  const queueRoomMib = queueRoomMibFor(memoryMib, rooms, connectionMib);
+  logger.info("Forward proxy queue room set from container memory", {
+    memoryMib,
+    connectionMib,
+    queueRoomMib,
+    queueRssMib: queueRssMibOf(queueRoomMib),
+  });
+  const connections = connectionsWithin(
+    openFiles,
+    connectionsInMib(connectionMib),
+  );
+  return { rooms, connections, queueRoomMib };
 }
 
 /**

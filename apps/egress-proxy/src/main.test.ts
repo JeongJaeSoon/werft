@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import { createProxyLogger } from "./logger.ts";
-import { listenerOptions, main } from "./main.ts";
+import { listenerOptions, main, sizedFromMemory } from "./main.ts";
 import { connectionsWithin } from "./open-files.ts";
+import { startEgressProxy } from "./proxy.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-the-main-test-000000";
 const WORKER_TOKEN = "worker-attempt-token";
@@ -174,4 +175,62 @@ test("the forward proxy and the credential routes count their waiting connection
   expect(byMemory.forward.maxConnections).toBe(25_088);
   expect(byMemory.forward.connectionsFrom).toBe("memory");
   expect(byMemory.credential?.waitRoom).toBe(byMemory.forward.waitRoom);
+});
+
+// 5120 MiB less Bun and the response queues (320) and the headroom (512):
+// 4288. With credential routes the default rooms' 1152 MiB at 2.02 leave
+// 1960.96, an eighth of it 245 MiB; without them an eighth of 4288 is 536.
+// At 5 KiB a connection, counted twice: 245 * 1024 / 10 and 536 * 1024 / 10.
+const OPEN_FILES = 1_048_576;
+
+test("with credential routes, 5120 MiB of memory holds 25,088 connections, fewer than the open files allow", () => {
+  const sized = sizedFromMemory(
+    5120,
+    OPEN_FILES,
+    {},
+    createProxyLogger("error"),
+  );
+  expect(sized.connections).toEqual({ count: 25_088, from: "memory" });
+  expect(sized.rooms).toEqual({ stored: 512, called: 512, other: 128 });
+  expect(sized.queueRoomMib).toBe(932);
+});
+
+test("without credential routes, 5120 MiB of memory holds 54,886 connections and a 2039 MiB queue room", () => {
+  const sized = sizedFromMemory(
+    5120,
+    OPEN_FILES,
+    null,
+    createProxyLogger("error"),
+  );
+  expect(sized.connections).toEqual({ count: 54_886, from: "memory" });
+  expect(sized.rooms).toBeNull();
+  expect(sized.queueRoomMib).toBe(2039);
+});
+
+test("the forward proxy's start line says the memory set its connections", async () => {
+  const lines: string[] = [];
+  const logger = createProxyLogger("info", (line) => lines.push(line));
+  const config = egressProxyConfigFromEnv({
+    EGRESS_PRIVATE_ALLOWLIST: "127.0.0.1:1",
+    EGRESS_PROXY_HOST: "127.0.0.1",
+    EGRESS_PROXY_PORT: String(freePort()),
+  });
+  const { rooms, connections, queueRoomMib } = sizedFromMemory(
+    5120,
+    OPEN_FILES,
+    null,
+    logger,
+  );
+  const proxy = await startEgressProxy(
+    listenerOptions(config, { logger, connections, queueRoomMib, rooms })
+      .forward,
+  );
+  cleanups.push(() => proxy.stop());
+  const listening = lines
+    .map((line) => JSON.parse(line))
+    .find((record) => record.message === "Egress proxy listening");
+  expect(listening?.fields).toMatchObject({
+    max_connections: 54_886,
+    connections_from: "memory",
+  });
 });
