@@ -16,15 +16,21 @@
  * next scene starts clean.
  */
 import { readFile, writeFile } from "node:fs/promises";
-import type { Refusal } from "../../packages/testkit/src/fake-bucket.ts";
+import type {
+  Admission,
+  Refusal,
+} from "../../packages/testkit/src/fake-bucket.ts";
 import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
 import { playChat, setUpChat, stats } from "./company-chat.ts";
 import {
+  admittedRequests,
+  apiErrorRow,
   buildRun,
   checksOf,
   type LaunchRow,
   type OutcomeRow,
   type Planned,
+  RequestError,
   type RequestRow,
   type RunInput,
   refusedRequests,
@@ -93,7 +99,10 @@ async function call<T>(
   });
   const text = await response.text();
   if (response.status !== expect) {
-    throw new Error(
+    throw new RequestError(
+      method,
+      path,
+      response.status,
       `${method} ${path} answered ${response.status}, expected ${expect}: ${text.slice(0, 300)}`,
     );
   }
@@ -403,16 +412,19 @@ const chatChannels = scenario.chat
 if (scenario.chat) log(`chat: ${chatChannels.length} channels set up`);
 
 // ---- run
-// Timed parks are an installation setting: set it each scene, the stack is reused.
-await call(owner, "PATCH", "/v1/installation-config", {
-  timed_park_enabled: scenario.timed_park === true,
-});
 const hostStart = await host();
 const sessions: Record<string, SessionInfo & { key: string }> = {};
 let apiErrors = 0;
 // Both are set once the attached sessions hold their slots: t0 of the scene.
 let started = Number.POSITIVE_INFINITY;
 let stopAt = Number.POSITIVE_INFINITY;
+// Each error counted in apiErrors, by time, route and status.
+const apiErrorList: ReturnType<typeof apiErrorRow>[] = [];
+function noteError(error: unknown, logAlways = false) {
+  apiErrors += 1;
+  apiErrorList.push(apiErrorRow(error, started, Date.now()));
+  if (logAlways || apiErrors <= 5) log(String(error));
+}
 // A company scene's long job ends once its work is done.
 const workLeft = new Map(
   openings.flatMap((o) =>
@@ -464,9 +476,7 @@ async function answerQuestions(
           request_id: item.request_id,
           kind: "question",
           answers: [{ question_id: "q0", selected_option_ids: ["q0o0"] }],
-        }).catch(() => {
-          apiErrors += 1;
-        });
+        }).catch((error) => noteError(error));
       },
       Math.min(wait, Math.max(0, stopAt - Date.now())),
     );
@@ -558,8 +568,7 @@ async function drive(o: Opening, opened?: string) {
           202,
         );
     } catch (error) {
-      apiErrors += 1;
-      if (apiErrors <= 5) log(String(error));
+      noteError(error);
     }
   }
 }
@@ -592,14 +601,26 @@ log(`t0: ${attachedIds.length} sessions hold their slots`);
 // The fake model keeps its last 1,000 calls: read them often, keeping each
 // spec's first call (the log stamps a call once the fake's own delay is spent).
 const firstCall = new Map<string, number>();
-// The fake model's 429s, each once, read past the last one held.
+// The fake model's 429s and the requests it let through, each once, read
+// past the last one held.
 const refusals: Refusal[] = [];
-async function readRefusals() {
+const admissions: Admission[] = [];
+async function readLog<T extends { n: number }>(path: string, held: T[]) {
+  const after = held.at(-1)?.n ?? 0;
+  const more = await fetch(`${messagesUrl}${path}?after=${after}`);
+  if (!more.ok)
+    throw new RequestError(
+      "GET",
+      path,
+      more.status,
+      `${path} answered ${more.status}`,
+    );
+  held.push(...((await more.json()) as T[]));
+}
+async function readBucketLogs() {
   if (!scenario.provider) return;
-  const after = refusals.at(-1)?.n ?? 0;
-  const more = await fetch(`${messagesUrl}/refused?after=${after}`);
-  if (!more.ok) throw new Error(`/refused answered ${more.status}`);
-  refusals.push(...((await more.json()) as Refusal[]));
+  await readLog("/refused", refusals);
+  await readLog("/admitted", admissions);
 }
 let pollingCalls = scenario.req_gap_sec !== undefined;
 const callPoll = (async () => {
@@ -613,10 +634,9 @@ const callPoll = (async () => {
       for (const entry of entries)
         if (entry.spec_id !== null && !firstCall.has(entry.spec_id))
           firstCall.set(entry.spec_id, Date.parse(entry.at));
-      await readRefusals();
+      await readBucketLogs();
     } catch (error) {
-      apiErrors += 1;
-      if (apiErrors <= 5) log(String(error));
+      noteError(error);
     }
     await Bun.sleep(2000);
   }
@@ -632,10 +652,7 @@ const chatDone =
         startedMs: started,
         stopAtMs: stopAt,
         random,
-        onError: (error) => {
-          apiErrors += 1;
-          if (apiErrors <= 5) log(String(error));
-        },
+        onError: (error) => noteError(error),
       });
 
 await Promise.all(
@@ -643,10 +660,7 @@ await Promise.all(
     drive(
       o,
       o.at === null ? attachedIds[attached.indexOf(o)] : undefined,
-    ).catch((error) => {
-      apiErrors += 1;
-      log(String(error));
-    }),
+    ).catch((error) => noteError(error, true)),
   ),
 );
 await Bun.sleep(Math.max(0, stopAt - Date.now()));
@@ -654,10 +668,7 @@ await Bun.sleep(Math.max(0, stopAt - Date.now()));
 const chat = await chatDone;
 pollingCalls = false;
 await callPoll;
-await readRefusals().catch((error) => {
-  apiErrors += 1;
-  log(String(error));
-});
+await readBucketLogs().catch((error) => noteError(error, true));
 
 // ---- measure, read-only
 const ids = Object.keys(sessions);
@@ -727,7 +738,9 @@ const notes = [
 // FORMAT.md's company fields. By owner group, of the turns people sent in the
 // window: `start` waits for the turn to start (turns table), and
 // `start_and_model` for its first model call (the fake model's log, so it
-// holds that call's own delay too).
+// holds that call's own delay too). `started_to_model` is that call counted
+// from the turn's start, so the wait before the turn started stays out of it.
+const startedAt = new Map(outcomes.map((o) => [o.spec_id, o.started]));
 const inWindow = (sec: number) => sec >= window[0] && sec <= window[1];
 const shortByTag = Object.fromEntries(
   [...new Set(sentTurns.map((s) => s.tag ?? "none"))].map((group) => {
@@ -738,6 +751,13 @@ const shortByTag = Object.fromEntries(
     const reached = sent.flatMap((s) => {
       const at = firstCall.get(s.spec);
       return at === undefined ? [] : [(at - s.sentMs) / 1000];
+    });
+    const afterStart = sent.flatMap((s) => {
+      const at = firstCall.get(s.spec);
+      const began = startedAt.get(s.spec);
+      return at === undefined || began == null
+        ? []
+        : [(at - started) / 1000 - began];
     });
     const starts = rows.turns.flatMap((t) => {
       const info = sessions[t.session_id];
@@ -755,6 +775,7 @@ const shortByTag = Object.fromEntries(
         sent: sent.length,
         start: stats(starts),
         start_and_model: stats(reached),
+        started_to_model: stats(afterStart),
         no_model_call: sent.length - reached.length,
       },
     ];
@@ -783,6 +804,7 @@ const company =
               n429: (bucket as { refused?: number } | null)?.refused ?? null,
               bucket,
               refused_requests: refusedRequests(refusals, started, planned),
+              admitted_requests: admittedRequests(admissions, started, planned),
             }
           : null,
       };
@@ -795,6 +817,8 @@ const result = {
   case: scenario.id,
   description: scenario.description,
   source: "real",
+  api_errors_note:
+    "run.api_errors counts every failed try: a Slack event is tried up to 4 times (Slack's retries) and each failed try counts once; any 2xx answer is a success. Runs before this field counted a failed event once and took only 200.",
   scenario,
   policies: {
     "real-FIFO": {
@@ -826,7 +850,6 @@ const result = {
       project,
       slots: scenario.slots,
       worker_idle_timeout_sec: idleTimeout,
-      timed_park_enabled: scenario.timed_park === true,
       fake_messages_latency: process.env.FAKE_MESSAGES_LATENCY ?? "",
       fake_messages_bucket: bucketNow,
       slack: scenario.chat !== undefined,
@@ -837,6 +860,7 @@ const result = {
       Object.entries(sessions).map(([id, { key: _, ...info }]) => [id, info]),
     ),
     api_errors: apiErrors,
+    api_error_list: apiErrorList,
     notes,
     rows,
   },

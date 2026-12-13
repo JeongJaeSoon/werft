@@ -73,7 +73,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 async function pool<T>(
   items: T[],

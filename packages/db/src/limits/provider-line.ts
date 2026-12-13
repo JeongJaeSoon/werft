@@ -48,11 +48,12 @@ export async function lockProviderLine(
 
 /**
  * The line's answer to one ask (providerLineAnswer), by the database's
- * clock. No line stands while the provider's last wait ran out a while ago
- * and no row asks: the call goes and nothing is written. Otherwise the call
- * takes its row, or finds the one its turn stood in before with the time it
- * first waited from, and goes only in its turn, a send interval after the
- * call the line let out before it.
+ * clock. No line stands once the provider's last wait ran out a while ago,
+ * though rows still ask: every call goes and nothing is written. The rows
+ * stay, so a 429 within their kept time puts them back where they stood.
+ * While the line stands the call takes its row, or finds the one its turn
+ * stood in before with the time it first waited from, and goes only in its
+ * turn, a send interval after the call the line let out before it.
  */
 export async function askProviderLine(
   db: Database,
@@ -62,11 +63,9 @@ export async function askProviderLine(
     sql`${row}.connection_id = ${call.connectionId} AND ${row}.model = ${call.model}`;
   const [line] = rowsOf<{ stands: boolean }>(
     await db.execute(sql`
-      SELECT (EXISTS (SELECT 1 FROM ${providerThrottles} pt
+      SELECT EXISTS (SELECT 1 FROM ${providerThrottles} pt
           WHERE ${here(sql`pt`)}
-            AND pt.throttled_until + ${ms(PROVIDER_LINE_CALM_MS)} > clock_timestamp())
-        OR EXISTS (SELECT 1 FROM ${providerCallLine} l
-          WHERE ${here(sql`l`)} AND ${asking(sql`l`)})) AS stands`),
+            AND pt.throttled_until + ${ms(PROVIDER_LINE_CALM_MS)} > clock_timestamp()) AS stands`),
   );
   if (line?.stands !== true) return { go: true };
   return await db.transaction(async (tx) => {

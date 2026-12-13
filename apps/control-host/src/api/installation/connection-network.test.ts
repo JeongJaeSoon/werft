@@ -1,0 +1,605 @@
+import { describe, expect, test } from "bun:test";
+import { OutboundRefusedError, publicUpstreamJudge } from "@werft-ai/platform";
+import { createProviderRequest } from "../oidc/provider-http.ts";
+import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
+import {
+  carryOperatorPrivateConnections,
+  carryOperatorPrivateMcpServers,
+  connectionNetworkCheck,
+  privateConnectionOutbound,
+} from "./connection-network.ts";
+
+const resolving =
+  (answers: Record<string, string[]>, asked: string[] = []) =>
+  async (host: string) => {
+    asked.push(host);
+    const answer = answers[host];
+    if (answer === undefined) throw new Error("ENOTFOUND");
+    return answer.map((address) => ({
+      address,
+      family: address.includes(":") ? 6 : 4,
+    }));
+  };
+const own = (hosts: readonly string[] | null) => async () => hosts;
+
+describe("connectionNetworkCheck", () => {
+  const lookup = resolving({
+    "api.example.com": ["93.184.216.34"],
+    "llm.corp": ["10.0.0.5", "fd12::5"],
+    "mixed.corp": ["10.0.0.5", "93.184.216.34"],
+    "rebound.corp": ["169.254.169.254"],
+    "local.corp": ["127.0.0.1"],
+    "db.corp": ["10.0.0.7"],
+    postgres: ["10.0.0.9"],
+    "10.0.0.5": ["10.0.0.5"],
+    "93.184.216.34": ["93.184.216.34"],
+    "nothing.corp": [],
+  });
+  const check = connectionNetworkCheck(own(["postgres", "10.0.0.7"]), lookup);
+
+  test("the network is what every address of the name is", async () => {
+    expect(await check("https://api.example.com")).toEqual({
+      network: "public",
+    });
+    expect(await check("http://llm.corp:4000/v1")).toEqual({
+      network: "private",
+    });
+    expect(await check("http://10.0.0.5:4000")).toEqual({ network: "private" });
+  });
+
+  test("mixed answers, what is never reached, and the installation's own hosts may not be registered", async () => {
+    for (const endpoint of [
+      "http://mixed.corp:4000",
+      "http://rebound.corp:4000",
+      "http://local.corp:4000",
+      // By what it resolves to, and by its own name.
+      "http://db.corp:4000",
+      "http://postgres:5432",
+      "http://metadata.google.internal",
+    ]) {
+      expect([endpoint, await check(endpoint)]).toEqual([
+        endpoint,
+        { problem: "address_not_allowed" },
+      ]);
+    }
+  });
+
+  test("a metadata name or one of the installation's own is refused before it is looked up", async () => {
+    const asked: string[] = [];
+    const early = connectionNetworkCheck(
+      own(["postgres"]),
+      resolving({ postgres: ["10.0.0.9"] }, asked),
+    );
+    for (const endpoint of [
+      "http://metadata.google.internal",
+      "http://Metadata.:80",
+      "http://POSTGRES.:5432",
+    ]) {
+      expect(await early(endpoint)).toEqual({ problem: "address_not_allowed" });
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("the installation's hosts are asked again after the endpoint resolves", async () => {
+    // The proxy restarts at a new address while the endpoint is looked up.
+    const lists = [
+      ["egress-proxy", "172.20.0.6"],
+      ["egress-proxy", "172.20.0.6", "172.20.0.9"],
+    ];
+    let calls = 0;
+    const moving = connectionNetworkCheck(
+      async () => lists[Math.min(calls++, 1)] ?? null,
+      resolving({ "rebound.corp": ["172.20.0.9"] }),
+    );
+    expect(await moving("http://rebound.corp:4000/mcp")).toEqual({
+      problem: "address_not_allowed",
+    });
+  });
+
+  test("a name that does not resolve is unreachable", async () => {
+    expect(await check("http://unknown.corp:4000")).toEqual({
+      problem: "unreachable",
+    });
+    expect(await check("http://nothing.corp:4000")).toEqual({
+      problem: "unreachable",
+    });
+  });
+
+  test("a private endpoint refused for hosts that cannot be told carries why, where something says; nothing is asked for one that is judged", async () => {
+    let asked = 0;
+    const refused = new Error("refused");
+    const why =
+      (cause: "database_function_refused" | null) => (error: unknown) => {
+        asked += 1;
+        expect(error).toBe(refused);
+        return cause;
+      };
+    // Hosts that cannot be told because something asked for this call threw.
+    const failing = async (watch?: { failed?: (error: unknown) => void }) => {
+      watch?.failed?.(refused);
+      return null;
+    };
+    const blind = (cause: "database_function_refused" | null) =>
+      connectionNetworkCheck(failing, lookup, why(cause));
+    expect(
+      await blind("database_function_refused")("http://llm.corp:4000"),
+    ).toEqual({
+      problem: "installation_hosts_unavailable",
+      cause: "database_function_refused",
+    });
+    expect(await blind(null)("http://llm.corp:4000")).toEqual({
+      problem: "installation_hosts_unavailable",
+    });
+    expect(asked).toBeGreaterThan(0);
+    // Thrown at the first ask alone, the second having no list for a reason
+    // of its own: still this endpoint's cause.
+    let asks = 0;
+    expect(
+      await connectionNetworkCheck(
+        async (watch) => {
+          asks += 1;
+          if (asks === 1) watch?.failed?.(refused);
+          return null;
+        },
+        lookup,
+        why("database_function_refused"),
+      )("http://llm.corp:4000"),
+    ).toEqual({
+      problem: "installation_hosts_unavailable",
+      cause: "database_function_refused",
+    });
+    expect(asks).toBe(2);
+    asked = 0;
+    // Hosts that cannot be told with nothing thrown for this call: what
+    // another call was told is none of this one's, and nothing is asked.
+    expect(
+      await connectionNetworkCheck(
+        own(null),
+        lookup,
+        why("database_function_refused"),
+      )("http://llm.corp:4000"),
+    ).toEqual({ problem: "installation_hosts_unavailable" });
+    expect(asked).toBe(0);
+    // A public endpoint waits for the hosts too, and carries why.
+    expect(
+      await blind("database_function_refused")("https://api.example.com"),
+    ).toEqual({
+      problem: "installation_hosts_pending",
+      cause: "database_function_refused",
+    });
+    // And with them known, a private one is judged, and nothing is asked.
+    asked = 0;
+    expect(
+      await connectionNetworkCheck(
+        own(["postgres", "10.0.0.7"]),
+        lookup,
+        why("database_function_refused"),
+      )("http://llm.corp:4000"),
+    ).toEqual({ network: "private" });
+    expect(asked).toBe(0);
+  });
+
+  test("without the installation's hosts nothing is registered: a private endpoint is unavailable, a public one pending", async () => {
+    const blind = connectionNetworkCheck(own(null), lookup);
+    expect(await blind("http://llm.corp:4000")).toEqual({
+      problem: "installation_hosts_unavailable",
+    });
+    // A public answer may be one of the hosts no one has said yet (a
+    // component's interface on a public network): it waits, told apart.
+    expect(await blind("https://api.example.com")).toEqual({
+      problem: "installation_hosts_pending",
+    });
+    expect(await blind("http://93.184.216.34:4000")).toEqual({
+      problem: "installation_hosts_pending",
+    });
+    // What is never reached stays refused, whatever else is unknown.
+    expect(await blind("http://local.corp:4000")).toEqual({
+      problem: "address_not_allowed",
+    });
+  });
+});
+
+describe("publicUpstreamJudge", () => {
+  const lookup = resolving({
+    "mcp.example.com": ["93.184.216.34"],
+    "nic.example.com": ["93.184.215.22"],
+    "lan.corp": ["10.0.0.5"],
+  });
+  test("a stored public server is judged as at registration, against the hosts as they are now", async () => {
+    // The component's public interface the list now holds.
+    const known = publicUpstreamJudge(
+      connectionNetworkCheck(own(["egress-proxy", "93.184.215.22"]), lookup),
+    );
+    expect(await known("https://mcp.example.com/mcp")).toBe("public");
+    expect(await known("https://nic.example.com/mcp")).toBe(
+      "address_not_allowed",
+    );
+    expect(await known("https://lan.corp/mcp")).toBe("address_not_allowed");
+    expect(await known("https://gone.example.com/mcp")).toBe("unreachable");
+    const blind = publicUpstreamJudge(
+      connectionNetworkCheck(own(null), lookup),
+    );
+    for (const url of [
+      "https://mcp.example.com/mcp",
+      "https://nic.example.com/mcp",
+    ]) {
+      expect(await blind(url)).toBe("installation_hosts_pending");
+    }
+    // An internal-network answer is no public server's, list or no list.
+    expect(await blind("https://lan.corp/mcp")).toBe("address_not_allowed");
+  });
+});
+
+describe("privateConnectionOutbound", () => {
+  function sending(answers: Record<string, string[]>) {
+    const sent: string[] = [];
+    const request = createProviderRequest({
+      lookup: resolving(answers),
+      fetch: (async (target: URL | string) => {
+        sent.push(String(target));
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+      exchange: recordedExchange(sent),
+    });
+    return { sent, request };
+  }
+  const get = (url: string) => ({ url, method: "GET" as const });
+
+  test("plain http to private addresses, pinned to the address that was judged", async () => {
+    const { sent, request } = sending({ "llm.corp": ["10.0.0.5"] });
+    const outbound = privateConnectionOutbound(own(["postgres"]), request);
+    expect((await outbound(get("http://llm.corp:4000/v1/models"))).status).toBe(
+      200,
+    );
+    expect(sent).toEqual(["http://10.0.0.5:4000/v1/models"]);
+  });
+
+  test("a name that now answers anything else is not asked", async () => {
+    for (const addresses of [
+      ["93.184.216.34"],
+      ["10.0.0.5", "93.184.216.34"],
+      ["127.0.0.1"],
+      ["169.254.169.254"],
+      ["::ffff:10.0.0.5"],
+      // One of the installation's own.
+      ["10.0.0.7"],
+    ]) {
+      const { sent, request } = sending({ "llm.corp": addresses });
+      const outbound = privateConnectionOutbound(own(["10.0.0.7"]), request);
+      const error = await outbound(get("http://llm.corp:4000/v1/models")).catch(
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(OutboundRefusedError);
+      expect([addresses, (error as OutboundRefusedError).reason]).toEqual([
+        addresses,
+        "address_not_allowed",
+      ]);
+      expect(sent).toEqual([]);
+    }
+  });
+
+  test("the installation's hosts are asked again after the name resolves, before anything is sent", async () => {
+    // The proxy restarts at the address the name answers with while it is
+    // being looked up.
+    let restarted = false;
+    const sent: string[] = [];
+    const request = createProviderRequest({
+      lookup: async () => {
+        restarted = true;
+        return [{ address: "10.0.0.5", family: 4 }];
+      },
+      fetch: (async (target: URL | string) => {
+        sent.push(String(target));
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+      exchange: recordedExchange(sent),
+    });
+    const outbound = privateConnectionOutbound(
+      async () =>
+        restarted
+          ? ["egress-proxy", "172.20.0.6", "10.0.0.5"]
+          : ["egress-proxy", "172.20.0.6"],
+      request,
+    );
+    const error = await outbound(get("http://llm.corp:4000/v1/models")).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(OutboundRefusedError);
+    expect((error as OutboundRefusedError).reason).toBe("address_not_allowed");
+    expect(sent).toEqual([]);
+  });
+
+  test("nothing is sent when the hosts cannot be told after the name resolves", async () => {
+    let asked = 0;
+    const { sent, request } = sending({ "llm.corp": ["10.0.0.5"] });
+    const outbound = privateConnectionOutbound(
+      async () => (asked++ === 0 ? ["egress-proxy"] : null),
+      request,
+    );
+    await expect(
+      outbound(get("http://llm.corp:4000/v1/models")),
+    ).rejects.toBeInstanceOf(OutboundRefusedError);
+    expect(sent).toEqual([]);
+  });
+
+  test("nothing is sent while the installation's hosts cannot be told", async () => {
+    const { sent, request } = sending({ "llm.corp": ["10.0.0.5"] });
+    const outbound = privateConnectionOutbound(own(null), request);
+    await expect(
+      outbound(get("http://llm.corp:4000/v1/models")),
+    ).rejects.toBeInstanceOf(OutboundRefusedError);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("carryOperatorPrivateConnections", () => {
+  const entry = (endpoint: string) => ({ kind: "litellm", endpoint });
+  function pass(
+    rows: Array<{ id: string; entry: unknown; network?: string | null }>,
+    judged: Record<string, "public" | "private" | "refused">,
+    privateHosts = ["llm.corp:4000", "sidecar.corp:4000", "moved.corp:4000"],
+  ) {
+    const carried: string[] = [];
+    const asked: string[] = [];
+    return {
+      asked,
+      carriedBy: carried,
+      run: carryOperatorPrivateConnections({
+        rows: async () => rows,
+        carry: async (id) => {
+          carried.push(id);
+          return { outcome: "carried" };
+        },
+        privateHosts,
+        network: async (endpoint) => {
+          asked.push(endpoint);
+          const verdict = judged[new URL(endpoint).hostname];
+          return verdict === "refused" || verdict === undefined
+            ? { problem: "address_not_allowed" }
+            : { network: verdict };
+        },
+      }),
+    };
+  }
+
+  test("a row on the operator's private allowlist that resolves privately is kept as private, with no one asked", async () => {
+    const { run, carriedBy } = pass(
+      [
+        {
+          id: "inside",
+          entry: entry("http://LLM.corp.:4000/v1"),
+          network: null,
+        },
+        { id: "outside", entry: entry("https://api.example.com") },
+      ],
+      { "llm.corp.": "private" },
+    );
+    expect(await run).toEqual({ carried: ["inside"], left: [] });
+    expect(carriedBy).toEqual(["inside"]);
+  });
+
+  test("a listed row the private rules refuse stays on the proxy's lists and is named", async () => {
+    const { run, carriedBy } = pass(
+      [
+        // Loopback, or one of the installation's own hosts.
+        { id: "sidecar", entry: entry("http://sidecar.corp:4000") },
+        // Listed as private, resolving publicly now.
+        { id: "moved", entry: entry("http://moved.corp:4000") },
+      ],
+      { "sidecar.corp": "refused", "moved.corp": "public" },
+    );
+    expect(await run).toEqual({ carried: [], left: ["sidecar", "moved"] });
+    expect(carriedBy).toEqual([]);
+  });
+
+  test("a row that already says its network, one off the list, and one with no endpoint to read are not looked at", async () => {
+    const { run, asked } = pass(
+      [
+        {
+          id: "kept",
+          entry: entry("http://llm.corp:4000"),
+          network: "private",
+        },
+        {
+          id: "public",
+          entry: entry("http://llm.corp:4000"),
+          network: "public",
+        },
+        { id: "other-port", entry: entry("http://llm.corp:4001") },
+        { id: "broken", entry: { kind: "litellm" } },
+        { id: "null", entry: null },
+      ],
+      { "llm.corp": "private" },
+    );
+    expect(await run).toEqual({ carried: [], left: [] });
+    expect(asked).toEqual([]);
+  });
+
+  test("with no private allowlist nothing is read", async () => {
+    let read = 0;
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => {
+          read += 1;
+          return [];
+        },
+        carry: async () => ({ outcome: "unchanged" }),
+        privateHosts: [],
+        network: async () => ({ network: "private" }),
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(read).toBe(0);
+  });
+
+  test("a row another replica carried a moment ago is not counted twice", async () => {
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => ({ outcome: "unchanged" }),
+        privateHosts: ["llm.corp:4000"],
+        network: async () => ({ network: "private" }),
+      }),
+    ).toEqual({ carried: [], left: [] });
+  });
+
+  test("a row judged while the installation's hosts are not known yet is asked again, and kept once they are", async () => {
+    let asked = 0;
+    const waited: number[] = [];
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => ({ outcome: "carried" }),
+        privateHosts: ["llm.corp:4000"],
+        // The scheduler comes up after the API: its name answers late.
+        network: async () => {
+          asked += 1;
+          return asked < 3
+            ? { problem: "installation_hosts_unavailable" }
+            : { network: "private" };
+        },
+        wait: async (ms) => {
+          waited.push(ms);
+        },
+      }),
+    ).toEqual({ carried: ["inside"], left: [] });
+    expect(asked).toBe(3);
+    expect(waited).toEqual([5_000, 10_000]);
+  });
+
+  test("hosts unknown for long are asked for until known, at most every 30 seconds, and until shutdown", async () => {
+    const stop = new AbortController();
+    let asked = 0;
+    const waited: number[] = [];
+    let carried = 0;
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => {
+          carried += 1;
+          return { outcome: "carried" };
+        },
+        privateHosts: ["llm.corp:4000"],
+        network: async () => {
+          asked += 1;
+          return { problem: "installation_hosts_unavailable" };
+        },
+        wait: async (ms) => {
+          waited.push(ms);
+          // Shut down while the eighth wait sleeps.
+          if (waited.length === 8) stop.abort();
+          if (waited.length > 20) throw new Error("asked past shutdown");
+        },
+        stop: stop.signal,
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(asked).toBe(8);
+    expect(waited).toEqual([
+      5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 30_000, 30_000,
+    ]);
+    expect(carried).toBe(0);
+  });
+
+  test("a row judged private as shutdown starts is not carried", async () => {
+    const stop = new AbortController();
+    let carried = 0;
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => {
+          carried += 1;
+          return { outcome: "carried" };
+        },
+        privateHosts: ["llm.corp:4000"],
+        network: async () => {
+          stop.abort();
+          return { network: "private" };
+        },
+        stop: stop.signal,
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(carried).toBe(0);
+  });
+});
+
+describe("carryOperatorPrivateMcpServers", () => {
+  // As the store keeps them: a server carried, or registered with a
+  // network, is no longer unjudged, and one carry writes one receipt.
+  function servers(
+    rows: Array<{ id: string; url: string; network: string | null }>,
+  ) {
+    const receipts: string[] = [];
+    const store = {
+      unjudged: async () =>
+        rows
+          .filter((row) => row.network === null)
+          .map((row) => ({
+            workspaceId: "ws-1",
+            serverId: row.id,
+            url: row.url,
+          })),
+      carryOperatorPrivate: async (_workspaceId: string, serverId: string) => {
+        const row = rows.find((one) => one.id === serverId);
+        if (row === undefined || row.network !== null) {
+          return { outcome: "unchanged" as const };
+        }
+        row.network = "private";
+        receipts.push(serverId);
+        return { outcome: "carried" as const };
+      },
+    };
+    const run = () =>
+      carryOperatorPrivateMcpServers({
+        rows: store.unjudged,
+        carry: store.carryOperatorPrivate,
+        privateHosts: ["mcp.lan:8080", "sidecar.lan:8080"],
+        network: async (url) =>
+          new URL(url).hostname === "sidecar.lan"
+            ? { problem: "address_not_allowed" }
+            : { network: "private" },
+      });
+    return { rows, receipts, run };
+  }
+
+  test("a listed server is kept as private once, however often the pass runs; one with a network is left as it is", async () => {
+    const { rows, receipts, run } = servers([
+      { id: "lan", url: "http://mcp.lan:8080/mcp", network: null },
+      { id: "said", url: "http://mcp.lan:8080/other", network: "public" },
+      { id: "off-list", url: "https://mcp.example.com/mcp", network: null },
+      { id: "sidecar", url: "http://sidecar.lan:8080/mcp", network: null },
+    ]);
+    expect(await run()).toEqual({ carried: ["lan"], left: ["sidecar"] });
+    // Started again, or on another replica: nothing more is carried.
+    expect(await run()).toEqual({ carried: [], left: ["sidecar"] });
+    expect(receipts).toEqual(["lan"]);
+    expect(rows.map((row) => [row.id, row.network])).toEqual([
+      ["lan", "private"],
+      ["said", "public"],
+      ["off-list", null],
+      ["sidecar", null],
+    ]);
+  });
+
+  test("with no private allowlist nothing is read", async () => {
+    let read = 0;
+    expect(
+      await carryOperatorPrivateMcpServers({
+        rows: async () => {
+          read += 1;
+          return [];
+        },
+        carry: async () => ({ outcome: "unchanged" }),
+        privateHosts: [],
+        network: async () => ({ network: "private" }),
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(read).toBe(0);
+  });
+});

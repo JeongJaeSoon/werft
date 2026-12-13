@@ -989,6 +989,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         locale: pressed.locale,
         sessionId: value.s,
         turnId,
+        reason: value.o,
         continued: true,
         ...(linkUrl === undefined ? {} : { linkUrl }),
       });

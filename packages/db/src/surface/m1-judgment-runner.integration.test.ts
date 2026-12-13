@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { ConversationTopicId } from "@werft-ai/contracts";
+import {
+  type ConversationTopicId,
+  EGRESS_EXCHANGES_AT_ONCE,
+} from "@werft-ai/contracts";
 import {
   createM1JudgmentRunner,
   type M1Judge,
@@ -140,8 +143,11 @@ integration("the M1 judgment runner on PostgreSQL", () => {
   const reply = async () =>
     hold(await channel(), `${2000 + ++replySeq}.000001`, "m1_engaged");
 
-  /** A judge taking `delayMs` a call, counting the calls running by grade. */
-  function slowJudge(delayMs: number) {
+  /**
+   * A judge taking `hold` a call (milliseconds, or until a promise settles),
+   * counting the calls running by grade.
+   */
+  function slowJudge(hold: number | Promise<void>) {
     const started = Date.now();
     const running = { batch: 0, reply: 0 };
     const most = { all: 0, reply: 0 };
@@ -158,7 +164,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
           atMs: Date.now() - started,
         });
         try {
-          await sleep(delayMs);
+          await (typeof hold === "number" ? sleep(hold) : hold);
           return {
             record: {
               verdict: {
@@ -182,7 +188,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
         }
       },
     } as unknown as M1Judge;
-    return { judge, most, calls };
+    return { judge, most, running, calls };
   }
 
   const runnerOf = (judge: M1Judge) =>
@@ -193,13 +199,30 @@ integration("the M1 judgment runner on PostgreSQL", () => {
       logger: { info: () => {}, warn: () => {} },
     });
 
-  test("with no batch waiting and no turn out, replies are judged eight at once: every one of the default eight cells", async () => {
-    for (let n = 0; n < 10; n += 1) await reply();
-    const { judge, most, calls } = slowJudge(300);
-    const { replies } = await runnerOf(judge).runOnce();
-    expect(replies.judged).toBe(10);
+  test("with no batch waiting, replies are judged as many at once as the egress proxy runs exchanges for one client", async () => {
+    for (let n = 0; n < EGRESS_EXCHANGES_AT_ONCE + 2; n += 1) await reply();
+    // Every judgment waits open on the gate, so no time decides how many run at once.
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { judge, most, running, calls } = slowJudge(gate);
+    const pass = runnerOf(judge).runOnce();
+    try {
+      const until = Date.now() + 20_000;
+      while (running.reply < EGRESS_EXCHANGES_AT_ONCE && Date.now() < until) {
+        await sleep(10);
+      }
+      // The runner has no place left: give it time to start more than it may.
+      await sleep(200);
+      expect(running.reply).toBe(EGRESS_EXCHANGES_AT_ONCE);
+    } finally {
+      open();
+    }
+    const { replies } = await pass;
+    expect(replies.judged).toBe(EGRESS_EXCHANGES_AT_ONCE + 2);
     expect(calls.every((call) => call.grade === "m1_engaged")).toBe(true);
-    expect(most.reply).toBe(8);
+    expect(most.reply).toBe(EGRESS_EXCHANGES_AT_ONCE);
   }, 60_000);
 
   test("replies coming past the buffer's time faster than they are judged: a due batch is judged within that time", async () => {
@@ -210,7 +233,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
       "UPDATE conversation_inputs SET received_at = now() - interval '20 seconds' WHERE slack_channel_id = $1",
       [batchPlace.channelId],
     );
-    // A backlog eight places alone take past the buffer's time, and more coming.
+    // A backlog, and more coming.
     for (let n = 0; n < 60; n += 1) await reply();
     const expiresInMs = 6_000;
     await pool.query(
@@ -253,7 +276,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
     expect(batchCall?.atMs ?? Number.POSITIVE_INFINITY).toBeLessThan(
       expiresInMs,
     );
-    expect(most.all).toBeLessThanOrEqual(8);
+    expect(most.all).toBeLessThanOrEqual(EGRESS_EXCHANGES_AT_ONCE);
     const { rows } = await pool.query<{ outcome: string }>(
       "SELECT outcome FROM conversation_judgments WHERE slack_channel_id = $1 AND grade = 'buffer_m1'",
       [batchPlace.channelId],

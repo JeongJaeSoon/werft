@@ -92,7 +92,6 @@ integration("the member list offers what the writes accept", () => {
       decisions: createPostgresDecisionLog(db),
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,

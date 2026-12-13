@@ -65,7 +65,8 @@ export async function turnInputText(
 
 /**
  * The input handed to the worker for a turn: its own, with the input of the
- * cut-off turn right before it (worker_ownership_lost) put first. A turn an
+ * cut-off turn right before it (its worker's lost lease, or its worker
+ * gone) put first. A turn an
  * emergency stop cut off is never put first: what goes on from it is a
  * person's continuation, so the skip is recorded instead. That input
  * came after the last checkpoint the turn starts from, so the engine would

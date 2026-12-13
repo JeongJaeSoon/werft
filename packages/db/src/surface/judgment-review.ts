@@ -9,6 +9,7 @@ import type {
   JudgmentTallyRow,
   StoredTaskProposal,
   TaskProposalTallyRow,
+  UnlistenedTallyRow,
 } from "@werft-ai/platform";
 import {
   and,
@@ -25,13 +26,18 @@ import {
 import { turnProposal } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { conversationJudgments, surfaceBindings } from "../schema.ts";
+import {
+  conversationJudgments,
+  judgmentChannelTallies,
+  surfaceBindings,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 type ProposalColumns = {
   effect: StoredTaskProposal["effect"];
   state: StoredTaskProposal["state"];
   task_closed_reason: StoredTaskProposal["taskClosedReason"];
+  unanswered: boolean;
 };
 
 // A voided record has no result to show: its decision went with the message it
@@ -61,6 +67,42 @@ export function createPostgresJudgmentReviewStore(
 
   return {
     now: () => dbNow(db),
+
+    async unlistenedTallies(input) {
+      const rows = rowsOf<{
+        teamId: string;
+        channelId: string;
+        kind: UnlistenedTallyRow["channelKind"];
+        cap: number | null;
+        count: number | string;
+      }>(
+        await db.execute(sql`
+          SELECT t.slack_team_id AS "teamId", t.slack_channel_id AS "channelId",
+            b.surface_kind AS kind, b.m1_judgments_per_hour AS cap,
+            t.unlistened_count AS count
+          FROM ${judgmentChannelTallies} t
+          LEFT JOIN LATERAL (
+            SELECT sb.surface_kind, sb.m1_judgments_per_hour
+            FROM ${surfaceBindings} sb
+            WHERE sb.workspace_id = t.workspace_id
+              AND sb.agent_id = t.agent_id AND sb.surface = 'slack'
+              AND sb.revoked_at IS NULL
+              AND sb.external_surface_id = t.slack_channel_id
+            -- The newest live binding, as tallies reads it.
+            ORDER BY sb.created_at DESC LIMIT 1
+          ) b ON true
+          WHERE t.workspace_id = ${input.workspaceId}::uuid
+            AND t.agent_id = ${input.agentId}::uuid
+            AND t.unlistened_count > 0`),
+      );
+      return rows.map((row) => ({
+        teamId: row.teamId,
+        channelId: row.channelId,
+        channelKind: row.kind,
+        m1JudgmentsPerHour: row.cap,
+        count: Number(row.count),
+      }));
+    },
 
     async tallies(input) {
       const counted = await db
@@ -196,6 +238,7 @@ export function createPostgresJudgmentReviewStore(
             effect: row.proposal.effect,
             state: row.proposal.state,
             taskClosedReason: row.proposal.task_closed_reason,
+            unanswered: row.proposal.unanswered,
           },
           judgedAt: row.judgedAt,
         });
@@ -207,19 +250,22 @@ export function createPostgresJudgmentReviewStore(
       const rows = rowsOf<{
         state: TaskProposalTallyRow["state"];
         task_closed_reason: TaskProposalTallyRow["taskClosedReason"];
+        unanswered: boolean;
         count: number;
       }>(
         await db.execute(sql`
           SELECT proposal.state, proposal.task_closed_reason,
-            count(*)::int AS count
+            proposal.unanswered, count(*)::int AS count
           FROM ${conversationJudgments}
           CROSS JOIN LATERAL ${turnProposal(sql`${conversationJudgments.turnId}`)} proposal
           WHERE ${judged(input)} AND proposal.state IS NOT NULL
-          GROUP BY proposal.state, proposal.task_closed_reason`),
+          GROUP BY proposal.state, proposal.task_closed_reason,
+            proposal.unanswered`),
       );
       return rows.map((row) => ({
         state: row.state,
         taskClosedReason: row.task_closed_reason,
+        unanswered: row.unanswered,
         count: Number(row.count),
       }));
     },

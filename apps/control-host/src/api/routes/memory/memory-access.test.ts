@@ -5,13 +5,14 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerMemoryAccessRoutes } from "./memory-access.ts";
 
 const createApiApp = recordRouteErrors("routes/memory/memory-access.test.ts");
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const agentPath = `/v1/agents/${AGENT}/memory-access`;
 const ceilingPath = `/v1/workspaces/${WORKSPACE}/memory-ceiling`;
 
@@ -21,7 +22,6 @@ const unused = async (): Promise<never> => {
 
 function app(service: Partial<MemoryAccessService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerMemoryAccessRoutes(router, {
         getAgentMemoryAccess: unused,

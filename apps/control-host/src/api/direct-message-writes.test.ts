@@ -142,7 +142,6 @@ function world(
     appStore: {} as never,
     secrets: () => ({}) as never,
     logger,
-    identity: true,
   });
   const queued: EnqueueConversationTurn[] = [];
   const queue = options.dbQueue

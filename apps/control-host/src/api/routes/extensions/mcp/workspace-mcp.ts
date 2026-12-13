@@ -3,7 +3,7 @@ import type { OutboundHttp } from "@werft-ai/platform";
 import {
   entryHostPort,
   parseEgressAllowlist,
-} from "../../../egress-allowlist.ts";
+} from "../../../egress/egress-allowlist.ts";
 import {
   createProviderRequest,
   hostPortOf,

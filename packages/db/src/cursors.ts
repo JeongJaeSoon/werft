@@ -229,6 +229,45 @@ export function decodeMemoryRefusalCursor(value: string): MemoryRefusalCursor {
   );
 }
 
+// Refused destinations page on (last_at, agent, host, port), newest first:
+// the last three make a line's key. A line of sessions without an agent
+// carries an empty agent, as the query orders it.
+export type EgressDenialSummaryCursor = {
+  last_at: string;
+  agent: string;
+  host: string;
+  port: number;
+};
+
+export function encodeEgressDenialSummaryCursor(
+  cursor: EgressDenialSummaryCursor,
+): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeEgressDenialSummaryCursor(
+  value: string,
+): EgressDenialSummaryCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.last_at === "string" &&
+    PG_TIMESTAMPTZ_TEXT.test(parsed.last_at) &&
+    (parsed.agent === "" || uuidSchema.safeParse(parsed.agent).success) &&
+    typeof parsed.host === "string" &&
+    parsed.host.length > 0 &&
+    parsed.host.length <= 253 &&
+    Number.isInteger(parsed.port) &&
+    (parsed.port as number) >= 1 &&
+    (parsed.port as number) <= 65535
+      ? {
+          last_at: parsed.last_at,
+          agent: parsed.agent as string,
+          host: parsed.host,
+          port: parsed.port as number,
+        }
+      : undefined,
+  );
+}
+
 // A memory folder's held revisions page on (created_at, document, revision),
 // newest first.
 export type MemoryHeldCursor = {

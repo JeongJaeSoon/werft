@@ -61,7 +61,6 @@ describe("the Slack events route counts what it answers", () => {
   function post(receive: SlackEventsService["receive"], deadlineMs?: number) {
     const responses = createSlackEventResponses();
     const app = createApiApp({
-      authMode: "api-key",
       logger,
       slackEventResponses: responses,
       ...(deadlineMs === undefined ? {} : { requestDeadlineMs: deadlineMs }),
@@ -104,7 +103,6 @@ describe("the Slack events route counts what it answers", () => {
   test("only Slack's POST to the events URL is counted", async () => {
     const responses = createSlackEventResponses();
     const app = createApiApp({
-      authMode: "api-key",
       logger,
       slackEventResponses: responses,
       registerPublicRoutes: (router) =>
@@ -167,7 +165,6 @@ describe("the api's /metrics listener", () => {
     const guard = ambiguousPathGuard({ warn: () => undefined });
     const publicServer = serveApiApp(
       createApiApp({
-        authMode: "api-key",
         webDistDir: dist,
         slackEventResponses: createSlackEventResponses(),
       }),

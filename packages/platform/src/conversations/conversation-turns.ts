@@ -1,5 +1,4 @@
 import {
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -15,17 +14,13 @@ import {
   type ConversationTurnPriorityClass,
   type ConversationTurnResult,
   type ConversationTurnState,
-  conversationTurnLeaseIdSchema,
   type JudgmentAnswer,
 } from "@werft-ai/contracts";
-import { readSetting, type Setting } from "../limits/index.ts";
 import { delayOrAbort } from "../polling.ts";
 import type {
-  ConversationRuntimeReport,
   ConversationTurnOutcome,
   ConversationTurnQueue,
   ConversationTurnReport,
-  QueuedConversationTurn,
 } from "../ports/conversation-turn-queue.ts";
 import type { ConversationRouteOutcome } from "./conversation-routes.ts";
 import type {
@@ -37,6 +32,7 @@ import type { M1Speaker } from "./m1-judgments.ts";
 import {
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  MENTION_TURN_LATE_LINE_MS,
   MENTION_TURN_OUTSIDE_REASONS,
   MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
@@ -45,322 +41,10 @@ import {
   type MentionTurnRetryStore,
 } from "./mention-turn-retry-store.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
-import {
-  type LeaseCandidate,
-  leaseChoices,
-  leaseRequester,
-} from "./turn-lease-order.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
 
-// A lease taken now would come after the turn's `leaseBy`.
-const tooLate = (leaseBy: Date | null, now: Date) =>
-  leaseBy !== null && now.getTime() > leaseBy.getTime();
-
-// How long an ended turn is kept, so a repeated report is still told apart
-// from an unknown one and whoever queued the turn can read how it ended.
-export const ENDED_TURN_KEPT_MS = 10 * 60_000;
-
-type Lease = {
-  id: ConversationTurnLeaseId;
-  runtimeId: ConversationRuntimeId;
-  expiresAt: Date;
-};
-
-type Entry = {
-  turn: QueuedConversationTurn;
-  /** Who waits on it, who it is for and when it was queued. */
-  order: LeaseCandidate;
-} & (
-  | {
-      state: "queued";
-      takeBy: Date;
-      /** How long it may wait from its topic's last turn's end, behind which it queued. */
-      takeMs: number;
-      leaseBy: Date | null;
-    }
-  | { state: "leased"; lease: Lease }
-  | {
-      state: "ended";
-      lease: Lease | null;
-      outcome: ConversationTurnOutcome;
-      at: Date;
-    }
-);
-
-/**
- * The turn queue in this process's memory: empty after a restart, and seen by
- * this API process alone. For tests; the API serves the queue in the
- * database, which keeps the same rules.
- */
-export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
-  const entries = new Map<ConversationTurnId, Entry>();
-  // Each input's attempt queued, kept after its turn is forgotten.
-  const attempts = new Set<string>();
-  const attemptKey = (inputId: string, attempt: number) =>
-    `${inputId}:${attempt}`;
-  // When each topic's last turn out ended: a turn queued behind it waits from then.
-  const topicFreedAt = new Map<string, number>();
-  // How many turns were queued: the next one's place in the order queued.
-  let queued = 0;
-  let lastRuntimeReport: ConversationRuntimeReport | null = null;
-
-  const topicBusy = (topicId: string) =>
-    [...entries.values()].some(
-      (entry) =>
-        entry.state === "leased" && entry.turn.scope.topic_id === topicId,
-    );
-  // Kept only while a turn of the topic waits: a later one waits from its own enqueue.
-  const waiting = (topicId: string) =>
-    [...entries.values()].some(
-      (other) =>
-        other.state === "queued" && other.turn.scope.topic_id === topicId,
-    );
-  const freed = (entry: Entry, at: Date) => {
-    const topicId = entry.turn.scope.topic_id;
-    if (waiting(topicId)) topicFreedAt.set(topicId, at.getTime());
-    else topicFreedAt.delete(topicId);
-  };
-
-  // A runtime that asks for a turn (`asked`) is there, and so is one that
-  // holds a turn (one with no room asks for none; one that reports still
-  // holds its turn): a waiting turn with less than half its take time left
-  // waits a take time from now.
-  function restartWaits(now: Date, asked: boolean): void {
-    const out = [...entries.values()].some(
-      (entry) => entry.state === "leased" && now < entry.lease.expiresAt,
-    );
-    if (!asked && !out) return;
-    for (const [id, entry] of entries) {
-      if (
-        entry.state === "queued" &&
-        entry.takeBy.getTime() - now.getTime() < entry.takeMs / 2
-      ) {
-        entries.set(id, {
-          ...entry,
-          takeBy: new Date(now.getTime() + entry.takeMs),
-        });
-      }
-    }
-  }
-
-  // A turn no runtime was there to take, one too late to hand out, or one
-  // whose holder went quiet, ends here: never requeued, since its one-call
-  // permit may already be spent.
-  function settle(id: ConversationTurnId, entry: Entry, now: Date): Entry {
-    let ended: Entry | undefined;
-    const topicId = entry.turn.scope.topic_id;
-    const late = entry.state === "queued" && tooLate(entry.leaseBy, now);
-    if (
-      entry.state === "queued" &&
-      (late ||
-        (!topicBusy(topicId) &&
-          now.getTime() >=
-            Math.max(
-              entry.takeBy.getTime(),
-              (topicFreedAt.get(topicId) ?? 0) + entry.takeMs,
-            )))
-    ) {
-      ended = {
-        turn: entry.turn,
-        order: entry.order,
-        state: "ended",
-        lease: null,
-        outcome: { outcome: "failed", reason: late ? "stale" : "not_taken" },
-        at: now,
-      };
-    } else if (entry.state === "leased" && now >= entry.lease.expiresAt) {
-      ended = {
-        turn: entry.turn,
-        order: entry.order,
-        state: "ended",
-        lease: entry.lease,
-        outcome: { outcome: "failed", reason: "lease_expired" },
-        at: now,
-      };
-      freed(entry, now);
-    }
-    if (ended === undefined) return entry;
-    entries.set(id, ended);
-    if (!waiting(topicId)) topicFreedAt.delete(topicId);
-    return ended;
-  }
-
-  function sweep(now: Date): void {
-    for (const [id, entry] of entries) {
-      const current = settle(id, entry, now);
-      if (
-        current.state === "ended" &&
-        now.getTime() - current.at.getTime() >= ENDED_TURN_KEPT_MS
-      ) {
-        entries.delete(id);
-      }
-    }
-  }
-
-  return {
-    durable: false,
-
-    async reportRuntime(report) {
-      lastRuntimeReport = report;
-    },
-    runtimeReport: async () => lastRuntimeReport && { ...lastRuntimeReport },
-
-    async enqueue(
-      turn,
-      {
-        inputId,
-        attempt,
-        priorityClass,
-        requester,
-        takeBy,
-        now = new Date(),
-        leaseBy,
-      },
-    ) {
-      assertAttempt(attempt);
-      if (entries.has(turn.turn_id)) {
-        throw new Error(`Conversation turn ${turn.turn_id} is already queued`);
-      }
-      const key = attemptKey(inputId, attempt);
-      if (attempts.has(key)) return "duplicate";
-      attempts.add(key);
-      queued += 1;
-      entries.set(turn.turn_id, {
-        turn,
-        order: {
-          priorityClass,
-          requester: leaseRequester(requester.kind, requester.id),
-          seq: queued,
-        },
-        state: "queued",
-        takeBy,
-        takeMs: Math.max(0, takeBy.getTime() - now.getTime()),
-        leaseBy: leaseBy ?? null,
-      });
-      return "queued";
-    },
-
-    async lease({ runtimeId, now, leaseMs, cells }) {
-      restartWaits(now, true);
-      sweep(now);
-      // One turn of a topic at a time: the next waits for the one out to end.
-      const busy = new Set<string>();
-      // Each requester's turns out now.
-      const out = new Map<string, number>();
-      // This queue's turns alone: its judgments, if any, are not in it.
-      const inUse = { total: 0 };
-      for (const entry of entries.values()) {
-        if (entry.state !== "leased") continue;
-        busy.add(entry.turn.scope.topic_id);
-        const { requester } = entry.order;
-        if (requester !== null)
-          out.set(requester, (out.get(requester) ?? 0) + 1);
-        inUse.total += 1;
-      }
-      // Each free topic's first waiting turn: the sweep ended those too late
-      // to hand out. A Map keeps insertion order: a topic's first queued
-      // entry is its oldest.
-      const heads = new Map<
-        string,
-        LeaseCandidate & { id: ConversationTurnId }
-      >();
-      for (const [id, entry] of entries) {
-        const topicId = entry.turn.scope.topic_id;
-        if (entry.state !== "queued") continue;
-        if (busy.has(topicId) || heads.has(topicId)) continue;
-        heads.set(topicId, { ...entry.order, id });
-      }
-      const [first] = leaseChoices([...heads.values()], out, inUse, cells);
-      const entry = first === undefined ? undefined : entries.get(first.id);
-      if (first === undefined || entry === undefined) return null;
-      const lease: Lease = {
-        id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
-        runtimeId,
-        expiresAt: new Date(now.getTime() + leaseMs),
-      };
-      entries.set(first.id, {
-        turn: entry.turn,
-        order: entry.order,
-        state: "leased",
-        lease,
-      });
-      return {
-        ...entry.turn,
-        lease_id: lease.id,
-        lease_expires_at: lease.expiresAt.toISOString(),
-      };
-    },
-
-    async report({ turnId, leaseId, runtimeId, result, now }) {
-      restartWaits(now, false);
-      const found = entries.get(turnId);
-      if (found === undefined) return "unknown_turn";
-      const entry = settle(turnId, found, now);
-      const holds = (lease: Lease | null) =>
-        lease !== null && lease.id === leaseId && lease.runtimeId === runtimeId;
-      if (entry.state === "queued") return "not_holder";
-      if (!holds(entry.lease)) return "not_holder";
-      if (entry.state === "leased") {
-        freed(entry, now);
-        entries.set(turnId, {
-          turn: entry.turn,
-          order: entry.order,
-          state: "ended",
-          lease: entry.lease,
-          outcome: result,
-          at: now,
-        });
-        return "recorded";
-      }
-      if (
-        "reason" in entry.outcome &&
-        entry.outcome.reason === "lease_expired"
-      ) {
-        return "lease_expired";
-      }
-      return sameResult(entry.outcome, result) ? "duplicate" : "conflict";
-    },
-
-    async outcome(turnId, now) {
-      restartWaits(now, false);
-      const found = entries.get(turnId);
-      if (found === undefined) return null;
-      const entry = settle(turnId, found, now);
-      return entry.state === "ended" ? entry.outcome : "pending";
-    },
-  };
-}
-
-/** An input's attempts count from 1. */
-export function assertAttempt(attempt: number): void {
-  if (!Number.isInteger(attempt) || attempt < 1) {
-    throw new Error(
-      `A turn's attempt is a whole number from 1, not ${attempt}`,
-    );
-  }
-}
-
-/** Whether a repeated report says what the recorded outcome says. */
-export function sameResult(
-  outcome: ConversationTurnOutcome,
-  result: ConversationTurnResult,
-): boolean {
-  if (outcome.outcome !== result.outcome) return false;
-  if (outcome.outcome === "completed" && result.outcome === "completed") {
-    return (
-      outcome.text === result.text &&
-      JSON.stringify(outcome.decision) === JSON.stringify(result.decision)
-    );
-  }
-  if (outcome.outcome === "failed" && result.outcome === "failed") {
-    return (
-      outcome.reason === result.reason &&
-      ("detail" in outcome ? outcome.detail : undefined) === result.detail
-    );
-  }
-  return false;
-}
+export * from "./memory-conversation-turn-queue.ts";
 
 export type ConversationRuntimeTurns = ReturnType<
   typeof createConversationRuntimeTurns
@@ -394,6 +78,7 @@ export type MentionTurnRequest = {
     mentions: readonly string[];
     inboundEventIds: readonly string[];
   };
+  traceContext?: string;
 };
 
 export type MentionTurnStart =
@@ -786,6 +471,10 @@ export type MentionTurnEndings = {
   placedAgain: number;
   /** Mention tries still waiting for a cell whose thread was told so. */
   waiting: number;
+  /** Mention tries still waiting past the late line's time whose thread was told so. */
+  late: number;
+  /** Mention tries taken after their thread was told they run late, told so. */
+  resumed: number;
   /** Mention turns tried again, their next try queued. */
   retried: number;
   /** Web input tries their writer never queued, queued again. */
@@ -898,6 +587,8 @@ export async function endMentionTurns(deps: {
     reacted: 0,
     placedAgain: 0,
     waiting: 0,
+    late: 0,
+    resumed: 0,
     retried: 0,
     requeued: 0,
     unfinished: 0,
@@ -1237,22 +928,32 @@ export async function endMentionTurns(deps: {
   if (Date.now() >= deps.deadline) return result;
   // After the endings: a try this pass ended is no longer waiting. Each line
   // is keyed by its input, so a pass beside this one adds none.
-  for (const turnId of await deps.retries.waitedPast(
-    MENTION_TURN_WAIT_LINE_MS,
-    deps.limit,
-    now(),
-  )) {
+  const lines = [
+    [
+      "waiting",
+      () => deps.retries.waitedPast(MENTION_TURN_WAIT_LINE_MS, deps.limit),
+    ],
+    [
+      "late",
+      () => deps.retries.latePast(MENTION_TURN_LATE_LINE_MS, deps.limit),
+    ],
+    ["resumed", () => deps.retries.takenAfterLate(deps.limit)],
+  ] as const;
+  for (const [line, due] of lines) {
     if (Date.now() >= deps.deadline) return result;
-    try {
-      if ((await deps.retries.tell(turnId, "waiting")) === "enqueued") {
-        result.waiting += 1;
+    for (const turnId of await due()) {
+      if (Date.now() >= deps.deadline) return result;
+      try {
+        if ((await deps.retries.tell(turnId, line)) === "enqueued") {
+          result[line] += 1;
+        }
+      } catch (error) {
+        result.failed += 1;
+        deps.logger.warn(`Mention turn ${line} line failed; tried again`, {
+          turn_id: turnId,
+          error_name: error instanceof Error ? error.name : "UnknownError",
+        });
       }
-    } catch (error) {
-      result.failed += 1;
-      deps.logger.warn("Mention turn waiting line failed; tried again", {
-        turn_id: turnId,
-        error_name: error instanceof Error ? error.name : "UnknownError",
-      });
     }
   }
   if (Date.now() >= deps.deadline) return result;
@@ -1322,11 +1023,6 @@ export function createConversationRuntimeTurns(deps: {
   memory?: (
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
-  /**
-   * The installation's cells, read at each lease; left out, the setting's
-   * default. A read that fails hands out no turn.
-   */
-  cells?: Setting<number>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1335,8 +1031,14 @@ export function createConversationRuntimeTurns(deps: {
   /** How often a poll that hears the queue change looks again all the same. */
   fallbackPollMs?: number;
   leaseMs?: number;
-  /** Told of each turn as it is leased, before the runtime has it. */
+  /**
+   * Told of each turn as it is leased, before the runtime has it: where its
+   * calls are bound to end at the lease's end, however late this runs.
+   */
   leased?: (turn: ConversationRuntimeTurn) => Promise<void>;
+  logger?: {
+    info(message: string, fields?: Record<string, unknown>): void;
+  };
 }) {
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? delayOrAbort;
@@ -1397,36 +1099,50 @@ export function createConversationRuntimeTurns(deps: {
       waitMs: number;
       /** What the runtime says it runs at once; an older runtime says nothing. */
       turnsAtOnce?: number;
-      /** Ends the wait early, with no turn. */
+      /**
+       * The runtime process's first poll: the runtime before it is gone, so
+       * the turns another runtime holds end before this lease. An older
+       * runtime never says so, and those turns wait out their leases.
+       */
+      firstPoll?: boolean;
+      /**
+       * Ends the wait early, with no turn. Once it is aborted nothing more is
+       * leased: a runtime that left would never report a turn handed to it,
+       * and the queue never takes a lease back.
+       */
       stop?: AbortSignal;
     }): Promise<ConversationRuntimeTurn | null> {
       await deps.queue.reportRuntime({
         turnsAtOnce: input.turnsAtOnce ?? null,
         reportedAt: now(),
       });
+      if (input.firstPoll === true) {
+        const holders = await deps.queue.endHeldByOthers({
+          runtimeId: input.runtimeId,
+          now: now(),
+        });
+        if (holders.length > 0) {
+          deps.logger?.info(
+            "Turns of a runtime gone ended on a new one's poll",
+            {
+              turns: holders.length,
+              runtime_ids: [...new Set(holders)],
+            },
+          );
+        }
+      }
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
+        if (input.stop?.aborted === true) return null;
         const at = now();
         lastPollAt = at;
         const change = watch("next", input.stop);
         try {
-          const lease = (cells: number) =>
-            deps.queue.lease({
-              runtimeId: input.runtimeId,
-              now: at,
-              leaseMs,
-              cells,
-            });
-          const cells = await readSetting(
-            deps.cells ?? CONVERSATION_CELLS_DEFAULT,
-          ).catch(async (error: unknown) => {
-            // With no cell nothing goes out, but the queue still hears a
-            // runtime ask: its waiting turns wait on, not ended untaken. The
-            // setting's failure is the one answered, whatever this ask meets.
-            await lease(0).catch(() => {});
-            throw error;
+          const turn = await deps.queue.lease({
+            runtimeId: input.runtimeId,
+            now: at,
+            leaseMs,
           });
-          const turn = await lease(cells);
           if (turn !== null) {
             const handed =
               deps.topicSessions === undefined
@@ -1447,8 +1163,7 @@ export function createConversationRuntimeTurns(deps: {
             await deps.leased?.(carried);
             return carried;
           }
-          const left = deadline - now().getTime();
-          if (left <= 0 || input.stop?.aborted === true) return null;
+          if (deadline - now().getTime() <= 0) return null;
           await change.wait(deadline);
         } finally {
           change.done();

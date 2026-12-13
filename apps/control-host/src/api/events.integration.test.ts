@@ -51,6 +51,7 @@ import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
+import { bearerFor, storedKeys } from "./test-support/bearer.ts";
 
 const databaseUrl = process.env.QUEUE_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
@@ -193,7 +194,6 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       createSessionService({
         place: { observe: async () => {} },
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -230,7 +230,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     expect(notifier.listening).toBe(true);
     const logger = createLogger({ sinks: [sink] });
     app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       logger,
       registerRoutes: (router) => {
         registerSessionRoutes(router, service);
@@ -242,7 +242,6 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       },
     });
     apiKeyApp = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       registerRoutes: (router) => {
@@ -286,7 +285,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": ownerId,
+        Authorization: bearerFor(ownerId),
         "Idempotency-Key": crypto.randomUUID(),
       },
       body: JSON.stringify({
@@ -334,7 +333,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     init: RequestInit = {},
   ) {
     return target.request(`/v1/sessions/${sessionId}/events`, {
-      headers: { "X-Owner-Id": owner, ...headers },
+      headers: { Authorization: bearerFor(owner), ...headers },
       ...init,
     });
   }
@@ -415,7 +414,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       sink.records.some(
         (record) =>
           record.message === "Stored event does not match the contract" &&
-          record.fields?.session_id === sessionId,
+          record.session_id === sessionId,
       ),
     ).toBe(true);
 
@@ -610,7 +609,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     const closedRecord = await sink.next(
       (record) =>
         record.message === "SSE stream closed" &&
-        record.fields?.session_id === sessionId,
+        record.session_id === sessionId,
     );
     expect(closedRecord.fields?.reason).toBe("credential_revoked");
     // And the key opens nothing new.
@@ -649,7 +648,9 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
 
   test("another owner gets 404, a bad cursor 400, both as JSON", async () => {
     const sessionId = await createdSession();
-    const foreign = await stream(sessionId, { "X-Owner-Id": stranger });
+    const foreign = await stream(sessionId, {
+      Authorization: bearerFor(stranger),
+    });
     expect(foreign.status).toBe(404);
     expect(foreign.headers.get("Content-Type")).toContain("application/json");
     const bad = await stream(sessionId, { "Last-Event-ID": "ev_zz!" });

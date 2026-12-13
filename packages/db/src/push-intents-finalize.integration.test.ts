@@ -99,7 +99,7 @@ integration("push intents at finalize and in the keep set", () => {
   }, 60_000);
 
   type Worker = { principal: WorkerPrincipal; scope: WorkerScope };
-  const limits = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+  const limits = { storageLimitBytes: 1e15 };
 
   async function runningTurn() {
     const partition = `push-intent-${crypto.randomUUID()}`;

@@ -8,18 +8,18 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerDmSettingsRoutes } from "./dm-settings.ts";
 
 const createApiApp = recordRouteErrors("routes/agents/dm-settings.test.ts");
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/agents/${AGENT}/dm/settings`;
 
 const app = (putAgentDmSettings: DmSettingsService["putAgentDmSettings"]) =>
   createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerDmSettingsRoutes(router, { putAgentDmSettings }),
   });
