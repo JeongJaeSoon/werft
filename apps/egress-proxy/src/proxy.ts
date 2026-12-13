@@ -15,6 +15,7 @@ import {
   type ConnectionsFrom,
   connectionsFor,
   openFileLimitAtStart,
+  TUNNEL_BYTES,
 } from "./open-files.ts";
 import {
   decideEgress,
@@ -129,13 +130,13 @@ export type EgressProxyOptions = {
   maxBufferedBytes?: number;
   /**
    * Connections worked on at once, calls to the gateway apart. A quarter of
-   * the file descriptors this process may open when unset: a connection at
-   * rest holds a descriptor and next to no memory, so the descriptors are
-   * what bounds how many there are (open-files.ts).
+   * the file descriptors this process may open when unset (open-files.ts).
    */
   maxConnections?: number;
   /** What set `maxConnections`, for the start log; the descriptors when unset. */
   connectionsFrom?: ConnectionsFrom;
+  /** Bytes they may take together, a tunnel's each, or they wait (open-files.ts); unset, not counted. */
+  connectionRoomBytes?: number;
   /**
    * From one client, in each line: one worker cannot take every slot. Those
    * past it wait, counted in the wait room.
@@ -269,6 +270,7 @@ export async function startEgressProxy(
       total: maxConnections,
       perClient: maxPerClient,
       waitRoom,
+      bytes: { room: options.connectionRoomBytes, each: TUNNEL_BYTES },
     }),
     control: createAdmission({
       total: Number.POSITIVE_INFINITY,
@@ -1470,6 +1472,7 @@ export async function startEgressProxy(
     // connections, memory for what they hold.
     max_connections: maxConnections,
     connections_from: options.connectionsFrom ?? "open_files",
+    connection_room_bytes: options.connectionRoomBytes ?? null,
     open_files: openFiles,
     queue_room_bytes: queueRoom,
     port: listener.port,

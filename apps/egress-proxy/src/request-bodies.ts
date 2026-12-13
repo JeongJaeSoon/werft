@@ -53,14 +53,8 @@ const RSS_PER_BODY_BYTE = 2.02;
 export const RSS_PER_QUEUE_BYTE = 1.84;
 
 /**
- * Resident memory each connection at rest adds, in KiB: the slope measured
- * over idle connections before the body leak was looked for.
- */
-export const RSS_PER_CONNECTION_KIB = 5;
-
-/**
- * Connections at rest are given one part in eight of what the rooms leave,
- * before the queue room is.
+ * Connections are given one part in eight of what the rooms leave, before
+ * the queue room is.
  */
 const CONNECTION_PARTS = 8;
 
@@ -133,7 +127,7 @@ const DEFAULT_BODIES_MIB =
  * queues, Bun and the headroom are taken off, in this order:
  * 1. the three rooms to their defaults (512, 512, 128); when the memory is
  *    short of that, shared 4:4:1, each at least its largest single body;
- * 2. one part in eight of what they leave to connections at rest
+ * 2. one part in eight of what they leave to connections
  *    (`connectionMib`), and the rest to the forward proxy's queue room, up to
  *    2048 MiB, at 1.84 RSS per queue byte;
  * 3. what is still left to the three rooms, 4:4:1, at 2.02 RSS per body byte.
@@ -216,10 +210,11 @@ function pastRoomsMib(
 }
 
 /**
- * The resident memory connections at rest are given, in whole MiB: one part
- * in eight of what the rooms of step 1 leave (`bodyRoomsFor`; none without
- * credential routes), nothing when they leave nothing. Null when the memory
- * is not known: the descriptors alone then count the connections.
+ * The resident memory connections are given, in whole MiB: one part in
+ * eight of what the rooms of step 1 leave (`bodyRoomsFor`; none without
+ * credential routes), nothing when they leave nothing. Each admitted
+ * connection takes its tunnel's bytes of it (open-files.ts). Null when the
+ * memory is not known: the descriptors alone then count the connections.
  */
 export function connectionMibFor(
   memoryMib: number | null,
@@ -228,16 +223,6 @@ export function connectionMibFor(
   if (memoryMib === null) return null;
   const left = Math.max(0, pastRoomsMib(memoryMib, firstRooms));
   return Math.floor(left / CONNECTION_PARTS);
-}
-
-/**
- * How many connections `connectionMib` holds at rest: each at 5 KiB, and
- * counted twice, since as many again may wait (main.ts). Null when the
- * memory is not known.
- */
-export function connectionsInMib(connectionMib: number | null): number | null {
-  if (connectionMib === null) return null;
-  return Math.floor((connectionMib * 1024) / (2 * RSS_PER_CONNECTION_KIB));
 }
 
 /**

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import { createProxyLogger } from "./logger.ts";
 import { listenerOptions, main, sizedFromMemory } from "./main.ts";
-import { connectionsWithin } from "./open-files.ts";
+import { connectionsWithin, RSS_PER_TUNNEL_KIB } from "./open-files.ts";
 import { startEgressProxy } from "./proxy.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-the-main-test-000000";
@@ -169,40 +169,55 @@ test("the forward proxy and the credential routes count their waiting connection
   expect(byFiles.forward.waitRoom?.size).toBe(256);
   expect(byFiles.forward.maxConnections).toBe(256);
   expect(byFiles.forward.connectionsFrom).toBe("open_files");
+  expect(byFiles.forward.connectionRoomBytes).toBeUndefined();
   expect(byFiles.credential?.waitRoom).toBe(byFiles.forward.waitRoom);
-  const byMemory = optionsWith(connectionsWithin(1_048_576, 25_088));
-  expect(byMemory.forward.waitRoom?.size).toBe(25_088);
-  expect(byMemory.forward.maxConnections).toBe(25_088);
+  const roomBytes = 245 * MIB;
+  const byMemory = optionsWith(connectionsWithin(1_048_576, roomBytes));
+  const tunnels = Math.floor(roomBytes / (RSS_PER_TUNNEL_KIB * 1024));
+  expect(byMemory.forward.waitRoom?.size).toBe(tunnels);
+  expect(byMemory.forward.maxConnections).toBe(tunnels);
   expect(byMemory.forward.connectionsFrom).toBe("memory");
+  expect(byMemory.forward.connectionRoomBytes).toBe(roomBytes);
   expect(byMemory.credential?.waitRoom).toBe(byMemory.forward.waitRoom);
 });
 
 // 5120 MiB less Bun and the response queues (320) and the headroom (512):
 // 4288. With credential routes the default rooms' 1152 MiB at 2.02 leave
 // 1960.96, an eighth of it 245 MiB; without them an eighth of 4288 is 536.
-// At 5 KiB a connection, counted twice: 245 * 1024 / 10 and 536 * 1024 / 10.
+// Each connection takes a tunnel's RSS_PER_TUNNEL_KIB of those bytes.
 const OPEN_FILES = 1_048_576;
+const MIB = 1024 * 1024;
+const tunnelsIn = (mib: number) =>
+  Math.floor((mib * 1024) / RSS_PER_TUNNEL_KIB);
 
-test("with credential routes, 5120 MiB of memory holds 25,088 connections, fewer than the open files allow", () => {
+test("with credential routes, 5120 MiB of memory gives the connections 245 MiB, a tunnel's bytes each, fewer than the open files allow", () => {
   const sized = sizedFromMemory(
     5120,
     OPEN_FILES,
     {},
     createProxyLogger("error"),
   );
-  expect(sized.connections).toEqual({ count: 25_088, from: "memory" });
+  expect(sized.connections).toEqual({
+    count: tunnelsIn(245),
+    from: "memory",
+    roomBytes: 245 * MIB,
+  });
   expect(sized.rooms).toEqual({ stored: 512, called: 512, other: 128 });
   expect(sized.queueRoomMib).toBe(932);
 });
 
-test("without credential routes, 5120 MiB of memory holds 54,886 connections and a 2039 MiB queue room", () => {
+test("without credential routes, 5120 MiB of memory gives the connections 536 MiB and a 2039 MiB queue room", () => {
   const sized = sizedFromMemory(
     5120,
     OPEN_FILES,
     null,
     createProxyLogger("error"),
   );
-  expect(sized.connections).toEqual({ count: 54_886, from: "memory" });
+  expect(sized.connections).toEqual({
+    count: tunnelsIn(536),
+    from: "memory",
+    roomBytes: 536 * MIB,
+  });
   expect(sized.rooms).toBeNull();
   expect(sized.queueRoomMib).toBe(2039);
 });
@@ -230,7 +245,8 @@ test("the forward proxy's start line says the memory set its connections", async
     .map((line) => JSON.parse(line))
     .find((record) => record.message === "Egress proxy listening");
   expect(listening?.fields).toMatchObject({
-    max_connections: 54_886,
+    max_connections: tunnelsIn(536),
     connections_from: "memory",
+    connection_room_bytes: 536 * MIB,
   });
 });

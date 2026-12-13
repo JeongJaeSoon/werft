@@ -14,7 +14,11 @@ import {
 import { createDenialReporter, type EgressDenial } from "./denial-report.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
-import { connectionsWithin, openFileLimitAtStart } from "./open-files.ts";
+import {
+  connectionRoomBytesFor,
+  connectionsWithin,
+  openFileLimitAtStart,
+} from "./open-files.ts";
 import {
   createPackageHoldReporter,
   type PackageHold,
@@ -28,7 +32,6 @@ import {
   type BodyRoom,
   bodyRoomsAtStart,
   connectionMibFor,
-  connectionsInMib,
   containerMemoryMib,
   queueRoomMibFor,
   queueRssMibOf,
@@ -176,7 +179,7 @@ export function sizedFromMemory(
   });
   const connections = connectionsWithin(
     openFiles,
-    connectionsInMib(connectionMib),
+    connectionRoomBytesFor(connectionMib),
   );
   return { rooms, connections, queueRoomMib };
 }
@@ -204,6 +207,9 @@ export function listenerOptions(
   const forward: EgressProxyOptions = {
     ...(config.gateway === null ? {} : { gateway: config.gateway }),
     connectionsFrom: parts.connections.from,
+    ...(parts.connections.roomBytes === null
+      ? {}
+      : { connectionRoomBytes: parts.connections.roomBytes }),
     hostname: config.hostname,
     logger,
     maxConnections: parts.connections.count,

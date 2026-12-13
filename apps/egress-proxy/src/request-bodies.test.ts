@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createExchangeLine } from "./exchange-line.ts";
 import { createProxyLogger } from "./logger.ts";
-import { connectionsWithin } from "./open-files.ts";
+import {
+  connectionRoomBytesFor,
+  connectionsWithin,
+  RSS_PER_TUNNEL_KIB,
+} from "./open-files.ts";
 import { LINE_HOLD_MS, type LineGrade } from "./provider-line-hold.ts";
 import {
   BodyStalledError,
@@ -11,12 +15,10 @@ import {
   bodyRoomsAtStart,
   bodyRoomsFor,
   connectionMibFor,
-  connectionsInMib,
   containerMemoryMib,
   createHeldBodies,
   queueRoomMibFor,
   queueRssMibOf,
-  RSS_PER_CONNECTION_KIB,
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
@@ -107,66 +109,62 @@ describe("queueRoomMibFor", () => {
 });
 
 describe("connections from the memory", () => {
+  const roomAt = (memoryMib: number | null) =>
+    connectionRoomBytesFor(bodyRoomsFor(memoryMib, {}).connectionMib);
   const connectionsAt = (memoryMib: number | null, openFiles: number) =>
-    connectionsWithin(
-      openFiles,
-      connectionsInMib(bodyRoomsFor(memoryMib, {}).connectionMib),
-    );
+    connectionsWithin(openFiles, roomAt(memoryMib));
+  /** How many tunnels `mib` holds. */
+  const tunnelsIn = (mib: number) =>
+    Math.floor((mib * KiB) / RSS_PER_TUNNEL_KIB);
 
-  test("at 5120 MiB an eighth of what the rooms leave, 245 MiB, holds 25,088 connections at 2 x 5 KiB, fewer than 1,048,576 descriptors give, and the queue room is 932 MiB", () => {
-    expect(RSS_PER_CONNECTION_KIB).toBe(5);
+  test("at 5120 MiB an eighth of what the rooms leave, 245 MiB, holds 12,544 tunnels at 20 KiB, fewer than 1,048,576 descriptors give, and the queue room is 932 MiB", () => {
+    expect(RSS_PER_TUNNEL_KIB).toBe(20);
     expect(bodyRoomsFor(5120, {}).connectionMib).toBe(245);
-    // 245 x 1024 / (2 x 5) = 25,088
+    // 245 x 1024 / 20 = 12,544
     expect(connectionsAt(5120, 1_048_576)).toEqual({
-      count: 25_088,
+      count: 12_544,
       from: "memory",
+      roomBytes: 245 * KiB * KiB,
     });
     expect(queueAt(5120)).toBe(932);
   });
 
-  test("65,536 descriptors give 16,384, fewer than the memory holds: the descriptors set the count", () => {
-    expect(connectionsAt(5120, 65_536)).toEqual({
-      count: 16_384,
+  test("32,768 descriptors give 8,192, fewer than the memory's tunnels: the descriptors set the count, and the bytes still go to the proxy", () => {
+    expect(tunnelsIn(245)).toBeGreaterThan(8_192);
+    expect(connectionsAt(5120, 32_768)).toEqual({
+      count: 8_192,
       from: "open_files",
+      roomBytes: 245 * KiB * KiB,
     });
   });
 
-  test("memory not known: a quarter of the descriptors, as before", () => {
+  test("memory not known: a quarter of the descriptors, as before, and no bytes counted", () => {
     expect(bodyRoomsFor(null, {}).connectionMib).toBeNull();
-    expect(connectionsInMib(null)).toBeNull();
+    expect(connectionRoomBytesFor(null)).toBeNull();
     expect(connectionsAt(null, 1_048_576)).toEqual({
       count: 262_144,
       from: "open_files",
-    });
-    expect(connectionsAt(null, 65_536)).toEqual({
-      count: 16_384,
-      from: "open_files",
+      roomBytes: null,
     });
   });
 
-  test("more memory holds more: 38,195 at 6144 MiB and 64,409 at 8192, an eighth of what the rooms of step 1 leave", () => {
+  test("more memory holds more: an eighth of what the rooms of step 1 leave, 373 MiB at 6144 and 629 at 8192, in tunnels", () => {
     // 2984.96 / 8 = 373; 5032.96 / 8 = 629
-    expect(connectionsAt(6144, 1_048_576)).toEqual({
-      count: 38_195,
-      from: "memory",
-    });
-    expect(connectionsAt(8192, 1_048_576)).toEqual({
-      count: 64_409,
-      from: "memory",
-    });
+    expect(connectionsAt(6144, 1_048_576).count).toBe(tunnelsIn(373));
+    expect(connectionsAt(8192, 1_048_576).count).toBe(tunnelsIn(629));
+    expect(connectionsAt(8192, 1_048_576).from).toBe("memory");
   });
 
-  test("where the rooms leave nothing, as at 3072 MiB, the count is the 256 an unread limit gives, not none", () => {
+  test("where the rooms leave nothing, as at 3072 MiB, the bytes are 256 tunnels', the count an unread limit gives, not none", () => {
     expect(bodyRoomsFor(3072, {}).connectionMib).toBe(0);
+    expect(connectionRoomBytesFor(0)).toBe(256 * RSS_PER_TUNNEL_KIB * KiB);
     expect(connectionsAt(3072, 1_048_576)).toEqual({
       count: 256,
       from: "memory",
+      roomBytes: 256 * RSS_PER_TUNNEL_KIB * KiB,
     });
     // Descriptors fewer still win.
-    expect(connectionsWithin(512, 0)).toEqual({
-      count: 128,
-      from: "open_files",
-    });
+    expect(connectionsWithin(512, connectionRoomBytesFor(0)).count).toBe(128);
   });
 });
 
@@ -350,7 +348,9 @@ describe("bodyRoomsAtStart", () => {
     expect(warnings[0]?.message).toContain("under the 512 MiB headroom");
     // The connections' share is 0 here, so they run at the 256 floor, and
     // the warning says so.
-    expect(connectionsWithin(1_048_576, connectionsInMib(0)).count).toBe(256);
+    expect(connectionsWithin(1_048_576, connectionRoomBytesFor(0)).count).toBe(
+      256,
+    );
     expect(warnings[0]?.message).toContain(
       "no memory share and run at their floor of 256",
     );

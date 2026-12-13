@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/testkit/tls-client-hello";
 import type { TCPSocketListener } from "bun";
 import { createProxyLogger } from "./logger.ts";
-import { connectionsFor, openFileLimit } from "./open-files.ts";
+import { connectionsFor, openFileLimit, TUNNEL_BYTES } from "./open-files.ts";
 import type { EgressResolver } from "./policy.ts";
 import {
   type EgressProxyServer,
@@ -1720,6 +1720,28 @@ describe("egress proxy", () => {
         expect(waiter.isClosed()).toBe(false);
         holder.close();
         expect(await waiter.waitFor("upstream /waited")).toContain(
+          "HTTP/1.1 200",
+        );
+        waiter.close();
+      } finally {
+        server.stop();
+      }
+    });
+
+    test("a connection whose tunnel's bytes the connections' memory has no room for waits, though the count has room, and is served once one ends", async () => {
+      const server = await waitingProxy({
+        maxConnections: 100,
+        connectionRoomBytes: TUNNEL_BYTES,
+      });
+      try {
+        const holder = await connect(server.port);
+        const waiter = await connect(server.port);
+        waiter.send(get("/by-bytes"));
+        await Bun.sleep(300);
+        expect(waiter.text()).toBe("");
+        expect(waiter.isClosed()).toBe(false);
+        holder.close();
+        expect(await waiter.waitFor("upstream /by-bytes")).toContain(
           "HTTP/1.1 200",
         );
         waiter.close();
