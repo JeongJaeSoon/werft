@@ -76,7 +76,7 @@ const tree: Root = {
   name: "docs",
   children: [
     page("/en"),
-    folder("Get started", [page("/en/getting-started/install")]),
+    folder("Get started", [page("/en/getting-started/quickstart")]),
     folder("Sessions", [page("/en/sessions/start")]),
     page("/en/observability"),
     folder("Run", [
