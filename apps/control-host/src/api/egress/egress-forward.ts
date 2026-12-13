@@ -60,6 +60,9 @@ const questionSchema = z
     port: z.number().int().min(1).max(65_535),
     // The connection's peer: the token is held to the first that asks.
     client: clientSchema,
+    // What the asking proxy keeps to. Without "entry-rules" it holds no
+    // method or path, so an address with an entry naming one stays shut.
+    features: z.array(z.string().min(1).max(64)).max(16).optional(),
   })
   .strict();
 
@@ -173,7 +176,7 @@ export function createEgressForwardHandler(deps: {
     if (!parsed.success) {
       return problem(400, "BAD_REQUEST", "Not a forward question");
     }
-    const { token, host, port, client } = parsed.data;
+    const { token, host, port, client, features } = parsed.data;
     const started = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
@@ -189,6 +192,7 @@ export function createEgressForwardHandler(deps: {
           host,
           port,
           client,
+          entryRules: features?.includes("entry-rules") === true,
         }),
         late,
       ]);

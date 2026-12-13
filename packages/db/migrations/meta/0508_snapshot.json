@@ -1,6 +1,6 @@
 {
-  "id": "70779ac8-19ad-4eb9-825a-506cd7dc3d9a",
-  "prevId": "cf88ac10-0914-460c-bcb0-e156725d0bf5",
+  "id": "8c9bed4f-cd46-4057-8f84-1b5e099b226b",
+  "prevId": "70779ac8-19ad-4eb9-825a-506cd7dc3d9a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21070,6 +21070,305 @@
         "egress_allow_requests_value_check": {
           "name": "egress_allow_requests_value_check",
           "value": "\"egress_allow_requests\".\"port\" BETWEEN 1 AND 65535 AND \"egress_allow_requests\".\"host\" <> '' AND \"egress_allow_requests\".\"state\" IN ('open', 'allowed', 'returned') AND (\"egress_allow_requests\".\"state\" = 'open') = (\"egress_allow_requests\".\"decided_at\" IS NULL) AND (\"egress_allow_requests\".\"state\" = 'allowed') = (\"egress_allow_requests\".\"scope\" IS NOT NULL) AND (\"egress_allow_requests\".\"scope\" IS NULL OR \"egress_allow_requests\".\"scope\" IN ('workspace', 'agent')) AND (\"egress_allow_requests\".\"reason\" IS NULL OR \"egress_allow_requests\".\"state\" = 'returned')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.egress_bundle_entries": {
+      "name": "egress_bundle_entries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "bundle_id": {
+          "name": "bundle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'allow'"
+        },
+        "host": {
+          "name": "host",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "port": {
+          "name": "port",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "methods": {
+          "name": "methods",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "path_patterns": {
+          "name": "path_patterns",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "network": {
+          "name": "network",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'console'"
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "egress_bundle_entries_address_idx": {
+          "name": "egress_bundle_entries_address_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "host",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "port",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "egress_bundle_entries_bundle_fk": {
+          "name": "egress_bundle_entries_bundle_fk",
+          "tableFrom": "egress_bundle_entries",
+          "tableTo": "egress_bundles",
+          "columnsFrom": ["workspace_id", "bundle_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "egress_bundle_entries_key": {
+          "name": "egress_bundle_entries_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "bundle_id",
+            "kind",
+            "host",
+            "port",
+            "methods",
+            "path_patterns"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "egress_bundle_entries_value_check": {
+          "name": "egress_bundle_entries_value_check",
+          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[*/ ]' AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.egress_bundle_places": {
+      "name": "egress_bundle_places",
+      "schema": "",
+      "columns": {
+        "bundle_id": {
+          "name": "bundle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "egress_bundle_places_agent_idx": {
+          "name": "egress_bundle_places_agent_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "egress_bundle_places_bundle_fk": {
+          "name": "egress_bundle_places_bundle_fk",
+          "tableFrom": "egress_bundle_places",
+          "tableTo": "egress_bundles",
+          "columnsFrom": ["workspace_id", "bundle_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "egress_bundle_places_agent_fk": {
+          "name": "egress_bundle_places_agent_fk",
+          "tableFrom": "egress_bundle_places",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "egress_bundle_places_key": {
+          "name": "egress_bundle_places_key",
+          "nullsNotDistinct": true,
+          "columns": ["bundle_id", "agent_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.egress_bundles": {
+      "name": "egress_bundles",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "egress_bundles_workspace_id_workspaces_id_fk": {
+          "name": "egress_bundles_workspace_id_workspaces_id_fk",
+          "tableFrom": "egress_bundles",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "egress_bundles_name_key": {
+          "name": "egress_bundles_name_key",
+          "nullsNotDistinct": false,
+          "columns": ["workspace_id", "name"]
+        },
+        "egress_bundles_workspace_id_key": {
+          "name": "egress_bundles_workspace_id_key",
+          "nullsNotDistinct": false,
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "egress_bundles_name_check": {
+          "name": "egress_bundles_name_check",
+          "value": "\"egress_bundles\".\"name\" <> ''"
         }
       },
       "isRLSEnabled": false

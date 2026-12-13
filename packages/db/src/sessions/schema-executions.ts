@@ -758,6 +758,124 @@ export const workspaceEgressDestinations = pgTable(
   ],
 );
 
+/** The methods an entry may name; null names them all. */
+export const EGRESS_ENTRY_METHODS = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+] as const;
+
+// A named list of addresses that opens nothing until it is placed. The
+// console's rows for the whole workspace live in the bundle named "default",
+// one agent's in "agent:<agent id>".
+export const egressBundles = pgTable(
+  "egress_bundles",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    note: text(),
+    createdByUserId: uuid("created_by_user_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("egress_bundles_name_key").on(table.workspaceId, table.name),
+    unique("egress_bundles_workspace_id_key").on(table.workspaceId, table.id),
+    check("egress_bundles_name_check", sql`${table.name} <> ''`),
+  ],
+);
+
+// One address of a bundle. A block wins over every allow. `network` is the
+// entry's own, so the proxy judges each address as it did one allowed row.
+export const egressBundleEntries = pgTable(
+  "egress_bundle_entries",
+  {
+    id: uuid().primaryKey(),
+    bundleId: uuid("bundle_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    kind: text().$type<"allow" | "block">().notNull().default("allow"),
+    host: text().notNull(),
+    port: integer().notNull(),
+    /** Null: every method. */
+    methods: text().array().$type<(typeof EGRESS_ENTRY_METHODS)[number][]>(),
+    /** Regular expressions; none: every path. */
+    pathPatterns: text("path_patterns").array().notNull().default([]),
+    /** An allow's; a block resolves no name, so it has none. */
+    network: text().$type<"public" | "private">(),
+    source: text()
+      .$type<"console" | "env_import">()
+      .notNull()
+      .default("console"),
+    createdByUserId: uuid("created_by_user_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "egress_bundle_entries_bundle_fk",
+      columns: [table.workspaceId, table.bundleId],
+      foreignColumns: [egressBundles.workspaceId, egressBundles.id],
+    }).onDelete("cascade"),
+    unique("egress_bundle_entries_key")
+      .on(
+        table.bundleId,
+        table.kind,
+        table.host,
+        table.port,
+        table.methods,
+        table.pathPatterns,
+      )
+      .nullsNotDistinct(),
+    index("egress_bundle_entries_address_idx").on(
+      table.workspaceId,
+      table.host,
+      table.port,
+    ),
+    check(
+      "egress_bundle_entries_value_check",
+      sql`((${table.kind} = 'allow' AND ${table.network} IS NOT NULL AND ${table.network} IN ('public', 'private')) OR (${table.kind} = 'block' AND ${table.network} IS NULL)) AND ${table.port} BETWEEN 1 AND 65535 AND ${table.source} IN ('console', 'env_import') AND ${table.host} <> '' AND ${table.host} = lower(${table.host}) AND ${table.host} !~ '[*/ ]' AND (${table.methods} IS NULL OR (cardinality(${table.methods}) > 0 AND ${table.methods} <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(${table.pathPatterns}) = 0 OR '' <> ALL(${table.pathPatterns}))`,
+    ),
+  ],
+);
+
+// Where a bundle is placed: the whole workspace (no agent) or one agent.
+export const egressBundlePlaces = pgTable(
+  "egress_bundle_places",
+  {
+    bundleId: uuid("bundle_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id"),
+  },
+  (table) => [
+    foreignKey({
+      name: "egress_bundle_places_bundle_fk",
+      columns: [table.workspaceId, table.bundleId],
+      foreignColumns: [egressBundles.workspaceId, egressBundles.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "egress_bundle_places_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    unique("egress_bundle_places_key")
+      .on(table.bundleId, table.agentId)
+      .nullsNotDistinct(),
+    index("egress_bundle_places_agent_idx").on(
+      table.workspaceId,
+      table.agentId,
+    ),
+  ],
+);
+
 // A request to allow a host:port the workspace's agents were refused: one
 // open request per address, whichever agents ask. Closed ones stay as the
 // record of what was allowed or returned, and why.
