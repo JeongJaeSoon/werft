@@ -1948,6 +1948,7 @@ const conversationTurns = createConversationRuntimeTurns({
       until: new Date(turn.lease_expires_at),
     }),
   topicSessions: topicSessionChecks,
+  logger,
 });
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({

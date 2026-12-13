@@ -253,6 +253,21 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       };
     },
 
+    async endHeldByOthers({ runtimeId, now }) {
+      const holders: string[] = [];
+      for (const [id, entry] of entries) {
+        if (entry.state !== "leased" || entry.lease.runtimeId === runtimeId)
+          continue;
+        holders.push(entry.lease.runtimeId);
+        settle(
+          id,
+          { ...entry, lease: { ...entry.lease, expiresAt: now } },
+          now,
+        );
+      }
+      return holders;
+    },
+
     async report({ turnId, leaseId, runtimeId, result, now }) {
       restartWaits(now, false);
       const found = entries.get(turnId);

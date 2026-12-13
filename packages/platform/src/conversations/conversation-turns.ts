@@ -1033,6 +1033,9 @@ export function createConversationRuntimeTurns(deps: {
   leaseMs?: number;
   /** Told of each turn as it is leased, before the runtime has it. */
   leased?: (turn: ConversationRuntimeTurn) => Promise<void>;
+  logger?: {
+    info(message: string, fields?: Record<string, unknown>): void;
+  };
 }) {
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? delayOrAbort;
@@ -1094,6 +1097,12 @@ export function createConversationRuntimeTurns(deps: {
       /** What the runtime says it runs at once; an older runtime says nothing. */
       turnsAtOnce?: number;
       /**
+       * The runtime process's first poll: the runtime before it is gone, so
+       * the turns another runtime holds end before this lease. An older
+       * runtime never says so, and those turns wait out their leases.
+       */
+      firstPoll?: boolean;
+      /**
        * Ends the wait early, with no turn. Once it is aborted nothing more is
        * leased: a runtime that left would never report a turn handed to it,
        * and the queue never takes a lease back.
@@ -1104,6 +1113,21 @@ export function createConversationRuntimeTurns(deps: {
         turnsAtOnce: input.turnsAtOnce ?? null,
         reportedAt: now(),
       });
+      if (input.firstPoll === true) {
+        const holders = await deps.queue.endHeldByOthers({
+          runtimeId: input.runtimeId,
+          now: now(),
+        });
+        if (holders.length > 0) {
+          deps.logger?.info(
+            "Turns of a runtime gone ended on a new one's poll",
+            {
+              turns: holders.length,
+              runtime_ids: [...new Set(holders)],
+            },
+          );
+        }
+      }
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
