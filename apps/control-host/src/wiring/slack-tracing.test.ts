@@ -294,20 +294,23 @@ describe("tracedSlackDelivery", () => {
       { kind: "sent", ref: "1700000000.000100" },
       { kind: "retry", code: "ratelimited", retryAfterMs: 1_000 },
       { kind: "uncertain", code: "request_timeout" },
+      { kind: "failed", code: "channel_not_found" },
     ];
+    const direct = outcomes.slice(2);
     const sessionId = randomUUID();
     const delivery = tracedSlackDelivery(tracer, {
       notifiable: { notify: async () => outcomes[0] as DeliveryOutcome },
       approvable: {
         requestDecision: async () => outcomes[1] as DeliveryOutcome,
       },
-      direct: async () => outcomes[2] as DeliveryOutcome,
+      direct: async () => direct.shift() as DeliveryOutcome,
     } as unknown as SlackOutbound["delivery"]);
-    const rows = [input(sessionId), input(null), input(null)];
+    const rows = [input(sessionId), input(null), input(null), input(null)];
     expect([
       await delivery.notifiable.notify(rows[0] as DeliveryInput),
       await delivery.approvable.requestDecision(rows[1] as DeliveryInput),
       await delivery.direct(rows[2] as DeliveryInput),
+      await delivery.direct(rows[3] as DeliveryInput),
     ]).toEqual(outcomes);
     await tracer.shutdown();
 
@@ -350,6 +353,17 @@ describe("tracedSlackDelivery", () => {
           "werft.workspace_id": rows[2]?.row.workspaceId,
           "werft.slack_delivery.outcome": "uncertain",
           "error.type": "request_timeout",
+        },
+        failed: true,
+      },
+      {
+        name: "werft.slack_delivery",
+        kind: CONSUMER,
+        root: true,
+        attributes: {
+          "werft.workspace_id": rows[3]?.row.workspaceId,
+          "werft.slack_delivery.outcome": "failed",
+          "error.type": "channel_not_found",
         },
         failed: true,
       },
