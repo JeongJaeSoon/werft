@@ -4,22 +4,19 @@ import { join } from "node:path";
 import * as ts from "typescript";
 
 // A worker's heartbeat must never wait for a connection of the pool the rest
-// of the api uses: it runs on connections of its own (createBeatPool). Its
-// database test sits in the db package and hands the unit of work a beat
-// database itself, so it cannot see which database the entry point gives it.
-// This reads the two files that decide that and fails when the heartbeat is
-// handed the main database, or a pool that is not the beat pool.
+// of the api uses: it runs on connections of its own (createBeatPool), in the
+// lane apiDatabases makes over them. Its database test sits in the db
+// package and hands the unit of work a lane itself, so it cannot see which
+// lane the entry point gives it. This reads the two files that decide that
+// and fails when the heartbeat is handed another lane, or a lane over the
+// main database or a pool that is not the beat pool.
 
 const API = join(import.meta.dir, "..", "apps", "control-host", "src", "api");
 
-function parse(file: string): ts.SourceFile {
-  const path = join(API, file);
-  return ts.createSourceFile(
-    path,
-    readFileSync(path, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+const read = (file: string) => readFileSync(join(API, file), "utf8");
+
+function parse(text: string): ts.SourceFile {
+  return ts.createSourceFile("wiring.ts", text, ts.ScriptTarget.Latest, true);
 }
 
 function all<T extends ts.Node>(
@@ -38,7 +35,7 @@ function all<T extends ts.Node>(
 const calleeName = (call: ts.CallExpression) =>
   ts.isIdentifier(call.expression) ? call.expression.text : undefined;
 
-const callsOf = (source: ts.SourceFile, name: string) =>
+const callsOf = (source: ts.Node, name: string) =>
   all(source, ts.isCallExpression).filter((call) => calleeName(call) === name);
 
 /** The text of the expression a property of the literal is set to. */
@@ -64,60 +61,291 @@ function propertyText(
   return undefined;
 }
 
-describe("the api's heartbeat connections", () => {
-  test("the entry point hands the worker unit of work the heartbeat database apiDatabases opens, not the main one", () => {
-    const server = parse("server.ts");
-    const units = callsOf(server, "createPostgresWorkerUnitOfWork");
-    expect(units).toHaveLength(1);
-    const [main, options] = units[0]?.arguments ?? [];
-    const given = options && ts.isObjectLiteralExpression(options);
-    expect(given).toBe(true);
-    if (!options || !ts.isObjectLiteralExpression(options)) return;
-    expect(propertyText(options, "heartbeatDb")).toBe("heartbeatDb");
-    expect(main?.getText()).toBe("db");
+/** Every name declared, with what it is bound from. */
+function declarations(node: ts.Node): { name: string; from: string }[] {
+  const found: { name: string; from: string }[] = [];
+  for (const declaration of all(node, ts.isVariableDeclaration)) {
+    const from = declaration.initializer?.getText() ?? "";
+    if (ts.isIdentifier(declaration.name)) {
+      found.push({ name: declaration.name.text, from });
+    } else if (ts.isObjectBindingPattern(declaration.name)) {
+      for (const element of declaration.name.elements) {
+        const name = element.name.getText();
+        const key = element.propertyName?.getText() ?? name;
+        found.push({ name, from: `${from}.${key}` });
+      }
+    }
+  }
+  return found;
+}
 
-    // Both names come out of one apiDatabases result, side by side.
-    const opened = all(server, ts.isVariableDeclaration).filter(
-      (declaration) =>
-        ts.isObjectBindingPattern(declaration.name) &&
-        declaration.initializer?.getText() === "databases",
-    );
-    expect(opened).toHaveLength(1);
-    const names = ts.isObjectBindingPattern(opened[0]?.name as ts.Node)
-      ? (opened[0]?.name as ts.ObjectBindingPattern).elements.map((element) => [
-          element.propertyName?.getText() ?? element.name.getText(),
-          element.name.getText(),
-        ])
-      : [];
-    expect(names).toContainEqual(["heartbeatDb", "heartbeatDb"]);
-    expect(names).toContainEqual(["db", "db"]);
-    const result = all(server, ts.isVariableDeclaration).find(
-      (declaration) =>
-        ts.isIdentifier(declaration.name) &&
-        declaration.name.text === "databases",
-    );
-    expect(
-      result?.initializer && ts.isCallExpression(result.initializer)
-        ? calleeName(result.initializer)
-        : undefined,
-    ).toBe("apiDatabases");
+/** What is wrong with how server.ts hands the heartbeat its lane. */
+function serverFailures(text: string): string[] {
+  const server = parse(text);
+  const failures: string[] = [];
+  const units = callsOf(server, "createPostgresWorkerUnitOfWork");
+  if (units.length !== 1) return ["not one worker unit of work"];
+  const [main, options] = units[0]?.arguments ?? [];
+  if (main?.getText() !== "db") failures.push("unit of work not on db");
+  if (!options || !ts.isObjectLiteralExpression(options)) {
+    return [...failures, "unit of work given no options literal"];
+  }
+  if (propertyText(options, "beats") !== "beats") {
+    failures.push("unit of work not given beats");
+  }
+  const named = declarations(server);
+  const beats = named.filter(({ name }) => name === "beats");
+  if (beats.length !== 1 || beats[0]?.from !== "databases.beats") {
+    failures.push("beats not the lane apiDatabases returns");
+  }
+  const databases = named.filter(({ name }) => name === "databases");
+  const made = databases[0]?.from ?? "";
+  if (databases.length !== 1 || !made.startsWith("apiDatabases(")) {
+    failures.push("databases not from apiDatabases");
+  }
+  return failures;
+}
+
+/** What is wrong with the lane and pools apiDatabases makes. */
+function databasesFailures(text: string): string[] {
+  const source = parse(text);
+  const [fn] = all(source, ts.isFunctionDeclaration).filter(
+    (declaration) => declaration.name?.text === "apiDatabases",
+  );
+  if (!fn) return ["no apiDatabases"];
+  const failures: string[] = [];
+  const named = declarations(fn);
+  const bound = (name: string) =>
+    named.filter((declaration) => declaration.name === name);
+  const db = bound("db");
+  if (db.length !== 1 || db[0]?.from !== "open(pool)") {
+    failures.push("db not open(pool)");
+  }
+  const heartbeatDb = bound("heartbeatDb");
+  if (
+    heartbeatDb.length !== 1 ||
+    heartbeatDb[0]?.from !== "open(createBeatPool(connectionString, logger))"
+  ) {
+    failures.push("heartbeatDb not on the beat pool");
+  }
+  const lanes = callsOf(fn, "heartbeatLane");
+  const lane = lanes[0];
+  const laneOptions = lane?.arguments[1];
+  if (
+    lanes.length !== 1 ||
+    bound("beats")[0]?.from !== lane?.getText() ||
+    !laneOptions ||
+    !ts.isObjectLiteralExpression(laneOptions) ||
+    propertyText(laneOptions, "heartbeatDb") !== "heartbeatDb"
+  ) {
+    failures.push("beats not a lane over heartbeatDb");
+  }
+  const [returned] = all(fn, ts.isReturnStatement);
+  const literal = returned?.expression;
+  if (
+    !literal ||
+    !ts.isObjectLiteralExpression(literal) ||
+    propertyText(literal, "beats") !== "beats" ||
+    propertyText(literal, "db") !== "db" ||
+    propertyText(literal, "heartbeatDb") !== "heartbeatDb"
+  ) {
+    failures.push("apiDatabases does not return db, heartbeatDb and beats");
+  }
+  return failures;
+}
+
+/** What the 503 warning line reads its counts from, in apiDatabases. */
+const PRESSURE_SOURCES = {
+  pool_waiting: "pool.waitingCount",
+  pool_total: "pool.totalCount",
+  pool_idle: "pool.idleCount",
+  heartbeat_waiting: "beats.waiting()",
+} as const;
+
+function pressureSourceFailures(text: string): string[] {
+  const source = parse(text);
+  const [fn] = all(source, ts.isFunctionDeclaration).filter(
+    (declaration) => declaration.name?.text === "apiDatabases",
+  );
+  if (!fn) return ["no apiDatabases"];
+  const [declaration] = all(fn, ts.isVariableDeclaration).filter(
+    (candidate) => candidate.name.getText() === "storagePressure",
+  );
+  const [literal] = declaration?.initializer
+    ? all(declaration.initializer, ts.isObjectLiteralExpression)
+    : [];
+  if (!literal) return ["no storagePressure counts"];
+  return Object.entries(PRESSURE_SOURCES).flatMap(([key, expected]) =>
+    propertyText(literal, key) === expected
+      ? []
+      : [`${key} not read from ${expected}`],
+  );
+}
+
+/** What is wrong with how server.ts hands the 503 line its counts. */
+function pressureWiringFailures(text: string): string[] {
+  const server = parse(text);
+  const failures: string[] = [];
+  const named = declarations(server);
+  const pressure = named.filter(({ name }) => name === "storagePressure");
+  if (
+    pressure.length !== 1 ||
+    pressure[0]?.from !== "databases.storagePressure"
+  ) {
+    failures.push("storagePressure not the one apiDatabases returns");
+  }
+  const handsOn = (arg: ts.Node | undefined, listener: boolean) =>
+    !!arg &&
+    ts.isObjectLiteralExpression(arg) &&
+    (propertyText(arg, "storagePressure") === "storagePressure" ||
+      (listener &&
+        arg.properties.some(
+          (property) =>
+            ts.isSpreadAssignment(property) &&
+            property.expression.getText() === "listener",
+        )));
+  const shared = all(server, ts.isVariableDeclaration).find(
+    (declaration) => declaration.name.getText() === "listener",
+  )?.initializer;
+  if (!handsOn(shared, false))
+    failures.push("listener without storagePressure");
+  for (const name of ["createApiApp", "createInternalApiApp"]) {
+    const calls = callsOf(server, name);
+    if (calls.length !== 1 || !handsOn(calls[0]?.arguments[0], true)) {
+      failures.push(`${name} not given storagePressure`);
+    }
+  }
+  const authorizers = callsOf(server, "createEgressAuthorizer");
+  if (
+    authorizers.length !== 1 ||
+    !handsOn(authorizers[0]?.arguments[0], false)
+  ) {
+    failures.push("createEgressAuthorizer not given storagePressure");
+  }
+  return failures;
+}
+
+/** The file with one piece of it swapped; fails if the piece is not there. */
+function swapped(text: string, from: string, to: string): string {
+  expect(text).toContain(from);
+  return text.replace(from, to);
+}
+
+describe("the api's heartbeat connections", () => {
+  test("the entry point hands the worker unit of work the lane apiDatabases makes", () => {
+    expect(serverFailures(read("server.ts"))).toEqual([]);
   });
 
-  test("apiDatabases opens the heartbeat database on a pool createBeatPool makes, apart from the api pool it is given", () => {
-    const databases = parse("databases.ts");
-    const [apiDatabases] = all(databases, ts.isFunctionDeclaration).filter(
-      (fn) => fn.name?.text === "apiDatabases",
-    );
-    const [returned] = all(
-      apiDatabases as ts.FunctionDeclaration,
-      ts.isReturnStatement,
-    );
-    const literal = returned?.expression;
-    expect(literal && ts.isObjectLiteralExpression(literal)).toBe(true);
-    if (!literal || !ts.isObjectLiteralExpression(literal)) return;
-    expect(propertyText(literal, "heartbeatDb")).toBe(
-      "open(createBeatPool(connectionString, logger))",
-    );
-    expect(propertyText(literal, "db")).toBe("open(pool)");
+  test("apiDatabases makes the lane over the beat pool, apart from the api pool it is given", () => {
+    expect(databasesFailures(read("databases.ts"))).toEqual([]);
+  });
+
+  test("a lane the entry point makes itself is refused", () => {
+    const server = read("server.ts");
+    expect(
+      serverFailures(
+        swapped(
+          server,
+          "createPostgresWorkerUnitOfWork(db, { logger, beats })",
+          "createPostgresWorkerUnitOfWork(db, { logger, beats: heartbeatLane(db, {}) })",
+        ),
+      ),
+    ).toEqual(["unit of work not given beats"]);
+    expect(
+      serverFailures(
+        swapped(
+          server,
+          "const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;",
+          "const { db, heartbeatDb, storagePressure, rollouts } = databases;\nconst beats = heartbeatLane(db, { heartbeatDb });",
+        ),
+      ),
+    ).toEqual(["beats not the lane apiDatabases returns"]);
+  });
+
+  test("the 503 line's counts come from the api pool and the heartbeat lane", () => {
+    expect(pressureSourceFailures(read("databases.ts"))).toEqual([]);
+  });
+
+  test("the 503 line's counts reach the api, the internal api and the egress authorizer", () => {
+    expect(pressureWiringFailures(read("server.ts"))).toEqual([]);
+  });
+
+  test("counts read from the wrong pool or lane are refused", () => {
+    const databases = read("databases.ts");
+    expect(
+      pressureSourceFailures(
+        swapped(
+          swapped(
+            databases,
+            "pool_waiting: pool.waitingCount",
+            "pool_waiting: pool.idleCount",
+          ),
+          "pool_idle: pool.idleCount",
+          "pool_idle: pool.waitingCount",
+        ),
+      ),
+    ).toEqual([
+      "pool_waiting not read from pool.waitingCount",
+      "pool_idle not read from pool.idleCount",
+    ]);
+    expect(
+      pressureSourceFailures(
+        swapped(
+          databases,
+          "heartbeat_waiting: beats.waiting()",
+          "heartbeat_waiting: 0",
+        ),
+      ),
+    ).toEqual(["heartbeat_waiting not read from beats.waiting()"]);
+  });
+
+  test("a listener or egress authorizer without the counts is refused", () => {
+    const server = read("server.ts");
+    expect(
+      pressureWiringFailures(
+        swapped(
+          server,
+          "const listener = { logger, tracer, storagePressure };",
+          "const listener = { logger, tracer };",
+        ),
+      ),
+    ).toEqual(["listener without storagePressure"]);
+    expect(
+      pressureWiringFailures(
+        swapped(
+          server,
+          "                  logger,\n                  storagePressure,\n",
+          "                  logger,\n",
+        ),
+      ),
+    ).toEqual(["createEgressAuthorizer not given storagePressure"]);
+  });
+
+  test("a lane over the api pool, or a beat pool that is the api's, is refused", () => {
+    const databases = read("databases.ts");
+    const lane = "heartbeatLane(db, { heartbeatDb, logger })";
+    expect(
+      databasesFailures(
+        swapped(databases, lane, "heartbeatLane(db, { logger })"),
+      ),
+    ).toEqual(["beats not a lane over heartbeatDb"]);
+    expect(
+      databasesFailures(
+        swapped(
+          databases,
+          lane,
+          "heartbeatLane(db, { heartbeatDb: db, logger })",
+        ),
+      ),
+    ).toEqual(["beats not a lane over heartbeatDb"]);
+    expect(
+      databasesFailures(
+        swapped(
+          databases,
+          "open(createBeatPool(connectionString, logger))",
+          "open(pool)",
+        ),
+      ),
+    ).toEqual(["heartbeatDb not on the beat pool"]);
   });
 });

@@ -124,6 +124,11 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
+import {
+  sessionCleanupsEn,
+  sessionCleanupsJa,
+  sessionCleanupsKo,
+} from "./session-cleanups.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
@@ -494,6 +499,7 @@ describe("i18n", () => {
         auditLogKo,
         outputsKo,
         sessionTaskKo,
+        sessionCleanupsKo,
         apiKeysKo,
         workspaceKo,
         workspaceMcpKo,
@@ -550,6 +556,7 @@ describe("i18n", () => {
         auditLogJa,
         outputsJa,
         sessionTaskJa,
+        sessionCleanupsJa,
         apiKeysJa,
         workspaceJa,
         workspaceMcpJa,
@@ -606,6 +613,7 @@ describe("i18n", () => {
         auditLogEn,
         outputsEn,
         sessionTaskEn,
+        sessionCleanupsEn,
         apiKeysEn,
         workspaceEn,
         workspaceMcpEn,
