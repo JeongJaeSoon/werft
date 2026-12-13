@@ -11,3 +11,22 @@ export const SPAN_NAMES = {
   questionWait: "werft.question_wait",
   checkpoint: "werft.checkpoint",
 } as const;
+
+// A database span is named by the database convention: the statement's
+// leading word when it is one of these, the system's name otherwise. Never a
+// table: the name stays one of a fixed few.
+export const DB_SYSTEM = "postgresql";
+export const DB_OPERATIONS: ReadonlySet<string> = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "WITH",
+  "BEGIN",
+  "COMMIT",
+  "ROLLBACK",
+  "SAVEPOINT",
+  "RELEASE",
+  "SET",
+  "LOCK",
+]);

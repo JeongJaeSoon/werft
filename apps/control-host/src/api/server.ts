@@ -125,6 +125,7 @@ import {
   parseTracingSettings,
   sanitizeText,
   type Tracer,
+  traceQueries,
 } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
@@ -579,7 +580,7 @@ if (checkpointStorage !== "disabled") {
   );
 }
 
-const pool = createApiPool(databaseUrl, logger);
+const pool = traceQueries(createApiPool(databaseUrl, logger), tracer);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(

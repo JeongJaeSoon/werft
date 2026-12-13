@@ -17,6 +17,7 @@ export {
   traceCollectorEndpoint,
 } from "./tracing/config.ts";
 export { isContentAttribute } from "./tracing/content-attributes.ts";
+export { traceQueries } from "./tracing/db-query.ts";
 export type {
   IngestAttributes,
   IngestAttributeValue,
