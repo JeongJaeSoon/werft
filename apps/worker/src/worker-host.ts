@@ -39,7 +39,6 @@ import {
 } from "./boundary-stop.ts";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
-import { claimRestorable } from "./checkpoint-restore.ts";
 import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EventPublisher } from "./event-publisher.ts";
@@ -515,10 +514,7 @@ export class WorkerHost {
 
     let run: AgentRun | undefined;
     try {
-      const launcher = this.options.runtimes.launcherFor(
-        claim.runtime,
-        claimRestorable(claim),
-      );
+      const launcher = this.options.runtimes.launcherFor(claim.runtime, claim);
       this.eventCodec = this.options.eventCodecFor?.(claim.runtime.kind);
       // From here on: a clone can take longer than the lease the claim gave.
       this.heartbeat.start();

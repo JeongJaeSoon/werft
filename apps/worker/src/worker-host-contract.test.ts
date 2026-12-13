@@ -213,6 +213,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
   });
 
   test("hands the registry the earlier builds the claim names, and none without them", async () => {
+    // The claim as the worker got it: the registry reads the field itself.
     for (const restorable of [
       [{ sdk_version: "0.3.270", cli_version: "2.1.270" }],
       undefined,
@@ -234,8 +235,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         gateway,
         logger: { info: () => {}, warn: () => {}, error: () => {} },
         runtimes: {
-          launcherFor: (_runtime, builds) => {
-            handed.push(builds);
+          launcherFor: (_runtime, claim) => {
+            handed.push(claim?.restorable_runtimes);
             return { start: () => run };
           },
         },
@@ -244,11 +245,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       });
       gateway.enqueue("hello");
       await worker.runLoop();
-      expect(handed).toEqual([
-        restorable === undefined
-          ? []
-          : [{ sdkVersion: "0.3.270", cliVersion: "2.1.270" }],
-      ]);
+      expect(handed).toEqual([restorable]);
     }
   });
 

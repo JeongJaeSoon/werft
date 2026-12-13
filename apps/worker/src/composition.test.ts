@@ -100,7 +100,9 @@ describe("workerRuntimeRegistry", () => {
           version: "0.0.1",
           connection_id: "fake-connection",
         },
-        [{ sdkVersion: "0.0.1", cliVersion: "2.0.1" }],
+        {
+          restorable_runtimes: [{ sdk_version: "0.0.1", cli_version: "2.0.1" }],
+        },
       ).start,
     ).toBe("function");
   });

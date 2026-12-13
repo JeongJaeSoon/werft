@@ -579,7 +579,6 @@ if (checkpointStorage !== "disabled") {
     isObjectStoreUnreachable,
   );
 }
-
 const pool = createApiPool(databaseUrl, logger);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
@@ -2530,7 +2529,6 @@ const metricsServer = serveApiMetrics(process.env, slackEventResponses, logger);
 if (metricsServer !== undefined) {
   logger.info("API metrics listening", { port: metricsServer.port });
 }
-
 const operatorTurns =
   conversationRuntime === null
     ? undefined

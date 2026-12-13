@@ -73,10 +73,7 @@ import {
   repositoryInstructionsOn,
   sanitizeToolDecision,
 } from "@werft-ai/contracts";
-import type {
-  RestorableRuntime,
-  RuntimeFingerprint,
-} from "@werft-ai/runtime-core";
+import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import { messageOf } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
@@ -246,6 +243,7 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "./private-upstream.ts";
+import { restorableOnWire, restorablePlan } from "./restorable-runtimes.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
@@ -311,18 +309,19 @@ export type CheckpointProtocol = {
     sessionId: string;
     pointer: CheckpointPointer | null;
   }): Promise<CheckpointRequestDecision>;
-  getRestorePlan(input: {
-    runtime: {
-      cliVersion: string;
-      engine: string;
-      profileSha256: string;
-      sdkVersion: string;
-    };
-    alternateProfileSha256s?: readonly string[];
-    restorableRuntimes?: readonly RestorableRuntime[];
-    sessionId: string;
-    pointer: CheckpointPointer | null;
-  }): Promise<RestorePlanResult>;
+  getRestorePlan(
+    input: ReturnType<typeof restorablePlan> & {
+      runtime: {
+        cliVersion: string;
+        engine: string;
+        profileSha256: string;
+        sdkVersion: string;
+      };
+      alternateProfileSha256s?: readonly string[];
+      sessionId: string;
+      pointer: CheckpointPointer | null;
+    },
+  ): Promise<RestorePlanResult>;
 };
 
 /**
@@ -589,32 +588,6 @@ function versionOnWire(object: { version?: string }): { version?: string } {
   return object.version === undefined ? {} : { version: object.version };
 }
 
-/**
- * The claim's `restorable_runtimes`: what the configured images of the
- * worker's build name. Sent only when there are some, so a worker of an
- * image that names none never sees the field.
- */
-export function restorableOnWire(
-  restorableRuntimes:
-    | ((
-        build: Pick<RuntimeFingerprint, "engine" | "sdkVersion" | "cliVersion">,
-      ) => readonly RestorableRuntime[])
-    | undefined,
-  build:
-    | Pick<RuntimeFingerprint, "engine" | "sdkVersion" | "cliVersion">
-    | undefined,
-): { restorable_runtimes?: { sdk_version: string; cli_version: string }[] } {
-  const found = build === undefined ? [] : (restorableRuntimes?.(build) ?? []);
-  return found.length === 0
-    ? {}
-    : {
-        restorable_runtimes: found.map(({ sdkVersion, cliVersion }) => ({
-          sdk_version: sdkVersion,
-          cli_version: cliVersion,
-        })),
-      };
-}
-
 /** The service's restore plan as the worker protocol answers it. */
 export function restorePlanOnWire(
   result: RestorePlanResult,
@@ -854,12 +827,7 @@ export function createWorkerGateway(deps: {
   // read or write anything for the token, the attempt fence included.
   // Absent, the catalog is taken as it is.
   settingsCaughtUp?: () => Promise<void>;
-  // The earlier builds of its engine the configured images of a build name
-  // as ones they resume (`restorableRuntimesFor`). Absent, a worker resumes
-  // only checkpoints of its own build.
-  restorableRuntimes?: (
-    build: Pick<RuntimeFingerprint, "engine" | "sdkVersion" | "cliVersion">,
-  ) => readonly RestorableRuntime[];
+  restorableRuntimes?: Parameters<typeof restorablePlan>[0];
   // Absent, `/session-allow` stands for nothing and every call is asked.
   authorization?: AuthorizationPolicy;
   // Absent, events are stored without the engine-neutral fields beside them.
@@ -1900,11 +1868,9 @@ export function createWorkerGateway(deps: {
       },
     };
   }
-
   function settingsCaughtUp(): Promise<void> {
     return deps.settingsCaughtUp?.() ?? Promise.resolve();
   }
-
   // What an egress token stands for once its attempt still owns the session;
   // anything else is refused here, before any route looks at the request.
   async function authorizedEgress(request: {
@@ -1946,7 +1912,6 @@ export function createWorkerGateway(deps: {
     }
     return result;
   }
-
   // The write fence comes from the token, not from the body. Checking the
   // body against it closes the race where a holder of a token that is about
   // to be revoked sends the next revision's numbers ahead of time and has
@@ -1979,7 +1944,6 @@ export function createWorkerGateway(deps: {
     // SQL below is what decides that.
     return fence;
   }
-
   async function authenticate(token: string | null): Promise<WorkerPrincipal> {
     const principal = token
       ? await work.resolveCredential(hashWorkerToken(token))
@@ -1987,7 +1951,6 @@ export function createWorkerGateway(deps: {
     if (!principal) tokenRefused("unauthorized");
     return principal;
   }
-
   function requirePending(): WorkerPendingStore {
     if (!pending) {
       throw new WorkerGatewayError(
@@ -1998,7 +1961,6 @@ export function createWorkerGateway(deps: {
     }
     return pending;
   }
-
   // The person who allowed the request, judged as they stand now on the
   // request they answered: a member who took it over from a requester who
   // left still passes only while that holds. Their Slack click's channel no
@@ -2355,16 +2317,7 @@ export function createWorkerGateway(deps: {
             egress_report: { kind: "egress_token", token: reportToken },
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
-            ...restorableOnWire(
-              deps.restorableRuntimes,
-              request.image_runtime === undefined
-                ? binding.launchRuntime
-                : {
-                    engine: request.image_runtime.engine,
-                    sdkVersion: request.image_runtime.sdk_version,
-                    cliVersion: request.image_runtime.cli_version,
-                  },
-            ),
+            ...restorableOnWire(deps.restorableRuntimes, request, binding),
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
             // unmetered session gets no budget at all: the engine would price a
@@ -3737,19 +3690,15 @@ export function createWorkerGateway(deps: {
       const service = requireProtocol();
       const state = await work.checkpointStateAtomic({ fence, now: now() });
       if (state.outcome !== "ok") rejected(state);
-      const runtime = {
-        cliVersion: request.runtime.cli_version,
-        engine: request.runtime.engine,
-        profileSha256: request.runtime.profile_sha256,
-        sdkVersion: request.runtime.sdk_version,
-      };
-      const restorable = deps.restorableRuntimes?.(runtime) ?? [];
       const result = await checkpointInfrastructure(() =>
         service.getRestorePlan({
-          runtime,
-          ...(restorable.length === 0
-            ? {}
-            : { restorableRuntimes: restorable }),
+          runtime: {
+            cliVersion: request.runtime.cli_version,
+            engine: request.runtime.engine,
+            profileSha256: request.runtime.profile_sha256,
+            sdkVersion: request.runtime.sdk_version,
+          },
+          ...restorablePlan(deps.restorableRuntimes, request.runtime),
           ...(request.alternate_profile_sha256s === undefined
             ? {}
             : { alternateProfileSha256s: request.alternate_profile_sha256s }),

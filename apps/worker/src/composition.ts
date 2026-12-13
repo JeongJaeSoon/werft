@@ -20,6 +20,7 @@ import {
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
+import { claimRestorable } from "./checkpoint-restore.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
@@ -266,9 +267,9 @@ export function workerRuntimeRegistry(
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   return {
-    launcherFor(session, restorable): RuntimeLauncher {
+    launcherFor(session, claim): RuntimeLauncher {
       const module = installed.require(session.kind);
-      module.assertCompatible(session, restorable);
+      module.assertCompatible(session, claimRestorable(claim ?? {}));
       const runtime = module.createRuntime({
         processObserver: engines,
         stateDir: config.runtime.claudeConfigDir,

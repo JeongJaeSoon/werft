@@ -45,7 +45,6 @@ import {
   type CheckpointProtocol,
   createWorkerGateway,
   hashWorkerToken,
-  restorableOnWire,
   WorkerGatewayError,
   withSettingsNamedFor,
 } from "./worker-gateway.ts";
@@ -2619,25 +2618,6 @@ describe("WorkerGateway", () => {
       }),
     ]);
     expect(asked).toEqual([[earlier], undefined]);
-  });
-
-  test("a claim names the earlier builds only when the worker's build has some", () => {
-    const build = {
-      engine: "claude",
-      sdkVersion: "0.3.280",
-      cliVersion: "2.1.280",
-    };
-    const earlier = { sdkVersion: "0.3.270", cliVersion: "2.1.270" };
-    expect(restorableOnWire(() => [earlier], build)).toEqual({
-      restorable_runtimes: [{ sdk_version: "0.3.270", cli_version: "2.1.270" }],
-    });
-    // A worker whose image names none, or a server with no images
-    // configured, never sees the field.
-    expect([
-      restorableOnWire(() => [], build),
-      restorableOnWire(undefined, build),
-      restorableOnWire(() => [earlier], undefined),
-    ]).toEqual([{}, {}, {}]);
   });
 
   test("restorePlan puts the service's plan on the wire and passes refusals through", async () => {
