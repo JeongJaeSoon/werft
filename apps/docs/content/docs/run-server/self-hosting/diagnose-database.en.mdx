@@ -10,12 +10,14 @@ outcome: "Distinguish connection saturation, slow statements, and lock waits"
 <a id="무엇을-하게-되나" />
 ## What you will do
 
-Compare the connection budget with actual connections and distinguish slow statements from lock waits.
+This page guides database operators through comparing Werft's per-role connection budgets with live connections and distinguishing slow SQL statements from lock waits.
 
 <a id="준비물" />
 ## Before you begin
 
-You need PostgreSQL operator access and permission to read logs. First check per-role budgets and timeouts in the [database connection contract](/run-server/self-hosting/reference/database). Restarting a managed database and creating extensions require separate operational approval.
+- PostgreSQL operator connection access and permission to read database logs
+- Review per-role connection budgets and timeouts in the [database connection contract](/run-server/self-hosting/reference/database)
+- Confirm operational approval beforehand for restarting a managed database or creating extensions (`EXTENSION`)
 
 <a id="단계" />
 ## Steps
@@ -23,7 +25,9 @@ You need PostgreSQL operator access and permission to read logs. First check per
 <a id="1-실제-연결과-timeout" />
 ### 1. Check actual connections and timeouts
 
-Read open connections per role from the database. For Compose, identify the database container through status and project label, then connect with `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>`. For Helm, use your database client.
+When API pool wait times climb, first compare open connections per role against the budget, then verify the session timeouts applied to platform connections.
+
+1. Connect to the database and count open connections by role. On Compose, identify the DB container via status and project label and connect with `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>`; on Helm, use your database client.
 
 ```sql
 SELECT application_name, state, count(*)
@@ -32,7 +36,7 @@ SELECT application_name, state, count(*)
  GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
-Session settings apply only to their connection, so `SHOW` in an operator's `psql` displays server defaults. Read platform connection values through the same pool inside the api container (the api Pod on Helm).
+2. Read the active session settings (`statement_timeout`, `idle_in_transaction_session_timeout`) directly through the API container's pool. Because session settings apply per connection, running `SHOW` in an operator `psql` session prints only server defaults and does not prove platform settings.
 
 ```bash
 API_CONTAINER='<this-installation-api-container-id>'
@@ -49,25 +53,29 @@ await pool.end();'
 # {"statement_timeout":"10s","idle_in_transaction":"30s","application_name":"werft:api"}
 ```
 
-Identify API_CONTAINER using this installation's status and project label. On Helm, run the same script with `kubectl -n werft exec deploy/werft-api -- sh -c 'cd /app/apps/control-host && bun -e …'` instead of `docker exec -w /app/apps/control-host "$API_CONTAINER"`. If the release name is not `werft`, use this installation's namespace and deployment name.
-
-If api pool waits are long, compare actual connection counts with the budget. Values shown by an operator's psql do not prove the platform connection settings.
+3. On Helm, replace `docker exec -w /app/apps/control-host "$API_CONTAINER"` with `kubectl -n werft exec deploy/werft-api -- sh -c 'cd /app/apps/control-host && bun -e …'`. If the release name is not `werft`, adjust the namespace and deployment name to match your installation.
 
 <a id="2-느린-문장과-잠금" />
 ### 2. Inspect slow statements and locks
 
 #### Compose
 
-The postgres service in `infra/compose.core.yml` starts with:
+The `postgres` container in `infra/compose.core.yml` starts with three diagnostic settings enabled. Changing these settings recreates the `postgres` container while keeping data on the `postgres-data` volume.
 
-- `log_min_duration_statement=500ms`: logs the text and duration of statements exceeding 500ms. Change it with `POSTGRES_LOG_MIN_DURATION_STATEMENT`; `-1` disables it.
-- `log_lock_waits=on`: logs locks waiting longer than `deadlock_timeout` (1 second), including the PID holding the lock.
-- `shared_preload_libraries=pg_stat_statements`: collects cumulative per-statement statistics. Run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once to view them.
+| Parameter | Default | Role |
+| --- | --- | --- |
+| `log_min_duration_statement` | `500ms` | Logs statements exceeding the threshold and duration (override via `POSTGRES_LOG_MIN_DURATION_STATEMENT`; `-1` disables) |
+| `log_lock_waits` | `on` | Logs lock waits exceeding `deadlock_timeout` (1 second) along with the holding PID |
+| `shared_preload_libraries` | `pg_stat_statements` | Collects cumulative execution statistics per statement |
+
+1. Search the logs of `DB_CONTAINER` (identified from status and project label) for slow statements (`duration:`) and lock waits (`still waiting`).
 
 ```bash
 DB_CONTAINER='<this-installation-postgres-container-id>'
 docker logs "$DB_CONTAINER" 2>&1 | grep -E 'duration:|still waiting'
 ```
+
+2. To inspect cumulative statistics, run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once in the database, then query the top 20 statements.
 
 ```sql
 SELECT calls, round(mean_exec_time::numeric, 1) AS mean_ms,
@@ -75,39 +83,43 @@ SELECT calls, round(mean_exec_time::numeric, 1) AS mean_ms,
   FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
 ```
 
-Changing these settings recreates the postgres container. Data remains in the `postgres-data` volume.
-
 <a id="helm-운영자-db" />
-#### Helm (operator-managed database)
+#### Helm (operator-managed DB)
 
-The chart does not create the database or change server settings. Apply the following database parameters yourself. On RDS/Aurora, use a parameter group; applying `shared_preload_libraries` requires an instance restart.
+The Helm chart does not provision a database and does not alter server parameters.
+
+1. Set the following parameters on your managed database (parameter group on RDS/Aurora). Updating `shared_preload_libraries` requires an instance restart.
 
 | Parameter | Value |
-|---|---|
+| --- | --- |
 | `log_min_duration_statement` | `500` (ms) |
 | `log_lock_waits` | `on` |
-| `shared_preload_libraries` | Add `pg_stat_statements` to the existing value |
+| `shared_preload_libraries` | Append `pg_stat_statements` to existing values |
 
-Then run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once in the platform database. You need extension creation privileges (`rds_superuser` on RDS). Migrations do not create the extension, so migrate can succeed on installations without those privileges.
-
-Search the database's log destination for `duration:` and `still waiting` (the `postgresql` log in CloudWatch Logs on RDS).
+2. Run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once in the platform database. Creating the extension requires sufficient privileges (`rds_superuser` on RDS); migrations omit it so installations without extension privileges do not fail during migrate.
+3. Search your database logs (`postgresql` log in CloudWatch Logs on RDS) for `duration:` and `still waiting`, and run the `pg_stat_statements` query above to compare cumulative time.
 
 <a id="확인" />
 ## Verify
 
-Check per-role connection counts, duration logs, still waiting logs, and total/mean times in pg_stat_statements together. Also check for an operator client holding long-lived locks through an open BEGIN.
+- Confirm per-role connection counts (`pg_stat_activity`) stay within budget.
+- Cross-check `duration:` logs, `still waiting` logs, and total/mean times from `pg_stat_statements`.
+- Check that no open `BEGIN` transaction in an operator client is holding an old lock.
 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-If you cannot create extensions in a managed database, ask the database administrator to do it. shared_preload_libraries may require a restart. For poolers rejecting metrics read-only options, see the [metrics contract](/run-server/self-hosting/reference/metrics).
+- **Missing extension privilege**: If you lack permission to create `pg_stat_statements` on a managed DB, request it from your DB administrator.
+- **Parameter change not active**: `shared_preload_libraries` may require a database instance restart.
+- **Pooler rejects read-only options**: If your connection pooler rejects metrics read-only options, see the [metrics contract](/run-server/self-hosting/reference/metrics).
 
 <a id="되돌리기" />
 ## Roll back
 
-Restore the log parameters and collection interval changed here to their previous values. Do not delete the statistics extension or production data just because diagnosis is finished.
+Restore any logging parameters and collection intervals you changed back to their previous values. Do not drop the `pg_stat_statements` extension or operational data just because diagnosis is complete.
 
 <a id="다음에-읽을-곳" />
 ## Next steps
 
-[Database connection contract](/run-server/self-hosting/reference/database), [Upgrade compatibility](/run-server/self-hosting/explanation/compatibility).
+- [Database connection contract](/run-server/self-hosting/reference/database)
+- [Upgrade compatibility](/run-server/self-hosting/explanation/compatibility)

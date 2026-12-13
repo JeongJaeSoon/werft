@@ -9,40 +9,52 @@ outcome: "별도 대상에서 백업본의 데이터와 포인터를 대조한�
 
 ## 무엇을 하게 되나
 
-Compose 설치의 DB와 checkpoint object를 백업하고 별도 project·새 빈 bucket에서 포인터 version을 대조한다. API와 실제 세션 재개 확인을 별도 증거로 남긴다.
+이 페이지에서는 Compose 데이터 운영자가 DB와 checkpoint object를 백업하고, 별도 project와 새 빈 bucket에 복원해 모든 포인터 version을 대조하는 절차를 안내한다. API 기동과 실제 세션 재개 검증은 격리된 환경에서 별도 증거로 남긴다.
 
 ## 준비물
 
-정상 설치, 최근 release와 비밀키의 별도 보관, 충분한 백업 공간, writer를 중지할 유지보수 시간이 필요하다. 백업에는 DB 전체와 API key hash가 있으므로 접근 권한 0700과 전송·보관 암호화를 적용한다. 운영 bucket에 복원하지 않는다. `backup`·`reseed`·`restore-drill`은 릴리스 번들에서 거부하므로 설치 commit의 checkout에서 실행한다.
+- 정상 실행 중인 Compose 설치와 설치 커밋의 저장소 checkout (`backup`·`reseed`·`restore-drill`은 릴리스 번들에서 거부된다)
+- 최근 release 파일과 비밀키의 별도 보관본
+- 백업 저장 공간과 writer 서비스를 잠시 중지할 유지보수 시간
+- 백업 파일은 DB 전체와 API key hash를 포함하므로 권한 `0700`과 전송·보관 암호화를 적용하고, 복원 훈련에는 운영 bucket이 아닌 새 빈 bucket을 준비한다
 
 ## 단계
 
 ### 1. 백업
 
+백업은 매일 사용이 적은 시간대와 매 업그레이드 직전에 실행한다.
+
+1. 진행 중인 세션 턴이 없는지 확인한다. 백업이 시작되면 실행 중인 턴은 중단되어 이후 회수 대상이 될 수 있다.
+2. 설치 커밋의 checkout 디렉터리에서 백업 명령을 실행한다.
+
 ```bash
 scripts/test-ops.sh backup
 ```
 
-명령은 api·slack·scheduler·reconciler·maintenance·worker를 멈춰 DB와 object를 상태 디렉터리의 `backups/backup-<시각>`에 묶은 뒤 서비스를 다시 연다. 진행 중 turn은 끊기고 이후 회수 대상이 될 수 있으므로 시작 전에 확인한다. 실패본 `.failed`, 미완성 `.partial`은 성공본으로 사용하지 않는다. 백업이 끝나도 서비스를 다시 열지 못하면 명령은 실패한다.
+이 명령은 `api`, `slack`, `scheduler`, `reconciler`, `maintenance`, `worker`를 중지해 DB와 object를 상태 디렉터리의 `backups/backup-<시각>`에 묶은 뒤 서비스를 다시 시작한다. 백업이 끝나더라도 서비스를 다시 열지 못하면 명령은 실패한다. 실패본(`.failed`)과 미완성본(`.partial`)은 성공본으로 사용하지 않는다.
 
-매일 사용이 적은 시간과 매 업그레이드 직전에 실행한다. 예시 보존 정책은 호스트 14일·암호화한 외부 보관소 90일이다. 새 성공본이 26시간 없거나 명령이 non-zero거나 서비스 재개 실패면 알림을 보낸다.
+예시 보존 정책은 호스트 14일, 암호화한 외부 보관소 90일이다. 새 성공본이 26시간 동안 없거나 명령이 non-zero로 종료하거나 서비스 재개에 실패하면 알림을 보내도록 설정한다.
 
 ### 2. 별도 대상 복원
 
-S3는 매번 새 빈 훈련 bucket을 준비한다. 원본 bucket, object version이나 delete marker가 있는 대상은 거부된다.
+복원 훈련은 월 1회와 업그레이드 직후 첫 백업마다 실행한다. S3는 매번 새 빈 훈련 bucket을 준비한다. 원본 bucket이나 object version·delete marker가 남아 있는 bucket은 거부된다.
+
+1. 다른 설치와 겹치지 않는 `--port-base`와 새 빈 훈련 bucket을 지정해 복원 훈련을 실행한다(LocalStack 시험에서는 `--bucket`을 생략한다).
 
 ```bash
 # Restore a backup into a throwaway project and a new, empty bucket, then verify it
 scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timestamp> --bucket <drill-bucket> --port-base 25432
 ```
 
-`--port-base`는 훈련 서비스의 별도 시작 포트이며 다른 설치와 겹치지 않게 고른다. LocalStack 시험에서는 `--bucket`을 주지 않는다. 훈련은 postgres와 object store를 복원하고 모든 checkpoint pointer를 version 단위로 대조한다. API는 띄우지 않는다. 월 1회와 업그레이드 뒤 첫 백업마다 수행한다.
+이 명령은 별도 project에 PostgreSQL과 object store를 복원하고 모든 checkpoint pointer를 version 단위로 대조한다(API는 띄우지 않는다).
 
-백업에 적힌 migration 목록은 지금 checkout과 정확히 같아야 한다. 오래된 백업도, checkout이 모르는 migration이 든 백업도 종료 코드 3으로 거부한다. 업그레이드 전에 뜬 백업을 복원하려면 그 백업을 뜬 release의 `source_commit`을 checkout해 복원·검증한 뒤, migration은 별도 단계로 돌린다.
+백업에 기록된 migration 목록은 현재 checkout과 정확히 일치해야 하며, 오래된 백업이거나 checkout이 모르는 migration이 들어 있으면 종료 코드 3으로 거부한다. 업그레이드 이전에 뜬 백업을 복원하려면 해당 백업을 생성한 release의 `source_commit`을 checkout해 복원·검증을 마친 뒤, migration은 별도 단계로 실행한다.
 
 ### 3. checkpoint GC
 
-백업과 겹치지 않는 주간 일정에 먼저 dry-run을 실행한다.
+단일 서버 설치에서는 `maintenance` 서비스가 주 1회(604800초마다 고정) checkpoint GC와 session archive를 순서대로 실행한다. 첫 자동 실행 전과 주간 정기 점검(백업과 겹치지 않는 시간)에는 먼저 dry-run으로 대상을 검토한다.
+
+1. 설치의 status와 project label로 `API_CONTAINER`를 확인하고 dry-run을 실행한다(기본 compose project의 다른 설치를 고르지 않도록 주의한다).
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -50,33 +62,48 @@ docker exec -e CHECKPOINT_GC_DRY_RUN=1 "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts
 ```
 
-API_CONTAINER를 이 설치의 status와 project label로 확인한다. 출력의 보존·삭제 대상을 검토한 뒤 dry-run 환경 변수를 빼고 실행한다. 기본 compose project의 다른 설치를 선택하지 않는다. Kubernetes는 chart의 `checkpointGc.schedule`을 사용한다.
+2. 출력의 보존·삭제 대상을 검토한 뒤 이상이 없으면 `-e CHECKPOINT_GC_DRY_RUN=1`을 빼고 같은 명령을 실행한다.
 
-단일 서버 설치에서는 `maintenance` 서비스가 주 1회(604800초마다, 고정) checkpoint GC를 실행하고 이어서 session archive를 실행한다. 위 dry-run 검토는 첫 자동 실행 전에 끝낸다. 자동 실행도 dry-run으로만 돌리려면 env 파일에 `CHECKPOINT_GC_DRY_RUN=true`를 넣고 `scripts/test-ops.sh start`로 다시 적용한다. `backup`은 백업하는 동안 `maintenance`를 멈춘다.
+자동 실행도 dry-run으로만 돌리려면 env 파일에 `CHECKPOINT_GC_DRY_RUN=true`를 넣고 `scripts/test-ops.sh start`로 다시 적용한다. `backup` 명령은 백업하는 동안 `maintenance`를 중지한다. Kubernetes는 chart의 `checkpointGc.schedule`을 사용한다.
 
 ## 확인
 
-백업 종료 코드와 status를 확인한다. 훈련 로그의 실제 대조한 checkpoint 수·version 수·checksum 결과를 보관한다. `nothing was compared`는 빈 대조이며 데이터 복원의 증거가 아니다. 복원한 API·worker로 세션이 이어지는 확인을 별도 격리 환경에서 수행해야 한다.
+- `backup` 종료 코드와 서비스 status가 정상인지 확인한다.
+- 훈련 로그에서 실제 대조한 checkpoint 수, version 수, checksum 결과를 기록해 보관한다. `nothing was compared`는 빈 대조이므로 복원 증거로 인정하지 않는다.
+- 복원한 DB·object store에 API와 worker를 붙여 세션이 실제로 이어지는지 별도 격리 환경에서 검증한다.
 
 ## 자주 막히는 곳
 
-훈련 대상이 원본이거나 비어 있지 않으면 멈춘다. legal hold와 retention 때문에 version 삭제가 실패하면 보호를 임의로 풀지 말고 대상과 보존 계약을 조사한다. 훈련 출력은 `restore-drills/`와 history에 남는다.
+- **훈련 시작 즉시 거부**: 대상 bucket이 운영 bucket이거나 기존 version·delete marker가 남아 있으면 멈춘다. 새 빈 bucket을 만든다.
+- **version 삭제 실패**: legal hold나 retention 때문에 삭제가 막히면 보호를 임의로 풀지 말고 대상 bucket과 보존 계약을 먼저 조사한다. 훈련 출력은 `restore-drills/`와 history에 남는다.
 
 ## 되돌리기
 
-훈련 도구는 종료 시 이번 훈련 project를 정리한다. 조사용 `--keep`을 썼다면 확인 뒤 그 project만 down하고 volume은 별도 보존 정책으로 처리한다. 훈련 bucket은 운영 bucket과 구분하여 재사용할 데이터가 없음을 확인한 뒤, 각 object version의 legal hold 해제 → version과 delete marker 삭제 → 빈 bucket 삭제 순서로 정리한다. retention이 남으면 우회하지 않고 만료를 기다린다. 운영 백업본은 시험을 위해 지우지 않는다.
+복원 훈련 도구는 종료 시 이번 훈련 project를 자동으로 정리한다. 조사용으로 `--keep`을 썼다면 확인이 끝난 뒤 해당 project만 down하고 volume은 별도 보존 정책에 따라 처리한다. 운영 백업본은 시험을 위해 지우지 않는다.
+
+훈련 bucket은 운영 bucket과 구분해 재사용할 데이터가 없음을 확인한 뒤 아래 순서로 정리한다. retention 기간이 남아 있으면 우회하지 않고 만료를 기다린다.
+
+1. 각 object version의 legal hold를 해제한다.
+2. 모든 object version과 delete marker를 삭제한다.
+3. 비어 있는 훈련 bucket을 삭제한다.
 
 ## Kubernetes 설치
 
-Kubernetes 설치는 compose용 백업 도구를 쓰지 않는다. AWS 기능이 같은 일을 한다.
+Kubernetes 설치는 Compose 백업 도구 대신 AWS 관리 기능과 chart CronJob을 사용한다.
 
-- **DB.** RDS 자동 백업(point-in-time 복원)과 수동 스냅샷.
-- **checkpoint 객체.** S3 versioning과 Object Lock. 커밋된 checkpoint는 version으로 고정되고 legal hold가 걸려 있어, 같은 key를 덮어쓰거나 지워도 그 version은 남는다. 복원은 bucket을 복사하지 않고 같은 bucket의 version을 그대로 가리킨다. 그래서 미수거 checkpoint가 있는 동안 bucket을 바꾸지 않는다.
-- **bucket은 DB와 함께 정본이다.** [세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)이 `session-archive/`로 옮긴 이벤트는 그 object가 유일한 사본이다. DB만 되살리고 bucket을 잃으면 그 세션의 이벤트는 읽을 수 없다.
-- **lifecycle 규칙.** 만료 규칙은 두지 않는다. checkpoint 객체는 chart의 checkpoint GC CronJob(`checkpointGc.schedule`, 기본 `0 4 * * 0`)만 지운다. lifecycle은 DB를 모르므로, hold가 걸리기 전의 객체나 GC가 hold를 푼 version을 먼저 지워 finalize나 GC를 깨뜨린다. `session-archive/`에는 storage class 이동만 두고, API가 바로 읽을 수 있는 class(`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, archive tier를 켜지 않은 `INTELLIGENT_TIERING`)로만 옮긴다. `GLACIER`·`DEEP_ARCHIVE`로 옮기면 그 세션의 이벤트를 읽지 못한다.
-- **스냅샷과 GC.** RDS 스냅샷은 그 시점의 pointer를 담는다. 스냅샷 뒤에 GC가 지운 revision을 그 스냅샷의 pointer가 가리킬 수 있으므로, 스냅샷 보존 기간과 GC 주기를 함께 정한다.
-- **백업과 세션 완전히 지우기.** chart의 완전히 지우기 CronJob(`sessionPurge.schedule`, 기본 `0 6 * * *`)은 스냅샷·백업 일정과 겹치지 않게 둔다. 이 job은 세션의 객체를 먼저 지우고 행을 뒤에 지운다. 그래서 그 사이에 뜬 백업에는 객체 없이 행만 남은 세션이 들고, 객체를 읽는 백업은 실패한다. 복원은 그런 세션(완전히 지우는 중이거나 되살리기 기간이 지난 세션)을 건너뛰고 수를 알리며, 복원한 뒤 다음 job이 마저 지운다.
+| 구성요소 | 백업·보관 방식 |
+| --- | --- |
+| PostgreSQL | RDS 자동 백업(point-in-time 복원)과 수동 스냅샷 |
+| checkpoint 객체 | S3 versioning과 Object Lock(legal hold) |
+| checkpoint 정리 | chart `checkpointGc.schedule` CronJob(기본 `0 4 * * 0`) |
+| 세션 완전 삭제 | chart `sessionPurge.schedule` CronJob(기본 `0 6 * * *`) |
+
+- **checkpoint와 bucket 정본성**: 커밋된 checkpoint는 S3 version과 legal hold로 고정되어 덮어쓰거나 삭제해도 version이 남는다. 복원은 bucket을 복사하지 않고 같은 bucket의 version을 가리키므로, 미수거 checkpoint가 있는 동안 bucket을 바꾸지 않는다. 또한 [세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)이 `session-archive/`로 옮긴 이벤트는 그 object가 유일한 사본이므로 DB만 되살리고 bucket을 잃으면 해당 세션의 이벤트를 읽을 수 없다.
+- **lifecycle 규칙**: S3 만료 규칙은 두지 않는다. lifecycle은 DB 상태를 모르므로 hold가 걸리기 전 객체나 GC가 hold를 푼 version을 먼저 지워 finalize나 GC를 깨뜨릴 수 있다. `session-archive/`에는 API가 즉시 읽을 수 있는 storage class(`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, archive tier를 끈 `INTELLIGENT_TIERING`)로의 이동만 설정한다. `GLACIER`나 `DEEP_ARCHIVE`로 옮기면 해당 세션의 이벤트를 읽지 못한다.
+- **스냅샷과 GC·완전 삭제 일정 분리**: RDS 스냅샷은 촬영 시점의 pointer를 담으므로 스냅샷 보존 기간과 GC 주기를 함께 맞춰야 한다. 또한 `sessionPurge.schedule` CronJob은 객체를 먼저 지우고 DB 행을 나중에 지우므로 스냅샷·백업 일정과 겹치지 않게 둔다. 겹친 시점에 뜬 백업은 객체 없이 행만 남은 세션 때문에 객체 읽기 백업이 실패할 수 있으며, 복원 시에는 완전 삭제 중이거나 되살리기 기간이 지난 세션을 건너뛰고 건수를 알린 뒤 다음 job이 마저 지운다.
 
 ## 다음에 읽을 곳
 
-[Compose 업그레이드](/run-server/self-hosting/upgrade-compose), [저장소와 상한](/run-server/self-hosting/reference/storage). Kubernetes DB·S3 복원은 [Kubernetes 설치](#kubernetes-설치)를 따른다.
+- [Compose 업그레이드](/run-server/self-hosting/upgrade-compose)
+- [저장소와 상한](/run-server/self-hosting/reference/storage)
+- Kubernetes DB·S3 복원은 위의 [Kubernetes 설치](#kubernetes-설치) 절을 따른다.
