@@ -5,7 +5,10 @@ import type {
 } from "@werft-ai/runtime-core";
 
 import { claudeProfileConfig } from "./contract.ts";
-import { systemPromptAppend } from "./repository-instructions.ts";
+import {
+  instructionsChangedNotice,
+  systemPromptAppend,
+} from "./repository-instructions.ts";
 
 describe("the appended system prompt of a profile", () => {
   const PLATFORM = "platform words";
@@ -78,6 +81,44 @@ describe("systemPromptAppend", () => {
     ).toBeUndefined();
     expect(
       systemPromptAppend({ repositoryClaudeMd: { contents: "  \n" } }),
+    ).toBeUndefined();
+  });
+});
+
+describe("the notice ahead of a resume's first input", () => {
+  const resumed = {
+    mode: "resume" as const,
+    resume: "engine-session",
+    repositoryClaudeMd: { contents: "new rules\n" },
+  };
+
+  test("a resume whose instructions changed says so and carries them", () => {
+    expect(
+      instructionsChangedNotice({ ...resumed, instructionsChanged: true }),
+    ).toBe("지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:\n\nnew rules\n");
+  });
+
+  test("instructions that went away read as none", () => {
+    expect(
+      instructionsChangedNotice({
+        ...resumed,
+        instructionsChanged: true,
+        repositoryClaudeMd: { contents: null },
+      }),
+    ).toBe("지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요: (지침 없음)");
+  });
+
+  test("nothing for a resume whose instructions did not change, a new session, or a run without them", () => {
+    expect(instructionsChangedNotice(resumed)).toBeUndefined();
+    expect(
+      instructionsChangedNotice({
+        mode: "new",
+        instructionsChanged: true,
+        repositoryClaudeMd: { contents: "new rules\n" },
+      }),
+    ).toBeUndefined();
+    expect(
+      instructionsChangedNotice({ mode: "resume", instructionsChanged: true }),
     ).toBeUndefined();
   });
 });

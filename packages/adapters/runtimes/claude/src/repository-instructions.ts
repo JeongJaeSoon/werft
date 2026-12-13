@@ -27,3 +27,27 @@ export function systemPromptAppend(
   ].filter((part): part is string => part !== undefined);
   return parts.length === 0 ? undefined : parts.join("\n\n");
 }
+
+/**
+ * What a resume whose instruction file changed puts ahead of its first
+ * input. The engine replays the system prompt it recorded, the old
+ * instructions in it, so the new ones come with word that they win.
+ */
+export function instructionsChangedNotice(
+  config: Pick<
+    ClaudeRuntimeConfig,
+    "instructionsChanged" | "mode" | "repositoryClaudeMd"
+  >,
+): string | undefined {
+  if (
+    config.mode !== "resume" ||
+    config.instructionsChanged !== true ||
+    config.repositoryClaudeMd === undefined
+  ) {
+    return undefined;
+  }
+  const instructions = config.repositoryClaudeMd.contents ?? "";
+  return `지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:${
+    instructions.trim() === "" ? " (지침 없음)" : `\n\n${instructions}`
+  }`;
+}

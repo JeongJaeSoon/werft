@@ -604,3 +604,123 @@ describe("WorkerHost stop signal against the actual Claude SDK", () => {
     });
   }, 90_000);
 });
+
+describe("WorkerHost resuming after the repository's instructions changed, against the actual Claude SDK", () => {
+  const NOTICE = "지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:";
+  const ALPHA = "End every answer with the word ALPHA.";
+  const BRAVO = "End every answer with the word BRAVO.";
+
+  /**
+   * One turn in a process whose workspace's instructions say ALPHA, then one
+   * in a new process resuming that engine session with `second`; the body of
+   * the request that second turn sent.
+   */
+  async function resumedWith(
+    second: Pick<
+      Extract<RuntimeResumePlan, { mode: "resume" }>,
+      "committedInstructions" | "instructionsChanged"
+    >,
+  ) {
+    isolated = await createIsolatedWorkspace({ prefix: "94s-2983-a6-" });
+    const { home, workspace } = isolated;
+    server = startFakeAnthropicServer((_request, index) =>
+      textReply(`turn-${index + 1}`),
+    );
+    const endpoint = server.url;
+    const engines = new EngineProcesses();
+    const registry = (): RuntimeRegistry =>
+      sdkRuntimes(endpoint, home, workspace, {
+        onSpawn: (pid) => engines.onSpawn(pid),
+        onExit: (pid) => engines.onExit(pid),
+      });
+    const runtimeConfig: RuntimeConfig = {
+      model: MODEL,
+      tools: [],
+      permission_mode: "default",
+      project_settings: { repository_instructions: true },
+      provider: {
+        kind: "anthropic",
+        endpoint,
+        auth: { kind: "egress_token", token: crypto.randomUUID() },
+      },
+    };
+
+    const firstGateway = new FakeWorkerGateway({
+      runtimeConfig,
+      sessionId: SESSION_ID,
+    });
+    const firstCheckpoints = new RecordingCheckpoints({ mode: "new" });
+    firstGateway.enqueue("first turn");
+    await new WorkerHost({
+      checkpoints: firstCheckpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      engines,
+      gateway: firstGateway,
+      logger: silent,
+      runtimes: registry(),
+      timeouts,
+      workspace: { ...noWorkspace, committedInstructions: () => `${ALPHA}\n` },
+    }).runLoop();
+    const resume = firstCheckpoints.resumeHandle;
+    if (resume === undefined) throw new Error("No engine session was captured");
+
+    const secondGateway = new FakeWorkerGateway({
+      runtimeConfig,
+      sessionId: SESSION_ID,
+      attemptId: "att_fake_2",
+      firstTurn: 2,
+    });
+    secondGateway.enqueue("second turn, in a new process");
+    const secondSummary = await new WorkerHost({
+      checkpoints: new RecordingCheckpoints({
+        mode: "resume",
+        resume,
+        localTranscriptResume: true,
+        ...second,
+      }),
+      execution: { bootstrapNonce: "wln_test", generation: 2, id: "exec-1" },
+      engines,
+      gateway: secondGateway,
+      logger: silent,
+      runtimes: registry(),
+      timeouts,
+      workspace: noWorkspace,
+    }).runLoop();
+
+    expect(secondSummary.turns).toEqual([
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    expect(server.requests).toHaveLength(2);
+    const body = server.requests[1]?.body;
+    if (body === undefined) throw new Error("The resumed turn sent nothing");
+    return body;
+  }
+
+  test("the first request of a resume whose instructions changed carries the new ones ahead of the input, once", async () => {
+    const body = await resumedWith({
+      committedInstructions: () => `${BRAVO}\n`,
+      instructionsChanged: true,
+    });
+
+    const sent = JSON.stringify(body.messages);
+    expect(sent.split(NOTICE)).toHaveLength(2);
+    const notice = sent.indexOf(NOTICE);
+    expect(notice).toBeLessThan(sent.indexOf(BRAVO));
+    expect(sent.indexOf(BRAVO)).toBeLessThan(
+      sent.indexOf("second turn, in a new process"),
+    );
+    // After the first turn of the conversation: the history stays as it was.
+    expect(sent.indexOf("first turn")).toBeLessThan(notice);
+  }, 90_000);
+
+  test("the first request of a resume whose instructions did not change carries no notice", async () => {
+    const body = await resumedWith({
+      committedInstructions: () => `${ALPHA}\n`,
+    });
+
+    const sent = JSON.stringify(body.messages);
+    expect(sent).toContain("second turn, in a new process");
+    expect(sent).not.toContain(NOTICE);
+    expect(sent).not.toContain(BRAVO);
+  }, 90_000);
+});

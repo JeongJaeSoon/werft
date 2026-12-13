@@ -309,6 +309,9 @@ export function runtimeStart(
           ...(launch.localTranscriptResume === true
             ? { localTranscriptResume: true as const }
             : {}),
+          ...(launch.instructionsChanged === true
+            ? { instructionsChanged: true as const }
+            : {}),
         };
   return {
     config: {

@@ -26,6 +26,12 @@ export type RuntimeMode =
        * from a checkpoint; only a local tool sets it.
        */
       localTranscriptResume?: true;
+      /**
+       * The repository's instruction file changed since the session's
+       * checkpoint pinned it; the run starts with the new one, which an engine
+       * replaying its recorded system prompt would not see.
+       */
+      instructionsChanged?: true;
     };
 
 export type RuntimeStartConfig = RuntimeMode & {
