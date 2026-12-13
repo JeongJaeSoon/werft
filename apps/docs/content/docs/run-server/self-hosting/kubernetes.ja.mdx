@@ -7,37 +7,31 @@ audience: "クラスタ設置担当者"
 outcome: "公開 chart で運用サーバーを設置します"
 ---
 
-<a id="무엇을-하게-되나" />
-## 作業内容
+## 作業内容 [#무엇을-하게-되나]
 
-公開 Helm chart で運用サーバーを設置します。PostgreSQL と永続 S3 互換 bucket は別途準備します。chart の設置成功とセッションデータの復元成功を区別します。
+クラスタ設置担当者が公開 Helm chart を使って Kubernetes クラスタに運用向け Werft サーバーを設置し、準備状態を確認します。PostgreSQL と永続 S3 互換 bucket は chart の外で別途用意し、chart 設置の成功とセッションの checkpoint 復元成功は分けて確認します。
 
-<a id="준비물" />
-## 準備
+## 準備 [#준비물]
 
 | 項目 | 要件 |
 | --- | --- |
-| クラスタ | Kubernetes。NetworkPolicy を強制する CNI が必要です。強制しなければ worker は隔離されません |
+| クラスタ | NetworkPolicy を強制する CNI を備えた Kubernetes |
 | ツール | `helm` 3、`kubectl`、`curl` |
-| PostgreSQL | 16。クラスタ内から到達できるアドレス |
-| S3 互換 object store | bucket 一つ。既定の保護モード `locked` では versioning、Object Lock、既定暗号化 SSE-S3（`AES256`）が有効な bucket が必要です。満たさなければ api は起動を拒否します |
-| 外部 | `ghcr.io` から chart とイメージを取得できること。パッケージはログイン不要です |
+| PostgreSQL | 16（クラスタ内から到達できるアドレス） |
+| S3 互換 object store | versioning・Object Lock・SSE-S3（`AES256`）が有効な bucket |
+| 外部ネットワーク | `ghcr.io` から chart とイメージをログイン不要で pull 可能 |
 
-chart とパッケージの選び方は[配布パッケージ契約](/run-server/self-hosting/reference/packages)に従います。AWS 以外の endpoint では `config.aws.endpointUrl` と credential allowlist を併せて設定し、保護契約を確認します。
+NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` と credential allowlist を併せて設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-checkpoint-bucket)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
 
-chart は PostgreSQL、object store、Secret の値を作りません。試験用に両方をクラスタ内に立てるには [chart 試験用の DB と object store](/run-server/self-hosting/try-chart-dependencies) に従います。worker Pod も作らず、scheduler がセッションごとに作ります。公開イメージは `linux/amd64` と `linux/arm64` を含む index なので、ノードが自分のアーキテクチャを取得します。
+chart は PostgreSQL・object store・Secret・Git サーバーを作成せず、worker Pod も事前作成しません（scheduler がセッションごとに作成します）。公開イメージは `linux/amd64`・`linux/arm64` のマルチアーキテクチャ index であり、設定文書のリポジトリ URL は worker が egress proxy 経由で到達できる必要があります（kind 試験用 Git サーバーは運用向けではありません）。運用データのない試験クラスタでは [chart 試験用の DB と object store](/run-server/self-hosting/try-chart-dependencies) を使って試験用 DB と object store をまとめて構築できます。
 
-chart は Git サーバーも作りません。設定文書のリポジトリ URL は worker から egress proxy 経由で到達できる必要があります。kind の試験 Git サーバーは運用リポジトリではありません。
+以下の例は namespace と release 名がいずれも `werft` の構成です。実行前に `kubectl config current-context` と `KUBECONFIG` が対象クラスタを指しているか確認します。`helm` は `KUBECONFIG`（未設定時は `~/.kube/config`）を読むため、k3s では root シェルで `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` を指定します。release 名に `werft` を含まない場合 fullname は `<release>-werft` になるため、`-n`・`--namespace`・`deploy/werft-*`・`svc/werft-*` を実際の名前に置き換えます。設置 id は **32 文字以下の小文字 DNS label** で決め、リモート bootstrap 前に [アクセス経路](/run-server/self-hosting/access)も準備します。
 
-次の例は namespace と release がともに `werft` の環境です。実行前に `kubectl config current-context` と `KUBECONFIG` が今回のクラスタを選ぶことを確認します。`helm` は `KUBECONFIG`（未設定なら `~/.kube/config`）を読みます。k3s に同梱の `kubectl` は k3s の設定ファイルを別に読むため、`kubectl` が動いても `helm` がクラスタを見つけられないことがあります。k3s では `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` で指定します。このファイルは既定で root しか読めないため、root シェルで実行します。他の環境ではすべての `-n`・`--namespace`・release 名と `deploy/werft-*`・`svc/werft-*` を実際の fullname に変更します。release 名に `werft` がなければ fullname は `<release>-werft` です。
+## 手順 [#단계]
 
-先に [checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket)と [workspace ストレージ契約](/run-server/self-hosting/reference/storage)を確認します。設置 id は backend が受け付ける **32 文字以下の小文字 DNS label** でなければなりません。chart がより広く許可してもこの制約に従います。リモート bootstrap 前に[アクセス経路](/run-server/self-hosting/access)を準備します。
+### 1. 正確な chart バージョンの選択 [#1-정확한-chart-버전-선택]
 
-<a id="단계" />
-## 手順
-
-<a id="1-정확한-chart-버전-선택" />
-### 1. 正確な chart バージョンの選択
+公開 chart のメタデータと固定イメージ一覧を確認します。
 
 ```bash
 VERSION='<published-chart-version>'
@@ -45,33 +39,31 @@ helm show chart oci://ghcr.io/jeongjaesoon/werft --version "$VERSION"
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n '/^images:/,/^$/p'
 ```
 
-`images` 配下に `controlHost`・`egressProxy` の `digest` と `workers` リストが出力されればよい状態です。リストには Claude worker の項目が一つあります。値は chart に含まれるため、環境ごとの values に再記入しません。記入すると、次の chart の値を上書きし続けます。Helm はリストを統合せず丸ごと置き換えるため、values に書いた `images.workers` には次の chart のイメージが入りません。イメージ一つだけをデプロイするには、values に `images.workers: []` とそのイメージの `images.worker`（repository・digest・runtime）を書きます。値は同じ chart の `files/release-images.json` から取得します。この環境のアップグレードは [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)の単一イメージ手順に従います。
+`images` の下に `controlHost`・`egressProxy` の `digest` と `workers` 一覧（Claude worker を含む）が出力されることを確認します。これらは chart に同梱されているため、設置ごとの values に転記しないでください（書くと次回以降の chart 更新を上書きします）。単一の worker イメージだけを使う場合は values に `images.workers: []` と同じ chart の `files/release-images.json` から取得した `images.worker`（repository・digest・runtime）を指定し、アップグレードは [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)の単一イメージ手順に従います。
 
-<a id="2-namespace와-secret" />
-### 2. namespace と Secret
+### 2. namespace と Secret [#2-namespace와-secret]
 
-Secret は key ごとに一つのファイルを置いたディレクトリ（`0700`、ファイル名が key）から作ります。値をコマンドラインやシェル history に残しません。
+秘密値がコマンドラインやシェル履歴に残らないよう、キー名をファイル名にした `0700` ディレクトリから Secret を作成します。
 
-| key | 値 |
+| キー | 値 |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL 接続 URL。superuser ではない専用の role で接続します（[推奨する構成](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
-| `EGRESS_AUTHORIZER_TOKEN` | ランダムな値。api と egress proxy で同じ値を使います |
-| `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex。保存した資格情報を封印します。なければ Pod は起動しません |
-| `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY` | object store key。IRSA で署名する場合は両 key を外し、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します |
+| `DATABASE_URL` | 専用の非 superuser role 向け PostgreSQL URL（[推奨構成](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
+| `EGRESS_AUTHORIZER_TOKEN` | api と egress proxy が共有するランダム値 |
+| `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store アクセスキー（IRSA 利用時は省略） |
 
-モデル key は Secret に置きません。設置後のコンソールの**設定 > エージェント接続 > モデル接続 > 接続を追加**で入れ、`PLATFORM_SECRET_KEY` で暗号化して DB に保存されます。
+`PLATFORM_SECRET_KEY` は保存した認証情報を暗号化するためのキーで、欠けると Pod が起動しません。IRSA で S3 に署名する場合は AWS キー二つを除き、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します。モデル key は Secret に入れず、設置後にコンソールの **設定 > エージェント接続 > モデル接続 > 接続を追加** から登録します。
 
 ```bash
 kubectl create namespace werft
 kubectl -n werft create secret generic werft --from-file=<secret-dir>
 ```
 
-Secret ディレクトリは 0700、ファイルは運用者だけが読める権限にします。
+Secret ディレクトリは `0700`、各ファイルは運用者のみ読み取り可能に保ちます。
 
-<a id="3-설치별-values" />
-### 3. 環境ごとの values
+### 3. 設置ごとの values [#3-설치별-values]
 
-環境固有の値は一つの `values-<installation>.yaml` に置きます。最低限、checkpoint bucket と worker が bucket に到達する経路を含めます。
+設置固有の設定を `values-<installation>.yaml` にまとめます。重複しない `installationId`、checkpoint bucket、worker が bucket に到達するための allowlist を記入します（`images.*` の digest は chart 既定値を維持します）。
 
 ```yaml
 installationId: werft-main
@@ -82,17 +74,11 @@ config:
     credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
-`credentialAllowlist` は既定値全体を置き換えます。既定一覧（provider とパッケージ registry）をすべて再記入し、リポジトリ host（`github.com:443`、他の Git host を使う場合はその host も）と bucket host を追加します。
+`config.egress.credentialAllowlist` は既定値を丸ごと置き換えるため、既定の provider・パッケージ registry に加えて Git ホスト（`github.com:443` など）と bucket ホストをすべて列挙します（api と proxy が同じ一覧を読みます）。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Web コンソールから追加します（`bun run settings:k8s import` を使う代替手段には対応バージョンのリポジトリ checkout とホスト Bun・kubectl が必要です）。既定値全体は `helm show values` で確認できます。
 
-`config.aws.region` の既定値は `ap-northeast-1` です。他の region の bucket なら変更します。接続、リポジトリ、MCP サーバー、上限は values にありません。設置後に Web コンソールで追加します。代わりに `bun run settings:k8s import` を使う場合は、設置バージョンのリポジトリ checkout とホストの Bun・kubectl が必要です。既定値と説明は `helm show values` にあります。
+各 worker Pod は `worker.memoryMb`（既定 4608MiB）を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です（allocatable 16GiB の単一ノードでおよそ二つ）。小型ノードや試験設置は [小型ノードと試験設置](/run-server/self-hosting/capacity#작은-노드와-시험-설치)の values 例を参照してください。設置後の `helm` NOTES にも同じ計算が出力されます。
 
-`config.egress.credentialAllowlist` は既定値全体を置き換えるため、GitHub・checkpoint bucket host を追加するときは provider・パッケージ registry など必要な項目をすべて再記入します。API と proxy は同じ二つの credential 一覧を読みます。
-
-worker Pod は `worker.memoryMb`（既定 4608MiB）全体を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です。既定値では、allocatable 16GiB の単一ノードで起動する worker は二つ程度です。小さいノードや試験設置では [小さいノードと試験設置](/run-server/self-hosting/capacity#작은-노드와-시험-설치) の values 例を参照します。設置後に `helm` が出力する NOTES にもこの計算方法が表示されます。
-
-他の環境と重複しない `installationId` を同じファイルに置きます。`images.*` の digest は公開 chart の値を維持します。DB・S3・Secret・CNI の準備を確認してから進みます。
-
-コンソールの公開アドレスは、同じファイルの `api.extraEnv` に `CONSOLE_ORIGIN` として置きます。ブラウザがコンソールを開く origin（`scheme://host[:port]`）です。AWS の内部 ALB ならその Ingress の host、それ以外のクラスタなら[手順 5](#5-aws-밖-클러스터의-콘솔-접속) の reverse proxy のアドレスです。
+コンソールの公開アドレスは同じ values ファイルの `api.extraEnv` に `CONSOLE_ORIGIN`（`scheme://host[:port]`）として指定します。AWS 内部 ALB ならその Ingress host、それ以外のクラスタなら [手順 5](#5-aws-밖-클러스터의-콘솔-접속) の reverse proxy アドレスです。
 
 ```yaml
 api:
@@ -100,19 +86,22 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-この値がなくても設置とログインはできます。ただしコンソールでエージェントの Slack アプリを作れず、Slack・GitHub のアカウント連携、コンソールでの GitHub App の作成、[SSO ログイン](/run-server/self-hosting/sso)のプロバイダーの作成もできず、MCP サーバーの OAuth 接続と再認証を始められません。Slack アプリのイベントアドレスはこの値から計算します。Slack は https のアドレスにしかイベントを送らないため、Slack のイベントがコンソールのアドレスに入るなら https の origin にします。コンソールとは別の公開入口から入る場合は、admin がその入口の https アドレスを **設定 > 連携 > Slack** の「イベントの入口アドレス」に保存し、イベントアドレスはその値を使います。設置後に値を追加・変更したら、手順 4 のコマンドを同じ `VERSION` で再実行します。api Pod が新しい値で起動し直します。
+未設定でも設置とログインは可能ですが、Slack アプリ作成、Slack・GitHub アカウント連携、コンソールからの GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証を開始できません。Slack イベント URL はこの値から計算されるため、イベントをコンソールアドレスで受けるなら https origin を指定し、別の公開入口で受けるなら admin が **設定 > 連携 > Slack** の「イベント入口アドレス」にその https アドレスを保存します。設置後に追加・変更した場合は同じ `VERSION` で手順 4 のコマンドを再実行します。
 
-<a id="4-설치와-rollout" />
-### 4. 設置と rollout
+### 4. 設置と rollout [#4-설치와-rollout]
+
+DB・S3・Secret・CNI の準備を確認してから chart を設置します。
+
+1. Helm で設置します。`Kubernetes cluster unreachable: Get "http://localhost:8080/version"` で失敗した場合は準備の節どおり `KUBECONFIG` を設定して再実行します。
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
   --namespace werft -f values-<installation>.yaml --timeout 10m
 ```
 
-`helm` が `Kubernetes cluster unreachable: Get "http://localhost:8080/version"` で終わったら、`helm` がクラスタ設定を読めていません。準備に書いたとおり `KUBECONFIG` を指定し、同じコマンドを再実行します。
+migrate Job が先にスキーマを更新し、完了後に api・egress-proxy・reconciler・scheduler・slack が配備されます。
 
-migrate Job が先に schema を更新し、完了後に api、egress proxy、reconciler、scheduler、slack を一度に適用します。初回設置がイメージパスや pull 権限のエラーで失敗したら、値を直して同じコマンドを再実行します。
+2. migrate Job と各 Deployment の rollout 完了を確認します（`slack.enabled: false` ならループから `slack` を除き、release 名に `werft` がなければ `<release>-werft-…` に変更します）。
 
 ```bash
 kubectl -n werft get job werft-migrate
@@ -121,19 +110,15 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-values に `slack.enabled: false` を置いた環境では、ループから `slack` を外します。release 名に `werft` が含まれなければ、リソース名は `<release>-werft-…` になります。
+初回設置がイメージ経路や pull 権限エラーで失敗した場合は値を修正して同じコマンドを再実行します。Deployment 作成後に worker イメージを変更した場合はアップグレード検査規則が適用されるため、セッションがなければ [Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes)で整理してやり直します。
 
-初回設置が失敗したら、値を直して同じコマンドを再実行します。Deployment が作成された段階で失敗し、worker イメージを変えた場合はアップグレード検査規則が適用されます。セッションがなければ [Kubernetes の削除](/run-server/self-hosting/remove-kubernetes)で環境を整理し、やり直します。
-
-最初のセッションは、worker Pod が動くノードが worker イメージを取得するあいだ遅くなります。イメージは数百 MB です（0.4.0 の Claude worker は約 395 MB）。worker Pod はノードにすでにあるイメージを取得し直さないため、事前に取得しておけます。
-
-chart に任せるには、環境ごとの values に `worker.prePull.enabled: true` を置きます。chart が worker ノード（`worker.nodeSelector`・`worker.tolerations` が選ぶノード）ごとに DaemonSet Pod を動かし、セッションが使う worker イメージをすべて取得します。アップグレードでイメージが変わると、新しいイメージを取得し直します。ノードの Pod は、イメージをすべて取得した後に Ready になります。
+3. 任意: 初回セッションの起動待ちを減らすため worker イメージをノードへ事前取得できます（イメージは数百 MB あり、取得済みノードでは再取得されません）。values に `worker.prePull.enabled: true` を設定すると、chart が worker ノード（`worker.nodeSelector`・`worker.tolerations` 対象）ごとに DaemonSet Pod を起動し、設置・アップグレード時に必要な worker イメージをすべて取得します。
 
 ```bash
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 ```
 
-この値のない chart（0.4.0 まで）は、values に書いても何もしません。その chart では、ノードで直接取得します。下の最初のコマンドは、この chart の worker イメージのアドレスを 1 行に一つずつ出力します。0.4.0 の chart は最初の行に Claude worker、次の行に Codex worker を出力します。worker を動かすノードごとに、その設置が使うエンジンのアドレス（Claude は最初の行、Codex は次の行、二つのエンジンを使うなら両方）を `<worker-image>` に入れて取得します。
+DaemonSet の代わりにノード上で直接取得する場合は、次のコマンドで chart の worker イメージ参照を一覧し、利用するエンジンの参照を `<worker-image>` に入れて `crictl pull` を実行します（k3s ノードは `sudo k3s crictl pull '<worker-image>'`、`images.registry` 指定時は先頭に `<registry>/` を付けます）。
 
 ```bash
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -141,16 +126,13 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
 sudo crictl pull '<worker-image>'
 ```
 
-k3s のノードでは `sudo k3s crictl pull '<worker-image>'` で取得します。values に `images.registry` を置いた環境では、各アドレスの前に `<registry>/` を付けます。
+### 5. AWS 外クラスタでのコンソール接続 [#5-aws-밖-클러스터의-콘솔-접속]
 
-<a id="5-aws-밖-클러스터의-콘솔-접속" />
-### 5. AWS 以外のクラスタでのコンソール接続
+AWS では [アクセス経路の内部 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb) でコンソールを開きます。chart のコンソール Ingress（`ingress.console.enabled`）は `ingress.className` が `alb` のときだけ生成され、それ以外のクラスタ（k3s、GKE など）で `ingress.enabled` を有効にしても `/v1`・`/docs`・`/healthz`・`/readyz` のみが転送されコンソール（`/`）は開きません。
 
-AWS では[アクセス経路の内部 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb) でコンソールを開きます。chart のコンソール Ingress（`ingress.console.enabled`）は、`ingress.className` が `alb` のときだけ render されます。それ以外のクラスタ（k3s、GKE など）で `ingress.enabled` で有効にした chart Ingress は、`/v1`・`/docs`・`/healthz`・`/readyz` だけを api に送り、コンソール（`/`）は開きません。
+AWS 外クラスタでサポートするコンソール経路は、クラスタに到達するホストで loopback の port-forward を systemd により常駐させ、その前面に `/internal` を拒否する TLS reverse proxy を置く構成です。コンソール用 Ingress を自作する構成は controller ごとに `/internal` 遮断挙動が異なるため（k3s 既定の Traefik など）サポートしません。
 
-こうしたクラスタで文書が支えるコンソール経路は一つです。クラスタに到達できるホストで api への port-forward を常時動かし、その前に `/internal` を拒否する TLS reverse proxy を置きます。コンソール用の Ingress を自分で作る方法は支えません。`/internal` の塞ぎ方は controller ごとに異なり、backend Service が存在しない `/internal` 規則を飛ばして `/` 規則で `/internal` を api に送る controller があります（k3s 既定の Traefik もそうです）。
-
-port-forward は systemd unit で動かします。次の内容を `/etc/systemd/system/werft-console.service` として保存します。`<kubectl>` は `command -v kubectl` が示す絶対パス、`<kubeconfig>` はこのクラスタの kubeconfig のパスです（k3s では `/etc/rancher/k3s/k3s.yaml`）。
+1. `/etc/systemd/system/werft-console.service` を作成します。`<kubectl>` は `command -v kubectl` の絶対パス、`<kubeconfig>` はクラスタの kubeconfig パス（k3s は `/etc/rancher/k3s/k3s.yaml`）です。
 
 ```ini
 [Unit]
@@ -168,9 +150,9 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-`--address 127.0.0.1` なので、このホストの loopback でだけ受け付けます。コンソールは前段の TLS reverse proxy からだけ開くため、別のアドレスに変えたりファイアウォールで開いたりしません。worker 用の `/internal` はこの Service ではなく `werft-api-internal` の 3200 番にあり、この port-forward では届きません（v0.4.0 までのイメージは 3000 番にもあります）。ホストの 3000 番を別のプログラムが使っている場合は、先頭の `3000` と proxy の upstream を併せて変えます。
+`--address 127.0.0.1` は loopback のみにバインドし、ファイアウォールで公開しません。worker 用の `/internal` は `werft-api-internal` の 3200 番にあるためこの Service からは到達しません。ホストの 3000 番が使用中なら手前の `3000` と proxy の upstream を一緒に変更します。`Restart=always` は外さないでください（api Pod 入れ替え時に `error: lost connection to pod` を出して終了コード 0 で終わるため `Restart=on-failure` では再起動せず、再接続まで最低でも `RestartSec` の 5 秒かかります）。
 
-`Restart=always` は外しません。port-forward は api Pod 一つに接続します。アップグレードや再起動でその Pod がなくなると `error: lost connection to pod` を残して終了コード 0 で終わるため、`Restart=on-failure` では再起動しません。再接続までコンソールへのリクエストは失敗します。少なくとも `RestartSec` の 5 秒かかり、新しい api Pod の準備中はさらに長くなることがあります。`enable` した unit はホストを再起動した後も起動します。
+2. unit を有効化し、loopback の `/readyz` が `200` を返すことを確認します。
 
 ```bash
 sudo systemctl daemon-reload
@@ -182,12 +164,11 @@ done
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/readyz
 ```
 
-200 が返れば port-forward は api に届いています。その前の TLS reverse proxy は、[アクセス経路の公開入口](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)の節にあるコンソール入口の `server` ブロックを upstream `127.0.0.1:3000` のまま使います。proxy は `/internal` とその下のパスを api に渡さずに拒否し、ブラウザが送った `Host` をそのまま渡し、SSE の buffering を切ります。手順 3 の `CONSOLE_ORIGIN` はこの proxy の https origin です。
+3. 前面の TLS reverse proxy には [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)のコンソール入口 `server` ブロックを upstream `127.0.0.1:3000` として適用します。proxy は `/internal` を拒否し、`Host` ヘッダーを保持して SSE buffering を無効化します。手順 3 の `CONSOLE_ORIGIN` にはこの proxy の https origin を設定します。なお ALB・他 controller・独自 proxy のいずれでも、パスにバックスラッシュ（`\`）や `%5C` を含むリクエストは前面で `400` として遮断します（Bun が生のバックスラッシュを `/` に変換するため `/x/..\internal/x` が `/internal/x` へ到達し得るためです）。
 
-パスにバックスラッシュ（`\`）や `%5C` を含むリクエストは、前段で 400 で拒否します。chart の ALB Ingress を使う場合も、別の controller や自分で置いた proxy を使う場合も同じです。api の Bun は生のバックスラッシュを `/` に変えてからルーティングするため、`/x/..\internal/x` が `/internal/x` に届くことがあります。ALB でも規則で塞ぎます。
+## 確認 [#확인]
 
-<a id="확인" />
-## 確認
+1. クラスタ内の api 準備状態（`/readyz` の本文と `200`、`/docs` の `200`）を確認します。30 回以内に ready にならなければスクリプト自身が起動した port-forward の PID を停止して失敗で終了します。
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -210,41 +191,32 @@ else
 fi
 ```
 
-ready の本文と 200、docs 200 を確認します。30 回以内に ready にならなければ、このシェルが起動した port-forward の PID を終了し、失敗として記録します。実際の利用者経路では[アクセス経路の検査](/run-server/self-hosting/access)も実行します。この確認は空の環境の準備状態であり、worker 実行・checkpoint 復元を証明しません。
+この確認は空の設置の準備状態のみを対象とし、worker 実行や checkpoint 復元は別途確認します。実運用経路では [利用者アクセス経路の構成](/run-server/self-hosting/access)の確認も実施します。
 
-手順 5 のコンソール経路は proxy のアドレスで確認します。`/readyz` は 200、`/internal/x` は proxy が拒否した応答でなければなりません。`application/json` の応答が来たら api が答えたもので、proxy が `/internal` を渡しています。エンコードしたパスと dot segment のパスは[アクセス経路](/run-server/self-hosting/access)の確認に従います。
+2. 手順 5 のコンソール proxy で `/readyz` が `200`、`/internal/x` が proxy で拒否されることを確認します（`application/json` が返れば api へ届いているため proxy 規則を修正します）。エンコード済みパスや dot segment の検査は [利用者アクセス経路の構成](/run-server/self-hosting/access)に従います。
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-<a id="자주-막히는-곳" />
-## よくある問題
+## よくある問題 [#자주-막히는-곳]
 
-初日は設置直後、1 時間後、業務終了前に `kubectl -n werft get job,deploy,pods,pvc` と api・scheduler・reconciler のログ、各 `--health`、ディスク・inode・PVC の空き容量を確認します。バックアップ失敗通知、checkpoint GC 日程、key 廃止時の連絡先、provider 費用上限を点検します。release と namespace が例と違えば、すべてのコマンドを当該環境の値へ変更します。
+- **初日の点検項目**: 設置直後・1 時間後・終業前に `kubectl -n werft get job,deploy,pods,pvc`、api・scheduler・reconciler のログ、各 `--health`、ディスク・inode・PVC の空き容量を確認し、バックアップ失敗通知・checkpoint GC スケジュール・key 失効連絡経路・provider 費用上限も点検します（release・namespace が例と異なる場合は実際の名前に合わせます）。
+- **Pod・Job の失敗と CNI 隔離**: Pod と Job のログから Secret キー不足、不正な `installationId`、S3 保護設定エラー、image pull 失敗を切り分けます。NetworkPolicy を強制しない CNI には worker 隔離がなく、fixture chart の render 成功は公開 chart 設置の成功と異なります。
+- **egress トークンが繰り返し失効する（`Egress token revoked: its source address changed`、`revoke_egress_token`）**: worker は chart が作った ClusterIP Service のみを通じて egress proxy に接続させます。proxy は attempt のトークンを worker 開始時の送信元アドレスに紐づけ、別アドレスから来ると失効させます。NodePort や LoadBalancer で proxy を公開する際に `externalTrafficPolicy` が `Cluster` だと SNAT で送信元アドレスが変わり、正常な worker のトークンも失効してその attempt が終わるまで [許可アドレス](/agents/network-access)が開かなくなるため、`externalTrafficPolicy: Local` のみを使います。デュアルスタック Service を名前で呼ぶとアドレスファミリが揺れることがありますが、Werft は worker Pod 作成時に proxy 名を単一の ClusterIP に解決して `hostAliases` に書くため既定設置では起きません。
+- **ノード再起動後の api 準備遅延**: api は起動時に object store と PostgreSQL の応答を最大 90 秒間リトライし、`Waiting for the object store before starting` または `Waiting for the database before starting` を記録します。90 秒以内に応答がなければ `Refusing to start` で終了し Kubernetes が再起動します。この間 `kubectl rollout status` は再起動前の状態を見て成功で終わることがあるため、[確認](#확인)ブロックで `/readyz` を直接確認し、30 回以内に ready にならなければ数分後に再実行しながら `kubectl -n werft get pods`（`RESTARTS` 含む）と `kubectl -n werft logs deploy/werft-api` を確認します。
+- **手順 5 のコンソール接続断**: `sudo journalctl -u werft-console.service` でログを確認します。`lost connection to pod` のあとに `Forwarding from 127.0.0.1:3000` が再び出ていれば新しい api Pod に再接続されています。
 
-NetworkPolicy を強制しない CNI では worker は隔離されません。Secret key の欠落、不正な installationId、S3 保護設定エラー、image pull 失敗を Pod・Job ログで切り分けます。fixture chart の render 成功と公開 chart の設置成功は異なります。
+## 元に戻す [#되돌리기]
 
-worker が egress proxy に届く道は、chart が作るクラスタ内 Service(ClusterIP)だけにします。proxy は attempt のトークンを、worker が開始時に送った送信元アドレス(古い worker では、そのトークンで最初に問い合わせた送信元アドレス)に結び付け、別のアドレスから同じトークンが来るとトークンを取り消します。そのため proxy を NodePort や LoadBalancer のアドレスで公開して worker をそこへ届かせるなら、`externalTrafficPolicy: Local` のときだけにします。`Cluster` ではノードが送信元アドレスを書き換える SNAT の道になります。接続がどの replica に届くかによって proxy はノードのアドレスかノードの Pod ネットワークのアドレスを見るため、正常な worker のトークンも取り消され、その attempt が終わるまで[許可アドレス](/agents/network-access)は開きません。api ログの `Egress token revoked: its source address changed` の行と、セッションの `revoke_egress_token` receipt がその印です。IPv4・IPv6 の両方を持つデュアルスタック Service を名前で呼ぶ道も、接続ごとに family が分かれて同じことが起きますが、Werft は worker Pod を作るときに proxy の名前を ClusterIP 一つに解決してその Pod の `hostAliases` に書くため、既定の設置はこの道を通りません。
+前の revision へ自動 rollback はしません。初回設置が失敗した場合は該当 namespace のリソースを確認したうえで [Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes)に従い、PVC と bucket の未回収 checkpoint は保持します。手順 5 の port-forward は `sudo systemctl disable --now werft-console.service` で停止して unit ファイルを削除します。
 
-ノードを再起動したあと、api の準備には時間がかかることがあります。api は起動時に object store と PostgreSQL が応答するまで最大 90 秒間再試行し、待っているあいだ `Waiting for the object store before starting` または `Waiting for the database before starting` をログに残します。90 秒以内に応答がなければ `Refusing to start` で始まる行を残して終了し、Kubernetes が起動し直します。そのあいだ `kubectl rollout status` は再起動前の状態を見て成功で終わることがあります。準備状態は[確認](#확인)のブロックで `/readyz` を直接見ます。30 回以内に準備できなければ数分後に再実行し、`kubectl -n werft get pods` で api Pod の状態と `RESTARTS` を、`kubectl -n werft logs deploy/werft-api` でログを併せて確認します。
+## 次に読む [#다음에-읽을-곳]
 
-手順 5 のコンソールが切れたら、`sudo journalctl -u werft-console.service` で port-forward のログを見ます。`lost connection to pod` の後に `Forwarding from 127.0.0.1:3000` が再び出ていれば、新しい api Pod に接続し直しています。
+[アクセス経路](/run-server/self-hosting/access) → [最初の admin と key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン更新は [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
 
-<a id="되돌리기" />
-## 元に戻す
-
-以前の revision に自動 rollback しません。初回設置の失敗は、この namespace のリソースを確認してから[削除](/run-server/self-hosting/remove-kubernetes)に従います。PVC と bucket の未回収 checkpoint は保持します。 手順 5 の port-forward は `sudo systemctl disable --now werft-console.service` で止め、unit ファイルを削除します。
-
-<a id="다음에-읽을-곳" />
-## 次に読む
-
-[アクセス経路](/run-server/self-hosting/access) → [最初の admin と key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン変更は [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
-
-
-## 以前の URL [#이전-주소-안내]
-
+## 以前の URL 案内 [#이전-주소-안내]
 
 <details>
 <summary>以前の節から現在の文書を探す</summary>

@@ -2889,8 +2889,15 @@
     {
       "idx": 507,
       "version": "7",
-      "when": 1797155829153,
-      "tag": "0507_session_release_unapplied",
+      "when": 1797155094179,
+      "tag": "0507_judgment_tallies_unlistened_count",
+      "breakpoints": true
+    },
+    {
+      "idx": 508,
+      "version": "7",
+      "when": 1797176043996,
+      "tag": "0508_session_release_unapplied",
       "breakpoints": true
     }
   ]

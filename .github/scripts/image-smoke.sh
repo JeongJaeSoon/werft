@@ -308,7 +308,7 @@ case "$app" in
     # THIRD_PARTY_NOTICES: the reportlab wheel's all-rights-reserved fonts are not shipped.
     docker run --rm "$image" sh -c 'cd /usr/local/lib/python3.13/dist-packages/reportlab/fonts && test "$(echo *.pfb)" = "DarkGardenMK.pfb callig15.pfb"'
     # a commit in a fresh repository needs no identity of its own
-    # and carries the one the site page operate/images-and-supply-chain names.
+    # and carries the one the site page explanation/isolation names.
     ident="$(docker run --rm "$image" sh -c 'cd "$(mktemp -d)" && git init -q && git commit -q --allow-empty -m smoke && git log -1 --format="%an <%ae>|%cn <%ce>"')"
     echo "default commit identity: $ident"
     expected="Werft <noreply@werft.invalid>"

@@ -2,6 +2,7 @@ import type { SessionEventPayload } from "@werft-ai/contracts";
 import {
   formatTraceparent,
   parseTraceparent,
+  SPAN_ATTRIBUTES,
   SPAN_NAMES,
   type Span,
   type SpanContext,
@@ -110,7 +111,8 @@ export interface TurnStart {
   /**
    * Epoch milliseconds, both stamped by the database's clock: when the input
    * was queued and when it was first handed out. Absent from an older control
-   * host and on a redelivery; then no queue wait is drawn.
+   * host and on a redelivery; then no queue wait is drawn and the turn starts
+   * when this worker begins it.
    */
   readonly queued?: { readonly at: number; readonly until: number };
 }
@@ -177,15 +179,25 @@ export class SpanEmitter {
         : parseTraceparent(start.traceContext);
     if (queued !== undefined) links.push(queued);
     if (this.previousTurn !== undefined) links.push(this.previousTurn);
+    const wait =
+      start.queued !== undefined && start.queued.until >= start.queued.at
+        ? start.queued
+        : undefined;
+    const begun = now();
 
+    // The bar runs from when the person sent the input. Its start is on the
+    // database clock, which may run ahead of this host's: never past now.
     const root = this.options.tracer.startSpan(SPAN_NAMES.turn, {
       parent: "root",
       traceId,
       links,
-      startTime: now(),
+      startTime: wait === undefined ? begun : Math.min(wait.at, begun),
       attributes: {
         "werft.attempt_id": this.options.scope.attemptId,
         "werft.turn_id": turnNumber,
+        ...(wait === undefined
+          ? {}
+          : { [SPAN_ATTRIBUTES.turnQueueWaitMs]: wait.until - wait.at }),
         ...(start.checkpointRevision == null
           ? {}
           : { "werft.checkpoint_revision": start.checkpointRevision }),

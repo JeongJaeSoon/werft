@@ -16787,6 +16787,8 @@ export interface components {
                     reason: "not_for_agent" | "human_conversation" | "already_handled" | "out_of_scope" | "needs_agent" | "unclear" | "invalid_target" | "budget_refused" | "concurrency_limited" | "rate_limited" | "input_too_large" | "no_active_release" | "model_unavailable" | "timed_out" | "unreachable" | "provider_error" | "malformed";
                     count: number;
                 }[];
+                /** @default 0 */
+                unlistened_dropped: number;
             }[];
             recent: {
                 /** Format: uuid */
