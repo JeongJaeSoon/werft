@@ -293,12 +293,8 @@ export function createSessionService(deps: {
         | "approved_at"
       >
     >;
-    // The active release of the agent the release belongs to; null when no
-    // such release or no active one.
-    activeReleaseOf(
-      workspaceId: string,
-      releaseId: string,
-    ): Promise<string | null>;
+    // The active release of the release's agent, or null.
+    activeReleaseOf(workspaceId: string, id: string): Promise<string | null>;
     // Why a new session cannot run the release (paused or archived agent,
     // release never approved), or null.
     notRunnableReason(
@@ -490,7 +486,9 @@ export function createSessionService(deps: {
   ): Promise<
     | {
         hidden: false;
-        release: Awaited<ReturnType<typeof resolveRelease>>;
+        release: Awaited<
+          ReturnType<NonNullable<typeof deps.releases>["resolveRelease"]>
+        >;
       }
     | { hidden: true; agentId: string; releaseId: string }
   > {
@@ -516,30 +514,16 @@ export function createSessionService(deps: {
         releaseId: body.agent_release_id,
       };
     }
-    return { hidden: false, release: await resolveRelease(actor, body) };
-  }
-
-  async function resolveRelease(actor: Caller, body: CreateSessionRequest) {
-    if (!deps.releases) {
-      throw new SessionServiceError(
-        "UNSUPPORTED_CAPABILITY",
-        "This deployment does not pin sessions to agent releases",
-      );
-    }
-    // A key from before workspaces has no agents to name.
-    if ((actor.subject.principal?.workspace_id ?? null) === null) {
-      throw NOT_FOUND();
-    }
-    // `agent_release_id` names the agent; a session runs the agent's settings
-    // as they are now, a preview alone the release it names.
-    const releaseId =
+    // The release sent names the agent; only a preview runs it as named.
+    const id =
       body.preview === true
         ? body.agent_release_id
         : ((await deps.releases.activeReleaseOf(
             actor.ownerId,
             body.agent_release_id,
           )) ?? body.agent_release_id);
-    return deps.releases.resolveRelease(actor.ownerId, releaseId);
+    const release = await deps.releases.resolveRelease(actor.ownerId, id);
+    return { hidden: false, release };
   }
 
   function signedInPerson(actor: Caller): boolean {
