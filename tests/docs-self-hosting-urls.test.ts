@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { type Move, moves } from "../apps/docs/src/lib/redirects";
 import guideTargets from "./fixtures/self-hosting-guide-targets.json";
 import pages from "./fixtures/self-hosting-pages.json";
 import baseline from "./fixtures/self-hosting-public-urls.json";
@@ -126,6 +127,28 @@ function previousRouteProblems(
   });
 }
 
+/** A removed page keeps its fragments through its apps/docs/redirects.json entry. */
+function movedRouteProblems(move: Move, old: (typeof baseline.pages)[number]) {
+  const routes = (
+    guideTargets as Record<string, Record<string, string | null>>
+  )[old.page];
+  return old.fragments.filter((id) => {
+    const expected = routes?.[id];
+    return (
+      !expected ||
+      move.anchors[id] !== expected ||
+      !targetExists(expected, `${prefix}/${old.page}`, old.locale)
+    );
+  });
+}
+
+function pageFileExists(path: string) {
+  return (
+    existsSync(join(root, `${path}.mdx`)) ||
+    existsSync(join(root, path, "index.mdx"))
+  );
+}
+
 // This fixture predates the rewrite. It is deliberately not regenerated from
 // the new pages: doing so would make deleted public fragments invisible.
 describe("self-hosting public URL contract", () => {
@@ -138,33 +161,84 @@ describe("self-hosting public URL contract", () => {
 
   test("deleting an actual guide link breaks its previous routes", () => {
     const old = baseline.pages.find(
-      (page) => page.locale === "ko" && page.page === "operate/metrics",
+      (page) => page.locale === "ko" && page.page === "kubernetes",
     );
     expect(old).toBeDefined();
     if (!old) return;
-    const text = readPage(`${prefix}/operate/metrics`, "ko");
-    const mutated = text.replace(/\[Kubernetes 지표 수집\]\([^\n)]+\)/, "");
+    const text = readPage(`${prefix}/kubernetes`, "ko");
+    const mutated = text.replace(/\[저장소와 상한\]\([^\n)]+\)/, "");
     expect(mutated).not.toBe(text);
     expect(previousRouteProblems(mutated, old)).not.toEqual([]);
   });
 
   test("sending an actual guide to the wrong existing page breaks its previous routes", () => {
     const old = baseline.pages.find(
-      (page) => page.locale === "ko" && page.page === "operate/metrics",
+      (page) => page.locale === "ko" && page.page === "kubernetes",
     );
     expect(old).toBeDefined();
     if (!old) return;
-    const text = readPage(`${prefix}/operate/metrics`, "ko");
+    const text = readPage(`${prefix}/kubernetes`, "ko");
     const mutated = text.replace(
-      /\[Kubernetes 지표 수집\]\([^\n)]+\)/,
-      "[지표 수집](/run-server/self-hosting/reference/storage#계약)",
+      /\[저장소와 상한\]\([^\n)]+\)/,
+      "[저장소와 상한](/run-server/self-hosting/reference/metrics#계약)",
     );
     expect(mutated).not.toBe(text);
     expect(previousRouteProblems(mutated, old)).not.toEqual([]);
   });
+
+  const metrics = `${prefix}/operate/metrics`;
+  const oldMetrics = baseline.pages.find(
+    (page) => page.locale === "ko" && page.page === "operate/metrics",
+  );
+
+  test("dropping or misrouting a redirect anchor breaks its previous routes", () => {
+    const move = moves.get(`/${metrics}`);
+    expect(move).toBeDefined();
+    expect(oldMetrics).toBeDefined();
+    if (!move || !oldMetrics) return;
+    const id = oldMetrics.fragments[0] ?? "";
+    const { [id]: _dropped, ...rest } = move.anchors;
+    expect(movedRouteProblems({ ...move, anchors: rest }, oldMetrics)).toEqual([
+      id,
+    ]);
+    expect(
+      movedRouteProblems(
+        {
+          ...move,
+          anchors: {
+            ...move.anchors,
+            [id]: "/run-server/self-hosting/reference/storage#계약",
+          },
+        },
+        oldMetrics,
+      ),
+    ).toEqual([id]);
+  });
+
+  test("every redirect leaves a removed path for real pages and fragments", () => {
+    const broken: string[] = [];
+    for (const [from, move] of moves) {
+      const path = from.slice(1);
+      if (pageFileExists(path)) broken.push(`${from} is still a page`);
+      for (const target of [move.to, ...Object.values(move.anchors)]) {
+        for (const locale of ["ko", "en", "ja"]) {
+          if (!target.startsWith("/") || !targetExists(target, path, locale))
+            broken.push(`${locale}${from} -> ${target}`);
+        }
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
   for (const old of baseline.pages) {
     const path = `${prefix}${old.page ? `/${old.page}` : "/index"}`;
     test(`${old.locale}/${old.page}: previous public fragments survive`, () => {
+      const move = moves.get(`/${path}`);
+      if (move) {
+        expect(pageFileExists(path)).toBe(false);
+        expect(movedRouteProblems(move, old)).toEqual([]);
+        return;
+      }
       const { ids } = inspect(readPage(path, old.locale));
       expect(previousRouteProblems(readPage(path, old.locale), old)).toEqual(
         [],

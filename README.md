@@ -8,7 +8,7 @@ Werft는 회사가 AI 에이전트를 만들고 자기 인프라에서 돌리는
 
 | 하려는 일 | 문서 |
 | --- | --- |
-| 서버를 설치하고 올린다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/), [업그레이드](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade/) |
+| 서버를 설치하고 올린다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/), [업그레이드](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-kubernetes/) |
 | 게시된 이미지·Helm chart·SDK 주소와 버전을 찾는다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/)의 게시 패키지 |
 | SDK로 세션을 다룬다 | [SDK 설치](https://jeongjaesoon.github.io/werft/ko/getting-started/install/), [SDK 동작 상세](https://jeongjaesoon.github.io/werft/ko/sdk/) |
 | HTTP API를 부른다 | [API 유즈케이스 가이드](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/) |

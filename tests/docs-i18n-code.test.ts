@@ -104,27 +104,6 @@ describe("translated pages keep the Korean code blocks", () => {
     }
   });
 
-  test("old guide pages use Korean fallback too", () => {
-    for (const file of new Bun.Glob(
-      "run-server/self-hosting/operate/*.mdx",
-    ).scanSync(docsRoot)) {
-      if (
-        /\.(en|ja)\.mdx$|\/(session-data-flow|monitoring-datadog)\.mdx$/.test(
-          file,
-        )
-      )
-        continue;
-      expect(fencedBlocks(readFileSync(join(docsRoot, file), "utf8"))).toEqual(
-        [],
-      );
-      for (const locale of ["en", "ja"]) {
-        expect(
-          existsSync(join(docsRoot, file.replace(/\.mdx$/, `.${locale}.mdx`))),
-        ).toBe(false);
-      }
-    }
-  });
-
   test("the extractor rejects fences it cannot compare", () => {
     expect(() => fencedBlocks("~~~sh\necho a\n~~~\n")).toThrow();
     expect(() => fencedBlocks("   ```sh\necho a\n   ```\n")).toThrow();

@@ -15,6 +15,7 @@ const cache = new Map<
     links: string[];
     guides: Record<string, string>;
     headings: Set<string>;
+    move: { to: string; anchors: Record<string, string> } | undefined;
   }
 >();
 
@@ -45,9 +46,24 @@ function inspect(path: string) {
       pending = [];
     }
   }
-  const result = { html, ids, links, guides, headings };
+  // A page apps/docs/redirects.json removed: its script carries where each old fragment goes.
+  const moved = html.match(/const \{ to, anchors \} = (\{.*?\});\n/)?.[1];
+  const move = moved
+    ? (JSON.parse(moved) as { to: string; anchors: Record<string, string> })
+    : undefined;
+  const result = { html, ids, links, guides, headings, move };
   cache.set(file, result);
   return result;
+}
+
+/** Where a moved page sends `#id`: its own target, else `to` with the fragment kept. */
+function movedHref(
+  move: { to: string; anchors: Record<string, string> },
+  id: string,
+) {
+  return (
+    move.anchors[id] ?? (move.to.includes("#") ? move.to : `${move.to}#${id}`)
+  );
 }
 
 let fragments = 0;
@@ -67,6 +83,21 @@ for (const old of baseline.pages) {
     const routes = (
       guideTargets as Record<string, Record<string, string | null>>
     )[old.page || "index"];
+    if (page.move) {
+      for (const id of old.fragments) {
+        fragments++;
+        const expected = routes?.[id];
+        const expectedExport = `/werft/${old.locale}${expected}`;
+        const got = page.move.anchors[id];
+        if (!expected || !got || routeKey(got) !== routeKey(expectedExport))
+          failures.push(
+            `${path}#${id}: redirect must lead to ${expectedExport}, got ${got}`,
+          );
+        else page.links.push(got);
+      }
+      page.links.push(page.move.to);
+      continue;
+    }
     const translated = Object.values(destinations).some(
       (entry) =>
         entry.paths.includes(
@@ -140,11 +171,23 @@ for (const [file, page] of cache) {
       failures.push(`${current} -> ${href}: missing output`);
       continue;
     }
-    if (
-      url.hash &&
-      existsSync(html) &&
-      !inspect(pathname).ids.has(decodeURIComponent(url.hash.slice(1)))
-    ) {
+    if (!url.hash || !existsSync(html)) continue;
+    const id = decodeURIComponent(url.hash.slice(1));
+    const { ids, move } = inspect(pathname);
+    if (move) {
+      const next = new URL(movedHref(move, id), "https://docs.invalid");
+      const nextPath = decodeURIComponent(next.pathname)
+        .replace(/^\/werft\//, "")
+        .replace(/\/$/, "");
+      if (
+        !existsSync(join(output, nextPath, "index.html")) ||
+        (next.hash &&
+          !inspect(nextPath).ids.has(decodeURIComponent(next.hash.slice(1))))
+      )
+        failures.push(
+          `${current} -> ${href}: redirect reaches no output fragment`,
+        );
+    } else if (!ids.has(id)) {
       failures.push(`${current} -> ${href}: missing output fragment`);
     }
   }
