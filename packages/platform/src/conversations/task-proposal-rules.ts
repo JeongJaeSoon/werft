@@ -49,19 +49,24 @@ export function taskProposalExpired(input: {
 }
 
 /**
- * What came of a proposal, as its record shows now: `expired`; started, and
- * the task it started closed `completed` or `failed`, or else `started` (a
- * task cancelled or abandoned has no result of its own). None while open or
- * once withdrawn. Never `ignored`: nothing records it apart from expiry.
+ * What came of a proposal, as its record shows now: expired with no person's
+ * post in its thread, `ignored`, else `expired`; started, and the task it
+ * started closed `completed` or `failed`, or else `started` (a task cancelled
+ * or abandoned has no result of its own). None while open or once withdrawn.
  */
 export function taskProposalResult(input: {
   state: TaskProposalState;
   /** The started task's, once it closed; null with no task known. */
   taskClosedReason: TaskClosedReason | null;
+  /**
+   * No person wrote in its thread while it was open. False on a proposal
+   * opened before replies were recorded: its replies are not known.
+   */
+  unanswered: boolean;
 }): TaskProposalView["result"] {
   switch (input.state) {
     case "expired":
-      return "expired";
+      return input.unanswered ? "ignored" : "expired";
     case "started":
       return input.taskClosedReason === "completed" ||
         input.taskClosedReason === "failed"
@@ -79,6 +84,8 @@ export type StoredTaskProposal = {
   state: TaskProposalState | null;
   /** The started task's, once it closed. */
   taskClosedReason: TaskClosedReason | null;
+  /** As `taskProposalResult` reads it; false with no row. */
+  unanswered: boolean;
 };
 
 /** The console's view of a stored proposal: its result read off its row. */
@@ -92,6 +99,7 @@ export function taskProposalView(stored: StoredTaskProposal): TaskProposalView {
         : taskProposalResult({
             state: stored.state,
             taskClosedReason: stored.taskClosedReason,
+            unanswered: stored.unanswered,
           }),
   };
 }

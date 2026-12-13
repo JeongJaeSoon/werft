@@ -15,7 +15,6 @@
     "p95": 0.96,
     "sigma": 0.55
   },
-  "timed_park": false,
   "window": [60, 3600],
   "overflow": null,
   "people_demand_pct": 50,

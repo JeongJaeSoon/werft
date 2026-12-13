@@ -1,4 +1,5 @@
 import {
+  countUserVariables,
   listSlotHoldingWorkerSessions,
   listUnreleasedLaunchImages,
   listUpgradeSessions,
@@ -51,7 +52,10 @@ const UPGRADE_CHECK_EXIT = {
  * `helm rollback`): reads every session holding an uncollected checkpoint,
  * and every one not closed with the engine its runtime kind runs on, and
  * prints one JSON line saying whether the target release's worker images
- * leave any of them with nothing to resume on. It also reads the session of
+ * leave any of them with nothing to resume on. Beside the verdict it says how
+ * many user variables are registered and how many sessions not closed hold a
+ * copied value (`userVariables`, left out when both are none): the release
+ * that retires user variables stops using them. It also reads the session of
  * every worker holding a slot, and lists them when the target gives workers
  * another gateway address than the deployed scheduler does: those workers
  * end with the upgrade.
@@ -86,6 +90,7 @@ export async function runUpgradeCheck(input: {
   listSessions?: (databaseUrl: string) => Promise<readonly UpgradeSession[]>;
   listWriters?: (databaseUrl: string) => Promise<readonly UpgradeImage[]>;
   listWorkers?: (databaseUrl: string) => Promise<readonly string[]>;
+  countUserVariables?: (databaseUrl: string) => Promise<UserVariableCounts>;
   databaseUnused?: (databaseUrl: string) => Promise<boolean>;
   write?: (line: string) => void;
 }): Promise<number> {
@@ -108,8 +113,9 @@ export async function runUpgradeCheck(input: {
     );
     return UPGRADE_CHECK_EXIT.check_failed;
   };
+  let notice: ReturnType<typeof userVariablesNotice> = {};
   const report = (assessment: UpgradeAssessment) => {
-    write(JSON.stringify({ ...base, ...assessment }));
+    write(JSON.stringify({ ...base, ...assessment, ...notice }));
     return UPGRADE_CHECK_EXIT[assessment.verdict];
   };
 
@@ -168,6 +174,16 @@ export async function runUpgradeCheck(input: {
     return failed((error as Error).message);
   }
 
+  try {
+    notice = userVariablesNotice(
+      await (input.countUserVariables ?? countVariables(input.logger))(
+        settings.databaseUrl,
+      ),
+    );
+  } catch (error) {
+    return failed(`could not count user variables: ${causeOf(error)}`);
+  }
+
   let sessions: readonly UpgradeSession[];
   let writers: readonly UpgradeImage[];
   let workers: UpgradeWorkers;
@@ -205,6 +221,28 @@ export async function runUpgradeCheck(input: {
           approved: settings.approved,
         }),
   );
+}
+
+type UserVariableCounts = Awaited<ReturnType<typeof countUserVariables>>;
+
+// User variables are retired: this release no longer uses what the deployed
+// one registered. Said beside the verdict and never part of it, as counts
+// only, with no name and no value.
+function userVariablesNotice(counts: UserVariableCounts) {
+  if (counts.registered === 0 && counts.openSessionsWithValues === 0) return {};
+  return {
+    userVariables: {
+      ...counts,
+      notice: `User variables are retired: every session starts without them, so the ${counts.registered} registered variable(s) are no longer used. The ${counts.openSessionsWithValues} session(s) not closed that hold a copied value start without it too; the copy is cleared when they close. Note down any value still needed before upgrading; a later release deletes them.`,
+    },
+  };
+}
+
+function countVariables(logger: StructuredLogger) {
+  return (databaseUrl: string) =>
+    withJobDatabase("upgrade-check", databaseUrl, logger, ({ db }) =>
+      countUserVariables(db),
+    );
 }
 
 // The same address spelled two ways is one address. Not quoted: a value that

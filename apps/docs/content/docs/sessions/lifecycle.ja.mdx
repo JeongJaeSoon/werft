@@ -112,9 +112,9 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 
 `queued`・`running`・`needs_input` は進行中、`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown` は終了した状態である。`completed` はエンジンがターンを正常に終了したという意味であり、依頼した作業をすべて終えたという意味ではない。作業が終わったかどうかは、イベントの `assistant`・`tool_result` を読んで判断する。イベントの `result` も完了の判定ではない。
 
-ターンを実行していた worker が lease を失って自分で終了すると、そのターンは `failed` で終わり、`terminal_reason` は `worker_ownership_lost` になる。その入力の受付は `WORKER_OWNERSHIP_LOST` で失敗する。セッション自体は失敗にならない。`idle` に戻って次のメッセージを受け付け、次の worker が最後の checkpoint から続ける。途切れたターンが自動でやり直されることはない。最後の checkpoint より後にそのターンが行ったことは残っている場合があるので確認する。Web のセッション画面はそのセッションを「中断」と表示し、そのターンが終わった位置に案内と「続きから進める」ボタンを置く。セッションが Slack スレッドとつながっていれば、そのスレッドにも同じ案内とボタンが投稿される。Web と Slack のどちらで何度押しても、途切れたターンの入力で新しいターンが一つだけキューに入る（API は `POST /v1/sessions/{id}/turns/{turn_id}/continue`）。途切れたターンの後に別のターンがすでにあれば（新しいメッセージ、または途切れる前から待っていたメッセージ）、そのターンが続きを引き継ぐのでボタンは消え、API は `409 CONTROL_SUPERSEDED` で答える。途切れたターンの入力は最後の checkpoint より後のことなので、続きを引き継ぐそのターンは worker に渡るとき、前の依頼が途中で途切れたという一行と途切れたターンの入力を自分の入力の前に付けて受け取る。画面と API の `message` は送ったままで、そのターンの `prepended_turn_id` が前に付けたターンを指す。渡し直しても二度は付かない。途切れたターンの原文が削除されていれば付けず、「続きから進める」でできたターンは途切れたターンの入力そのままで動くので付けない。worker がそれ以外の理由で消えたターンは `outcome_unknown` になり、セッションは `recovery_required` に移る。
+ターンを実行していた worker が lease を失って自分で終了すると、そのターンは `failed` で終わり、`terminal_reason` は `worker_ownership_lost` になる。その入力の受付は `WORKER_OWNERSHIP_LOST` で失敗する。セッション自体は失敗にならない。`idle` に戻って次のメッセージを受け付け、次の worker が最後の checkpoint から続ける。途切れたターンが自動でやり直されることはない。最後の checkpoint より後にそのターンが行ったことは残っている場合があるので確認する。Web のセッション画面はそのセッションを「中断」と表示し、そのターンが終わった位置に案内と「続きから進める」ボタンを置く。セッションが Slack スレッドとつながっていれば、そのスレッドにも同じ案内とボタンが投稿される。Web と Slack のどちらで何度押しても、途切れたターンの入力で新しいターンが一つだけキューに入る（API は `POST /v1/sessions/{id}/turns/{turn_id}/continue`）。途切れたターンの後に別のターンがすでにあれば（新しいメッセージ、または途切れる前から待っていたメッセージ）、そのターンが続きを引き継ぐのでボタンは消え、API は `409 CONTROL_SUPERSEDED` で答える。途切れたターンの入力は最後の checkpoint より後のことなので、続きを引き継ぐそのターンは worker に渡るとき、前の依頼が途中で途切れたという一行と途切れたターンの入力を自分の入力の前に付けて受け取る。画面と API の `message` は送ったままで、そのターンの `prepended_turn_id` が前に付けたターンを指す。渡し直しても二度は付かない。途切れたターンの原文が削除されていれば付けず、「続きから進める」でできたターンは途切れたターンの入力そのままで動くので付けない。worker がそれ以外の理由で消えたターン（強制終了、メモリ不足、ノードの消失、期限を過ぎた入れ替え）も同じように終わる。`terminal_reason` だけが `worker_gone` になり、案内は理由を示さず「作業中のターンが途切れました。」と表示し、「続きから進める」ボタンの横に「最後の保存の後に行った作業は残っている場合があります。」を置く。人が求めた停止（terminate、close、実行権限の取り消し、そのターンへの interrupt）の途中で worker が消えたターンだけが `outcome_unknown` になり、セッションは `recovery_required` に移る。
 
-一つの turn が呼ぶツール呼び出しの数には上限があります（既定 500、サブエージェントの呼び出しを含む。設置の設定 `WORKER_MAX_TURN_TOOL_CALLS`）。上限を超える呼び出しが来ると worker はその turn だけを止め、turn は `failed` で終わり `terminal_reason` は `tool_call_limit` です。その入力の受付は `INTERNAL_ERROR`（message `tool_call_limit`）で失敗します。セッションの状態は他の失敗した turn と同じく `failed` と表示されますが、セッションは閉じずに次のメッセージを受け、次の turn は呼び出しを 0 から数えます。engine が猶予のうちに止まらなければ turn は `outcome_unknown` になり、セッションは復旧の判断（`recovery_required`）を待ちます。セッションが Slack スレッドとつながっていれば、そのスレッドにツールを呼びすぎてこのターンを止めたという一行が残ります。
+一つの turn が呼ぶツール呼び出しの数は数えません。長く動く turn は turn の時間が過ぎると次のツールの前で止まって続きを進め、何も出力せずに止まった turn は停止した turn の検知が終わらせます。以前のリリースの worker がツール呼び出しの数で止めた turn は `failed`、`terminal_reason` `tool_call_limit` のまま残り、これまでどおり表示されます。
 
 一つの turn がモデルの応答もツールの出力もないまま長く過ぎると（既定 30 分、設置の設定 `turn_stall_after_sec`）、worker はその turn だけを止めます。turn は `failed` で終わり `terminal_reason` は `turn_stalled` です。セッションは閉じずに次のメッセージを受けます。人の回答を待つ間と、入力がまだエンジンに届いていない間は数えません。ツールの出力はその呼び出しが終わるときに届くので、これより長くかかるツール呼び出し一つも止まった turn になります。まだストリーミング中のモデルの応答は断片が届くたびに活動として数えるので、長い思考や長い出力は止まった turn になりません。接続だけが開いて何も届かないモデルの要求は止まった turn になります。engine が猶予のうちに止まらなければ turn は `outcome_unknown` になります。セッションが Slack スレッドとつながっていれば、そのスレッドに長く進みがなかったためこのターンを止めたという一行が残ります。
 
@@ -253,7 +253,7 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01" -H "Authorization: Be
 
 エージェント別・ユーザー別に分けて見るには `group_by=agent` または `group_by=user` を加える。応答に `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が付き、グループの `session_count`・`cost_usd`・`run_seconds` を足すと上の合計と一致する。エージェントのないセッションと、人が作成していないキーが始めたセッションは `id` が null のグループになる。`name` はエージェント名かユーザーの表示名で、メールアドレスは載せない。`scope=me` では呼び出し元以外のユーザーの `name` は null になる。
 
-`GET /v1/limits?scope=me` はログインしたメンバーなら誰でも読める。セッション単位の上限(`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`)と、保存された値を見せるだけでどこにも適用しない `queued_input_limit_per_session` だけを返し、`usage` はない。この最後の欄は次のリリースでなくなる。API キーは 403 になる。
+`GET /v1/limits?scope=me` はログインしたメンバーなら誰でも読める。セッション単位の上限(`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`)だけを返し、`usage` はない。API キーは 403 になる。
 
 ```bash
 curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
@@ -272,7 +272,7 @@ Web コンソールのホームにある **前回の確認以降** の節は、�
 
 ## ブロックした宛先
 
-エージェントの接続を egress proxy が許可リストにないためにブロックすると、セッションの記録に「ブロックした宛先: api.example.com:443（許可リストにありません）」の行がブロックした時刻の位置に出る。残るのは host と port だけで、パスや送った内容は残らない。同じターンで同じ宛先を何度ブロックしても一行になる。実行の試行（attempt）一つにつき 50 件まで残る。この行はワークスペース管理者とそのエージェントの管理者にだけ見える。セッションを読めても、どちらでもなければ見えず、その人の画面はこの行を問い合わせもしない。読むたびに監査ログに残るので、動いているセッションではターンが終わるたびに読み直す。
+エージェントの接続を egress proxy が許可リストにないためにブロックすると、セッションの記録に「ブロックした宛先: api.example.com:443（許可リストにありません）」の行がブロックした時刻の位置に出る。残るのは host と port だけで、パスや送った内容は残らない。同じターンで同じ宛先を何度ブロックしても一行になる。同じ実行の試行（attempt）が同じ宛先を、先のブロックの応答から 5 秒以内にもう一度ブロックされた場合は、egress proxy がそのブロックを覚えていて問い合わせずに答えるため、別のターンでも行は別に残らない。実行の試行（attempt）一つにつき 50 件まで残る。この行はワークスペース管理者とそのエージェントの管理者にだけ見える。セッションを読めても、どちらでもなければ見えず、その人の画面はこの行を問い合わせもしない。読むたびに監査ログに残るので、動いているセッションではターンが終わるたびに読み直す。
 
 記録は試行が終わっても、運用者が実行を取り消しても残り、ほかの監査記録と同じく、ワークスペースの監査記録の保存期間（`audit_retention_days`、既定 90 日、30 日より短くしても 30 日）を過ぎると reconciler が消す。
 
@@ -282,4 +282,4 @@ Web コンソールのホームにある **前回の確認以降** の節は、�
 
 - [承認待ちと再開](/sessions/waiting-and-resume): `needs_input` への応答、pause と resume
 - [クローズ](/sessions/close): close、terminate、復旧判断
-- [使用量と上限](/usage-and-limits): チームの月間予算上限、実行の上限、予算で止まったとき
+- [使用量と上限](/usage-and-limits): チームの月間予算上限、実行の設定、予算で止まったとき

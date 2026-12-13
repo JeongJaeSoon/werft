@@ -77,13 +77,7 @@ function setup(
     unbound?: string[];
     contacts?: AgentContact[];
     /** What the acceptance finds: an earlier acceptance, or an unbind. */
-    accept?:
-      | "replayed"
-      | "credential_unbound"
-      | "unsupported"
-      | "variables_refused";
-    /** The names release rel-1's card declares; absent, the dep is left out. */
-    envNames?: string[];
+    accept?: "replayed" | "credential_unbound" | "unsupported";
     catalog?: SessionCatalogView;
     /** The runtime release rel-1's snapshot names; absent, 0.3.270. */
     releaseRuntime?: string;
@@ -174,14 +168,6 @@ function setup(
             options.github === undefined ? {} : { github: options.github },
         };
       },
-      ...(options.envNames === undefined
-        ? {}
-        : {
-            envNames: async (workspaceId: string, releaseId: string) =>
-              workspaceId === WORKSPACE && releaseId === "rel-1"
-                ? (options.envNames ?? [])
-                : [],
-          }),
     },
     inputs: {
       async acceptInputAtomic(
@@ -199,13 +185,6 @@ function setup(
           (input.credentialsUnbound && options.accept !== "replayed")
         ) {
           return { outcome: "credential_unbound", receiptId: RECEIPT };
-        }
-        if (options.accept === "variables_refused") {
-          return {
-            outcome: "variables_refused",
-            reason: "unresolved",
-            receiptId: RECEIPT,
-          };
         }
         return {
           outcome: options.accept ?? "accepted",
@@ -263,7 +242,6 @@ function setup(
       ? {}
       : { launchable: options.launchable }),
     limits: options.limits ?? {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,
@@ -575,6 +553,30 @@ describe("a session pinned to an agent release", () => {
     await create({ model: "claude-fable-5-1" });
     expect(accepted[2]).toMatchObject({ repository: null });
     expect(accepted[2]?.model).toBeUndefined();
+  });
+
+  test("is accepted as unbilled by its own model's word: the one model the connection sets to none, not the others", async () => {
+    const { service, caller, accepted } = setup({
+      catalog: testCatalog({
+        connections: {
+          "conn-1": testConnection({
+            models: ["claude-opus-5-5", "claude-haiku-5-5"],
+            billingOverrides: { "claude-haiku-5-5": "none" },
+          }),
+        },
+        repositories: { app: APP },
+      }),
+    });
+    for (const model of ["claude-haiku-5-5", "claude-opus-5-5"]) {
+      await service.createSession(caller, {
+        idempotencyKey: `k-${model}`,
+        body: { ...body, model },
+      });
+    }
+    expect(accepted.map(({ model, unmetered }) => [model, unmetered])).toEqual([
+      ["claude-haiku-5-5", true],
+      ["claude-opus-5-5", false],
+    ]);
   });
 
   test("a new session says which model left the list, whether the request or the release named it", async () => {
@@ -1411,63 +1413,4 @@ describe("a session recorded on the example git host", () => {
       expect(attention).toBeNull();
     },
   );
-});
-
-describe("a session pinned to a release whose card declares variables", () => {
-  const pinned = { ...body, agent_release_id: "rel-1" };
-
-  test("the acceptance is handed the declared names", async () => {
-    const { service, caller, accepted } = setup({
-      envNames: ["REGION", "TEAM"],
-    });
-    await service.createSession(caller, { idempotencyKey: "k", body: pinned });
-    expect(accepted[0]?.envNames).toEqual(["REGION", "TEAM"]);
-  });
-
-  test("a card that declares none, or a deployment that cannot read them, hands over nothing", async () => {
-    for (const options of [{ envNames: [] }, {}]) {
-      const { service, caller, accepted } = setup(options);
-      await service.createSession(caller, {
-        idempotencyKey: "k",
-        body: pinned,
-      });
-      expect(Object.keys(accepted[0] ?? {})).not.toContain("envNames");
-    }
-  });
-
-  test("a name with no value is 409 VARIABLE_UNRESOLVED that names the administrators, never the name", async () => {
-    const admins: AgentContact[] = [
-      {
-        userId: "019a0000-0000-7000-8000-0000000000a2",
-        displayName: "관리자",
-        email: "admin@example.invalid",
-      },
-    ];
-    const { service, caller } = setup({
-      envNames: ["SECRET_REGION_NAME"],
-      accept: "variables_refused",
-      contacts: admins,
-    });
-    const error = await service
-      .createSession(caller, { idempotencyKey: "k", body: pinned })
-      .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(SessionServiceError);
-    expect(error).toMatchObject({
-      code: "VARIABLE_UNRESOLVED",
-      details: {
-        reason_code: "variable_unresolved",
-        agent_id: AGENT,
-        admins: [
-          {
-            user_id: admins[0]?.userId,
-            display_name: "관리자",
-            email: "admin@example.invalid",
-          },
-        ],
-        admin_link: "mailto:admin%40example.invalid",
-      },
-    });
-    expect(JSON.stringify(error)).not.toContain("SECRET_REGION_NAME");
-    expect((error as Error).message).not.toContain("SECRET_REGION_NAME");
-  });
 });

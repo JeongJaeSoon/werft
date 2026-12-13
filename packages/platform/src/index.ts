@@ -40,7 +40,9 @@ export * from "./access-control/agent-identity-service.ts";
 export * from "./access-control/api-key-service.ts";
 export * from "./access-control/credential-binding-service.ts";
 export * from "./access-control/env-variable-service.ts";
+export * from "./access-control/if-match.ts";
 export * from "./github/service/github-app-service.ts";
+export * from "./github/service/github-failure.ts";
 export * from "./github/service/github-packages-service.ts";
 export * from "./github/service/github-repository-service.ts";
 export * from "./github/service/github-settings-service.ts";
@@ -176,11 +178,12 @@ export * from "./sessions/ports/settings-document-store.ts";
 export * from "./surface/ports/surface-app-store.ts";
 export * from "./surface/ports/surface-config-token-store.ts";
 export * from "./surface/ports/bound-reply-store.ts";
+export * from "./surface/ports/bot-talk.ts";
 export * from "./surface/ports/surface-inbound-event-store.ts";
 export * from "./surface/ports/surface-install-store.ts";
 export * from "./ports/surface-outbox-store.ts";
-export * from "./surface/ports/bot-turn-store.ts";
 export * from "./surface/ports/surface-binding-store.ts";
+export * from "./surface/ports/conversation-rollout-store.ts";
 export * from "./access-control/ports/team-store.ts";
 export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";
@@ -195,10 +198,13 @@ export * from "./conversations/ports/conversation-call-store.ts";
 export * from "./limits/ports/metered-call-gate.ts";
 export * from "./limits/ports/provider-exchange-ledger.ts";
 export * from "./usage/ports/usage-reader.ts";
+export * from "./workers/egress-allow-requests-service.ts";
 export * from "./workers/egress-destinations-service.ts";
+export * from "./workers/ports/egress-allow-requests.ts";
 export * from "./workers/ports/egress-destinations.ts";
 export * from "./workers/egress-forward-service.ts";
 export * from "./workers/ports/egress-forward.ts";
+export * from "./workers/ports/image-packages.ts";
 export * from "./workers/ports/worker-unit-of-work.ts";
 export * from "./workers/ports/workspace-mcp-egress.ts";
 export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
@@ -238,6 +244,7 @@ export * from "./sessions/repository-attachment-service.ts";
 export * from "./action/github/github-work-service.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-service.ts";
+export * from "./sessions/session-purge.ts";
 export * from "./sessions/session-stop.ts";
 export * from "./sessions/egress-denial-read.ts";
 export * from "./sessions/timeline-service.ts";
@@ -258,7 +265,6 @@ export {
   type PushActor,
   type PushSource,
   pushReceiptActor,
-  requireVerified,
 } from "./action/change-request/push-decision.ts";
 export * from "./action/change-request/push-request-service.ts";
 export * from "./sessions/session-outcome-service.ts";

@@ -78,7 +78,7 @@ API는 이 설정을 `INSTALLATION_PROFILE=test`(chart는 `config.installation.p
 
 ### 저장량
 
-checkpoint가 쓰는 바이트는 실행 한도의 저장량에 세지 않는다. `locked`에서는 모든 version에 hold가 걸려 있어 GC가 hold를 풀고 지우기 전까지 lifecycle 규칙으로도 줄지 않는다. 저장량은 주간 checkpoint GC와 bucket 크기 관찰로 관리한다.
+checkpoint가 쓰는 바이트는 실행 설정의 저장량 한도에 세지 않는다. `locked`에서는 모든 version에 hold가 걸려 있어 GC가 hold를 풀고 지우기 전까지 lifecycle 규칙으로도 줄지 않는다. 저장량은 주간 checkpoint GC와 bucket 크기 관찰로 관리한다.
 
 ## 확인
 

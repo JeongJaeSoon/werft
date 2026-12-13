@@ -62,6 +62,7 @@ import {
 } from "./routes/login-providers.tsx";
 import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
+import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -75,6 +76,11 @@ import {
   type ProviderCallbackSearch,
   providerCallbackSearch,
 } from "./routes/provider-callback.tsx";
+import {
+  SessionCleanupsScreen,
+  type SessionCleanupsSearch,
+  sessionCleanupsSearch,
+} from "./routes/session-cleanups.tsx";
 import {
   SessionDetailScreen,
   type SessionSearch,
@@ -394,6 +400,12 @@ const mcpServers = createRoute({
   component: McpServersScreen,
 });
 
+const networkAccess = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/network-access",
+  component: NetworkAccessScreen,
+});
+
 const skills = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/skills",
@@ -464,6 +476,14 @@ const ownerlessAgents = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/ownerless-agents",
   component: OwnerlessAgentsScreen,
+});
+
+const sessionCleanups = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/session-cleanups",
+  validateSearch: (search: Record<string, unknown>): SessionCleanupsSearch =>
+    sessionCleanupsSearch(search),
+  component: SessionCleanupsScreen,
 });
 
 const loadOperations = () => import("./routes/operations.tsx");
@@ -566,6 +586,7 @@ const routeTree = root.addChildren([
     orgKeys,
     connections,
     mcpServers,
+    networkAccess,
     skills,
     skillRepository,
     skill,
@@ -575,6 +596,7 @@ const routeTree = root.addChildren([
     executionLimits,
     auditLog,
     ownerlessAgents,
+    sessionCleanups,
     operations.addChildren([
       operationsOverview,
       operationsUsage,

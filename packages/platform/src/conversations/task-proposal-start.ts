@@ -36,6 +36,7 @@ import {
   storedSourceSet,
   withDirectSources,
 } from "./source-sets.ts";
+import type { TaskProposalMessages } from "./task-proposal-expiry.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
 /** A press of a proposal's [Start], as Slack sent it. */
@@ -140,11 +141,14 @@ export async function startTaskProposal(
       press: TaskProposalPress,
       ts: string,
     ): Promise<string | null>;
+    /** The proposal's post, set once its task's session opened. */
+    messages: Pick<TaskProposalMessages, "closeStarted">;
     /** The web page where a person links their Slack account. */
     connectUrl: string;
     newRequestId?: () => string;
     logger: {
       info(message: string, fields?: Record<string, unknown>): void;
+      warn(message: string, fields?: Record<string, unknown>): void;
     };
   },
   press: TaskProposalPress,
@@ -379,5 +383,16 @@ export async function startTaskProposal(
     ...ids,
     session_id: sessionId,
   });
+  // Only now: a started proposal whose session did not open keeps its
+  // [Start] for its starter's next press. A post left as it was is answered
+  // `already_started` on its next press all the same.
+  await deps.messages
+    .closeStarted({ turnId: proposal.turnId, agentId: proposal.agentId })
+    .catch((error: unknown) => {
+      deps.logger.warn("Started task proposal's post not closed", {
+        ...ids,
+        error: error instanceof Error ? error.message : "error",
+      });
+    });
   return "started";
 }

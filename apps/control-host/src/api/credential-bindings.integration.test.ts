@@ -144,7 +144,6 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       createSessionService({
         place: { observe: async () => {} },
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -180,7 +179,6 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       store: credentials,
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -195,7 +193,6 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       },
     });
     staleApp = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -425,10 +422,21 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     });
     bindingId = created.binding.id;
     const [receipt] = await db
-      .select({ operation: receipts.operation })
+      .select({
+        operation: receipts.operation,
+        status: receipts.status,
+        targetRef: receipts.targetRef,
+        actor: receipts.actor,
+      })
       .from(receipts)
       .where(eq(receipts.id, created.receipt_id ?? ""));
     expect(receipt?.operation).toBe("bind_credential");
+    expect(receipt?.status).toBe("succeeded");
+    expect(receipt?.targetRef).toEqual({
+      resource: { kind: "agent", id: agentId },
+      workspace_id: workspaceId,
+    });
+    expect(receipt?.actor).toMatchObject({ actor_user_id: adminId });
     // Binding again is the same binding and writes nothing.
     const again = createCredentialBindingResponseSchema.parse(
       await (
@@ -470,6 +478,22 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     expect(body.binding.running_sessions).toBe(1);
     expect(body.binding.revoked_at).not.toBeNull();
     expect(body.revoke_notice).toBe(CREDENTIAL_REVOKE_NOTICE);
+    const [unbound] = await db
+      .select({
+        operation: receipts.operation,
+        status: receipts.status,
+        targetRef: receipts.targetRef,
+        actor: receipts.actor,
+      })
+      .from(receipts)
+      .where(eq(receipts.id, body.receipt_id));
+    expect(unbound?.operation).toBe("unbind_credential");
+    expect(unbound?.status).toBe("succeeded");
+    expect(unbound?.targetRef).toEqual({
+      resource: { kind: "agent", id: agentId },
+      workspace_id: workspaceId,
+    });
+    expect(unbound?.actor).toMatchObject({ actor_user_id: adminId });
     expect(
       (
         await send(

@@ -57,12 +57,15 @@ export const sessionsKo = {
   "session.slackLink.newTab": "(새 탭에서 열림)",
   "session.notFound":
     "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
+  "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
 
   "session.usage": "사용량",
   "session.usage.unmetered": "과금 없음",
   "session.usage.unknownPrice": "금액 미상 (단가 미상 {count}건)",
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
+  "session.usage.adminZeroed":
+    "관리자가 0원으로 바꿈: {models} 호출 {count}건, 토큰 {tokens}개는 비용에 들어가지 않습니다",
   "session.usage.unknownPriceNote":
     "단가 미상 호출은 금액을 알 수 없어 비용과 비용 한도에 들어가지 않습니다. 이런 호출이 생기면 이 세션은 모델을 더 부르지 않습니다",
   "session.usage.estimatedCalls":
@@ -326,6 +329,11 @@ export const sessionsKo = {
   "session.events.ended": "이벤트 연결이 끊겼습니다.",
   "session.events.reconnecting": "이벤트 연결이 끊겼습니다. 다시 연결하는 중…",
   "session.events.reconnect": "다시 연결",
+  "session.events.resting": "실시간 쉬는 중",
+  "session.events.restingHint":
+    "열린 탭이 많아, 한동안 새 소식이 없던 이 탭의 실시간 연결을 쉬고 있습니다. 이어 받기를 누르거나 이 탭에 입력하면 다시 이어집니다.",
+  "session.events.catchUp": "이어 받기",
+  "session.events.resuming": "이어 받는 중",
   "session.events.prompt": "지시",
   "session.events.more": "더 보기",
   "session.events.less": "접기",
@@ -356,15 +364,18 @@ export const sessionsKo = {
   "session.event.error.budgetAccountTeam":
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.sessionSpend":
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 한도의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 설정의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
-    "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 에이전트 연결 > 모델 연결에서 비용 집계를 '비용 집계 안 함'으로 둔 연결을 추가해 쓸 수 있습니다.",
+    "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 에이전트 연결 > 모델 연결에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
   "session.event.noCapacity":
     "자리가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다.",
   "session.event.noCapacityPaused":
     "자리가 없어 다시 시작하지 못했습니다. 세션은 일시 정지 상태로 두었습니다.",
   "session.event.workerOwnershipLost":
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.",
+  "session.event.workerGone": "하던 턴이 끊겼습니다.",
+  "session.event.workerGoneNote":
+    "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
   "session.event.emergencyStopped":
     "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
@@ -413,6 +424,8 @@ export const sessionsKo = {
     "요청에 답이 없어 만료되었고, 거절로 처리했습니다.",
   "session.event.inputWaitHeld":
     "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
+  "session.event.heavyTokenUsePaused":
+    "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -484,6 +497,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.slackLink.newTab": "(opens in a new tab)",
   "session.notFound":
     "This session cannot be found. It was removed, or you may not see it.",
+  "session.cleanedUp": "This session was cleaned up on {at}.",
   "session.queuedTurns": "Queued turns",
 
   "session.usage": "Usage",
@@ -492,6 +506,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cost unknown (calls of unknown price: {count})",
   "session.usage.knownAndUnknownPrice":
     "{amount} + calls of unknown price: {count}",
+  "session.usage.adminZeroed":
+    "Set to no cost by an admin: {count} calls to {models}, {tokens} tokens, not in the cost",
   "session.usage.unknownPriceNote":
     "The cost of calls of unknown price is not known, so it is in neither the cost nor the cost limit. Once there is one, this session calls no further model",
   "session.usage.estimatedCalls":
@@ -766,6 +782,11 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.events.ended": "The event connection ended.",
   "session.events.reconnecting": "The event connection dropped. Reconnecting…",
   "session.events.reconnect": "Reconnect",
+  "session.events.resting": "Live paused",
+  "session.events.restingHint":
+    "You have many tabs open, so this tab's live connection is resting because nothing new arrived here for a while. Press Catch up or type in this tab to continue.",
+  "session.events.catchUp": "Catch up",
+  "session.events.resuming": "Catching up",
   "session.events.prompt": "Instruction",
   "session.events.more": "Show more",
   "session.events.less": "Show less",
@@ -796,15 +817,18 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.budgetAccountTeam":
     "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
   "session.event.error.sessionSpend":
-    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Execution limits.",
+    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Execution settings.",
   "session.event.error.sessionUnknownPriceTokens":
-    "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this session had a cost that could not be counted (in that case this session calls no further model). Start a new session on a model with a known price. For a self-hosted model that bills nothing, a workspace admin can add a connection with Cost tracking set to “No cost tracking” under Settings > Agent connections > Model connections.",
+    "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this session had a cost that could not be counted (in that case this session calls no further model). Start a new session on a model with a known price. For a self-hosted model that bills nothing, a workspace admin can add a connection on a private-network address under Settings > Agent connections > Model connections: there, a model the price tables don't know costs nothing.",
   "session.event.noCapacity":
     "There was no room to start. The waiting input failed.",
   "session.event.noCapacityPaused":
     "There was no room to resume. The session stays paused.",
   "session.event.workerOwnershipLost":
     "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
+  "session.event.workerGone": "The turn was cut off.",
+  "session.event.workerGoneNote":
+    "Work done after the last save may still be there.",
   "session.event.emergencyStopped":
     "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
   "session.status.ownershipLost": "Cut off",
@@ -855,6 +879,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Nobody answered the request before it expired, so it counts as declined.",
   "session.event.inputWaitHeld":
     "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
+  "session.event.heavyTokenUsePaused":
+    "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -926,12 +952,15 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.slackLink.newTab": "(新しいタブで開きます)",
   "session.notFound":
     "このセッションは見つかりません。削除されたか、閲覧権限がありません。",
+  "session.cleanedUp": "このセッションは{at}に整理されました。",
   "session.queuedTurns": "待機中の作業",
 
   "session.usage": "使用量",
   "session.usage.unmetered": "課金なし",
   "session.usage.unknownPrice": "金額不明（単価不明 {count}件）",
   "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",
+  "session.usage.adminZeroed":
+    "管理者が0円に変更: {models} の呼び出し {count} 件、トークン {tokens} は費用に含まれません",
   "session.usage.unknownPriceNote":
     "単価不明の呼び出しは金額が分からないため、コストにもコストの上限にも含まれません。このような呼び出しがあると、このセッションはこれ以上モデルを呼び出しません",
   "session.usage.estimatedCalls":
@@ -1205,6 +1234,11 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.events.reconnecting":
     "イベントの接続が切れました。再接続しています…",
   "session.events.reconnect": "再接続",
+  "session.events.resting": "リアルタイム休止中",
+  "session.events.restingHint":
+    "開いているタブが多いため、しばらく新しい更新がなかったこのタブのリアルタイム接続を休止しています。「続きを受信」を押すか、このタブで入力すると再開します。",
+  "session.events.catchUp": "続きを受信",
+  "session.events.resuming": "続きを受信中",
   "session.events.prompt": "指示",
 
   "session.event.kind.status": "状態",
@@ -1227,15 +1261,18 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.budgetAccountTeam":
     "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.sessionSpend":
-    "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「実行の上限」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
+    "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「実行の設定」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
   "session.event.error.sessionUnknownPriceTokens":
-    "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースのアドミンが「設定 > エージェント接続 > モデル接続」で、コスト集計を「集計しない」にした接続を追加して使えます。",
+    "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースのアドミンが「設定 > エージェント接続 > モデル接続」で、プライベートネットワークのアドレスの接続を追加して使えます。プライベートネットワークの接続では、単価表にないモデルは0円で数えます。",
   "session.event.noCapacity":
     "空きがなく開始できませんでした。待っていた入力は失敗しました。",
   "session.event.noCapacityPaused":
     "空きがなく再開できませんでした。セッションは一時停止のままです。",
   "session.event.workerOwnershipLost":
     "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
+  "session.event.workerGone": "作業中のターンが途切れました。",
+  "session.event.workerGoneNote":
+    "最後の保存の後に行った作業は残っている場合があります。",
   "session.event.emergencyStopped":
     "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
   "session.status.ownershipLost": "中断",
@@ -1286,6 +1323,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "リクエストに回答がないまま期限切れになったため、拒否として扱いました。",
   "session.event.inputWaitHeld":
     "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
+  "session.event.heavyTokenUsePaused":
+    "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

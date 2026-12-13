@@ -9,7 +9,6 @@ import {
   lineCount,
   linesGrown,
   renamedFrom,
-  sizesOf,
   verdict,
 } from "../.github/scripts/baseline-ratchet.ts";
 
@@ -74,26 +73,6 @@ function ratchetMerged(opened: Tree, main: Tree, pr: Tree) {
 }
 
 describe("baseline ratchet", () => {
-  test("sizes a list by its entries and a record of counts by their sum, under dotted names", () => {
-    expect(
-      sizesOf("baseline", {
-        pairs: ["a -> b", "c -> d"],
-        counts: { "a.ts": 2, "b.ts": 3 },
-        none: {},
-      }),
-    ).toEqual({
-      "baseline.pairs": 2,
-      "baseline.counts": 5,
-      "baseline.none": 0,
-    });
-    expect(
-      sizesOf("tableTouchBaseline", { writes: ["x"], reads: ["x", "y"] }),
-    ).toEqual({
-      "tableTouchBaseline.writes": 1,
-      "tableTouchBaseline.reads": 2,
-    });
-  });
-
   test("names each list that grew, a new list from 0, and not one that shrank or stayed", () => {
     expect(grown({ a: 2, b: 2, c: 1 }, { a: 3, b: 2, c: 0, d: 1 })).toEqual([
       "a: 2 -> 3",
@@ -296,54 +275,6 @@ describe("baseline ratchet", () => {
       expect(absent.out).toContain(
         `::error::${"0".repeat(40)} is not in this clone`,
       );
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  }, 30_000);
-
-  test("holds a capped file to the base's line count when its cap sits above it", () => {
-    const repo = mkdtempSync(join(tmpdir(), "ratchet-lines-"));
-    const git = (...args: string[]) => {
-      const result = Bun.spawnSync(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-        { cwd: repo },
-      );
-      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-      return result.stdout.toString().trim();
-    };
-    const long = (lines: number) => {
-      writeFileSync(join(repo, "long.ts"), "x\n".repeat(lines));
-      git("add", ".");
-      git("commit", "-q", "--allow-empty", "-m", `${lines} lines`);
-    };
-    const ratchet = (base: string) => {
-      const result = Bun.spawnSync(["bun", script], {
-        cwd: repo,
-        env: { ...Bun.env, BASE_SHA: base, PR_NUMBER: "", GH_REPO: "" },
-      });
-      return { code: result.exitCode, out: result.stdout.toString() };
-    };
-    try {
-      mkdirSync(join(repo, "tests"));
-      git("init", "-q");
-      writeFileSync(
-        join(repo, "tests/architecture.baseline.ts"),
-        `export const baseline = { lineCap: { "long.ts": 2000 } };`,
-      );
-      long(1900);
-      const base = git("rev-parse", "HEAD");
-
-      long(1899);
-      expect(ratchet(base)).toMatchObject({ code: 0 });
-      long(1900);
-      expect(ratchet(base)).toMatchObject({ code: 0 });
-      long(1950);
-      const grew = ratchet(base);
-      expect(grew.code).toBe(1);
-      expect(grew.out).toContain(
-        "::error::baseline.lineCap.long.ts: 1900 -> 1950. A baseline never grows",
-      );
-      expect(grew.out).toContain("baseline.lineCap: 2000 -> 2000");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

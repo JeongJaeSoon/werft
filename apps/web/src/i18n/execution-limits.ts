@@ -1,12 +1,12 @@
 /**
- * Settings > Workspace > Execution limits: the installation admin's limits,
+ * Settings > Workspace > Execution settings: the installation admin's limits,
  * once environment variables of the control host.
  */
 export const executionLimitsKo = {
-  "limits.nav": "실행 한도",
-  "limits.title": "실행 한도",
+  "limits.nav": "실행 설정",
+  "limits.title": "실행 설정",
   "limits.description":
-    "이 설치의 모든 워크스페이스에 적용되는 실행 한도입니다. 전에는 서버 환경 변수로 정하던 값입니다.",
+    "이 설치의 모든 워크스페이스에 적용되는 실행 설정입니다. 전에는 서버 환경 변수로 정하던 값입니다.",
   "limits.defaultApplies": "저장한 값이 없어 기본값({value})을 씁니다.",
   "limits.defaultIs": "기본값은 {value}입니다.",
   "limits.blocked":
@@ -125,7 +125,7 @@ export const executionLimitsKo = {
     "실행 자리가 모두 찼을 때, 자리를 받은 세션이 턴이 끝나도 그 자리를 지키는 가장 긴 시간입니다. 0이면 턴이 끝날 때마다 기다리는 다른 일과 차례를 다시 겨룹니다.",
   "limits.hold.detail":
     "이 시간이 지난 뒤 턴이 끝났을 때 차례가 앞서는 일이 기다리면, 작업자를 내리고 자리를 넘깁니다. 넘긴 세션의 다음 턴은 차례를 기다렸다가 저장한 곳에서 이어 갑니다. 도는 턴은 끊지 않습니다.",
-  "limits.hold.label": "자리 지키는 시간 상한 (초)",
+  "limits.hold.label": "자리 지키는 시간 (초)",
   "limits.hold.unit": "초",
   "limits.hold.value": "{value}초",
   "limits.hold.refused": "작업자에게 새 턴을 넘기지 않습니다.",
@@ -159,27 +159,14 @@ export const executionLimitsKo = {
   "limits.yield.applies":
     "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
   "limits.yield.saved": "턴 양보 설정을 저장했습니다.",
-  "limits.conversationCells.title": "대화 칸",
-  "limits.conversationCells.hint":
-    "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
-  "limits.conversationCells.detail":
-    "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 끝을 모르는 호출도 정산되거나 풀릴 때까지 칸 하나를 차지합니다.",
-  "limits.conversationCells.label": "대화 칸 (개)",
-  "limits.conversationCells.unit": "칸",
-  "limits.conversationCells.value": "{value}칸",
-  "limits.conversationCells.refused":
-    "대화 턴을 내주지 않고 새 판단을 하지 않습니다.",
-  "limits.conversationCells.applies":
-    "저장하면 10초 안에 다음에 칸을 내줄 때부터 적용됩니다. 도는 턴과 판단은 끊지 않습니다.",
-  "limits.conversationCells.invalid": "2부터 {max}까지의 정수를 적으세요.",
-  "limits.conversationCells.saved": "대화 칸을 저장했습니다.",
-  "limits.conversationCells.turns":
-    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다.",
-  "limits.conversationCells.turnsOver":
-    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
-  "limits.conversationCells.turnsUnknown":
+  "limits.conversationTurns.title": "대화 턴",
+  "limits.conversationTurns.hint":
+    "대화 런타임이 한꺼번에 돌리는 대화 턴 수입니다. 런타임이 제 메모리에 맞춰 정하고, 여기서는 바꾸지 않습니다. 판단은 이 수를 쓰지 않습니다.",
+  "limits.conversationTurns.value":
+    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
+  "limits.conversationTurns.unknown":
     "대화 런타임이 대화 턴을 몇 개 함께 돌리는지 아직 모릅니다. 런타임이 턴을 받아 가기 시작하면 보입니다.",
-  "limits.conversationCells.turnsReportedAt":
+  "limits.conversationTurns.reportedAt":
     "런타임이 {at}에 턴을 받으러 오며 마지막으로 알린 값입니다.",
   "limits.storage.title": "입력 보관",
   "limits.storage.hint": "이 설치 전체에 보관하는 입력 메시지의 합입니다.",
@@ -267,6 +254,35 @@ export const executionLimitsKo = {
   "limits.archive.refused": "보관 작업이 아무것도 옮기지 않고 실패로 끝납니다.",
   "limits.archive.applies": "저장하면 다음 보관 실행부터 적용됩니다.",
   "limits.archive.saved": "세션 기록 보관 설정을 저장했습니다.",
+  "limits.cleanup.title": "안 쓰는 세션 정리",
+  "limits.cleanup.hint":
+    "오래 쓰지 않은 세션을 미리 알린 뒤 지우고, 되살리기 기간이 지나면 완전히 지웁니다.",
+  "limits.cleanup.detail":
+    "지울 날 7일 전에 세션의 Slack 스레드와 정리 목록으로 알립니다. 지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있고, 그 뒤 대화 기록과 스냅샷을 완전히 지웁니다. 작업 공간의 파일도 지워집니다. 사용량·비용 기록과 PR 목록은 남습니다.",
+  "limits.cleanup.daysLabel": "지우기까지 쓰지 않은 기간 (일)",
+  "limits.cleanup.daysUnit": "일",
+  "limits.cleanup.daysValue": "{value}일",
+  "limits.cleanup.off": "정리하지 않음(0)",
+  "limits.cleanup.daysInvalid":
+    "0(정리하지 않음) 또는 {min}부터 {max}까지의 정수(일)를 적으세요.",
+  "limits.cleanup.refused": "정리가 아무 세션도 알리거나 지우지 않습니다.",
+  "limits.cleanup.applies": "저장하면 다음 정리 실행부터 적용됩니다.",
+  "limits.cleanup.saved": "안 쓰는 세션 정리 설정을 저장했습니다.",
+  "limits.cleanup.offCount":
+    "지운 세션 {count}개는 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+  "limits.cleanup.offPlain":
+    "이미 지운 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+  "limits.cleanup.offLink": "지운 세션 보기",
+  "limits.cleanup.confirmTitle": "안 쓰는 세션 정리를 켤까요?",
+  "limits.cleanup.confirmDelete":
+    "{days}일 동안 쓰지 않은 세션을 지웁니다. 지울 날 7일 전에 세션의 Slack 스레드와 정리 목록으로 알립니다.",
+  "limits.cleanup.confirmRestore":
+    "지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있습니다. 그 뒤에는 대화 기록과 스냅샷을 완전히 지웁니다. 작업 공간의 파일도 지워집니다.",
+  "limits.cleanup.confirmKeep":
+    "사용량·비용 기록, 감사 기록, 밖에 남긴 결과(PR·commit·Slack 글)와 PR 목록은 남습니다.",
+  "limits.cleanup.confirmSpared":
+    "알림 뒤 스레드에 말을 걸거나, 사람의 답을 기다리거나, 지금 도는 세션은 지우지 않습니다.",
+  "limits.cleanup.confirm": "켜기",
   "limits.archive.unavailable.object_store_disabled":
     "API의 오브젝트 스토리지 설정으로 보면 이 설치는 세션 기록을 보관하지 않습니다. 오브젝트 스토리지가 꺼져 있습니다(CHECKPOINT_OBJECT_STORE=disabled). 값은 저장해 둘 수 있고, 보관할 수 있게 된 뒤의 실행부터 씁니다.",
   "limits.archive.unavailable.unversioned":
@@ -275,10 +291,10 @@ export const executionLimitsKo = {
 
 export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "Execution limits",
-    "limits.title": "Execution limits",
+    "limits.nav": "Execution settings",
+    "limits.title": "Execution settings",
     "limits.description":
-      "These limits apply to every workspace of this installation. They used to be set with server environment variables.",
+      "These settings apply to every workspace of this installation. They used to be set with server environment variables.",
     "limits.defaultApplies":
       "Nothing is saved, so the default of {value} applies.",
     "limits.defaultIs": "The default is {value}.",
@@ -399,7 +415,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "While every execution slot is taken, the longest a session keeps the slot it was given after a turn ends. At 0 it competes for the slot again at the end of every turn.",
     "limits.hold.detail":
       "Past it, when a turn ends and work ahead of the session waits, its worker stops and the slot is handed on. The session's next turn waits its place and goes on from what was saved. A running turn is not cut.",
-    "limits.hold.label": "Longest slot hold time (seconds)",
+    "limits.hold.label": "Slot hold time (seconds)",
     "limits.hold.unit": "seconds",
     "limits.hold.value": "{value} seconds",
     "limits.hold.refused": "no new turn is handed to a worker.",
@@ -434,27 +450,14 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "A save applies within 10 seconds. No worker is restarted.",
     "limits.yield.saved": "Saved the turn yield setting.",
-    "limits.conversationCells.title": "Conversation cells",
-    "limits.conversationCells.hint":
-      "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free cell; while they run short, a turn a person called by a mention or a DM takes the next one first.",
-    "limits.conversationCells.detail":
-      "While every cell is taken, new turns and judgments wait for one. A call of unknown end takes a cell too, until it is settled or resolved.",
-    "limits.conversationCells.label": "Conversation cells",
-    "limits.conversationCells.unit": "cells",
-    "limits.conversationCells.value": "{value} cells",
-    "limits.conversationCells.refused":
-      "no conversation turn is handed out and no new judgment is made.",
-    "limits.conversationCells.applies":
-      "A save applies within 10 seconds, from the next time a cell is given out. A running turn or judgment is not cut.",
-    "limits.conversationCells.invalid": "Enter a whole number from 2 to {max}.",
-    "limits.conversationCells.saved": "Saved the conversation cells.",
-    "limits.conversationCells.turns":
-      "The conversation runtime runs {turns} conversation turns at once, as its memory allows.",
-    "limits.conversationCells.turnsOver":
-      "The conversation runtime runs {turns} conversation turns at once, as its memory allows. Cells past that are used by judgments alone. To run more turns, give the runtime more memory.",
-    "limits.conversationCells.turnsUnknown":
+    "limits.conversationTurns.title": "Conversation turns",
+    "limits.conversationTurns.hint":
+      "How many conversation turns the conversation runtime runs at once. The runtime sets it by its memory; it is not changed here. Judgments do not use it.",
+    "limits.conversationTurns.value":
+      "The conversation runtime runs {turns} conversation turns at once, as its memory allows. To run more turns, give the runtime more memory.",
+    "limits.conversationTurns.unknown":
       "How many conversation turns the conversation runtime runs at once is not known yet. It shows once the runtime starts taking turns.",
-    "limits.conversationCells.turnsReportedAt":
+    "limits.conversationTurns.reportedAt":
       "As the runtime last said when it came for a turn at {at}.",
     "limits.storage.title": "Kept input",
     "limits.storage.hint": "All the input messages this installation keeps.",
@@ -542,6 +545,36 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.refused": "the archive job moves nothing and fails.",
     "limits.archive.applies": "A save applies from the next archive run on.",
     "limits.archive.saved": "Saved the session event archive settings.",
+    "limits.cleanup.title": "Unused session cleanup",
+    "limits.cleanup.hint":
+      "Deletes sessions unused for long after a notice, and purges them once their restore period is over.",
+    "limits.cleanup.detail":
+      "7 days before the deletion date, the session's Slack thread and the cleanup list announce it. A workspace admin can restore a deleted session for 7 days; after that its conversation and snapshots are purged. The files in its workspace are deleted too. Usage and cost records and the pull request list stay.",
+    "limits.cleanup.daysLabel": "Unused before deleting (days)",
+    "limits.cleanup.daysUnit": "days",
+    "limits.cleanup.daysValue": "{value} days",
+    "limits.cleanup.off": "no cleanup (0)",
+    "limits.cleanup.daysInvalid":
+      "Enter 0 (no cleanup) or a whole number of days from {min} to {max}.",
+    "limits.cleanup.refused":
+      "the cleanup neither announces nor deletes any session.",
+    "limits.cleanup.applies": "A save applies from the next cleanup run on.",
+    "limits.cleanup.saved": "Saved the unused session cleanup settings.",
+    "limits.cleanup.offCount":
+      "The {count} deleted sessions are still purged on their set dates unless restored.",
+    "limits.cleanup.offPlain":
+      "Sessions already deleted are still purged on their set dates unless restored.",
+    "limits.cleanup.offLink": "See deleted sessions",
+    "limits.cleanup.confirmTitle": "Turn on unused session cleanup?",
+    "limits.cleanup.confirmDelete":
+      "Sessions unused for {days} days are deleted. 7 days before the deletion date, the session's Slack thread and the cleanup list announce it.",
+    "limits.cleanup.confirmRestore":
+      "A workspace admin can restore a deleted session for 7 days. After that its conversation and snapshots are purged. The files in its workspace are deleted too.",
+    "limits.cleanup.confirmKeep":
+      "Usage and cost records, audit records, what it left outside (pull requests, commits, Slack posts) and the pull request list stay.",
+    "limits.cleanup.confirmSpared":
+      "A session spoken to in its thread after the notice, waiting for a person's answer, or running now is not deleted.",
+    "limits.cleanup.confirm": "Turn on",
     "limits.archive.unavailable.object_store_disabled":
       "By the API's object store settings, this installation does not archive session events: the object store is off (CHECKPOINT_OBJECT_STORE=disabled). The values can still be saved, and apply from the first run after archiving becomes possible.",
     "limits.archive.unavailable.unversioned":
@@ -550,10 +583,10 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
 
 export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "実行の上限",
-    "limits.title": "実行の上限",
+    "limits.nav": "実行の設定",
+    "limits.title": "実行の設定",
     "limits.description":
-      "このインストールのすべてのワークスペースに適用される実行の上限です。以前は control host の環境変数で決めていた値です。",
+      "このインストールのすべてのワークスペースに適用される実行の設定です。以前は control host の環境変数で決めていた値です。",
     "limits.defaultApplies":
       "保存した値がないため、既定 ({value}) を使います。",
     "limits.defaultIs": "既定は {value} です。",
@@ -676,7 +709,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "実行枠がすべて埋まっているとき、枠を受け取ったセッションがターンの終わった後もその枠を保つ最長の時間です。0 にすると、ターンが終わるたびに待っている他の仕事と順番を争います。",
     "limits.hold.detail":
       "この時間を過ぎてターンが終わったとき、順番が先の仕事が待っていれば、worker を止めて枠を渡します。渡したセッションの次のターンは順番を待ち、保存したところから続けます。動いているターンは止めません。",
-    "limits.hold.label": "枠を保つ時間の上限 (秒)",
+    "limits.hold.label": "枠を保つ時間 (秒)",
     "limits.hold.unit": "秒",
     "limits.hold.value": "{value} 秒",
     "limits.hold.refused": "worker に新しいターンを渡しません。",
@@ -711,28 +744,14 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
     "limits.yield.saved": "ターンの譲りの設定を保存しました。",
-    "limits.conversationCells.title": "会話の枠",
-    "limits.conversationCells.hint":
-      "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",
-    "limits.conversationCells.detail":
-      "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。終わりのわからない呼び出しも、精算されるか解消されるまで枠を 1 つ取ります。",
-    "limits.conversationCells.label": "会話の枠",
-    "limits.conversationCells.unit": "枠",
-    "limits.conversationCells.value": "{value} 枠",
-    "limits.conversationCells.refused":
-      "会話のターンを渡さず、新しい判断をしません。",
-    "limits.conversationCells.applies":
-      "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンと判断は止めません。",
-    "limits.conversationCells.invalid":
-      "2 から {max} までの整数を入力してください。",
-    "limits.conversationCells.saved": "会話の枠を保存しました。",
-    "limits.conversationCells.turns":
-      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。",
-    "limits.conversationCells.turnsOver":
-      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。それを超える枠は判断だけが使います。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
-    "limits.conversationCells.turnsUnknown":
+    "limits.conversationTurns.title": "会話のターン",
+    "limits.conversationTurns.hint":
+      "会話ランタイムが同時に動かす会話のターンの数です。ランタイムが自分のメモリに合わせて決め、ここでは変えません。判断はこの数を使いません。",
+    "limits.conversationTurns.value":
+      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
+    "limits.conversationTurns.unknown":
       "会話ランタイムが会話のターンを同時に何件動かすかは、まだわかりません。ランタイムがターンを受け取り始めると表示されます。",
-    "limits.conversationCells.turnsReportedAt":
+    "limits.conversationTurns.reportedAt":
       "ランタイムが {at} にターンを受け取りに来たときに最後に伝えた値です。",
     "limits.storage.title": "入力の保管",
     "limits.storage.hint":
@@ -826,6 +845,38 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.refused": "保管ジョブは何も移さず、失敗で終わります。",
     "limits.archive.applies": "保存すると次の保管の実行から適用されます。",
     "limits.archive.saved": "セッション記録の保管の設定を保存しました。",
+    "limits.cleanup.title": "使われていないセッションの整理",
+    "limits.cleanup.hint":
+      "長く使われていないセッションを事前にお知らせしてから削除し、復元できる期間が過ぎると完全に削除します。",
+    "limits.cleanup.detail":
+      "削除日の 7 日前に、セッションの Slack スレッドと整理の一覧でお知らせします。削除したセッションは 7 日間ワークスペースの管理者が復元でき、その後は会話の記録とスナップショットを完全に削除します。作業スペースのファイルも削除されます。使用量・コストの記録と PR の一覧は残ります。",
+    "limits.cleanup.daysLabel": "削除までの未使用期間 (日)",
+    "limits.cleanup.daysUnit": "日",
+    "limits.cleanup.daysValue": "{value}日",
+    "limits.cleanup.off": "整理しない (0)",
+    "limits.cleanup.daysInvalid":
+      "0 (整理しない) か、{min} から {max} までの整数 (日) を入力してください。",
+    "limits.cleanup.refused":
+      "整理はどのセッションもお知らせせず、削除もしません。",
+    "limits.cleanup.applies": "保存すると次の整理の実行から適用されます。",
+    "limits.cleanup.saved":
+      "使われていないセッションの整理の設定を保存しました。",
+    "limits.cleanup.offCount":
+      "削除したセッション{count}件は、復元しなければ決められた日に完全に削除されます。",
+    "limits.cleanup.offPlain":
+      "削除済みのセッションは、復元しなければ決められた日に完全に削除されます。",
+    "limits.cleanup.offLink": "削除したセッションを見る",
+    "limits.cleanup.confirmTitle":
+      "使われていないセッションの整理をオンにしますか？",
+    "limits.cleanup.confirmDelete":
+      "{days}日間使われていないセッションを削除します。削除日の 7 日前に、セッションの Slack スレッドと整理の一覧でお知らせします。",
+    "limits.cleanup.confirmRestore":
+      "削除したセッションは 7 日間ワークスペースの管理者が復元できます。その後は会話の記録とスナップショットを完全に削除します。作業スペースのファイルも削除されます。",
+    "limits.cleanup.confirmKeep":
+      "使用量・コストの記録、監査記録、外に残した結果 (PR・コミット・Slack の投稿) と PR の一覧は残ります。",
+    "limits.cleanup.confirmSpared":
+      "お知らせの後にスレッドで話しかけられたセッション、人の返答を待つセッション、いま動いているセッションは削除しません。",
+    "limits.cleanup.confirm": "オンにする",
     "limits.archive.unavailable.object_store_disabled":
       "API の object store の設定から見ると、このインストールはセッション記録を保管しません。object store が無効です (CHECKPOINT_OBJECT_STORE=disabled)。値は保存しておけ、保管できるようになったあとの実行から使います。",
     "limits.archive.unavailable.unversioned":

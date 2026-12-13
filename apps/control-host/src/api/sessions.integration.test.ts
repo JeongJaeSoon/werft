@@ -54,6 +54,7 @@ import { createApiPool, createProbePool } from "./pool.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
+import { bearerFor, storedKeys } from "./test-support/bearer.ts";
 
 const catalog: SessionCatalog = testCatalog({
   provider: {
@@ -83,7 +84,6 @@ integration("sessions API on PostgreSQL", () => {
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
   let tight: ReturnType<typeof createApiApp>;
-  let queuing: ReturnType<typeof createApiApp>;
   // Owners are workspaces: a session runs a release of its own workspace.
   const owner = crypto.randomUUID();
   const stranger = crypto.randomUUID();
@@ -120,7 +120,6 @@ integration("sessions API on PostgreSQL", () => {
       });
     }
     const serviceWith = (limits: {
-      queuedInputLimitPerSession: number;
       storageLimitBytes: number;
       sessionCostLimitUsd: number;
       sessionTokenLimit: number | null;
@@ -142,37 +141,23 @@ integration("sessions API on PostgreSQL", () => {
       );
     };
     const service = serviceWith({
-      queuedInputLimitPerSession: 1_000,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,
     });
-    // One queued input per session, room for no message at all, and a one
-    // dollar or 100 token budget.
+    // Room for no message at all, and a one dollar or 100 token budget.
     const tightService = serviceWith({
-      queuedInputLimitPerSession: 1,
       storageLimitBytes: 1,
       sessionCostLimitUsd: 1,
       sessionTokenLimit: 100,
     });
     tight = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       registerRoutes: (router) => registerSessionRoutes(router, tightService),
-    });
-    // The old queued-input setting at one, and room to store.
-    const queuingService = serviceWith({
-      queuedInputLimitPerSession: 1,
-      storageLimitBytes: 1e15,
-      sessionCostLimitUsd: 1_000,
-      sessionTokenLimit: null,
-    });
-    queuing = createApiApp({
-      authMode: "none",
-      registerRoutes: (router) => registerSessionRoutes(router, queuingService),
     });
     probePool = createProbePool(databaseUrl ?? "", createLogger(), 500);
     app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       registerRoutes: (router) => {
         registerSessionRoutes(router, service);
         registerReceiptRoutes(router, service);
@@ -222,7 +207,7 @@ integration("sessions API on PostgreSQL", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": ownerId,
+        Authorization: bearerFor(ownerId),
         "Idempotency-Key": key,
       },
       body: JSON.stringify(payload),
@@ -259,7 +244,7 @@ integration("sessions API on PostgreSQL", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": ownerId,
+        Authorization: bearerFor(ownerId),
         "Idempotency-Key": key,
       },
       body: JSON.stringify(await withRelease(payload, ownerId)),
@@ -362,7 +347,7 @@ integration("sessions API on PostgreSQL", () => {
       [appended.receipt_id, "append_message", "2"],
     ] as const) {
       const response = await app.request(`/v1/receipts/${receiptId}`, {
-        headers: { "X-Owner-Id": owner },
+        headers: { Authorization: bearerFor(owner) },
       });
       expect(response.status).toBe(200);
       const receipt = getReceiptResponseSchema.parse(await response.json());
@@ -383,19 +368,19 @@ integration("sessions API on PostgreSQL", () => {
       getReceiptResponseSchema.parse(
         await (
           await app.request(`/v1/receipts/${created.receipt_id}`, {
-            headers: { "X-Owner-Id": owner },
+            headers: { Authorization: bearerFor(owner) },
           })
         ).json(),
       ).result,
     ).toEqual(created);
 
     const foreign = await app.request(`/v1/receipts/${created.receipt_id}`, {
-      headers: { "X-Owner-Id": stranger },
+      headers: { Authorization: bearerFor(stranger) },
     });
     expect(foreign.status).toBe(404);
     expect((await foreign.json()).error.details).toBeNull();
     const unknown = await app.request(`/v1/receipts/${crypto.randomUUID()}`, {
-      headers: { "X-Owner-Id": owner },
+      headers: { Authorization: bearerFor(owner) },
     });
     expect(unknown.status).toBe(404);
   }, 60_000);
@@ -414,7 +399,7 @@ integration("sessions API on PostgreSQL", () => {
       status: "succeeded",
     });
     const response = await app.request(`/v1/receipts/${id}`, {
-      headers: { "X-Owner-Id": owner },
+      headers: { Authorization: bearerFor(owner) },
     });
     expect(response.status).toBe(200);
     expect(getReceiptResponseSchema.parse(await response.json())).toMatchObject(
@@ -540,7 +525,7 @@ integration("sessions API on PostgreSQL", () => {
     const table = `deadline_app_${crypto.randomUUID().replaceAll("-", "")}`;
     let statements = 0;
     const slowApp = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       requestDeadlineMs: 1_500,
       registerRoutes: (router) => {
         router.post("/slow", async (context) => {
@@ -560,7 +545,10 @@ integration("sessions API on PostgreSQL", () => {
       const started = performance.now();
       const response = await slowApp.request("/v1/slow", {
         method: "POST",
-        headers: { "X-Owner-Id": owner, "Content-Type": "application/json" },
+        headers: {
+          Authorization: bearerFor(owner),
+          "Content-Type": "application/json",
+        },
         body: "{}",
       });
       const elapsed = performance.now() - started;
@@ -624,7 +612,7 @@ integration("sessions API on PostgreSQL", () => {
       await (await create("detail-1")).json(),
     );
     const response = await app.request(`/v1/sessions/${created.session_id}`, {
-      headers: { "X-Owner-Id": owner },
+      headers: { Authorization: bearerFor(owner) },
     });
     expect(response.status).toBe(200);
     const detail = getSessionResponseSchema.parse(await response.json());
@@ -649,7 +637,7 @@ integration("sessions API on PostgreSQL", () => {
     expect(JSON.stringify(detail)).not.toContain("example.invalid");
 
     const foreign = await app.request(`/v1/sessions/${created.session_id}`, {
-      headers: { "X-Owner-Id": stranger },
+      headers: { Authorization: bearerFor(stranger) },
     });
     expect(foreign.status).toBe(404);
     expect((await foreign.json()).error.details).toBeNull();
@@ -667,7 +655,7 @@ integration("sessions API on PostgreSQL", () => {
       })
       .where(eq(sessions.id, sessionId));
     const response = await app.request(`/v1/sessions/${sessionId}`, {
-      headers: { "X-Owner-Id": owner },
+      headers: { Authorization: bearerFor(owner) },
     });
     expect(response.status).toBe(200);
     expect(
@@ -706,7 +694,7 @@ integration("sessions API on PostgreSQL", () => {
       })
       .where(eq(sessions.id, sessionId));
     const response = await app.request(`/v1/sessions/${sessionId}`, {
-      headers: { "X-Owner-Id": owner },
+      headers: { Authorization: bearerFor(owner) },
     });
     expect(response.status).toBe(200);
     expect(
@@ -743,7 +731,7 @@ integration("sessions API on PostgreSQL", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Owner-Id": owner,
+          Authorization: bearerFor(owner),
           "Idempotency-Key": `${key}-resume`,
         },
         body: JSON.stringify({ expected_revision: row?.revision }),
@@ -775,7 +763,7 @@ integration("sessions API on PostgreSQL", () => {
     });
     try {
       const detailResponse = await app.request(`/v1/sessions/${legacyId}`, {
-        headers: { "X-Owner-Id": legacyOwner },
+        headers: { Authorization: bearerFor(legacyOwner) },
       });
       expect(detailResponse.status).toBe(200);
       const detailText = await detailResponse.text();
@@ -793,7 +781,7 @@ integration("sessions API on PostgreSQL", () => {
       expect(detailText).not.toContain("legacy.invalid");
 
       const listResponse = await app.request("/v1/sessions", {
-        headers: { "X-Owner-Id": legacyOwner },
+        headers: { Authorization: bearerFor(legacyOwner) },
       });
       expect(listResponse.status).toBe(200);
       const listText = await listResponse.text();
@@ -830,7 +818,7 @@ integration("sessions API on PostgreSQL", () => {
       const detail = getSessionResponseSchema.parse(
         await (
           await app.request(`/v1/sessions/${retiredId}`, {
-            headers: { "X-Owner-Id": retiredOwner },
+            headers: { Authorization: bearerFor(retiredOwner) },
           })
         ).json(),
       );
@@ -841,7 +829,7 @@ integration("sessions API on PostgreSQL", () => {
       const page = listSessionsResponseSchema.parse(
         await (
           await app.request("/v1/sessions", {
-            headers: { "X-Owner-Id": retiredOwner },
+            headers: { Authorization: bearerFor(retiredOwner) },
           })
         ).json(),
       );
@@ -868,7 +856,9 @@ integration("sessions API on PostgreSQL", () => {
         const url = `/v1/sessions?status=queued&limit=40${cursor ? `&cursor=${cursor}` : ""}`;
         const page = listSessionsResponseSchema.parse(
           await (
-            await app.request(url, { headers: { "X-Owner-Id": listOwner } })
+            await app.request(url, {
+              headers: { Authorization: bearerFor(listOwner) },
+            })
           ).json(),
         );
         seen.push(...page.items.map((item) => item.id));
@@ -882,7 +872,7 @@ integration("sessions API on PostgreSQL", () => {
       const defaults = listSessionsResponseSchema.parse(
         await (
           await app.request("/v1/sessions", {
-            headers: { "X-Owner-Id": listOwner },
+            headers: { Authorization: bearerFor(listOwner) },
           })
         ).json(),
       );
@@ -896,7 +886,7 @@ integration("sessions API on PostgreSQL", () => {
         forged("2026-13-45 99:00:00+00"),
       ]) {
         const bad = await app.request(`/v1/sessions?cursor=${cursor}`, {
-          headers: { "X-Owner-Id": listOwner },
+          headers: { Authorization: bearerFor(listOwner) },
         });
         expect(bad.status).toBe(400);
       }
@@ -1100,7 +1090,7 @@ integration("sessions API on PostgreSQL", () => {
       `/v1/sessions/${sessionId}/turns/1`,
     ]) {
       const response = await app.request(path, {
-        headers: { "X-Owner-Id": stranger },
+        headers: { Authorization: bearerFor(stranger) },
       });
       expect(response.status, path).toBe(404);
     }
@@ -1115,7 +1105,7 @@ integration("sessions API on PostgreSQL", () => {
         (await append(sessionId, `turns-${n}`, { message: `m${n}` })).status,
       ).toBe(202);
     }
-    const headers = { "X-Owner-Id": owner };
+    const headers = { Authorization: bearerFor(owner) };
     const seen: string[] = [];
     let cursor: string | null = null;
     let pages = 0;
@@ -1243,19 +1233,19 @@ integration("sessions API on PostgreSQL", () => {
     }
   }, 60_000);
 
-  test("queues a message behind the one waiting whatever the queued-input setting, and only storage refuses it", async () => {
+  test("queues a message behind the one waiting, and only storage refuses it", async () => {
     const sessionId = await createdSession("limit-queue-1");
     const send = (to: typeof app, key: string) =>
       to.request(`/v1/sessions/${sessionId}/messages`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Owner-Id": owner,
+          Authorization: bearerFor(owner),
           "Idempotency-Key": key,
         },
         body: JSON.stringify({ message: "one more" }),
       });
-    const queued = await send(queuing, "limit-queue-2");
+    const queued = await send(app, "limit-queue-2");
     expect(queued.status).toBe(202);
     expect((await rowsFor(sessionId)).turns).toBe(2);
     const full = await send(tight, "limit-queue-3");
@@ -1270,7 +1260,7 @@ integration("sessions API on PostgreSQL", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
         "Idempotency-Key": "limit-storage-1",
       },
       body: JSON.stringify(await withRelease(body, owner)),
@@ -1295,7 +1285,7 @@ integration("sessions API on PostgreSQL", () => {
     const sessionId = await createdSession("limit-budget-1");
     const detail = async () => {
       const response = await tight.request(`/v1/sessions/${sessionId}`, {
-        headers: { "X-Owner-Id": owner },
+        headers: { Authorization: bearerFor(owner) },
       });
       expect(response.status).toBe(200);
       return getSessionResponseSchema.parse(await response.json());
@@ -1328,7 +1318,7 @@ integration("sessions API on PostgreSQL", () => {
       .where(eq(sessions.id, sessionId));
     const detail = async (on: typeof tight) => {
       const response = await on.request(`/v1/sessions/${sessionId}`, {
-        headers: { "X-Owner-Id": owner },
+        headers: { Authorization: bearerFor(owner) },
       });
       expect(response.status).toBe(200);
       return getSessionResponseSchema.parse(await response.json());
@@ -1364,7 +1354,7 @@ integration("sessions API on PostgreSQL", () => {
     const sessionId = await createdSession("catalog-mismatch-1");
     const detail = async () => {
       const read = await app.request(`/v1/sessions/${sessionId}`, {
-        headers: { "X-Owner-Id": owner },
+        headers: { Authorization: bearerFor(owner) },
       });
       expect(read.status).toBe(200);
       const text = await read.text();
@@ -1445,7 +1435,7 @@ integration("sessions API on PostgreSQL", () => {
     });
 
     const read = await app.request(`/v1/sessions/${bare}`, {
-      headers: { "X-Owner-Id": owner },
+      headers: { Authorization: bearerFor(owner) },
     });
     const text = await read.text();
     const detail = getSessionResponseSchema.parse(JSON.parse(text));
@@ -1464,7 +1454,6 @@ integration("sessions API on PostgreSQL", () => {
       createSessionService({
         place: { observe: async () => {} },
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -1477,7 +1466,7 @@ integration("sessions API on PostgreSQL", () => {
         releases: sessionReleases(db, lost),
       });
     return createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       registerRoutes: (router) =>
         registerSessionRoutes(
           router,
@@ -1517,7 +1506,7 @@ integration("sessions API on PostgreSQL", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
         "Idempotency-Key": crypto.randomUUID(),
       },
       body: JSON.stringify(payload),
@@ -1568,7 +1557,7 @@ integration("sessions API on PostgreSQL", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Owner-Id": owner,
+          Authorization: bearerFor(owner),
           "Idempotency-Key": crypto.randomUUID(),
         },
         body: JSON.stringify(payload),
@@ -1592,7 +1581,7 @@ integration("sessions API on PostgreSQL", () => {
     );
     const detail = async (api: ReturnType<typeof createApiApp>) => {
       const read = await api.request(`/v1/sessions/${sessionId}`, {
-        headers: { "X-Owner-Id": owner },
+        headers: { Authorization: bearerFor(owner) },
       });
       expect(read.status).toBe(200);
       return getSessionResponseSchema.parse(await read.json());

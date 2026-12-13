@@ -13,6 +13,7 @@ import {
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
+import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
 /*
  * Says in words what one session event is, for every surface that shows a
@@ -50,6 +51,7 @@ export type TurnEventMessageKey =
   | "session.event.noCapacity"
   | "session.event.noCapacityPaused"
   | "session.event.workerOwnershipLost"
+  | "session.event.workerGone"
   | "session.event.modelMigrated"
   | "session.event.workerImageReplaced"
   | "session.event.checkpointRestoreFallback"
@@ -65,6 +67,7 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
+  | "session.event.heavyTokenUsePaused"
   | "session.event.init"
   | "session.event.vcsChanged"
   | "session.event.thinkingTokens"
@@ -545,9 +548,17 @@ function present(
         };
       }
       if (data.code === "WORKER_OWNERSHIP_LOST") {
+        // One code for both ends: the turn's reason says which. A status
+        // from before the field names none, and reads as the lost lease.
         return {
           label: message("session.event.kind.status"),
-          summary: [message("session.event.workerOwnershipLost")],
+          summary: [
+            message(
+              data.terminal_reason === TURN_WORKER_GONE_REASON
+                ? "session.event.workerGone"
+                : "session.event.workerOwnershipLost",
+            ),
+          ],
           error: true,
         };
       }

@@ -40,7 +40,6 @@ import {
   hashPassword,
   hashWebSessionToken,
   SETUP_LINK_TTL_MS,
-  unauthenticatedPrincipal,
   WEB_SESSION_TTL_MS,
   WEB_SESSIONS_PER_USER,
   WorkGate,
@@ -437,7 +436,6 @@ const API_KEY_RECORD = {
 
 function harness(
   options: {
-    authMode?: string;
     attempts?: MemoryAuthAttemptStore;
     passwordWork?: WorkGate;
     clientIpHeader?: string;
@@ -467,7 +465,6 @@ function harness(
     ...(options.loginSettings ? { loginSettings: options.loginSettings } : {}),
   };
   const app = createApiApp({
-    authMode: options.authMode ?? "api-key",
     logger,
     identity,
     keyStore: {
@@ -1927,23 +1924,6 @@ describe("principal middleware", () => {
     });
     expect(await response.json()).toEqual({ ok: true });
   });
-
-  test("AUTH_MODE=none keeps trusting X-Owner-Id and ignores cookies", async () => {
-    const h = harness({ authMode: "none" });
-    await h.bootstrap();
-    const cookie = cookieOf(await h.login());
-    const header = await h.app.request("/v1/whoami", {
-      headers: { "X-Owner-Id": "local-owner" },
-    });
-    expect(await header.json()).toMatchObject({
-      owner_id: "local-owner",
-      principal: { kind: "api_key", id: "local-owner" },
-    });
-    expect(
-      (await h.app.request("/v1/whoami", { headers: { Cookie: cookie } }))
-        .status,
-    ).toBe(401);
-  });
 });
 
 describe("login CSRF", () => {
@@ -2116,7 +2096,13 @@ describe("CSRF", () => {
   });
 
   test("csrfViolation is a no-op for non-user principals", () => {
-    const principal = unauthenticatedPrincipal("o");
+    const principal = {
+      kind: "api_key" as const,
+      id: "o",
+      owner_id: "o",
+      workspace_id: null,
+      scopes: [],
+    };
     const context = {
       req: { method: "POST", header: () => undefined },
     } as never;
@@ -2132,7 +2118,6 @@ describe("an API key's last use", () => {
   function harness(touchDue: boolean, touch: (keyId: string) => Promise<void>) {
     const sink = new MemoryLogSink();
     const authenticator = createAuthenticator({
-      authMode: "api-key",
       logger: new StructuredLogger({ sinks: [sink] }),
       keyStore: {
         find: async () => ({

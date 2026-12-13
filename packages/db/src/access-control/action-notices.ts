@@ -23,7 +23,13 @@ import {
   slackOutbox,
   users,
 } from "../schema.ts";
+import {
+  expression,
+  firstTurnActor,
+  releaseOfSession,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { noticeLocale } from "../surface/index.ts";
 import { reportsTurns } from "../surface/link-posting.ts";
 
 /**
@@ -156,14 +162,16 @@ export async function sessionNoticeThread(
       installationId: sessionLinks.installationId,
       channelId: sessionLinks.channelId,
       threadTs: sessionLinks.threadId,
-      locale: sql<UserLocale | null>`(
-        SELECT su.locale FROM users su
-        WHERE su.id = coalesce(
-          (SELECT st.actor_id FROM turns st
-           WHERE st.session_id = ${sessionLinks.sessionId} AND st.sequence = 1),
-          ${sessionLinks.createdBy}
-        )
-      )`,
+      locale: noticeLocale(
+        releaseOfSession(expression(sql`"session_links"."session_id"`)),
+        sql`(
+          SELECT su.locale FROM users su
+          WHERE su.id = coalesce(
+            ${firstTurnActor(expression(sql`"session_links"."session_id"`))},
+            ${sessionLinks.createdBy}
+          )
+        )`,
+      ),
     })
     .from(sessionLinks)
     .innerJoin(

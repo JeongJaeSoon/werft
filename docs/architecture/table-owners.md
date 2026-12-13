@@ -73,7 +73,7 @@
 | `judgment_channel_tallies` | `conversations` | Wache |
 | `mention_thread_statuses` | `conversations` | Wache |
 | `task_proposal_sources` | `conversations` | Wache. 작업 제안이 나온 Slack 글의 자리(팀, 채널, ts)만 적고 본문은 없다. 글이 지워지면 이 표로 그 글을 출처로 가진 열린 제안을 찾는다 |
-| `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 제안한 turn이 지워지면 같이 지워진다 |
+| `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 그 스레드의 첫 사람 답은 시각(`first_reply_at`)만 적고 본문은 없다. 제안한 turn이 지워지면 같이 지워진다 |
 | `agent_workspace_mcp_server_tools` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers_off` | `extensions` | Takelage |
@@ -134,6 +134,8 @@
 | `checkpoint_output_totals` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_outputs` | `sessions` | Kiel |
 | `control_intents` | `sessions` | Kiel |
+| `egress_allow_request_agents` | `sessions` | Kiel. 허용 요청에 붙은 에이전트 하나의 요청(누가, 한 줄 메모, 요청할 때 옮겨 적은 처음·마지막 막힌 때와 기록된 막힌 turn 수)(`sessions/egress-allow-requests.ts`) |
+| `egress_allow_requests` | `sessions` | Kiel. 막힌 host:port의 허용 요청. 주소마다 열린 줄은 하나이고, 관리자가 허용하거나 돌려보내면 닫힌 채 남는다(`sessions/egress-allow-requests.ts`) |
 | `egress_denials` | `sessions` | Kiel |
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
@@ -176,6 +178,7 @@
 | `turns` | `sessions` | Kiel |
 | `unassigned_sessions` | `sessions` | Kiel |
 | `worker_credentials` | `sessions` | Kiel |
+| `worker_image_packages` | `sessions` | Kiel. worker 이미지가 claim 때 digest로 알린 패키지 목록. digest마다 처음 받은 한 행만 둔다(`sessions/image-packages.ts`) |
 | `worker_image_refusals` | `sessions` | Kiel |
 | `worker_launches` | `sessions` | Kiel |
 | `workers` | `sessions` | Kiel |

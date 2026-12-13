@@ -97,6 +97,12 @@ export const providerExchanges = pgTable(
     // open judges every held reserve again from `reserve`, never from these.
     pricedBy: text("priced_by").$type<PricedBy>(),
     priceVersion: text("price_version"),
+    // The operator's word on the model the call asked for when it opened:
+    // true when it costs nothing. The report settles the call by it, as the
+    // budget reservation of the same call holds it, so a charge set while
+    // the call runs reaches the next. Null in a row an older API opened:
+    // the session's `unmetered` stands in.
+    unmetered: boolean(),
   },
   (table) => [
     index("provider_exchanges_lease_idx").on(table.leaseExpiresAt),
@@ -446,6 +452,10 @@ export const conversationCalls = pgTable(
     reservePricedBy:
       text("reserve_priced_by").$type<Exclude<PricedBy, "fallback">>(),
     pricedBy: text("priced_by").$type<Exclude<PricedBy, "fallback">>(),
+    // Settled at nothing because the operator set its model to cost nothing
+    // (a connection that declared `billing: none`), not for want of a list
+    // price. False until the report, and in every row from before.
+    adminZeroed: boolean("admin_zeroed").notNull().default(false),
     // In flight past the lease with no report: its end is unknown, still
     // held. Older images ignore it and treat the row as in flight.
     unknownAt: timestamp("unknown_at", { withTimezone: true }),

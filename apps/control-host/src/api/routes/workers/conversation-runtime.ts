@@ -30,7 +30,8 @@ const routePaths = new Set(
  * bearer opens nothing else under /internal, and nothing but that bearer
  * opens these: register this before the worker routes, so a runtime's bearer
  * on one of them is refused here and never reaches their credential lookup.
- * `stop` ends a waiting poll when the API shuts down.
+ * `stop` ends a waiting poll when the API shuts down, as does its caller
+ * leaving.
  */
 export function registerConversationRuntimeRoutes(
   router: ApiRouter,
@@ -66,13 +67,20 @@ export function registerConversationRuntimeRoutes(
     async (context) => {
       const { request, response } = CONVERSATION_RUNTIME_ROUTES["/next-turn"];
       const body = await parseJsonBody(context, request);
+      // A runtime that went down while its poll waited is gone with the
+      // connection, and must not be leased the next turn.
+      const gone = context.req.raw.signal;
       const turn = await deps.turns.nextTurn({
         runtimeId: body.runtime_id,
         waitMs: body.wait_ms ?? 0,
         ...(body.turns_at_once === undefined
           ? {}
           : { turnsAtOnce: body.turns_at_once }),
-        ...(deps.stop === undefined ? {} : { stop: deps.stop }),
+        ...(body.first_poll === undefined
+          ? {}
+          : { firstPoll: body.first_poll }),
+        stop:
+          deps.stop === undefined ? gone : AbortSignal.any([deps.stop, gone]),
       });
       // A turn is queued with every tool its requester may use; a runtime
       // gets only those it can parse.

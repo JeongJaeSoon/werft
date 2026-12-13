@@ -1,4 +1,4 @@
-import type { ApiErrorCode, EnvRefusal } from "@werft-ai/contracts";
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import type { ExecutionRef } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { INPUT_RECEIPT_OPERATIONS } from "../control-shared.ts";
@@ -18,12 +18,9 @@ import { wakeSlack } from "../slack-wake.ts";
 /** Why a launch was given up on, as the session's reader will see it. */
 export type LaunchGiveUpCause = {
   /** On the failed receipts and the status event. */
-  code: Extract<
-    ApiErrorCode,
-    "LAUNCH_FAILED" | "CATALOG_MISMATCH" | "VARIABLE_UNRESOLVED"
-  >;
+  code: Extract<ApiErrorCode, "LAUNCH_FAILED" | "CATALOG_MISMATCH">;
   /** On the failed turns. */
-  terminalReason: "launch_failed" | "catalog_mismatch" | "variables_refused";
+  terminalReason: "launch_failed" | "catalog_mismatch";
   /** The receipt's error message, before the detail. */
   receiptPrefix: string;
   /** The resume receipt's error message, before the detail. */
@@ -62,19 +59,6 @@ export function catalogMismatchCause(detail: string): LaunchGiveUpCause {
  */
 export function modelRemovedCause(detail: string): LaunchGiveUpCause {
   return { ...catalogMismatchCause(detail), keepsInput: true };
-}
-
-/** The cause names the reason, never the variable: its reader is the requester. */
-export function variablesRefusedCause(reason: EnvRefusal): LaunchGiveUpCause {
-  return {
-    code: "VARIABLE_UNRESOLVED",
-    terminalReason: "variables_refused",
-    receiptPrefix:
-      "a variable the agent's card declares did not reach the session",
-    resumePrefix:
-      "a variable the agent's card declares did not reach the session, so no worker may restore it",
-    detail: `variables refused (${reason})`,
-  };
 }
 
 /**

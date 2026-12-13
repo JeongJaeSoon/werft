@@ -81,12 +81,7 @@ import {
   lineRedactor,
   stripEngineSignatures,
 } from "./pull-request-text.ts";
-import {
-  mayDecidePush,
-  type PushActor,
-  receiptBy,
-  requireVerified,
-} from "./push-decision.ts";
+import { mayDecidePush, type PushActor, receiptBy } from "./push-decision.ts";
 
 /** `mergeable_state` values GitHub merges from; anything else is not sent. */
 const MERGEABLE_STATES: ReadonlySet<string> = new Set([
@@ -299,7 +294,6 @@ export function createPullRequestService(deps: {
     // Null for a read: its refusals leave no receipt.
     operation: Op,
   ) {
-    requireVerified(actor);
     const sessionId = rawSessionId.toLowerCase();
     const pushRequestId = (
       rawPushRequestId === null ? null : rawPushRequestId.toLowerCase()

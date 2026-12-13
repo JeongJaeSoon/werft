@@ -241,7 +241,7 @@ integration("startup failures before ready on PostgreSQL", () => {
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
       message: "second input needs the restore",
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
     });
     expect(appended.outcome).toBe("accepted");
     expect((await sessionRow(session.sessionId)).restoreAttemptId).toBeNull();
@@ -1117,7 +1117,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     ).toHaveLength(1);
   });
 
-  test("an exit after the first turn started stays with the unknown-turn recovery, not the startup count", async () => {
+  test("an exit after the first turn started fails that turn as gone and keeps the session, not the startup count", async () => {
     const session = await newSession("after-turn");
     const { worker } = await claimReserved(session);
     const next = await gateway.nextInput(worker.principal, worker.scope);
@@ -1128,12 +1128,22 @@ integration("startup failures before ready on PostgreSQL", () => {
     });
     await confirmExecutionGone(db, worker.executionId);
     const row = await sessionRow(session.sessionId);
-    expect(row.admissionState).toBe("recovery_required");
+    expect(row.admissionState).toBe("active");
+    expect(row.status).toBe("idle");
+    expect(
+      await db
+        .select({ status: turns.status, reason: turns.terminalReason })
+        .from(turns)
+        .where(eq(turns.sessionId, session.sessionId)),
+    ).toEqual([{ status: "failed", reason: "worker_gone" }]);
     expect(row.restoreFailureCount).toBe(0);
     expect(row.restoreRetryAt).toBeNull();
     expect(await systemEvents(session.sessionId, "startup_failed")).toEqual([]);
-    // An unknown turn is abandon's or confirm_completed's.
-    expect(await decide(session, "retry_restore")).toEqual(NOT_RESTORE_FAILED);
+    // Nothing to restore again: the session takes its next input as it is.
+    expect(await decide(session, "retry_restore")).toEqual({
+      outcome: "not_restore_failed",
+      admissionState: "active",
+    });
   });
 
   test("a startup the session asked to stop is not a failed one", async () => {

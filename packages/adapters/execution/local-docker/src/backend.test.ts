@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash, randomBytes } from "node:crypto";
 import {
   type ExecutionResources,
   ExecutionRoomError,
   hashWorkerToken,
+  isolationNetworkOf,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
@@ -153,6 +155,8 @@ class FakeDocker {
   inodeHelperExit = 0;
   /** Every inode helper create waits on this before the daemon takes it. */
   holdHelperCreates: Promise<void> | null = null;
+  /** Every worker create waits on this before the daemon takes it. */
+  holdWorkerCreates: Promise<void> | null = null;
   /** Every inode helper started, in order. */
   readonly inodeHelperRuns: ContainerCreateBody[] = [];
   /** Ids of every inode helper ever created, removed or not. */
@@ -321,6 +325,7 @@ class FakeDocker {
         this.inodeHelperIds.add(helper.id);
         return json({ Id: helper.id, Warnings: [] }, 201);
       }
+      await this.holdWorkerCreates;
       if (this.pruneVolumesOnCreate) this.volumes.clear();
       if (this.conflictEveryCreate) {
         return json({ message: "Conflict. Lost the create race" }, 409);
@@ -973,18 +978,6 @@ test("hands the worker the operator's idle lifetime when it is set", () => {
   ).toContain("WORKER_IDLE_TIMEOUT_SEC=600");
 });
 
-test("hands the worker the operator's turn tool call limit when it is set", () => {
-  const intent = intentFor();
-  const base = configFor("unix:///fake.sock");
-  const without = workerEnvironmentFor(base, intent, "nonce-abc");
-  expect(without.some((entry) => entry.startsWith(ENV.maxTurnToolCalls))).toBe(
-    false,
-  );
-  expect(
-    workerEnvironmentFor({ ...base, maxTurnToolCalls: 5 }, intent, "nonce-abc"),
-  ).toContain("WORKER_MAX_TURN_TOOL_CALLS=5");
-});
-
 test("hands the worker no OTEL_* key even when the scheduler's own environment has them", () => {
   // Standard OTel keys mean something to auto-configuring libraries: a worker
   // given them would export to whatever they name. Tracing reaches the worker
@@ -1156,6 +1149,7 @@ describe("LocalDockerBackend.ensureExecution", () => {
       [LABELS.generation]: "1",
       [LABELS.installation]: "test-a",
       [LABELS.isolation]: isolationStampFor(configFor(docker.host)),
+      [LABELS.isolationNetwork]: isolationNetworkOf(configFor(docker.host)),
       [LABELS.managed]: "true",
       [LABELS.operationId]: "op-1",
       [LABELS.sessionId]: intent.sessionId,
@@ -1720,11 +1714,137 @@ describe("LocalDockerBackend.inspect", () => {
     const body = await createBodyOf(intent);
     body.Labels[LABELS.isolation] = "1";
     docker.add(containerNameFor(intent, "test-a"), body);
-    expect(await backend.inspect(intent)).toMatchObject({
+    const observed = await backend.inspect(intent);
+    expect(observed).toMatchObject({
       found: true,
       stale: true,
       state: "running",
     });
+    expect(observed.settingsOnly).toBeUndefined();
+  });
+
+  test("a container whose tmpfs size alone moved under this contract is stale for its settings", async () => {
+    const intent = intentFor();
+    const body = await createBodyOf(intent);
+    body.Labels[LABELS.isolation] = isolationStampFor({
+      ...configFor(docker.host),
+      tmpfsSizeBytes: 1,
+    });
+    docker.add(containerNameFor(intent, "test-a"), body);
+    expect(await backend.inspect(intent)).toMatchObject({
+      settingsOnly: true,
+      stale: true,
+    });
+  });
+
+  // The stamp and the network label of a container built under `moved`, on
+  // a host that now runs `configFor`.
+  async function builtUnder(
+    moved: Partial<LocalDockerBackendConfig>,
+  ): Promise<LaunchIntent> {
+    const intent = intentFor();
+    const body = await createBodyOf(intent);
+    const config = { ...configFor(docker.host), ...moved };
+    body.Labels[LABELS.isolation] = isolationStampFor(config);
+    body.Labels[LABELS.isolationNetwork] = isolationNetworkOf(config);
+    docker.add(containerNameFor(intent, "test-a"), body);
+    return intent;
+  }
+
+  test.each([
+    [
+      "the egress proxy's address",
+      { egressProxyUrl: "http://egress-proxy-2:3128" },
+    ],
+    ["the egress credential port", { egressCredentialPort: 3130 }],
+  ] as const)(
+    "a container whose %s alone moved under this contract is stale for its network",
+    async (_, moved) => {
+      const intent = await builtUnder(moved);
+      const observed = await backend.inspect(intent);
+      expect(observed).toMatchObject({ networkMoved: true, stale: true });
+      expect(observed.settingsOnly).toBeUndefined();
+    },
+  );
+
+  test.each([
+    [
+      "the bucket",
+      { objectStore: { bucket: "other", region: "ap-northeast-1" } },
+    ],
+    [
+      "the region",
+      { objectStore: { bucket: "claude-sessions", region: "us-east-1" } },
+    ],
+    ["the tmpfs size", { tmpfsSizeBytes: 1 }],
+    [
+      "the workspace capacity",
+      {
+        workspaceQuota: {
+          helperImage: "worker:test",
+          inodes: QUOTA_INODES + 1,
+          mode: "enforced",
+          sizeBytes: QUOTA_BYTES * 2,
+        },
+      },
+    ],
+  ] as const)(
+    "a container whose %s alone moved is stale for its settings, and its network value is the same",
+    async (_, moved) => {
+      const intent = await builtUnder(moved);
+      const observed = await backend.inspect(intent);
+      expect(observed).toMatchObject({ settingsOnly: true, stale: true });
+      expect(observed.networkMoved).toBeUndefined();
+      expect(isolationNetworkOf({ ...configFor(docker.host), ...moved })).toBe(
+        isolationNetworkOf(configFor(docker.host)),
+      );
+    },
+  );
+
+  test("a container from before the network label, whose bucket alone moved, is stale as an older contract is", async () => {
+    // Nothing tells its moved settings from a moved proxy, so it reads as the
+    // safe side: stale with a deadline, neither settings nor network.
+    const intent = await builtUnder({
+      objectStore: { bucket: "other", region: "ap-northeast-1" },
+    });
+    const name = containerNameFor(intent, "test-a");
+    delete docker.containers.get(name)?.body.Labels[LABELS.isolationNetwork];
+    const observed = await backend.inspect(intent);
+    expect(observed).toMatchObject({ stale: true });
+    expect(observed.settingsOnly).toBeUndefined();
+    expect(observed.networkMoved).toBeUndefined();
+  });
+
+  test("a container from before the network label whose stamp is today's is current", async () => {
+    const intent = await builtUnder({});
+    const name = containerNameFor(intent, "test-a");
+    delete docker.containers.get(name)?.body.Labels[LABELS.isolationNetwork];
+    expect(await backend.inspect(intent)).not.toHaveProperty("stale");
+  });
+
+  test("the network label holds a sha256 prefix of the proxy and credential port, and nothing of the URL", async () => {
+    const body = await createBodyOf(intentFor());
+    const label = body.Labels[LABELS.isolationNetwork];
+    expect(label).toBe(
+      createHash("sha256")
+        .update(JSON.stringify(["http://egress-proxy:3128/", null, 3129]))
+        .digest("hex")
+        .slice(0, 16),
+    );
+    expect(Object.values(body.Labels).join("\n")).not.toContain("egress-proxy");
+  });
+
+  test("a proxy URL with a userinfo hashes as it does without, and the hash holds neither", () => {
+    const user = randomBytes(6).toString("hex");
+    const password = randomBytes(6).toString("hex");
+    const base = configFor(docker.host);
+    const withUserinfo = {
+      ...base,
+      egressProxyUrl: `http://${user}:${password}@egress-proxy:3128`,
+    };
+    expect(isolationNetworkOf(withUserinfo)).toBe(isolationNetworkOf(base));
+    expect(isolationNetworkOf(withUserinfo)).not.toContain(user);
+    expect(isolationNetworkOf(withUserinfo)).not.toContain(password);
   });
 
   test("a contract-5 container, whose network gives the host an address, is stale", async () => {
@@ -1734,7 +1854,9 @@ describe("LocalDockerBackend.inspect", () => {
     const [, digest] = isolationStampFor(configFor(docker.host)).split(":");
     body.Labels[LABELS.isolation] = `5:${digest}`;
     docker.add(containerNameFor(intent, "test-a"), body);
-    expect(await backend.inspect(intent)).toMatchObject({ stale: true });
+    const observed = await backend.inspect(intent);
+    expect(observed).toMatchObject({ stale: true });
+    expect(observed.settingsOnly).toBeUndefined();
   });
 
   test("a stale container is reported without the workspace being read", async () => {
@@ -2932,6 +3054,24 @@ describe("LocalDockerBackend worker network limit", () => {
     expect(workerNetworks()).toBe(2);
   });
 
+  test("two launches sent at once are not both let in on one count: the first is built, the second waits for room", async () => {
+    const backend = limited(1);
+
+    const [built, refused] = await Promise.allSettled([
+      backend.ensureExecution(intentFor()),
+      backend.ensureExecution(second()),
+    ]);
+
+    expect(workerNetworks()).toBe(1);
+    expect(built?.status).toBe("fulfilled");
+    expect(
+      refused?.status === "rejected" ? refused.reason : refused,
+    ).toBeInstanceOf(ExecutionRoomError);
+    expect(docker.containers.has(containerNameFor(second(), "test-a"))).toBe(
+      false,
+    );
+  });
+
   test("a launch refused for room is built once one before it is terminated", async () => {
     const backend = limited(1);
     const first = intentFor();
@@ -3064,6 +3204,34 @@ describe("LocalDockerBackend.reconcileNetworks", () => {
       repaired: [],
     });
     expect(docker.networks.size).toBe(0);
+  });
+
+  test("the network of an ensure still building its container is kept, and removed once that ensure failed", async () => {
+    const intent = intentFor();
+    const name = networkNameFor(intent, "test-a");
+    const hold = Promise.withResolvers<void>();
+    docker.holdWorkerCreates = hold.promise;
+    const ensured = backend.ensureExecution(intent).then(
+      () => "built",
+      (error: unknown) => error,
+    );
+    try {
+      while (!docker.networks.has(name)) await Bun.sleep(1);
+
+      expect(await backend.reconcileNetworks()).toEqual({
+        failed: [],
+        removed: [],
+        repaired: [],
+      });
+      expect(docker.networks.has(name)).toBe(true);
+
+      docker.conflictEveryCreate = true;
+    } finally {
+      hold.resolve();
+    }
+    expect(await ensured).toBeInstanceOf(Error);
+
+    expect((await backend.reconcileNetworks()).removed).toEqual([name]);
   });
 
   test("a network whose container still exists is kept, even if it has stopped", async () => {
@@ -4190,6 +4358,7 @@ describe("LocalDockerBackend volume naming settings", () => {
         generation: LABELS.generation,
         installation: LABELS.installation,
         isolation: LABELS.isolation,
+        isolationNetwork: LABELS.isolationNetwork,
         managed: LABELS.managed,
         operationId: LABELS.operationId,
         sessionId: LABELS.sessionId,

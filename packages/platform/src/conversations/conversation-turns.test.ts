@@ -9,7 +9,6 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
-import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type {
   ConversationTurnQueue,
   QueuedConversationTurn,
@@ -111,6 +110,67 @@ describe("conversation turns over the memory queue", () => {
       turnsAtOnce: 8,
       reportedAt: new Date("2026-11-24T00:00:00.000Z"),
     });
+  });
+
+  test("a runtime's first poll ends the turns another runtime holds before it leases, and logs how many and whose; a poll that does not say so leaves them to their leases", async () => {
+    let clock = START.getTime();
+    const logged: unknown[] = [];
+    const queue = createMemoryConversationTurnQueue();
+    const turns = createConversationRuntimeTurns({
+      queue,
+      now: () => new Date(clock),
+      logger: { info: (message, fields) => logged.push({ message, fields }) },
+    });
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const held = queued();
+    const behind = queued(held);
+    await queue.enqueue(held, entryAt(new Date(clock)));
+    await queue.enqueue(behind, entryAt(new Date(clock)));
+    expect(
+      (await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }))?.turn_id,
+    ).toBe(held.turn_id);
+
+    for (const firstPoll of [undefined, false]) {
+      expect(
+        await turns.nextTurn({
+          runtimeId: runtimeB,
+          waitMs: 0,
+          ...(firstPoll === undefined ? {} : { firstPoll }),
+        }),
+      ).toBeNull();
+    }
+    expect(await queue.outcome(held.turn_id, new Date(clock))).toBe("pending");
+    expect(logged).toEqual([]);
+
+    clock += 1_000;
+    expect(
+      (
+        await turns.nextTurn({
+          runtimeId: runtimeB,
+          waitMs: 0,
+          firstPoll: true,
+        })
+      )?.turn_id,
+    ).toBe(behind.turn_id);
+    expect(await queue.outcome(held.turn_id, new Date(clock))).toEqual({
+      outcome: "failed",
+      reason: "lease_expired",
+    });
+    expect(logged).toEqual([
+      {
+        message: "Turns of a runtime gone ended on a new one's poll",
+        fields: { turns: 1, runtime_ids: [runtimeA] },
+      },
+    ]);
+
+    // Its own turns it never ends, and with none of another's, it says nothing.
+    expect(
+      await turns.nextTurn({ runtimeId: runtimeB, waitMs: 0, firstPoll: true }),
+    ).toBeNull();
+    expect(await queue.outcome(behind.turn_id, new Date(clock))).toBe(
+      "pending",
+    );
+    expect(logged).toHaveLength(1);
   });
 
   test("a poll waits for a turn up to its wait, and says so to whoever asks if a runtime is there", async () => {
@@ -232,54 +292,23 @@ describe("the limit a conversation turn ended on", () => {
   });
 });
 
-describe("a poll while the cells setting cannot be read", () => {
-  test("while the cells setting cannot be read, a runtime that polls on keeps a waiting turn waiting: none ends untaken, and it goes out once the setting is read", async () => {
-    let clock = START.getTime();
-    let readable = false;
+describe("how many turns are out at once", () => {
+  test("each ask of a runtime is handed a waiting turn: twelve asks take all twelve topics' turns, no count of the installation's stopping the ninth", async () => {
     const turns = createConversationRuntimeTurns({
       queue: createMemoryConversationTurnQueue(),
-      now: () => new Date(clock),
-      cells: async () => {
-        if (!readable) throw new InstallationConfigUnavailableError(null);
-        return 1;
-      },
-    });
-    const turn = queued();
-    await turns.queue.enqueue(turn, entryAt(START));
-    // Polls every ten seconds for two minutes, four times its take time.
-    for (let polled = 0; polled < 12; polled += 1) {
-      clock += 10_000;
-      await expect(
-        turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
-      ).rejects.toBeInstanceOf(InstallationConfigUnavailableError);
-      expect(await turns.queue.outcome(turn.turn_id, new Date(clock))).toBe(
-        "pending",
-      );
-    }
-    readable = true;
-    clock += 10_000;
-    expect(
-      (await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }))?.turn_id,
-    ).toBe(turn.turn_id);
-  });
-
-  test("a queue that fails that ask too answers the setting's failure, not its own", async () => {
-    const queue = createMemoryConversationTurnQueue();
-    const turns = createConversationRuntimeTurns({
-      queue: {
-        ...queue,
-        lease: async () => {
-          throw new Error("the queue is away");
-        },
-      },
       now: () => START,
-      cells: async () => {
-        throw new InstallationConfigUnavailableError(null);
-      },
     });
-    await expect(
-      turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
-    ).rejects.toBeInstanceOf(InstallationConfigUnavailableError);
+    for (let n = 0; n < 12; n += 1) {
+      await turns.queue.enqueue(queued(), entryAt(START));
+    }
+    const handed: string[] = [];
+    for (let n = 0; n < 12; n += 1) {
+      const turn = await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+      if (turn !== null) handed.push(turn.turn_id);
+    }
+
+    expect(new Set(handed).size).toBe(12);
+    expect(await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 })).toBeNull();
   });
 });
 
@@ -292,6 +321,7 @@ function heard(
     listening?: boolean;
     queue?: ConversationTurnQueue;
     timed?: () => Date | null;
+    now?: () => Date;
   } = {},
 ) {
   const waits: { of: string; signal: AbortSignal; ring: () => void }[] = [];
@@ -303,7 +333,7 @@ function heard(
       timed === undefined
         ? base
         : { ...base, nextTimedChange: async () => timed() },
-    now: () => START,
+    now: options.now ?? (() => START),
     sleep: (ms, signal) =>
       new Promise<void>((resolve) => {
         sleeps.push({ ms, end: resolve });
@@ -503,6 +533,83 @@ describe("a poll that hears the queue change", () => {
     stop.abort();
     h.sleeps[0]?.end();
     expect(await poll).toBeNull();
+  });
+
+  test("a poll whose caller left leases nothing more: the turn queued as it left stays queued for the next runtime's poll", async () => {
+    const h = heard();
+    const left = new AbortController();
+    const poll = h.turns.nextTurn({
+      runtimeId: runtimeA,
+      waitMs: 20_000,
+      stop: left.signal,
+    });
+    await looked();
+    const turn = queued();
+    await h.turns.queue.enqueue(turn, entryAt(START));
+    // The notice and the leaving together: a mention just as the runtime
+    // goes down.
+    h.waits[0]?.ring();
+    left.abort();
+    expect(await poll).toBeNull();
+    expect(await h.turns.queue.outcome(turn.turn_id, START)).toBe("pending");
+
+    // A poll that arrives after its caller left looks at nothing either.
+    expect(
+      await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 20_000,
+        stop: left.signal,
+      }),
+    ).toBeNull();
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    expect(
+      (await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 }))?.turn_id,
+    ).toBe(turn.turn_id);
+  });
+
+  test("neither attempt of a mention goes to a poll whose runtime left, as both once did (over five minutes without an answer)", async () => {
+    let clock = START.getTime();
+    const at = () => new Date(clock);
+    const h = heard({ now: at });
+    const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const runtimeC = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const queuedAsItLeaves = async (
+      runtimeId: typeof runtimeA,
+      turn: QueuedConversationTurn,
+      attempt: number,
+    ) => {
+      const left = new AbortController();
+      const poll = h.turns.nextTurn({
+        runtimeId,
+        waitMs: 20_000,
+        stop: left.signal,
+      });
+      await looked();
+      await h.turns.queue.enqueue(turn, { ...entryAt(at()), inputId, attempt });
+      h.waits.at(-1)?.ring();
+      left.abort();
+      expect(await poll).toBeNull();
+      expect(await h.turns.queue.outcome(turn.turn_id, at())).toBe("pending");
+    };
+
+    const first = queued();
+    await queuedAsItLeaves(runtimeA, first, 1);
+    // A runtime that takes it and dies holding it: that lease runs out.
+    expect(
+      (await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 }))?.turn_id,
+    ).toBe(first.turn_id);
+    clock += CONVERSATION_TURN_LEASE_MS;
+    expect(await h.turns.queue.outcome(first.turn_id, at())).toEqual({
+      outcome: "failed",
+      reason: "lease_expired",
+    });
+
+    const second = queued(first);
+    await queuedAsItLeaves(runtimeB, second, 2);
+    expect(
+      (await h.turns.nextTurn({ runtimeId: runtimeC, waitMs: 0 }))?.turn_id,
+    ).toBe(second.turn_id);
   });
 
   test("whoever waits for a turn's end is told of that turn", async () => {

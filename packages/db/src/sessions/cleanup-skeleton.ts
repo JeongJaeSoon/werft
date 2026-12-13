@@ -8,6 +8,7 @@ import {
   TURN_SLOT_YIELDED_REASON,
   TURN_STALLED_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
@@ -43,6 +44,7 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_TOOL_CALL_LIMIT_REASON,
   TURN_STALLED_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   ...BEFORE_INPUT_TURN_REASONS,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -168,6 +170,7 @@ export const SESSION_SKELETON = {
   platform_prompt: NULLED,
   cost_usd: "keep",
   provider_tokens: "keep",
+  token_pause_base: "keep",
   input_announced: "keep",
   execution_revoked_at: "keep",
   // Set with its time (sessions_execution_revoked_check), and always an

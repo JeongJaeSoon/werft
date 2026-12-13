@@ -308,9 +308,9 @@ export function lookupEveryTimeStream(): LookupEveryTimeSocket {
 // takes less.
 export const DEFAULT_POOL_MAX = 10;
 
-// The scheduler, reconciler and slack roles run their passes one statement
-// at a time; the scheduler holds one more client for its pass lock. The rest
-// is headroom, not concurrency they use.
+// The reconciler and slack roles run their passes one statement at a time.
+// The rest is headroom, not concurrency they use. The scheduler sizes its own:
+// its starts at the provider run side by side.
 export const SEQUENTIAL_ROLE_POOL_MAX = 4;
 
 // A heartbeat stuck behind another transaction's session row would spend the
@@ -474,16 +474,29 @@ const SOCKET_ERROR_CODES = new Set([
 
 // What pg raises without a code when the socket drops, a timeout fires, or a
 // saturated pool cannot hand out a client (pg/lib/client.js, pg-pool/index.js).
-const PG_CONNECTION_MESSAGES =
-  /^(Connection terminated|timeout expired|Query read timeout|timeout exceeded when trying to connect|Client has encountered a connection error|Client was closed and is not queryable)/;
+// No connection within connectMs: every pooled client busy past the wait, or
+// a new one not open in time; the pool's counts beside it tell the two apart.
+const PG_POOL_WAIT_MESSAGES =
+  /^(timeout exceeded when trying to connect|timeout expired|Connection terminated due to connection timeout)/;
+const PG_READ_TIMEOUT_MESSAGE = /^Query read timeout/;
+const PG_CONNECTION_LOST_MESSAGES =
+  /^(Connection terminated|Client has encountered a connection error|Client was closed and is not queryable)/;
+
+export type ConnectionFailureKind =
+  | "pool_wait"
+  | "connection_lost"
+  | "read_timeout";
 
 /**
- * One link of a cause chain says the connection is gone: a 08xxx connection
- * exception, a node socket error, or one of pg's code-less connection
- * failures. Callers walk the chain themselves (Drizzle and pg-pool both wrap
- * the driver's error) and add the SQLSTATEs their own policy counts.
+ * Which way one link of a cause chain says the connection is gone, or null:
+ * a 08xxx connection exception, a node socket error, or one of pg's
+ * code-less connection failures. Callers walk the chain themselves (Drizzle
+ * and pg-pool both wrap the driver's error) and add the SQLSTATEs their own
+ * policy counts.
  */
-export function isConnectionFailure(error: unknown): boolean {
+export function connectionFailureKind(
+  error: unknown,
+): ConnectionFailureKind | null {
   const { code, syscall } = (error ?? {}) as {
     code?: unknown;
     syscall?: unknown;
@@ -497,7 +510,17 @@ export function isConnectionFailure(error: unknown): boolean {
         code.startsWith("ECONN") ||
         SOCKET_ERROR_CODES.has(code)))
   ) {
-    return true;
+    return "connection_lost";
   }
-  return error instanceof Error && PG_CONNECTION_MESSAGES.test(error.message);
+  if (!(error instanceof Error)) return null;
+  if (PG_POOL_WAIT_MESSAGES.test(error.message)) return "pool_wait";
+  if (PG_READ_TIMEOUT_MESSAGE.test(error.message)) return "read_timeout";
+  if (PG_CONNECTION_LOST_MESSAGES.test(error.message)) {
+    return "connection_lost";
+  }
+  return null;
+}
+
+export function isConnectionFailure(error: unknown): boolean {
+  return connectionFailureKind(error) !== null;
 }

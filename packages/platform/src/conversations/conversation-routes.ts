@@ -48,6 +48,8 @@ export type PendingConversationRoute = {
    * link is kept under (null when gone). Null for a channel turn.
    */
   dm: { personUserId: string; surfaceBindingId: string | null } | null;
+  /** The mention's traceparent, for the turn the task takes it as. */
+  traceContext: string | null;
 };
 
 /** The thread a task reports in: its open primary link's. */
@@ -304,6 +306,9 @@ export async function routeConversationTurn(
       {
         idempotencyKey: conversationRouteInputKey(turnId),
         conversationTurnId: turnId,
+        ...(route.traceContext === null
+          ? {}
+          : { traceContext: route.traceContext }),
         // Behind the task's running turn, if it has one.
         body: { message: requestText, mode: "enqueue" },
         origin: messageOrigin(

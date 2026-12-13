@@ -13,6 +13,7 @@ import {
   createCheckpointCollector,
   createCheckpointService,
   manifestRefFor,
+  SESSION_ARCHIVE_PREFIX,
   sessionObjectPrefix,
 } from "@werft-ai/platform";
 import {
@@ -462,6 +463,95 @@ localstack("checkpoint garbage collection on an Object Lock bucket", () => {
         expect(await collector.listVersions("gc/")).toEqual([]);
       },
       { objectLock: true, prefix: "checkpoint-gc-it" },
+    );
+  }, 60_000);
+
+  test("a purged session's held versions, delete markers and archived events go by version, and another session's read back held", async () => {
+    await withLocalstackBucket(
+      async (bucket) => {
+        const { collector, objects, service, store } = setup(bucket);
+        const prefix = sessionObjectPrefix(sessionId);
+        const archivePrefix = `${SESSION_ARCHIVE_PREFIX}${sessionId}/`;
+        const part = await upload(
+          objects,
+          `${prefix}transcripts/generation-0000000001/part-0.jsonl`,
+          encode('{"type":"user","uuid":"u0"}\n'),
+        );
+        const ours = [{ key: part.key, version: part.version as string }];
+        for (const revision of [0, 1]) {
+          const published = await publish(objects, revision, [part]);
+          expect(await finalize(service, store, published.checkpoint)).toEqual({
+            outcome: "committed",
+            revision,
+          });
+          ours.push(...published.versions);
+        }
+        const chunk = await upload(
+          objects,
+          `${archivePrefix}events-1-2-0011223344556677.jsonl.gz`,
+          encode("archived\n"),
+        );
+        await objects.hold?.(chunk.key, chunk.version as string);
+        ours.push({ key: chunk.key, version: chunk.version as string });
+        // A key-level delete on a versioned bucket stacks a delete marker.
+        await bucket.s3.send(
+          new PutObjectCommand({
+            Body: "x",
+            Bucket: bucket.bucket,
+            Key: `${prefix}workspace/removed`,
+          }),
+        );
+        await bucket.s3.send(
+          new DeleteObjectCommand({
+            Bucket: bucket.bucket,
+            Key: `${prefix}workspace/removed`,
+          }),
+        );
+        const other = "77777777-7777-4777-8777-777777777777";
+        const theirs = [
+          await upload(
+            objects,
+            `${sessionObjectPrefix(other)}checkpoints/0000000000/attempt-z/p/manifest.json`,
+            encode("theirs\n"),
+          ),
+          await upload(
+            objects,
+            `${SESSION_ARCHIVE_PREFIX}${other}/events-1-2-8899aabbccddeeff.jsonl.gz`,
+            encode("their archive\n"),
+          ),
+        ];
+        for (const entry of theirs) {
+          await objects.hold?.(entry.key, entry.version as string);
+        }
+
+        // Two revisions of three objects, the part they share, and the
+        // removed key's version and its delete marker.
+        expect(await collector.purgeSession(sessionId)).toEqual({
+          archiveObjects: 1,
+          objects: 9,
+        });
+
+        const listing = createCheckpointObjectCollector({
+          bucket: bucket.bucket,
+          client: bucket.s3,
+        });
+        expect(await listing.listVersions(prefix)).toEqual([]);
+        expect(await listing.listVersions(archivePrefix)).toEqual([]);
+        for (const entry of ours) {
+          expect(await getVersion(bucket, entry)).toBe("NoSuchVersion");
+        }
+        for (const entry of theirs) {
+          expect(
+            await objects.head(entry.key, entry.version as string),
+          ).toMatchObject({ held: true });
+        }
+        // A purge taken over finds its work done.
+        expect(await collector.purgeSession(sessionId)).toEqual({
+          archiveObjects: 0,
+          objects: 0,
+        });
+      },
+      { objectLock: true, prefix: "session-purge-it" },
     );
   }, 60_000);
 });

@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type ConversationReadTools,
+  type ConversationRuntimeTurns,
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
   type WorkerGateway,
@@ -72,7 +73,6 @@ function harness() {
     },
   } as unknown as WorkerGateway;
   const app = createApiApp({
-    authMode: "api-key",
     registerInternalRoutes: (router) => {
       registerConversationRuntimeRoutes(router, {
         turns,
@@ -220,6 +220,37 @@ describe("the conversation runtime's routes", () => {
       });
     }
     expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
+  });
+
+  test("a new runtime's first poll ends the turn the one before it held, and a poll without it does not; anything but true or false is refused", async () => {
+    const h = harness();
+    const turnId = await h.enqueue();
+    expect((await h.next())?.turn_id).toBe(turnId);
+    const newRuntime = crypto.randomUUID();
+    const poll = (firstPoll: unknown) =>
+      h.post("/conversation-runtime/next-turn", CURRENT, {
+        runtime_id: newRuntime,
+        first_poll: firstPoll,
+      });
+
+    expect(await h.next(CURRENT, newRuntime)).toBeNull();
+    expect((await poll(false)).status).toBe(200);
+    for (const refused of ["true", 1, null]) {
+      expect(await errorOf(await poll(refused))).toEqual({
+        status: 400,
+        code: "BAD_REQUEST",
+      });
+    }
+    // On the clock the polls ran at, long before the lease's end.
+    const outcome = () =>
+      h.turns.queue.outcome(turnId, new Date("2026-11-24T00:00:00.000Z"));
+    expect(await outcome()).toBe("pending");
+
+    expect((await poll(true)).status).toBe(200);
+    expect(await outcome()).toEqual({
+      outcome: "failed",
+      reason: "lease_expired",
+    });
   });
 
   test("an agent's own turn hands propose_task only to a runtime that said it knows it; one that said nothing gets reply and no_reply", async () => {
@@ -527,5 +558,52 @@ describe("the conversation runtime's routes", () => {
       403,
     );
     expect(h.authenticated).toEqual([WORKER]);
+  });
+
+  test("a waiting poll is stopped when its caller leaves, as when the API stops", async () => {
+    for (const by of ["caller", "api"] as const) {
+      const stops: AbortSignal[] = [];
+      const turns = {
+        async nextTurn(input: { stop?: AbortSignal }) {
+          const stop = input.stop;
+          if (stop === undefined) throw new Error("no stop");
+          stops.push(stop);
+          await new Promise((resolve) =>
+            stop.addEventListener("abort", resolve, { once: true }),
+          );
+          return null;
+        },
+      } as unknown as ConversationRuntimeTurns;
+      const api = new AbortController();
+      const app = createApiApp({
+        registerInternalRoutes: (router) =>
+          registerConversationRuntimeRoutes(router, {
+            turns,
+            readTools: {
+              call: async () => ({ outcome: "read", text: "{}" }),
+              decide: async () => ({ outcome: "accepted" }),
+            },
+            isRuntimeBearer: conversationRuntimeBearer([CURRENT]),
+            stop: api.signal,
+          }),
+      });
+      const caller = new AbortController();
+      const answered = Promise.resolve(
+        app.request("/internal/conversation-runtime/next-turn", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${CURRENT}`,
+          },
+          body: JSON.stringify({ runtime_id: runtimeId, wait_ms: 20_000 }),
+          signal: caller.signal,
+        }),
+      ).catch(() => null);
+      while (stops.length === 0) await Bun.sleep(1);
+      expect(stops[0]?.aborted).toBe(false);
+      (by === "caller" ? caller : api).abort();
+      await Promise.race([answered, Bun.sleep(1_000)]);
+      expect({ by, stopped: stops[0]?.aborted }).toEqual({ by, stopped: true });
+    }
   });
 });

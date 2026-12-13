@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerEgressDestinationRoutes } from "./egress-destinations.ts";
 
 const createApiApp = recordRouteErrors(
@@ -20,7 +21,10 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = crypto.randomUUID();
 const ID = crypto.randomUUID();
-const headers = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const headers = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const base = "/v1/workspace/egress-destinations";
 
 const ROW: EgressDestination = {
@@ -48,7 +52,6 @@ const send = (
   body?: string,
 ) =>
   createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerEgressDestinationRoutes(
         router,
@@ -92,6 +95,56 @@ describe("GET /v1/workspace/egress-destinations", () => {
     await expectCodes(
       (failing) => send({ list: failing }, "GET", base),
       [["FORBIDDEN", 403]],
+    );
+  });
+});
+
+describe("GET /v1/agents/{id}/egress-destinations", () => {
+  const AGENT = crypto.randomUUID();
+  const agentPath = `/v1/agents/${AGENT}/egress-destinations`;
+
+  test("lists the rows that apply to the agent in the path", async () => {
+    const asked: string[] = [];
+    const response = await send(
+      {
+        listOfAgent: async (_caller, agentId) => {
+          asked.push(agentId);
+          return { items: [ROW] };
+        },
+      },
+      "GET",
+      agentPath,
+    );
+    expect(response.status).toBe(200);
+    expect(
+      egressDestinationListSchema.parse(await response.json()).items,
+    ).toEqual([ROW]);
+    expect(asked).toEqual([AGENT]);
+  });
+
+  test("an id that is no UUID is 404 and never reaches the service", async () => {
+    let called = false;
+    const response = await send(
+      {
+        listOfAgent: async () => {
+          called = true;
+          return { items: [] };
+        },
+      },
+      "GET",
+      "/v1/agents/not-a-uuid/egress-destinations",
+    );
+    expect(response.status).toBe(404);
+    expect(called).toBe(false);
+  });
+
+  test("a refusal, a missing agent and an outage", async () => {
+    await expectCodes(
+      (failing) => send({ listOfAgent: failing }, "GET", agentPath),
+      [
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+      ],
     );
   });
 });

@@ -3,14 +3,101 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
+import ts from "typescript";
 
 /**
- * How far an import of a workspace package reaches: "package" is all of its
- * source, whatever the importer takes from it.
+ * How far an import reaches. "package": an import of a workspace package
+ * reaches all of its source, whatever the importer takes from it. "file": it
+ * reaches the file the package's exports name for that specifier, and from
+ * there what each module imports or re-exports; edges that carry only types
+ * are not followed, since Bun loads none of them and check (static) sees type
+ * errors.
  */
-export type ReachPrecision = "package";
+export type ReachPrecision = "package" | "file";
 
 const repo = join(import.meta.dir, "../..");
+
+const importSpec =
+  /(?:\bfrom\s*|\bimport\s*\(?\s*|@source\s+|@import\s+)["']([^"']+)["']/g;
+
+// The tree does not change while CI takes reaches, one per test file, so each
+// path is looked up, read and parsed once a process.
+const texts = new Map<string, string>();
+const read = (file: string) => {
+  let text = texts.get(file);
+  if (text === undefined) {
+    text = readFileSync(join(repo, file), "utf8");
+    texts.set(file, text);
+  }
+  return text;
+};
+const kinds = new Map<string, "file" | "dir" | "other" | undefined>();
+const kind = (path: string) => {
+  if (!kinds.has(path)) {
+    const stat = statSync(join(repo, path), { throwIfNoEntry: false });
+    kinds.set(
+      path,
+      stat?.isFile() ? "file" : stat?.isDirectory() ? "dir" : stat && "other",
+    );
+  }
+  return kinds.get(path);
+};
+const isFile = (path: string) => kind(path) === "file";
+const parsed = new Map<string, string[]>();
+
+/**
+ * The specifiers a module loads: import and export declarations that carry a
+ * value, import() and require() calls, and what the import pattern finds in
+ * no declaration (code inside a string, such as a spawned `bun -e`).
+ */
+export function valueSpecs(file: string, text: string) {
+  const hit = parsed.get(file);
+  if (hit) return hit;
+  const known = new Set<string>();
+  const values = new Set<string>();
+  const onlyTypes = (
+    named: ts.NamedImportBindings | ts.NamedExportBindings | undefined,
+  ) =>
+    named !== undefined &&
+    (ts.isNamedImports(named) || ts.isNamedExports(named)) &&
+    named.elements.length > 0 &&
+    named.elements.every((element) => element.isTypeOnly);
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      const spec = node.moduleSpecifier.text;
+      known.add(spec);
+      const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+      const types =
+        clause !== undefined &&
+        (clause.isTypeOnly ||
+          (ts.isImportClause(clause)
+            ? !clause.name && onlyTypes(clause.namedBindings)
+            : onlyTypes(clause.exportClause)));
+      if (!types) values.add(spec);
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) &&
+          node.expression.text === "require")) &&
+      node.arguments[0] !== undefined &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      known.add(node.arguments[0].text);
+      values.add(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest));
+  for (const [, spec = ""] of text.matchAll(importSpec))
+    if (!known.has(spec)) values.add(spec);
+  const specs = [...values];
+  parsed.set(file, specs);
+  return specs;
+}
 
 /**
  * What a job's files reach: relative imports, CSS @import and @source, the
@@ -26,14 +113,16 @@ export function reach(
     precision = "package",
   }: { rootStrings?: boolean; precision?: ReachPrecision } = {},
 ) {
-  if (precision !== "package") {
+  if (precision !== "package" && precision !== "file") {
     throw new Error(`unknown reach precision: ${precision}`);
   }
-  const isFile = (p: string) =>
-    statSync(join(repo, p), { throwIfNoEntry: false })?.isFile() ?? false;
-  // name -> the directory an importer reaches: src/ when every export
-  // points there, else the whole package.
-  const workspaces = new Map<string, string>();
+  // name -> the package's directory, its exports, and the directory an
+  // importer reaches by package: src/ when every export points there, else
+  // the whole package.
+  const workspaces = new Map<
+    string,
+    { root: string; dir: string; exports: unknown }
+  >();
   for (const pattern of JSON.parse(
     readFileSync(join(repo, "package.json"), "utf8"),
   ).workspaces as string[]) {
@@ -53,9 +142,31 @@ export function reach(
         targets
           .filter((target) => !keys.includes(target.slice(1, -1)))
           .every((target) => target.startsWith('"./src/'));
-      workspaces.set(pkg, `${parent}/${name}${srcOnly ? "/src" : ""}`);
+      const root = `${parent}/${name}`;
+      workspaces.set(pkg, {
+        root,
+        dir: `${root}${srcOnly ? "/src" : ""}`,
+        exports,
+      });
     }
   }
+  // The file a package's exports name for a specifier's subpath ("" or
+  // "/settings"), if it is one.
+  const exported = (
+    { root, exports }: { root: string; exports: unknown },
+    subpath: string,
+  ) => {
+    const key = `.${subpath}`;
+    const target =
+      typeof exports === "string"
+        ? key === "."
+          ? exports
+          : undefined
+        : (exports as Record<string, unknown> | null)?.[key];
+    if (typeof target !== "string") return undefined;
+    const path = normalize(join(root, target));
+    return isFile(path) ? path : undefined;
+  };
   const seen = new Set<string>();
   const reached = new Set<string>();
   const stack = [...entries];
@@ -70,16 +181,15 @@ export function reach(
     seen.add(file);
     reached.add(file);
     if (!/\.(sh|bash|ya?ml|m?[jt]sx?|css)$/.test(file)) continue;
-    const text = readFileSync(join(repo, file), "utf8");
+    const text = read(file);
     // A container that mounts the repository at /app imports or runs a file
     // by that path; a path with more after it (`:269:13`, `:ro`) is not one.
-    if (rootStrings)
+    if (rootStrings && text.includes("/app/"))
       for (const [, path = ""] of text.matchAll(
         /(?:^|[\s"'`=([])\/app\/((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^\s"'`:,)\]]*)(?=$|[\s"'`,)\]])/gm,
       )) {
-        const stat = statSync(join(repo, path), { throwIfNoEntry: false });
-        if (stat?.isFile()) stack.push(path);
-        else if (stat?.isDirectory())
+        if (isFile(path)) stack.push(path);
+        else if (kind(path) === "dir")
           reached.add(`${path.replace(/\/$/, "")}/`);
       }
     if (/\.(sh|bash)$/.test(file)) {
@@ -89,9 +199,11 @@ export function reach(
     }
     if (!/\.(m?[jt]sx?|css)$/.test(file)) continue;
     const resolve = (spec: string) => normalize(join(dirname(file), spec));
-    for (const [, spec = ""] of text.matchAll(
-      /(?:\bfrom\s*|\bimport\s*\(?\s*|@source\s+|@import\s+)["']([^"']+)["']/g,
-    )) {
+    const specs =
+      precision === "file" && !file.endsWith(".css")
+        ? valueSpecs(file, text)
+        : Array.from(text.matchAll(importSpec), ([, spec = ""]) => spec);
+    for (const spec of specs) {
       if (spec.startsWith(".")) {
         const base = resolve(spec);
         const found = [
@@ -110,13 +222,17 @@ export function reach(
         const name = spec.startsWith("@")
           ? parts.slice(0, 2).join("/")
           : parts[0];
-        // All of what it exports, and through it what that imports in turn.
-        const dir = workspaces.get(name ?? "");
-        if (dir)
-          stack.push(
-            `${dir.replace(/\/src$/, "")}/package.json`,
-            ...source(dir),
-          );
+        const pkg = workspaces.get(name ?? "");
+        if (!pkg) continue;
+        stack.push(`${pkg.root}/package.json`);
+        const entry =
+          precision === "file"
+            ? exported(pkg, spec.slice((name ?? "").length))
+            : undefined;
+        // Else all of what it exports, and through it what that imports in
+        // turn.
+        if (entry) stack.push(entry);
+        else stack.push(...source(pkg.dir));
       }
     }
     // Such a string may be relative to a root the file names (join(ROOT,
@@ -128,7 +244,7 @@ export function reach(
       const readings: string[] = [];
       for (let dir = dirname(file); dir !== "."; dir = dirname(dir))
         readings.push(normalize(join(dir, spec)));
-      const existing = readings.filter((path) => existsSync(join(repo, path)));
+      const existing = readings.filter((path) => kind(path) !== undefined);
       for (const path of existing.length > 0 ? existing : [resolve(spec)])
         if (isFile(path)) leaf(path);
         else reached.add(`${path.replace(/\/$/, "")}/`);
@@ -141,9 +257,8 @@ export function reach(
       /["']((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^"'$\s]*)["']/g,
     )) {
       const path = spec.replace(/\/$/, "");
-      const stat = statSync(join(repo, path), { throwIfNoEntry: false });
-      if (stat?.isFile()) leaf(path);
-      else if (stat?.isDirectory()) reached.add(`${path}/`);
+      if (isFile(path)) leaf(path);
+      else if (kind(path) === "dir") reached.add(`${path}/`);
     }
   }
   return [...reached].filter((path) => !path.startsWith(".."));

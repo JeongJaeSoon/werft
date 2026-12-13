@@ -1169,6 +1169,39 @@ function sseBody(events: Array<Record<string, unknown>>): string {
 
 type Seen = { url: string; headers: Record<string, string>; body: string };
 
+type RefusalFields = {
+  code: string;
+  message: string;
+  retryable?: boolean;
+  receipt_id?: string;
+  details?: Record<string, unknown>;
+};
+
+// The `/v1` shape an authorizer of a later release refuses in: the fields
+// under `error`, the receipt id among the details.
+function inV1Shape(fields: RefusalFields): { error: Record<string, unknown> } {
+  const { receipt_id, details, retryable = false, ...rest } = fields;
+  const kept = {
+    ...details,
+    ...(receipt_id === undefined ? {} : { receipt_id }),
+  };
+  return {
+    error: {
+      ...rest,
+      retryable,
+      request_id: "0a1b2c3d-0000-4000-8000-00000000aaaa",
+      details: Object.keys(kept).length === 0 ? null : kept,
+    },
+  };
+}
+
+// Each refusal is asked in the shape the authorizer has always sent and in
+// the `/v1` shape; a proxy meets both while an upgrade rolls through.
+const SHAPES = [
+  ["old", (fields: RefusalFields): unknown => fields],
+  ["v1", inV1Shape],
+] as const;
+
 describe("startCredentialProxy", () => {
   let directory: string;
   let certificate: { cert: string; key: string };
@@ -1982,6 +2015,29 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
+    test("the ledger's budget refusal reads the same in either shape", async () => {
+      for (const [shape, said] of SHAPES) {
+        const up = upstream(() => answered());
+        const auth = authorizer(provider(up), undefined, () =>
+          Response.json(
+            said({ code: "BUDGET_EXCEEDED", message: "limit reached" }),
+            { status: 403 },
+          ),
+        );
+        const server = proxy(auth.url, up.port);
+        const refused = await messages(server.port);
+        const body = (await refused.json()) as {
+          error?: { details?: { error_code?: string } };
+        };
+        expect([
+          shape,
+          refused.status,
+          body.error?.details?.error_code,
+        ]).toEqual([shape, 403, "budget_exceeded"]);
+        expect(up.seen).toEqual([]);
+      }
+    });
+
     test("a call that ends while its open waits is released, never sent", async () => {
       const up = upstream(() => answered());
       const auth = authorizer(
@@ -2706,6 +2762,43 @@ describe("startCredentialProxy", () => {
       expect(await (await messages(other.port)).text()).toBe(
         "egress authorization unavailable; retry in a few seconds\n",
       );
+    });
+
+    test("an undecided answer reads the same in either shape: held, asked again, its reason kept", async () => {
+      for (const [shape, said] of SHAPES) {
+        const up = upstream(() => Response.json({ id: "msg_1" }));
+        const pending = () =>
+          Response.json(
+            said({
+              code: "BACKEND_UNAVAILABLE",
+              message: "The installation's own addresses could not be told",
+              retryable: true,
+              details: { reason_code: "installation_hosts_pending" },
+            }),
+            { status: 503, headers: { "retry-after": "1" } },
+          );
+        const answers = [pending];
+        const auth = authorizer(
+          (body) => answers.shift()?.() ?? grant(up.port)(body),
+        );
+        const server = proxy(auth.url, up.port, { undecidedHold: quick });
+        const granted = await messages(server.port);
+        expect([shape, granted.status, auth.asked.length]).toEqual([
+          shape,
+          200,
+          2,
+        ]);
+        await granted.body?.cancel();
+        const held = proxy(authorizer(pending).url, up.port, {
+          undecidedHold: { ms: 60, backoffMs: [10] },
+        });
+        const past = await messages(held.port);
+        expect([shape, past.status, await past.text()]).toEqual([
+          shape,
+          503,
+          expect.stringMatching(/^installation_hosts_pending: /),
+        ]);
+      }
     });
 
     test("a held call is judged afresh at each ask: refused then, it is refused at once and never sent", async () => {
@@ -3525,6 +3618,31 @@ describe("startCredentialProxy", () => {
       expect(ms).toBeLessThan(3_000);
       expect(up.seen).toEqual([]);
     });
+  });
+
+  test("a spent budget reads the same in either shape of the authorizer's refusal", async () => {
+    const up = upstream(() => new Response("ok"));
+    for (const [shape, said] of SHAPES) {
+      const spent = proxy(
+        authorizer(() =>
+          Response.json(
+            said({ code: "BUDGET_EXCEEDED", message: "limit reached" }),
+            { status: 403 },
+          ),
+        ).url,
+        up.port,
+      );
+      const refused = await messages(spent.port);
+      const body = (await refused.json()) as {
+        error?: { details?: { error_code?: string } };
+      };
+      expect([shape, refused.status, body.error?.details?.error_code]).toEqual([
+        shape,
+        403,
+        "budget_exceeded",
+      ]);
+    }
+    expect(up.seen).toEqual([]);
   });
 
   test("the authorizer's 409 and 403 pass through", async () => {
@@ -7553,6 +7671,31 @@ describe("startCredentialProxy", () => {
       const batch = await call(server.port, `[${TOOLS_CALL}]`);
       expect(batch.status).toBe(400);
       expect(auth.asked).toHaveLength(1);
+      expect(up.seen).toEqual([]);
+    });
+
+    test("a refusal's receipt reads the same in either shape", async () => {
+      const up = upstream(() => new Response("ok"));
+      const receipt = "0a1b2c3d-0000-5000-8000-000000000001";
+      for (const [shape, said] of SHAPES) {
+        const auth = authorizer(() =>
+          Response.json(
+            said({
+              code: "CREDENTIAL_UNBOUND",
+              message: "x",
+              receipt_id: receipt,
+            }),
+            { status: 403 },
+          ),
+        );
+        const server = proxy(auth.url, up.port);
+        const refused = await call(server.port, TOOLS_CALL);
+        expect([shape, refused.status, await refused.text()]).toEqual([
+          shape,
+          403,
+          `egress denied: credential_unbound (receipt ${receipt})\n`,
+        ]);
+      }
       expect(up.seen).toEqual([]);
     });
 

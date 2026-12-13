@@ -12,6 +12,7 @@ import {
   Badge,
   Button,
   formatClockTime,
+  formatTimestamp,
   PageFrame,
   Tabs,
   TabsContent,
@@ -75,7 +76,7 @@ import {
   SessionComposer,
   SessionControls,
 } from "./session-actions.tsx";
-import { SessionChat } from "./session-chat.tsx";
+import { SessionChat, StreamRestMark } from "./session-chat.tsx";
 import {
   blockedReason,
   SessionInputNeeded,
@@ -147,6 +148,22 @@ export interface SessionOutputsSummary {
 const CHAT_FRAME =
   "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-4 [&>[data-slot=page-frame-body]]:min-h-0";
 
+/**
+ * When the cleanup of unused sessions hid it: the API says so on the 404, and
+ * only to one who could see the session.
+ */
+function cleanedUpAt(error: unknown): string | undefined {
+  if (!isApiError(error, "NOT_FOUND")) return undefined;
+  const details = error.details as {
+    readonly reason_code?: unknown;
+    readonly cleaned_up_at?: unknown;
+  } | null;
+  return details?.reason_code === "cleaned_up" &&
+    typeof details.cleaned_up_at === "string"
+    ? details.cleaned_up_at
+    : undefined;
+}
+
 export function SessionDetail({
   id,
   loading,
@@ -160,7 +177,7 @@ export function SessionDetail({
   unavailable,
   refusal,
 }: SessionDetailProps) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   const session = useSession(id);
   const [draft, setDraft] = useState("");
   const [draftFor, setDraftFor] = useState(id);
@@ -184,6 +201,7 @@ export function SessionDetail({
   const lostAccess =
     isApiError(session.error, "NOT_FOUND") ||
     isApiError(session.error, "FORBIDDEN");
+  const cleanedUp = cleanedUpAt(session.error);
   const detail = lostAccess ? undefined : session.data;
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
@@ -235,7 +253,11 @@ export function SessionDetail({
         ) : isApiError(session.error, "NOT_FOUND") ? (
           <>
             <p className="m-0 text-destructive" role="alert">
-              {t("session.notFound")}
+              {cleanedUp === undefined
+                ? t("session.notFound")
+                : t("session.cleanedUp", {
+                    at: formatTimestamp(cleanedUp, locale),
+                  })}
             </p>
             {notice?.(undefined)}
           </>
@@ -356,6 +378,8 @@ export function SessionDetail({
             state={events.state}
             failedAttempts={events.failedAttempts}
             onReconnect={events.reconnect}
+            rest={events.rest}
+            onWake={events.wake}
             lostTurnAction={(turnId) => continueTurn(turnId)}
             {...(noApproverAction === undefined
               ? {}
@@ -485,11 +509,14 @@ export function SessionDetail({
               ) : null}
             </span>
           </h1>
-          <SessionControls
-            session={detail}
-            unavailable={unavailable}
-            refusal={refusal}
-          />
+          <div className="flex min-h-[var(--werft-control-height-sm)] flex-wrap items-center gap-x-4 gap-y-2">
+            <StreamRestMark rest={events.rest} onWake={events.wake} />
+            <SessionControls
+              session={detail}
+              unavailable={unavailable}
+              refusal={refusal}
+            />
+          </div>
         </div>
         <SessionMeta
           session={detail}
@@ -994,7 +1021,9 @@ function Cost({ usage }: { readonly usage: SessionUsageResponse }) {
   // Counted from an estimate, not from what the answer said; an API from
   // before the field answers without it.
   const estimatedCalls = cost.estimated_call_count ?? 0;
-  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  const { usd, count, tokens } = OPERATIONS_MESSAGES[locale].format;
+  // Calls an admin set to cost nothing; an older API leaves it out.
+  const zeroed = usage.admin_zeroed;
   return (
     <span className="flex min-w-0 flex-col">
       <span className="tabular-nums">
@@ -1012,6 +1041,18 @@ function Cost({ usage }: { readonly usage: SessionUsageResponse }) {
       {unknownCalls > 0 ? (
         <span className="text-caption text-muted-foreground">
           {t("session.usage.unknownPriceNote")}
+        </span>
+      ) : null}
+      {zeroed !== undefined && zeroed.call_count > 0 ? (
+        <span
+          data-slot="session-usage-admin-zeroed"
+          className="text-caption text-muted-foreground"
+        >
+          {t("session.usage.adminZeroed", {
+            models: zeroed.models.map((row) => row.model).join(", "),
+            count: count(zeroed.call_count),
+            tokens: tokens(zeroed.token_count),
+          })}
         </span>
       ) : null}
       {estimatedCalls > 0 && cost.kind !== "unmetered" ? (

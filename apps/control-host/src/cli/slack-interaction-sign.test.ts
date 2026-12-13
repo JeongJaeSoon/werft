@@ -76,7 +76,6 @@ function api(receiverSecret: string) {
     now: () => new Date(NOW_MS),
   } as unknown as SlackInteractionDeps);
   const app = createApiApp({
-    authMode: "api-key",
     registerPublicRoutes: (router) =>
       registerSlackInteractionRoutes(router, {
         interactions: {

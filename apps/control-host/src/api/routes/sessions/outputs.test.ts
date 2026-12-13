@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/platform";
 import type { CheckpointOutput } from "@werft-ai/runtime-core";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import {
   attachmentDisposition,
   registerSessionOutputRoutes,
@@ -53,7 +54,6 @@ const CHECKPOINT: SessionCheckpoint = {
 };
 
 const app = createApiApp({
-  authMode: "none",
   registerRoutes: (router) =>
     registerSessionOutputRoutes(
       router,
@@ -111,7 +111,7 @@ const app = createApiApp({
 });
 const asked: Array<{ id: string; query: ListSessionCheckpointsQuery }> = [];
 
-const headers = { "X-Owner-Id": "owner-a" };
+const headers = { Authorization: bearerFor("owner-a") };
 
 async function errorCode(response: Response): Promise<string> {
   return apiErrorResponseSchema.parse(await response.json()).error.code;

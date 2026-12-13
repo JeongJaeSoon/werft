@@ -5,6 +5,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSlackJudgmentRoutes } from "./slack-judgments.ts";
 
 const createApiApp = recordRouteErrors(
@@ -13,7 +14,7 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-0000000000b1";
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/agents/${AGENT}/slack/judgments`;
 
 const READ = {
@@ -25,7 +26,6 @@ const READ = {
 
 function app(getSlackJudgments: JudgmentReviewService["getSlackJudgments"]) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSlackJudgmentRoutes(router, { getSlackJudgments }),
   });

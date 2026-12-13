@@ -180,7 +180,6 @@ function appWith(
 ) {
   const reader = readerWith(hooks);
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     registerRoutes: (router) =>

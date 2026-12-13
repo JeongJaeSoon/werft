@@ -26,6 +26,7 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { queueDatabaseUrl } from "../database-url.ts";
+import { refuseTestOnlyInProduction } from "../installation-profile.ts";
 
 type ImageRuntime = NonNullable<SchedulerOptions["imageRuntime"]>;
 
@@ -33,6 +34,7 @@ export type SchedulerEnvironment = LocalDockerBackendEnvironment &
   InstallationLimitsEnvironment & {
     DATABASE_URL?: string | undefined;
     EXECUTION_BACKEND?: string | undefined;
+    INSTALLATION_PROFILE?: string | undefined;
     LOG_LEVEL?: string | undefined;
     QUEUE_DATABASE_URL?: string | undefined;
     WORKER_CPUS?: string | undefined;
@@ -46,6 +48,8 @@ export type SchedulerEnvironment = LocalDockerBackendEnvironment &
   };
 
 const SCHEDULER_BACKENDS = ["local_docker", "kubernetes"] as const;
+
+const TEST_ONLY_SETTINGS = ["EXECUTION_TEST_SHARED_NETWORK"];
 
 /** Only the chosen backend's settings are read, so neither needs the other's. */
 export type SchedulerExecution =
@@ -127,6 +131,21 @@ export function schedulerConfigFromEnv(
   };
 }
 
+/** Settings the scheduler no longer reads; a value left set changes nothing. */
+const REMOVED_SCHEDULER_ENV = ["WORKER_MAX_TURN_TOOL_CALLS"] as const;
+
+/** Startup warnings name the variable, never its value. */
+export function schedulerEnvWarnings(
+  environment: SchedulerEnvironment,
+): string[] {
+  const removed = REMOVED_SCHEDULER_ENV.filter(
+    (name) => (environment[name] ?? "").trim() !== "",
+  );
+  return removed.length === 0
+    ? []
+    : [`Ignored removed settings: ${removed.join(", ")}`];
+}
+
 function configuredImages(
   environment: SchedulerEnvironment,
 ): Pick<
@@ -185,14 +204,14 @@ function executionFromEnv(
 ): SchedulerExecution {
   const backend = environment.EXECUTION_BACKEND || "local_docker";
   switch (backend) {
-    case "local_docker":
-      return {
-        backend,
-        docker: {
-          ...localDockerConfigFromEnv(environment),
-          ...worker,
-        },
-      };
+    case "local_docker": {
+      const docker = localDockerConfigFromEnv(environment);
+      refuseTestOnlyInProduction(
+        environment,
+        docker.sharedNetwork === true ? TEST_ONLY_SETTINGS : [],
+      );
+      return { backend, docker: { ...docker, ...worker } };
+    }
     case "kubernetes":
       return {
         backend,

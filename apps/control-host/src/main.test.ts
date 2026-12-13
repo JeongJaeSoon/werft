@@ -178,6 +178,39 @@ describe("control host executable", () => {
     TIMEOUT_MS,
   );
 
+  test("the scheduler loop names a removed turn tool call count once, not once per pass", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "control-host-scheduler-"));
+    try {
+      // Nothing answers on the address: every pass fails, and the loop
+      // gives up after a few of them.
+      const seen = await runUntil(
+        ["scheduler"],
+        {
+          AWS_REGION: "ap-northeast-1",
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
+          EXECUTION_INSTALLATION_ID: "main-test",
+          S3_BUCKET: "claude-sessions",
+          SCHEDULER_STATUS_FILE: join(dir, "scheduler.json"),
+          WORKER_GATEWAY_URL: "http://127.0.0.1:1",
+          WORKER_IMAGE: "werft-worker:main-test",
+          WORKER_MAX_TURN_TOOL_CALLS: "4646",
+        },
+        "giving up after consecutive failed passes",
+        35_000,
+      );
+      expect(seen).toContain("giving up after consecutive failed passes");
+      expect(seen.split(" pass failed").length - 1).toBeGreaterThan(1);
+      expect(
+        seen.split("Ignored removed settings: WORKER_MAX_TURN_TOOL_CALLS")
+          .length - 1,
+      ).toBe(1);
+      expect(seen).not.toContain("4646");
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  }, 45_000);
+
   test(
     "the api warns of the removed timer settings before its own settings, without their values",
     async () => {
@@ -196,7 +229,7 @@ describe("control host executable", () => {
   );
 
   test(
-    "the slack loop warns once at start when MOCK_SLACK_API_URL is set, without the value",
+    "on a test installation the slack loop warns once at start when MOCK_SLACK_API_URL is set, without the value",
     async () => {
       const seen = await runUntil(
         ["slack"],
@@ -204,11 +237,61 @@ describe("control host executable", () => {
           DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
           PLATFORM_SECRET_KEY: "ab".repeat(32),
           MOCK_SLACK_API_URL: "https://slack-proxy.example/api",
+          INSTALLATION_PROFILE: "test",
         },
         "Mock Slack override in use: MOCK_SLACK_API_URL",
       );
       expect(seen).toContain("Mock Slack override in use: MOCK_SLACK_API_URL");
       expect(seen).not.toContain("slack-proxy.example");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "on a production installation the slack loop refuses to start when MOCK_SLACK_API_URL is set, without the value",
+    async () => {
+      const loop = await run(["slack"], {
+        DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+        PLATFORM_SECRET_KEY: "ab".repeat(32),
+        MOCK_SLACK_API_URL: "https://slack-proxy.example/api",
+      });
+      expect(loop.exitCode).not.toBe(0);
+      expect(loop.stderr).toContain(
+        "MOCK_SLACK_API_URL is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+      expect(`${loop.stdout}${loop.stderr}`).not.toContain(
+        "slack-proxy.example",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "on a production installation the api refuses to start on a test-only override, before it waits for the database, without the value",
+    async () => {
+      const cases = [
+        ["MOCK_SLACK_API_URL", "https://slack-proxy.example/api"],
+        ["MOCK_SLACK_OIDC_ISSUER", "https://slack-issuer.example"],
+        ["MOCK_GITHUB_API_URL", "https://github-proxy.example/api"],
+      ] as const;
+      for (const [name, value] of cases) {
+        // Nothing answers on the database address: a start that reached the
+        // wait for it would sit there for its whole budget.
+        const api = await run(["api"], {
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          PLATFORM_SECRET_KEY: "ab".repeat(32),
+          CHECKPOINT_OBJECT_STORE: "disabled",
+          [name]: value,
+        });
+        expect(api.exitCode, name).not.toBe(0);
+        expect(api.stderr, name).toContain(
+          `${name} is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`,
+        );
+        expect(`${api.stdout}${api.stderr}`, name).not.toContain(
+          "Waiting for the database",
+        );
+        expect(`${api.stdout}${api.stderr}`, name).not.toContain(".example");
+      }
     },
     TIMEOUT_MS,
   );
@@ -332,7 +415,6 @@ describe("control host executable", () => {
             EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
             EXECUTION_INSTALLATION_ID: "quota-marker",
             EXECUTION_SLOT_LIMIT: "1",
-            QUEUED_INPUT_LIMIT_PER_SESSION: "20",
             S3_BUCKET: "claude-sessions",
             SCHEDULER_STATUS_FILE: statusFile,
             SESSION_COST_LIMIT_USD: "25",

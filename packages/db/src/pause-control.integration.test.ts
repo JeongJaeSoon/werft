@@ -186,7 +186,7 @@ integration("pause on PostgreSQL", () => {
 
   async function append(session: Session, message: string) {
     return inputs().appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.sessionId,
       idempotencyKey: crypto.randomUUID(),
@@ -687,18 +687,23 @@ integration("pause on PostgreSQL", () => {
       "stopping",
     );
 
-    // The worker dies mid-drain: its turn is unknown, recovery takes over.
+    // The worker dies mid-drain: its turn fails as gone, and with no
+    // checkpoint to pause on the session is active again.
     const lost = await newSession("lost");
     const w2 = await claim(lost);
     await deliver(w2);
     const p2 = await accepted(lost);
     await confirmExecutionGone(db, w2.executionId);
-    expect((await sessionRow(lost.sessionId)).admissionState).toBe(
-      "recovery_required",
-    );
+    expect((await sessionRow(lost.sessionId)).admissionState).toBe("active");
+    expect(
+      await db
+        .select({ status: turns.status, reason: turns.terminalReason })
+        .from(turns)
+        .where(eq(turns.sessionId, lost.sessionId)),
+    ).toEqual([{ status: "failed", reason: "worker_gone" }]);
     expect(await receiptRow(p2.receipt_id)).toMatchObject({
       status: "failed",
-      error: { code: "RECOVERY_REQUIRED" },
+      error: { code: "CHECKPOINT_UNAVAILABLE" },
     });
 
     const unknown = await newSession("unknown");

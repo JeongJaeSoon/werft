@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   InstallationConfig,
@@ -10,6 +11,7 @@ import {
   Alert,
   AlertDescription,
   Button,
+  ConfirmDialog,
   FieldError,
   FieldLabel,
   formatTimestamp,
@@ -21,6 +23,7 @@ import {
   Skeleton,
   Switch,
   Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import {
   type FormEvent,
@@ -38,6 +41,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { ExecutionNow } from "./execution-now.tsx";
+import { useDeletedCount } from "./session-cleanups.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -47,22 +51,28 @@ type NumberKey = Exclude<
   | "workspace_enforce"
   | "session_archive_after_days"
   | "session_archive_dry_run"
-  | "timed_park_enabled"
+  | "session_cleanup_after_days"
   | "turn_yield_enabled"
 >;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
+type DaysEntry = InstallationConfig["session_archive_after_days"];
 /** Only the keys to change. */
-type Patch = { [K in InstallationConfigKey]?: InstallationConfig[K]["value"] };
+type Patch = {
+  [K in InstallationConfigKey]?: InstallationConfig[K]["value"];
+};
 /** What is typed or chosen, by key; a key with none shows the saved value. */
 type Drafts = Partial<
-  Record<NumberKey | "session_archive_after_days", string> & {
+  Record<
+    NumberKey | "session_archive_after_days" | "session_cleanup_after_days",
+    string
+  > & {
     workspace_enforce: Enforce;
     session_archive_dry_run: boolean;
     turn_yield_enabled: boolean;
   }
 >;
 /** One row of the form: a number limit's name, or one of the others. */
-type Row = NumberLimit["name"] | "yield" | "enforce" | "archive";
+type Row = NumberLimit["name"] | "yield" | "enforce" | "archive" | "cleanup";
 /** A control that carries its own error: the archive row has two. */
 type Field = Row | "archiveMode";
 
@@ -79,7 +89,6 @@ export type NumberLimit = {
     | "share"
     | "hold"
     | "longTurn"
-    | "conversationCells"
     | "storage"
     | "checkpoint"
     | "stopped"
@@ -178,15 +187,6 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     whole: true,
   },
   {
-    key: "conversation_cells",
-    name: "conversationCells",
-    env: undefined,
-    min: 2,
-    aboveMin: false,
-    max: 1024,
-    whole: true,
-  },
-  {
     key: "storage_limit_bytes",
     name: "storage",
     env: "STORAGE_LIMIT_BYTES",
@@ -235,15 +235,28 @@ export const ARCHIVE_DAYS = {
 } as const;
 export const ARCHIVE_DRY_RUN_ENV = "SESSION_ARCHIVE_DRY_RUN";
 
-/** Whole days: 0, or in the archive's range; else null. */
-export function archiveDaysOf(text: string): number | null {
+/** 0 cleans nothing up; otherwise a whole number of days in this range. */
+export const CLEANUP_DAYS = { min: 30, max: 3650 } as const;
+
+/** Whole days: 0, or in the range; else null. */
+function daysOf(
+  range: { readonly min: number; readonly max: number },
+  text: string,
+): number | null {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const days = Number(trimmed);
-  return days === 0 || (days >= ARCHIVE_DAYS.min && days <= ARCHIVE_DAYS.max)
-    ? days
-    : null;
+  return days === 0 || (days >= range.min && days <= range.max) ? days : null;
 }
+
+export const archiveDaysOf = (text: string) => daysOf(ARCHIVE_DAYS, text);
+export const cleanupDaysOf = (text: string) => daysOf(CLEANUP_DAYS, text);
+
+/** The cleanup's period; an API older than the key answers without it. */
+const cleanupOf = (config: InstallationConfig): DaysEntry | undefined =>
+  "session_cleanup_after_days" in config
+    ? config.session_cleanup_after_days
+    : undefined;
 
 const configKey = (client: ApiClient) =>
   scopedKey(client, "installation-config");
@@ -258,7 +271,7 @@ export function limitValueOf(limit: NumberLimit, text: string): number | null {
   return aboveMin && value <= limit.max ? value : null;
 }
 
-/** Settings > Workspace > Execution limits: the installation admins'. */
+/** Settings > Workspace > Execution settings: the installation admins'. */
 export function ExecutionLimitsScreen() {
   const { t } = useI18n();
   const owns = useHasPermission(PERMISSION);
@@ -287,6 +300,7 @@ const ROWS: readonly Row[] = [
   ),
   "enforce",
   "archive",
+  "cleanup",
 ];
 const ROW_OF = Object.fromEntries([
   ...NUMBER_LIMITS.map((limit) => [limit.key, limit.name]),
@@ -294,6 +308,7 @@ const ROW_OF = Object.fromEntries([
   ["workspace_enforce", "enforce"],
   ["session_archive_after_days", "archive"],
   ["session_archive_dry_run", "archive"],
+  ["session_cleanup_after_days", "cleanup"],
 ]) as Record<string, Row | undefined>;
 
 /** The rows of these keys, in the form's order. */
@@ -361,6 +376,16 @@ function pendingOf(
   if (differs("session_archive_dry_run", dryRun)) {
     patch.session_archive_dry_run = dryRun;
   }
+  const cleanup = cleanupOf(config);
+  if (cleanup !== undefined) {
+    const cleanupDays = cleanupDaysOf(
+      drafts.session_cleanup_after_days ?? `${cleanup.value}`,
+    );
+    if (cleanupDays === null) invalid.push("cleanup");
+    else if (cleanupDays !== cleanup.value || cleanup.blocked) {
+      patch.session_cleanup_after_days = cleanupDays;
+    }
+  }
   return { patch, invalid };
 }
 
@@ -395,13 +420,18 @@ function Limits({
   // Untouched, a field follows the server's value as it refreshes.
   const [drafts, setDrafts] = useState<Drafts>({});
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  const [confirming, setConfirming] = useState(false);
   const controls = useRef<Partial<Record<Field, HTMLElement | null>>>({});
 
   const invalidText = (row: Field, error?: ApiError): string => {
-    if (row === "archive") {
-      return t("limits.archive.daysInvalid", {
-        min: ARCHIVE_DAYS.min,
-        max: new Intl.NumberFormat(locale).format(ARCHIVE_DAYS.max),
+    if (row === "archive" || row === "cleanup") {
+      const [range, key] =
+        row === "archive"
+          ? [ARCHIVE_DAYS, "limits.archive.daysInvalid" as const]
+          : [CLEANUP_DAYS, "limits.cleanup.daysInvalid" as const];
+      return t(key, {
+        min: range.min,
+        max: new Intl.NumberFormat(locale).format(range.max),
       });
     }
     // A choice or a switch is never invalid here; only the server refuses.
@@ -491,6 +521,10 @@ function Limits({
     controls.current[field] = element;
   };
 
+  const cleanup = cleanupOf(config);
+  // Turning the cleanup on deletes sessions: said once, before the save.
+  const turnsCleanupOn =
+    cleanup?.value === 0 && (patch.session_cleanup_after_days ?? 0) > 0;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending || count === 0) return;
@@ -499,7 +533,8 @@ function Limits({
       return;
     }
     setErrors({});
-    save.mutate(patch);
+    if (turnsCleanupOn) setConfirming(true);
+    else save.mutate(patch);
   };
 
   return (
@@ -530,13 +565,6 @@ function Limits({
               limit={limit}
               entry={config[limit.key]}
               typed={drafts[limit.key] ?? `${config[limit.key].value}`}
-              {...(limit.key === "conversation_cells"
-                ? {
-                    turnsAtOnce: config.conversation_turns_at_once ?? null,
-                    turnsReportedAt:
-                      config.conversation_turns_reported_at ?? null,
-                  }
-                : {})}
               error={errors[limit.name]}
               controlRef={controlOf(limit.name)}
               onChange={(text) => change({ [limit.key]: text } as Drafts)}
@@ -551,6 +579,12 @@ function Limits({
                 error={errors.yield}
                 controlRef={controlOf("yield")}
                 onChange={(value) => change({ turn_yield_enabled: value })}
+              />
+            ) : null}
+            {limit.name === "longTurn" ? (
+              <TurnsRow
+                turns={config.conversation_turns_at_once ?? null}
+                reportedAt={config.conversation_turns_reported_at ?? null}
               />
             ) : null}
           </Fragment>
@@ -578,7 +612,45 @@ function Limits({
           modeRef={controlOf("archiveMode")}
           onChange={change}
         />
+        {cleanup === undefined ? null : (
+          <CleanupRow
+            entry={cleanup}
+            typed={drafts.session_cleanup_after_days ?? `${cleanup.value}`}
+            error={errors.cleanup}
+            controlRef={controlOf("cleanup")}
+            onChange={(text) => change({ session_cleanup_after_days: text })}
+          />
+        )}
       </div>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={(open) => {
+          if (!save.isPending) setConfirming(open);
+        }}
+        title={t("limits.cleanup.confirmTitle")}
+        consequence={
+          <span className="flex flex-col gap-2">
+            {[
+              t("limits.cleanup.confirmDelete", {
+                days: new Intl.NumberFormat(locale).format(
+                  patch.session_cleanup_after_days ?? 0,
+                ),
+              }),
+              t("limits.cleanup.confirmRestore"),
+              t("limits.cleanup.confirmKeep"),
+              t("limits.cleanup.confirmSpared"),
+            ].map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </span>
+        }
+        confirmLabel={t("limits.cleanup.confirm")}
+        cancelLabel={t("common.cancel")}
+        busy={save.isPending}
+        onConfirm={() =>
+          save.mutate(patch, { onSettled: () => setConfirming(false) })
+        }
+      />
     </SettingsSection>
   );
 }
@@ -612,8 +684,6 @@ function NumberRow({
   limit,
   entry,
   typed,
-  turnsAtOnce,
-  turnsReportedAt,
   error,
   controlRef,
   onChange,
@@ -621,10 +691,6 @@ function NumberRow({
   readonly limit: NumberLimit;
   readonly entry: InstallationConfig[NumberKey];
   readonly typed: string;
-  /** The conversation cells' row only: null while the runtime has not said. */
-  readonly turnsAtOnce?: number | null;
-  /** When the runtime last said it; null when it never asked. */
-  readonly turnsReportedAt?: string | null;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLInputElement>;
   readonly onChange: (text: string) => void;
@@ -640,25 +706,6 @@ function NumberRow({
             maximumFractionDigits: 20,
           }).format(value),
         });
-  // Slots past what the runtime runs at once go to judgments alone.
-  const turnsLines = (turns: number | null, slots: number) =>
-    turns === null
-      ? [t("limits.conversationCells.turnsUnknown")]
-      : [
-          t(
-            slots > turns
-              ? "limits.conversationCells.turnsOver"
-              : "limits.conversationCells.turns",
-            { turns: new Intl.NumberFormat(locale).format(turns) },
-          ),
-          ...(turnsReportedAt == null
-            ? []
-            : [
-                t("limits.conversationCells.turnsReportedAt", {
-                  at: formatTimestamp(turnsReportedAt, locale),
-                }),
-              ]),
-        ];
 
   return (
     <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
@@ -708,12 +755,6 @@ function NumberRow({
         id={`${id}-notes`}
         lines={[
           t(`limits.${name}.detail`),
-          ...(turnsAtOnce === undefined
-            ? []
-            : turnsLines(
-                turnsAtOnce,
-                limitValueOf(limit, typed) ?? entry.value,
-              )),
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"
@@ -788,6 +829,46 @@ function YieldRow({
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
+  );
+}
+
+/** How many turns the conversation runtime runs at once; nothing to change. */
+function TurnsRow({
+  turns,
+  reportedAt,
+}: {
+  /** Null while the runtime has not said, or the API is older than it. */
+  readonly turns: number | null;
+  /** When the runtime last said it; null when it never asked. */
+  readonly reportedAt: string | null;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  return (
+    <FormRow
+      label={t("limits.conversationTurns.title")}
+      hint={t("limits.conversationTurns.hint")}
+    >
+      <Notes
+        id={`${id}-notes`}
+        lines={
+          turns === null
+            ? [t("limits.conversationTurns.unknown")]
+            : [
+                t("limits.conversationTurns.value", {
+                  turns: new Intl.NumberFormat(locale).format(turns),
+                }),
+                ...(reportedAt === null
+                  ? []
+                  : [
+                      t("limits.conversationTurns.reportedAt", {
+                        at: formatTimestamp(reportedAt, locale),
+                      }),
+                    ]),
+              ]
+        }
+      />
     </FormRow>
   );
 }
@@ -974,6 +1055,130 @@ function ArchiveRow({
       />
       <FieldError id={`${id}-mode-error`}>{modeError}</FieldError>
     </FormRow>
+  );
+}
+
+/** The cleanup of unused sessions: its period, 0 for off. */
+function CleanupRow({
+  entry,
+  typed,
+  error,
+  controlRef,
+  onChange,
+}: {
+  readonly entry: DaysEntry;
+  readonly typed: string;
+  readonly error: string | undefined;
+  readonly controlRef: Ref<HTMLInputElement>;
+  readonly onChange: (text: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const daysText = (value: number) =>
+    value === 0
+      ? t("limits.cleanup.off")
+      : t("limits.cleanup.daysValue", {
+          value: new Intl.NumberFormat(locale).format(value),
+        });
+  const turningOff = entry.value > 0 && cleanupDaysOf(typed) === 0;
+
+  return (
+    <FormRow label={t("limits.cleanup.title")} hint={t("limits.cleanup.hint")}>
+      {entry.blocked ? (
+        <Blocked
+          id={`${id}-blocked`}
+          env={undefined}
+          refused={t("limits.cleanup.refused")}
+        />
+      ) : null}
+      {turningOff ? <CleanupOffNotice id={`${id}-off`} /> : null}
+      <FieldLabel htmlFor={`${id}-days`} className="font-normal">
+        {t("limits.cleanup.daysLabel")}
+      </FieldLabel>
+      <div className="flex items-center gap-2">
+        <Input
+          ref={controlRef}
+          id={`${id}-days`}
+          className="max-w-50"
+          name="session_cleanup_after_days"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={CLEANUP_DAYS.max}
+          step={1}
+          value={typed}
+          aria-invalid={error !== undefined || undefined}
+          aria-describedby={describedBy(
+            entry.blocked && `${id}-blocked`,
+            turningOff && `${id}-off`,
+            `${id}-notes`,
+            error !== undefined && `${id}-error`,
+          )}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        {/* The label already says the unit; this is for sighted readers. */}
+        <Text as="span" variant="sub" aria-hidden="true">
+          {t("limits.cleanup.daysUnit")}
+        </Text>
+        {cleanupDaysOf(typed) === entry.default ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => onChange(`${entry.default}`)}
+          >
+            {t("limits.useDefault")}
+          </Button>
+        )}
+      </div>
+      <Notes
+        id={`${id}-notes`}
+        lines={[
+          t("limits.cleanup.detail"),
+          t(
+            entry.saved || entry.blocked
+              ? "limits.defaultIs"
+              : "limits.defaultApplies",
+            { value: daysText(entry.default) },
+          ),
+          t("limits.cleanup.applies"),
+        ]}
+      />
+      <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
+  );
+}
+
+/**
+ * Turning the cleanup off stops its notices and deletions, not the purge of
+ * what it already deleted: said while 0 is typed over a period.
+ */
+function CleanupOffNotice({ id }: { readonly id: string }) {
+  const { t, locale } = useI18n();
+  const lists = useHasPermission("session.admin_list");
+  const count = useDeletedCount();
+  if (count === 0) return null;
+  return (
+    <Alert variant="amber" role="status">
+      <AlertDescription id={id}>
+        {count === undefined
+          ? t("limits.cleanup.offPlain")
+          : t("limits.cleanup.offCount", {
+              count: new Intl.NumberFormat(locale).format(count),
+            })}
+      </AlertDescription>
+      {lists ? (
+        <AlertDescription>
+          <TextLink asChild underline="always">
+            <Link
+              to="/settings/workspace/session-cleanups"
+              search={{ tab: "deleted" }}
+            >
+              {t("limits.cleanup.offLink")}
+            </Link>
+          </TextLink>
+        </AlertDescription>
+      ) : null}
+    </Alert>
   );
 }
 

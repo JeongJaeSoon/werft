@@ -28,9 +28,34 @@ describe("taskProposalResult", () => {
     ] as const;
     expect(
       table.map(([state, taskClosedReason]) =>
-        taskProposalResult({ state, taskClosedReason }),
+        taskProposalResult({ state, taskClosedReason, unanswered: false }),
       ),
     ).toEqual(table.map(([, , result]) => result));
+  });
+
+  test("an expired proposal no person answered is ignored; answered, or opened before replies were recorded, expired", () => {
+    // The store reads `unanswered` as replies_recorded AND first_reply_at IS
+    // NULL; only a person's post sets first_reply_at, a bot's never does.
+    const table = [
+      ["expired, no person's post", "expired", true, "ignored"],
+      [
+        "expired, a person answered (an unmentioned reply judged quiet too)",
+        "expired",
+        false,
+        "expired",
+      ],
+      ["expired, only bots wrote", "expired", true, "ignored"],
+      ["expired, an older release's row", "expired", false, "expired"],
+      ["open, no one wrote yet", "open", true, null],
+      ["started, no one wrote", "started", true, "started"],
+      ["withdrawn, no one wrote", "withdrawn", true, null],
+    ] as const;
+    expect(
+      table.map(([row, state, unanswered]) => [
+        row,
+        taskProposalResult({ state, taskClosedReason: null, unanswered }),
+      ]),
+    ).toEqual(table.map(([row, , , result]) => [row, result]));
   });
 });
 

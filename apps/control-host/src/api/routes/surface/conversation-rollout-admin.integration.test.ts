@@ -1,0 +1,289 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  agentIdentities,
+  createDatabaseAgentAuthority,
+  createDatabaseIdentityReader,
+  createPostgresConversationRolloutStore,
+  memberships,
+  receipts,
+  slackInstallations,
+  users,
+  workspaces,
+} from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import {
+  type Caller,
+  callerFor,
+  createAuthorizationPolicy,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import {
+  createTempDatabase,
+  type TempDatabase,
+  testDatabaseUrl,
+} from "@werft-ai/testkit/postgres";
+import { asc, eq } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import { createConversationRolloutAdmin } from "./conversation-rollout-admin.ts";
+
+const integration = testDatabaseUrl() ? describe : describe.skip;
+
+async function refusal(work: Promise<unknown>) {
+  const error = await work.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  if (!(error instanceof SessionServiceError))
+    throw error ?? new Error("no refusal");
+  return {
+    code: error.code,
+    reason: (error.details as { reason_code?: string } | undefined)
+      ?.reason_code,
+  };
+}
+
+integration("Slack notice service on PostgreSQL", () => {
+  let database: TempDatabase;
+  let pool: Pool;
+  let db: NodePgDatabase<typeof schema>;
+
+  beforeAll(async () => {
+    database = await createTempDatabase({ prefix: "slack_notice_svc" });
+    pool = new Pool({ connectionString: database.url, max: 6 });
+    db = drizzle(pool, { schema });
+  }, 120_000);
+
+  afterAll(async () => {
+    await pool?.end();
+    await database?.drop();
+  });
+
+  const service = () =>
+    createConversationRolloutAdmin(
+      createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+      }),
+      createPostgresConversationRolloutStore(db),
+    );
+
+  async function person(
+    workspaceId: string,
+    role: WorkspaceRole,
+    surface: "web" | "api" = "web",
+  ): Promise<{ userId: string; email: string; caller: Caller }> {
+    const userId = randomUUID();
+    const email = `${userId}@example.test`;
+    await db
+      .insert(users)
+      .values({ id: userId, email, displayName: `${role} person` });
+    await db.insert(memberships).values({ workspaceId, userId, role });
+    const caller = callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspaceId,
+        role,
+        scopes: [...scopesForRole(role)],
+      },
+      { kind: surface },
+      randomUUID(),
+    );
+    return { userId, email, caller };
+  }
+
+  /** A workspace with an owner, an admin, and an agent installed in one Slack team. */
+  async function setUp() {
+    const workspaceId = randomUUID();
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      slug: `ws-${workspaceId.slice(0, 8)}`,
+      name: "Acme",
+    });
+    const owner = await person(workspaceId, "admin");
+    const admin = await person(workspaceId, "admin");
+    const agentAdmin = await person(workspaceId, "member");
+    const agentId = randomUUID();
+    await fixtureAgent(
+      db,
+      {
+        id: agentId,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
+        slug: `a-${agentId.slice(0, 8)}`,
+        name: "Notes",
+      },
+      { userId: agentAdmin.userId },
+    );
+    const installationId = randomUUID();
+    const teamId = `T${randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase()}`;
+    await db.insert(slackInstallations).values({
+      id: installationId,
+      workspaceId,
+      appId: `A${teamId.slice(1)}`,
+      teamId,
+    });
+    await db.insert(agentIdentities).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId,
+      provider: "slack_bot",
+      installationId,
+      externalPrincipalId: `U${teamId.slice(1)}`,
+      credentialRef: `slack/${agentId}`,
+    });
+    return { workspaceId, agentId, teamId, owner, admin, agentAdmin };
+  }
+
+  const receiptsOf = (agentId: string, operation: string) =>
+    db
+      .select({ result: receipts.result, actor: receipts.actor })
+      .from(receipts)
+      .where(eq(receipts.operation, operation))
+      .orderBy(asc(receipts.createdAt))
+      .then((rows) =>
+        rows.filter(
+          (row) => (row.result as { agent_id?: string }).agent_id === agentId,
+        ),
+      );
+
+  test("read answers the switch and who may change it", async () => {
+    const ws = await setUp();
+    const notices = service();
+    const empty = { rollout: "off" as const };
+    expect(await notices.read(ws.admin.caller, ws.agentId)).toEqual({
+      ...empty,
+      can_approve: true,
+    });
+    expect(await notices.read(ws.owner.caller, ws.agentId)).toEqual({
+      ...empty,
+      can_approve: true,
+    });
+    expect(await notices.read(ws.agentAdmin.caller, ws.agentId)).toEqual({
+      ...empty,
+      can_approve: false,
+    });
+  });
+
+  test("an owner or admin raises the switch to shadow with no approval and no Slack install, and to on from shadow only", async () => {
+    const ws = await setUp();
+    await db
+      .update(agentIdentities)
+      .set({ status: "revoked", revokedAt: new Date() })
+      .where(eq(agentIdentities.agentId, ws.agentId));
+    const notices = service();
+    expect(
+      await refusal(
+        notices.setRollout(ws.admin.caller, ws.agentId, { rollout: "on" }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "rollout_on_requires_shadow" });
+    expect(await receiptsOf(ws.agentId, "set_conversation_rollout")).toEqual(
+      [],
+    );
+
+    const raised = await notices.setRollout(ws.admin.caller, ws.agentId, {
+      rollout: "shadow",
+    });
+    expect(raised).toEqual({ rollout: "shadow", can_approve: true });
+    expect((await notices.read(ws.agentAdmin.caller, ws.agentId)).rollout).toBe(
+      "shadow",
+    );
+    expect(
+      await notices.setRollout(ws.owner.caller, ws.agentId, { rollout: "on" }),
+    ).toEqual({ rollout: "on", can_approve: true });
+    expect((await notices.read(ws.agentAdmin.caller, ws.agentId)).rollout).toBe(
+      "on",
+    );
+    await notices.setRollout(ws.owner.caller, ws.agentId, { rollout: "on" });
+    expect(await receiptsOf(ws.agentId, "set_conversation_rollout")).toEqual([
+      {
+        result: {
+          agent_id: ws.agentId,
+          before: "off",
+          after: "shadow",
+          by: "web",
+          reason: null,
+          buffered_dropped: 0,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
+          untold_threads: 0,
+        },
+        actor: {
+          principal: { kind: "user", id: ws.admin.userId },
+          actor_user_id: ws.admin.userId,
+          agent_id: null,
+        },
+      },
+      {
+        result: {
+          agent_id: ws.agentId,
+          before: "shadow",
+          after: "on",
+          by: "web",
+          reason: null,
+          buffered_dropped: 0,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
+          untold_threads: 0,
+        },
+        actor: {
+          principal: { kind: "user", id: ws.owner.userId },
+          actor_user_id: ws.owner.userId,
+          agent_id: null,
+        },
+      },
+    ]);
+    const lowered = await notices.setRollout(ws.owner.caller, ws.agentId, {
+      rollout: "off",
+    });
+    expect(lowered.rollout).toBe("off");
+    expect(
+      (await receiptsOf(ws.agentId, "set_conversation_rollout")).at(-1)?.result,
+    ).toMatchObject({ before: "on", after: "off", reason: "rollout_lowered" });
+  });
+
+  test("the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused", async () => {
+    const ws = await setUp();
+    const other = await setUp();
+    const notices = service();
+    for (const rollout of ["shadow", "on", "off"] as const) {
+      expect(
+        await refusal(
+          notices.setRollout(ws.agentAdmin.caller, ws.agentId, { rollout }),
+        ),
+      ).toEqual({ code: "FORBIDDEN", reason: "workspace_admin_required" });
+    }
+    for (const work of [
+      () => notices.read(other.owner.caller, ws.agentId),
+      () =>
+        notices.setRollout(other.owner.caller, ws.agentId, {
+          rollout: "shadow",
+        }),
+    ]) {
+      expect((await refusal(work())).code).toBe("NOT_FOUND");
+    }
+    const viaKey = await person(ws.workspaceId, "admin", "api");
+    for (const work of [
+      () => notices.read(viaKey.caller, ws.agentId),
+      () =>
+        notices.setRollout(viaKey.caller, ws.agentId, { rollout: "shadow" }),
+      () => notices.setRollout(viaKey.caller, ws.agentId, { rollout: "on" }),
+    ]) {
+      expect(await refusal(work())).toEqual({
+        code: "FORBIDDEN",
+        reason: "web_session_required",
+      });
+    }
+    expect((await notices.read(ws.owner.caller, ws.agentId)).rollout).toBe(
+      "off",
+    );
+    expect(await receiptsOf(ws.agentId, "set_conversation_rollout")).toEqual(
+      [],
+    );
+  });
+});

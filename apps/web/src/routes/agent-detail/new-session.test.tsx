@@ -457,7 +457,7 @@ describe("이 에이전트로 새 세션", () => {
       ),
     );
     await send();
-    await within(dialog).findByText(/시도가 너무 많습니다/);
+    await within(dialog).findByText(/요청이 몰렸습니다/);
     await send();
     await waitFor(() =>
       expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),

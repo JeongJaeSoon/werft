@@ -5,7 +5,10 @@ import type {
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { SessionServiceError } from "../access-control/service-errors.ts";
-import type { GitHubReleaseRead } from "../github/ports/github-gate.ts";
+import {
+  GitHubCallError,
+  type GitHubReleaseRead,
+} from "../github/ports/github-gate.ts";
 import {
   type BranchHeadReadable,
   createInstructionsHeadService,
@@ -146,7 +149,7 @@ describe("the instruction snapshot against its branch head (a1/S3)", () => {
     }
   });
 
-  test("GitHub failing or hanging is BACKEND_UNAVAILABLE", async () => {
+  test("GitHub failing or hanging is BACKEND_UNAVAILABLE, worth asking again", async () => {
     for (const options of [
       {
         head: async () => {
@@ -161,7 +164,43 @@ describe("the instruction snapshot against its branch head (a1/S3)", () => {
         .catch((error: unknown) => error);
       expect(failed).toBeInstanceOf(SessionServiceError);
       expect((failed as SessionServiceError).code).toBe("BACKEND_UNAVAILABLE");
+      expect((failed as SessionServiceError).retry).toEqual({
+        afterSeconds: 5,
+      });
     }
+  });
+
+  test("GitHub refusing the read waits on a person; its rate limit waits GitHub's time", async () => {
+    const failing = (error: GitHubCallError) =>
+      service({
+        head: async () => {
+          throw error;
+        },
+      })
+        .heads.getSlackInstructionsHead(caller, AGENT)
+        .then(
+          () => {
+            throw new Error("the read was not refused");
+          },
+          (thrown: unknown) => thrown as SessionServiceError,
+        );
+    const refused = await failing(
+      new GitHubCallError("branch read", 403, null),
+    );
+    expect(refused.code).toBe("BACKEND_UNAVAILABLE");
+    expect(refused.retry).toBeUndefined();
+    expect(refused.details).toEqual({ reason_code: "github_refused" });
+    const limited = await failing(
+      new GitHubCallError(
+        "branch read",
+        403,
+        null,
+        null,
+        new Date(Date.now() + 120_000),
+      ),
+    );
+    expect(limited.retry?.afterSeconds).toBeGreaterThan(100);
+    expect(limited.retry?.afterSeconds).toBeLessThanOrEqual(120);
   });
 
   test("an agent the workspace does not have is NOT_FOUND, not unread", async () => {

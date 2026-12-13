@@ -31,6 +31,9 @@ import {
   useMinute,
 } from "@werft-ai/react/components";
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Card,
   cn,
@@ -414,6 +417,10 @@ export function HomeScreen() {
   const unmeasured = <Unmeasured />;
   const unknown = t("home.overview.unknown");
   const number = new Intl.NumberFormat(locale);
+  // None from an older server, or while the read failed.
+  const mentionsWaiting = limits.isError
+    ? undefined
+    : limits.data?.usage.mentions_waiting;
   const { bytes } = OPERATIONS_MESSAGES[locale].format;
   // Calls of unknown price have no amount; a period of only those must not
   // read as $0.00.
@@ -752,6 +759,29 @@ export function HomeScreen() {
       {/* Mounted from the start, so each section's own read is the one
           already on its way rather than a second one asked when it shows. */}
       <div hidden={!settled} className="contents">
+        {mentionsWaiting && mentionsWaiting.count > 0 ? (
+          <Alert variant="amber">
+            <AlertTitle>{t("home.mentionsWaiting.title")}</AlertTitle>
+            <AlertDescription>
+              {t(
+                mentionsWaiting.count === 1
+                  ? "home.mentionsWaiting.body.one"
+                  : "home.mentionsWaiting.body",
+                {
+                  count: number.format(mentionsWaiting.count),
+                  since: mentionsWaiting.oldest_received_at
+                    ? formatRelativeTime(
+                        mentionsWaiting.oldest_received_at,
+                        locale,
+                        now,
+                        { inSentence: true },
+                      )
+                    : "",
+                },
+              )}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {/* A failed refetch keeps the old page, which may name fixed agents. */}
         {(slackActions.data && !slackActions.isError) || pendingSkills > 0 ? (
           <SlackTodo

@@ -223,6 +223,7 @@ domains:
       - infra/
       - scripts/d2-gate/
       - scripts/dev/
+      - scripts/image-packages.
       - scripts/lib/
       - scripts/test-ops.sh
       - scripts/third-party-notices.
@@ -267,6 +268,7 @@ domains:
       - tests/credential-routes.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
+      - tests/egress-denial-memory.
       - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
       - tests/egress-purposes.
@@ -334,6 +336,7 @@ domains:
       - tests/dev/
       - tests/e2e/fetch-retry.
       - tests/e2e/local-model.
+      - tests/e2e/outage-log.
       - tests/e2e/real-model.
       - tests/e2e/shared-network.
       - tests/execution-backend-env.
@@ -352,7 +355,9 @@ domains:
       - tests/verify-slack-event-args.
       - tests/release-auto.
       - tests/release-versions.
+      - tests/regen-only-check.
       - tests/schema-subset.
+      - tests/select-observe.
       - tests/sdk-release.
       - tests/stack-cleanup.
       - tests/supply-chain.
@@ -421,7 +426,7 @@ domains:
       - file: tests/d2-gate/reconciler-sweep.e2e.test.ts
         test: "(unnamed)"
       - file: tests/d2-gate/reconciler-sweep.e2e.test.ts
-        test: "R1: a worker whose heartbeat stopped is fenced by the periodic pass and its turn settled unknown"
+        test: "R1: a worker whose heartbeat stopped is fenced by the periodic pass, and its turn fails as gone with the session kept"
       - file: tests/d2-gate/reconciler-sweep.e2e.test.ts
         test: "R2: an interrupt its heartbeating worker cannot settle is sent to terminate and its receipt ends unknown"
       # stop scenes (API interrupt, Slack stop word, emergency stop, grant
@@ -484,6 +489,7 @@ domains:
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/architecture.
+      - tests/bundle-total.
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
@@ -496,8 +502,10 @@ domains:
       - tests/docs-self-hosting-urls.
       - tests/docs-site-links.
       - tests/docs-workspace-policy.
+      - tests/env-names.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.
+      - tests/log-shape.
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.

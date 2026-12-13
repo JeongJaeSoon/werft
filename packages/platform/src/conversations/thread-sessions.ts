@@ -49,6 +49,8 @@ export type ThreadOpening = {
   origin: SessionOrigin;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
+  /** The traceparent its first turn links back to: the Slack event's. */
+  traceContext?: string;
 };
 
 /**
@@ -195,14 +197,12 @@ export function createThreadSessionRouter(deps: {
 
     /**
      * Opens the link's session, keyed by the link's id so a retry gets the
-     * same one, and answers its id. `onCreated` runs once the session took
-     * the message, before the link learns it.
+     * same one, and answers its id.
      */
     async open(
       caller: Caller,
       link: SessionLinkRecord,
       opening: ThreadOpening,
-      onCreated?: () => void,
     ): Promise<string> {
       const created = await deps.sessions.createSession(caller, {
         idempotencyKey: link.id,
@@ -226,8 +226,10 @@ export function createThreadSessionRouter(deps: {
             }),
         origin: opening.origin,
         ...(opening.task === undefined ? {} : { task: opening.task }),
+        ...(opening.traceContext === undefined
+          ? {}
+          : { traceContext: opening.traceContext }),
       });
-      onCreated?.();
       const attached = await deps.links.attachSession(
         link.id,
         created.session_id,
