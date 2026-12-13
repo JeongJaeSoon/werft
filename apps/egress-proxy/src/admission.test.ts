@@ -121,6 +121,26 @@ describe("admission", () => {
     expect(await stateOf(line.admit("d", never()))).toBe("waiting");
   });
 
+  test("with bytes counted and two waiting, one slot given back lets in one, and the other waits for the next", async () => {
+    const line = createAdmission({
+      total: 100,
+      perClient: 100,
+      bytes: { room: 2 * TUNNEL_BYTES, each: TUNNEL_BYTES },
+    });
+    const a = await line.admit("a", never());
+    const b = await line.admit("b", never());
+    const c = line.admit("c", never());
+    const d = line.admit("d", never());
+    expect(line.waiting()).toBe(2);
+    a?.();
+    expect(typeof (await c)).toBe("function");
+    expect(await stateOf(d)).toBe("waiting");
+    expect(line.waiting()).toBe(1);
+    b?.();
+    expect(typeof (await d)).toBe("function");
+    expect(line.waiting()).toBe(0);
+  });
+
   test("a waiter that goes gives its place back at once, and the next may wait in it", async () => {
     const line = createAdmission({ total: 1, perClient: 1, waitRoom: 1 });
     const release = await line.admit("a", never());
