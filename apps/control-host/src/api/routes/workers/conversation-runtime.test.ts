@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationRuntimeTurn,
   conversationIdSchema,
@@ -371,12 +372,72 @@ describe("the conversation runtime's routes", () => {
     expect(await h.next()).toBeNull();
   });
 
-  test("no bearer is 401, and a session worker's credential is 403 on both routes", async () => {
+  test("a beat answers the turns its runtime holds no longer, by the API's clock: none while it beats, another runtime's all, and a lease not beaten for 30 s, whose report then finds the turn closed", async () => {
+    const h = harness();
+    await h.enqueue();
+    const turn = await h.next();
+    if (turn === null) throw new Error("no turn");
+    const beat = async (id: string = runtimeId) => {
+      const response = await h.post(
+        "/conversation-runtime/heartbeat",
+        CURRENT,
+        {
+          runtime_id: id,
+          leases: [{ turn_id: turn.turn_id, lease_id: turn.lease_id }],
+        },
+      );
+      return [response.status, await response.json()];
+    };
+
+    expect(await beat()).toEqual([200, { lost: [] }]);
+    h.advance(CONVERSATION_TURN_BEAT_LEASE_MS - 1);
+    expect(await beat()).toEqual([200, { lost: [] }]);
+    expect(await beat(crypto.randomUUID())).toEqual([
+      200,
+      { lost: [turn.turn_id] },
+    ]);
+    h.advance(CONVERSATION_TURN_BEAT_LEASE_MS);
+    expect(await beat()).toEqual([200, { lost: [turn.turn_id] }]);
+    expect(await errorOf(await h.report(turn))).toEqual({
+      status: 409,
+      code: "REQUEST_EXPIRED",
+    });
+  });
+
+  test("a beat names its runtime and at least one lease, and nothing else: one with no lease, an unknown field or a time of the runtime's is refused", async () => {
+    const h = harness();
+    await h.enqueue();
+    const turn = await h.next();
+    if (turn === null) throw new Error("no turn");
+    const lease = { turn_id: turn.turn_id, lease_id: turn.lease_id };
+    const at = new Date().toISOString();
+    for (const refused of [
+      { runtime_id: runtimeId, leases: [] },
+      { leases: [lease] },
+      { runtime_id: runtimeId, leases: [lease], unknown: true },
+      { runtime_id: runtimeId, leases: [lease], at },
+      { runtime_id: runtimeId, leases: [{ ...lease, at }] },
+      {
+        runtime_id: runtimeId,
+        leases: [{ ...lease, lease_expires_at: turn.lease_expires_at }],
+      },
+    ]) {
+      expect([
+        refused,
+        await errorOf(
+          await h.post("/conversation-runtime/heartbeat", CURRENT, refused),
+        ),
+      ]).toEqual([refused, { status: 400, code: "BAD_REQUEST" }]);
+    }
+  });
+
+  test("no bearer is 401, and a session worker's credential is 403 on every route", async () => {
     const h = harness();
     await h.enqueue();
     for (const path of [
       "/conversation-runtime/next-turn",
       "/conversation-runtime/turn-result",
+      "/conversation-runtime/heartbeat",
       "/conversation-runtime/read-tool",
       "/conversation-runtime/decision-tool",
     ]) {

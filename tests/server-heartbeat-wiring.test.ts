@@ -225,6 +225,55 @@ function pressureWiringFailures(text: string): string[] {
   return failures;
 }
 
+/**
+ * What is wrong with the queue server.ts hands the conversation runtime's
+ * turns for beats. A beat is the runtime's sign of life, as a worker's
+ * heartbeat is: it writes through the heartbeat database, and every other
+ * write of the turns through the api's.
+ */
+function turnBeatFailures(text: string): string[] {
+  const server = parse(text);
+  const failures: string[] = [];
+  const turns = callsOf(server, "createConversationRuntimeTurns");
+  const options = turns[0]?.arguments[0];
+  if (
+    turns.length !== 1 ||
+    !options ||
+    !ts.isObjectLiteralExpression(options)
+  ) {
+    return ["not one conversation runtime turns with an options literal"];
+  }
+  if (propertyText(options, "queue") !== "conversationTurnQueue") {
+    failures.push("turns not given the api's queue");
+  }
+  if (propertyText(options, "beats") !== "turnQueueOn(heartbeatDb)") {
+    failures.push("turns not given a queue for beats on heartbeatDb");
+  }
+  const named = declarations(server);
+  const bound = (name: string) =>
+    named.filter((declaration) => declaration.name === name);
+  const queue = bound("conversationTurnQueue");
+  if (queue.length !== 1 || queue[0]?.from !== "turnQueueOn(db)") {
+    failures.push("the api's queue not on db");
+  }
+  const on = bound("turnQueueOn");
+  if (
+    on.length !== 1 ||
+    on[0]?.from.replace(/\s+/g, " ") !==
+      "(on: typeof db) => createPostgresConversationTurnQueue(on, secretKey)"
+  ) {
+    failures.push("turnQueueOn not a queue on the database it is given");
+  }
+  const heartbeatDb = bound("heartbeatDb");
+  if (
+    heartbeatDb.length !== 1 ||
+    heartbeatDb[0]?.from !== "databases.heartbeatDb"
+  ) {
+    failures.push("heartbeatDb not the one apiDatabases returns");
+  }
+  return failures;
+}
+
 /** The file with one piece of it swapped; fails if the piece is not there. */
 function swapped(text: string, from: string, to: string): string {
   expect(text).toContain(from);
@@ -319,6 +368,29 @@ describe("the api's heartbeat connections", () => {
         ),
       ),
     ).toEqual(["createEgressAuthorizer not given storagePressure"]);
+  });
+
+  test("the entry point hands the conversation runtime's turns a queue for beats on the heartbeat database, and the api's queue for the rest", () => {
+    expect(turnBeatFailures(read("server.ts"))).toEqual([]);
+  });
+
+  test("turns given no queue for beats, one on the api's database, or a queue that ignores the database it is given, are refused", () => {
+    const server = read("server.ts");
+    const beats = "  beats: turnQueueOn(heartbeatDb),\n";
+    const refused = ["turns not given a queue for beats on heartbeatDb"];
+    expect(turnBeatFailures(swapped(server, beats, ""))).toEqual(refused);
+    expect(
+      turnBeatFailures(swapped(server, beats, "  beats: turnQueueOn(db),\n")),
+    ).toEqual(refused);
+    expect(
+      turnBeatFailures(
+        swapped(
+          server,
+          "createPostgresConversationTurnQueue(on, secretKey)",
+          "createPostgresConversationTurnQueue(db, secretKey)",
+        ),
+      ),
+    ).toEqual(["turnQueueOn not a queue on the database it is given"]);
   });
 
   test("a lane over the api pool, or a beat pool that is the api's, is refused", () => {
