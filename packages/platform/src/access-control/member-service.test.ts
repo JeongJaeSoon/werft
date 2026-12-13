@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { answerOf, outsideTypeRows } from "../testing/store-outcomes.ts";
 import { createMemberService, type MemberService } from "./member-service.ts";
 import { callerFor, createAuthorizationPolicy } from "./policy.ts";
 import type { DecisionEntry } from "./ports/decision-log.ts";
@@ -8,7 +8,6 @@ import {
   type MemberStore,
   type SetAccessResult,
 } from "./ports/member-store.ts";
-import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const ADMIN = "019a0000-0000-7000-8000-0000000000a1";
@@ -343,8 +342,20 @@ describe("each store outcome keeps its code, words, status and answer byte for b
         ),
     ),
   ];
+  // Refusal kinds outside a write's result type: before the shared table they
+  // went the success way.
+  const OUTSIDE = outsideTypeRows(ROWS, {
+    takeover: [
+      "last_admin",
+      "emergency_admin",
+      "elsewhere",
+      "self_protected",
+      "account_disabled",
+    ],
+    access: ["not_awaiting"],
+  });
 
-  for (const [method, result, expected] of ROWS) {
+  for (const [method, result, expected] of [...ROWS, ...OUTSIDE]) {
     test(`${method} → ${result.outcome}`, async () => {
       const service = createMemberService({
         authorization: createAuthorizationPolicy({
@@ -357,22 +368,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
         },
         sessions: { privateChannels: async () => [] },
       });
-      let seen: unknown;
-      try {
-        seen = await RUN[method](service);
-      } catch (thrown) {
-        seen =
-          thrown instanceof SessionServiceError
-            ? {
-                code: thrown.code,
-                message: thrown.message,
-                status: API_ERROR_DEFINITIONS[thrown.code].status,
-                retry: thrown.retry,
-                details: thrown.details,
-              }
-            : { thrown: (thrown as object).constructor.name };
-      }
-      expect(seen).toEqual(expected);
+      expect(await answerOf(() => RUN[method](service))).toEqual(expected);
     });
   }
 });
