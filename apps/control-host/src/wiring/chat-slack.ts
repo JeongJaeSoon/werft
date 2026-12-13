@@ -53,6 +53,8 @@ export {
   type SlackChannelRef,
   type SlackChannelSearchService,
   type SlackEventsService,
+  SlackInboundDeferred,
+  SlackInboundDropped,
   type SlackInboundHandler,
   type SlackInboxDrain,
   type SlackInstallService,

@@ -2889,8 +2889,15 @@
     {
       "idx": 507,
       "version": "7",
-      "when": 1797160272509,
-      "tag": "0507_release_instructions_length",
+      "when": 1797155094179,
+      "tag": "0507_judgment_tallies_unlistened_count",
+      "breakpoints": true
+    },
+    {
+      "idx": 508,
+      "version": "7",
+      "when": 1797167381733,
+      "tag": "0508_conversation_lease_beat",
       "breakpoints": true
     }
   ]

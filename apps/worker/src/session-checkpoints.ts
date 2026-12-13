@@ -66,6 +66,11 @@ import {
   repairAttribution,
   workspaceMismatches,
 } from "./attribution-repair.ts";
+import {
+  currentInstructions,
+  InstructionsPins,
+  type RefreshInstructions,
+} from "./branch-instructions.ts";
 import type {
   CheckpointCaptureContext,
   RuntimeResumePlan,
@@ -76,7 +81,6 @@ import {
   clearWorkspace,
   restoreCheckpointTree,
   stageCheckpointBundle,
-  stagedInstructions,
 } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
@@ -91,7 +95,6 @@ import {
 import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
-  type InstructionsPin,
   type UntrackedCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
@@ -167,6 +170,7 @@ export type SessionCheckpointsOptions = {
    * session with nothing to restore; a restore takes the checkpoint's instead.
    */
   instructionsCommit?: () => string | null;
+  refreshInstructions?: RefreshInstructions;
   /** Swapped in by tests that need a workspace refused or captured slowly. */
   captureWorkspace?: typeof captureWorkspace;
   limits?: WorkspaceCaptureLimits;
@@ -190,7 +194,7 @@ export type SessionCheckpointsOptions = {
 type Bound = {
   claim: BootstrapClaimResponse;
   /** Carried into every bundle this run captures (`CHECKPOINT_INSTRUCTIONS_REF`). */
-  instructions: InstructionsPin | undefined;
+  instructions: InstructionsPins;
   runtime: RuntimeFingerprint;
   store: TranscriptStore;
   /** The checkpoint restored from, or the last one this run saw committed. */
@@ -311,6 +315,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly #codec: CheckpointCodec;
   #bound: Bound | undefined;
   #lastCaptureMs: number | undefined;
+  readonly inputSent = () => this.#bound?.instructions.inputSent();
 
   constructor(options: SessionCheckpointsOptions) {
     if (!options.objectPrefix.endsWith("/")) {
@@ -408,10 +413,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const engineDirectory = await this.#transcriptsDirectory();
     const store = await this.#openFreshStore(claim, signal, engineDirectory);
     signal.throwIfAborted();
-    const commit = this.#options.instructionsCommit?.() ?? null;
     this.#bound = {
       claim,
-      instructions: commit === null ? undefined : { commit },
+      instructions: InstructionsPins.of(this.#options.instructionsCommit?.()),
       runtime,
       store,
     };
@@ -619,11 +623,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         repository: join(spool, "checkpoint.git"),
         signal,
       });
-      const instructions = await stagedInstructions(
-        staged,
-        this.#options.instructionFiles,
-        signal,
-      );
       // Staged, so their disk is free before the workspace fetches a copy.
       await Promise.all(
         artifacts
@@ -680,15 +679,15 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       const projects = await this.#transcriptsDirectory();
       if (projects !== undefined) await store.materialize(projects, signal);
       signal.throwIfAborted();
+      const current = await currentInstructions(
+        this.#options,
+        tree.staged,
+        claim.workspace,
+        signal,
+      );
       this.#bound = {
         claim,
-        instructions:
-          staged.instructions === null
-            ? undefined
-            : {
-                commit: staged.instructions,
-                objects: join(tree.staged.repository, "objects"),
-              },
+        instructions: current.pins,
         runtime,
         store,
         committed: {
@@ -716,7 +715,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         mode: "resume",
         resume: manifest.resume,
         ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
-        committedInstructions: () => committedInstructionsOf(instructions),
+        committedInstructions: () => committedInstructionsOf(current.file),
+        ...(current.changed ? { instructionsChanged: true as const } : {}),
         restoredRevision: restoring.revision,
         ...(unrestored === undefined ? {} : { unrestored }),
       };
@@ -1336,9 +1336,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               workspaceLimit,
             ),
           },
-          ...(bound.instructions === undefined
+          ...(bound.instructions.pin === undefined
             ? {}
-            : { instructions: bound.instructions }),
+            : { instructions: bound.instructions.pin }),
           ...(bound.claim.workspace.repository === null
             ? { markNewFiles: true }
             : {}),

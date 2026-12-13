@@ -1,6 +1,6 @@
 {
-  "id": "598418d9-10c6-497c-92f1-8921e53b8d18",
-  "prevId": "cf88ac10-0914-460c-bcb0-e156725d0bf5",
+  "id": "746b086e-ed09-4ed7-b62d-d34df6c43ea9",
+  "prevId": "70779ac8-19ad-4eb9-825a-506cd7dc3d9a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4808,12 +4808,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "instructions_length": {
-          "name": "instructions_length",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4920,10 +4914,6 @@
         "agent_releases_note_check": {
           "name": "agent_releases_note_check",
           "value": "\"agent_releases\".\"note\" IS NULL OR char_length(\"agent_releases\".\"note\") BETWEEN 1 AND 200"
-        },
-        "agent_releases_instructions_length_check": {
-          "name": "agent_releases_instructions_length_check",
-          "value": "\"agent_releases\".\"instructions_length\" IS NULL OR \"agent_releases\".\"instructions_length\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -7371,6 +7361,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "lease_ends_by": {
+          "name": "lease_ends_by",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "outcome": {
           "name": "outcome",
           "type": "jsonb",
@@ -8476,6 +8472,13 @@
           "notNull": true,
           "default": 0
         },
+        "unlistened_count": {
+          "name": "unlistened_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -8507,6 +8510,10 @@
         "judgment_channel_tallies_count_check": {
           "name": "judgment_channel_tallies_count_check",
           "value": "\"judgment_channel_tallies\".\"rate_limited_count\" >= 0 AND \"judgment_channel_tallies\".\"unjudged_count\" >= 0"
+        },
+        "judgment_channel_tallies_unlistened_check": {
+          "name": "judgment_channel_tallies_unlistened_check",
+          "value": "\"judgment_channel_tallies\".\"unlistened_count\" >= 0"
         },
         "judgment_channel_tallies_slack_check": {
           "name": "judgment_channel_tallies_slack_check",

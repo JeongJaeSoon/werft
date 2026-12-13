@@ -46,7 +46,6 @@ import {
   inboundHandling,
   isStopRequest,
   joinedSession,
-  type LifecycleStop,
   lifecycleStopOf,
   messageOrigin,
   RETRYABLE_SESSION_CODES,
@@ -98,6 +97,7 @@ import {
 } from "./slack-reply-batch.ts";
 import {
   closedNotice,
+  heldOf,
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
@@ -108,7 +108,15 @@ import {
   stoppedWorkNotice,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
-import { dmOffHandling, lineOnceADay } from "./slack-thread-day-lines.ts";
+import {
+  runThreadCommand,
+  slackThreadCommand,
+} from "./slack-thread-commands.ts";
+import {
+  dmOffHandling,
+  lineOnceADay,
+  unheardMentionNotice,
+} from "./slack-thread-day-lines.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
@@ -135,13 +143,6 @@ function callerLimitDimensionOf(
     ? (dimension as keyof typeof CALLER_LIMITED_NOTICE)
     : "tool";
 }
-
-/** The line for a mention the agent's own stop leaves unheard. */
-const UNHEARD_MENTION_NOTICE: Partial<
-  Record<LifecycleStop, SlackNoticeMessage>
-> = {
-  agent_inactive: "agentInactive",
-};
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -856,9 +857,11 @@ export function createSlackSessionHandler(
           engaged: true,
           input: isStopRequest(withoutBotMention(event.text, agent.botUserId))
             ? "stop_request"
-            : mentioned
-              ? "mention"
-              : "reply",
+            : command !== null
+              ? "command"
+              : mentioned
+                ? "mention"
+                : "reply",
           rollout: place.rollout,
           mode: live.mode,
           listen: live.listen,
@@ -1224,29 +1227,14 @@ export function createSlackSessionHandler(
         place: dm ? "dm" : "channel",
         work: "none",
         engaged: false,
-        input: "mention",
+        input: command === null ? "mention" : "command",
         rollout: place.rollout,
         mode: live.mode,
         listen: live.listen,
         lifecycleStop,
       });
       if (handling.kind !== "table") return { handling: "current_path" };
-      // Only where the bot may still speak: an agent stop over a channel
-      // archived, left or waiting for approval says nothing there.
-      const notice = dm
-        ? live.mode === "off"
-          ? "dmOff"
-          : undefined
-        : handling.handling === "drop_with_off_notice"
-          ? "channelOff"
-          : handling.handling === "lifecycle_stopped" &&
-              lifecycleStop === "pending_approval"
-            ? "pendingApproval"
-            : handling.handling === "lifecycle_stopped" &&
-                lifecycleStop !== null &&
-                lifecycleStopOf({ ...place, agentActive: true }, live) === null
-              ? UNHEARD_MENTION_NOTICE[lifecycleStop]
-              : undefined;
+      const notice = unheardMentionNotice(dm, handling.handling, place, live);
       return {
         handling: handling.handling,
         ...(notice === undefined ? {} : { notice }),
@@ -1915,24 +1903,23 @@ export function createSlackSessionHandler(
      * marked with (`holdFrom`) up to this post, oldest first, of at most
      * SLACK_HELD_REPLY_MAX posts read. Read from Slack as they are now: one
      * deleted there is not among them, and one edited reads as edited. None
-     * for a DM or a bot's post, when no line was marked since the last turn,
-     * or when Slack would not give them: the turn goes on without.
+     * for a DM, for a bot's post off a bot talk's mark, when no line was marked
+     * since the last turn, or when Slack gives none: the turn goes on without.
      */
     const heldReplies = async (
       sessionId: string,
       botToken: string,
       approvedAt: Date | null,
-    ): Promise<{ ts: string; body: string; slackUserId: string }[]> => {
-      if (fromBot || dm) return [];
+    ): Promise<ReturnType<typeof heldOf>> => {
+      if (dm) return heldOf([]);
       const from = await deps.boundReplies.heldSince(sessionId);
-      if (from === null) return [];
+      if (from === null || (fromBot && !from.bots)) return heldOf([]);
       let posts: Awaited<ReturnType<SlackThreadApi["threadReplies"]>>;
       try {
         posts = await deps.slack.threadReplies(botToken, {
           channelId: event.channel,
           threadTs,
-          // The thread's first message comes with them.
-          limit: SLACK_HELD_REPLY_MAX + 1,
+          limit: SLACK_HELD_REPLY_MAX + 1, // the thread's first message too
           oldest: from.ts,
         });
       } catch (error) {
@@ -1941,14 +1928,14 @@ export function createSlackSessionHandler(
           session_id: sessionId,
           code: error instanceof SlackApiError ? error.code : "error",
         });
-        return [];
+        return heldOf([], from.bots);
       }
       const written = heldReplyPosts(posts.messages, {
         threadTs,
         postTs: event.ts,
         own: new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]),
+        ...from,
         from: from.ts,
-        hidden: from.hidden,
         approvedAt,
         agent,
       });
@@ -1968,7 +1955,7 @@ export function createSlackSessionHandler(
       const held: typeof written = [];
       for (const post of written) {
         if (deleted.has(post.ts)) continue;
-        let may = heard.get(post.slackUserId);
+        let may = post.bot ?? heard.get(post.slackUserId);
         if (may === undefined) {
           may =
             (await deps.audience.unheardReason({
@@ -2002,11 +1989,12 @@ export function createSlackSessionHandler(
         }
         held.push(post);
       }
-      return held;
+      return heldOf(held, from.bots, posts, event.ts);
     };
 
     const mentioned =
       event.type === "app_mention" || mentionsBot(event.text, agent.botUserId);
+    const command = slackThreadCommand(event, agent.botUserId, mentioned || dm);
     // A DM calls the agent as a mention does; the text alone decides, so a
     // retry or the post's other event judges the same.
     const openedAs: EngagementKind = dm || mentioned ? "mention" : "reply";
@@ -2218,7 +2206,7 @@ export function createSlackSessionHandler(
         ? await mentionTableHandling()
         : { handling: "current_path" as const };
     const mentionHandling = mentionTable.handling;
-    if (mentionHandling !== "current_path" && mentionHandling !== "m2") {
+    if (!["current_path", "m2", "run_command"].includes(mentionHandling)) {
       deps.logger.info("Slack mention not made a turn", {
         ...ids,
         handling: mentionHandling,
@@ -2523,6 +2511,10 @@ export function createSlackSessionHandler(
       await dayLine(mentionTable.notice, {});
       return;
     }
+    // After the channel checks, before the decision to submit: `!help` asks
+    // for no linked account.
+    const asked = { ...agent, claim, event, user, threadTs, dm, ids };
+    if (await runThreadCommand(deps, command, asked)) return;
 
     let release: { id: string } | null = null;
     let resource: SlackInput["resource"];
@@ -2682,15 +2674,15 @@ export function createSlackSessionHandler(
     ) {
       await waitOutClosedWork(found, sessionId);
     }
-    // Work stopped or paused: no turn, and a line enqueued, unless this
-    // mention resumes it and goes on to ask for its turn. A bot's mention
-    // waits for a person where the bot talk loops or makes no progress.
+    // Work stopped or paused: no turn and a line, unless this mention resumes
+    // it for its turn. A bot's mention waits where the bot talk goes nowhere.
     if (
       found !== null &&
       sessionId !== null &&
       found.openedByTs !== event.ts &&
       ((await stoppedWorkEnds(caller, found, sessionId)) ||
-        (fromBot && (await botTalkWaits(deps, claim, found, sessionId))))
+        (fromBot &&
+          (await botTalkWaits(deps, claim, found, sessionId, event.ts))))
     ) {
       return;
     }
@@ -2699,7 +2691,7 @@ export function createSlackSessionHandler(
     const unheard =
       found !== null && sessionId !== null && found.openedByTs !== event.ts
         ? await heldReplies(sessionId, botToken, allowedOn?.approvedAt ?? null)
-        : [];
+        : heldOf([]);
     const slackMessage: SlackMessageRef = {
       team_id: claim.teamId,
       channel_id: event.channel,
@@ -2792,9 +2784,9 @@ export function createSlackSessionHandler(
         });
       } else {
         // Read for the session this thread was found with: none for another.
-        const held = joined === sessionId ? unheard : [];
-        const sent = withHeldReplies(message, held);
-        attached = held.slice(0, sent.kept).map((post) => post.ts);
+        const held = joined === sessionId ? unheard : heldOf([]);
+        const sent = withHeldReplies(message, held.posts, held.botTalk);
+        attached = held.posts.slice(0, sent.kept).map((post) => post.ts);
         const taken = batch === undefined ? {} : carriedInput(batch);
         const appended = await deps.threadSessions.append(caller, joined, {
           idempotencyKey: `${claim.teamId}:${event.channel}:${event.ts}`,
@@ -2815,7 +2807,7 @@ export function createSlackSessionHandler(
                 : {
                     carried: [
                       ...(taken.carried ?? []),
-                      ...held.slice(0, sent.kept).map((post) => ({
+                      ...held.posts.slice(0, sent.kept).map((post) => ({
                         ts: post.ts,
                         requester: {
                           kind: "slack_user" as const,

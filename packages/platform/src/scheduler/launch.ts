@@ -42,9 +42,11 @@ import type {
 import {
   imageIdentity,
   imagesOfEngine,
+  type PointerRuntime,
   sameCombination,
   selectWorkerImage,
   type WorkerImageCandidate,
+  type WorkerImageSelection,
 } from "./worker-images.ts";
 import { requestYields } from "./yield-pass.ts";
 
@@ -490,6 +492,154 @@ function everyImageRetracted(
   );
 }
 
+type ResolvedImages = PinnedImages | { unresolved: string; error: unknown };
+
+const launchImageJudges = new WeakMap<PassContext, Promise<ResolvedImages>>();
+
+/**
+ * The configured images as this backend pins them, resolved once per pass
+ * and only when asked: by the launch line, and by the drain of a worker its
+ * session's next launch may move off. A retracted image is judged with,
+ * never pinned: one gone from the registry must not stop admission on the
+ * others.
+ */
+function launchImagesOf(ctx: PassContext): Promise<ResolvedImages> {
+  let judge = launchImageJudges.get(ctx);
+  if (judge === undefined) {
+    judge = resolveLaunchImages(ctx);
+    launchImageJudges.set(ctx, judge);
+  }
+  return judge;
+}
+
+async function resolveLaunchImages(ctx: PassContext): Promise<ResolvedImages> {
+  const { backend, options, store } = ctx;
+  const retracted = options.retractedImages ?? [];
+  const configured: PinnedImage[] = [
+    { image: options.image, runtime: options.imageRuntime },
+    ...(options.imageRuntime === undefined ? [] : (options.olderImages ?? [])),
+  ].filter(
+    ({ image, runtime }) =>
+      runtime === undefined ||
+      !retracted.some(
+        (entry) =>
+          entry.image === image && sameCombination(entry.runtime, runtime),
+      ),
+  );
+  const pinned: PinnedImage[] = [];
+  for (const { image, runtime } of configured) {
+    try {
+      pinned.push({ image: await backend.resolveImage(image), runtime });
+    } catch (error) {
+      return { unresolved: image, error };
+    }
+  }
+  const refusals =
+    options.imageRuntime === undefined ? [] : await store.workerImageRefusals();
+  const refused = pinned.filter(
+    ({ image, runtime }) =>
+      runtime !== undefined &&
+      refusals.some(
+        (refusal) =>
+          refusal.image === image && sameCombination(refusal.assumed, runtime),
+      ),
+  );
+  return { pinned, refused, retracted };
+}
+
+type NoImage = {
+  selection: Extract<WorkerImageSelection<string>, { kind: "none" }>;
+  pointer: PointerRuntime;
+  checkpointRevision: number;
+};
+
+/**
+ * The image a session's next launch takes of `available`: null while the
+ * one it would take is refused, or the selection that found none, with the
+ * pointer it was judged on.
+ */
+async function nextImageOf(
+  ctx: PassContext,
+  sessionId: string,
+  available: PinnedImages,
+): Promise<PinnedImage | null | NoImage> {
+  const { options, store } = ctx;
+  const [current] = available.pinned;
+  if (current?.runtime === undefined && available.retracted.length === 0) {
+    return current ?? null;
+  }
+  const { pointer, checkpointRevision, runtimeKind } =
+    await store.pointerRuntimeOf(sessionId);
+  const engine =
+    options.engineOfKind === undefined
+      ? undefined
+      : runtimeKind === null
+        ? null
+        : (options.engineOfKind(runtimeKind) ?? null);
+  // Never empty: options.image is either pinned or retracted.
+  const selection = selectWorkerImage(
+    pointer,
+    [
+      ...available.pinned.map(({ image, runtime }) => ({
+        image,
+        runtime: runtime as ImageRuntime,
+      })),
+      ...available.retracted.map(({ image, runtime }) => ({
+        image,
+        runtime,
+        retracted: true,
+      })),
+    ] as [WorkerImageCandidate<string>, ...WorkerImageCandidate<string>[]],
+    engine,
+  );
+  if (selection.kind === "none") {
+    return { selection, pointer, checkpointRevision };
+  }
+  // By the pair: one digest configured twice under two runtimes is
+  // refused only under the one a worker contradicted.
+  return available.refused.some(
+    ({ image, runtime }) =>
+      image === selection.image &&
+      runtime !== undefined &&
+      sameCombination(runtime, selection.runtime),
+  )
+    ? null
+    : { image: selection.image, runtime: selection.runtime };
+}
+
+/**
+ * The image a claimed launch's session would take on its next launch, when
+ * it is not the one the worker runs: a newer build, or a listed image in
+ * place of one taken off the list. Null when the session would stay; when
+ * no listed image takes it (its checkpoint is bound to a combination no
+ * longer listed), or the one it would take is refused; when the worker's
+ * image went unrecorded; and when this pass cannot pin the images.
+ */
+export async function supersedingImage(
+  ctx: PassContext,
+  execution: ActiveExecution,
+): Promise<string | null> {
+  if (!execution.claimed || execution.image === null) return null;
+  const available = await launchImagesOf(ctx);
+  if ("unresolved" in available) return null;
+  const own = imageIdentity(execution.image);
+  // Nothing is newer than the newest image of an engine, which is what
+  // nearly every worker runs: judged without reading the session's pointer.
+  const newest = new Map<string | undefined, string>();
+  for (const { image, runtime } of available.pinned) {
+    if (!newest.has(runtime?.engine)) {
+      newest.set(runtime?.engine, imageIdentity(image));
+    }
+  }
+  if ([...newest.values()].includes(own)) return null;
+  const next = await nextImageOf(ctx, execution.sessionId, available);
+  return next === null ||
+    "selection" in next ||
+    imageIdentity(next.image) === own
+    ? null
+    : next.image;
+}
+
 /**
  * Opens the attempt an ensure is about to make and returns the launch as
  * that attempt's outcome must be recorded against it, or null when the
@@ -699,63 +849,28 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     limit: options.slotLimit,
     longWork,
   });
-  // Pinned once per pass, and only when there is a session to admit. What a
+  // Pinned once per pass (`launchImagesOf`), and only when asked. What a
   // tag names can move between passes; that is the point — each new launch
   // gets whatever it names when the launch is reserved, and keeps it.
   let images: PinnedImages | null | undefined;
   const pinnedImages = async (): Promise<PinnedImages | null> => {
-    // A retracted image is judged with, never pinned: one gone from the
-    // registry must not stop admission on the others.
-    const retracted = options.retractedImages ?? [];
-    const configured: PinnedImage[] = [
-      { image: options.image, runtime: options.imageRuntime },
-      ...(options.imageRuntime === undefined
-        ? []
-        : (options.olderImages ?? [])),
-    ].filter(
-      ({ image, runtime }) =>
-        runtime === undefined ||
-        !retracted.some(
-          (entry) =>
-            entry.image === image && sameCombination(entry.runtime, runtime),
-        ),
-    );
-    const pinned: PinnedImage[] = [];
-    for (const { image, runtime } of configured) {
-      try {
-        pinned.push({ image: await backend.resolveImage(image), runtime });
-      } catch (error) {
-        summary.imageUnresolved = true;
-        logger.error("Worker image could not be pinned; nothing admitted", {
-          error: messageOf(error),
-          image,
-        });
-        return null;
-      }
+    const available = await launchImagesOf(ctx);
+    if ("unresolved" in available) {
+      summary.imageUnresolved = true;
+      logger.error("Worker image could not be pinned; nothing admitted", {
+        error: messageOf(available.error),
+        image: available.unresolved,
+      });
+      return null;
     }
-    const refusals =
-      options.imageRuntime === undefined
-        ? []
-        : await store.workerImageRefusals();
-    const refused: PinnedImage[] = [];
-    for (const { image, runtime } of pinned) {
-      if (
-        runtime !== undefined &&
-        refusals.some(
-          (refusal) =>
-            refusal.image === image &&
-            sameCombination(refusal.assumed, runtime),
-        )
-      ) {
-        refused.push({ image, runtime });
-        summary.imagesRefused.push(image);
-        logger.error(
-          "Worker image refused: a worker on it claimed under another runtime than configured; no session is launched on it until the configured runtime is corrected",
-          { image, assumed: runtime },
-        );
-      }
+    for (const { image, runtime } of available.refused) {
+      summary.imagesRefused.push(image);
+      logger.error(
+        "Worker image refused: a worker on it claimed under another runtime than configured; no session is launched on it until the configured runtime is corrected",
+        { image, assumed: runtime },
+      );
     }
-    return { pinned, refused, retracted };
+    return available;
   };
   // The image this session launches on; null when it waits this pass.
   // Without `hold` it is only judged, for a session no slot is free for:
@@ -765,46 +880,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     available: PinnedImages,
     hold: boolean,
   ): Promise<PinnedImage | null> => {
-    const [current] = available.pinned;
-    if (current?.runtime === undefined && available.retracted.length === 0) {
-      return current ?? null;
-    }
-    const { pointer, checkpointRevision, runtimeKind } =
-      await store.pointerRuntimeOf(sessionId);
-    const engine =
-      options.engineOfKind === undefined
-        ? undefined
-        : runtimeKind === null
-          ? null
-          : (options.engineOfKind(runtimeKind) ?? null);
-    // Never empty: options.image is either pinned or retracted.
-    const selection = selectWorkerImage(
-      pointer,
-      [
-        ...available.pinned.map(({ image, runtime }) => ({
-          image,
-          runtime: runtime as ImageRuntime,
-        })),
-        ...available.retracted.map(({ image, runtime }) => ({
-          image,
-          runtime,
-          retracted: true,
-        })),
-      ] as [WorkerImageCandidate<string>, ...WorkerImageCandidate<string>[]],
-      engine,
-    );
-    if (selection.kind === "selected") {
-      // By the pair: one digest configured twice under two runtimes is
-      // refused only under the one a worker contradicted.
-      return available.refused.some(
-        ({ image, runtime }) =>
-          image === selection.image &&
-          runtime !== undefined &&
-          sameCombination(runtime, selection.runtime),
-      )
-        ? null
-        : { image: selection.image, runtime: selection.runtime };
-    }
+    const next = await nextImageOf(ctx, sessionId, available);
+    if (next === null || !("selection" in next)) return next;
+    const { selection, pointer, checkpointRevision } = next;
     // Not held: it waits for an image of its engine, uses no slot, and the
     // API says why (its runtime is not shipped) on each read.
     if (selection.reason === "engine_unavailable") {

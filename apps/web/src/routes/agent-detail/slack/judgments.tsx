@@ -41,7 +41,7 @@ import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
 // Channel, then the counts (numbers end-aligned), then the reasons.
 const CHANNEL_COLUMNS =
-  "minmax(8rem,1fr) max-content max-content max-content minmax(0,2fr)";
+  "minmax(8rem,1fr) max-content max-content max-content max-content minmax(0,2fr)";
 
 /**
  * The channel's judgments put off to a later batch: stopped before the model
@@ -237,7 +237,7 @@ export function SlackJudgments({
             <GridTable
               aria-label={t("slack.judgments.byChannel")}
               columns={CHANNEL_COLUMNS}
-              align={["start", "end", "end", "end", "start"]}
+              align={["start", "end", "end", "end", "end", "start"]}
               narrowAt={640}
               narrowCards={true}
               framed
@@ -251,6 +251,9 @@ export function SlackJudgments({
                 </GridTableColumnHeader>
                 <GridTableColumnHeader>
                   {t("slack.judgments.deferred")}
+                </GridTableColumnHeader>
+                <GridTableColumnHeader>
+                  {t("slack.judgments.unlistenedDropped")}
                 </GridTableColumnHeader>
                 <GridTableColumnHeader>
                   {t("slack.judgments.speakRate")}
@@ -279,6 +282,13 @@ export function SlackJudgments({
                     className="tabular-nums"
                   >
                     {deferredOf(channel)}
+                  </GridTableCell>
+                  <GridTableCell
+                    cardLabel={t("slack.judgments.unlistenedDropped")}
+                    className="tabular-nums"
+                  >
+                    {/* An api before the count sends none. */}
+                    {channel.unlistened_dropped ?? 0}
                   </GridTableCell>
                   <GridTableCell
                     cardLabel={t("slack.judgments.speakRate")}
