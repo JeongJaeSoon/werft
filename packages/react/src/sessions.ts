@@ -23,6 +23,7 @@ import {
   type PostSessionMessageResponse,
   type ReceiptAcceptedResponse,
   type RecoveryDecisionResponse,
+  type RestartSessionResponse,
   type ResumeSessionResponse,
   type SessionEgressDenial,
   type SessionEventPayload,
@@ -368,14 +369,22 @@ export type SessionControl =
       readonly action: "terminate";
       readonly body: Body["TerminateSessionRequest"];
     }
-  | { readonly action: "resume"; readonly body: Body["ResumeSessionRequest"] };
+  | { readonly action: "resume"; readonly body: Body["ResumeSessionRequest"] }
+  // A new context on the same session; it takes no body.
+  | { readonly action: "restart" };
 
-/** Interrupts a running turn, or pauses, terminates or resumes the session. */
+/**
+ * Interrupts a running turn, or pauses, terminates, resumes or restarts the
+ * session.
+ */
 export function useSessionControl(id: string) {
   const { client } = useWerft();
   const queryClient = useQueryClient();
   return useMutation<
-    ReceiptAcceptedResponse | ResumeSessionResponse | TerminateSessionResponse,
+    | ReceiptAcceptedResponse
+    | ResumeSessionResponse
+    | TerminateSessionResponse
+    | RestartSessionResponse,
     ApiError,
     SessionControl
   >({
@@ -411,11 +420,21 @@ export function useSessionControl(id: string) {
               body: command.body,
             }),
           ) as Promise<ResumeSessionResponse>;
+        case "restart":
+          return unwrap(
+            client.POST("/v1/sessions/{id}/restart", { params }),
+          ) as Promise<RestartSessionResponse>;
       }
     },
-    // A terminate closes the open requests too.
+    // A terminate closes the open requests too, and so does a restart; a
+    // restart cancels the queued turns as well.
     onSuccess: () =>
-      refreshSession(queryClient, client, id, ["list", "detail", "pending"]),
+      refreshSession(queryClient, client, id, [
+        "list",
+        "detail",
+        "pending",
+        "turns",
+      ]),
   });
 }
 
