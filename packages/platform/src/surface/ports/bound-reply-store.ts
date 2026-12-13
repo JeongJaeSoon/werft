@@ -141,7 +141,8 @@ export interface BoundReplyStore {
    * last turn then (`turns`), when the row has no mark, a mark of an earlier
    * turn, or one of this turn with a later ts. Nothing when the line has no
    * row. `hidden`: the line is a hidden session's, whose mentions went
-   * unanswered too.
+   * unanswered too. `bots`: the line is a bot talk's that waited for a
+   * person, whose allowed bots' mentions made no turn.
    */
   holdFrom(hold: {
     sessionId: string;
@@ -149,15 +150,18 @@ export interface BoundReplyStore {
     ts: string;
     turns: number;
     hidden?: true;
+    bots?: true;
   }): Promise<void>;
   /**
    * Where the replies the session's stops left unheard begin, for the next
    * turn it takes from its thread: the earliest mark (`holdFrom`) of the
    * lines said since its last turn, and whether one of those lines was a
-   * hidden session's (`hidden`). Null when no line was marked, or a turn
-   * was made since.
+   * hidden session's (`hidden`) or a bot talk's that waited (`bots`). Null
+   * when no line was marked, or a turn was made since.
    */
-  heldSince(sessionId: string): Promise<{ ts: string; hidden: boolean } | null>;
+  heldSince(
+    sessionId: string,
+  ): Promise<{ ts: string; hidden: boolean; bots: boolean } | null>;
   /** Those of the channel's posts that have a delete mark, Slack's or an admin's. */
   deletedPosts(
     place: { workspaceId: string; teamId: string; channelId: string },

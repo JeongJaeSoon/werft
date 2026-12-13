@@ -11,3 +11,7 @@ export const SPAN_NAMES = {
   questionWait: "werft.question_wait",
   checkpoint: "werft.checkpoint",
 } as const;
+
+export const SPAN_ATTRIBUTES = {
+  turnQueueWaitMs: "werft.turn.queue_wait_ms",
+} as const;

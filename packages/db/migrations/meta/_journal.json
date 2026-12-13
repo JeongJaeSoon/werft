@@ -2885,6 +2885,13 @@
       "when": 1797095694298,
       "tag": "0506_egress_allow_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 507,
+      "version": "7",
+      "when": 1797155094179,
+      "tag": "0507_judgment_tallies_unlistened_count",
+      "breakpoints": true
     }
   ]
 }
