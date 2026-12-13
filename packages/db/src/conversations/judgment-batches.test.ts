@@ -966,6 +966,94 @@ describe("judgment batches", () => {
     expect(await unlistenedBy()).toEqual({ [CHANNEL]: 1 });
   });
 
+  test("a channel that stops being listened to twice counts both removals added together", async () => {
+    const stop = () =>
+      client.query(
+        "UPDATE surface_bindings SET listen = 'mention' WHERE external_surface_id = $1",
+        [CHANNEL],
+      );
+    const drop = () =>
+      db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT, channelId: CHANNEL }),
+      );
+    await post(0);
+    await post(1 * SEC);
+    await stop();
+    expect(await drop()).toBe(2);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 2 });
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'free' WHERE external_surface_id = $1",
+      [CHANNEL],
+    );
+    await post(2 * SEC);
+    await post(3 * SEC);
+    await post(4 * SEC);
+    await stop();
+    expect(await drop()).toBe(3);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 5 });
+  });
+
+  test("one removal for the whole agent counts each channel's posts on that channel", async () => {
+    const other = await listenTo("C0OTHER");
+    await post(0);
+    await post(1 * SEC);
+    await postIn(other, 2 * SEC);
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      [AGENT],
+    );
+    expect(
+      await db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT }),
+      ),
+    ).toBe(3);
+    expect(await heldTs()).toEqual([]);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 2, C0OTHER: 1 });
+  });
+
+  test("one removal for the whole agent leaves the posts of a channel still listened to", async () => {
+    const other = await listenTo("C0OTHER");
+    await post(0);
+    await post(1 * SEC);
+    const kept = [await postIn(other, 2 * SEC), await postIn(other, 3 * SEC)];
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE external_surface_id = $1",
+      [CHANNEL],
+    );
+    expect(
+      await db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT }),
+      ),
+    ).toBe(2);
+    expect(await heldTs()).toEqual(kept);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 2 });
+  });
+
+  test("the reconciler's sweep leaves posts a judgment already read uncounted; the ones still waiting are counted", async () => {
+    // Its judgment called the model and read both, leaving them held.
+    const judge = fakeJudge(undefined, true);
+    await post(0);
+    await post(1 * SEC);
+    await pass(judge.judge, 16 * SEC);
+    expect(judge.judged).toHaveLength(1);
+    await post(20 * SEC);
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      [AGENT],
+    );
+    expect(
+      (
+        await purgeJudgmentBuffer(db, {
+          limit: 100,
+          dryRun: false,
+          now: at(2 * MIN),
+        })
+      ).unlistened,
+    ).toBe(3);
+    expect(await heldTs()).toEqual([]);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 1 });
+  });
+
   test("the reconciler's sweep counts the posts of a channel no longer listened to as it removes them; a dry run counts nothing", async () => {
     await post(0);
     await post(1 * SEC);
