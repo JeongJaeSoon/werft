@@ -232,6 +232,33 @@ describe("tracedSlackInbound", () => {
     ]);
   });
 
+  test("a failure's message reaches the span only through the redaction", async () => {
+    const { tracer, spans } = recordingTracer();
+    const token = ["xoxb", "1234567890", randomBytes(8).toString("hex")].join(
+      "-",
+    );
+    const password = randomBytes(8).toString("hex");
+    await expect(
+      tracedSlackInbound(tracer, async () => {
+        throw new Error(`Slack refused ${token} with password=${password}`);
+      })(claim(null)),
+    ).rejects.toThrow(token);
+    await tracer.shutdown();
+
+    const span = spans[0];
+    if (span === undefined) throw new Error("one span");
+    const shown = JSON.stringify({
+      status: span.status,
+      attributes: span.attributes,
+      events: span.events,
+    });
+    expect(shown).not.toContain(token);
+    expect(shown).not.toContain(password);
+    expect(span.status.message).toBe(
+      "Slack refused [REDACTED] with password=[REDACTED]",
+    );
+  });
+
   test("the handler's Slack calls draw CLIENT spans under the event span", async () => {
     const { tracer, spans } = recordingTracer();
     const send = slackFetch(tracer);
