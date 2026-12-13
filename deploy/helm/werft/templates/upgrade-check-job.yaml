@@ -6,7 +6,7 @@
 # resume on, or its running worker would end, and is not in
 # upgrade.approvedSessions. Not a pre-install hook:
 # nothing is deployed yet. `helm rollback` runs no hook; run the same command
-# by hand first (the Kubernetes install page of the docs site (operate/kubernetes-deployment)).
+# by hand first (the Kubernetes upgrade page of the docs site (upgrade-kubernetes)).
 {{- $scheduler := printf "%s-scheduler" (include "ap.fullname" .) }}
 {{- $images := list "WORKER_IMAGES" "WORKER_IMAGE" "WORKER_IMAGE_RUNTIME" "WORKER_IMAGE_PREVIOUS" "WORKER_IMAGE_PREVIOUS_RUNTIME" }}
 {{- $deployed := dict }}
