@@ -241,12 +241,13 @@ describe("the conversation runtime's routes", () => {
         code: "BAD_REQUEST",
       });
     }
-    expect(
-      await h.turns.queue.outcome(turnId, new Date("2026-11-24T00:00:00.000Z")),
-    ).toBe("pending");
+    // On the clock the polls ran at, long before the lease's end.
+    const outcome = () =>
+      h.turns.queue.outcome(turnId, new Date("2026-11-24T00:00:00.000Z"));
+    expect(await outcome()).toBe("pending");
 
     expect((await poll(true)).status).toBe(200);
-    expect(await h.turns.ended(turnId)).toEqual({
+    expect(await outcome()).toEqual({
       outcome: "failed",
       reason: "lease_expired",
     });
