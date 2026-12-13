@@ -34,7 +34,8 @@ export type Baseline = {
   plainErrorClasses: Readonly<Record<string, number>>;
   /**
    * E3: `new ApiHttpError(<number>, …)` and `new WorkerGatewayError(<number>,
-   * …)` per product file from the repository root.
+   * …)` per product file from the repository root; a conditional whose two
+   * branches are numbers counts as one.
    */
   numberedStatuses: Readonly<Record<string, number>>;
   /** R4: platform surface/ <-> action/ imports, as pairs. */
@@ -241,7 +242,7 @@ export const baseline: Baseline = {
     "packages/platform/src/workers/finalize-answer.ts": 6,
     "packages/platform/src/workers/provider-exchanges.ts": 2,
     "packages/platform/src/workers/worker-gateway-heartbeat.ts": 4,
-    "packages/platform/src/workers/worker-gateway.ts": 68,
+    "packages/platform/src/workers/worker-gateway.ts": 69,
   },
   surfaceActionImports: [],
   directFetch: {},

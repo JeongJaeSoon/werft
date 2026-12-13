@@ -552,12 +552,27 @@ function useErrorHandlers(
   app.notFound((context) =>
     errorResponse(context, 404, "NOT_FOUND", "Resource not found"),
   );
+  const logStorageFailure = (
+    context: Context<ApiEnvironment>,
+    storage: Record<string, string | number | null>,
+  ) =>
+    logger.warn("Storage unavailable during API request", {
+      method: context.req.method,
+      path: context.req.path,
+      ...storage,
+    });
   app.onError((error, context) => {
     // A service's refusal a route did not pass through mapped() answers the
     // same as one it did.
     const answer =
       error instanceof ApiHttpError ? error : serviceErrorAnswer(error);
     if (answer) {
+      // An unwrapped AuthorizationUndecidedError is a storage outage too: its
+      // answer is the storage 503, so its log is too.
+      if (!(error instanceof ApiHttpError)) {
+        const storage = storageFailureFields(error, pressure);
+        if (storage !== null) logStorageFailure(context, storage);
+      }
       if (answer.retryAfterSeconds !== undefined) {
         context.header("Retry-After", String(answer.retryAfterSeconds));
       }
@@ -586,11 +601,7 @@ function useErrorHandlers(
     const storage = storageFailureFields(error, pressure);
     if (storage !== null) {
       const unavailable = storageUnavailableError();
-      logger.warn("Storage unavailable during API request", {
-        method: context.req.method,
-        path: context.req.path,
-        ...storage,
-      });
+      logStorageFailure(context, storage);
       context.header("Retry-After", String(unavailable.retryAfterSeconds));
       return errorResponse(
         context,

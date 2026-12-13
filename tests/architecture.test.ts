@@ -1855,10 +1855,21 @@ export async function plainErrorClasses(repo: string): Promise<Counts> {
 
 const STATUS_CARRIERS = new Set(["ApiHttpError", "WorkerGatewayError"]);
 
+/** A number, or a conditional whose two branches are each one (nested too). */
+const isNumberedStatus = (expression: ts.Expression): boolean =>
+  ts.isNumericLiteral(expression) ||
+  (ts.isConditionalExpression(expression) &&
+    isNumberedStatus(expression.whenTrue) &&
+    isNumberedStatus(expression.whenFalse));
+
 /**
  * E3: HTTP answers built with a status written as a number, per product file
  * from the repository root. A service error carries only its code, and the
  * API's error hook reads the status from the code table.
+ *
+ * Not counted: a number in parentheses, a unary `+`, a class alias, a
+ * subclass calling `super(<number>)`, and an `as` form (none is in product
+ * code today).
  */
 export async function numberedStatuses(repo: string): Promise<Counts> {
   const found: string[] = [];
@@ -1874,7 +1885,7 @@ export async function numberedStatuses(repo: string): Promise<Counts> {
           ts.isIdentifier(node.expression) &&
           STATUS_CARRIERS.has(node.expression.text) &&
           node.arguments?.[0] !== undefined &&
-          ts.isNumericLiteral(node.arguments[0])
+          isNumberedStatus(node.arguments[0])
         )
           found.push(path);
       });
@@ -5019,11 +5030,32 @@ describe("architecture", () => {
             'throw new WorkerGatewayError(409, "LEASE_EXPIRED", "late");',
             'throw new ApiHttpError(status, "NOT_FOUND", "gone");',
             'throw new SessionServiceError("NOT_FOUND", "gone");',
+            'throw new ApiHttpError(f ? 404 : 409, "NOT_FOUND", "gone");',
           ].join("\n"),
           "packages/a/src/route.test.ts":
             'new ApiHttpError(400, "BAD_REQUEST", "x");',
           "packages/a/src/testing/fake.ts":
             'new ApiHttpError(400, "BAD_REQUEST", "x");',
+        },
+        numberedStatuses,
+      ),
+    ).toEqual({ "packages/a/src/route.ts": 3 });
+  });
+
+  test("E3 counts a conditional status only when both branches are numbers, nested ones too", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/route.ts": [
+            'new ApiHttpError(a ? 404 : b ? 409 : 410, "X", "x");',
+            'new WorkerGatewayError(a ? 403 : 503, "X", "x");',
+            'new ApiHttpError(a ? 404 : status, "X", "x");',
+            'new ApiHttpError(a ? status : 409, "X", "x");',
+            'new ApiHttpError(a ? 404 : b ? status : 410, "X", "x");',
+          ].join("\n"),
         },
         numberedStatuses,
       ),
