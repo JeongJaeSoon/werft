@@ -819,7 +819,7 @@ export const createSessionRequestSchema = z
     message: messageInputSchema,
     agent_release_id: agentReleaseIdSchema.meta({
       description:
-        "Names the agent, by any release of it, such as `active_release_id` from `GET /v1/agents`. A session always runs the agent's settings as they are now: its active release, whichever release is sent, and the session's `agent_release_id` reports the release it runs. A preview is the exception: it runs the release named. An agent with no active release is judged on the release named.",
+        "Names the agent, by any release of it, such as `active_release_id` from `GET /v1/agents`. A session always runs the agent's settings as they are now: its active release, whichever release is sent. The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. A preview is the exception: it runs the release named. An agent with no active release is judged on the release named.",
     }),
     model: z.string().min(1).optional().meta({
       description:

@@ -17,6 +17,7 @@ import {
   createAuthorizationPolicy,
   noAgentAuthority,
 } from "../access-control/policy.ts";
+import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { AgentContact } from "../access-control/ports/credential-binding-store.ts";
 import { releaseNotRunnableReason } from "../agents/agent-service.ts";
 import type { SessionCatalogView } from "../catalog/catalog.ts";
@@ -114,6 +115,7 @@ function setup(
   const accepted: AcceptSessionInput[] = [];
   const appended: string[] = [];
   const asked: AuthorizationRequest[] = [];
+  const limitsAsked: Parameters<CallerLimitGate["startRefusal"]>[0][] = [];
   // The actions asked with record: false, kept out of the audit log.
   const unrecorded: string[] = [];
   const policy = createAuthorizationPolicy({
@@ -135,6 +137,12 @@ function setup(
       },
     },
     catalog: options.catalog ?? catalog,
+    callerLimits: {
+      startRefusal: async (input) => {
+        limitsAsked.push(input);
+        return null;
+      },
+    },
     releases: {
       agentGitHubSettings: async () => options.agentSettings ?? null,
       repositoryCeiling: async () =>
@@ -269,7 +277,15 @@ function setup(
     { kind: options.surface ?? "web" },
     "r",
   );
-  return { service, caller, accepted, appended, asked, unrecorded };
+  return {
+    service,
+    caller,
+    accepted,
+    appended,
+    asked,
+    unrecorded,
+    limitsAsked,
+  };
 }
 
 const body = { agent_release_id: "rel-1", repository_id: "app", message: "hi" };
@@ -1015,7 +1031,7 @@ describe("a session pinned to an agent release", () => {
   });
 
   test("an older release id starts the session on the agent's active release", async () => {
-    const { service, caller, accepted } = setup({
+    const { service, caller, accepted, asked, limitsAsked } = setup({
       activeRelease: "rel-active",
     });
     await service.createSession(caller, {
@@ -1025,6 +1041,13 @@ describe("a session pinned to an agent release", () => {
     expect(accepted).toHaveLength(1);
     expect(accepted[0]?.agentReleaseId).toBe("rel-active");
     expect(accepted[0]?.notRunnableReason).toBeUndefined();
+    // Credentials and caller limits are judged on the release that runs.
+    expect(
+      asked
+        .filter((request) => request.action === "session.submit")
+        .map((request) => request.resource.release_id),
+    ).toEqual(["rel-active"]);
+    expect(limitsAsked.map((input) => input.releaseId)).toEqual(["rel-active"]);
   });
 
   test("a release id never approved starts on the agent's active release", async () => {
