@@ -14,6 +14,7 @@ import { refusedHost, registeredNetwork } from "../oidc/registered-network.ts";
 import { outboundUnder } from "../outbound-http.ts";
 import {
   freshLookup,
+  type InstallationHostsExcept,
   type InstallationHostsWatch,
 } from "./installation-hosts.ts";
 
@@ -124,6 +125,31 @@ export function judgedOnBeat(
 }
 
 /**
+ * The object store's own grant: its host judged on a beat, and left off the
+ * installation's hosts it denies (`ask` with `except` its host).
+ */
+export function objectStoreOnBeat(
+  except: string,
+  endpoint: string | undefined,
+  ask: (
+    watch?: InstallationHostsWatch,
+    options?: InstallationHostsExcept,
+  ) => Promise<readonly string[] | null>,
+): {
+  network: () => "public" | "private" | null;
+  deny: () => Promise<readonly string[] | null>;
+} {
+  const deny = (watch?: InstallationHostsWatch) => ask(watch, { except });
+  const at = judgedOnBeat(
+    endpoint ?? `https://${except}`,
+    connectionNetworkCheck(deny),
+  );
+  void at.judge();
+  setInterval(() => void at.judge(), 30_000).unref();
+  return { network: at.network, deny: () => deny() };
+}
+
+/**
  * Requests control-host itself sends a connection registered as private
  * (its model list): plain http allowed, every address private and none the
  * installation's own, as the egress proxy holds the connection's calls.
@@ -215,6 +241,87 @@ export async function carryOperatorPrivateMcpServers(deps: {
     (row) => row.serverId,
     (row) => deps.carry(row.workspaceId, row.serverId),
     deps,
+  );
+}
+
+type CarryLogger = {
+  info(message: string, fields: Record<string, unknown>): void;
+  warn(message: string, fields: Record<string, unknown>): void;
+};
+
+/**
+ * Starts each pass above, not awaited: until a row is carried the proxy's
+ * own lists hold it as they did. What a pass carried and left goes to the
+ * log by ids, and once connections are carried the settings are read again.
+ */
+export function carryOperatorPrivateOnStart(deps: {
+  logger: CarryLogger;
+  privateHosts: readonly string[];
+  network: (url: string) => Promise<EndpointNetwork>;
+  stop: AbortSignal;
+  reread: () => Promise<unknown>;
+  connections: Pick<
+    Parameters<typeof carryOperatorPrivateConnections>[0],
+    "rows" | "carry"
+  >;
+  mcpServers: Pick<
+    Parameters<typeof carryOperatorPrivateMcpServers>[0],
+    "rows" | "carry"
+  >;
+}): void {
+  const { logger, privateHosts, network, stop } = deps;
+  const logged = (
+    pass: Promise<{ carried: string[]; left: string[] }>,
+    what: string,
+    ids: string,
+    move: string,
+    afterCarried?: () => Promise<unknown>,
+  ) =>
+    void pass
+      .then(async ({ carried, left }) => {
+        if (carried.length > 0) {
+          logger.info(`${what} on the private allowlist kept as private`, {
+            [ids]: carried,
+          });
+          await afterCarried?.();
+        }
+        if (left.length > 0) {
+          logger.warn(
+            `${what} on the private allowlist may not be registered as private and stay on the proxy's lists; ${move}`,
+            { [ids]: left },
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        logger.warn(`${what} on the private allowlist were not carried`, {
+          error_name: error instanceof Error ? error.name : typeof error,
+        });
+      });
+  logged(
+    carryOperatorPrivateConnections({
+      ...deps.connections,
+      privateHosts,
+      network,
+      stop,
+    }),
+    "Connections",
+    "connection_ids",
+    "give each an address that is not loopback or the installation's own",
+    async () => {
+      // Shutting down, the pools may be closing: the next start reads them.
+      if (!stop.aborted) await deps.reread();
+    },
+  );
+  logged(
+    carryOperatorPrivateMcpServers({
+      ...deps.mcpServers,
+      privateHosts,
+      network,
+      stop,
+    }),
+    "MCP servers",
+    "server_ids",
+    "register each again at an address that is not loopback or the installation's own",
   );
 }
 

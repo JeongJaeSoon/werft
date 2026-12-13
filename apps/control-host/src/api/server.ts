@@ -332,8 +332,7 @@ import {
   githubWebhookUrlFrom,
 } from "./github-webhook-settings.ts";
 import {
-  carryOperatorPrivateConnections,
-  carryOperatorPrivateMcpServers,
+  carryOperatorPrivateOnStart,
   componentHostNames,
   connectionNetworkCheck,
   createComponentAddressHandler,
@@ -344,14 +343,13 @@ import {
   createProxyAddressReader,
   databaseComponent,
   INSTALLATION_HOSTS_FIX,
-  type InstallationHostsWatch,
   inspectedByDeployment,
   installationHostNames,
   installationHostsBeat,
-  judgedOnBeat,
   leftOutReporter,
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
+  objectStoreOnBeat,
   privateConnectionOutbound,
   proxyAddressesDirect,
   proxyAddressesEndpoint,
@@ -1276,19 +1274,14 @@ const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
 // The object store's own grant: its host judged on the hosts' beat, and left
 // off the installation's hosts it denies.
-const objectStoreAt = (() => {
-  if (checkpointStorage === "disabled") return undefined;
-  const except = checkpointObjectStoreHost(checkpointStorage);
-  const deny = (watch?: InstallationHostsWatch) =>
-    askInstallationHosts(watch, { except });
-  const at = judgedOnBeat(
-    checkpointStorage.endpoint ?? `https://${except}`,
-    connectionNetworkCheck(deny),
-  );
-  void at.judge();
-  setInterval(() => void at.judge(), 30_000).unref();
-  return { network: at.network, deny: () => deny() };
-})();
+const objectStoreAt =
+  checkpointStorage === "disabled"
+    ? undefined
+    : objectStoreOnBeat(
+        checkpointObjectStoreHost(checkpointStorage),
+        checkpointStorage.endpoint,
+        askInstallationHosts,
+      );
 // Where the database could not tell the hosts, a refusal says why.
 const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
@@ -1426,63 +1419,23 @@ const settingsConsole = createSettingsConsoleService({
 // Not awaited: each name is resolved, and until a row is carried the proxy's
 // own lists hold it as they did. Both passes end on shutdown (wired below).
 const carryStop = new AbortController();
-void carryOperatorPrivateConnections({
-  rows: () => settingsDocumentStore.listRows("connection"),
-  carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
+carryOperatorPrivateOnStart({
+  logger,
   privateHosts: workspaceMcpHosts?.private ?? [],
   // Unlogged: the pass asks again until the hosts can be told.
   network: connectionNetworkJudged,
   stop: carryStop.signal,
-})
-  .then(async ({ carried, left }) => {
-    if (carried.length > 0) {
-      logger.info("Connections on the private allowlist kept as private", {
-        connection_ids: carried,
-      });
-      // Shutting down, the pools may be closing: the next start reads them.
-      if (!carryStop.signal.aborted) await rereadSettings();
-    }
-    if (left.length > 0) {
-      logger.warn(
-        "Connections on the private allowlist may not be registered as private and stay on the proxy's lists; give each an address that is not loopback or the installation's own",
-        { connection_ids: left },
-      );
-    }
-  })
-  .catch((error: unknown) => {
-    logger.warn("Connections on the private allowlist were not carried", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
-  });
-// The same for workspace MCP servers. Not awaited: until a server is
-// carried the proxy's own lists hold it as they did.
-void carryOperatorPrivateMcpServers({
-  rows: () => workspaceMcpStore.unjudged(),
-  carry: (workspaceId, serverId) =>
-    workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
-  privateHosts: workspaceMcpHosts?.private ?? [],
-  // Unlogged: the pass asks again until the hosts can be told.
-  network: connectionNetworkJudged,
-  stop: carryStop.signal,
-})
-  .then(({ carried, left }) => {
-    if (carried.length > 0) {
-      logger.info("MCP servers on the private allowlist kept as private", {
-        server_ids: carried,
-      });
-    }
-    if (left.length > 0) {
-      logger.warn(
-        "MCP servers on the private allowlist may not be registered as private and stay on the proxy's lists; register each again at an address that is not loopback or the installation's own",
-        { server_ids: left },
-      );
-    }
-  })
-  .catch((error: unknown) => {
-    logger.warn("MCP servers on the private allowlist were not carried", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
-  });
+  reread: rereadSettings,
+  connections: {
+    rows: () => settingsDocumentStore.listRows("connection"),
+    carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
+  },
+  mcpServers: {
+    rows: () => workspaceMcpStore.unjudged(),
+    carry: (workspaceId, serverId) =>
+      workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
+  },
+});
 const agentAdmins = createAgentAdminService({
   authorization,
   store: createPostgresAgentAdminStore(db),
