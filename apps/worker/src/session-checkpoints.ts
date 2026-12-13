@@ -13,6 +13,7 @@ import {
   unrestoredPathsOf,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   type WorkerScope,
+  type WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
   type CheckpointCodec,
@@ -84,7 +85,9 @@ import { isObjectStoreOutage } from "./object-store.ts";
 import { StageTimer } from "./stage-timer.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
+  type CommittedInstructions,
   committedInstructionsOf,
+  type PinnedInstructions,
   storableRepositoryUrl,
   workerScratch,
 } from "./workspace.ts";
@@ -167,6 +170,16 @@ export type SessionCheckpointsOptions = {
    * session with nothing to restore; a restore takes the checkpoint's instead.
    */
   instructionsCommit?: () => string | null;
+  /**
+   * The instruction file at the session branch's tip now, for a restore
+   * (`WorkspacePreparer.refreshInstructions`). Absent, or failing, a restore
+   * keeps the one its checkpoint pinned.
+   */
+  refreshInstructions?: (input: {
+    descriptor: WorkspaceDescriptor;
+    into: string;
+    signal: AbortSignal;
+  }) => Promise<PinnedInstructions | null>;
   /** Swapped in by tests that need a workspace refused or captured slowly. */
   captureWorkspace?: typeof captureWorkspace;
   limits?: WorkspaceCaptureLimits;
@@ -680,13 +693,19 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       const projects = await this.#transcriptsDirectory();
       if (projects !== undefined) await store.materialize(projects, signal);
       signal.throwIfAborted();
+      const current = await this.#currentInstructions(
+        claim,
+        { file: instructions, commit: staged.instructions },
+        tree.staged.repository,
+        signal,
+      );
       this.#bound = {
         claim,
         instructions:
-          staged.instructions === null
+          current.commit === null
             ? undefined
             : {
-                commit: staged.instructions,
+                commit: current.commit,
                 objects: join(tree.staged.repository, "objects"),
               },
         runtime,
@@ -716,7 +735,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         mode: "resume",
         resume: manifest.resume,
         ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
-        committedInstructions: () => committedInstructionsOf(instructions),
+        committedInstructions: () => committedInstructionsOf(current.file),
+        ...(current.changed ? { instructionsChanged: true as const } : {}),
         restoredRevision: restoring.revision,
         ...(unrestored === undefined ? {} : { unrestored }),
       };
@@ -729,6 +749,48 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         await rm(spool, { force: true, recursive: true });
       }
     }
+  }
+
+  /**
+   * The instruction file a restored run starts with and its captures pin: the
+   * session branch's now, or the checkpoint's when that cannot be had (a
+   * failed fetch, a file the worker would not hand over), so the resume is
+   * never lost over it. Logs commits and a length, never the text.
+   */
+  async #currentInstructions(
+    claim: BootstrapClaimResponse,
+    pinned: PinnedInstructions,
+    into: string,
+    signal: AbortSignal,
+  ): Promise<PinnedInstructions & { changed: boolean }> {
+    const kept = { ...pinned, changed: false };
+    const refresh = this.#options.refreshInstructions;
+    if (refresh === undefined) return kept;
+    const unrefreshed = (reason: string) => {
+      this.#options.logger.warn("worker.checkpoint.instructions_unrefreshed", {
+        pinned_commit: pinned.commit,
+        reason,
+      });
+      return kept;
+    };
+    let fresh: PinnedInstructions | null;
+    try {
+      fresh = await refresh({ descriptor: claim.workspace, into, signal });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return unrefreshed(describe(error));
+    }
+    if (fresh === null) return kept;
+    if (fresh.file.kind === "refused") return unrefreshed(fresh.file.reason);
+    const changed = !sameInstructions(pinned.file, fresh.file);
+    this.#options.logger.info("worker.checkpoint.instructions_refreshed", {
+      pinned_commit: pinned.commit,
+      commit: fresh.commit,
+      changed,
+      bytes:
+        fresh.file.kind === "text" ? Buffer.byteLength(fresh.file.text) : 0,
+    });
+    return { ...fresh, changed };
   }
 
   /**
@@ -1804,6 +1866,15 @@ function planFor(
     );
   }
   return { plan, restoring: pointer };
+}
+
+/** Whether the engine would be handed the same file by both. */
+function sameInstructions(
+  a: CommittedInstructions,
+  b: CommittedInstructions,
+): boolean {
+  if (a.kind === "text" && b.kind === "text") return a.text === b.text;
+  return a.kind === "absent" && b.kind === "absent";
 }
 
 function versionsOf(plan: RestorePlanWire): Map<string, string> {

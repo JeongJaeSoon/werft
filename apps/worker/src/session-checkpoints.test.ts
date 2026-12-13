@@ -49,7 +49,11 @@ import { isolatedGit } from "@werft-ai/testkit/git";
 
 import type { CaptureRefusal } from "./checkpoint.ts";
 import { stageCheckpointBundle } from "./checkpoint-restore.ts";
-import { RestoreRefused, SessionCheckpoints } from "./session-checkpoints.ts";
+import {
+  RestoreRefused,
+  SessionCheckpoints,
+  type SessionCheckpointsOptions,
+} from "./session-checkpoints.ts";
 import {
   FakeWorkerGateway,
   type FakeWorkerGatewayOptions,
@@ -165,6 +169,7 @@ function harness(
       claim: BootstrapClaimResponse,
     ) => RuntimeFingerprint[];
     instructionsCommit?: () => string | null;
+    refreshInstructions?: SessionCheckpointsOptions["refreshInstructions"];
     sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
     random?: () => number;
     engineStateDir?: string;
@@ -215,6 +220,9 @@ function harness(
     ...(options.instructionsCommit === undefined
       ? {}
       : { instructionsCommit: options.instructionsCommit }),
+    ...(options.refreshInstructions === undefined
+      ? {}
+      : { refreshInstructions: options.refreshInstructions }),
     ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
     ...(options.random === undefined ? {} : { random: options.random }),
     ...(options.engineStateDir === undefined
@@ -2465,6 +2473,7 @@ function restoring(
     ) => RuntimeFingerprint[];
     sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
     engineStateDir?: string;
+    refreshInstructions?: SessionCheckpointsOptions["refreshInstructions"];
   } = {},
 ) {
   const gateway = new PlanningGateway(
@@ -2484,7 +2493,67 @@ function restoring(
     ...(options.engineStateDir === undefined
       ? {}
       : { engineStateDir: options.engineStateDir }),
+    ...(options.refreshInstructions === undefined
+      ? {}
+      : { refreshInstructions: options.refreshInstructions }),
   });
+}
+
+/** A bare remote holding the workspace's history, its `main` the session's branch. */
+async function originOfWorkspace(): Promise<string> {
+  const origin = join(scratch, "origin.git");
+  await git(scratch, "clone", "--quiet", "--bare", workspace, origin);
+  return origin;
+}
+
+/** One commit on `origin`'s main that rewrites CLAUDE.md; its id. */
+async function pushInstructions(origin: string, text: string): Promise<string> {
+  const clone = join(scratch, "upstream");
+  await git(scratch, "clone", "--quiet", origin, clone);
+  await writeFile(join(clone, "CLAUDE.md"), text);
+  await git(clone, "commit", "--quiet", "-am", "new rules");
+  await git(clone, "push", "--quiet", "origin", "HEAD:main");
+  return (await git(clone, "rev-parse", "HEAD")).trim();
+}
+
+/** What the composition wires: the real preparer, reading `url`'s main. */
+function refreshFrom(
+  url: string,
+): SessionCheckpointsOptions["refreshInstructions"] {
+  return (input) =>
+    new GitWorkspace(workspace, ["AGENTS.md", "CLAUDE.md"]).refreshInstructions(
+      {
+        ...input,
+        descriptor: { repository: { id: "sample-app", url, branch: "main" } },
+      },
+    );
+}
+
+/** The instructions commit the next capture after `h`'s restore pins. */
+async function nextPin(
+  h: ReturnType<typeof harness>,
+  claim: BootstrapClaimResponse,
+  objects: MemoryCheckpointObjectStore,
+): Promise<string | null> {
+  await writeFile(join(workspace, "README.md"), "edited again\n");
+  const next = await h.port.capture(ready, {
+    scope: scopeOf(claim),
+    recheck: async () => ready,
+  });
+  if (next === null) throw new Error(`nothing published: ${h.warnings}`);
+  const bytes = await objects.get(next.manifest_ref);
+  if (bytes === undefined) throw new Error("manifest missing");
+  const manifest = claudeCheckpointCodec.decode(bytes);
+  const bundle = await objects.get(manifest.workspace.bundle.key);
+  if (bundle === undefined) throw new Error("bundle missing");
+  await writeFile(join(scratch, "next.bundle"), bundle);
+  const staged = await stageCheckpointBundle({
+    bundle: join(scratch, "next.bundle"),
+    gitCommit: manifest.workspace.gitCommit,
+    repository: join(scratch, "next.git"),
+    signal: neverStopped(),
+  });
+  return staged.instructions;
 }
 
 /** An S3 client error as the SDK throws it, with the status it answered. */
@@ -2796,6 +2865,83 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       signal: neverStopped(),
     });
     expect(staged.instructions).toBe(pinned);
+  });
+
+  test("hands the engine the instructions at the session branch's tip, not the checkpoint's, and pins that commit next", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    const tip = await pushInstructions(origin, "rules as changed\n");
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBe("rules as changed\n");
+    expect(plan.instructionsChanged).toBe(true);
+    expect(h.warnings).toEqual([]);
+    expect(
+      h.infos.find(
+        ({ event }) => event === "worker.checkpoint.instructions_refreshed",
+      )?.fields,
+    ).toEqual({
+      pinned_commit: pinned,
+      commit: tip,
+      changed: true,
+      bytes: "rules as changed\n".length,
+    });
+    // The checkout is the checkpoint's: only the worker's own repository fetched.
+    expect(await readFile(join(workspace, "CLAUDE.md"), "utf8")).toBe(
+      "rules the engine wrote\n",
+    );
+    expect(await git(workspace, "rev-parse", "HEAD")).toBe(`${pinned}\n`);
+    expect(await nextPin(h, claim, from.objects)).toBe(tip);
+  });
+
+  test("a branch whose instructions did not change resumes with them and says nothing changed", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+    expect(plan.instructionsChanged).toBeUndefined();
+    expect(await nextPin(h, claim, from.objects)).toBe(pinned);
+  });
+
+  test("a fetch of the branch that fails resumes with the checkpoint's instructions and logs why", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, {
+      refreshInstructions: refreshFrom(join(scratch, "gone.git")),
+    });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.restoredRevision).toBe(from.ref.revision);
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+    expect(plan.instructionsChanged).toBeUndefined();
+    expect(h.errors).toEqual([]);
+    expect(h.warnings).toEqual([
+      {
+        event: "worker.checkpoint.instructions_unrefreshed",
+        fields: {
+          pinned_commit: pinned,
+          reason: expect.stringContaining("git fetch failed"),
+        },
+      },
+    ]);
+    expect(await nextPin(h, claim, from.objects)).toBe(pinned);
   });
 
   test("refuses a checkpoint the gateway calls incompatible, before touching the workspace", async () => {

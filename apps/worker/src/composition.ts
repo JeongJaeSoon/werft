@@ -137,6 +137,8 @@ export function createWorkerHost(
         ...checkpointFingerprints(config),
         gateway,
         instructionsCommit: () => workspace.instructionsCommit(),
+        refreshInstructions: async (input) =>
+          (await workspace.refreshInstructions?.(input)) ?? null,
         logger: checkpointLogger,
         objectPrefix: config.objectStore.scope,
         objects:
