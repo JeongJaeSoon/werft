@@ -47,6 +47,7 @@ import {
   denyOf,
   EGRESS_FEATURES,
   type EgressGrant,
+  type ExchangeSince,
   MAX_AUTHORIZER_ADDRESSES,
   parseGrant,
   registeredPrivate,
@@ -121,7 +122,6 @@ import {
   grantBody,
   hasReasonCode,
   heldGradeOf,
-  heldInLine,
   holdClock,
   isUndecided,
   LINE_HOLD_MS,
@@ -129,6 +129,7 @@ import {
   lineGradeOf,
   lineHeaders,
   lineWait,
+  lineWaited,
   PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
   RECEIPT_ID,
@@ -804,12 +805,7 @@ export function startCredentialProxy(
     // `again` asks the authorizer for its hosts as they are now and takes
     // what it holds off; false when it could not tell them.
     // `caught`: its busy answers in a row kept back (caughtRounds), or 0.
-    since?: {
-      denied: () => readonly string[];
-      unsure: () => boolean;
-      again?: () => Promise<boolean>;
-      caught?: (provider: Response) => number;
-    },
+    since?: ExchangeSince,
     // Told of a download refused for its release's age.
     onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
   ): Promise<Response> {
@@ -821,6 +817,7 @@ export function startCredentialProxy(
         : { repository_id: route.repository }),
       ...chargedOf(grant),
       client,
+      ...since?.line?.(),
     };
     // The upstream is the catalog's, not the worker's, and it is still held
     // to the same allowlist and address rules as anything a worker asks for
@@ -1657,6 +1654,7 @@ export function startCredentialProxy(
         // Held for its turn, the idle clock off (the exchange's deadline
         // bounds it); a waiting call's later asks say how large it is.
         let sized: Promise<Record<string, string>> | undefined;
+        const waited = lineWaited();
         const inLine = async (waiting: Undecided, grade: LineGrade) => {
           server.timeout(request, 0);
           turnLine.learned(place, grade);
@@ -1664,7 +1662,7 @@ export function startCredentialProxy(
           line = await sized;
           // One span with the wait for a slot: both count from the arrival.
           const until = place.arrivedAt + turnLine.holdMs(place)[grade];
-          return heldInLine(ask, waiting, until, clock);
+          return waited.hold(grade, ask, waiting, until, clock);
         };
         const unauthorized = (answer: Undecided | Refused): Response => {
           if (answer.kind === "undecided") {
@@ -1677,6 +1675,7 @@ export function startCredentialProxy(
                 ended: "hold",
                 grade,
                 client,
+                ...waited.take(),
               });
             }
             return undecidedReply(route.purpose, answer);
@@ -1871,6 +1870,7 @@ export function startCredentialProxy(
                 for (const host of now) deniedSince.add(host);
                 return true;
               },
+              line: waited.take,
               caught: (provider) => {
                 const kept = rounds.caught(provider, grant.providerLine);
                 // Handed on, its next try stands where this call stood.

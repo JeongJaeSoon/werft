@@ -303,6 +303,98 @@ describe("a Messages call held for its turn in the provider's line", () => {
   });
 });
 
+describe("the time a call stood in its provider's line, in the proxy's log", () => {
+  const MARKER = "line-wait-body-marker";
+  const marked = `{"model":"m-call","max_tokens":64,"messages":[{"role":"user","content":"${MARKER}"}]}`;
+  /** The proxy's log lines that say `message`, parsed. */
+  const recorded = () => {
+    const lines: string[] = [];
+    const logger = createProxyLogger("info", (line) => lines.push(line));
+    const said = (message: string) =>
+      lines.filter((line) => JSON.parse(line).message === message);
+    return { logger, lines, said };
+  };
+  const fieldsOf = (line: string | undefined) =>
+    (JSON.parse(line ?? "{}") as { fields?: Record<string, unknown> }).fields;
+
+  test("a call let go after its wait says its grade and the milliseconds on the route line it already has, and the line holds no name beyond the fixed ones: nothing of the request's body, headers or key", async () => {
+    const up = provider([answered]);
+    const auth = authorizer((asked) =>
+      asked < 2 ? waitInLine("second") : sessionGrant(up.port, "second"),
+    );
+    const { logger, lines, said } = recorded();
+    const server = proxy(auth.url, up.port, { logger });
+
+    expect((await messages(server.port, marked)).status).toBe(200);
+
+    expect(said("Credential route")).toHaveLength(1);
+    const fields = fieldsOf(said("Credential route")[0]);
+    expect(Object.keys(fields ?? {}).sort()).toEqual([
+      "attempt_id",
+      "client",
+      "host",
+      "line_grade",
+      "line_wait_ms",
+      "port",
+      "purpose",
+      "session_id",
+      "status",
+    ]);
+    expect(fields).toMatchObject({ line_grade: "second", status: 200 });
+    // Two waits of 20 ms.
+    expect(fields?.line_wait_ms).toBeGreaterThanOrEqual(30);
+    expect(fields?.line_wait_ms).toBeLessThan(900);
+    expect(Number.isInteger(fields?.line_wait_ms)).toBe(true);
+    const text = lines.join("\n");
+    expect(text).not.toContain(MARKER);
+    expect(text).not.toContain("provider-key");
+    expect(text).not.toContain("x-api-key");
+  });
+
+  test("a call that never waited adds no wait to its route line", async () => {
+    const up = provider([answered]);
+    const auth = authorizer(() => sessionGrant(up.port, "first"));
+    const { logger, said } = recorded();
+    const server = proxy(auth.url, up.port, { logger });
+
+    expect((await messages(server.port)).status).toBe(200);
+
+    const fields = fieldsOf(said("Credential route")[0]);
+    expect(fields).toBeDefined();
+    expect(Object.keys(fields ?? {})).not.toContain("line_wait_ms");
+    expect(Object.keys(fields ?? {})).not.toContain("line_grade");
+  });
+
+  test("a hold that runs out says how long the call stood on the wait-ended line it already has", async () => {
+    const up = provider([answered]);
+    const lineHoldMs = { first: 900, second: 250 };
+    const auth = authorizer(() => waitInLine("second"));
+    const { logger, said } = recorded();
+    const server = proxy(auth.url, up.port, { logger, lineHoldMs });
+
+    expect((await messages(server.port, marked)).status).toBe(503);
+
+    const ended = said("Credential route wait ended");
+    expect(ended).toHaveLength(1);
+    const fields = fieldsOf(ended[0]);
+    expect(Object.keys(fields ?? {}).sort()).toEqual([
+      "client",
+      "ended",
+      "grade",
+      "line_grade",
+      "line_wait_ms",
+    ]);
+    expect(fields).toMatchObject({
+      ended: "hold",
+      grade: "second",
+      line_grade: "second",
+    });
+    expect(fields?.line_wait_ms).toBeGreaterThanOrEqual(lineHoldMs.second - 60);
+    expect(fields?.line_wait_ms).toBeLessThan(lineHoldMs.first);
+    expect(up.bodies).toEqual([]);
+  });
+});
+
 describe("the provider's 429 on a call out of the line", () => {
   test("a 429 with a wait in seconds is kept from the worker: reported as asked again with how many in a row, and the same body sent again as a new exchange once the line lets the call go; the worker sees the one answer", async () => {
     const up = provider([
