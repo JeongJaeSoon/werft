@@ -47,6 +47,7 @@ import {
 } from "@werft-ai/testkit/checkpoint-objects";
 import { isolatedGit } from "@werft-ai/testkit/git";
 
+import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { CaptureRefusal } from "./checkpoint.ts";
 import { stageCheckpointBundle } from "./checkpoint-restore.ts";
 import {
@@ -2516,17 +2517,17 @@ async function pushInstructions(origin: string, text: string): Promise<string> {
   return (await git(clone, "rev-parse", "HEAD")).trim();
 }
 
-/** What the composition wires: the real preparer, reading `url`'s main. */
+/** What the composition wires: the real fetch, reading `url`'s main. */
 function refreshFrom(
   url: string,
 ): SessionCheckpointsOptions["refreshInstructions"] {
   return (input) =>
-    new GitWorkspace(workspace, ["AGENTS.md", "CLAUDE.md"]).refreshInstructions(
-      {
-        ...input,
-        descriptor: { repository: { id: "sample-app", url, branch: "main" } },
-      },
-    );
+    fetchBranchInstructions({
+      ...input,
+      descriptor: { repository: { id: "sample-app", url, branch: "main" } },
+      instructionFiles: ["AGENTS.md", "CLAUDE.md"],
+      egressTransport: null,
+    });
 }
 
 /** The instructions commit the next capture after `h`'s restore pins. */

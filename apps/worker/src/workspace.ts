@@ -63,17 +63,6 @@ export interface WorkspacePreparer {
    */
   instructionsCommit(): string | null;
   /**
-   * For a restored workspace: the instruction file as committed now at the
-   * tip of the session's branch, that commit fetched into `into`, a bare
-   * repository of the worker's own that captures take its objects from.
-   * Null for a session without a repository. Throws when the fetch fails.
-   */
-  refreshInstructions?(input: {
-    descriptor: WorkspaceDescriptor;
-    into: string;
-    signal: AbortSignal;
-  }): Promise<PinnedInstructions | null>;
-  /**
    * The descriptor's additional repositories as git remotes, once the
    * checkout (or its restore) is in place; absent on a host whose engine
    * never touches a repository.
@@ -114,8 +103,6 @@ export const DEFAULT_ATTACH_LIMITS: AttachLimits = {
 const ATTACH_SIZE_CHECK_MS = 1_000;
 // Where a scratch mirror holds a pinned commit until the checkout takes it.
 const PINNED_REF = "refs/werft/pinned";
-// Where `refreshInstructions` leaves the session branch's tip.
-const BRANCH_TIP_REF = "refs/werft/branch-tip";
 
 export class AttachLimitError extends Error {
   constructor(readonly failure: "fetch_timeout" | "fetch_too_large") {
@@ -482,62 +469,6 @@ export class GitWorkspace implements WorkspacePreparer {
     ]);
     await check(Promise.resolve(head), "rev-parse");
     return head.stdout.trim();
-  }
-
-  /**
-   * Fetched straight into `into`, which the restore made moments ago and no
-   * engine has run in yet, so the network is reached from a repository this
-   * worker just created, as `prepare` does. It already holds the commit the
-   * checkpoint pinned, so only what the branch gained since is downloaded; the
-   * checkout is not touched.
-   */
-  async refreshInstructions(input: {
-    descriptor: WorkspaceDescriptor;
-    into: string;
-    signal: AbortSignal;
-  }): Promise<PinnedInstructions | null> {
-    const { repository } = input.descriptor;
-    if (repository === null) return null;
-    const remote = routed(
-      splitSecret(repository.url),
-      repository.access,
-      this.egressTransport,
-    );
-    const git: Git = (args, options = {}) =>
-      runGit(args, {
-        cwd: options.cwd ?? input.into,
-        extra: { env: { GIT_DIR: input.into } },
-        network: options.network === true ? remote : null,
-        overrides: [],
-        redact: redactor(
-          repository.url,
-          remote.secret,
-          remote.route === undefined ? [] : [remote.route.token],
-        ),
-        signal: input.signal,
-      });
-    await check(
-      git(
-        [
-          "fetch",
-          "--quiet",
-          "--no-tags",
-          "--no-write-fetch-head",
-          "--",
-          remote.route?.url ?? remote.url,
-          `+refs/heads/${repository.branch}:${BRANCH_TIP_REF}`,
-        ],
-        { network: true },
-      ),
-      "fetch",
-    );
-    return pinInstructions(
-      git,
-      input.into,
-      BRANCH_TIP_REF,
-      this.instructionFiles,
-      input.signal,
-    );
   }
 
   private restored(): "restore" {
@@ -955,7 +886,7 @@ const WORKER_SCRATCH_NAME = /^werft-[a-z]+-[A-Za-z0-9]{6}$/;
  * Resolves `rev` to the commit it names now and reads `file` from that
  * commit, so the text and the commit a checkpoint later pins are the same.
  */
-async function pinInstructions(
+export async function pinInstructions(
   git: Git,
   cwd: string,
   rev: string,
@@ -1074,7 +1005,7 @@ type Remote = {
   secret: Secret | null;
 };
 
-function routed(
+export function routed(
   remote: Remote,
   access: WorkspaceRepository["access"],
   transport: string | null,
@@ -1099,7 +1030,7 @@ function routed(
   };
 }
 
-function splitSecret(url: string): Remote {
+export function splitSecret(url: string): Remote {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -1564,7 +1495,7 @@ export async function check(
 }
 
 /** Replaces the URL, the credential, and any userinfo git echoes back. */
-function redactor(
+export function redactor(
   url: string,
   secret: Secret | null,
   extra: readonly string[] = [],
