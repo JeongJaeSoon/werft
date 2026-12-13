@@ -254,7 +254,6 @@ const SEEN = [
   "CONVERSATION_RUNTIME_TOKEN_PREVIOUS",
   "CONVERSATION_STATUS_FILE",
   "CONVERSATION_TOPICS_DIR",
-  "CONVERSATION_TURN_DISPATCH",
   "CONVERSATION_TURN_SOCKET",
   "DATABASE_URL",
   "DEMO_ACCOUNTS",
@@ -541,7 +540,6 @@ const NOT_NAMES_PASSED: Readonly<
   },
   "apps/control-host/src/api/server.ts": {
     componentHosts: 1,
-    conversationTurnQueue: 1,
     reportingHosts: 1,
     slackEventResponses: 1,
   },
