@@ -1,77 +1,109 @@
 ---
 title: "허용 주소"
-description: 워크스페이스의 에이전트가 자격 증명 없이 닿을 주소 표
+description: 워크스페이스 에이전트가 자격 증명 없이 접근할 외부 도메인을 추가하고 막힌 주소와 허용 요청을 관리합니다.
 ---
 
-허용 주소 표는 워크스페이스의 에이전트가 자격 증명 없이 닿아도 되는 `host:port`를 적어 두는 곳이다. 주소마다 워크스페이스 전체에 허용할지, 에이전트 하나에만 허용할지를 정한다. 콘솔의 설정 > 에이전트 연결 > **허용 주소**(`/settings/workspace/network-access`)나 API로 읽고 바꾼다.
+이 페이지에서는 워크스페이스 관리자와 에이전트 관리자가 에이전트의 외부 네트워크 허용 주소를 추가·조회하고, 막힌 주소를 확인해 허용 요청을 처리하는 방법을 설명한다.
 
-## 언제 열리나
+Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워크 연결을 차단한다. **허용 주소** 표에 `host:port`를 등록하면 워크스페이스 전체 또는 특정 에이전트가 자격 증명 없이 그 주소에 연결할 수 있다.
 
-egress proxy는 운영자 목록에 없는 주소로 가는 연결마다 이 표를 묻는다. 더한 주소는 길게는 5초 뒤 새 연결부터 열리고, 지운 주소는 다음 새 연결부터 막힌다. 이미 열린 연결은 30초마다 다시 물어 줄이 지워졌으면 끊는다. 표에 없어 막힌 연결은 세션 기록에 [막은 주소](/sessions/lifecycle#막은-주소)로 남는다. worker는 실행(attempt)마다 받은 표식을 엔진을 띄우기 전에 proxy로 보내 자기 출발 주소에 묶는다. 묶기 전의 물음은 이 표의 주소를 열지 않는다. 묶지 못한 attempt는 표식 없이 시작해 이 표의 주소를 하나도 열지 못하고, worker 로그에 `worker.egress_bind.failed` 경고가 남는다. 이 묶기를 하지 않는 옛 worker의 표식은 그 표식으로 처음 물은 출발 주소에 묶인다. 다른 출발 주소에서 같은 표식이 오면 표식을 거두고, 그 attempt가 끝날 때까지 이 표의 주소는 하나도 열리지 않는다. 그때 물은 주소 하나가 막은 주소에 남고, 세션에 `revoke_egress_token` receipt(까닭 `source_address_changed`, 출발 주소 바뀜)가 남는다. worker의 묶기가 다른 출발 주소에 이미 묶인 표식을 만나도 표식을 거둔다. 이때는 물은 주소가 없어 막은 주소에는 남지 않고, receipt(`via` `start_bind`)만 남는다. 다음 attempt는 새 표식으로 다시 연다. 표에 있어도 metadata 주소, 이 설치 자신의 주소, 자격 증명이 실려 가는 주소로는 나가지 않는다. 평문 포트(80 등)의 주소는 암호화되지 않은 채로 열린다. 판정과 섞인 버전은 [격리](/run-server/self-hosting/explanation/isolation)에 있다.
+추가한 주소는 최대 5초 뒤 새 연결부터 열리고, 지운 주소는 다음 새 연결부터 막힌다. 이미 열린 연결은 30초마다 다시 확인해 주소가 지워졌으면 끊는다. 메타데이터 주소, 이 설치 자체의 주소, 자격 증명이 실려 가는 주소는 표에 있어도 열리지 않으며, 80 같은 평문 포트는 암호화되지 않은 채 열린다. egress proxy의 상세 판정 구조와 토큰 묶기 동작은 [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation)에서 확인한다.
 
-## 누가 바꾸나
+## 권한
 
-콘솔에 로그인한 워크스페이스 admin이 자기 세션으로 읽고 더하고 지운다. 다른 구성원과 API key는 403이다. 에이전트의 관리자는 자기 에이전트에 적용되는 주소만 읽고(아래 [에이전트 상세](#에이전트-상세)), 바꾸는 대신 [허용 요청](#허용-요청)을 보낸다.
+허용 주소 관리 API와 콘솔 화면은 웹 로그인 세션에서만 쓸 수 있으며, API 키는 모두 `403`으로 거절된다.
 
-## 콘솔 화면
+| 역할 | 허용 주소 | 막힌 주소 | 허용 요청 |
+| --- | --- | --- | --- |
+| 워크스페이스 admin | 전체 읽기·추가·삭제 | 전체 읽기 | 승인·돌려보내기 |
+| 에이전트 관리자 | 담당 에이전트 적용분 읽기 | 담당 에이전트 읽기 | 요청 보내기·상태 읽기 |
+| 일반 member · API 키 | 불가 (`403`) | 불가 (`403`) | 불가 (`403`) |
 
-- **주소 더하기**에 주소와 포트, 적용 범위(워크스페이스 전체나 에이전트 하나)를 적는다. 포트 칸은 443으로 채워져 있고, 비우면 443이다.
-- 80 같은 평문 포트를 적으면 암호화되지 않은 연결에 자주 쓰인다는 경고가 뜬다. 막지는 않는다.
-- 서버가 사설 주소라고 답하면 확인 창이 한 번 더 뜬다. **사설 주소 허용**을 눌러야 `acknowledge_private`를 실어 다시 보낸다. 취소하면 아무것도 보내지 않는다. 화면은 주소가 사설인지 스스로 판정하지 않는다.
-- 줄마다 **빼기**를 누르고 확인하면 지운다.
+## 허용 주소 추가하고 삭제하기
 
-## 주소 더하기
+워크스페이스 admin은 콘솔 **설정 > 에이전트 연결 > 허용 주소**(`/settings/workspace/network-access`)에서 주소를 관리한다.
 
-`POST /v1/workspace/egress-destinations`에 주소를 보낸다.
+1. **주소 더하기**에 호스트, 포트(기본값 `443`, 비우면 `443`), 적용 범위(워크스페이스 전체 또는 에이전트 하나)를 입력한다.
+2. 80 같은 평문 포트를 입력하면 비암호화 경고 문구가 나타나며, 확인 후 계속 진행할 수 있다.
+3. 서버가 사설(내부망) 주소로 판정하면 확인 창이 한 번 더 열린다. **사설 주소 허용**을 눌러야 `acknowledge_private`와 함께 저장되며, 취소하면 아무것도 보내지 않는다.
+4. 주소를 없애려면 해당 줄의 **빼기**를 누르고 확인한다.
+
+API로 관리할 때는 아래 엔드포인트를 사용한다. 등록할 수 있는 주소 개수에는 상한이 없다.
 
 ```json
 { "host": "api.example.com" }
 ```
 
-- `host`는 정확한 이름이나 IP 주소 하나다. 와일드카드, scheme, 경로, 포트, zone id가 들어 있으면 400 `host_invalid`다.
-- `port`를 빼면 443이다.
-- `agent_id`를 빼거나 null로 두면 워크스페이스 전체에, 에이전트 id를 넣으면 그 에이전트에만 허용한다. 이 워크스페이스의 에이전트가 아니면 404 `agent_not_found`다.
-- 자격 증명이 실려 가는 주소와 포트(모델 연결의 endpoint, 워크스페이스 MCP 서버, 패키지 레지스트리, 운영자가 자격 증명 허용 목록에 둔 host)는 host와 port를 함께 보아 400 `credential_route_host`다. 에이전트는 그 주소와 포트에 그 길로만 닿는다.
-- 이름을 풀어 나온 주소를 모두 본다. metadata, loopback, link-local, multicast, 예약, 지정되지 않은 주소, 이 설치 자신의 host, 공개와 사설이 섞인 답은 400 `address_not_allowed`다.
-- 모든 주소가 사설이면(내부망) `"acknowledge_private": true`를 함께 보내야 `private`로 더해진다. 없으면 400 `private_address_unacknowledged`다. 내부망 주소에는 에이전트의 코드가 자격 증명도 요청 검사도 없이 닿게 되므로, 그래도 되는지 확인한 뒤 보낸다. proxy는 실행(attempt)마다 받은 표식으로 세션을 찾으므로, attempt 표식이 새면 같은 설치의 다른 실행이 그 attempt보다 먼저 물어 닿을 수 있다. 그 attempt가 다른 주소에서 묻는 순간 표식이 거둬지고, 열린 연결은 30초 안에 끊긴다.
-- 이름이 풀리지 않으면 503 `unreachable`이고 아무것도 저장하지 않는다.
-- 이 설치 자신의 host 목록을 아직 모르거나 읽지 못하면 503 `installation_hosts_pending`·`installation_hosts_unavailable`이고 아무것도 저장하지 않는다. 까닭을 아직 모르는 때만 곧 다시 시도하라는 `retry`가 붙는다.
-- 같은 범위에 같은 `host:port`가 이미 있으면 200으로 그 줄을 그대로 돌려준다. 새로 더하면 201이고 receipt(`allow_egress_destination`)가 남는다.
-- 주소 개수는 세지 않는다.
+| 작업 | API | 비고 |
+| --- | --- | --- |
+| 주소 추가 | `POST /v1/workspace/egress-destinations` | 신규 `201`(`allow_egress_destination` receipt), 중복 `200` |
+| 워크스페이스 목록 | `GET /v1/workspace/egress-destinations` | 워크스페이스 전체 먼저, 이어서 에이전트별 `host:port` 순 |
+| 에이전트 적용 목록 | `GET /v1/agents/{id}/egress-destinations` | 워크스페이스 전체와 해당 에이전트 주소만 반환 |
+| 주소 삭제 | `DELETE /v1/workspace/egress-destinations/{id}` | `remove_egress_destination` receipt, 타 워크스페이스 `404` |
 
-## 읽기와 지우기
+`POST /v1/workspace/egress-destinations`에서 `port`를 생략하면 `443`, `agent_id`를 생략하거나 `null`로 두면 워크스페이스 전체에 적용된다. 이름을 풀어 나온 모든 주소가 사설 주소일 때는 `"acknowledge_private": true`를 함께 보내야 `private`로 저장된다. 내부망 주소에는 에이전트 코드가 자격 증명과 요청 검사 없이 접근할 수 있으므로, 허용해도 안전한 주소인지 확인한 뒤 등록한다.
 
-- `GET /v1/workspace/egress-destinations`: 워크스페이스 전체의 주소가 먼저, 그다음 에이전트별 주소가 host와 port 차례로 나온다.
-- `DELETE /v1/workspace/egress-destinations/{id}`: 그 줄을 지우고 receipt(`remove_egress_destination`)를 남긴다. 다른 워크스페이스의 id는 404다.
+### 주소 추가 오류 코드
 
-## 막힌 주소
+| 상태 · 코드 | 원인 |
+| --- | --- |
+| `400 host_invalid` | `host`에 와일드카드, scheme, 경로, 포트, zone id가 포함됨 |
+| `400 credential_route_host` | 모델 엔드포인트·MCP 서버·패키지 레지스트리 등 자격 증명 경로의 `host:port` |
+| `400 address_not_allowed` | 메타데이터·loopback·link-local·multicast·예약·미지정·설치 자체 주소 또는 공개/사설 혼재 |
+| `400 private_address_unacknowledged` | 사설 주소를 `"acknowledge_private": true` 없이 요청함 |
+| `404 agent_not_found` | 이 워크스페이스에 없는 `agent_id` |
+| `503 unreachable` | 호스트 이름이 DNS로 풀리지 않음 (저장되지 않음) |
+| `503 installation_hosts_pending` | 설치 자체 호스트 목록이 아직 준비되지 않음 (`retry` 포함, 저장되지 않음) |
+| `503 installation_hosts_unavailable` | 설치 자체 호스트 목록을 읽지 못함 (저장되지 않음) |
 
-표에 없어 막힌 주소를 에이전트와 `host:port`마다 한 줄로 묶어 읽는다. 줄마다 처음·마지막 막힌 때와 기록된 막힌 turn 수가 있다. 한 turn 안에서 같은 주소가 여러 번 막혀도 한 번으로 센다. 같은 실행 시도(attempt)에서 같은 주소가 앞의 거절 답에서 5초 안에 다시 막히면 egress proxy가 그 거절을 기억해 묻지 않고 답하므로 한 번만 기록된다. 실행 시도 하나는 막힌 주소를 50줄까지만 기록하고, 그 뒤의 거절은 남기지 않는다. 그래서 turn 수와 마지막 막힌 때는 기록된 것 기준이고, 실제로 막힌 turn 수보다 작거나 이를 수 있다. 최근에 막힌 줄이 먼저 나오고, 한 쪽에 50줄(`limit`로 100까지)이며 `next_cursor`로 다음 쪽을 읽는다. 주소와 포트만 남고 경로는 남지 않는다. 줄은 그 줄의 마지막 막힘이 워크스페이스의 감사 기록 보존 기간을 지나면 사라진다.
+## 막힌 주소 확인하기
 
-- 콘솔의 허용 주소 화면 **막힌 주소** 탭, `GET /v1/workspace/egress-denials`: 워크스페이스의 모든 에이전트의 줄이다. 에이전트 없이 돈 세션의 줄은 `agent_id`가 null이다. admin만 읽고, 다른 구성원은 403이다.
-- `GET /v1/agents/{id}/egress-denials`: 그 에이전트의 줄만이다. admin과 그 에이전트의 관리자가 읽는다. 이 워크스페이스에 없거나 지운 에이전트는 404다.
+표에 없어 차단된 연결은 세션 기록의 [막은 주소](/sessions/lifecycle#막은-주소)에 남고, 에이전트와 `host:port` 단위로 묶어 조회할 수 있다. 호스트와 포트만 저장하며 요청 경로는 남기지 않는다. 각 줄에는 처음·마지막 막힌 시각과 기록된 막힌 턴 수가 포함된다.
 
-API key로는 둘 다 읽지 못한다.
+한 턴 안에서 같은 주소가 여러 번 막혀도 한 번으로 센다. 같은 실행 시도(attempt)에서 직전 거절 뒤 5초 안에 다시 막히면 proxy가 거절을 기억해 한 번만 기록한다. 실행 시도 하나당 최대 50줄까지만 기록하므로, 표시되는 턴 수와 마지막 시각은 실제보다 작거나 이를 수 있다.
 
-## 허용 요청
+목록은 최근 막힌 순으로 페이지당 50줄(`limit`으로 최대 100줄)씩 나오며 `next_cursor`로 다음 페이지를 읽는다. 마지막 막힘이 워크스페이스 감사 기록 보존 기간을 지나면 줄이 사라진다.
 
-에이전트의 관리자는 그 에이전트가 막힌 주소를 허용해 달라고 워크스페이스 admin에게 요청한다. admin은 요청을 허용하거나 돌려보낸다.
+| 조회 대상 | 콘솔 위치 | API |
+| --- | --- | --- |
+| 워크스페이스 전체 (admin 전용) | 허용 주소 › **막힌 주소** 탭 | `GET /v1/workspace/egress-denials` (에이전트 없는 세션은 `agent_id: null`) |
+| 에이전트 하나 (admin · 에이전트 관리자) | 에이전트 상세 › **접근** 탭 | `GET /v1/agents/{id}/egress-denials` (미존재·삭제 에이전트 `404`) |
 
-- 요청: 에이전트 상세 **막힌 주소**의 줄마다 있는 **허용 요청**, 또는 `POST /v1/agents/{id}/egress-allow-requests`에 `{ "host": "api.example.com", "port": 443, "note": "…" }`를 보낸다. `note`는 admin에게 보일 한 줄이고 빼도 된다. 그 에이전트에 막힌 기록이 있는 `host:port`만 요청할 수 있다. 포트까지 같아야 하고, 다른 에이전트가 막힌 기록으로는 요청하지 못한다. 없으면 400 `not_denied`다. 워크스페이스 전체나 그 에이전트에 이미 허용된 주소는 409 `already_allowed`이고, 화면에는 "이미 허용됨"으로 보인다.
-- 같은 `host:port`의 열린 요청은 워크스페이스에 하나다. 처음 여는 요청은 201 `created`다. 다른 에이전트가 이미 연 요청에는 그 에이전트가 함께 올라간다(200 `joined`). 같은 에이전트가 다시 요청하면 새 줄 없이 그 요청을 돌려준다(200 `already_requested`, 화면에는 "이미 요청함"). 에이전트마다 요청할 때의 처음·마지막 막힌 때와 기록된 막힌 turn 수(`recorded_denied_turns`, 화면에는 "기록된 막힌 turn N개")가 함께 남는다.
-- 콘솔에 로그인한 admin과 그 에이전트의 관리자(`egress_request.create`)만 요청한다. 다른 구성원과 API key는 403이고, 다른 워크스페이스의 에이전트는 404다. 요청을 열거나 함께 올라가면 receipt(`request_egress_destination`)가 남는다.
-- 읽기: 허용 주소 화면의 **요청** 탭, `GET /v1/workspace/egress-allow-requests`. `state`는 `open`(기본)이나 `closed`(허용하거나 돌려보낸 것)다. 줄마다 요청한 에이전트들과 메모, 같은 주소의 앞선 요청을 돌려보낸 기록(`last_returned`)이 있다. `open_count`는 열린 요청 수이고, 사이드바의 설정 메뉴와 허용 주소 메뉴 옆에도 보인다. admin만 읽는다. 에이전트의 관리자는 `GET /v1/agents/{id}/egress-allow-requests`로 그 에이전트의 요청과 상태를 읽는다. 여기서 `last_returned`는 그 에이전트도 요청했던 돌려보낸 요청만 가리킨다.
-- 허용: `POST /v1/workspace/egress-allow-requests/{id}/decision`에 `{ "decision": "allow", "scope": "workspace" }`를 보낸다. `scope`가 `agent`면 요청한 에이전트마다 한 줄씩 더한다. 보관된 에이전트는 건너뛰고, 요청한 에이전트가 모두 보관되었으면 409 `requesters_archived`이며 요청은 열린 채 남는다. 그때는 워크스페이스 전체로 허용하거나 돌려보낸다. 주소는 이때 [주소 더하기](#주소-더하기)와 똑같이 다시 판정하고, 400·503 답(`credential_route_host`, `address_not_allowed`, `"acknowledge_private": true` 없는 사설 주소의 `private_address_unacknowledged` 등)도 같다. 거절되면 요청은 열린 채 남는다. 더한 주소, 요청 닫기, receipt(`decide_egress_request`와 주소마다 `allow_egress_destination`)는 한 트랜잭션으로 모두 남거나 하나도 남지 않는다.
-- 돌려보내기: `{ "decision": "return", "reason": "…" }`를 보낸다. 이유는 요청한 에이전트의 관리자에게 보인다. 에이전트가 다시 막히면 같은 주소를 새 요청으로 다시 요청할 수 있다. `POST /v1/workspace/egress-allow-requests/return-open`(`{ "reason": "…" }`)은 워크스페이스의 열린 요청을 한 이유로 모두 돌려보내고, 다른 워크스페이스의 요청은 건드리지 않는다.
-- 이미 허용하거나 돌려보낸 요청은 409 `request_closed`, 다른 워크스페이스의 요청 id는 404다. 허용과 돌려보내기는 콘솔에 로그인한 admin만 하고, 다른 구성원(에이전트 관리자 포함)과 API key는 403이다.
+## 허용 요청 보내고 처리하기
 
-## 에이전트 상세
+에이전트 관리자는 담당 에이전트에서 막힌 주소를 워크스페이스 admin에게 허용 요청할 수 있다. 요청 대상은 해당 에이전트에 막힌 기록이 있는 `host:port`(포트 일치 필수)로 제한되며, 다른 에이전트의 막힘 기록으로는 요청할 수 없다.
 
-에이전트 상세의 접근 탭에 **허용 주소**와 **막힌 주소**가 보인다. 그 에이전트를 관리하는 사람(admin과 그 에이전트의 관리자)에게만 보인다. 막힌 주소의 줄마다 **허용 요청** 버튼과 그 주소 요청의 상태(요청함, 허용됨, 돌려보냄과 그 이유)가 있다. 요청이 열려 있거나 허용된 줄에는 버튼이 없다.
+### 에이전트 관리자: 허용 요청 보내기
 
-- 허용 주소는 `GET /v1/agents/{id}/egress-destinations`로 읽는다. 워크스페이스 전체의 주소와 그 에이전트의 주소다. 다른 에이전트의 주소는 나오지 않는다. 콘솔에 로그인한 세션에서만 읽고, API key는 403이다. 바꾸는 것은 여전히 워크스페이스 admin의 허용 주소 화면이다.
-- 막힌 주소는 위의 에이전트 하나 읽기다.
+1. 에이전트 상세 **접근** 탭의 **막힌 주소**에서 대상 줄의 **허용 요청**을 누른다. 이미 요청이 열려 있거나 허용된 줄에는 버튼이 보이지 않는다.
+2. 필요하면 admin에게 보여 줄 한 줄 메모(`note`)를 적어 제출한다. API로는 `POST /v1/agents/{id}/egress-allow-requests`에 `{"host": "api.example.com", "port": 443, "note": "…"}`를 보낸다.
+3. 요청이 열리거나 기존 열린 요청에 합류하면 `request_egress_destination` receipt가 남고, 에이전트별 처음·마지막 막힌 시각과 `recorded_denied_turns`("기록된 막힌 turn N개")가 함께 저장된다.
+4. 진행 상태(요청함·허용됨·돌려보냄과 사유)는 에이전트 **접근** 탭이나 `GET /v1/agents/{id}/egress-allow-requests`에서 확인한다. 여기서 `last_returned`는 해당 에이전트가 함께 요청했던 돌려보낸 기록만 가리킨다.
+
+같은 `host:port`의 열린 요청은 워크스페이스에 하나만 유지된다. 다른 에이전트가 이미 연 요청이면 새 요청을 만들지 않고 그 요청에 함께 올라간다.
+
+### 워크스페이스 admin: 요청 검토하고 결정하기
+
+1. 허용 주소 화면 **요청** 탭이나 `GET /v1/workspace/egress-allow-requests`에서 열린 요청(`state=open`, 기본값)과 닫힌 요청(`state=closed`)을 확인한다. `open_count`는 사이드바 설정·허용 주소 메뉴 옆에도 표시된다.
+2. 요청을 허용하려면 `POST /v1/workspace/egress-allow-requests/{id}/decision`에 `{"decision": "allow", "scope": "workspace"}` 또는 `"scope": "agent"`를 보낸다. `scope`가 `agent`면 요청한 활성 에이전트마다 한 줄씩 추가한다(보관된 에이전트는 건너뜀).
+3. 허용 시 주소를 [허용 주소 추가](#허용-주소-추가하고-삭제하기)와 동일한 규칙으로 다시 검증한다. 사설 주소는 `"acknowledge_private": true`가 필요하며, 검증에 실패하면 요청은 열린 채 남는다. 통과하면 주소 추가·요청 닫기·receipt(`decide_egress_request`, 주소별 `allow_egress_destination`)가 단일 트랜잭션으로 커밋된다.
+4. 요청을 돌려보내려면 `{"decision": "return", "reason": "…"}`을 보낸다. 사유는 요청한 에이전트 관리자에게 표시되며, 이후 에이전트가 다시 막히면 새 요청을 올릴 수 있다. 워크스페이스의 열린 요청을 한 번에 돌려보내려면 `POST /v1/workspace/egress-allow-requests/return-open`(`{"reason": "…"}`)을 사용한다.
+
+### 허용 요청 응답 · 오류 코드
+
+| 상태 · 코드 | 뜻 |
+| --- | --- |
+| `201 created` | 새 허용 요청을 생성함 |
+| `200 joined` | 다른 에이전트가 연 같은 `host:port` 요청에 합류함 |
+| `200 already_requested` | 같은 에이전트가 이미 요청함 (화면: "이미 요청함") |
+| `400 not_denied` | 해당 에이전트에 그 `host:port`의 막힘 기록이 없음 |
+| `409 already_allowed` | 워크스페이스 또는 해당 에이전트에 이미 허용됨 (화면: "이미 허용됨") |
+| `409 requesters_archived` | 요청한 에이전트가 모두 보관되어 `scope: "agent"` 적용 불가 (요청은 열림 유지) |
+| `409 request_closed` | 이미 허용되거나 돌려보낸 요청 |
+| `403` / `404` | 권한 없음(API 키 포함) 또는 다른 워크스페이스 ID |
 
 ## 다음에 읽을 곳
 
-[권한](/agents/permissions), [상태와 수명](/sessions/lifecycle).
+- [권한](/agents/permissions): 도구 권한 모드, 에이전트 관리자, 워크스페이스 MCP 서버
+- [상태와 수명](/sessions/lifecycle): 세션 기록의 막은 주소 확인하기
+- [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation): egress proxy 판정과 토큰 묶기 구조
