@@ -2207,7 +2207,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | `purging`, `purged` | 완전히 지우는 중, 완전히 지움 |
 | `restored` | 되살림. 지우기 전 상태로 돌아왔고, 되살린 때부터 기간을 새로 잰다. 관리자가 되살린 것(`restored_by_user_id`)과 정리가 정할 일이 남아 되돌린 것(`deferred_at`, `deferred_reason`)이 있다 |
 
-지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝났는데 정할 일이 남은 세션 되돌리기, 되살리기 기간이 끝난 열린 세션 닫기다. 관리자는 `GET /v1/admin/session-cleanups`로 알린 세션과 지운 세션을 보고, `POST /v1/admin/session-cleanups/{session_id}/restore`로 지운 세션을 되살린다(`packages/db/src/sessions/cleanup-admin.ts`). 기간을 정하는 설정이 아직 없어 reconciler는 단계에 0(꺼짐)을 준다. 그래서 제품에서는 아무 줄도 생기지 않는다. 목록의 `state=deferred`는 정리가 되돌린 뒤 아직 다시 알리지 않은 세션(`restored`이고 `deferred_at`이 있음)을 처음 미룬 것부터 보이고, 머리의 `counts.deferred`가 그 수다. 완전히 지우기는 DB 쪽 세 걸음(`createPostgresSessionPurge`, `packages/db/src/sessions/cleanup-purge.ts`)이 있다: 잡기(`claim`), 행 지우기(`rows`), 끝내기(`finish`). 이 걸음을 차례로 부르는 것은 one-shot job(`apps/control-host/src/cli/session-purge.ts`)이고, 순서는 `purgeDeletedSessions`(`packages/platform/src/sessions/session-purge.ts`)가 정한다: 잡기 → 객체 → 행 → 끝내기. Helm에서는 CronJob(`sessionPurge.schedule`)이 날마다, compose에서는 `maintenance`가 다른 두 job 뒤에 주마다 돌린다. job은 설정을 읽지 않는다. 지움 표시가 정리가 켜진 동안에만 생기므로, 꺼진 설치에서는 잡을 세션이 없다. 이미 지움 표시된 세션은 그 뒤 설정이 어떻게 바뀌든 완전히 지운다(C11). 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
+지금 main에 있는 것은 표, 판정(`cleanupVerdict`, `packages/db/src/sessions/cleanup-verdict.ts`), 시계, 제외 조건, 그리고 reconciler pass의 단계 하나(`createPostgresSessionCleanup`, `packages/db/src/sessions/cleanup-sweep.ts`)다. 단계가 하는 일은 알림, 알림 결과 확정, 알림 풀기, 지움 표시, 되살리기 기간이 끝났는데 정할 일이 남은 세션 되돌리기, 되살리기 기간이 끝난 열린 세션 닫기다. 관리자는 `GET /v1/admin/session-cleanups`로 알린 세션과 지운 세션을 보고, `POST /v1/admin/session-cleanups/{session_id}/restore`로 지운 세션을 되살린다(`packages/db/src/sessions/cleanup-admin.ts`). 기간은 설치 설정 `session_cleanup_after_days`(기본 0, 꺼짐)이고, 관리자가 `PATCH /v1/installation-config`나 콘솔의 실행 설정에서 바꾼다(receipt `update_installation_config`에 값과 앞 값). reconciler는 pass마다 그 값을 한 번 읽어 단계에 준다(`sessionCleanupStep`, `apps/control-host/src/reconciler/main.ts`). 읽지 못하면 단계를 건너뛰고 키 이름만 적은 경고 한 줄을 남긴다. 목록의 `state=deferred`는 정리가 되돌린 뒤 아직 다시 알리지 않은 세션(`restored`이고 `deferred_at`이 있음)을 처음 미룬 것부터 보이고, 머리의 `counts.deferred`가 그 수다. 완전히 지우기는 DB 쪽 세 걸음(`createPostgresSessionPurge`, `packages/db/src/sessions/cleanup-purge.ts`)이 있다: 잡기(`claim`), 행 지우기(`rows`), 끝내기(`finish`). 이 걸음을 차례로 부르는 것은 one-shot job(`apps/control-host/src/cli/session-purge.ts`)이고, 순서는 `purgeDeletedSessions`(`packages/platform/src/sessions/session-purge.ts`)가 정한다: 잡기 → 객체 → 행 → 끝내기. Helm에서는 CronJob(`sessionPurge.schedule`)이 날마다, compose에서는 `maintenance`가 다른 두 job 뒤에 주마다 돌린다. job은 무엇이든 건드리기 전에 설정을 한 번 읽는다. 읽지 못하면 객체도 행도 지우지 않고 키 이름만 적은 error 줄 하나와 exit 1로 끝나며, 읽을 수 있는 다음 run이 같은 세션을 지운다. 읽은 값은 쓰지 않는다. 지움 표시가 정리가 켜진 동안에만 생기므로, 꺼진 설치에서는 잡을 세션이 없다. 이미 지움 표시된 세션은 그 뒤 설정이 어떻게 바뀌든 완전히 지운다(C11). 아래 표에는 코드가 있는 전이만 적는다. 그 길을 만드는 변경이 행과 시험을 더한다.
 
 `deleted`, `purging`, `purged` 세션은 읽기 길에서 가려진다(`sessionCleanedUp`, `packages/db/src/sessions/cleanup-hidden.ts`). 세션 목록과 수, 홈 timeline, 에이전트의 세션 읽기 도구, 에이전트 카드의 진행 중 수에서 빠진다. 도구 호출 목록은 줄을 두고 세션 id와 제목만 null로 둔다. id로 세션을 가리키는 요청은 policy가 `cleaned_up`으로 거절해 404가 된다. 세션을 볼 수 있었던 사람에게만 가려진 때(`cleaned_up_at`)를 준다. 관리자가 공유 밖에서 하는 일도 같다. 사용량과 감사 수치는 가린 세션도 센다.
 
@@ -2219,7 +2219,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 | 이름 | 값 | 뜻 |
 | --- | --- | --- |
-| N | 0 또는 30~3650일 | 설치의 기간. 0은 꺼짐. 단계는 그 밖의 값을 문장 하나 돌리기 전에 거절한다 |
+| N | 0 또는 30~3650일 | 설치의 기간(`session_cleanup_after_days`, 기본 0). 0은 꺼짐. 설정의 계약이 그 밖의 값을 400으로 거절하고, 단계도 그 밖의 값을 문장 하나 돌리기 전에 거절한다 |
 | `SESSION_CLEANUP_NOTICE_DAYS` | 7 | 알림 결과가 확정된 때부터 지울 수 있는 때까지 |
 | `SESSION_CLEANUP_RESTORE_DAYS` | 7 | 지움 표시부터 되살릴 수 있는 기간의 끝까지 |
 | `SESSION_CLEANUP_RUN_EVERY_MS` | 1시간 | 단계가 도는 간격. 모든 replica를 통틀어 한 번 |
@@ -2262,7 +2262,8 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 | 전이 | 막는 것 | 시험 |
 | --- | --- | --- |
 | N = 0에서 알리거나 지움 표시한다 | 판정이 꺼짐에서 `notify`와 `delete`를 내지 않는다. 꺼져 있고 볼 줄이 없으면 단계는 sweep 줄도 잡지 않는다 | "with the setting off nothing is told or deleted, and those told are let go", "with the setting off and nothing told or deleted, a run takes no hour and writes nothing" |
-| 기간이 0도 30~3650일도 아니다 | 문장 하나 돌리기 전에 거절한다 | "a period that is neither 0 nor 30 to 3650 whole days is refused before any statement" |
+| 기간이 0도 30~3650일도 아니다 | 설정 저장이 400으로 거절하고, 단계는 문장 하나 돌리기 전에 거절한다 | `packages/contracts/src/api/installation-config.test.ts`의 "the cleanup of unused sessions is off by default; a change turns it off with 0 or on with 30 to 3650 whole days", "a period that is neither 0 nor 30 to 3650 whole days is refused before any statement" |
+| 설정을 읽지 못한 pass나 job이 무엇이든 한다 | pass는 단계를 건너뛰고 경고 한 줄만 남긴다. job은 객체·행을 건드리기 전에 읽고, 못 읽으면 아무것도 지우지 않고 exit 1이다 | `apps/control-host/src/reconciler/main.test.ts`의 "a pass that cannot read the period skips the step: nothing told, no line but one warning naming only the key", `apps/control-host/src/cli/session-purge.test.ts`의 "a run that cannot read the cleanup's setting touches no object or row, writes no receipt, exits 1, and its line names only the key", "the next run that can read the setting purges the same session, a run late and nothing lost, whatever the setting says" |
 | 지우지 않는 세션을 알리거나 지움 표시한다 | 잠금 아래 판정이 `wait`를 낸다 | "a session something keeps is neither told nor deleted, whatever keeps it", "a session whose workspace holds work no checkpoint covers is not told, and is counted held" |
 | 알리지 않은 세션을 지움 표시한다 | 판정이 `notified`에서만 `delete`를 낸다 | "a session never told is never deleted, however long unused", `cleanup-verdict.test.ts`의 "deletes only a session told before, never one with no row or restored" |
 | 알림 결과가 확정되기 전, 또는 확정 뒤 7일이 되기 전에 지움 표시한다 | `delete_after`는 확정 때에만 생기고 그때 + 7일이다 | "seven days run from when the notice was seen sent, not from when it was queued" |
@@ -2339,6 +2340,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 - 가려진 세션의 스레드 줄은 권한 판정보다 앞에서 넣는다. 그래서 그 세션에 말할 권한이 없는 사람의 글에도 지움 한 번에 한 번 나갈 수 있다. 줄에는 지워졌다는 것과 되살릴 수 있는 끝만 있고 세션의 내용은 없다.
 - PR 사건 닫기와 시간 규칙은 후보 쿼리에서만 가려진 세션을 뺀다. 후보를 고른 뒤 잠그기 전에 지움 표시가 커밋되면 그 세션을 닫거나 내려놓을 수 있다.
 - Slack 받는 길이 가림을 본 뒤 세션에 글을 넣기 전에 지움 표시가 커밋되면 그 글은 turn이 된다. 세션이 가려진 세션의 새 turn을 거절하는 일은 읽기 길 가림과 함께 들어온다.
-- 위 두 틈은 기간 설정이 들어오기 전에는 열리지 않는다. 지금 reconciler는 단계에 기간 0을 주어 `deleted` 세션이 생기지 않는다.
+- 위 두 틈은 정리를 켠 설치(`session_cleanup_after_days` > 0)에서만 열린다. 기본은 꺼짐이고, 꺼진 설치에는 `deleted` 세션이 생기지 않는다.
+- 섞인 판: 이 표를 모르는 앞선 판의 구성요소는 가려진 세션을 가리지 않고 보통 세션으로 다룬다. 그래서 운영자 문서는 모든 구성요소를 새 판으로 올린 뒤에 켜라고 적는다.
 - 가리기 전에 이미 M1 buffer에 잡혔거나 대화 turn으로 들어간 글은 그대로 간다.
 - 닫힌 채 가려진 세션은 turn을 받지 않으므로(그 스레드의 멘션은 대화 turn이 된다), 되살린 뒤 가려진 동안의 글을 다시 읽어 붙이는 turn이 없다. DM 스레드도 지금의 멈춘 작업처럼 다시 읽지 않는다.

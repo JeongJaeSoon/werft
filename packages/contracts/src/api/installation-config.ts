@@ -16,6 +16,9 @@ export const SESSION_COST_LIMIT_USD_MAX = 1_000_000;
 export const SESSION_ARCHIVE_AFTER_DAYS_MIN = 30;
 export const SESSION_ARCHIVE_AFTER_DAYS_MAX = 3650;
 
+export const SESSION_CLEANUP_AFTER_DAYS_MIN = 30;
+export const SESSION_CLEANUP_AFTER_DAYS_MAX = 3650;
+
 /** Per api process and minute, for each Slack events limit. */
 export const SLACK_EVENTS_PER_MINUTE_MAX = 100_000;
 const slackEventsPerMinute = z
@@ -127,6 +130,22 @@ export const INSTALLATION_CONFIG = {
     env: "SESSION_ARCHIVE_DRY_RUN",
     schema: z.boolean(),
     default: true,
+  },
+  /**
+   * Days a session goes unused before it is gone: told seven days before,
+   * hidden then, and purged seven days after unless an admin restores it.
+   * 0 tells and hides none; sessions already hidden are still purged.
+   */
+  session_cleanup_after_days: {
+    schema: z.union([
+      z.literal(0),
+      z
+        .number()
+        .int()
+        .min(SESSION_CLEANUP_AFTER_DAYS_MIN)
+        .max(SESSION_CLEANUP_AFTER_DAYS_MAX),
+    ]),
+    default: 0,
   },
   /**
    * How long a `stopped` session keeps its workspace before a scheduler
@@ -365,6 +384,7 @@ export const installationConfigEntriesSchema = z
     provider_max_retries: entrySchema(rule("provider_max_retries")),
     session_archive_after_days: entrySchema(rule("session_archive_after_days")),
     session_archive_dry_run: entrySchema(rule("session_archive_dry_run")),
+    session_cleanup_after_days: entrySchema(rule("session_cleanup_after_days")),
     workspace_stopped_ttl_sec: entrySchema(rule("workspace_stopped_ttl_sec")),
     workspace_paused_ttl_sec: entrySchema(rule("workspace_paused_ttl_sec")),
     pending_request_park_after_sec: entrySchema(
@@ -425,6 +445,7 @@ export const updateInstallationConfigRequestSchema = z
     provider_max_retries: rule("provider_max_retries").optional(),
     session_archive_after_days: rule("session_archive_after_days").optional(),
     session_archive_dry_run: rule("session_archive_dry_run").optional(),
+    session_cleanup_after_days: rule("session_cleanup_after_days").optional(),
     workspace_stopped_ttl_sec: rule("workspace_stopped_ttl_sec").optional(),
     workspace_paused_ttl_sec: rule("workspace_paused_ttl_sec").optional(),
     pending_request_park_after_sec: rule(
