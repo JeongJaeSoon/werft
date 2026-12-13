@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { createOtelTracer } from "@werft-ai/observability/otel";
 
-import type { ContentPolicy } from "./content.ts";
+import type { ContentMasker, ContentPolicy } from "./content.ts";
 import { type Launch, SpanEmitter, type TurnStart } from "./turn-spans.ts";
 
 const FULL: ContentPolicy = { mode: "full", maxBytes: 32768 };
@@ -24,6 +24,10 @@ const ms = ([seconds, nanos]: [number, number]) =>
 async function turnSpans(
   start: TurnStart | TurnStart[],
   launch?: Launch,
+  content: { policy: ContentPolicy; masker: ContentMasker } = {
+    policy: FULL,
+    masker: { mask: (text) => text },
+  },
 ): Promise<Finished[]> {
   const finished: Finished[] = [];
   const tracer = createOtelTracer({
@@ -50,11 +54,13 @@ async function turnSpans(
   });
   const emitter = new SpanEmitter({
     tracer,
-    masker: { mask: (text) => text },
+    masker: content.masker,
     scope: { sessionId: crypto.randomUUID(), attemptId: "attempt-1" },
   });
   if (launch !== undefined) emitter.noteLaunch(launch);
-  for (const one of [start].flat()) emitter.beginTurn(one, FULL).end(ENDED);
+  for (const one of [start].flat()) {
+    emitter.beginTurn(one, content.policy).end(ENDED);
+  }
   await tracer.forceFlush();
   return finished;
 }
@@ -172,5 +178,119 @@ describe("werft.worker_launch", () => {
     expect(names(await turnSpans({ turnId: "1", message: "one" }))).toEqual([
       "werft.turn",
     ]);
+  });
+});
+
+const rootOf = (spans: Finished[]) =>
+  spans.find((span) => span.name === "werft.turn");
+
+describe("werft.turn from when the input was sent", () => {
+  test("starts when the input was queued and carries the wait in milliseconds", async () => {
+    const spans = await turnSpans({
+      turnId: "1",
+      message: "hi",
+      queued: { at: QUEUED_AT, until: DELIVERED_AT },
+    });
+
+    const root = rootOf(spans);
+    const wait = spans.find((span) => span.name === "werft.queue_wait");
+    expect(root?.startMs).toBe(QUEUED_AT);
+    expect(root?.startMs).toBe(wait?.startMs);
+    expect(root?.attributes["werft.turn.queue_wait_ms"]).toBe(
+      DELIVERED_AT - QUEUED_AT,
+    );
+  });
+
+  // An older control host and a redelivery send no queued time: nobody here
+  // knows when the input was sent, so the bar is what it was.
+  test("without a queued time the turn starts when the worker began it and has no wait attribute", async () => {
+    const before = Date.now();
+    const root = rootOf(await turnSpans({ turnId: "1", message: "hi" }));
+    const after = Date.now();
+
+    expect(root?.startMs).toBeGreaterThanOrEqual(before);
+    expect(root?.startMs).toBeLessThanOrEqual(after);
+    expect(root?.attributes).not.toHaveProperty("werft.turn.queue_wait_ms");
+  });
+
+  test("times that run backwards or do not parse leave the turn as it was", async () => {
+    for (const queued of [
+      { at: DELIVERED_AT, until: QUEUED_AT },
+      { at: Number.NaN, until: DELIVERED_AT },
+      { at: QUEUED_AT, until: Number.NaN },
+    ]) {
+      const before = Date.now();
+      const root = rootOf(
+        await turnSpans({ turnId: "1", message: "hi", queued }),
+      );
+      expect(root?.startMs).toBeGreaterThanOrEqual(before);
+      expect(root?.attributes).not.toHaveProperty("werft.turn.queue_wait_ms");
+    }
+  });
+
+  test("a queued time ahead of this host's clock does not start the turn in the future", async () => {
+    const at = Date.now() + 60_000;
+    const before = Date.now();
+    const root = rootOf(
+      await turnSpans({
+        turnId: "1",
+        message: "hi",
+        queued: { at, until: at + 5_000 },
+      }),
+    );
+    const after = Date.now();
+
+    expect(root?.startMs).toBeGreaterThanOrEqual(before);
+    expect(root?.startMs).toBeLessThanOrEqual(after);
+    expect(root?.attributes["werft.turn.queue_wait_ms"]).toBe(5_000);
+  });
+});
+
+describe("turn span attributes", () => {
+  const secret = crypto.randomUUID();
+  const message = `fix the login page, my token is ${secret}`;
+  const start: TurnStart = {
+    turnId: "1",
+    message,
+    queued: { at: QUEUED_AT, until: DELIVERED_AT },
+  };
+  const launch: Launch = {
+    start: QUEUED_AT,
+    end: DELIVERED_AT,
+    executionId: "exec-1",
+  };
+  const values = (spans: Finished[]) =>
+    spans.flatMap((span) => Object.values(span.attributes).map(String));
+
+  test("carry no words of the input with content off, and the wait is a number", async () => {
+    const spans = await turnSpans(start, launch, {
+      policy: { mode: "metadata", maxBytes: 32768 },
+      masker: { mask: (text) => text },
+    });
+
+    expect(names(spans)).toEqual([
+      "werft.queue_wait",
+      "werft.turn",
+      "werft.worker_launch",
+    ]);
+    for (const value of values(spans)) {
+      expect(value).not.toContain(secret);
+      expect(value).not.toContain("login page");
+    }
+    expect(typeof rootOf(spans)?.attributes["werft.turn.queue_wait_ms"]).toBe(
+      "number",
+    );
+  });
+
+  test("carry no secret the masker hides with content on", async () => {
+    const spans = await turnSpans(start, launch, {
+      policy: FULL,
+      masker: { mask: (text) => text.replaceAll(secret, "[REDACTED]") },
+    });
+
+    for (const value of values(spans)) expect(value).not.toContain(secret);
+    expect(typeof rootOf(spans)?.attributes["werft.turn.queue_wait_ms"]).toBe(
+      "number",
+    );
   });
 });

@@ -16,7 +16,14 @@ Werft는 회사가 AI 에이전트를 만들고 자기 인프라에서 돌리는
 
 ## 기여
 
-저장소 문서의 색인은 [docs/README.md](docs/README.md)다.
+코드를 바꾸는 사람이 읽는 저장소 문서다. 시험과 CI가 이 파일들을 읽는다.
+
+| 문서 | 내용 |
+| --- | --- |
+| [Quickstart](docs/quickstart.md) | 로컬 스택을 띄우고 curl로 세션 한 바퀴 |
+| [모듈 지도](docs/architecture/modules.md) | 패키지와 도메인 폴더가 어느 모듈에 드는지, 폴더 이름 규칙과 그것을 지키는 시험 |
+| [표 주인](docs/architecture/table-owners.md) | DB 표마다 쓰기를 맡는 주인 폴더와 그것을 맞추는 시험 |
+| [CI check 목록](docs/ci/checks.md) | 필수 check와 집계 job의 구성원, 필수가 아닌 gate, 재시도·timeout·흔들리는 시험의 규칙 |
 
 ## 라이선스
 

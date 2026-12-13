@@ -13,3 +13,7 @@ export const SPAN_NAMES = {
   slackEvent: "werft.slack_event",
   slackDelivery: "werft.slack_delivery",
 } as const;
+
+export const SPAN_ATTRIBUTES = {
+  turnQueueWaitMs: "werft.turn.queue_wait_ms",
+} as const;
