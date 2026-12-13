@@ -12,6 +12,7 @@ import {
   ARCHIVE_DAYS,
   ARCHIVE_DRY_RUN_ENV,
   archiveDaysOf,
+  cleanupDaysOf,
   ENFORCE_ENV,
   ENFORCE_VALUES,
   limitValueOf,
@@ -951,6 +952,217 @@ describe("설정 › 실행 설정의 한 번 저장", () => {
     );
     expect(within(wait).queryByRole("alert") === null).toBe(true);
     expect(field(wait).value).toBe("60");
+  });
+});
+
+describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
+  const CLEANUPS = "GET /v1/admin/session-cleanups";
+  // The API that knows the key: until the contract names it, a cast.
+  const withCleanup = (value: number, saved = value !== 0) =>
+    ({
+      ...DEFAULTS,
+      session_cleanup_after_days: { ...entry(value, saved), default: 0 },
+    }) as InstallationConfig;
+  // The contract does not name the key yet: the client only warns, as in
+  // production, where a strict check would fail the whole read.
+  const newer = (answers: Parameters<typeof renderAt>[1]) =>
+    renderAt(PAGE, answers, "ko", "warn");
+  const cleanupSection = () => sectionOf("안 쓰는 세션 정리");
+  const days = (area: HTMLElement) =>
+    within(area).getByRole("spinbutton", {
+      name: "지우기까지 쓰지 않은 기간 (일)",
+    }) as HTMLInputElement;
+  const patches = (api: { calls: { method: string; body: unknown }[] }) =>
+    api.calls.filter((call) => call.method === "PATCH").map((c) => c.body);
+  const counted = (deleted: number) => ({
+    [CLEANUPS]: () =>
+      json(200, {
+        counts: { notified: 0, deleted, purging: 0, purged: 0, deferred: 0 },
+        items: [],
+        next_cursor: null,
+      }),
+  });
+  /** An admin who also lists the cleanup's sessions, as the server's role gives. */
+  const lister = () => {
+    const self = me();
+    return {
+      ...self,
+      permissions: [...self.permissions, "session.admin_list" as const],
+    };
+  };
+
+  test("옛 API가 키 없이 답하면 칸이 없고, 다른 한도는 저장한다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const wait = await section();
+    expect(screen.queryByRole("group", { name: "안 쓰는 세션 정리" })).toBe(
+      null,
+    );
+    await user.clear(field(wait));
+    await user.type(field(wait), "60");
+    await user.click(saveButton());
+    await screen.findByText("응답 대기 시간을 저장했습니다.");
+    expect(patches(api)).toEqual([{ pending_request_ttl_sec: 60 }]);
+  });
+
+  test("키가 있으면 기본값 꺼짐을 보이고, 지우는 것과 남기는 것을 적는다", async () => {
+    newer(routes(() => withCleanup(0)));
+    const area = await cleanupSection();
+    expect(days(area).value).toBe("0");
+    expect(area.textContent).toContain(
+      "저장한 값이 없어 기본값(정리하지 않음(0))을 씁니다.",
+    );
+    expect(area.textContent).toContain("작업 공간의 파일도 지워집니다.");
+    expect(area.textContent).toContain(
+      "사용량·비용 기록과 PR 목록은 남습니다.",
+    );
+  });
+
+  test("29일과 3,651일은 보내지 않고 칸에 이유를 둔다", async () => {
+    const { api } = newer(routes(() => withCleanup(0)));
+    const user = await setupUser();
+    const area = await cleanupSection();
+    for (const typed of ["29", "3651", "-1"]) {
+      await user.clear(days(area));
+      await user.type(days(area), typed);
+      await user.click(saveButton());
+      expect(area.textContent).toContain(
+        "0(정리하지 않음) 또는 30부터 3,650까지의 정수(일)를 적으세요.",
+      );
+      expect(document.activeElement === days(area)).toBe(true);
+    }
+    expect(patches(api)).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBe(null);
+  });
+
+  test("꺼진 것을 켜면 확인 글을 한 번 보이고, 켜기를 눌러야 30일을 보낸다", async () => {
+    let current = withCleanup(0);
+    const { api } = newer({
+      ...routes(() => current),
+      [`PATCH ${API}`]: () => {
+        current = withCleanup(30);
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await cleanupSection();
+    await user.clear(days(area));
+    await user.type(days(area), "30");
+    await user.click(saveButton());
+    let dialog = await screen.findByRole("dialog", {
+      name: "안 쓰는 세션 정리를 켤까요?",
+    });
+    expect(dialog.textContent).toContain(
+      "30일 동안 쓰지 않은 세션을 지웁니다.",
+    );
+    expect(dialog.textContent).toContain("작업 공간의 파일도 지워집니다.");
+    expect(dialog.textContent).toContain(
+      "지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있습니다.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(patches(api)).toEqual([]);
+    await user.click(saveButton());
+    dialog = await screen.findByRole("dialog", {
+      name: "안 쓰는 세션 정리를 켤까요?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "켜기" }));
+    await screen.findByText("안 쓰는 세션 정리 설정을 저장했습니다.");
+    expect(patches(api)).toEqual([{ session_cleanup_after_days: 30 }]);
+    expect(days(area).value).toBe("30");
+  });
+
+  test("켜진 기간만 바꾸면 확인 글 없이 저장한다", async () => {
+    let current = withCleanup(30);
+    const { api } = newer({
+      ...routes(() => current),
+      [`PATCH ${API}`]: () => {
+        current = withCleanup(90);
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await cleanupSection();
+    await user.clear(days(area));
+    await user.type(days(area), "90");
+    await user.click(saveButton());
+    await screen.findByText("안 쓰는 세션 정리 설정을 저장했습니다.");
+    expect(screen.queryByRole("dialog")).toBe(null);
+    expect(patches(api)).toEqual([{ session_cleanup_after_days: 90 }]);
+  });
+
+  test("끄려고 0을 적으면 지운 세션이 정해진 날에 완전히 지워진다고 수와 함께 알리고, 확인 없이 0을 보낸다", async () => {
+    let current = withCleanup(30);
+    const { api } = newer({
+      ...routes(() => current),
+      "GET /v1/auth/me": () => json(200, lister()),
+      ...counted(3),
+      [`PATCH ${API}`]: () => {
+        current = withCleanup(0, true);
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await cleanupSection();
+    expect(within(area).queryByRole("status")).toBe(null);
+    await user.clear(days(area));
+    await user.type(days(area), "0");
+    const notice = await within(area).findByText(
+      "지운 세션 3개는 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+    );
+    expect(days(area).getAttribute("aria-describedby")).toContain(notice.id);
+    within(area).getByRole("link", { name: "지운 세션 보기" });
+    await user.click(saveButton());
+    await screen.findByText("안 쓰는 세션 정리 설정을 저장했습니다.");
+    expect(screen.queryByRole("dialog")).toBe(null);
+    expect(patches(api)).toEqual([{ session_cleanup_after_days: 0 }]);
+  });
+
+  test("지운 세션 수를 볼 수 없으면 수 없이 알리고 목록 링크를 두지 않는다", async () => {
+    const { api } = newer(routes(() => withCleanup(30)));
+    const user = await setupUser();
+    const area = await cleanupSection();
+    await user.clear(days(area));
+    await user.type(days(area), "0");
+    await within(area).findByText(
+      "이미 지운 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+    );
+    expect(within(area).queryByRole("link", { name: "지운 세션 보기" })).toBe(
+      null,
+    );
+    expect(
+      api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+    ).toBe(false);
+  });
+
+  test("지운 세션이 없으면 끌 때 알리지 않는다", async () => {
+    const { api } = newer({
+      ...routes(() => withCleanup(30)),
+      "GET /v1/auth/me": () => json(200, lister()),
+      ...counted(0),
+    });
+    const user = await setupUser();
+    const area = await cleanupSection();
+    await user.clear(days(area));
+    await user.type(days(area), "0");
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+      ).toBe(true),
+    );
+    expect(within(area).queryByRole("status")).toBe(null);
+  });
+});
+
+describe("cleanupDaysOf", () => {
+  test("takes 0 and whole days from 30 to 3650 only", () => {
+    expect(
+      ["0", "30", "3650", "29", "3651", "30.5", "-1", "", "1e2"].map(
+        cleanupDaysOf,
+      ),
+    ).toEqual([0, 30, 3650, null, null, null, null, null, null]);
   });
 });
 
