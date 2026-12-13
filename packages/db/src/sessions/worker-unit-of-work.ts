@@ -135,6 +135,7 @@ import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogMismatchCause,
+  countLaunchGiveUp,
   modelRemovedCause,
   quarantineLaunch,
 } from "../scheduler/launch-quarantine.ts";
@@ -246,7 +247,7 @@ import {
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { followActiveRelease } from "./release-follow.ts";
+import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
@@ -1448,15 +1449,9 @@ async function giveUpOnCatalogMismatch(
   ) {
     return null;
   }
-  // Only the pin stands in the way, and the agent's active release may be
-  // one this host runs: the session is pinned to it and claimed, not given
-  // up on.
-  if (
-    (await followActiveRelease(tx, session, { runnable, now })).outcome ===
-    "moved"
-  ) {
-    return "followed";
-  }
+  // Only the pin stands in the way: when this host runs the agent's active
+  // release, the session is pinned to it and claimed, not given up on.
+  if (await followActiveRelease(tx, session, runnable, now)) return "followed";
   // Held until the claim commits: a settings write waits for this give-up
   // rather than committing a row the claim judged without. Never waited
   // for: the give-up yields and the claim is asked again.
@@ -1555,28 +1550,6 @@ async function giveUpOnCatalogMismatch(
   });
   await quarantineLaunch(tx, ref, session.id, modelRemovedCause(detail));
   return "catalog_mismatch";
-}
-
-/**
- * As `recordLaunchFailure` gives a launch up: counted, the credential
- * revoked, nothing left to rebuild.
- */
-async function countLaunchGiveUp(
-  tx: Database,
-  executionId: string,
-  detail: string,
-): Promise<void> {
-  await tx
-    .update(workerLaunches)
-    .set({
-      launchFailureCount: sql`${workerLaunches.launchFailureCount} + 1`,
-      launchAttempts: sql`${workerLaunches.launchAttempts} + 1`,
-      lastLaunchError: detail,
-      launchRetryAt: null,
-      nonceHash: null,
-      replacementReason: null,
-    })
-    .where(eq(workerLaunches.executionId, executionId));
 }
 
 async function drainRequested(
@@ -2374,9 +2347,8 @@ export function createPostgresWorkerUnitOfWork(
                   judgedAt,
                   input.now,
                 );
-          if (givenUp !== "followed") {
+          if (givenUp !== "followed")
             return { outcome: givenUp ?? "no_session" };
-          }
           candidate = await selectCandidate();
           if (!candidate) return { outcome: "no_session" };
         }
@@ -2402,11 +2374,8 @@ export function createPostgresWorkerUnitOfWork(
         // The claim is a turn boundary: the worker bound below is handed the
         // agent's settings as they are now, and is not sent away at its
         // first poll to be launched again with them.
-        const followed = await followActiveRelease(tx, held, {
-          runnable,
-          now: input.now,
-        });
-        const locked = followed.outcome === "moved" ? followed.session : held;
+        const locked =
+          (await followActiveRelease(tx, held, runnable, input.now)) ?? held;
         if (!runsHere(locked, runnable)) return { outcome: "no_session" };
         // A worker bound now would start an engine session without turns it
         // has no checkpoint for, and the user would never be told.
@@ -2757,21 +2726,12 @@ export function createPostgresWorkerUnitOfWork(
           return { ...none, draining: true as const };
         }
         // A turn boundary: the turn about to be handed over runs the agent's
-        // settings as they are now. A worker runs the config its claim gave
-        // it, so one that claimed on another release than the session names,
-        // now or at an earlier poll, goes, and the next claim runs the turn.
-        if (!redelivery && input.runnable !== undefined) {
-          const followed = await followActiveRelease(tx, session, {
-            runnable: input.runnable,
-            now,
-          });
-          if (
-            followed.outcome === "moved" ||
-            (attempt.agentReleaseId !== null &&
-              attempt.agentReleaseId !== session.agentReleaseId)
-          ) {
-            return { ...none, draining: true as const };
-          }
+        // settings as they are now, on the worker the next claim binds.
+        if (
+          !redelivery &&
+          (await leavesForRelease(tx, session, attempt, input.runnable, now))
+        ) {
+          return { ...none, draining: true as const };
         }
         // Reading the input may wait on a delete's source mark locks: the
         // lease is judged again after it, before anything is handed over.

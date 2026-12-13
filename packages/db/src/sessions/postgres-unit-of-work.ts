@@ -18,7 +18,6 @@ import {
   PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
   postSessionMessageResponseSchema,
-  RELEASE_UNAPPLIED_REASONS,
   type Receipt,
   type ReceiptRead,
   type ReceiptSessionTarget,
@@ -204,6 +203,7 @@ import {
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
+import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
   type ArchivedEventCache,
@@ -1813,16 +1813,7 @@ export function createPostgresSessionReader(
                 name: release.name,
                 release_version_no: release.release_version_no,
                 release_label: releaseLabel(release.createdAt, release.earlier),
-                release_is_active:
-                  release.activeReleaseId === release.releaseId,
-                // Of the release that is active now: a reason kept from one
-                // activated before it says nothing of this one.
-                release_unapplied_reason:
-                  row.releaseUnappliedId === release.activeReleaseId
-                    ? (RELEASE_UNAPPLIED_REASONS.find(
-                        (reason) => reason === row.releaseUnappliedReason,
-                      ) ?? null)
-                    : null,
+                ...releaseStanding(row, release),
                 archived: release.status === "archived",
               }
             : null,
