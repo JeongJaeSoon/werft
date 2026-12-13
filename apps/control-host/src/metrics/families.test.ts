@@ -29,6 +29,15 @@ function snapshot(
     providerUsage: [],
     launchQueue: { sessions: 0, oldestWaitSeconds: 0 },
     inputQueueOldestAgeSeconds: 0,
+    conversationTurns: (["called", "engaged", "overheard"] as const).map(
+      (value) => ({
+        class: value,
+        waiting: 0,
+        oldestWaitSeconds: 0,
+        running: 0,
+      }),
+    ),
+    overheardUnlistenedDropped: 0,
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
@@ -132,6 +141,10 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   sessions_waiting_for_capacity: [],
   held_replies_unanswered: [],
   input_queue_oldest_age_seconds: [],
+  conversation_turns_waiting: ["class"],
+  conversation_turns_oldest_wait_seconds: ["class"],
+  conversation_turns_running: ["class"],
+  conversation_overheard_unlistened_dropped_total: [],
   input_storage_used_bytes: [],
   input_storage_limit_bytes: [],
   input_storage_limit_reached: ["threshold"],
@@ -350,6 +363,72 @@ describe("exposition", () => {
         `werft_sessions_waiting_for_capacity ${waitingForCapacity}`,
       );
     }
+  });
+});
+
+describe("conversation turns", () => {
+  const lines = (
+    conversationTurns: PlatformMetricsSnapshot["conversationTurns"],
+  ) => renderMetrics(snapshot({ conversationTurns })).trimEnd().split("\n");
+
+  test("each priority class is a sample of waiting, oldest wait and running, zero included", () => {
+    const out = lines([
+      { class: "called", waiting: 2, oldestWaitSeconds: 40.5, running: 1 },
+      { class: "engaged", waiting: 1, oldestWaitSeconds: 12, running: 0 },
+      { class: "overheard", waiting: 0, oldestWaitSeconds: 0, running: 3 },
+    ]);
+    const of = (prefix: string) =>
+      out.filter((line) => line.startsWith(`werft_${prefix}{`));
+    expect(of("conversation_turns_waiting")).toEqual([
+      'werft_conversation_turns_waiting{class="called"} 2',
+      'werft_conversation_turns_waiting{class="engaged"} 1',
+      'werft_conversation_turns_waiting{class="overheard"} 0',
+    ]);
+    expect(of("conversation_turns_oldest_wait_seconds")).toEqual([
+      'werft_conversation_turns_oldest_wait_seconds{class="called"} 40.5',
+      'werft_conversation_turns_oldest_wait_seconds{class="engaged"} 12',
+      'werft_conversation_turns_oldest_wait_seconds{class="overheard"} 0',
+    ]);
+    expect(of("conversation_turns_running")).toEqual([
+      'werft_conversation_turns_running{class="called"} 1',
+      'werft_conversation_turns_running{class="engaged"} 0',
+      'werft_conversation_turns_running{class="overheard"} 3',
+    ]);
+    expect(out).toContain("# TYPE werft_conversation_turns_running gauge");
+  });
+
+  test("their help speaks of order alone: no word of a ceiling on turns", () => {
+    const help = metricFamilies(snapshot())
+      .filter((family) => family.name.startsWith("conversation_turns_"))
+      .map((family) => family.help);
+    expect(help).toHaveLength(3);
+    for (const text of help) {
+      expect(text).not.toMatch(
+        /\b(cap|caps|limit|limits|quota|full|cells?)\b/i,
+      );
+    }
+  });
+});
+
+describe("overheard posts dropped as listening stopped", () => {
+  test("one counter with no label, zero included", () => {
+    const of = (overheardUnlistenedDropped: number) =>
+      renderMetrics(snapshot({ overheardUnlistenedDropped }))
+        .trimEnd()
+        .split("\n")
+        .filter((line) =>
+          line.includes(
+            "werft_conversation_overheard_unlistened_dropped_total",
+          ),
+        );
+    expect(of(7)).toEqual([
+      "# HELP werft_conversation_overheard_unlistened_dropped_total Overheard channel posts removed from the judgment buffer before any judgment read them, because the agent stopped listening to the channel.",
+      "# TYPE werft_conversation_overheard_unlistened_dropped_total counter",
+      "werft_conversation_overheard_unlistened_dropped_total 7",
+    ]);
+    expect(of(0).at(-1)).toBe(
+      "werft_conversation_overheard_unlistened_dropped_total 0",
+    );
   });
 });
 

@@ -130,7 +130,7 @@ checkout 전의 고정 비용은 bundle 상한 2배, 곧 512 MiB에 U를 더한 
 
 M에는 상한이 없다. M만큼 quota 여유가 있어야 reuse가 성공하고, 모자라면 fetch가 ENOSPC로 실패한다. 처음 clone(`clone`·`recreate`)은 mirror 없이 root에 바로 받으므로 W + T만 쓴다. 워커가 도중에 죽어 남긴 scratch(fetch·capture·publish의 `.git/werft-<용도>-XXXXXX`)는 다음 reuse가 fetch 전에 지운다. `werft-checkpoint`는 남긴다. checkout이 다른 곳의 객체를 빌려 쓰면(`objects/info/alternates`, `commondir`, 링크인 `objects`) 그 대상일 수 있으므로 지우지 않는다.
 
-복원 뒤 `.git/werft-checkpoint/checkpoint.git`에는 instructions commit이 닿는 객체(I)만 남는다. engine이 그 commit을 prune해도 다음 capture가 bundle할 수 있게 하려는 저장소다. 그 뒤의 commit, 커밋하지 않은 변경의 snapshot, 사슬의 이전 snapshot은 남기지 않는다. 단, instructions commit이 HEAD와 같으면 I는 committed 이력 전체다. engine이 커밋하지 않은 세션이 그렇다. 이때 줄어드는 것은 snapshot 몫뿐이다.
+복원 뒤 `.git/werft-checkpoint/checkpoint.git`에는 instructions commit이 닿는 객체(I)만 남는다. 복원은 이 저장소에 session branch를 받아, 복원 때의 session branch 끝을 instructions commit으로 삼는다(받지 못하면 checkpoint의 것을 쓴다). engine이 그 commit을 prune해도 다음 capture가 bundle할 수 있게 하려는 저장소다. 그 뒤의 commit, 커밋하지 않은 변경의 snapshot, 사슬의 이전 snapshot은 남기지 않는다. 단, instructions commit이 HEAD와 같으면 I는 committed 이력 전체다. engine이 커밋하지 않은 세션이 그렇다. 이때 줄어드는 것은 snapshot 몫뿐이다.
 
 이 축소에는 대가가 있다. 다음 incremental capture는 사슬의 tip 중 아직 있는 것만 제외 대상으로 삼는다. 이전 base bundle만의 snapshot commit은 이제 남지 않는다. 마지막 bundle의 snapshot도 workspace `.git`에 참조 없이 들어 있을 뿐이다. 보통의 `git gc`는 2주 동안 이것을 지우지 않는다. 하지만 engine이 `git gc --prune=now`를 돌리면 사라진다. 그러면 남은 tip(이력에 남은 HEAD commit, instructions commit)을 기준으로 bundle을 만든다. 그 결과 bundle이 커지거나 전체 bundle로 되돌아갈 수 있다. 올바름은 그대로다. 전체 bundle이 상한을 넘는 저장소는 사슬이 32개나 상한에 닿아 재시작할 때도 어차피 거절된다.
 
@@ -166,7 +166,7 @@ volume의 quota label이 지금 설정과 다르면(quota 없이, 또는 다른 
 
 ④단계의 GC는 fail-safe 방향이다. **volume을 먼저 나열하고 그 다음 DB에 묻는다**. 순서를 뒤집으면 두 호출 사이에 생긴 세션의 volume을 지운다. 남기는 조건은 session row가 있고 admission state가 `closed`가 아니거나 살아 있는 execution row가 있거나 `workspace_retained_until`이 아직 오지 않은 것이다. `stopped`는 예외로, 아래의 만료 규칙을 따른다. session id label이 없거나 session id 모양이 아닌 volume, 아직 컨테이너가 물고 있는 volume(409), 다른 설치의 volume은 전부 **남기고 로그만 남긴다.** `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`(기본 3600)보다 어린 volume은 아예 후보가 아니다. volume은 컨테이너보다 먼저 만들어지므로 그 사이에 회수해 버리면 진행 중인 launch를 깨뜨린다. **판단으로 남긴 것과 실패로 남은 것은 exit code가 다르다.** 아직 마운트돼 있거나(409) 다른 설치 것이라 남긴 volume은 정상 상태이므로 exit code를 바꾸지 않는다(`workspacesUnresolved`). 반면 목록을 못 읽었거나 DB가 답하지 않았거나(`workspaceScanFailed`) 삭제 호출이 던진 경우(`workspacesFailed`)는 아무도 보지 않은 채 디스크가 쌓이는 상태이므로 pass가 non-zero로 끝난다.
 
-**`stopped` 세션의 workspace는 만료된다.** stop한 뒤 admin이 웹 콘솔의 **설정 > 워크스페이스 > 실행 한도** "멈춘 세션의 작업 공간"에 정한 시간(기본 86400초, 하루. 0–315360000초)이 지나면 회수 후보가 된다. scheduler는 회수할 때마다 이 값을 DB에서 읽는다. 앞선 판의 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`는 migrate가 한 번 옮겨 담고, scheduler는 읽지 않는다. 기준 시각은 `sessions.updated_at`이다. stop 전이가 이 값을 찍고, 회수 claim과 완료 기록은 이 값을 건드리지 않는다. 이미 `stopped`인 세션에 새 terminate가 받아들여지면 이 값이 바뀌어 TTL을 그때부터 다시 센다. 다만 terminate는 workspace를 붙잡는 수단이 아니다. 회수 claim이 이미 잡힌 뒤라면 그 회수는 그대로 진행된다. workspace가 필요하면 resume한다. resume만이 claim과 직렬화된다. slot을 쥔 launch가 남아 있으면 후보가 아니다. 멈춘 workspace는 설정한 TTL까지 보존하고, 기한 뒤에는 회수 후보로 판정한다. `0`은 다음 pass에서 바로 회수한다는 뜻이다.
+**`stopped` 세션의 workspace는 만료된다.** stop한 뒤 admin이 웹 콘솔의 **설정 > 워크스페이스 > 실행 설정** "멈춘 세션의 작업 공간"에 정한 시간(기본 86400초, 하루. 0–315360000초)이 지나면 회수 후보가 된다. scheduler는 회수할 때마다 이 값을 DB에서 읽는다. 앞선 판의 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`는 migrate가 한 번 옮겨 담고, scheduler는 읽지 않는다. 기준 시각은 `sessions.updated_at`이다. stop 전이가 이 값을 찍고, 회수 claim과 완료 기록은 이 값을 건드리지 않는다. 이미 `stopped`인 세션에 새 terminate가 받아들여지면 이 값이 바뀌어 TTL을 그때부터 다시 센다. 다만 terminate는 workspace를 붙잡는 수단이 아니다. 회수 claim이 이미 잡힌 뒤라면 그 회수는 그대로 진행된다. workspace가 필요하면 resume한다. resume만이 claim과 직렬화된다. slot을 쥔 launch가 남아 있으면 후보가 아니다. 멈춘 workspace는 설정한 TTL까지 보존하고, 기한 뒤에는 회수 후보로 판정한다. `0`은 다음 pass에서 바로 회수한다는 뜻이다.
 
 resume은 committed checkpoint가 있어야만 받아들여지고, 워커는 claim에 restore pointer가 있으면 checkpoint에서 workspace를 복원한다(복원은 root를 비운 뒤 채운다). 그래서 TTL이 지난 stopped 세션의 volume은 캐시일 뿐이다. 반대로 **checkpoint가 없는 stopped 세션은 resume할 수 없고, 그 volume에만 남은 작업은 TTL이 지나면 사라진다.** 그 작업을 살려야 하면 TTL 안에 volume에서 직접 꺼내야 한다.
 
@@ -194,12 +194,12 @@ AWS 생성과 최소 권한은 [bucket 준비](/run-server/self-hosting/prepare-
 
 ## 데이터별 보존
 
-플랫폼은 세션을 지우지 않는다. 세션을 지우는 API도 없고, 닫아도 세션에 딸린 행은 남는다. 기간이 지나면 지우는 것은 아래 표에 기간을 적은 것뿐이다.
+플랫폼은 세션 행을 지우지 않는다. 세션을 지우는 API도 없고, 닫아도 세션에 딸린 행은 남는다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)를 켠 설치만 오래 쓰지 않은 세션의 내용을 지우고, 세션 행과 turn은 내용을 비운 뼈대로 남긴다. 그 밖에 기간이 지나면 지우는 것은 아래 표에 기간을 적은 것뿐이다.
 
 | 데이터 | 위치 | 보존 | 삭제 | 바꾸기 |
 | --- | --- | --- | --- | --- |
-| 세션, turn과 입력 원문, receipt, 도구 호출 기록, push 요청과 PR 기록, 사용량 원장 | PostgreSQL | 무기한 | 없음. close는 상태만 바꾼다 | 없음 |
-| 세션 이벤트 | PostgreSQL, 오래 쉬면 bucket의 `session-archive/` | 무기한 | [세션 이벤트 보관](#세션-이벤트-보관)이 bucket으로 옮긴 뒤에만 DB 행을 뺀다 | 콘솔의 실행 한도 "세션 기록 보관" |
+| 세션, turn과 입력 원문, receipt, 도구 호출 기록, push 요청과 PR 기록, 사용량 원장 | PostgreSQL | 무기한 | close는 상태만 바꾼다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)가 완전히 지운 세션은 세션 행과 turn을 내용(입력 원문 포함)을 비운 뼈대로 남기고 push 요청을 지운다. receipt, 도구 호출 기록, PR 기록, 사용량 원장은 남는다 | 콘솔의 실행 설정 "안 쓰는 세션 정리" |
+| 세션 이벤트 | PostgreSQL, 오래 쉬면 bucket의 `session-archive/` | 무기한 | [세션 이벤트 보관](#세션-이벤트-보관)이 bucket으로 옮긴 뒤에만 DB 행을 뺀다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)가 완전히 지운 세션의 이벤트는 지운다 | 콘솔의 실행 설정 "세션 기록 보관"·"안 쓰는 세션 정리" |
 | 세션이 복사한 일반 변수 값 | PostgreSQL | 세션이 닫힐 때까지. 닫히지 않은 세션은 복사한 뒤 30일 | 닫히면 바로, 30일이 지나면 reconciler가 지운다. 30일이 지난 세션은 다음 claim이 거절되므로 새로 시작한다 | 없음 |
 | 권한 판정 기록 | PostgreSQL | 기본 90일(30~3650일) | reconciler가 기간이 지난 행을 지운다 | admin이 `POST /v1/workspaces/{id}/audit-retention` |
 | 로그인 세션 | PostgreSQL | 14일, 사용자마다 최근 10개 | 다시 로그인할 때, 또는 만료 30일 뒤 reconciler가 지운다 | 없음 |
@@ -207,26 +207,45 @@ AWS 생성과 최소 권한은 [bucket 준비](/run-server/self-hosting/prepare-
 | Slack 설치 state | PostgreSQL | 600초 | 쓰거나 새 링크를 만들 때 지운다 | 없음 |
 | Slack 이벤트 inbox의 이벤트 원문(payload) | PostgreSQL | 처리할 때까지. 처리에 실패한 이벤트는 받은 뒤 7일. 받을 때 버린 이벤트의 원문은 저장하지 않고, 처리하다 버린 이벤트의 원문은 그때 지운다 | 처리를 마치면 slack 역할이 바로, 실패한 이벤트는 7일이 지나면 reconciler가 지운다. 행(이벤트 종류·상태·버린 이유·시도 횟수)은 남는다. migration 0308 전에 처리한 행의 원문은 운영자 명령 `slack-inbound-payloads.ts`가 지운다(업그레이드 문서의 릴리스별 작업) | 없음 |
 | Slack 글과 웹 입력의 입력 접수 줄(`conversation_inputs`) | PostgreSQL | 무기한. Slack 글의 줄은 글의 자리(team, 채널, ts), 주제 안 순번, 요청자, 그 글이 된 turn만 있고 본문은 없다. 웹 입력의 줄은 순번, 요청자, 클라이언트의 메시지 키, 본문의 SHA-256, 본문을 가진 대화 턴 줄을 가리키는 칸을 갖고(본문은 대화 턴 줄에서 읽는다. 지원 창 안의 이전 이미지를 위해 본문 사본도 갖고, 뒤의 릴리스가 지운다. 그 칸이 생기기 전에 받은 줄은 v0.5.0부터 v0.6.2까지의 api가 기동할 때 턴 줄을 받았다), Slack에 비친 뒤에는 그 글의 자리(team, 채널, ts)를 별칭으로 갖는다. Slack 반영을 확인하지 못한 입력은 `slack_mirror`가 `unconfirmed`다(웹 DM에 쓴 사람이 다시 보내면 `pending`으로 돌아간다) | 없음 | 없음 |
-| 판단 버퍼에 담긴 Slack 글(`conversation_inputs`에서 `buffer_expires_at`이 있는 줄) | PostgreSQL | 판단이 끝날 때까지(보통 1분 안). 판단을 받지 못한 엿들은 글은 시간이 지나도 남고, 받은 지 3분이 지나면 따라잡기가 채널 요약에 읽어 넣은 뒤, 또는 남길 것이 없다고 본 뒤 지운다. 버퍼가 `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration))를 넘으면 가장 오래된 글부터 판단 없이 지운다. 판단을 따로 받는 답글은 담긴 지 10분이 지나면 지우되, 에이전트가 참여한 스레드에 사람이 멘션 없이 단 답글은 판단이 끝날 때까지 남는다. 글의 자리, 주제 안 순번, 쓴 사람의 Slack id, 본문을 갖는다. 대화 층 스위치가 `shadow`·`on`인 에이전트의 `free` 채널에서만 생긴다. 글이 Slack에서 지워지거나, 채널이 보관·삭제되거나, 봇이 나가거나, binding이 `off`가 되거나, 에이전트가 보관되면 바로 지운다. 글이 고쳐지면 본문만 바뀐다 | reconciler가 줄째 지운다. [관리자 삭제](#대화-기록의-관리자-삭제)도 대화 단위로 지운다 | 없음 |
+| 판단 버퍼에 담긴 Slack 글(`conversation_inputs`에서 `buffer_expires_at`이 있는 줄) | PostgreSQL | 판단이 끝날 때까지(보통 1분 안). 판단을 받지 못한 엿들은 글은 시간이 지나도 남고, 받은 지 3분이 지나면 따라잡기가 채널 요약에 읽어 넣은 뒤, 또는 남길 것이 없다고 본 뒤 지운다. 버퍼가 `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration))를 넘으면 가장 오래된 글부터 판단 없이 지운다. 판단을 따로 받는 답글은 담긴 지 10분이 지나면 지우되, 에이전트가 참여한 스레드에 사람이 멘션 없이 단 답글은 판단이 끝날 때까지 남는다. 글의 자리, 주제 안 순번, 쓴 사람의 Slack id, 본문을 갖는다. 대화 층 스위치가 `shadow`·`on`인 에이전트의 `free` 채널에서만 생긴다. 글이 Slack에서 지워지면 바로 지우고, 이 글은 세지 않는다. 에이전트가 채널을 듣지 않게 되어도 바로 지운다(채널이 보관·삭제되거나, 봇이 나가거나, binding이 `off`가 되거나, 에이전트가 보관될 때). 이렇게 듣지 않게 되어 판단 없이 지운 글만 채널별로 `judgment_channel_tallies.unlistened_count`에 세고, 지표 `werft_conversation_overheard_unlistened_dropped_total`과 콘솔 판단 표에 보인다(수와 id만, 본문은 남기지 않는다). 글이 고쳐지면 본문만 바뀐다 | reconciler가 줄째 지운다. [관리자 삭제](#대화-기록의-관리자-삭제)도 대화 단위로 지운다 | 없음 |
 | 에이전트가 관여한 Slack 글의 관여 기록(`conversation_engagements`) | PostgreSQL | 무기한. 에이전트, 글의 자리(team, 채널, ts), 종류(멘션·답글·작업에 묶임), 그 글이 든 세션이나 대화 턴만 있고 본문·스레드·링크는 없다 | [관리자 삭제](#대화-기록의-관리자-삭제)가 대화 단위로 지운다 | 없음 |
 | 대화 턴 기록(`conversation_turns`) | PostgreSQL | 무기한. 대화, 주제, 요청자, 결정과 이유, 에이전트가 쓴 답(본문), 출처(Slack 글의 자리와 입력 접수 줄 id. 읽기 도구가 읽은 글도 든다), 릴리스 id, Slack 설치를 갖는다. Slack 글의 본문은 없다(DM도 같다). 에이전트에게 한 요청(멘션·DM·작업 스레드의 글)이 되어 세션에 들어간 글의 본문은 이 줄이 아니라 세션 turn의 입력에 있고, 표의 첫 행처럼 무기한 보관된다. 웹 입력이면 그 입력의 본문을 갖고(종류 `web_input`, 상태 `received`, 결정 없음), 턴 수에는 세지 않는다. 웹 DM에 쓴 글로 돈 턴은 그 글을 쓴 사람을 요청자(종류 `user`)로 남긴다. 운영자 명령으로 돌린 턴은 요청자 종류 `operator`로 남는다. 상한(모델 호출 8회, 도구 호출 12회, 2분)에 닿아 결정 없이 끝난 턴은 어느 상한이었는지와 그 상한을 누가 지켰는지(런타임의 세기 `runner`, 서버의 잠금 `server`)를 갖는다. 결정 없이 끝난 턴은 끝난 까닭(`end_reason`)과 엔진이 준 낱말(`end_detail`, 본문은 아님)도 갖는다 | [관리자 삭제](#대화-기록의-관리자-삭제)가 대화 단위로 지운다(웹 입력의 줄은 남는다) | 없음 |
 | 대화 턴 허가(`conversation_turn_permits`) | PostgreSQL | 턴과 같이. 도는 턴 하나에 한 줄이고, 런타임이 provider 요청마다 보내는 토큰의 hash(토큰 자체는 없다), 요청 하나가 쓸 수 있는 모델·출력 상한·요청 크기, 턴의 계정을 고른 root, 마지막으로 거절된 이유(예산·동시 호출 상한·턴당 호출 수 상한), 읽기 도구의 호출 수(상한을 넘어 거절된 호출까지)와 스레드 읽기 수를 갖는다. 런타임이 턴을 받으면 허가의 기한이 그 lease의 끝으로 줄어든다. 예약은 이 줄이 아니라 요청마다 대화 호출 원장에 따로 잡힌다 | 그 턴이 지워질 때 같이 지워진다 | 없음 |
 | 채널 요약(`channel_summaries`, `channel_summary_lines`, `channel_summary_line_sources`, `channel_summary_versions`) | PostgreSQL | 지금 판은 무기한. 옛 판은 지난 7일 안에 한 번이라도 지금 판이었던 것만 남고, 되돌리기도 그 판으로만 된다. 줄에는 에이전트가 쓴 글과 쓴 에이전트, 출처 줄에는 Slack 글의 자리(team, 채널, ts)·입력 접수 줄 id·화자·읽은 본문의 수정 시각만 있고 Slack 글의 본문은 없다. 입력 접수 줄이 이미 없는 글(예: 에이전트가 참여했던 글)은 자리에서 만든 id와 `unknown` 화자로 남기고, 화자를 짐작하지 않는다. 줄은 M1이 판단 버퍼의 묶음을 판단할 때 함께 낸 한 줄이다(shadow에서도 쓴다). 판단한 글을 40자 넘게 그대로 옮긴 줄은 쓰지 않는다. 줄 글이 모두 4,608바이트(약 1.5k 토큰)를 넘으면, 그 줄을 쓴 에이전트가 판단 모델로 오래된 줄들을 한 줄로 접는다(채널마다 10분에 한 번, 에이전트 팀 예산). 접은 줄의 출처는 접힌 줄들의 출처를 모두 합친 것이고, 접기 전의 판은 이력에 남는다 | reconciler가 7일이 지난 옛 판과 그 판에만 있던 줄을 지운다. 출처 글이 지워지면 slack 역할이 그 줄을 모든 버전에서 지운다. 출처 글이 고쳐지면 고치기 전 본문으로 만든 줄만 지우고, 고친 본문으로 만든 줄은 남긴다. 채널 삭제 이벤트(`channel_deleted`·`group_deleted`)가 오면 그 채널의 요약을 모든 버전과 함께 지운다. 어느 에이전트의 삭제 이벤트든 먼저 온 뒤로는, 그때 진행 중이던 판단도 줄을 쓰지 않는다. 보관과 `channel_not_found`로는 지우지 않는다. [관리자 삭제](#대화-기록의-관리자-삭제)는 그 채널의 요약을 이력째 지운다 | 없음 |
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중이거나 런타임이 쥔 대화 턴 하나에 한 줄. 대기하는 동안 턴의 입력과 문맥을 이 용도로만 파생한 키로 암호화해 봉인한 채 갖고, 런타임이 가져가면(lease) 비운다. 결정은 났는데 효과가 아직 끝나지 않은 턴, 결정 없이 다시 시도할 멘션 턴만 봉인된 입력을 `input_kept_until`까지 남긴다(최대 60분). 턴이 끝난 지 10분이 지나면 `forgotten`이 되어 끝난 모양을 버린다(줄은 남는다) | 비우는 일은 sweep이 한다 | 없음 |
-| Slack 발송 줄(`slack_outbox`) | PostgreSQL | 연결된 턴의 답, 실패·입력 안내, 거절처럼 `slack` 역할이 Slack에 보낼 글의 본문. 보내던 중 lease가 끝난 줄은 `uncertain`이 되어 다시 보내지 않는다. 기간을 두고 지우는 경로가 없다 | 없음 | 없음 |
+| Slack 발송 줄(`slack_outbox`) | PostgreSQL | 연결된 턴의 답, 실패·입력 안내, 거절처럼 `slack` 역할이 Slack에 보낼 글의 본문. 보내던 중 lease가 끝난 줄은 `uncertain`이 되어 다시 보내지 않는다. 기간을 두고 지우는 경로가 없다 | [안 쓰는 세션 정리](#안-쓰는-세션-정리)가 완전히 지운 세션의 줄만 | 없음 |
 | 웹 DM 주제 읽기와 대화 턴 상세의 Slack 글 본문 | api 프로세스 메모리에만 잠깐 둔다(디스크와 DB에는 쓰지 않음) | 읽은 지 30초까지만 답으로 쓴다. 30초가 지나면 답으로 쓰지 않고 Slack에서 다시 읽는다. 앱 revoke나 에이전트 삭제 뒤에도 메모리에 든 본문이 최대 30초 더 보일 수 있다 | 스레드가 1,000개를 넘으면 가장 오래전에 읽은 것부터 메모리에서 버린다. api를 다시 시작해도 사라진다 | 없음 |
 | Slack 글의 삭제·수정 표식(`deleted_sources`, `edited_sources`) | PostgreSQL | 만든 지 70분. 글의 자리(team, 채널, ts), 시각, 표식의 이유(Slack의 삭제 `slack_deleted`, 관리자 삭제 `admin_deleted`)만 있고 본문은 없다. 그 글의 입력 접수 줄이나 관여 기록, 또는 그 글을 출처로 가진 턴·대화 턴·outbox 줄·채널 요약 줄이 있으면 남는다 | reconciler가 지운다 | 없음 |
 | API key, 사용자·구성원·초대·연동 계정 | PostgreSQL | 무기한 | 없음. key 폐기와 연동 해제는 기록만 남긴다 | 없음 |
 | 저장된 비밀값 | PostgreSQL(master key로 암호화) | 무기한 | 사람이 그 연결이나 App을 지울 때만 | 없음 |
-| transcript와 checkpoint 객체 | bucket의 `sessions/<id>/` | pointer와 그 부모 3개, 열린 push 요청이 고정한 revision | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)만 지운다 | Helm `checkpointGc.*`, compose `CHECKPOINT_GC_DRY_RUN` |
-| 보관한 세션 이벤트 | bucket의 `session-archive/` | 무기한 | 없음 | 없음 |
-| 작업 공간 volume | Docker volume, Kubernetes PVC | 멈춘 세션은 24시간, 일시 정지한 세션은 24시간, 작업 규칙이 복구 결정 없이 닫은 세션은 닫을 때 남아 있었다면 닫은 때부터 14일 | scheduler가 회수한다. 멈춘·일시 정지한 세션은 마지막 checkpoint에서 다시 연다. 닫힌 세션은 다시 열리지 않는다 | 콘솔의 실행 한도 "멈춘 세션의 작업 공간"·"일시 정지한 세션의 작업 공간" |
+| transcript와 checkpoint 객체 | bucket의 `sessions/<id>/` | pointer와 그 부모 3개, 열린 push 요청이 고정한 revision | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)가 지운다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)가 완전히 지운 세션의 객체는 purge job이 지운다 | Helm `checkpointGc.*`, compose `CHECKPOINT_GC_DRY_RUN`, 콘솔의 실행 설정 "안 쓰는 세션 정리" |
+| 보관한 세션 이벤트 | bucket의 `session-archive/` | 무기한 | [안 쓰는 세션 정리](#안-쓰는-세션-정리)가 완전히 지운 세션의 것만 purge job이 지운다 | 콘솔의 실행 설정 "안 쓰는 세션 정리" |
+| 작업 공간 volume | Docker volume, Kubernetes PVC | 멈춘 세션은 24시간, 일시 정지한 세션은 24시간, 작업 규칙이 복구 결정 없이 닫은 세션은 닫을 때 남아 있었다면 닫은 때부터 14일 | scheduler가 회수한다. 멈춘·일시 정지한 세션은 마지막 checkpoint에서 다시 연다. 닫힌 세션은 다시 열리지 않는다 | 콘솔의 실행 설정 "멈춘 세션의 작업 공간"·"일시 정지한 세션의 작업 공간" |
 | 프로세스 stdout 로그 | compose json-file, 그 밖은 설치의 log driver | compose 서비스는 컨테이너마다 50 MB 파일 5개. scheduler가 띄운 worker 컨테이너는 Docker daemon 기본값 | 회전 | compose `x-logging`, worker 컨테이너와 그 밖은 Docker daemon·노드·수집기 설정 |
 | 아직 정산되지 않은 provider 호출의 사용량 예약 | PostgreSQL | 사용량 보고가 오면 바로. 과금되지 않았다고 풀린 호출은 7일. 풀리지 않은 호출은 나이로 지우지 않는다 | API와 reconciler | 없음 |
 
 - 내용(프롬프트, 답변, 도구 입출력)이 남는 곳은 turn의 입력 원문, 세션 이벤트, transcript, 보관한 이벤트다. 저장 전 가림은 [로그와 이벤트의 가림](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)에 있다. 입력 원문(`turns.message`)과 transcript는 가리지 않는다. transcript는 세션을 다시 열 때 엔진에 그대로 돌려주는 원본이라, 이벤트에서 가린 값도 transcript에는 남을 수 있다.
 - 풀리지 않은 사용량 예약은 세션 비용 상한 판정에 계속 더해진다. 보고가 유실된 호출의 비용을 놓치지 않기 위해서다. lease가 지나도 보고가 없으면 reconciler가 `Provider exchange reservation expired unsettled` 경고를 한 번 남긴다. 아직 흐르는 호출에도 남을 수 있으므로 경고만으로 비용이 빠졌다고 판단하지 않는다.
 - 트레이스는 기본으로 내보내지 않는다. 켜는 방법은 [트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)에 있다.
+
+## 안 쓰는 세션 정리
+
+설치 설정 `session_cleanup_after_days`가 정한 기간 동안 쓰지 않은 세션을 알리고, 가리고, 완전히 지운다. 기본은 0(꺼짐)이고, 켜면 30~3650일 사이의 정수다. 조직 관리자가 콘솔의 실행 설정 "안 쓰는 세션 정리"나 `PATCH /v1/installation-config`로 바꾼다. 범위 밖의 값은 400으로 거절하고, 바꿀 때마다 receipt `update_installation_config`에 새 값과 앞 값이 남는다.
+
+- **때.** reconciler가 pass마다 기간을 한 번 읽는다. 기간이 차기 7일 전에 세션의 스레드에 한 줄로 알리고(스레드가 없는 세션은 콘솔의 "안 쓰는 세션 정리" 목록으로만), 기간이 차면 세션을 지움 표시한다. 지운 세션은 세션 목록과 에이전트의 읽기 도구에서 가려지고 데이터는 그대로다. 7일 동안 워크스페이스 관리자가 콘솔 목록에서 되살릴 수 있다. 되살리기 기간이 끝나면 열려 있던 세션을 닫고, 그 뒤 purge job이 완전히 지운다.
+- **지우지 않는 세션.** 알린 뒤 스레드에 누가 말을 건 세션은 알림을 풀고 기간을 새로 잰다. 사람의 답을 기다리거나 일이 도는 세션은 지우지 않는다.
+- **완전히 지울 때 지우는 것.** 세션 이벤트, checkpoint 행, transcript와 checkpoint 객체(`sessions/<id>/`), 보관한 세션 이벤트 객체(`session-archive/`), push 요청, Slack 발송 줄. 세션 행과 turn은 상태·시각·id·수·비용만 남긴 뼈대가 된다.
+- **남는 것.** 세션 id, receipt, 도구 호출 기록, 사용량 원장과 비용, PR과 커밋 기록, 대화 기록, 메모리. 완전히 지운 세션마다 receipt `purge_inactive_session` 한 줄이 남는다.
+- **purge job 일정.** Helm은 CronJob `sessionPurge.schedule`(기본 `0 6 * * *`, 날마다)이 돌린다. compose는 `maintenance` 서비스가 주마다 checkpoint GC와 세션 이벤트 보관 뒤에 돌리므로, 되살리기 기간이 끝나고 최대 한 주 뒤에 지운다. 지금 돌리려면 API 컨테이너에서 돌린다.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
+```
+
+- **백업 중에는 돌리지 않는다.** job은 객체를 먼저, 행을 뒤에 지우므로, 그 사이에 뜬 백업에는 객체 없는 행이 든다. compose의 `backup`은 백업하는 동안 `maintenance`를 멈추므로, 손으로 돌릴 때만 백업과 겹치지 않게 한다. Kubernetes는 [Kubernetes 설치](/run-server/self-hosting/backup-and-restore#kubernetes-설치)의 "백업과 세션 완전히 지우기"를 따른다.
+- **설정을 읽지 못하면.** reconciler는 그 pass의 정리를 건너뛰고 키 이름만 적은 경고 한 줄을 남긴다. purge job은 아무것도 지우지 않고 키 이름만 적은 error 줄 하나와 exit 1로 끝나며, 설정을 읽을 수 있는 다음 실행이 같은 세션을 지운다. 이미 지움 표시된 세션은 그 뒤 정리를 꺼도 완전히 지운다.
+- **객체를 지우지 않는 설치.** checkpoint 저장이 `unversioned`이거나 객체 저장소가 `disabled`이면 객체는 그대로 두고 행만 지운다. receipt에 객체를 세지 않았다고 적힌다.
+- **켜기 전에.** api, slack, scheduler, reconciler, maintenance, web과 Helm의 CronJob 모두를 이 설정이 있는 릴리스로 올린 뒤 켠다. 앞선 릴리스의 구성요소는 지운 세션을 가리지 않고 보통 세션으로 다룬다.
 
 ## 대화 기록의 관리자 삭제
 
@@ -248,7 +267,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-reco
 
 ## 끝을 모르는 예산 예약 풀기
 
-lease(5분) 안에 사용량 보고가 없어 끝을 모르는 호출(`unknown_at`)의 예약은 늦은 보고가 올 때까지 계정에 묶인다. 쌓여서 계정이 막히거나 설치의 대화 칸이 차면 운영자가 이 명령으로 본 뒤 푼다. API route는 없다. API 컨테이너에서 명령을 돌릴 수 있는 운영자가 조직 관리자(admin)를 `--by`로 대고 돌린다. 세션의 호출과 대화 호출(대화 턴의 호출 포함)을 같은 명령으로 다룬다.
+lease(5분) 안에 사용량 보고가 없어 끝을 모르는 호출(`unknown_at`)의 예약은 늦은 보고가 올 때까지 계정에 묶인다. 쌓여서 계정이 막히거나 그 스레드의 턴이 기다리면 운영자가 이 명령으로 본 뒤 푼다. API route는 없다. API 컨테이너에서 명령을 돌릴 수 있는 운영자가 조직 관리자(admin)를 `--by`로 대고 돌린다. 세션의 호출과 대화 호출(대화 턴의 호출 포함)을 같은 명령으로 다룬다.
 
 끝난 턴의 예약은 reconciler가 스스로 정산한다. 세 조건이 모두 맞아야 한다: 턴이 끝났다(세션 턴은 `cancelled`·`failed`, 대화 턴은 `decided`·`no_decision`·`voided_by_delete`), 호출의 lease가 지났다, 호출을 연 뒤 provider 호출 최대 시간(1시간)이 지났다. 세션 호출은 자기 턴을 적지 않으므로, 그 attempt에 끝나지 않았거나 결과를 모르는(`outcome_unknown`) 턴이 있으면 기다리고, 호출을 연 시각 앞뒤 5분 안에 걸친 그 attempt의 턴이 모두 `cancelled`·`failed`여야 한다. 풀어 주지 않고 묶인 만큼을 쓴 것으로 확정해 `resolution: "estimated"`로 적는다. 그 밖의 줄(결정을 기다리는 `outcome_unknown` 턴, 턴이 없는 판단·요약 호출)은 이 명령으로 푼다.
 
@@ -262,7 +281,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 - **`list`.** 끝을 모르는 예약을 가장 많이 묶은 계정과 모든 계정의 합계를 reconciler 로그(`Budget reservations of unknown end held`·`... reported`)와 같은 이름과 같은 수로 낸다(`accounts`의 `unknown_count`·`held_cost_usd`·`held_tokens`, `total`). `lines`는 예약 하나씩이고 표시가 오래된 것부터다: 호출 id(`call_id`), 종류(`call_kind`: `session`·`conversation`, 두 원장 어디에도 줄이 없으면 `unlinked`), 계정과 그 달, 묶인 금액, 세션 id나 에이전트·대화 턴 id. `--account`로 한 계정의 줄만 보고, `--limit`(기본 100, 최대 1000)으로 수를 정한다. 아무것도 쓰지 않는다.
 - **`resolve`.** `--call`(여러 번 줄 수 있다)로 고른 예약을 풀거나, `--account`로 그 계정의 오래된 것부터 `--limit`개(기본·최대 100)를 푼다. 한 번에 100개까지이고, 더 있으면 다시 돌린다. 예약마다 따로 커밋한다.
   - 기본은 묶인 만큼을 쓴 것으로 확정한다(`resolution: "spent"`). 끝을 모르는 호출을 덜 매기지 않기 위해서다. `--refund`는 0으로 돌려주고(`refunded`) `--reason`이 있어야 한다. 사유 없는 `--refund`는 종료 코드 2로 거절하고 아무것도 바꾸지 않는다.
-  - 어느 쪽이든 계정의 예약에서 빠지고, 그 호출은 진행 중으로 세지 않는다: 대화 호출은 상태가 `resolved`가 되어 동시 호출 상한과 대화 칸에서 빠지고, 세션 호출은 원장 줄이 해제된다. 그 계정은 바로 새 호출을 받고, 칸을 기다리던 turn과 판단은 칸이 났다는 알림을 바로 받는다. reconciler가 추정으로 정산한 대화 호출도 같다.
+  - 어느 쪽이든 계정의 예약에서 빠지고, 그 호출은 진행 중으로 세지 않는다: 대화 호출은 상태가 `resolved`가 되어 동시 호출 상한과 그 스레드의 호출 자리에서 빠지고, 세션 호출은 원장 줄이 해제된다. 그 계정은 바로 새 호출을 받고, 그 스레드의 자리를 기다리던 turn과 판단은 자리가 났다는 알림을 바로 받는다. reconciler가 추정으로 정산한 대화 호출도 같다.
   - 끝을 모르는 예약이 아닌 줄(이미 정산됐거나 lease가 다시 갱신된 줄)은 `not_unknown`으로 남기고 건드리지 않는다. 없는 id는 `not_found`다.
   - `--dry-run`은 풀 줄과 금액(`would_resolve`)만 내고 아무것도 쓰지 않는다.
 - **`--by`.** 고른 예약이 속한 모든 워크스페이스에서 비활성화되지 않은 admin의 주소다. 하나라도 아니면 아무것도 쓰지 않고 `not_admin`(종료 코드 4)으로 끝난다. 도는 사이 역할을 잃으면 그 자리에서 멈추고 `stopped_at`에 멈춘 호출 id를 낸다(종료 코드 4).
@@ -274,7 +293,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 
 오래 쉰 세션의 이벤트 행을 checkpoint bucket으로 옮기는 주간 job이다. 이벤트 말고는 어떤 행도 바꾸지 않고, API는 옮긴 뒤에도 같은 응답을 준다.
 
-- **설정.** admin이 콘솔의 설정 > 워크스페이스 > 실행 한도 "세션 기록 보관"에서 정한다. 쉰 기간은 기본 180일이고, 0이면 끄며, 그 밖에는 30~3650일이다. 할 일은 "세기만 함"(기본)과 "실제로 옮김" 가운데 고른다. "세기만 함"이면 옮길 세션·이벤트·바이트 수만 로그(`Session archive completed`)에 남긴다.
+- **설정.** admin이 콘솔의 설정 > 워크스페이스 > 실행 설정 "세션 기록 보관"에서 정한다. 쉰 기간은 기본 180일이고, 0이면 끄며, 그 밖에는 30~3650일이다. 할 일은 "세기만 함"(기본)과 "실제로 옮김" 가운데 고른다. "세기만 함"이면 옮길 세션·이벤트·바이트 수만 로그(`Session archive completed`)에 남긴다.
 - **대상.** 마지막 활동이 쉰 기간보다 오래된 세션이다. 도는 turn, 답을 기다리는 승인·질문, 열린 push 요청이 있는 세션은 건너뛴다. 옮기는 사이에 세션이 다시 움직이면 그 세션은 그대로 둔다.
 - **쓰는 방식.** 이벤트 1000개 또는 8 MiB마다 `session-archive/<session id>/` 아래 JSONL.gz object 하나를 create-only로 쓰고, legal hold를 걸고, 다시 읽어 대조한 뒤에만 DB 행을 지운다. `locked` 보호 모드에서만 돈다. worker는 이 key를 읽지도 쓰지도 못한다.
 - **읽기.** 이벤트 목록 API, SSE와 `Last-Event-ID`, 세션 목록의 마지막 이벤트 시각이 보관된 범위를 그대로 반영한다. API가 object를 읽으므로 보관된 세션은 API에 checkpoint object store가 설정돼 있어야 읽힌다.

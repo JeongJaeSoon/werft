@@ -29,7 +29,7 @@ Preconditions:
 
 - **준비.** `curl -sS "$API/readyz"` → 위 JSON.
 - **문서.** `curl -sS -o "$EVIDENCE/docs.html" -w '%{http_code} %{content_type}\n' "$API/docs"` → `200 text/html; charset=utf-8`.
-- **상한.** `ap_as owner; ap_web GET /v1/limits` → `200`, `scope: "installation"`, `limits.execution_slot_limit` 등. member cookie나 `ap_get`(key)은 `403 FORBIDDEN`. member cookie로 `GET /v1/limits?scope=me` → `200`, `scope: "me"`, `limits`에 `queued_input_limit_per_session`·`max_turn_seconds`·`session_cost_limit_usd`·`session_token_limit` 넷만 있고 `usage`가 없다.
+- **상한.** `ap_as owner; ap_web GET /v1/limits` → `200`, `scope: "installation"`, `limits.execution_slot_limit` 등. member cookie나 `ap_get`(key)은 `403 FORBIDDEN`. member cookie로 `GET /v1/limits?scope=me` → `200`, `scope: "me"`, `limits`에 `max_turn_seconds`·`session_cost_limit_usd`·`session_token_limit` 셋만 있고 `usage`가 없다.
 - **기간 합계.** `ap_get "/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)"` → `200`, 개인 key는 발급한 사람이 웹·개인 key로 시작한 세션을 합산한다. 발급자가 없는 key는 자기 key가 시작한 세션만 합산한다. member cookie로 `scope=me`는 그 사람의 세션(개인 key로 만든 것 포함), `scope=installation`은 admin만 `200`이고 나머지는 `403`.
 - **사용량.** `ap_get "/v1/sessions/$SID/usage"` → `200`.
 - **브라우저 확인**이 필요하면 Orca의 `orca tab`으로 `$API/docs`를 연다(작업 전 브라우저 잠금이 있으면 잡고, 끝나면 푼다).

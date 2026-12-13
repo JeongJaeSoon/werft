@@ -38,7 +38,7 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
-import { createEgressAuthorizer } from "../apps/control-host/src/api/egress-authorizer.ts";
+import { createEgressAuthorizer } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import { main } from "../apps/control-host/src/scheduler/main.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
@@ -242,7 +242,6 @@ integration(
         },
       });
       const app = createApiApp({
-        authMode: "api-key",
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(router, gateway),
       });
@@ -285,10 +284,7 @@ integration(
       const accepted = await createPostgresSessionUnitOfWork(
         db,
       ).acceptInputAtomic({
-        limits: {
-          queuedInputLimitPerSession: 20,
-          storageLimitBytes: 1073741824,
-        },
+        limits: { storageLimitBytes: 1073741824 },
         // The session's workspace: its release is one of that workspace's.
         principal: { ownerId: TEST_OWNER },
         idempotencyKey: crypto.randomUUID(),

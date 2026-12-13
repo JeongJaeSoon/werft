@@ -154,9 +154,13 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     watchMs: number;
   } | null = null;
   let wakeDatabaseUrl: string | undefined;
+  let startupWarnings: string[] = [];
   // The passes would refuse a bad setting one by one; refuse it here, once.
   if (role === "scheduler") {
-    const { schedulerConfigFromEnv } = await import("./scheduler/config.ts");
+    const { schedulerConfigFromEnv, schedulerEnvWarnings } = await import(
+      "./scheduler/config.ts"
+    );
+    startupWarnings = schedulerEnvWarnings(process.env);
     const { QUOTA_PREFLIGHT_MARKER_ENV } = await import(
       "./scheduler/quota-preflight.ts"
     );
@@ -190,6 +194,7 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   }
   const logger = createLogger({ level });
   // Once per loop, not per pass: the settings do not change under it.
+  for (const warning of startupWarnings) logger.warn(warning, {});
   if (everyImageRetracted) {
     logger.error(
       "Every worker image in WORKER_IMAGES is retracted: no session launches until an unretracted image is listed; sessions with a checkpoint stop as runtime_retired",

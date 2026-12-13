@@ -59,11 +59,6 @@ function harness(
         werftBotUserIds: [],
       }),
     },
-    botTurns: {
-      reset: () => Promise.resolve(),
-      release: () => Promise.resolve(),
-      claim: () => Promise.resolve({ outcome: "counted" as const }),
-    },
     buffer: {
       place: () =>
         Promise.resolve({

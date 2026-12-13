@@ -30,8 +30,6 @@ export type InstallationLimits = {
  * next decision, not one under way.
  */
 export type SessionLimits = {
-  /** Read by nothing: a session queues every input it is given. */
-  queuedInputLimitPerSession?: number;
   /**
    * Retained content the installation may hold, in bytes. What counts is
    * listed at `STORAGE_ACCOUNTED_CONTENT`; the next input past it answers 413.
@@ -69,7 +67,7 @@ export class InstallationConfigUnavailableError extends Error {
     super(
       key === null
         ? "the installation settings could not be read"
-        : `${key} has no value this release accepts; save it in Settings > Workspace > Execution limits`,
+        : `${key} has no value this release accepts; save it in Settings > Workspace > Execution settings`,
     );
   }
 }
@@ -143,6 +141,13 @@ export type SessionSpend = { costUsd: number; providerTokens: number };
 
 /** The limits a session's spend is held to. */
 export type SessionBudget = { costUsd: number; tokens: number | null };
+
+/**
+ * A session that counts no cost pauses between turns each time its provider
+ * tokens grow by this much past where it last paused for them. A constant,
+ * not a setting: the session's token limit, when one is set, comes first.
+ */
+export const UNMETERED_PAUSE_EVERY_TOKENS = 10_000_000;
 
 export function sessionBudgetOf(
   limits: Pick<SessionLimits, "sessionCostLimitUsd" | "sessionTokenLimit">,

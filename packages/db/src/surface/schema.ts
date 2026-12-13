@@ -165,8 +165,9 @@ export const slackInstallations = pgTable(
   ],
 );
 
-// Bot-started turns in one Slack thread since a person last wrote there,
-// whichever of the workspace's agents ran them. Time never resets it.
+// Read and written by this release nowhere: an earlier release in the
+// support window still counts a thread's bot-started turns here. Dropped
+// once no supported release does.
 export const slackThreadBotTurns = pgTable(
   "slack_thread_bot_turns",
   {
@@ -428,6 +429,12 @@ export const slackInboundEvents = pgTable(
     stopWord: boolean("stop_word"),
     /** The next_attempt_at of a wait for a By The Way turn's end. */
     answerWaitUntil: timestamp("answer_wait_until", { withTimezone: true }),
+    /**
+     * The traceparent of the request that delivered the event, carried as
+     * text to the session turn it becomes so the turn's trace links back to
+     * it. Null without a request span, and on rows an older image wrote.
+     */
+    traceContext: text("trace_context"),
   },
   (table) => [
     // Per app: the event_id two apps of one team receive for one message is

@@ -72,7 +72,6 @@ export function actorFor(
     caller,
     principal: unscoped,
     ownerId,
-    verified: true,
     toolCallRequestId: requestId,
   };
 }

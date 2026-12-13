@@ -11,6 +11,7 @@ import {
   type JudgmentReviewItem,
   type JudgmentTallyRow,
   type TaskProposalTallyRow,
+  type UnlistenedTallyRow,
 } from "./judgment-review.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000011";
@@ -67,6 +68,7 @@ function service(options: {
   allow?: boolean;
   proposals?: TaskProposalTallyRow[];
   proposal?: JudgmentReviewItem["proposal"];
+  unlistened?: UnlistenedTallyRow[];
 }) {
   const listed: string[][] = [];
   const reasons: (string | undefined)[] = [];
@@ -85,6 +87,7 @@ function service(options: {
     store: {
       now: async () => NOW,
       tallies: async () => options.tallies,
+      unlistenedTallies: async () => options.unlistened ?? [],
       recent: async (input) => {
         listed.push(input.channels.map((channel) => channel.channelId));
         reasons.push(input.reason);
@@ -135,6 +138,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
           { reason: "human_conversation", count: 2 },
           { reason: "rate_limited", count: 1 },
         ],
+        unlistened_dropped: 0,
       },
     ]);
     // A link and codes only: no text of any message.
@@ -157,6 +161,52 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     expect(read.proposals).toEqual({ count: 0, results: [] });
   });
 
+  test("posts dropped as listening stopped join their channel's row, and a channel with no judgment in the window gets a row of its own", async () => {
+    const { review, listed } = service({
+      tallies: [tally("C0PUBLIC", "public_channel", { count: 2 })],
+      unlistened: [
+        {
+          teamId: TEAM,
+          channelId: "C0PUBLIC",
+          channelKind: "public_channel",
+          m1JudgmentsPerHour: 12,
+          count: 4,
+        },
+        {
+          teamId: TEAM,
+          channelId: "C0QUIET",
+          channelKind: null,
+          m1JudgmentsPerHour: null,
+          count: 3,
+        },
+      ],
+    });
+    const read = await review.getSlackJudgments(person, AGENT);
+    expect(read.channels).toEqual([
+      {
+        slack_team_id: TEAM,
+        channel_id: "C0PUBLIC",
+        channel_kind: "public_channel",
+        m1_judgments_per_hour: 12,
+        judgments: 2,
+        speak: 0,
+        reasons: [{ reason: "human_conversation", count: 2 }],
+        unlistened_dropped: 4,
+      },
+      {
+        slack_team_id: TEAM,
+        channel_id: "C0QUIET",
+        channel_kind: null,
+        m1_judgments_per_hour: null,
+        judgments: 0,
+        speak: 0,
+        reasons: [],
+        unlistened_dropped: 3,
+      },
+    ]);
+    expect(listed).toEqual([["C0PUBLIC", "C0QUIET"]]);
+  });
+
   test("a proposing judgment carries its proposal and result; the window's proposals are counted by result, most first", async () => {
     const { review, proposalReads } = service({
       tallies: [tally("C0PUBLIC", "public_channel")],
@@ -164,14 +214,46 @@ describe("who sees M1's shadow records (a1/S3)", () => {
         effect: "proposed",
         state: "started",
         taskClosedReason: "failed",
+        unanswered: false,
       },
       proposals: [
-        { state: "open", taskClosedReason: null, count: 1 },
-        { state: "started", taskClosedReason: null, count: 1 },
-        { state: "started", taskClosedReason: "completed", count: 2 },
-        { state: "started", taskClosedReason: "abandoned", count: 1 },
-        { state: "expired", taskClosedReason: null, count: 2 },
-        { state: "withdrawn", taskClosedReason: null, count: 1 },
+        { state: "open", taskClosedReason: null, unanswered: true, count: 1 },
+        {
+          state: "started",
+          taskClosedReason: null,
+          unanswered: false,
+          count: 1,
+        },
+        {
+          state: "started",
+          taskClosedReason: "completed",
+          unanswered: false,
+          count: 2,
+        },
+        {
+          state: "started",
+          taskClosedReason: "abandoned",
+          unanswered: false,
+          count: 1,
+        },
+        {
+          state: "expired",
+          taskClosedReason: null,
+          unanswered: false,
+          count: 2,
+        },
+        {
+          state: "expired",
+          taskClosedReason: null,
+          unanswered: true,
+          count: 1,
+        },
+        {
+          state: "withdrawn",
+          taskClosedReason: null,
+          unanswered: true,
+          count: 1,
+        },
       ],
     });
     const read = await review.getSlackJudgments(person, AGENT);
@@ -179,11 +261,12 @@ describe("who sees M1's shadow records (a1/S3)", () => {
       { effect: "proposed", state: "started", result: "failed" },
     ]);
     expect(read.proposals).toEqual({
-      count: 8,
+      count: 9,
       results: [
         { result: "started", count: 2 },
         { result: "expired", count: 2 },
         { result: "completed", count: 2 },
+        { result: "ignored", count: 1 },
       ],
     });
     expect(proposalReads).toEqual([
@@ -199,10 +282,30 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     const { review } = service({
       tallies: [tally("C0PUBLIC", "public_channel")],
       proposals: [
-        { state: "started", taskClosedReason: "failed", count: 1 },
-        { state: "expired", taskClosedReason: null, count: 5 },
-        { state: "started", taskClosedReason: "completed", count: 3 },
-        { state: "started", taskClosedReason: null, count: 2 },
+        {
+          state: "started",
+          taskClosedReason: "failed",
+          unanswered: false,
+          count: 1,
+        },
+        {
+          state: "expired",
+          taskClosedReason: null,
+          unanswered: false,
+          count: 5,
+        },
+        {
+          state: "started",
+          taskClosedReason: "completed",
+          unanswered: false,
+          count: 3,
+        },
+        {
+          state: "started",
+          taskClosedReason: null,
+          unanswered: false,
+          count: 2,
+        },
       ],
     });
     const read = await review.getSlackJudgments(person, AGENT);
@@ -305,7 +408,9 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     const { review, listed, proposalReads } = service({
       tallies: [tally("C0PUBLIC", "public_channel")],
       allow: false,
-      proposals: [{ state: "open", taskClosedReason: null, count: 1 }],
+      proposals: [
+        { state: "open", taskClosedReason: null, unanswered: true, count: 1 },
+      ],
     });
     const refused = await review
       .getSlackJudgments(person, AGENT)

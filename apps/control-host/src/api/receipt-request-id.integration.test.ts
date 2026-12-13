@@ -69,7 +69,6 @@ integration("a receipt names the request that wrote it", () => {
     });
     const inviteStore = createPostgresInviteStore(db);
     app = createApiApp({
-      authMode: "api-key",
       keyStore: new DatabaseApiKeyStore(db),
       identity,
       authorization,

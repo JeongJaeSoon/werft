@@ -30,7 +30,7 @@ import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { sourceDeletedTransition } from "./source-deletion.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const TEAM = "T0DEL";
 const CHANNEL = "C0DEL";
 const A = "1792800000.000100";

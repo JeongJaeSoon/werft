@@ -178,6 +178,11 @@ integration("invite store on PostgreSQL", () => {
     expect(result.invite.status).toBe("pending");
     const written = await receipt(receiptId);
     expect(written?.operation).toBe("invite_member");
+    expect(written?.status).toBe("succeeded");
+    expect(written?.targetRef).toEqual({
+      resource: { kind: "invite", id: result.invite.id },
+      workspace_id: ws,
+    });
     expect(JSON.stringify(written?.actor)).toContain(owner);
   });
 
@@ -271,9 +276,12 @@ integration("invite store on PostgreSQL", () => {
   test("a new address gets an account, a membership, a session and a receipt, once", async () => {
     const ws = await workspace();
     const owner = await member(ws, "admin");
-    const { token } = await issue(acting(ws, owner), "fresh@example.invalid", {
-      role: "admin",
-    });
+    const { token, result: issued } = await issue(
+      acting(ws, owner),
+      "fresh@example.invalid",
+      { role: "admin" },
+    );
+    if (issued.outcome !== "created") throw new Error(issued.outcome);
     expect(await store.peekInvite(hashOf(token))).toEqual({
       outcome: "pending",
       email: "fresh@example.invalid",
@@ -309,6 +317,11 @@ integration("invite store on PostgreSQL", () => {
     expect(methods.map((m) => m.kind)).toEqual(["password"]);
     const written = await receipt(input.receiptId);
     expect(written?.operation).toBe("accept_invite");
+    expect(written?.status).toBe("succeeded");
+    expect(written?.targetRef).toEqual({
+      resource: { kind: "invite", id: issued.invite.id },
+      workspace_id: ws,
+    });
     expect(JSON.stringify(written?.actor)).toContain(input.account.userId);
     expect(await store.acceptInvite(newAccount(token))).toEqual({
       outcome: "used",

@@ -340,6 +340,39 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
     },
     {
+      name: "conversation_turns_waiting",
+      type: "gauge",
+      help: "Conversation turns queued for the conversation runtime and not yet taken, by priority class: called (a person called the agent), engaged (a reply in a thread it took part in), overheard (channel posts nobody addressed to it).",
+      samples: snapshot.conversationTurns.map((row) => ({
+        labels: { class: row.class },
+        value: row.waiting,
+      })),
+    },
+    {
+      name: "conversation_turns_oldest_wait_seconds",
+      type: "gauge",
+      help: "How long the longest-waiting turn of conversation_turns_waiting has waited since its try was queued, by priority class; 0 when none waits.",
+      samples: snapshot.conversationTurns.map((row) => ({
+        labels: { class: row.class },
+        value: row.oldestWaitSeconds,
+      })),
+    },
+    {
+      name: "conversation_turns_running",
+      type: "gauge",
+      help: "Conversation turns the conversation runtime is running now, by priority class.",
+      samples: snapshot.conversationTurns.map((row) => ({
+        labels: { class: row.class },
+        value: row.running,
+      })),
+    },
+    {
+      name: "conversation_overheard_unlistened_dropped_total",
+      type: "counter",
+      help: "Overheard channel posts removed from the judgment buffer before any judgment read them, because the agent stopped listening to the channel.",
+      samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
+    },
+    {
       name: "input_queue_oldest_age_seconds",
       type: "gauge",
       help: "Age of the oldest visible input no worker has claimed, 0 when there is none.",

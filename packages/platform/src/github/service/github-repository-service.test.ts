@@ -5,6 +5,7 @@ import {
   type RepositoryCeiling,
   repositoryRefOf,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
   callerFor,
@@ -986,4 +987,121 @@ describe("several Apps of one role", () => {
       ["reviewer-row", false],
     ]);
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const serviceAnswering = (result: Record<string, unknown>) =>
+    createGitHubRepositoryService({
+      authorization: createAuthorizationPolicy({}),
+      store: {
+        async listActive() {
+          return [ROW];
+        },
+        setBranch: async () => result as never,
+      } as Partial<CatalogRepositoryStore> as CatalogRepositoryStore,
+      apps: twoAuthors,
+      pins: { ...memoryPins(), set: async () => result as never },
+      directory: {
+        async installations() {
+          return [installation(INSTALLATION)];
+        },
+        ...byApp,
+      } as GitHubAppDirectory,
+      agents: {
+        async get() {
+          return { active_release: null } as unknown as AgentDetail;
+        },
+      },
+      repositoryCeiling: async () => ceilingHeld,
+      changed: async () => {},
+      newId: () => RECEIPT,
+    });
+  const RUN = {
+    branch: (s: ReturnType<typeof serviceAnswering>) =>
+      s.setBranch(caller, WORKSPACE, ROW.id, async () => ({
+        branch: "trunk",
+        version: 1,
+      })),
+    pin: (s: ReturnType<typeof serviceAnswering>) =>
+      s.setPin(caller, WORKSPACE, ROW.id, "author", async () => ({
+        connection_id: "author-b",
+      })),
+  };
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+
+  const ROWS: [keyof typeof RUN, Record<string, unknown>, unknown][] = [
+    ["branch", { outcome: "stored", repository: ROW }, RECEIPT],
+    [
+      "branch",
+      { outcome: "revision_conflict" },
+      error(
+        "REVISION_CONFLICT",
+        "The repository changed since it was read; read it again",
+        409,
+      ),
+    ],
+    ["branch", { outcome: "not_found" }, NOT_FOUND],
+    ["branch", { outcome: "actor_inactive" }, INACTIVE],
+    // The pin's own refusal is not the branch's: it falls where every other kind does.
+    ["branch", { outcome: "role_mismatch" }, INACTIVE],
+    ["pin", { outcome: "stored", before: null, changed: true }, RECEIPT],
+    ["pin", { outcome: "stored", before: "author-b", changed: false }, null],
+    ["pin", { outcome: "not_found" }, NOT_FOUND],
+    [
+      "pin",
+      { outcome: "role_mismatch" },
+      error("BAD_REQUEST", "That connection is not a author GitHub App", 400, {
+        reason_code: "role_mismatch",
+      }),
+    ],
+    // A kind no write answers, or a name every object inherits: each
+    // method's own last word.
+    ...(
+      [
+        ["branch", INACTIVE],
+        ["pin", NOT_FOUND],
+      ] as const
+    ).flatMap(
+      ([method, last]): [
+        keyof typeof RUN,
+        Record<string, unknown>,
+        unknown,
+      ][] =>
+        ["somewhere_else", "toString", "constructor", "__proto__"].map(
+          (outcome) => [method, { outcome }, last],
+        ),
+    ),
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}${result.changed === false ? " (unchanged)" : ""}`, async () => {
+      let seen: unknown;
+      try {
+        seen = (await RUN[method](serviceAnswering(result))).receipt_id;
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });

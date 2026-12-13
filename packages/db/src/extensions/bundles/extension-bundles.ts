@@ -361,31 +361,6 @@ async function managerCheck(
   return roles.includes(role) ? { userId, another } : "outranked";
 }
 
-async function writeReceipt(
-  tx: Database,
-  principal: Principal,
-  input: {
-    id: string;
-    operation:
-      | "register_extension"
-      | "approve_extension"
-      | "attach_extension"
-      | "detach_extension"
-      | "archive_extension"
-      | "revert_extension";
-    target: { kind: "extension_bundle" | "agent" | "skill"; id: string };
-    result: Record<string, unknown>;
-  },
-) {
-  await writeSucceededReceipt(tx, principal, {
-    id: input.id,
-    operation: input.operation,
-    resource: input.target,
-    workspaceId: principal.ownerId,
-    result: input.result,
-  });
-}
-
 /**
  * A version of a registered repository's skill. Content the gate passed is
  * written waiting, the pass kept with it, until a manager approves it (the
@@ -598,10 +573,11 @@ async function registerRepositoryVersion(
     const before = await currentOf(tx, workspaceId, name);
     await makeCurrent(tx, workspaceId, name, row.id);
     const superseded = await supersedeOthers(tx, workspaceId, name, row.id);
-    await writeReceipt(tx, input.principal, {
+    await writeSucceededReceipt(tx, input.principal, {
       id: randomUUID(),
       operation: "approve_extension",
-      target: { kind: "extension_bundle", id: row.id },
+      resource: { kind: "extension_bundle", id: row.id },
+      workspaceId: input.principal.ownerId,
       result: {
         digest: row.digest,
         from: "approved",
@@ -729,10 +705,11 @@ async function registerRepositoryVersion(
     })
     .returning();
   if (!inserted) throw new Error("extension bundle vanished in its tx");
-  await writeReceipt(tx, input.principal, {
+  await writeSucceededReceipt(tx, input.principal, {
     id: input.receiptId,
     operation: "register_extension",
-    target: { kind: "extension_bundle", id: inserted.id },
+    resource: { kind: "extension_bundle", id: inserted.id },
+    workspaceId: input.principal.ownerId,
     result: {
       name: inserted.name,
       digest: inserted.digest,
@@ -819,10 +796,11 @@ async function approveRepositoryVersion(
     row.name,
     row.id,
   );
-  await writeReceipt(tx, input.principal, {
+  await writeSucceededReceipt(tx, input.principal, {
     id: input.receiptId,
     operation: "approve_extension",
-    target: { kind: "extension_bundle", id: row.id },
+    resource: { kind: "extension_bundle", id: row.id },
+    workspaceId: input.principal.ownerId,
     result: {
       digest: row.digest,
       from: row.review,
@@ -1111,10 +1089,11 @@ export function createPostgresExtensionBundleStore(
           if (!existing) throw new Error("extension bundle vanished in its tx");
           return { outcome: "already_registered", bundle: bundleOf(existing) };
         }
-        await writeReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
           operation: "register_extension",
-          target: { kind: "extension_bundle", id: inserted.id },
+          resource: { kind: "extension_bundle", id: inserted.id },
+          workspaceId: input.principal.ownerId,
           result: {
             name: inserted.name,
             digest: inserted.digest,
@@ -1172,10 +1151,11 @@ export function createPostgresExtensionBundleStore(
           to.version as number,
           actor.userId,
         );
-        await writeReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
           operation: "revert_extension",
-          target: { kind: "extension_bundle", id: to.id },
+          resource: { kind: "extension_bundle", id: to.id },
+          workspaceId: input.principal.ownerId,
           result: {
             name: input.name,
             from: { id: from.id, version: from.version, digest: from.digest },
@@ -1262,10 +1242,11 @@ export function createPostgresExtensionBundleStore(
                 actor.userId,
               )
             : [];
-        await writeReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
           operation: "approve_extension",
-          target: { kind: "extension_bundle", id: row.id },
+          resource: { kind: "extension_bundle", id: row.id },
+          workspaceId: input.principal.ownerId,
           result: {
             digest: row.digest,
             from: row.review,
@@ -1447,16 +1428,17 @@ export function createPostgresExtensionBundleStore(
             .returning({ id: extensionAttachments.id });
           if (removed.length === 0) return { outcome: "not_attached" };
         }
-        await writeReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
           operation:
             input.kind === "attach" ? "attach_extension" : "detach_extension",
-          target:
+          resource:
             agentId !== null
               ? { kind: "agent", id: agentId }
               : follow
                 ? { kind: "skill", id: bundle.name }
                 : { kind: "extension_bundle", id: bundle.id },
+          workspaceId: input.principal.ownerId,
           result: follow
             ? {
                 name: bundle.name,
@@ -1505,10 +1487,11 @@ export function createPostgresExtensionBundleStore(
           .where(eq(extensionBundles.id, row.id))
           .returning();
         if (!updated) throw new Error("extension bundle vanished in its tx");
-        await writeReceipt(tx, input.principal, {
+        await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
           operation: "archive_extension",
-          target: { kind: "extension_bundle", id: row.id },
+          resource: { kind: "extension_bundle", id: row.id },
+          workspaceId: input.principal.ownerId,
           result: {
             name: row.name,
             digest: row.digest,

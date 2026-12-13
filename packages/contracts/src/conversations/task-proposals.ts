@@ -51,10 +51,8 @@ export const TASK_PROPOSAL_START_RESULT_VALUES = [
 export type TaskProposalStartResult =
   (typeof TASK_PROPOSAL_START_RESULT_VALUES)[number];
 
-/** The results the console can name; nothing records `ignored` yet. */
-export const taskProposalResultSchema = z
-  .enum(TASK_PROPOSAL_OUTCOME_VALUES)
-  .exclude(["ignored"]);
+/** The results the console can name. */
+export const taskProposalResultSchema = z.enum(TASK_PROPOSAL_OUTCOME_VALUES);
 
 /**
  * A turn's proposal as the console shows it. `effect` is null until the

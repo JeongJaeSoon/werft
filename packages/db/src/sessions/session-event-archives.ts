@@ -4,6 +4,7 @@ import {
   OPEN_PUSH_REQUEST_STATES,
   WAITING_PUSH_INTENT_STATUSES,
 } from "@werft-ai/contracts";
+import { SESSION_ARCHIVE_PREFIX } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -12,6 +13,7 @@ import {
   pendingRequests,
   pushIntents,
   pushRequests,
+  sessionCleanups,
   sessionEventArchives,
   sessions,
   toolCallProgress,
@@ -33,7 +35,7 @@ import { UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
  * in the transaction that records the chunk. Nothing here deletes an object.
  */
 
-export const SESSION_ARCHIVE_PREFIX = "session-archive/";
+export { SESSION_ARCHIVE_PREFIX };
 export const ARCHIVE_CHUNK_EVENTS = 1000;
 const ARCHIVE_CHUNK_BYTES = 8 * 1024 * 1024;
 
@@ -256,8 +258,10 @@ async function projectedThrough(db: Database): Promise<number> {
 }
 
 /**
- * Nothing running or waiting on anyone in the session, and the projections
- * have passed every event it has.
+ * Nothing running or waiting on anyone in the session, the projections have
+ * passed every event it has, and it is not deleted as long unused: its purge
+ * lists the session's objects once, and a chunk written after that would
+ * outlive it. The restore days between the two outlast any chunk in flight.
  */
 function settled(sessionId: SQL, cap: number): SQL {
   const openPush = sql.join(
@@ -273,7 +277,9 @@ function settled(sessionId: SQL, cap: number): SQL {
     AND NOT EXISTS (SELECT 1 FROM ${pushIntents} i
       WHERE i.session_id = ${sessionId} AND i.status IN (${sqlLiterals(WAITING_PUSH_INTENT_STATUSES)}))
     AND NOT EXISTS (SELECT 1 FROM ${events} e
-      WHERE e.session_id = ${sessionId} AND e.id > ${cap})`;
+      WHERE e.session_id = ${sessionId} AND e.id > ${cap})
+    AND NOT EXISTS (SELECT 1 FROM ${sessionCleanups} c
+      WHERE c.session_id = ${sessionId} AND c.state IN ('deleted', 'purging'))`;
 }
 
 /**

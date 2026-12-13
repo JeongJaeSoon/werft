@@ -1186,9 +1186,9 @@ describe.skipIf(env === null)("D2 gate", () => {
         checkpoints.length === 0,
     });
 
-    // A worker killed outright leaves no word that it gave its lease up, so
-    // nobody can say what its turn did: the turn is unknown and waits on an
-    // operator. On a session of its own.
+    // A worker killed outright leaves no word that it gave its lease up, and
+    // no person asked for the stop: its turn fails as gone, the session
+    // stays, and a person continues the turn. On a session of its own.
     const killedSpec = {
       id: "D3",
       // Held far longer than the kill takes; the read before the kill says
@@ -1210,7 +1210,7 @@ describe.skipIf(env === null)("D2 gate", () => {
     const killed = await workers.running(killedId, 10_000);
     const [open] = await turnRows(killedId);
     await run(["docker", "kill", killed.name]);
-    const [unknown] = await waitFor(
+    const [gone] = await waitFor(
       "the killed worker's turn to settle",
       async () => {
         const found = await turnRows(killedId);
@@ -1218,21 +1218,110 @@ describe.skipIf(env === null)("D2 gate", () => {
       },
       120_000,
     ).catch(() => turnRows(killedId));
-    const held = await sessionRow(killedId);
+    const kept = await sessionRow(killedId);
     // What the scheduler or the lease sweep wrote; a worker's own word that
     // it gave the lease up would read worker_lease_lost.
     const wordless = await rows<{ state: string; end_reason: string | null }>(
       "SELECT state, end_reason FROM attempts WHERE session_id = $1",
       [killedId],
     );
+    // A person goes on from the gone turn: one new turn with its input. The
+    // scripted model plays D3 again, so its second call is that turn running.
+    const callsBefore = (await messages.requests("D3")).length;
+    const continued = await api.call(
+      "POST",
+      `/v1/sessions/${killedId}/turns/1/continue`,
+    );
+    const wentOn =
+      continued.status === 202
+        ? await waitFor(
+            "the continued turn's model call",
+            async () =>
+              (await messages.requests("D3")).length > callsBefore
+                ? await workers.running(killedId, 10_000)
+                : null,
+            TURN_MS,
+            250,
+          ).catch(() => null)
+        : null;
+    const [, second] = await turnRows(killedId);
+    report.check({
+      id: "D-05",
+      criterion: "fault: worker 사라짐",
+      title:
+        "a worker killed with no stop asked of it fails its turn as gone, and a person continues it on a new worker",
+      input:
+        "docker kill a second session's worker mid-turn, then POST /v1/sessions/{id}/turns/1/continue",
+      expected:
+        "turn running at the kill; attempt lost with no word of a given-up lease; turn failed(worker_gone), outcome known; session active; continue 202 with turn 2; turn 2 running on another worker",
+      actual: {
+        before_kill: open?.status,
+        attempts: wordless,
+        gone: {
+          status: gone?.status,
+          reason: gone?.terminal_reason,
+          unknown: gone?.outcome_unknown,
+          admission: kept.admission_state,
+        },
+        continue_status: continued.status,
+        continued: continued.body,
+        second: second?.status,
+        killed_worker: killed.name,
+        next_worker: wentOn?.name,
+      },
+      pass:
+        open?.status === "running" &&
+        wordless.length === 1 &&
+        wordless.every(
+          (attempt) =>
+            attempt.state === "lost" &&
+            ["execution_gone", "lease_expired"].includes(
+              attempt.end_reason ?? "",
+            ),
+        ) &&
+        gone?.status === "failed" &&
+        gone.terminal_reason === "worker_gone" &&
+        gone.outcome_unknown === false &&
+        kept.admission_state === "active" &&
+        continued.status === 202 &&
+        (continued.body as { turn_id?: string }).turn_id === "2" &&
+        second?.status === "running" &&
+        wentOn != null &&
+        wentOn.name !== killed.name,
+    });
+
+    // A stop a person asked for is another matter: nobody can say what the
+    // turn it cut did, so that turn is unknown and waits on an operator. The
+    // continued turn is terminated mid-run.
+    const terminated = await api.call(
+      "POST",
+      `/v1/sessions/${killedId}/terminate`,
+      {
+        expected_revision: (await api.session(killedId)).revision,
+        reason: "d2 gate: stop the continued turn mid-run",
+      },
+    );
+    const [, unknown] = await waitFor(
+      "the terminated turn to settle",
+      async () => {
+        const found = await turnRows(killedId);
+        return found.every(
+          (t) => t.status !== "running" && t.status !== "queued",
+        )
+          ? found
+          : null;
+      },
+      120_000,
+    ).catch(() => turnRows(killedId));
+    const held = await sessionRow(killedId);
     const decision = await api.call(
       "POST",
       `/v1/sessions/${killedId}/recovery-decisions`,
       {
         decision: "abandon",
         expected_revision: (await api.session(killedId)).revision,
-        reason: "d2 gate: the killed attempt has no confirmed effect",
-        target_turn_id: "1",
+        reason: "d2 gate: the terminated attempt has no confirmed effect",
+        target_turn_id: "2",
       },
     );
     const receiptId = (decision.body as { receipt_id?: string }).receipt_id;
@@ -1249,20 +1338,19 @@ describe.skipIf(env === null)("D2 gate", () => {
             250,
           )
         : null;
-    const [cleaned] = await turnRows(killedId);
+    const [, cleaned] = await turnRows(killedId);
     const cleanedSession = await sessionRow(killedId);
     report.check({
       id: "D-03",
       criterion: "outcome_unknown 복구 결정",
       title:
-        "an operator decision, not a worker restart, settles the unknown turn",
+        "an operator decision, not a worker restart, settles the turn a person's terminate left unknown",
       input:
-        "docker kill a second session's worker mid-turn, then abandon turn 1 once the execution is confirmed gone",
+        "terminate the session while its continued turn runs, then abandon turn 2 once the execution is confirmed gone",
       expected:
-        "turn running at the kill; attempt lost with no word of a given-up lease; turn outcome_unknown(execution_gone); recovery_required; then 202; recovery receipt succeeded; turn cancelled(operator_abandoned); session stopped",
+        "terminate 202; turn outcome_unknown(execution_gone); recovery_required; then 202; recovery receipt succeeded; turn cancelled(operator_abandoned); session stopped",
       actual: {
-        before_kill: open?.status,
-        attempts: wordless,
+        terminate_status: terminated.status,
         unknown: {
           status: unknown?.status,
           reason: unknown?.terminal_reason,
@@ -1279,15 +1367,7 @@ describe.skipIf(env === null)("D2 gate", () => {
         admission: cleanedSession.admission_state,
       },
       pass:
-        open?.status === "running" &&
-        wordless.length === 1 &&
-        wordless.every(
-          (attempt) =>
-            attempt.state === "lost" &&
-            ["execution_gone", "lease_expired"].includes(
-              attempt.end_reason ?? "",
-            ),
-        ) &&
+        terminated.status === 202 &&
         unknown?.status === "outcome_unknown" &&
         unknown.terminal_reason === "execution_gone" &&
         unknown.outcome_unknown === true &&

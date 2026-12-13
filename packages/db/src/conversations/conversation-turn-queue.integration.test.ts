@@ -1,7 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
@@ -18,7 +17,6 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
@@ -29,7 +27,6 @@ import {
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
-import { cellsInUse } from "./conversation-cells.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -39,7 +36,6 @@ const now = new Date("2026-11-24T00:00:00.000Z");
 const lease = {
   now,
   leaseMs: CONVERSATION_TURN_LEASE_MS,
-  cells: CONVERSATION_CELLS_DEFAULT,
 };
 const entry = (
   attempt = 1,
@@ -381,7 +377,7 @@ integration(
       }
     }, 60_000);
 
-    test("with every cell taken, an overheard post's turn three minutes after the post ends unrun: nothing handed out, its judgment answered no_decision, one more on its channel's stale count, nothing for Slack", async () => {
+    test("with its runtime busy till past it, an overheard post's turn three minutes after the post ends unrun: nothing handed out, its judgment answered no_decision, one more on its channel's stale count, nothing for Slack", async () => {
       const { db, pool } = await apiProcess();
       await pool.query("DELETE FROM conversation_turn_queue");
       expect(await staleOverheardTurnScene(db, key)).toEqual({
@@ -478,16 +474,11 @@ integration(
       }
     }, 60_000);
 
-    test("with one cell left, a called turn whose topic's lock was held when the lease tried it takes the cell, not an overheard turn whose topic was free", async () => {
+    test("a called turn whose topic's lock was held when the lease tried it is handed out, not an overheard turn whose topic was free", async () => {
       const { db, pool } = await apiProcess();
       await pool.query("DELETE FROM conversation_turn_queue");
       const fixture = await conversationTurnQueueFixture(db);
       const enqueuer = createPostgresConversationTurnQueue(db, key);
-      const twoCells = { ...lease, cells: 2 };
-      await enqueuer.enqueue(await fixture.turn(), entry());
-      expect(
-        await enqueuer.lease({ runtimeId: runtime(), ...twoCells }),
-      ).not.toBeNull();
       const called = await fixture.turn();
       const overheard = await fixture.turn();
       await enqueuer.enqueue(called, entry());
@@ -509,7 +500,7 @@ integration(
         const taken = await createPostgresConversationTurnQueue(
           leasing.db,
           key,
-        ).lease({ runtimeId: runtime(), ...twoCells });
+        ).lease({ runtimeId: runtime(), ...lease });
         expect(leasing.state).toEqual({ refused: true, ran: true });
         expect(taken?.turn_id).toBe(called.turn_id);
         const { rows } = await pool.query(
@@ -792,7 +783,6 @@ integration(
             runtimeId: runtime(),
             now,
             leaseMs: 1_000,
-            cells: CONVERSATION_CELLS_DEFAULT,
           })
         )?.turn_id,
       ).toBe(expiring.turn_id);
@@ -819,7 +809,6 @@ integration(
             runtimeId: runtime(),
             now: later,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            cells: CONVERSATION_CELLS_DEFAULT,
           })
         )?.turn_id,
       ).toBe(next.turn_id);
@@ -841,8 +830,8 @@ integration(
   },
 );
 
-integration("the installation's cells across API processes", () => {
-  test("two processes leasing at once hand turns no person called every cell and no more", async () => {
+integration("turns and judgments across API processes", () => {
+  test("two processes leasing at once, twenty-four asks for eleven turns no person called, hand out each turn once", async () => {
     const a = await apiProcess(8);
     const b = await apiProcess(8);
     await a.pool.query("DELETE FROM conversation_turn_queue");
@@ -855,25 +844,28 @@ integration("the installation's cells across API processes", () => {
       await queues[i % 2]?.enqueue(await fixture.turn(), {
         ...entry(),
         priorityClass: "engaged",
-        requester: { kind: "agent", id: "agent-cells" },
+        requester: { kind: "agent", id: "agent-asks" },
       });
     }
 
-    // Eight cells: more leases at once than turns to hand out.
-    await Promise.all(
+    const taken = await Promise.all(
       Array.from({ length: 24 }, (_, index) =>
         queues[index % 2]?.lease({ runtimeId: runtime(), ...lease }),
       ),
+    );
+    const handed = taken.flatMap((turn) =>
+      turn == null ? [] : [turn.turn_id],
     );
     const { rows } = await a.pool.query<{ total: number }>(
       `SELECT count(*)::int AS total
        FROM conversation_turn_queue WHERE state = 'leased'`,
     );
 
-    expect(rows).toEqual([{ total: 8 }]);
+    expect([handed.length, new Set(handed).size]).toEqual([11, 11]);
+    expect(rows).toEqual([{ total: 11 }]);
   }, 60_000);
 
-  test("two processes leasing at once into the last cell hand it out once", async () => {
+  test("two processes leasing at once the last turn queued hand it out once", async () => {
     const a = await apiProcess(8);
     const b = await apiProcess(8);
     await a.pool.query("DELETE FROM conversation_turn_queue");
@@ -888,66 +880,18 @@ integration("the installation's cells across API processes", () => {
           requester: { kind: "user", id: `U0LAST${round}x${i}` },
         });
       }
-      // One cell left of two: both processes ask for it at once.
-      await queueA.lease({ runtimeId: runtime(), ...lease, cells: 2 });
+      // Three of four out: both processes ask for the last at once.
+      for (let i = 0; i < 3; i += 1) {
+        await queueA.lease({ runtimeId: runtime(), ...lease });
+      }
       const taken = await Promise.all([
-        queueA.lease({ runtimeId: runtime(), ...lease, cells: 2 }),
-        queueB.lease({ runtimeId: runtime(), ...lease, cells: 2 }),
+        queueA.lease({ runtimeId: runtime(), ...lease }),
+        queueB.lease({ runtimeId: runtime(), ...lease }),
       ]);
       expect([round, taken.filter((turn) => turn !== null).length]).toEqual([
         round,
         1,
       ]);
-    }
-  }, 120_000);
-
-  test("two processes' judgments back from their 429 waits at once into the last cell: one takes it, the other waits in line", async () => {
-    const a = await apiProcess(8);
-    const b = await apiProcess(8);
-    await a.pool.query("DELETE FROM conversation_turn_queue");
-    const fixture = await conversationTurnQueueFixture(a.db);
-    const stores = [
-      createPostgresM1JudgmentStore(a.db),
-      createPostgresM1JudgmentStore(b.db),
-    ];
-    const at = (ms: number) => new Date(now.getTime() + ms);
-    for (let round = 0; round < 10; round += 1) {
-      // Two threads' replies claimed, their judgments waiting out a 429.
-      const inputs = [
-        await heldReply(a.db, await fixture.turn()),
-        await heldReply(a.db, await fixture.turn()),
-      ];
-      const { rows } = await a.pool.query<{ id: string }>(
-        `UPDATE conversation_judgments SET claimed_at = $1
-         WHERE input_id = ANY($2::uuid[]) RETURNING id`,
-        [now, inputs],
-      );
-      const waiting = rows.map((row) => ({ reply: row.id as never }));
-      expect(waiting).toHaveLength(2);
-      for (const [index, on] of waiting.entries()) {
-        await stores[index]?.waiting(on, at(11_000));
-      }
-      // Whatever else holds a cell while they wait, and one cell more.
-      const held = await a.db.transaction(
-        async (tx) =>
-          (await cellsInUse(tx, sql`${at(5_000).toISOString()}::timestamptz`))
-            .total,
-      );
-      const back = await Promise.all(
-        waiting.map((on, index) =>
-          stores[index]?.waited(on, {
-            cells: held + 1,
-            until: at(35_000),
-            now: at(12_000),
-          }),
-        ),
-      );
-      expect([
-        round,
-        back.filter((each) => each === true).length,
-        back.filter((each) => each === "waiting").length,
-      ]).toEqual([round, 1, 1]);
-      for (const on of waiting) await stores[0]?.finishReply(on.reply, null);
     }
   }, 120_000);
 
@@ -974,12 +918,7 @@ integration("the installation's cells across API processes", () => {
         takeBy: new Date(Date.now() + 30_000),
         now: new Date(),
       });
-      // Room for the turn and the judgment both: the thread is what one of
-      // them must leave to the other.
-      const cells =
-        (await a.db.transaction(async (tx) => cellsInUse(tx, sql`now()`)))
-          .total + 2;
-
+      // The thread is what one of them must leave to the other.
       let elapsed = 0;
       const calls: number[] = [];
       let leasing: ReturnType<typeof queue.lease> | undefined;
@@ -1030,7 +969,6 @@ integration("the installation's cells across API processes", () => {
             runtimeId: runtime(),
             now: new Date(),
             leaseMs: CONVERSATION_TURN_LEASE_MS,
-            cells,
           });
         },
       });
@@ -1058,7 +996,7 @@ integration("the installation's cells across API processes", () => {
         wait: {
           till: new Date(Date.now() + 120_000),
           start: (until) => store.waiting(on, until),
-          resume: (until) => store.waited(on, { cells, until }),
+          resume: () => store.waited(on),
         },
       });
       const handedOut = (await leasing) != null;

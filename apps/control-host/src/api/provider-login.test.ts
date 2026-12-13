@@ -994,7 +994,6 @@ describe("provider sign-in routes", () => {
     const sink = new MemoryLogSink();
     const logger = new StructuredLogger({ sinks: [sink] });
     const app = createApiApp({
-      authMode: "api-key",
       logger,
       identity,
       keyStore: { find: async () => null },

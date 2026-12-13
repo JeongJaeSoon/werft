@@ -20,6 +20,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 const placeKey = (place: ChannelSummaryPlace) =>
@@ -673,7 +674,7 @@ export async function releaseChannelSummaryFold(
     WHERE (workspace_id, team_id, channel_id) = ${placeKey(place)}`);
 }
 
-class FoldChannelGone extends Error {}
+const foldChannelGone = new TxSignal("fold_channel_gone");
 
 /**
  * Where a fold holds and writes one channel's summary; it reads it through the
@@ -707,11 +708,11 @@ export function createChannelSummaryFoldStore(
             gateOpen: () => checks.gateOpen(tx, subject),
             channelThere: () => checks.channelThere(tx, subject),
           });
-          if (written.outcome === "channel_gone") throw new FoldChannelGone();
+          if (written.outcome === "channel_gone") throw foldChannelGone.abort();
           return written;
         });
       } catch (error) {
-        if (error instanceof FoldChannelGone) {
+        if (foldChannelGone.caught(error)) {
           return { outcome: "channel_gone" as const };
         }
         throw error;

@@ -551,7 +551,105 @@ describe("an expired proposal's post", () => {
     const [claim] = mine;
     if (claim === undefined) throw new Error("not claimed");
     expect(claim.body).toMatchObject({ text: WORDS });
-    expect(await cards().proposalState(claim)).toBe("expired");
+    expect(await cards().proposal(claim)).toEqual({
+      state: "expired",
+      sessionId: null,
+      starterSlackUserId: null,
+    });
+  });
+
+  const linkSlack = (userId: string, teamId: string, slackUserId: string) =>
+    client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, $5, 'slack_oidc', now())",
+      [crypto.randomUUID(), WORKSPACE, userId, teamId, slackUserId],
+    );
+
+  /** Started by a new person; its session recorded unless told. */
+  async function startedBy(proposalId: string, sessionOpened = true) {
+    const starter = crypto.randomUUID() as UserId;
+    const store = createPostgresTaskProposalStore(db);
+    expect(
+      await store.startAtomic({
+        proposalId: proposalId as TaskProposalId,
+        agentId: AGENT,
+        starter,
+      }),
+    ).toMatchObject({ outcome: "started" });
+    const sessionId = crypto.randomUUID();
+    if (sessionOpened) {
+      await store.recordSession({
+        proposalId: proposalId as TaskProposalId,
+        agentId: AGENT,
+        sessionId: sessionId as never,
+      });
+    }
+    return { starter, sessionId };
+  }
+
+  const claimOf = async (turnId: string) => {
+    const claimed = await cards().claim({
+      limit: 10,
+      leaseMs: 60_000,
+      graceMs: 30_000,
+    });
+    const claim = claimed.find(
+      (c) =>
+        c.dedupeKey === taskProposalDedupeKey(turnId as ConversationTurnId),
+    );
+    if (claim === undefined) throw new Error("not claimed");
+    return claim;
+  };
+
+  test("closeStarted marks that started proposal's posted message due, and no other's; the card pass reads its session and its starter's Slack account in the post's team", async () => {
+    const starting = await proposed();
+    const other = await proposed();
+    const { starter, sessionId } = await startedBy(starting.proposalId);
+    await linkSlack(starter, "T0ELSEWHERE", "U0ELSEWHERE");
+    await linkSlack(starter, TEAM, "U0STARTER");
+
+    await messages().closeStarted({
+      turnId: starting.turnId as ConversationTurnId,
+      agentId: AGENT,
+    });
+    expect(await postOf(starting.turnId)).toMatchObject({
+      status: "sent",
+      settle_state: "due",
+    });
+    expect(await postOf(other.turnId)).toMatchObject({ settle_state: null });
+
+    expect(await cards().proposal(await claimOf(starting.turnId))).toEqual({
+      state: "started",
+      sessionId,
+      starterSlackUserId: "U0STARTER",
+    });
+  });
+
+  test("a starter with no Slack account in the post's team is read as none, and a session not opened as none", async () => {
+    const starting = await proposed();
+    const { starter } = await startedBy(starting.proposalId, false);
+    await linkSlack(starter, "T0ELSEWHERE", "U0ELSEWHERE2");
+
+    await messages().closeStarted({
+      turnId: starting.turnId as ConversationTurnId,
+      agentId: AGENT,
+    });
+    expect(await cards().proposal(await claimOf(starting.turnId))).toEqual({
+      state: "started",
+      sessionId: null,
+      starterSlackUserId: null,
+    });
+  });
+
+  test("closeStarted of a proposal whose post was never sent throws not_posted", async () => {
+    const waiting = await proposed(false);
+    await startedBy(waiting.proposalId);
+    await expect(
+      messages().closeStarted({
+        turnId: waiting.turnId as ConversationTurnId,
+        agentId: AGENT,
+      }),
+    ).rejects.toThrow(TASK_PROPOSAL_NOT_POSTED);
+    expect(await postOf(waiting.turnId)).toMatchObject({ settle_state: null });
   });
 });
 

@@ -11,6 +11,7 @@ import {
   type SettingsConsoleService,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSettingsConsoleRoutes } from "./installation-settings.ts";
 
 const createApiApp = recordRouteErrors(
@@ -41,12 +42,14 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSettingsConsoleRoutes(router, settings as SettingsConsoleService),
   }).request(path, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
@@ -141,6 +144,15 @@ const WRITES: ReadonlyArray<{
     invalid: { models: [""] },
     status: 200,
     args: ["console", { models: ["claude-sonnet-5"] }],
+  },
+  {
+    method: "POST",
+    path: `${BASE}/connections/console/model-billing`,
+    service: "setConnectionModelBilling",
+    body: { model: "claude-sonnet-5", billing: "none" },
+    invalid: { model: "claude-sonnet-5", billing: "free" },
+    status: 200,
+    args: ["console", { model: "claude-sonnet-5", billing: "none" }],
   },
 ];
 
@@ -322,6 +334,24 @@ describe("settings console writes", () => {
       });
       expect(refused.status).toBe(400);
     }
+  });
+
+  test("a model billing save answers the warning of the priced models it made cost nothing", async () => {
+    const warned = {
+      ...CHANGED,
+      warning: "paid_model_zeroed",
+      zeroed_models: ["claude-sonnet-5"],
+    };
+    const answered = await request(
+      { setConnectionModelBilling: async () => warned as never },
+      "POST",
+      `${BASE}/connections/console/model-billing`,
+      { model: "claude-sonnet-5", billing: "none" },
+    );
+    expect(answered.status).toBe(200);
+    expect(settingsChangeResponseSchema.parse(await answered.json())).toEqual(
+      warned as never,
+    );
   });
 
   for (const write of WRITES) {
