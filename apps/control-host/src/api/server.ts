@@ -294,7 +294,6 @@ import {
 } from "./checkpoints.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
-  assertConversationTurnDispatch,
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
   createOperatorConversationTurns,
@@ -462,6 +461,7 @@ import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { createConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -480,7 +480,6 @@ import { PostgresSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
 import { slackEnvWarnings, slackIssuerFrom } from "./slack-config.ts";
 import { signInWithSlackOff } from "./slack-link.ts";
-import { createSlackNoticeService } from "./slack-notice-service.ts";
 import {
   carryOverSlackSettings,
   createSlackSettingsAdmin,
@@ -589,7 +588,7 @@ await startupWait(
   isStorageUnavailable,
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
-const { db, heartbeatDb } = databases;
+const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -1008,7 +1007,7 @@ void slackApps
       error_name: error instanceof Error ? error.name : typeof error,
     }),
   );
-const slackNotices = createSlackNoticeService({ authorization, db });
+const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,
@@ -1914,7 +1913,6 @@ const conversationTurnQueue = createPostgresConversationTurnQueue(
   db,
   secretKey,
 );
-assertConversationTurnDispatch(process.env, conversationTurnQueue);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 // What a topic's live session read, in this process's memory.
@@ -1965,7 +1963,7 @@ const conversationReadTools = createConversationReadTools({
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
-  work: createPostgresWorkerUnitOfWork(db, { logger, heartbeatDb }),
+  work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
   engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
     engine: checkpointEngine,
     runtime: kind,
@@ -2161,6 +2159,7 @@ const authorizerListener =
                 createEgressAuthorizer({
                   gateway: workers,
                   logger,
+                  storagePressure,
                   // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
                   ...wireEgressLedgers({
@@ -2271,9 +2270,9 @@ const slackInteractions = wireSlackInteractions({
 });
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
+const listener = { logger, tracer, storagePressure };
 const app = createApiApp({
-  logger,
-  tracer,
+  ...listener,
   keyStore: new DatabaseApiKeyStore(db),
   identity,
   authorization,
@@ -2497,8 +2496,7 @@ logger.info("API listening", { port: server.port });
 // Workers and the conversation runtime call /internal here, through the
 // egress proxy; the public listener above has no /internal route at all.
 const internalApp = createInternalApiApp({
-  logger,
-  tracer,
+  ...listener,
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers,

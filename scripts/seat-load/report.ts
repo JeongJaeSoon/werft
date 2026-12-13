@@ -7,7 +7,10 @@
  * a message's wait runs from the message to its turn's start, a queue wait
  * from wanting a slot to being given one.
  */
-import type { Refusal } from "../../packages/testkit/src/fake-bucket.ts";
+import type {
+  Admission,
+  Refusal,
+} from "../../packages/testkit/src/fake-bucket.ts";
 import {
   type Opening,
   type Scenario,
@@ -669,6 +672,36 @@ export function turnResults(rows: OutcomeRow[], planned: Planned) {
   });
 }
 
+/** A request of the run that failed: what it asked, and the status it got (null: no answer). */
+export class RequestError extends Error {
+  constructor(
+    readonly method: string,
+    readonly path: string,
+    readonly status: number | null,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const ID_IN_PATH =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * One error of the run by seconds from its start, with the route it hit (ids
+ * as `:id`, no query) and the status; both null when the error names no request.
+ */
+export function apiErrorRow(error: unknown, startedMs: number, atMs: number) {
+  const known = error instanceof RequestError;
+  return {
+    t_sec: round((atMs - startedMs) / 1000, 2),
+    route: known
+      ? `${error.method} ${(error.path.split("?")[0] ?? "").replace(ID_IN_PATH, ":id")}`
+      : null,
+    status: known ? error.status : null,
+  };
+}
+
 /**
  * The fake model's refusals (its /refused log) as seconds from the run's
  * start, with the order class split as the scenes split it: class 0 is work
@@ -680,7 +713,28 @@ export function refusedRequests(
   startedMs: number,
   planned: Planned,
 ) {
-  const sorted = [...refusals].sort((a, b) => a.n - b.n);
+  return numberedRequests(refusals, startedMs, planned, () => ({}));
+}
+
+/** The fake model's admitted requests (its /admitted log), as refused_requests, with the tokens each took. */
+export function admittedRequests(
+  admissions: Admission[],
+  startedMs: number,
+  planned: Planned,
+) {
+  return numberedRequests(admissions, startedMs, planned, (a) => ({
+    input_tokens: a.input_tokens,
+    output_tokens: a.output_tokens,
+  }));
+}
+
+function numberedRequests<T extends Refusal, M extends object>(
+  rows: T[],
+  startedMs: number,
+  planned: Planned,
+  more: (row: T) => M,
+) {
+  const sorted = [...rows].sort((a, b) => a.n - b.n);
   const last = sorted.at(-1)?.n ?? 0;
   return {
     missed: last - sorted.length,
@@ -690,6 +744,7 @@ export function refusedRequests(
       person_waits: r.class === 0,
       spec_id: r.spec_id,
       tag: r.spec_id === null ? null : (planned.get(r.spec_id)?.tag ?? null),
+      ...more(r),
     })),
   };
 }

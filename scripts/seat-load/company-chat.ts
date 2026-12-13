@@ -10,7 +10,7 @@
  * latest answered mention thread and is judged speak, as a person answering
  * the agent would be; `open` (a reply to an open task) is not told apart.
  */
-import { pct } from "./report.ts";
+import { pct, RequestError } from "./report.ts";
 import {
   type ChatSpec,
   CONVERSATION_CELLS_MIN,
@@ -23,6 +23,10 @@ import {
 const JUDGE: ModelCall = { in_tok: 4000, out_tok: 150, class: 2 };
 const TURN_CALL = { in_tok: 6000, out_tok: 300 };
 const ANSWER_WAIT_SEC = 120;
+// Slack's own redelivery of an event its endpoint did not take (no 2xx, or
+// no answer): nearly at once, then 1 and 5 minutes on, each try numbered in
+// X-Slack-Retry-Num; it sends no fourth.
+const SLACK_RETRY_WAITS_SEC = [0, 60, 300];
 
 /**
  * Person i's Slack user. The run's tag is in it: a Slack account links to one
@@ -117,6 +121,15 @@ export function stats(values: number[]): Stats {
   };
 }
 
+/** One delivery of an event: 0 the first, then Slack's retry number. */
+export type EventTry = {
+  retryNum: number;
+  /** Epoch ms it went to the mock. */
+  sentMs: number;
+  /** The events endpoint's status; null when the mock got no answer. */
+  status: number | null;
+};
+
 export type Asked = {
   /** Scene seconds. */
   at: number;
@@ -124,10 +137,52 @@ export type Asked = {
   sentMs: number;
   /** Epoch ms the first bot post in its thread was seen, if any. */
   answeredMs: number | null;
+  tries: EventTry[];
 };
 
+/**
+ * Retries of any event that went at or after the scene's end, which hold the
+ * run's end back (up to Slack's last wait, 5 min), and when the last retry
+ * went, in seconds from the scene's start.
+ */
+export function retriesAfterEnd(
+  tries: EventTry[],
+  startedMs: number,
+  stopAtMs: number,
+) {
+  const retries = tries.filter((t) => t.retryNum > 0);
+  const last = retries.reduce<number | null>(
+    (latest, t) => (latest === null ? t.sentMs : Math.max(latest, t.sentMs)),
+    null,
+  );
+  return {
+    retries: retries.filter((t) => t.sentMs >= stopAtMs).length,
+    last_retry_sec: last === null ? null : two((last - startedMs) / 1000),
+  };
+}
+
+/** Each mention in send order, in seconds from the scene's start. */
+export function mentionRows(asked: Asked[], startedMs: number) {
+  const sec = (ms: number | null) =>
+    ms === null ? null : two((ms - startedMs) / 1000);
+  return asked.map((a) => ({
+    at: a.at,
+    sent_sec: sec(a.sentMs),
+    responses: a.tries.map((t) => ({
+      retry_num: t.retryNum,
+      t_sec: sec(t.sentMs),
+      status: t.status,
+    })),
+    answered_sec: sec(a.answeredMs),
+  }));
+}
+
 /** FORMAT.md `chat` of the result, from the mentions after `warmSec`. */
-export function chatResult(asked: Asked[], warmSec: number, endMs: number) {
+export function chatResult(
+  asked: Omit<Asked, "tries">[],
+  warmSec: number,
+  endMs: number,
+) {
   const counted = asked.filter((a) => a.at >= warmSec);
   const waits = counted.flatMap((a) =>
     a.answeredMs === null ? [] : [(a.answeredMs - a.sentMs) / 1000],
@@ -184,7 +239,10 @@ async function send(
   });
   const text = await response.text();
   if (response.status !== expect)
-    throw new Error(
+    throw new RequestError(
+      method,
+      path,
+      response.status,
       `${method} ${path} answered ${response.status}, expected ${expect}: ${text.slice(0, 200)}`,
     );
   return {
@@ -194,8 +252,9 @@ async function send(
 }
 
 async function mock(slackUrl: string, path: string, body?: unknown) {
+  const method = body === undefined ? "GET" : "POST";
   const response = await fetch(`${slackUrl}${path}`, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     ...(body === undefined
       ? {}
       : {
@@ -204,7 +263,12 @@ async function mock(slackUrl: string, path: string, body?: unknown) {
         }),
   });
   if (!response.ok)
-    throw new Error(`mock Slack ${path} answered ${response.status}`);
+    throw new RequestError(
+      method,
+      path,
+      response.status,
+      `mock Slack ${path} answered ${response.status}`,
+    );
   return (await response.json()) as Record<string, unknown>;
 }
 
@@ -338,8 +402,9 @@ export type ChatPlay = {
 };
 
 /**
- * Sends every event at its scene second until `stopAtMs`, watching the mock's
- * posts for answers, then waits up to 120 s more for the last mentions'.
+ * Sends every event at its scene second until `stopAtMs`, again as Slack
+ * would when the endpoint does not take it, watching the mock's posts for
+ * answers, then waits up to 120 s more for the last mentions'.
  */
 export async function playChat(play: ChatPlay) {
   const { slackUrl, chat, channels } = play;
@@ -354,15 +419,46 @@ export async function playChat(play: ChatPlay) {
     counter += 1;
     return `${Math.floor(Date.now() / 1000)}.${String(counter).padStart(6, "0")}`;
   };
-  const sendEvent = async (channel: Channel, event: object) => {
-    const sent = await mock(slackUrl, "/fake/events", {
-      url: `http://api:3000/v1/slack/events/${channel.agentId}`,
-      app_id: channel.appId,
-      event_id: `Ev${play.tag}${counter}`,
-      event,
-    });
-    if (sent.status !== 200)
-      throw new Error(`the events endpoint answered ${sent.status}`);
+  const everyTry: EventTry[] = [];
+  // Every failed try is one error of the run; the last one goes unretried.
+  const sendEvent = async (
+    channel: Channel,
+    event: object,
+    tries: EventTry[],
+  ) => {
+    const path = `/v1/slack/events/${channel.agentId}`;
+    const eventId = `Ev${play.tag}${counter}`;
+    for (let retryNum = 0; ; retryNum += 1) {
+      const sentMs = Date.now();
+      const status = await mock(slackUrl, "/fake/events", {
+        url: `http://api:3000${path}`,
+        app_id: channel.appId,
+        event_id: eventId,
+        event,
+        ...(retryNum === 0 ? {} : { retry_num: retryNum }),
+      }).then(
+        (sent) => Number(sent.status),
+        (error) => {
+          play.onError(error);
+          return null;
+        },
+      );
+      tries.push({ retryNum, sentMs, status });
+      everyTry.push({ retryNum, sentMs, status });
+      if (status !== null && status >= 200 && status < 300) return;
+      if (status !== null)
+        play.onError(
+          new RequestError(
+            "POST",
+            path,
+            status,
+            `the events endpoint answered ${status}`,
+          ),
+        );
+      const wait = SLACK_RETRY_WAITS_SEC[retryNum];
+      if (wait === undefined) return;
+      await Bun.sleep(wait * 1000);
+    }
   };
 
   let seen = 0;
@@ -419,6 +515,7 @@ export async function playChat(play: ChatPlay) {
     const id = `chat-${play.tag}-${counter}`;
     let channel: Channel | undefined;
     let body: object;
+    const tries: EventTry[] = [];
     if (event.kind === "mention") {
       channel = channels[event.who % channels.length];
       if (!channel) continue;
@@ -434,6 +531,7 @@ export async function playChat(play: ChatPlay) {
         at: event.at,
         sentMs: Date.now(),
         answeredMs: null,
+        tries,
       });
     } else if (event.kind === "post") {
       channel = channels[event.who % channels.length];
@@ -469,7 +567,7 @@ export async function playChat(play: ChatPlay) {
       };
     }
     const target = channel;
-    pending.push(sendEvent(target, body).catch(play.onError));
+    pending.push(sendEvent(target, body, tries).catch(play.onError));
   }
   await Promise.all(pending);
   await Bun.sleep(Math.max(0, play.stopAtMs - Date.now()));
@@ -483,6 +581,8 @@ export async function playChat(play: ChatPlay) {
   await watcher;
   return {
     ...chatResult([...asked.values()], chat.warm_sec ?? 0, Date.now()),
+    mentions: mentionRows([...asked.values()], play.startedMs),
+    retries_after_end: retriesAfterEnd(everyTry, play.startedMs, play.stopAtMs),
     posts,
     replies: { ...replies, answer: stats(replyAnswers) },
   };
