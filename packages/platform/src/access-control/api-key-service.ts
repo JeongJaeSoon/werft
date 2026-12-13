@@ -29,9 +29,9 @@ import {
 // administer. An API key is never a person, so the policy refuses it here.
 
 // What each refusal a key store answers becomes, whichever write answered it.
+// `agent_not_found` is not here: issuing falls to NOT_FOUND on any kind left.
 const REFUSALS = {
   not_found: NOT_FOUND,
-  agent_not_found: NOT_FOUND,
   actor_inactive: ACTOR_INACTIVE,
   outranked: OUTRANKED,
   scope_not_grantable: ({ beyond }: { beyond: readonly string[] }) =>
