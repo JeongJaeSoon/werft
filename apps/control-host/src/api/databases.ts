@@ -1,6 +1,7 @@
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
+  createPostgresConversationRolloutStore,
   heartbeatLane,
   sendNoticesAfterCommit,
 } from "@werft-ai/db";
@@ -44,5 +45,6 @@ export function apiDatabases(
     pool_idle: pool.idleCount,
     heartbeat_waiting: beats.waiting(),
   });
-  return { db, heartbeatDb, beats, storagePressure, open, notices };
+  const rollouts = createPostgresConversationRolloutStore(db);
+  return { db, heartbeatDb, beats, storagePressure, rollouts, open, notices };
 }

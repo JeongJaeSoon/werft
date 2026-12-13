@@ -462,6 +462,7 @@ import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { createConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -480,7 +481,6 @@ import { PostgresSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
 import { slackEnvWarnings, slackIssuerFrom } from "./slack-config.ts";
 import { signInWithSlackOff } from "./slack-link.ts";
-import { createSlackNoticeService } from "./slack-notice-service.ts";
 import {
   carryOverSlackSettings,
   createSlackSettingsAdmin,
@@ -589,7 +589,7 @@ await startupWait(
   isStorageUnavailable,
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
-const { db, heartbeatDb, beats, storagePressure } = databases;
+const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -1008,7 +1008,7 @@ void slackApps
       error_name: error instanceof Error ? error.name : typeof error,
     }),
   );
-const slackNotices = createSlackNoticeService({ authorization, db });
+const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,
