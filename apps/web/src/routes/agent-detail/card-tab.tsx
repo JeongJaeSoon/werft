@@ -9,8 +9,6 @@ import { AgentDangerZone } from "./delete-agent.tsx";
 import { EffectiveBehavior } from "./effective-behavior.tsx";
 import { CardSummary } from "./overview.tsx";
 import { type Placed, PlacedOutcome } from "./placement.tsx";
-import { VersionHistory } from "./version-history.tsx";
-import { shownVersion } from "./versions.tsx";
 
 export function CardTab({
   detail,
@@ -87,10 +85,6 @@ export function CardTab({
           ) : null}
         </>
       )}
-      <VersionHistory
-        key={`${shownVersion(detail)?.id}:${detail.agent.active_release_id}`}
-        detail={detail}
-      />
       {manages ? <AgentDangerZone agent={detail.agent} /> : null}
       <PreviewDialog
         release={previewing}

@@ -265,10 +265,7 @@ describe("에이전트 상세 탭", () => {
     // Not released yet: the raw card is the latest version's.
     expect(screen.getByText("최신 버전 기준 · 읽기 전용")).toBeDefined();
     expect(screen.queryByLabelText("답변 언어")).toBeNull();
-    const history = screen
-      .getByRole("heading", { name: "버전 기록" })
-      .closest("details") as HTMLDetailsElement;
-    expect(history.open).toBe(false);
+    expect(screen.queryByRole("heading", { name: "버전 기록" })).toBeNull();
 
     const edit = within(summary).getByRole("button", {
       name: "상세 설정 편집",

@@ -2725,7 +2725,7 @@ describe("게시 전 에이전트", () => {
 });
 
 describe("에이전트 상세", () => {
-  test("카드를 고치면 새 version으로 저장했다고 하고, 두 version의 차이를 보인다", async () => {
+  test("카드를 고치면 새 version으로 저장했다고 한다", async () => {
     const server = agentServer();
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
@@ -2752,13 +2752,8 @@ describe("에이전트 상세", () => {
       card: { ...CARD, language: "en" },
       activate: false,
     });
-    const diff = await screen.findByText("버전 1 → 버전 2");
-    const figure = diff.closest("figure") as HTMLElement;
-    expect(
-      [...figure.querySelectorAll('[data-kind="added"]')]
-        .map((line) => line.textContent)
-        .join("\n"),
-    ).toContain('"language": "en"');
+    // The card tab no longer lists versions or compares two of them.
+    expect(screen.queryByText("버전 1 → 버전 2")).toBeNull();
   });
 
   test("이미 있는 version과 같은 카드로 저장하면 그 version을 저장 결과로 본다", async () => {
