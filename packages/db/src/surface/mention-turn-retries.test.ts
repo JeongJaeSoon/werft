@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   derivedSecretKey,
+  MENTION_TURN_CALL_SETTLE_WAIT_MS,
   MENTION_TURN_LATE_LINE_MS,
   PERSON_TURN_TAKE_MS,
   type QueuedConversationTurn,
@@ -126,6 +127,8 @@ async function tryOf(c: {
   topic?: string;
   attempt?: number;
   state?: "queued" | "leased" | "ended";
+  /** Why an ended try failed; the engine by default. */
+  reason?: string;
   engagement?: "mention" | "reply" | null;
   requesterKind?: "user" | "operator";
   priorityClass?: "called" | "engaged" | "overheard";
@@ -174,7 +177,10 @@ async function tryOf(c: {
       state === "leased" ? AT : null,
       sealed,
       state === "ended"
-        ? JSON.stringify({ outcome: "failed", reason: "engine_failed" })
+        ? JSON.stringify({
+            outcome: "failed",
+            reason: c.reason ?? "engine_failed",
+          })
         : null,
       state === "ended" ? written : null,
       written,
@@ -381,6 +387,58 @@ test("the waiting line is keyed under the retry line's prefix, so no slack role 
 
   expect((await retries.attemptOf(waited.turn))?.wentOut).toBe(false);
   expect((await retries.attemptOf(answered.turn))?.wentOut).toBe(true);
+});
+
+test("a call reported past the call wait after its try ended is something of the try, but not of a try its lease's end closed: what the model reports of that one later is cost alone, and the try is tried again", async () => {
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const ageMs = 60_000;
+  // A call of the try, settled just past the wait after the try's end.
+  const reportedLate = async (turn: string) => {
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
+         root_kind, connection_id, path, model, max_tokens, max_request_bytes,
+         expires_at, conversation_id, call_class, call_key, attempt,
+         conversation_turn_id, state, exchange_id, started_at, ended_at, usage,
+         cost_usd, tokens)
+       VALUES ($1::uuid, $2, $3, convert_to($4, 'UTF8'), 'none', 'conn',
+         '/v1/messages', 'model', 100, 1000, $7::timestamptz, $5, 'm2', $6, 1,
+         $8, 'settled', $4, $7::timestamptz - interval '1 minute',
+         $7::timestamptz, '{}', 0, 0)`,
+      [
+        id,
+        WORKSPACE,
+        AGENT,
+        id,
+        CONVERSATION,
+        `${id}:m2`,
+        new Date(
+          AT.getTime() - ageMs + MENTION_TURN_CALL_SETTLE_WAIT_MS + 1,
+        ).toISOString(),
+        turn,
+      ],
+    );
+  };
+  const failed = await tryOf({ ageMs, state: "ended" });
+  const leaseEnded = await tryOf({
+    ageMs,
+    state: "ended",
+    reason: "lease_expired",
+  });
+  await reportedLate(failed.turn);
+  await reportedLate(leaseEnded.turn);
+
+  expect(await retries.attemptOf(failed.turn)).toMatchObject({
+    wentOut: true,
+    callInFlight: false,
+  });
+  expect(await retries.attemptOf(leaseEnded.turn)).toMatchObject({
+    wentOut: false,
+    callInFlight: false,
+  });
 });
 
 const TAKE_BY = new Date("2026-12-07T03:30:00.000Z");
