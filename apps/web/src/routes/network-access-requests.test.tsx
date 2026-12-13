@@ -1,0 +1,362 @@
+import { describe, expect, test } from "bun:test";
+import type { EgressAllowRequest } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import type { ReactNode } from "react";
+import { agentServer } from "../test-support/fake-agents.ts";
+import {
+  apiError,
+  fakeApi,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+} from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, renderHook, screen, waitFor, within } = await appHarness();
+// After the DOM: these pull in the UI.
+const { QueryClient, QueryClientProvider } = await import(
+  "@tanstack/react-query"
+);
+const { createApiClient } = await import("@werft-ai/client");
+const { QueryScopeProvider, WerftProvider } = await import("@werft-ai/react");
+const { useOpenEgressRequestCount } = await import(
+  "./egress-allow-requests-data.ts"
+);
+
+const PAGE = "/settings/workspace/network-access";
+const REQUESTS = "/v1/workspace/egress-allow-requests";
+const AT = "2026-12-01T09:00:00.000Z";
+const LATER = "2026-12-02T09:00:00.000Z";
+const AGENT = crypto.randomUUID();
+const OTHER = crypto.randomUUID();
+const ID = crypto.randomUUID();
+const DECISION = `${REQUESTS}/${ID}/decision`;
+
+const ask = (agentId: string, note: string | null = null) => ({
+  agent_id: agentId,
+  requested_by: { user_id: USER_ID, display_name: "Owner" },
+  note,
+  first_denied_at: AT,
+  last_denied_at: LATER,
+  recorded_denied_turns: 3,
+  requested_at: LATER,
+});
+
+function request(over: Partial<EgressAllowRequest> = {}): EgressAllowRequest {
+  return {
+    id: ID,
+    host: "api.example.com",
+    port: 443,
+    state: "open",
+    agents: [ask(AGENT, "release notes"), ask(OTHER)],
+    created_at: LATER,
+    decided_by: null,
+    decided_at: null,
+    scope: null,
+    reason: null,
+    last_returned: null,
+    ...over,
+  };
+}
+
+const OPEN = request({
+  last_returned: {
+    id: crypto.randomUUID(),
+    reason: "Use the mirror",
+    decided_at: AT,
+  },
+});
+const RETURNED = request({
+  state: "returned",
+  decided_by: { user_id: USER_ID, display_name: "Owner" },
+  decided_at: LATER,
+  reason: "Not this week",
+});
+
+const page = (items: readonly EgressAllowRequest[], open = items.length) =>
+  json(200, { items, next_cursor: null, open_count: open });
+
+const routes = (
+  open: readonly EgressAllowRequest[],
+  closed: readonly EgressAllowRequest[] = [],
+  signedIn = me(),
+): Record<string, (request: Request) => Response | Promise<Response>> => ({
+  "GET /v1/auth/me": () => json(200, signedIn),
+  "GET /v1/workspace/egress-destinations": () => json(200, { items: [] }),
+  "GET /v1/agents": () =>
+    json(200, {
+      items: [
+        { ...agentServer().detail().agent, id: AGENT, name: "backend-fixer" },
+      ],
+      next_cursor: null,
+    }),
+  [`GET ${REQUESTS}`]: (sent: Request) =>
+    new URL(sent.url).searchParams.get("state") === "closed"
+      ? page(closed, open.length)
+      : page(open),
+});
+
+type Call = { readonly method: string; readonly path: string };
+const postsTo = <C extends Call>(calls: readonly C[], path: string) =>
+  calls.filter((call) => call.method === "POST" && call.path === path);
+
+async function requestsTab() {
+  const user = await setupUser();
+  await user.click(await screen.findByRole("tab", { name: "요청" }));
+  return user;
+}
+
+describe("허용 요청 탭", () => {
+  test("열린 요청 한 줄에 두 에이전트의 요청, 기록된 막힌 turn, 메모, 같은 주소를 돌려보낸 기록", async () => {
+    renderAt(PAGE, routes([OPEN]));
+    await requestsTab();
+    const row = within(
+      await screen.findByRole("list", { name: "요청" }),
+    ).getByRole("listitem");
+    await waitFor(() =>
+      expect(row.textContent).toContain("backend-fixer · 요청한 사람 Owner"),
+    );
+    expect(row.textContent).toContain("api.example.com:443");
+    expect(row.textContent).toContain(`${OTHER} · 요청한 사람 Owner`);
+    expect(row.textContent).toContain("기록된 막힌 turn 3개");
+    expect(row.textContent).toContain("메모: release notes");
+    expect(row.textContent).toContain("같은 주소의 이전 요청을 돌려보냄");
+    expect(row.textContent).toContain("이유: Use the mirror");
+  });
+
+  test("[보안] 허용: 고른 범위를 보내고, 서버가 사설이라고 답하면 확인 뒤에만 acknowledge_private를 싣는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([OPEN]),
+      [`POST ${DECISION}`]: (sent: Request) =>
+        sent
+          .clone()
+          .json()
+          .then((body: { acknowledge_private?: boolean }) =>
+            body.acknowledge_private === true
+              ? json(200, request({ state: "allowed", scope: "agent" }))
+              : apiError(400, "BAD_REQUEST", "refused", false, {
+                  reason_code: "private_address_unacknowledged",
+                }),
+          ),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "적용 범위" }),
+      "agent",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    const confirm = await screen.findByRole("dialog", {
+      name: "사설 주소를 허용할까요?",
+    });
+    expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+      { decision: "allow", scope: "agent" },
+    ]);
+    await user.click(
+      within(confirm).getByRole("button", { name: "사설 주소 허용" }),
+    );
+    expect(
+      await screen.findByText(
+        "api.example.com:443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+      ),
+    ).toBeDefined();
+    expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+      { decision: "allow", scope: "agent" },
+      { decision: "allow", scope: "agent", acknowledge_private: true },
+    ]);
+  });
+
+  test("[보안] 자격 증명이 실려 가는 주소는 거절 문구가 창에 남고 다시 보내지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([OPEN]),
+      [`POST ${DECISION}`]: () =>
+        apiError(400, "BAD_REQUEST", "refused", false, {
+          reason_code: "credential_route_host",
+        }),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    expect(
+      await within(dialog).findByText(
+        /이 주소와 포트로는 자격 증명이 실려 갑니다/,
+      ),
+    ).toBeDefined();
+    expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+      { decision: "allow", scope: "workspace" },
+    ]);
+  });
+
+  test("[PM] 요청한 에이전트가 모두 보관되면 까닭과 다음 걸음을 창에 알린다", async () => {
+    renderAt(PAGE, {
+      ...routes([OPEN]),
+      [`POST ${DECISION}`]: () =>
+        apiError(409, "REVISION_CONFLICT", "archived", false, {
+          reason_code: "requesters_archived",
+        }),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "적용 범위" }),
+      "agent",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    expect(
+      await within(dialog).findByText(
+        "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 돌려보내세요. 요청은 열린 채 남았습니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("돌려보내기는 적은 이유를 보내고, 모두 돌려보내기는 열린 요청 전부를 한 이유로 보낸다", async () => {
+    const RETURN_OPEN = `${REQUESTS}/return-open`;
+    const { api } = renderAt(PAGE, {
+      ...routes([OPEN]),
+      [`POST ${DECISION}`]: () => json(200, RETURNED),
+      [`POST ${RETURN_OPEN}`]: () => json(200, { returned: 1 }),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "api.example.com:443 돌려보내기",
+      }),
+    );
+    const one = await screen.findByRole("dialog", {
+      name: "api.example.com:443 요청을 돌려보낼까요?",
+    });
+    await user.type(within(one).getByLabelText("이유"), "Not this week");
+    await user.click(within(one).getByRole("button", { name: "돌려보내기" }));
+    expect(
+      await screen.findByText("api.example.com:443 요청을 돌려보냈습니다."),
+    ).toBeDefined();
+    expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+      { decision: "return", reason: "Not this week" },
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "모두 돌려보내기" }));
+    const all = await screen.findByRole("dialog", {
+      name: "열린 요청 1개를 모두 돌려보낼까요?",
+    });
+    await user.type(within(all).getByLabelText("이유"), "Freeze");
+    await user.click(within(all).getByRole("button", { name: "돌려보내기" }));
+    expect(
+      await screen.findByText("열린 요청 1개를 돌려보냈습니다."),
+    ).toBeDefined();
+    expect(postsTo(api.calls, RETURN_OPEN).map((call) => call.body)).toEqual([
+      { reason: "Freeze" },
+    ]);
+  });
+
+  test("처리한 요청: 상태, 처리한 사람, 이유를 보이고 버튼은 없다", async () => {
+    const { api } = renderAt(PAGE, routes([], [RETURNED]));
+    const user = await requestsTab();
+    expect(await screen.findByText("열린 요청이 없습니다.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "모두 돌려보내기" })).toBe(
+      null,
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "보기" }),
+      "closed",
+    );
+    const row = within(
+      await screen.findByRole("list", { name: "요청" }),
+    ).getByRole("listitem");
+    expect(row.textContent).toContain("돌려보냄");
+    expect(row.textContent).toContain("처리한 사람 Owner");
+    expect(row.textContent).toContain("이유: Not this week");
+    expect(within(row).queryByRole("button")).toBe(null);
+    expect(
+      api.calls
+        .filter((call) => call.path === REQUESTS)
+        .map((call) => new URLSearchParams(call.search).get("state")),
+    ).toContain("closed");
+  });
+});
+
+describe("열린 주소 요청 수", () => {
+  test("관리자에게는 열린 요청 수가 설정 메뉴의 허용 주소와 주요 메뉴의 워크스페이스 설정 옆에 보인다", async () => {
+    renderAt("/settings/workspace/achievement-rules", {
+      ...routes([
+        OPEN,
+        request({ id: crypto.randomUUID(), host: "b.example.com" }),
+      ]),
+    });
+    const settings = await screen.findByRole("navigation", {
+      name: "워크스페이스 설정",
+    });
+    const link = await within(settings).findByRole("link", {
+      name: "허용 주소 열린 주소 요청 2개",
+    });
+    expect(
+      [...link.querySelectorAll("[data-slot=nav-count]")].map(
+        (count) => count.textContent,
+      ),
+    ).toEqual(["2"]);
+    const rail = screen.getByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      await within(rail).findByRole("link", {
+        name: "워크스페이스 설정 열린 주소 요청 2개",
+      }),
+    ).toBeDefined();
+  });
+
+  test("[보안] 구성원은 요청 수를 묻지 않는다", async () => {
+    const { api } = renderAt("/", {
+      ...routes([OPEN], [], memberMe()),
+    });
+    const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await within(rail).findByRole("link", { name: "에이전트" });
+    expect(api.calls.filter((call) => call.path === REQUESTS)).toEqual([]);
+  });
+
+  // The menu hides the count's item from a member, so only the hook itself
+  // shows that it never asks on its own.
+  test("[보안] 요청 수 훅은 관리자에게만 묻고, 구성원에게는 0을 낸다", async () => {
+    const count = async (signedIn: ReturnType<typeof me>) => {
+      const api = fakeApi(routes([OPEN], [], signedIn));
+      const client = createApiClient({
+        baseUrl: "https://console.test",
+        fetch: api.fetch,
+      });
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={new QueryClient()}>
+          <WerftProvider client={client} locale="ko" renderLink={() => null}>
+            <QueryScopeProvider scope={{ actor: "user:u-1", workspace: "w-1" }}>
+              {children}
+            </QueryScopeProvider>
+          </WerftProvider>
+        </QueryClientProvider>
+      );
+      const hook = renderHook(() => useOpenEgressRequestCount(), { wrapper });
+      await waitFor(() =>
+        expect(api.calls.some((call) => call.path === "/v1/auth/me")).toBe(
+          true,
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const asked = api.calls.filter((call) => call.path === REQUESTS);
+      const shown = hook.result.current;
+      hook.unmount();
+      return { asked: asked.length, shown };
+    };
+    expect(await count(memberMe())).toEqual({ asked: 0, shown: 0 });
+    expect(await count(me())).toEqual({ asked: 1, shown: 1 });
+  });
+});

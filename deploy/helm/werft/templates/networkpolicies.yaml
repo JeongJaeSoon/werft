@@ -160,7 +160,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: [scheduler, reconciler, slack, migrate, checkpoint-gc, session-archive]
+        values: [scheduler, reconciler, slack, migrate, checkpoint-gc, session-archive, session-purge]
   policyTypes: [Ingress]
   ingress: []
 {{- if .Values.conversationRuntime.enabled }}

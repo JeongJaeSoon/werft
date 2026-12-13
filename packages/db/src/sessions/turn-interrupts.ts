@@ -242,6 +242,27 @@ export function openInterruptWhere(input: {
   );
 }
 
+/** Whether an interrupt a person asked of an open turn of the session waits. */
+export async function openTurnInterruptAsked(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ one: sql<number>`1` })
+    .from(controlIntents)
+    .innerJoin(turns, eq(turns.id, controlIntents.targetTurnId))
+    .where(
+      and(
+        eq(controlIntents.sessionId, sessionId),
+        eq(controlIntents.kind, INTERRUPT),
+        isNull(controlIntents.settledAt),
+        inArray(turns.status, OPEN_TURN_STATUSES),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 /** Whether a person asked the turn to stop at all, settled or not. */
 export async function turnStopAccepted(
   tx: Database,

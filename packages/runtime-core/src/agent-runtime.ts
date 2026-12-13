@@ -5,7 +5,6 @@ import type { TranscriptMirror } from "./checkpoint-manifest.ts";
 import type { RuntimeDescriptor } from "./descriptor.ts";
 import type { GitEnvironment } from "./git-environment.ts";
 import type { ToolDecisionObserver } from "./tool-decision.ts";
-import type { UserEnvironment } from "./user-environment.ts";
 
 export type AgentInput = {
   message: string;
@@ -82,14 +81,6 @@ export type RuntimeStartConfig = RuntimeMode & {
    * fingerprint.
    */
   tmpDir?: string;
-  /**
-   * The user variables the session's engine side runs with, from the claim's
-   * `runtime_config.env`. An adapter applies them the way its descriptor's
-   * `toolEnv` says, merges them before its own keys so a platform key always
-   * wins, and checks them with `assertUserEnvironment`. Absent when the
-   * session has none. Never part of a checkpoint's fingerprint.
-   */
-  userEnvironment?: UserEnvironment;
   /**
    * Deny rules in the engine's rule spelling, from the claim's
    * `runtime_config.disallowed_tools`, that hold in every permission mode.

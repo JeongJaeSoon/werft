@@ -110,7 +110,6 @@ export type Scenario = {
   duration_sec: number;
   seed: number;
   window?: [number, number] | null;
-  timed_park?: boolean;
   overflow?: number | null;
   people_demand_pct?: number;
   checks?: string[];

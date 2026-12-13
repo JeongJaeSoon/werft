@@ -31,8 +31,10 @@ import { loginSessionsKo } from "./login-sessions.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
+import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
+import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
@@ -270,6 +272,8 @@ export const slackKo = {
     "조용히 듣기를 켜고 듣기가 '모든 글'인 채널에 글이 쌓이면 판단 기록이 생깁니다.",
   "slack.judgments.byChannel": "채널별 판단",
   "slack.judgments.count": "판단 수",
+  "slack.judgments.deferred": "미룸",
+  "slack.judgments.unlistenedDropped": "듣기 끔으로 지움(누적)",
   "slack.judgments.speakRate": "끼어들기 비율",
   "slack.judgments.speakOf": "{percent}% ({speak}건)",
   "slack.judgments.reasons": "이유 코드",
@@ -310,6 +314,10 @@ export const slackKo = {
     "M1 지침: 릴리스 {release}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
   "slack.judgments.instructionsNewer":
     "저장소에 더 새 지침이 있습니다. 새 릴리스를 만들면 반영됩니다.",
+  "slack.judgments.headRefused":
+    "GitHub가 저장소 읽기 요청을 거절해 더 새 지침이 있는지 모릅니다. 다시 해도 낫지 않습니다. GitHub App의 권한, 저장소 상태, GitHub의 IP allow list 등을 확인하세요.",
+  "slack.judgments.headApiBase":
+    "GitHub가 저장소를 찾지 못해 더 새 지침이 있는지 모릅니다. 설치의 GitHub API 주소와 GitHub App의 저장소 접근 권한을 확인하세요.",
   "slack.judgments.reason.not_for_agent": "에이전트에게 한 말이 아님",
   "slack.judgments.reason.human_conversation": "사람끼리의 대화",
   "slack.judgments.reason.already_handled": "이미 처리됨",
@@ -346,7 +354,7 @@ export const slackKo = {
   "slack.mentionOnly": "멘션했을 때만 반응",
   "slack.bots": "답할 봇",
   "slack.botsHint":
-    "고른 봇이 이 에이전트를 직접 @멘션하면 답합니다. 한 스레드에서 사람 없이 봇끼리 5번 주고받으면 멈추고, 사람이 글을 쓰면 다시 셉니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
+    "고른 봇이 이 에이전트를 직접 @멘션하면 답합니다. 봇이 시작한 턴은 사람이 보낸 턴보다 뒤에 실행 자리를 받습니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
   "slack.botsNone": "없음",
   "slack.botsCount": "{count}개",
   "slack.botsEdit": "변경",
@@ -472,9 +480,11 @@ export const ko = {
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
+  ...sessionCleanupsKo,
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceMcpKo,
+  ...networkAccessKo,
   ...skillLibraryKo,
   ...skillRepositoriesKo,
   ...skillRepositoryKo,

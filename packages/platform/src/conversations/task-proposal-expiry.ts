@@ -1,12 +1,21 @@
+import type { ConversationTurnId } from "@werft-ai/contracts";
 import type {
   ClosedTaskProposal,
   TaskProposalStore,
 } from "./ports/task-proposal-store.ts";
 
-/** The Slack side of a proposal that closed with no task. */
+/** The Slack side of a proposal that moved out of `open`. */
 export interface TaskProposalMessages {
   /** Sets its message to say it expired, with no [Start] left on it. */
   closeExpired(proposal: ClosedTaskProposal): Promise<void>;
+  /**
+   * Sets its message to say who started it and where its session is, with
+   * no [Start] left on it.
+   */
+  closeStarted(proposal: {
+    turnId: ConversationTurnId;
+    agentId: string;
+  }): Promise<void>;
 }
 
 export type TaskProposalExpiry = {
@@ -26,7 +35,7 @@ export type TaskProposalExpiry = {
  */
 export async function expireTaskProposals(input: {
   store: Pick<TaskProposalStore, "expireDue">;
-  messages: TaskProposalMessages;
+  messages: Pick<TaskProposalMessages, "closeExpired">;
   limit: number;
   dryRun: boolean;
 }): Promise<TaskProposalExpiry> {

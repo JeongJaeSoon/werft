@@ -132,7 +132,6 @@ const responses: string[] = [];
 
 function appWith(events: Pick<SlackEventsService, "receive"> = counted) {
   const app = createApiApp({
-    authMode: "api-key",
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
     registerPublicRoutes: (router) =>
       registerSlackEventRoutes(router, {

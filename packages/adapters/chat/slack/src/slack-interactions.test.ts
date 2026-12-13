@@ -1308,6 +1308,32 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(shown).toContain(`/sessions/${SESSION}`);
   });
 
+  test("a press on a gone worker's notice redraws it with that notice's own words, by the reason its button carries", async () => {
+    const outcome = await send(
+      press(SLACK_INTERACTION_ACTIONS.turnContinue, {
+        s: SESSION,
+        r: "3",
+        o: "worker_gone",
+      }),
+    );
+    expect((outcome as { result: string }).result).toBe("continued");
+    expect(called("continue")[0]?.args.slice(1)).toEqual([
+      SESSION,
+      { turnId: 3 },
+    ]);
+    const drawn = called("update")[0]?.args[1] as {
+      text: string;
+      blocks: unknown[];
+    };
+    expect(drawn.text).toBe(
+      "The turn was cut off. Work done after the last save may still be there.",
+    );
+    const shown = JSON.stringify(drawn.blocks);
+    expect(shown).toContain("The turn was cut off.");
+    expect(shown).toContain("Continuing from the last save point");
+    expect(shown).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
+  });
+
   test("the redrawn notice keeps the AI line under rollout `on`, and has none without", async () => {
     await send(pressContinue("3"));
     aiLabel = { requestedBy: "Ada" };

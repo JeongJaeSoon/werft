@@ -23,11 +23,6 @@ export type PushActor = {
   principal: Principal;
   ownerId: string;
   /**
-   * False when nothing checked who is calling (AUTH_MODE=none trusts any
-   * X-Owner-Id, so code inside a worker could claim to be the owner).
-   */
-  verified: boolean;
-  /**
    * The agent's GitHub tool call this acts for: its request id, which the
    * call's start record names too. Absent on the session API.
    */
@@ -75,11 +70,6 @@ export function receiptBy(actor: PushActor): {
       ? {}
       : { requestId: toolCallRequestId }),
   };
-}
-
-/** Refuses a caller nothing authenticated; no receipt, as nothing is known of it. */
-export function requireVerified(actor: PushActor) {
-  if (!actor.verified) refused("unverified_principal", null);
 }
 
 /**

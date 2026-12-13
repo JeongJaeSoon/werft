@@ -52,7 +52,7 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const REGISTERED = "https://example.invalid/app.git";
 const MOVED_TO = "https://moved.invalid/app.git";
 const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 64 };

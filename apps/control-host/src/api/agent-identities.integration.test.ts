@@ -98,7 +98,6 @@ integration("agent identities over HTTP on PostgreSQL", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       keyStore: new DatabaseApiKeyStore(db),
       identity,
       registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),

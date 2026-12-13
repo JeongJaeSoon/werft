@@ -46,6 +46,7 @@ import {
   candidatesDigest,
   captureArchiveObjects,
   captureCheckpointObjects,
+  carryUnrestorableManifests,
   claimedSessionOf,
   describeMismatches,
   type ImageRuntime,
@@ -63,6 +64,8 @@ import {
   sealedMatchesCandidates,
   sessionClaim,
   sha256Hex,
+  UNRESTORABLE_SESSIONS_SQL,
+  unrestorableRows,
 } from "./checkpoint-pins.ts";
 import { s3SettingsFromEnv } from "./object-store-cli.ts";
 
@@ -155,6 +158,13 @@ async function readArchiveRows(): Promise<ArchiveRow[]> {
   }));
 }
 
+async function readUnrestorable(): Promise<Set<string>> {
+  const { rows } = await pool.query<{ session_id: string }>(
+    UNRESTORABLE_SESSIONS_SQL,
+  );
+  return new Set(rows.map((row) => row.session_id));
+}
+
 async function capture(dir: string) {
   const rows = await readRows();
   const archiveRows = await readArchiveRows();
@@ -199,20 +209,36 @@ async function repin(dir: string, recorded: string | undefined) {
     { client, warn: () => {} },
   );
   const rows = await readRows();
+  const archiveRows = await readArchiveRows();
+  const unrestorable = await readUnrestorable();
   const planned = await planRepin({
     codecs,
     objects,
     objectsDir: dir,
     ...(recorded === undefined ? {} : { recorded }),
     rows,
+    unrestorable,
   });
   const archives = await planArchiveRepin({
     objects,
-    rows: await readArchiveRows(),
+    rows: archiveRows,
+    unrestorable,
   });
   if (recorded !== undefined) await recordRepinned(recorded, planned);
   const repinned = await applyRepin({ objects, planned });
   await applyArchiveRepin({ objects, planned: archives });
+  await carryUnrestorableManifests({
+    objects,
+    objectsDir: dir,
+    rows,
+    unrestorable,
+  });
+  const skipped = unrestorableRows(unrestorable, rows, archiveRows);
+  if (skipped.sessions > 0) {
+    console.error(
+      `repin: skipped ${skipped.sessions} session(s) no restore brings back (being purged, or deleted past their restore days): ${skipped.checkpoints} checkpoint row(s) and ${skipped.archives} archive row(s) stay unpinned for the next purge run to finish`,
+    );
+  }
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -258,6 +284,7 @@ async function repin(dir: string, recorded: string | undefined) {
     JSON.stringify({
       checkpoints: repinned.length,
       archives: archives.length,
+      skipped,
     }),
   );
 }
@@ -544,12 +571,15 @@ async function plans(
   }
   // The checkpoints a restore may fall back to, which no plan is asked for:
   // each must carry a digest the target image offers for its session.
+  // Like the pointers, the rows of a session no restore brings back are not read.
+  const unrestorable = await readUnrestorable();
   if (record && imageRuntime !== undefined) {
     const pointed = new Set(
       pointers.map((pointer) => `${pointer.id}@${pointer.revision}`),
     );
     for (const row of await readRows()) {
       if (pointed.has(`${row.sessionId}@${row.revision}`)) continue;
+      if (unrestorable.has(row.sessionId)) continue;
       const tag = `${row.sessionId}@${row.revision} fallback`;
       const verdict = await fallbackVerdict(row, imageRuntime);
       if (verdict.ok) {
@@ -586,6 +616,7 @@ async function plans(
   }
   // Archived events are read by the version their row names.
   for (const row of await readArchiveRows()) {
+    if (unrestorable.has(row.sessionId)) continue;
     const tag = `archive ${row.sessionId}@${row.fromId}`;
     const bytes = await objects.get(row.objectKey, row.versionId);
     if (

@@ -55,6 +55,9 @@ const FEATURES = [
 ];
 const UI = ["ui"];
 const REFERENCE = ["reference", "sdk"];
+const SELF_HOSTING_SLUG = "self-hosting";
+const OPERATIONS_SECTION_SLUGS = new Set(["collect-metrics", "capacity"]);
+const OBSERVABILITY_SLUGS = new Set(["observability"]);
 
 /** `/en/sessions/start` -> `sessions`; the home page `/en` -> `index`. */
 function slugOf(node: Node): string {
@@ -75,6 +78,33 @@ function firstUrl(nodes: Node[]): string | undefined {
       if (u) return u;
     }
   }
+}
+
+function hasPathSegment(node: Node, segment: string): boolean {
+  if (node.type === "page") {
+    return node.url.split("/").filter(Boolean).includes(segment);
+  }
+  if (node.type === "folder") {
+    return (
+      (node.index !== undefined && hasPathSegment(node.index, segment)) ||
+      node.children.some((child) => hasPathSegment(child, segment))
+    );
+  }
+  return false;
+}
+
+function containsPageSlug(node: Node, slugs: ReadonlySet<string>): boolean {
+  if (node.type === "page") {
+    const slug = node.url.split("/").filter(Boolean).at(-1);
+    return slug !== undefined && slugs.has(slug);
+  }
+  if (node.type === "folder") {
+    return (
+      (node.index !== undefined && containsPageSlug(node.index, slugs)) ||
+      node.children.some((child) => containsPageSlug(child, slugs))
+    );
+  }
+  return false;
 }
 
 /** A folder's own page followed by its children, so a group lists them flat. */
@@ -129,7 +159,11 @@ export function buildSidebarTree(tree: Root, labels: SidebarLabels): Root {
   // `run-server` holds the trial server page and the self-hosting folder.
   const runServer = (top.get("run-server") ?? []).flatMap(flatten);
   const trialServer = runServer.filter((n) => n.type === "page");
-  const selfHosting = runServer.find((n): n is Folder => n.type === "folder");
+  const selfHosting =
+    runServer.find(
+      (n): n is Folder =>
+        n.type === "folder" && hasPathSegment(n, SELF_HOSTING_SLUG),
+    ) ?? runServer.find((n): n is Folder => n.type === "folder");
   const observability = pick(["observability"]).find((n) => n.type === "page");
 
   const use: Node[] = [
@@ -145,11 +179,18 @@ export function buildSidebarTree(tree: Root, labels: SidebarLabels): Root {
 
   const sections = sectionsToFolders(selfHosting?.children ?? []);
   // Observability is documented under "use"; the deploy section only links to it.
-  // The fourth section is "operations"; the meta's leading `index` is a plain
-  // child here, so it is not counted.
-  const metrics = sections.filter((n) => n.type === "folder")[3];
-  if (metrics?.type === "folder" && observability?.type === "page") {
-    metrics.children.push({
+  // Match the operations section by its known page slugs rather than a fixed index
+  // so later section merges or reorders do not misplace the link.
+  const operations = sections.find(
+    (n): n is Folder =>
+      n.type === "folder" && containsPageSlug(n, OPERATIONS_SECTION_SLUGS),
+  );
+  if (
+    operations &&
+    observability?.type === "page" &&
+    !containsPageSlug(operations, OBSERVABILITY_SLUGS)
+  ) {
+    operations.children.push({
       type: "page",
       name: labels.observabilityLink,
       url: observability.url,

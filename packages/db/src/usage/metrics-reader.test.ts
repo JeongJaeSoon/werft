@@ -483,6 +483,120 @@ describe("queues", () => {
     const snapshot = await read();
     expect(snapshot.launchQueue).toEqual({ sessions: 0, oldestWaitSeconds: 0 });
     expect(snapshot.inputQueueOldestAgeSeconds).toBe(0);
+    expect(snapshot.conversationTurns).toEqual([
+      { class: "called", waiting: 0, oldestWaitSeconds: 0, running: 0 },
+      { class: "engaged", waiting: 0, oldestWaitSeconds: 0, running: 0 },
+      { class: "overheard", waiting: 0, oldestWaitSeconds: 0, running: 0 },
+    ]);
+  });
+});
+
+describe("conversation turns", () => {
+  type QueueRow = {
+    state: "queued" | "leased" | "ended" | "forgotten";
+    priorityClass: "called" | "engaged" | "overheard" | null;
+    agoSeconds: number;
+  };
+  // Only the queue's own row is under test, not the turn it points at.
+  async function queueRow(row: QueueRow) {
+    const sealed = row.state === "queued" ? new Uint8Array([0]) : null;
+    const leased = row.state === "leased";
+    const ended = row.state === "ended" || row.state === "forgotten";
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+         state, take_by, take_ms, priority_class, requester_kind, requester_id,
+         turn_nonce, turn_ciphertext, lease_id, runtime_id, lease_expires_at,
+         outcome, ended_at, created_at)
+       VALUES ($1, $2, 1, $3, $4, now(), 30000, $5, $6, $7,
+         $8::bytea, $8::bytea, $9, $10, $11, $12::jsonb, $13,
+         now() - ($14 || ' seconds')::interval)`,
+      [
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+        row.state,
+        row.priorityClass,
+        row.priorityClass === null ? null : "slack_user",
+        row.priorityClass === null ? null : "U0PERSON",
+        sealed,
+        leased ? crypto.randomUUID() : null,
+        leased ? crypto.randomUUID() : null,
+        leased ? new Date(Date.now() + HOUR).toISOString() : null,
+        row.state === "ended" ? "{}" : null,
+        ended ? new Date().toISOString() : null,
+        row.agoSeconds,
+      ],
+    );
+  }
+
+  test("queued turns are waiting and leased ones running, by class; one with no class is called; ended and forgotten ones count nowhere", async () => {
+    await client.query("DELETE FROM conversation_turn_queue");
+    await client.exec("SET session_replication_role = replica");
+    try {
+      for (const row of [
+        { state: "queued", priorityClass: "called", agoSeconds: 5 },
+        // Queued by an image older than the class column.
+        { state: "queued", priorityClass: null, agoSeconds: 40 },
+        { state: "queued", priorityClass: "engaged", agoSeconds: 12 },
+        { state: "queued", priorityClass: "overheard", agoSeconds: 3 },
+        { state: "leased", priorityClass: "called", agoSeconds: 90 },
+        { state: "ended", priorityClass: "engaged", agoSeconds: 600 },
+        { state: "forgotten", priorityClass: "overheard", agoSeconds: 900 },
+      ] satisfies QueueRow[]) {
+        await queueRow(row);
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+
+    const rows = (await read()).conversationTurns;
+    expect(rows.map(({ oldestWaitSeconds: _, ...row }) => row)).toEqual([
+      { class: "called", waiting: 2, running: 1 },
+      { class: "engaged", waiting: 1, running: 0 },
+      { class: "overheard", waiting: 1, running: 0 },
+    ]);
+    // The wait is the oldest queued row's, never the leased one's 90 s.
+    const [called, engaged, overheard] = rows;
+    expect(called?.oldestWaitSeconds).toBeGreaterThanOrEqual(40);
+    expect(called?.oldestWaitSeconds).toBeLessThan(90);
+    expect(engaged?.oldestWaitSeconds).toBeGreaterThanOrEqual(12);
+    expect(engaged?.oldestWaitSeconds).toBeLessThan(40);
+    expect(overheard?.oldestWaitSeconds).toBeGreaterThanOrEqual(3);
+    expect(overheard?.oldestWaitSeconds).toBeLessThan(12);
+    await client.query("DELETE FROM conversation_turn_queue");
+  });
+});
+
+describe("overheard posts dropped as listening stopped", () => {
+  test("every channel's unlistened tally summed, other tallies left out; none reads 0", async () => {
+    await client.query("DELETE FROM judgment_channel_tallies");
+    expect((await read()).overheardUnlistenedDropped).toBe(0);
+    await client.exec("SET session_replication_role = replica");
+    try {
+      for (const [channel, unlistened, unjudged] of [
+        ["C0ONE", 3, 5],
+        ["C0TWO", 4, 0],
+        ["C0THREE", 0, 9],
+      ] as const) {
+        await client.query(
+          `INSERT INTO judgment_channel_tallies (workspace_id, agent_id,
+             slack_team_id, slack_channel_id, unlistened_count, unjudged_count,
+             updated_at)
+           VALUES ($1, $2, 'T0METRIC', $3, $4, $5, now())`,
+          [
+            crypto.randomUUID(),
+            crypto.randomUUID(),
+            channel,
+            unlistened,
+            unjudged,
+          ],
+        );
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+    expect((await read()).overheardUnlistenedDropped).toBe(7);
+    await client.query("DELETE FROM judgment_channel_tallies");
   });
 });
 

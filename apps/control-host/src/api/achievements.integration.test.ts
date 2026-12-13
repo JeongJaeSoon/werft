@@ -80,7 +80,6 @@ integration("achievement rule routes on PostgreSQL", () => {
       },
     } as unknown as IdentityStore;
     app = createApiApp({
-      authMode: "api-key",
       identity,
       registerRoutes: (router) =>
         registerAchievementRoutes(

@@ -13,9 +13,12 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   PROPOSAL_DRAFT,
+  proposalPost,
   proposalPressStage,
   proposalRow,
   REPLY_TS,
+  settleProposalPost,
+  startLine,
   wiredProposalPresses,
 } from "../testing/proposal-press.ts";
 
@@ -71,6 +74,31 @@ describe("a proposal's [Start] through the API role's interactions", () => {
     expect(wired.ephemerals).toEqual([]);
   });
 
+  test("a start whose session opened sets its post to be redrawn: one line of who started it and the session, its [Start] gone", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    expect(await proposalPost(db, stage)).toEqual({
+      settle_state: "due",
+      settle_rendered: null,
+    });
+
+    const edits = await settleProposalPost(db, stage);
+    expect(edits).toHaveLength(1);
+    const [edit] = edits;
+    expect(startLine(edit?.blocks ?? [])).toEqual([
+      `:white_check_mark: *Started* · <@${slackUserId}>`,
+      `<https://console.example/sessions/${wired.created[0]?.sessionId}|Open on the web>`,
+    ]);
+    expect(await proposalPost(db, stage)).toEqual({
+      settle_state: "settled",
+      settle_rendered: "started",
+    });
+  });
+
   test("a presser a mention of theirs would refuse starts nothing, though task.spawn would allow them: judged on the release, refused, no session, the proposal open", async () => {
     const stage = await proposalPressStage(db);
     const { slackUserId } = await stage.member();
@@ -101,6 +129,7 @@ describe("a proposal's [Start] through the API role's interactions", () => {
     });
     expect(wired.created).toEqual([]);
     expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+    expect((await proposalPost(db, stage))?.settle_state).toBeNull();
     expect(wired.ephemerals).toEqual([
       { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en.taskNoRight },
     ]);
@@ -114,11 +143,18 @@ describe("a proposal's [Start] through the API role's interactions", () => {
 
     await wired.press(first.slackUserId);
     await wired.results(1);
+    expect(await settleProposalPost(db, stage)).toHaveLength(1);
     await wired.press(later.slackUserId);
     expect(await wired.results(2)).toEqual([
       "proposal:already_started",
       "proposal:started",
     ]);
+    // The later press leaves the post as the start drew it.
+    expect(await proposalPost(db, stage)).toEqual({
+      settle_state: "settled",
+      settle_rendered: "started",
+    });
+    expect(await settleProposalPost(db, stage)).toEqual([]);
 
     expect(wired.created).toHaveLength(1);
     expect((await proposalRow(db, stage.proposalId))?.started_by_user_id).toBe(

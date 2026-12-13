@@ -29,6 +29,10 @@ import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
+import {
+  bearerFor,
+  storedKeys,
+} from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   allowingPolicy,
@@ -103,7 +107,6 @@ integration("turn trace context end to end", () => {
         reader: createPostgresSessionReader(db),
         catalog,
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -118,7 +121,6 @@ integration("turn trace context end to end", () => {
         reader: createPostgresSessionReader(db),
         catalog,
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -137,7 +139,7 @@ integration("turn trace context end to end", () => {
       },
     });
     const app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       logger: new StructuredLogger({ sinks: [logs] }),
       tracer,
       registerRoutes: (router) => registerSessionRoutes(router, sessions),
@@ -158,7 +160,7 @@ integration("turn trace context end to end", () => {
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
       },
       body: JSON.stringify({
         agent_release_id: releaseId,
@@ -237,7 +239,7 @@ integration("turn trace context end to end", () => {
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": crypto.randomUUID(),
-          "X-Owner-Id": owner,
+          Authorization: bearerFor(owner),
           traceparent: client,
         },
         body: JSON.stringify({ message: "second turn" }),

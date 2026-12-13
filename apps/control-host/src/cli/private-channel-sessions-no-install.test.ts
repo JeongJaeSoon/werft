@@ -386,7 +386,6 @@ describe("after apply, over HTTP", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -399,7 +398,6 @@ describe("after apply, over HTTP", () => {
       releases: sessionReleases(db, catalog),
     });
     const app = createApiApp({
-      authMode: "api-key",
       logger: new StructuredLogger({ sinks: [] }),
       identity: web.identity,
       authorization,

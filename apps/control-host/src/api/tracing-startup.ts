@@ -18,7 +18,7 @@ import {
   WORKER_EGRESS_LISTS as EGRESS_LISTS,
   normalizeEgressHost,
   parseEgressAllowlist,
-} from "./egress-allowlist.ts";
+} from "./egress/egress-allowlist.ts";
 
 /**
  * Logs one warning when the collector's host is on a worker egress allowlist.
@@ -58,7 +58,7 @@ export function warnCollectorOnEgressAllowlist(
 export async function startTelemetryIngest(
   settings: TracingSettings,
   db: Database,
-  logger: Pick<StructuredLogger, "warn">,
+  logger: Pick<StructuredLogger, "info" | "warn" | "withContext">,
   guard: AmbiguousPathGuard,
 ): Promise<IngestListener> {
   const { createOtelSpanSink } = await import("@werft-ai/observability/otel");
@@ -72,6 +72,7 @@ export async function startTelemetryIngest(
     masker: valueMasker,
     drops: new LoggedDropCounter(logger),
     guard,
+    logger,
   });
   return {
     get port() {

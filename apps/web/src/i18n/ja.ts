@@ -32,8 +32,10 @@ import { loginSessionsJa } from "./login-sessions.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
+import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
+import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
@@ -266,6 +268,8 @@ export const slackJa = {
     "静かに聞くをオンにし、聞き取りが「すべてのメッセージ」のチャンネルにメッセージが届くと記録ができます。",
   "slack.judgments.byChannel": "チャンネル別の判断",
   "slack.judgments.count": "判断数",
+  "slack.judgments.deferred": "見送り",
+  "slack.judgments.unlistenedDropped": "聞き取り停止で破棄（累計）",
   "slack.judgments.speakRate": "発言の割合",
   "slack.judgments.speakOf": "{percent}%({speak}件)",
   "slack.judgments.reasons": "理由コード",
@@ -307,6 +311,10 @@ export const slackJa = {
     "M1の指示: リリース {release}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
   "slack.judgments.instructionsNewer":
     "リポジトリにより新しい指示があります。新しいリリースを作ると反映されます。",
+  "slack.judgments.headRefused":
+    "GitHub がリポジトリの読み取り要求を拒否したため、より新しい指示があるか分かりません。再試行しても解決しません。GitHub App の権限、リポジトリの状態、GitHub の IP allow list などを確認してください。",
+  "slack.judgments.headApiBase":
+    "GitHub がリポジトリを見つけられなかったため、より新しい指示があるか分かりません。このインストールの GitHub API アドレスと、GitHub App のリポジトリへのアクセス権限を確認してください。",
   "slack.judgments.reason.not_for_agent": "エージェント宛てではない",
   "slack.judgments.reason.human_conversation": "人どうしの会話",
   "slack.judgments.reason.already_handled": "対応済み",
@@ -343,7 +351,7 @@ export const slackJa = {
   "slack.mentionOnly": "メンション時のみ応答",
   "slack.bots": "応答するボット",
   "slack.botsHint":
-    "選んだボットがこのエージェントを直接 @メンションすると応答します。1 つのスレッドで人を挟まずにボット同士が 5 回やり取りすると止まり、人が書き込むと数え直します。ボットが始めた会話では個人の接続を使いません。",
+    "選んだボットがこのエージェントを直接 @メンションすると応答します。ボットが始めたターンは、人が送ったターンの後に実行枠を受け取ります。ボットが始めた会話では個人の接続を使いません。",
   "slack.botsNone": "なし",
   "slack.botsCount": "{count} 件",
   "slack.botsEdit": "変更",
@@ -472,9 +480,11 @@ export const ja: Record<MessageKey, string> = {
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,
+  ...sessionCleanupsJa,
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceMcpJa,
+  ...networkAccessJa,
   ...skillLibraryJa,
   ...skillRepositoriesJa,
   ...skillRepositoryJa,

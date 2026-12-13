@@ -8,6 +8,7 @@ import {
   CLOSING_IDLE_TIMEOUT_SECONDS,
   readBodyWithin,
 } from "./deadline.ts";
+import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
 
 function appWith(
   options: Pick<
@@ -17,7 +18,7 @@ function appWith(
 ) {
   const sink = new MemoryLogSink();
   const app = createApiApp({
-    authMode: "none",
+    keyStore: testKeyStore,
     logger: new StructuredLogger({ sinks: [sink] }),
     requestDeadlineMs: 50,
     ...options,
@@ -25,7 +26,7 @@ function appWith(
   return { app, sink };
 }
 
-const owner = { "X-Owner-Id": "local-owner" };
+const owner = { Authorization: bearerFor("local-owner") };
 const never = new Promise<never>(() => {});
 
 describe("request deadline", () => {

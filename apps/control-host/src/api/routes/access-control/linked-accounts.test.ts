@@ -35,6 +35,7 @@ import {
 import { createCookieSealer } from "../../oidc/flow-cookie.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { createSlackOidcTransport } from "../../slack-link.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import {
   type LinkedAccountRouteDeps,
   registerLinkedAccountRoutes,
@@ -189,7 +190,6 @@ function app(
             service.unlinkAccount(asPerson(caller), id),
         };
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerLinkedAccountRoutes(router, {
         service: routed,
@@ -210,7 +210,7 @@ function app(
   });
 }
 
-const owner = { "X-Owner-Id": "owner-a" };
+const owner = { Authorization: bearerFor("owner-a") };
 
 function stateCookie(response: Response): string {
   const header = response.headers.get("Set-Cookie") ?? "";

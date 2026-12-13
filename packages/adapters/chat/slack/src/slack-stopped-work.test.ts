@@ -1,11 +1,72 @@
 import { describe, expect, test } from "bun:test";
-import { MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
+import { MESSAGE_MAX_BYTES, slackNoticeText } from "@werft-ai/contracts";
+import type { StoppedWork } from "@werft-ai/platform";
 import {
+  BOT_TALK_HELD_MORE_LINE,
+  BOT_TALK_HELD_REFERENCE_LINE,
   HELD_REPLY_REFERENCE_LINE,
+  heldOf,
   heldReplyPosts,
+  SLACK_HELD_REPLY_MAX,
   stoppedWorkHandling,
+  stoppedWorkKeptNotice,
+  stoppedWorkNotice,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
+
+describe("whether a bot talk's turn says more is in the thread (heldOf)", () => {
+  const POST = "100.000500";
+  /** `n` posts of the thread, oldest first, all written before the turn's post. */
+  const before = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      ts: `100.${String(100 + i).padStart(6, "0")}`,
+    }));
+  /** The same, the last of them the turn's post. */
+  const reaching = (n: number) => [...before(n - 1), { ts: POST }];
+  const overflow = SLACK_HELD_REPLY_MAX + 2;
+
+  test.each([
+    {
+      name: "Slack gave none: the read failed",
+      read: null,
+      more: true,
+    },
+    {
+      name: "no cursor and no more than a read holds",
+      read: { messages: before(3), nextCursor: null },
+      more: false,
+    },
+    {
+      name: "a cursor, and all they gave are from before the post",
+      read: { messages: before(3), nextCursor: "c" },
+      more: true,
+    },
+    {
+      name: "a cursor, and what they gave reaches the post",
+      read: { messages: reaching(3), nextCursor: "c" },
+      more: false,
+    },
+    {
+      name: "past the first message and SLACK_HELD_REPLY_MAX, all from before the post",
+      read: { messages: before(overflow), nextCursor: null },
+      more: true,
+    },
+    {
+      name: "past the first message and SLACK_HELD_REPLY_MAX, reaching the post",
+      read: { messages: reaching(overflow), nextCursor: null },
+      more: false,
+    },
+  ])("$name: more is $more", ({ read, more }) => {
+    expect(heldOf([], true, read, POST).botTalk).toEqual({ more });
+  });
+
+  test("no bot talk's mark: the posts alone, whatever the read was", () => {
+    expect(heldOf([], false, null, POST)).toEqual({ posts: [] });
+    expect(
+      heldOf([], false, { messages: before(60), nextCursor: "c" }, POST),
+    ).toEqual({ posts: [] });
+  });
+});
 
 describe("the replies a turn carries for reference", () => {
   const posts = [
@@ -33,6 +94,47 @@ describe("the replies a turn carries for reference", () => {
     ]);
   });
 
+  test("a bot talk's wait keeps the allowed bots' mentions of the agent, marked as a bot's; no other post of a bot, and the rest as before", () => {
+    const botPosts = [
+      {
+        ts: "100.000110",
+        botId: "B1",
+        user: "U0REVIEW",
+        text: "<@U0AGENT> again?",
+      },
+      { ts: "100.000120", botId: "B1", user: "U0REVIEW", text: "no mention" },
+      { ts: "100.000130", botId: "B2", user: "U0OTHER", text: "<@U0AGENT> hi" },
+      { ts: "100.000140", botId: "B3", text: "<@U0AGENT> no user" },
+    ];
+    const read = (bots: boolean) =>
+      heldReplyPosts([...posts, ...botPosts], {
+        threadTs: "100.000000",
+        postTs: "100.000500",
+        own: new Set(["100.000500"]),
+        from: "100.000100",
+        hidden: false,
+        bots,
+        approvedAt: null,
+        agent: {
+          botUserId: "U0AGENT",
+          werftBotUserIds: [],
+          allowedBotUserIds: ["U0REVIEW"],
+        },
+      });
+    expect(read(true)).toEqual([
+      { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
+      {
+        ts: "100.000110",
+        body: "<@U0AGENT> again?",
+        slackUserId: "U0REVIEW",
+        bot: true,
+      },
+    ]);
+    // A person's mention still had its own answer.
+    expect(read(true).map((post) => post.ts)).not.toContain("100.000300");
+    expect(read(false)).toEqual(held(false));
+  });
+
   test("a hidden session's days keep a mention of the agent too, as nothing answered it", () => {
     expect(held(true)).toEqual([
       { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
@@ -56,9 +158,14 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
     { admission: "stopping", pauseReason: null },
     { admission: "stopped", pauseReason: null },
     ...(["pausing", "paused"] as const).flatMap((admission) =>
-      ([null, "awaiting_input", "emergency_stopped"] as const).map(
-        (pauseReason) => ({ admission, pauseReason }),
-      ),
+      (
+        [
+          null,
+          "awaiting_input",
+          "emergency_stopped",
+          "heavy_token_use",
+        ] as const
+      ).map((pauseReason) => ({ admission, pauseReason })),
     ),
   ] as const;
   const cases = states.flatMap((state) =>
@@ -74,10 +181,11 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
     ),
   );
   const parked = (post: (typeof cases)[number]) =>
-    post.pauseReason === "awaiting_input";
+    post.pauseReason === "awaiting_input" ||
+    post.pauseReason === "heavy_token_use";
 
   test("a resume is asked only for a person's call of stopped work with no emergency stop holding: nothing else can open the session again", () => {
-    expect(cases).toHaveLength(64);
+    expect(cases).toHaveLength(80);
     for (const post of cases) {
       expect(stoppedWorkHandling(post) === "resume").toBe(
         post.admission === "stopped" &&
@@ -118,6 +226,26 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
     }
   });
 
+  test("T14: work paused for heavy token use keeps a call as its turn, a person's or a bot's, for the session to wake or not; a person's reply without a call has the thread told; a bot is told nothing", () => {
+    const post = {
+      admission: "paused",
+      pauseReason: "heavy_token_use",
+      emergencyStopHolds: false,
+    } as const;
+    expect(stoppedWorkHandling({ ...post, called: true, fromBot: false })).toBe(
+      "take",
+    );
+    expect(stoppedWorkHandling({ ...post, called: true, fromBot: true })).toBe(
+      "take",
+    );
+    expect(
+      stoppedWorkHandling({ ...post, called: false, fromBot: false }),
+    ).toBe("tell_thread");
+    expect(stoppedWorkHandling({ ...post, called: false, fromBot: true })).toBe(
+      "nothing",
+    );
+  });
+
   test("a bot is told nothing and resumes nothing: its call of parked work is kept, and every other post of its ends there", () => {
     for (const post of cases.filter((post) => post.fromBot)) {
       expect(stoppedWorkHandling(post)).toBe(
@@ -126,6 +254,99 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
           : "nothing",
       );
     }
+  });
+});
+
+describe("the line of work paused for heavy token use (T14)", () => {
+  const paused: StoppedWork = {
+    admission: "paused",
+    pauseReason: "heavy_token_use",
+    revision: 4,
+    episode: "ep-1",
+    turns: 2,
+    emergencyStopHolds: false,
+    language: null,
+  };
+
+  test("is its own key, which says a line carries the work on, in each language", () => {
+    expect(stoppedWorkNotice(paused)).toBe("workPausedHeavyTokenUse");
+    expect(stoppedWorkNotice({ ...paused, admission: "pausing" })).toBe(
+      "workPausedHeavyTokenUse",
+    );
+    expect(
+      (["ko", "en", "ja"] as const).map((locale) =>
+        slackNoticeText(locale, { message: "workPausedHeavyTokenUse" }),
+      ),
+    ).toEqual([
+      "토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요",
+      "This work has used a lot of tokens. Reply here to keep going.",
+      "トークンを多く使いました。続けるには一言残してください。",
+    ]);
+  });
+
+  const post = {
+    installationId: "inst",
+    surfaceRef: "C1:1.0",
+    sessionId: "sess",
+    slackUserId: "U1",
+    ts: "2.0",
+  };
+
+  test("a person's call it woke, or that only waits, is told nothing", () => {
+    expect(stoppedWorkKeptNotice(paused, { resumed: true }, post)).toBeNull();
+    expect(stoppedWorkKeptNotice(paused, {}, post)).toBeNull();
+  });
+
+  test("a person's call the session's limits hold is told why, under one key a pause in the thread, whoever calls and with whatever post", () => {
+    const held = { held_by: "session_limit" } as const;
+    expect(stoppedWorkKeptNotice(paused, held, post)).toEqual({
+      message: "workPausedOverBudget",
+      onceKey: "inst:C1:1.0:stopped_work:sess:ep-1:held",
+    });
+    expect(
+      stoppedWorkKeptNotice(paused, held, {
+        ...post,
+        slackUserId: "U2",
+        ts: "3.0",
+      })?.onceKey,
+    ).toBe("inst:C1:1.0:stopped_work:sess:ep-1:held");
+    expect(
+      stoppedWorkKeptNotice({ ...paused, episode: "ep-2" }, held, post)
+        ?.onceKey,
+    ).toBe("inst:C1:1.0:stopped_work:sess:ep-2:held");
+    expect(
+      (["ko", "en", "ja"] as const).map((locale) =>
+        slackNoticeText(locale, { message: "workPausedOverBudget" }),
+      ),
+    ).toEqual([
+      "관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.",
+      "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
+      "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
+    ]);
+  });
+
+  test("work parked for an answer keeps its line: kept, once a post, and none once woken", () => {
+    const parked = { ...paused, pauseReason: "awaiting_input" } as const;
+    expect(stoppedWorkKeptNotice(parked, {}, post)).toEqual({
+      message: "workPausedInputHeld",
+      onceKey: "inst:C1:1.0:U1:stopped_work:2.0",
+    });
+    expect(stoppedWorkKeptNotice(parked, { resumed: true }, post)).toBeNull();
+  });
+
+  test("leaves the other pauses' keys as they were", () => {
+    expect(
+      [null, "awaiting_input", "emergency_stopped"].map((pauseReason) =>
+        stoppedWorkNotice({
+          ...paused,
+          pauseReason: pauseReason as StoppedWork["pauseReason"],
+        }),
+      ),
+    ).toEqual([
+      "workPaused",
+      "workPausedAwaitingInput",
+      "workPausedEmergencyStop",
+    ]);
   });
 });
 
@@ -178,6 +399,52 @@ describe("a turn's text with the replies a stop left unheard (94S-2520)", () => 
     expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(
       MESSAGE_MAX_BYTES,
     );
+  });
+
+  test("a bot talk's wait says so in its own line, and nothing more when all of them went in", () => {
+    const { text, kept } = withHeldReplies("carry on", held, { more: false });
+    expect(kept).toBe(2);
+    expect(text.split("\n")).toContain(BOT_TALK_HELD_REFERENCE_LINE);
+    expect(text).not.toContain(HELD_REPLY_REFERENCE_LINE);
+    expect(text).not.toContain(BOT_TALK_HELD_MORE_LINE);
+    expect(text.endsWith("DATA>>>")).toBe(true);
+  });
+
+  test("a bot talk's wait cut short says the rest are in the thread: the read stopped, too many to fit, or none fit", () => {
+    const stopped = withHeldReplies("carry on", held, { more: true });
+    expect(stopped.kept).toBe(2);
+    expect(stopped.text.endsWith(`DATA>>>\n${BOT_TALK_HELD_MORE_LINE}`)).toBe(
+      true,
+    );
+
+    const big = "가".repeat(Math.floor(MESSAGE_MAX_BYTES / 3) - 20);
+    const cut = withHeldReplies(
+      "carry on",
+      [
+        { ts: "2.0", body: "kept", slackUserId: "U1" },
+        { ts: "3.0", body: big, slackUserId: "U1" },
+      ],
+      { more: false },
+    );
+    expect(cut.kept).toBe(1);
+    expect(cut.text.endsWith(BOT_TALK_HELD_MORE_LINE)).toBe(true);
+    expect(new TextEncoder().encode(cut.text).length).toBeLessThanOrEqual(
+      MESSAGE_MAX_BYTES,
+    );
+
+    const none = withHeldReplies(
+      "carry on",
+      [{ ts: "2.0", body: "가".repeat(MESSAGE_MAX_BYTES), slackUserId: "U1" }],
+      { more: false },
+    );
+    expect(none).toEqual({
+      text: `carry on\n\n${BOT_TALK_HELD_MORE_LINE}`,
+      kept: 0,
+    });
+    expect(withHeldReplies("carry on", [], { more: false })).toEqual({
+      text: "carry on",
+      kept: 0,
+    });
   });
 
   test("none held, or none that fits: the post alone", () => {

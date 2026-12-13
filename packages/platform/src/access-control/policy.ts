@@ -115,10 +115,7 @@ export type Caller = Principal & {
   requestId: string;
 };
 
-/**
- * `storedKey` is set only when authentication found the key's row: the
- * AUTH_MODE=none principal is an api_key named after its owner, with no row.
- */
+/** `storedKey` is set only when authentication found the key's row. */
 export function callerFor(
   principal: AuthenticatedPrincipal,
   surface: AuthorizationSurface,
@@ -557,7 +554,7 @@ export function createAuthorizationPolicy(
     approve: boolean,
   ): Promise<"ok" | "role" | "self_approval"> {
     // A caller from before workspaces (an operator's key CLI key, a legacy
-    // key, AUTH_MODE=none) has no members beside it to answer for, nor
+    // key) has no members beside it to answer for, nor
     // another key to approve instead: the quickstart runs on one such key.
     if (reading.principal.workspace_id === null) return "ok";
     const viewer = viewerOf(reading);
@@ -600,8 +597,8 @@ export function createAuthorizationPolicy(
   // A tool permission or question card, by the approver table. Only a
   // signed-in person answers one: a key, personal or an agent's, never does,
   // and the key that made the session is told so with its own reason. A
-  // caller from before workspaces (an operator's key CLI key, a legacy key,
-  // AUTH_MODE=none) is the installation's operator rather than a person of
+  // caller from before workspaces (an operator's key CLI key, a legacy key)
+  // is the installation's operator rather than a person of
   // the workspace, and answers as before.
   async function mayApprove(
     reading: Extract<IdentityReading, { status: "ok" }>,

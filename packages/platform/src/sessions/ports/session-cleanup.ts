@@ -13,8 +13,10 @@ export const SESSION_CLEANUPS_PER_RUN = 200;
 /**
  * What one run of the cleanup did: sessions told, notices let go, sessions
  * deleted (hidden, kept whole), deleted ones closed as their restore days ran
- * out, ones due but left because their workspace holds work no checkpoint
- * covers, ones due but kept by what they wait on, and ones that failed.
+ * out, deleted ones put back as those days ran out with a push request or a
+ * recovery decision still open, ones due but left because their workspace
+ * holds work no checkpoint covers, ones due but kept by what they wait on,
+ * and ones that failed.
  */
 export type SessionCleanupApplied = {
   periodDays: number;
@@ -22,6 +24,7 @@ export type SessionCleanupApplied = {
   released: number;
   deleted: number;
   closed: number;
+  deferred: number;
   held: number;
   waiting: number;
   failed: number;
@@ -32,8 +35,8 @@ export interface SessionCleanup {
    * One run on the installation's period in days (0 is off): settles the
    * notices whose line went or failed, lets go the notices of sessions used
    * again or no longer due, tells the sessions that came due, deletes the
-   * ones whose notice days ran out, and closes the deleted ones whose restore
-   * days ran out. Null when another replica ran within the hour, or when it
+   * ones whose notice days ran out, and puts back or closes the deleted ones
+   * whose restore days ran out. Null when another replica ran within the hour, or when it
    * is off with nothing told or deleted to see to. `onFailure` hears each
    * session's error; the run goes on to the next.
    */

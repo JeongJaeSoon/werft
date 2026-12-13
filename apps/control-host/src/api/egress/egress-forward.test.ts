@@ -1,0 +1,398 @@
+import { describe, expect, test } from "bun:test";
+import { createLogger } from "@werft-ai/observability";
+import {
+  type EgressClientAddress,
+  type EgressForwardOutcome,
+  type EgressForwardService,
+  egressClientAddressOf,
+  hashToken,
+} from "@werft-ai/platform";
+import {
+  expectRefusal,
+  recordingLogger,
+} from "../../testing/listener-refusal.ts";
+import {
+  createEgressForwardHandler,
+  EGRESS_FORWARD_PATH,
+  egressTokenRevokedLine,
+} from "./egress-forward.ts";
+
+const proxyBearer = `pb-${crypto.randomUUID()}`;
+const URL_OF = `http://authorizer.internal${EGRESS_FORWARD_PATH}`;
+
+function setup(
+  answer: () => Promise<EgressForwardOutcome> = async () => ({
+    kind: "answer",
+    answer: {
+      decision: "allow",
+      network: "public",
+      deny: ["api.internal"],
+      credential_hosts: ["llm.example.com"],
+    },
+  }),
+  deadlineMs?: number,
+  start: EgressForwardService["start"] = async () => ({ bound: true }),
+) {
+  const started: Array<{ tokenHash: Uint8Array; client: string }> = [];
+  const asked: Array<{
+    tokenHash: Uint8Array;
+    host: string;
+    port: number;
+    client: string;
+  }> = [];
+  const lines: string[] = [];
+  const service: EgressForwardService = {
+    answer: async (question) => {
+      asked.push(question);
+      return answer();
+    },
+    start: async (question) => {
+      started.push(question);
+      return start(question);
+    },
+  };
+  const handler = createEgressForwardHandler({
+    service,
+    logger: createLogger({
+      sinks: [{ write: (record) => void lines.push(JSON.stringify(record)) }],
+    }),
+    token: proxyBearer,
+    ...(deadlineMs === undefined ? {} : { deadlineMs }),
+  });
+  return { asked, handler, lines, started };
+}
+
+const attemptToken = `wed_${crypto.randomUUID()}`;
+const question = {
+  token: attemptToken,
+  host: "api.example.com",
+  port: 443,
+  client: "172.18.0.5",
+};
+
+const post = (body: unknown, auth = `Bearer ${proxyBearer}`) =>
+  new Request(URL_OF, {
+    method: "POST",
+    headers: { authorization: auth, "content-type": "application/json" },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+describe("refusals", () => {
+  test("each refusal keeps its status, in the /v1 shape, and its log line names the same request id", async () => {
+    const bearer = "forward-listener-bearer";
+    const asked = {
+      token: "egress-report",
+      host: "api.example.com",
+      port: 443,
+      client: "172.18.0.5",
+    };
+    const bound = { token: "egress-report", client: "172.18.0.5", start: true };
+    const ask = (
+      init: { method?: string; bearer?: string; body?: unknown } = {},
+      headers: Record<string, string> = {},
+    ) =>
+      new Request(URL_OF, {
+        method: init.method ?? "POST",
+        headers: {
+          authorization: `Bearer ${init.bearer ?? bearer}`,
+          "content-type": "application/json",
+          ...headers,
+        },
+        ...((init.method ?? "POST") === "POST"
+          ? {
+              body:
+                typeof init.body === "string"
+                  ? init.body
+                  : JSON.stringify(init.body ?? asked),
+            }
+          : {}),
+      });
+    const fails = async (): Promise<never> => {
+      throw new Error("connection refused");
+    };
+    // Each status is the one this listener answered before the `/v1` shape.
+    const cases: Array<
+      [number, string, Request, Partial<EgressForwardService>?]
+    > = [
+      [405, "BAD_REQUEST", ask({ method: "GET" })],
+      [401, "UNAUTHORIZED", ask({ bearer: "another" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({}, { "content-length": "4097" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({ body: "x".repeat(4097) })],
+      [400, "BAD_REQUEST", ask({ body: "not json" })],
+      [400, "BAD_REQUEST", ask({ body: { host: "api.example.com" } })],
+      [503, "BACKEND_UNAVAILABLE", ask({ body: bound }), { start: fails }],
+      [503, "BACKEND_UNAVAILABLE", ask(), { answer: fails }],
+      [
+        503,
+        "BACKEND_UNAVAILABLE",
+        ask(),
+        {
+          answer: async () => ({
+            kind: "unavailable",
+            reasonCode: "installation_hosts_pending",
+          }),
+        },
+      ],
+    ];
+    for (const [status, code, request, service] of cases) {
+      const { logger, records } = recordingLogger();
+      const handler = createEgressForwardHandler({
+        service: {
+          answer: async () => ({
+            kind: "answer",
+            answer: {
+              decision: "allow",
+              network: "public",
+              deny: [],
+              credential_hosts: [],
+            },
+          }),
+          start: async () => ({ bound: true }),
+          ...service,
+        },
+        logger,
+        token: bearer,
+      });
+      const response = await handler(request);
+      if (status === 503) {
+        expect([code, response.headers.get("retry-after")]).toEqual([
+          code,
+          "1",
+        ]);
+      }
+      await expectRefusal(response, records, status, code);
+    }
+  });
+});
+
+describe("the proxy's question about a destination off its lists", () => {
+  test("an allowed one is answered as the service judged it, by the token's hash", async () => {
+    const { asked, handler, lines } = setup();
+    const response = await handler(post(question));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      decision: "allow",
+      network: "public",
+      deny: ["api.internal"],
+      credential_hosts: ["llm.example.com"],
+    });
+    expect(asked).toEqual([
+      {
+        tokenHash: hashToken(attemptToken),
+        host: "api.example.com",
+        port: 443,
+        client: "172.18.0.5",
+      },
+    ]);
+    expect(lines.join("\n")).not.toContain(attemptToken);
+    expect(lines.join("\n")).toContain('"answer_ms"');
+  });
+
+  test("a refusal is answered with its reason", async () => {
+    const { handler } = setup(async () => ({
+      kind: "answer",
+      answer: { decision: "deny", reason: "credential_route" },
+    }));
+    const response = await handler(post(question));
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { decision: "deny", reason: "credential_route" },
+    ]);
+  });
+
+  test("only the proxy's bearer reaches it", async () => {
+    const { asked, handler } = setup();
+    for (const auth of ["", "Bearer wrong", `Basic ${proxyBearer}`]) {
+      expect((await handler(post(question, auth))).status).toBe(401);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("a question of any other shape is refused", async () => {
+    const { asked, handler } = setup();
+    for (const body of [
+      "not json",
+      { ...question, host: "api.example.com/path" },
+      { ...question, host: "user@api.example.com" },
+      { ...question, host: "API.example.com" },
+      { ...question, port: 0 },
+      { ...question, port: 65_536 },
+      { ...question, token: "" },
+      { ...question, client: "worker" },
+      { ...question, extra: true },
+      { token: attemptToken, host: "api.example.com", port: 443 },
+    ]) {
+      expect((await handler(post(body))).status).toBe(400);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("a body over 4 KiB is refused unread", async () => {
+    const { asked, handler } = setup();
+    const response = await handler(
+      post({ ...question, token: "t".repeat(5000) }),
+    );
+    expect(response.status).toBe(413);
+    expect(asked).toEqual([]);
+  });
+
+  test("not judged, a store that fails, or a slow answer is 503 with retry-after", async () => {
+    for (const answer of [
+      async (): Promise<EgressForwardOutcome> => ({
+        kind: "unavailable",
+        reasonCode: "installation_hosts_pending",
+      }),
+      async (): Promise<EgressForwardOutcome> => {
+        throw new Error("connection refused");
+      },
+      () => new Promise<EgressForwardOutcome>(() => {}),
+    ]) {
+      const { handler } = setup(answer, 20);
+      const response = await handler(post(question));
+      expect([response.status, response.headers.get("retry-after")]).toEqual([
+        503,
+        "1",
+      ]);
+    }
+  });
+
+  test("only POST", async () => {
+    const { handler } = setup();
+    const response = await handler(
+      new Request(URL_OF, {
+        headers: { authorization: `Bearer ${proxyBearer}` },
+      }),
+    );
+    expect(response.status).toBe(405);
+  });
+
+  test("the peer reaches the service in one spelling, and no peer is refused", async () => {
+    const { asked, handler } = setup();
+    expect(
+      (await handler(post({ ...question, client: "::ffff:172.18.0.5" })))
+        .status,
+    ).toBe(200);
+    expect(asked.map((one) => one.client)).toEqual(["172.18.0.5"]);
+    for (const client of ["", "fe80::1%eth0", "172.18.0.5:3128"]) {
+      expect((await handler(post({ ...question, client }))).status).toBe(400);
+    }
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe("a worker's bind of its token, sent on by the proxy", () => {
+  const report = `wed_${crypto.randomUUID()}`;
+  const bind = { token: report, client: "::ffff:172.18.0.5", start: true };
+
+  test("is bound by the token's hash at the peer in one spelling", async () => {
+    const { asked, handler, lines, started } = setup();
+    const response = await handler(post(bind));
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { bound: true },
+    ]);
+    expect(started).toEqual([
+      { tokenHash: hashToken(report), client: "172.18.0.5" },
+    ]);
+    expect(asked).toEqual([]);
+    expect(lines.join("\n")).not.toContain(report);
+  });
+
+  test("a refusal is answered as one, saying whether another address had bound it first", async () => {
+    for (const elsewhere of [false, true]) {
+      const { handler } = setup(undefined, undefined, async () => ({
+        bound: false,
+        elsewhere,
+      }));
+      const response = await handler(post(bind));
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { bound: false, elsewhere },
+      ]);
+    }
+  });
+
+  test("a bind of any other shape is refused, and none is a question", async () => {
+    const { asked, handler, started } = setup();
+    for (const body of [
+      { ...bind, start: false },
+      { ...bind, client: "worker" },
+      { ...bind, host: "api.example.com" },
+      { token: report, start: true },
+    ]) {
+      expect((await handler(post(body))).status).toBe(400);
+    }
+    expect(started).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  test("a store that fails or a slow answer is 503 with retry-after", async () => {
+    for (const start of [
+      async (): Promise<never> => {
+        throw new Error("connection refused");
+      },
+      () => new Promise<never>(() => {}),
+    ]) {
+      const { handler } = setup(undefined, 20, start);
+      const response = await handler(post(bind));
+      expect([response.status, response.headers.get("retry-after")]).toEqual([
+        503,
+        "1",
+      ]);
+    }
+  });
+});
+
+function address(text: string): EgressClientAddress {
+  const parsed = egressClientAddressOf(text);
+  if (parsed === null) throw new Error(`${text} is no address`);
+  return parsed;
+}
+
+describe("the security audit's line for a revoked token", () => {
+  test("names the attempt, both addresses and why", () => {
+    const attemptId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const [message, fields] = egressTokenRevokedLine({
+      attemptId,
+      sessionId,
+      firstAddress: address("10.0.3.2"),
+      otherAddress: address("10.0.9.9"),
+      via: "forward",
+      host: "api.example.com",
+      port: 443,
+    });
+    expect(message).toBe("Egress token revoked: its source address changed");
+    expect(fields).toEqual({
+      attempt_id: attemptId,
+      session_id: sessionId,
+      first_address: "10.0.3.2",
+      other_address: "10.0.9.9",
+      via: "forward",
+      host: "api.example.com",
+      port: 443,
+      reason: "source_address_changed",
+    });
+  });
+
+  test("a worker's bind that revoked it says so, and names no destination", () => {
+    const attemptId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const [message, fields] = egressTokenRevokedLine({
+      attemptId,
+      sessionId,
+      firstAddress: address("10.0.9.9"),
+      otherAddress: address("10.0.3.2"),
+      via: "start_bind",
+    });
+    expect(message).toBe("Egress token revoked: its source address changed");
+    expect(fields).toEqual({
+      attempt_id: attemptId,
+      session_id: sessionId,
+      first_address: "10.0.9.9",
+      other_address: "10.0.3.2",
+      via: "start_bind",
+      reason: "source_address_changed",
+    });
+  });
+});

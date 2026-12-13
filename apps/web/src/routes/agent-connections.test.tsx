@@ -9,6 +9,7 @@ const MCP = "/settings/workspace/mcp-servers";
 const OLD = "/settings/workspace/connections";
 const INTEGRATIONS = "/settings/workspace/integrations/slack";
 const SKILLS = "/settings/workspace/skills";
+const NETWORK = "/settings/workspace/network-access";
 const GROUP = "에이전트 연결";
 
 const owner = { "GET /v1/auth/me": () => json(200, me()) };
@@ -30,7 +31,7 @@ describe("설정 사이드바의 에이전트 연결 그룹", () => {
     ).toBe(MCP);
     expect(
       items.getAllByRole("link").map((link) => link.getAttribute("href")),
-    ).toEqual([INTEGRATIONS, MODEL, MCP, SKILLS]);
+    ).toEqual([INTEGRATIONS, MODEL, MCP, NETWORK, SKILLS]);
     expect(
       (await sidebar())
         .getAllByRole("group")

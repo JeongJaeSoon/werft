@@ -9,6 +9,7 @@ import type {
   WorkerGateway,
 } from "@werft-ai/platform";
 import type { ObjectRouteSigner } from "@werft-ai/storage";
+import type { StoragePressure } from "../app.ts";
 
 /**
  * Whose model call asks the line: a session's attempt, a turn's permit, or
@@ -33,6 +34,8 @@ export type EgressAuthorizerDeps = {
     | "recordMeteredCallUsage"
   >;
   logger: StructuredLogger;
+  /** Logged beside an undecided answer for storage; absent, no counts. */
+  storagePressure?: StoragePressure;
   /** Absent, the exchanges route answers 404 as an older API does. */
   exchanges?: ProviderExchanges;
   /** Absent, a judgment's exchange answers 404 as an older API does. */
