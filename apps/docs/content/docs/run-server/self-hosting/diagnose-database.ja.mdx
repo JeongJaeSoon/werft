@@ -10,12 +10,14 @@ outcome: "接続の飽和、遅い文、ロック待ちを切り分けます"
 <a id="무엇을-하게-되나" />
 ## 作業内容
 
-接続予算と実際の接続を比較し、遅い文とロック待ちを切り分けます。
+このページでは、DB 運用者が Werft のロール別接続予算と実際の接続数を比較し、遅い SQL 文とロック待ちを切り分けて原因を特定する手順を説明します。
 
 <a id="준비물" />
 ## 準備
 
-PostgreSQL の運用者接続権限とログ閲覧権限が必要です。[DB 接続契約](/run-server/self-hosting/reference/database)のロール別予算と timeout を先に確認します。管理 DB の再起動と拡張作成は、別途運用承認が必要な範囲です。
+- PostgreSQL の運用者接続権限と DB ログ閲覧権限
+- [DB 接続契約](/run-server/self-hosting/reference/database)のロール別接続予算と timeout の確認
+- 管理 DB のインスタンス再起動と拡張（`EXTENSION`）作成は別途の運用承認範囲であることを事前確認
 
 <a id="단계" />
 ## 手順
@@ -23,7 +25,9 @@ PostgreSQL の運用者接続権限とログ閲覧権限が必要です。[DB �
 <a id="1-실제-연결과-timeout" />
 ### 1. 実際の接続と timeout
 
-ロールごとの接続数は DB で確認します。Compose では status と project label で選んだ DB コンテナに `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>` で入り、Helm では運用者の DB クライアントで接続します。
+API の pool 待機時間が延びたときは、まずロール別の実接続数を予算と比較し、プラットフォーム接続に適用されているセッション timeout を確認します。
+
+1. DB に接続してロール別の接続数を取得します。Compose では status と project label で特定した DB コンテナへ `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>` で接続し、Helm では運用者の DB クライアントを使います。
 
 ```sql
 SELECT application_name, state, count(*)
@@ -32,7 +36,7 @@ SELECT application_name, state, count(*)
  GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
-セッション設定はその接続だけに適用されるため、運用者の `psql` での `SHOW` はサーバーの既定値を示します。プラットフォーム接続の値は api コンテナ（Helm では api Pod）の中で同じ pool から読み取ります。
+2. プラットフォーム接続に実際に掛かっているセッション設定（`statement_timeout`、`idle_in_transaction_session_timeout`）を API コンテナのプールから直接読み取ります。セッション設定は接続単位で掛かるため、運用者 `psql` で `SHOW` を実行してもサーバー既定値しか見えずプラットフォーム設定の証明にはなりません。
 
 ```bash
 API_CONTAINER='<this-installation-api-container-id>'
@@ -49,25 +53,29 @@ await pool.end();'
 # {"statement_timeout":"10s","idle_in_transaction":"30s","application_name":"werft:api"}
 ```
 
-API_CONTAINER は今回の環境の status と project label で確認します。Helm では `docker exec -w /app/apps/control-host "$API_CONTAINER"` の代わりに `kubectl -n werft exec deploy/werft-api -- sh -c 'cd /app/apps/control-host && bun -e …'` で同じスクリプトを実行します。release 名が `werft` でなければ namespace と deployment 名をその環境のものに変更します。
-
-api の pool 待ち時間が長い場合は、実際の接続数と予算を比較します。運用者の psql で SHOW した値では、プラットフォーム接続の設定を証明できません。
+3. Helm 設置では `docker exec -w /app/apps/control-host "$API_CONTAINER"` の代わりに `kubectl -n werft exec deploy/werft-api -- sh -c 'cd /app/apps/control-host && bun -e …'` で同じスクリプトを実行します。release 名が `werft` でない場合は namespace と deployment 名を設置に合わせて変えます。
 
 <a id="2-느린-문장과-잠금" />
 ### 2. 遅い文とロック
 
 #### Compose
 
-`infra/compose.core.yml` の postgres は次を有効にして起動します。
+`infra/compose.core.yml` の `postgres` コンテナは、次の三つの診断設定を既定で有効にして起動します。設定を変えると `postgres` コンテナは再作成されますが、データは `postgres-data` volume に残ります。
 
-- `log_min_duration_statement=500ms`：500ms を超えた文の本文と時間をログに残します。`POSTGRES_LOG_MIN_DURATION_STATEMENT` で変更でき、`-1` で無効にします。
-- `log_lock_waits=on`：`deadlock_timeout`（1 秒）より長く待ったロックを、そのロックを保持する PID とともに記録します。
-- `shared_preload_libraries=pg_stat_statements`：文ごとの累積統計を収集します。閲覧には初回に一度 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` を実行します。
+| パラメータ | 既定値 | 役割 |
+| --- | --- | --- |
+| `log_min_duration_statement` | `500ms` | 閾値を超えた文と実行時間を記録（`POSTGRES_LOG_MIN_DURATION_STATEMENT` で変更、`-1` で無効） |
+| `log_lock_waits` | `on` | `deadlock_timeout`（1 秒）を超えたロック待ちと保持 PID を記録 |
+| `shared_preload_libraries` | `pg_stat_statements` | 文ごとの累積実行統計を収集 |
+
+1. status と project label で特定した `DB_CONTAINER` のログから、遅い文（`duration:`）とロック待ち（`still waiting`）を抽出します。
 
 ```bash
 DB_CONTAINER='<this-installation-postgres-container-id>'
 docker logs "$DB_CONTAINER" 2>&1 | grep -E 'duration:|still waiting'
 ```
+
+2. 累積統計を見るには DB で初回のみ `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` を実行し、上位 20 件の文を取得します。
 
 ```sql
 SELECT calls, round(mean_exec_time::numeric, 1) AS mean_ms,
@@ -75,39 +83,43 @@ SELECT calls, round(mean_exec_time::numeric, 1) AS mean_ms,
   FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
 ```
 
-この設定を変えると postgres コンテナが再作成されます。データは `postgres-data` volume に残ります。
-
 <a id="helm-운영자-db" />
-#### Helm（運用者の DB）
+#### Helm（運用者 DB）
 
-chart は DB を作らないため、サーバー設定も変更しません。運用者が DB パラメーターに次を設定します。RDS・Aurora では parameter group で変更し、`shared_preload_libraries` の適用にはインスタンスの再起動が必要です。
+Helm chart は DB を作成しないため、サーバーパラメータも変更しません。
 
-| パラメーター | 値 |
-|---|---|
-| `log_min_duration_statement` | `500`（ms） |
+1. 運用者が管理する DB のパラメータ（RDS・Aurora は parameter group）に次の値を設定します。`shared_preload_libraries` の変更はインスタンス再起動で反映されます。
+
+| パラメータ | 値 |
+| --- | --- |
+| `log_min_duration_statement` | `500` (ms) |
 | `log_lock_waits` | `on` |
-| `shared_preload_libraries` | 既存の値に `pg_stat_statements` を追加 |
+| `shared_preload_libraries` | 既存値に `pg_stat_statements` を追加 |
 
-続いてプラットフォームの DB で `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` を一度実行します。拡張を作る権限（RDS では `rds_superuser`）が必要です。migration は拡張を作りません。権限がない環境でも migrate が失敗しないようにするためです。
-
-ログは DB の出力先（RDS では CloudWatch Logs の `postgresql` ログ）で `duration:` と `still waiting` を検索します。
+2. プラットフォーム DB で `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` を 1 回実行します。拡張作成権限（RDS では `rds_superuser`）が必要であり、権限のない環境で migration が失敗しないよう migration では拡張を作成しません。
+3. DB ログの保存先（RDS は CloudWatch Logs の `postgresql` ログ）で `duration:` と `still waiting` を検索し、上の `pg_stat_statements` クエリで累積時間を比較します。
 
 <a id="확인" />
 ## 確認
 
-ロール別接続数、duration ログ、still waiting ログ、pg_stat_statements の合計時間と平均時間を併せて確認します。運用者クライアントで開いた BEGIN が古いロックを保持していないことも確認します。
+- ロール別接続数（`pg_stat_activity`）が予算内に収まっているか確認します。
+- `duration:` ログ、`still waiting` ログ、`pg_stat_statements` の合計時間・平均時間をあわせて照合します。
+- 運用者クライアントで開いたままの `BEGIN` トランザクションが古いロックを保持していないかも確認します。
 
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-管理 DB で拡張を作る権限がなければ DB 管理者に依頼します。shared_preload_libraries には再起動が必要な場合があります。metrics の read-only options を拒否する pooler については[メトリクス契約](/run-server/self-hosting/reference/metrics)を確認します。
+- **拡張作成権限の不足**: 管理 DB で `pg_stat_statements` を作る権限がない場合は DB 管理者に依頼します。
+- **パラメータ未反映**: `shared_preload_libraries` は DB インスタンスの再起動が必要な場合があります。
+- **pooler による options 拒否**: metrics の read-only options を拒否する pooler を使っている場合は[指標契約](/run-server/self-hosting/reference/metrics)を確認します。
 
 <a id="되돌리기" />
 ## 元に戻す
 
-今回変更したログパラメーターと収集間隔を以前の値に戻します。診断が終わったという理由で統計拡張や運用データを削除しないでください。
+診断のために変更したログパラメータと収集間隔を元の値へ戻します。診断が終わっても `pg_stat_statements` 拡張や運用データは削除しません。
 
 <a id="다음에-읽을-곳" />
 ## 次に読む
 
-[DB 接続契約](/run-server/self-hosting/reference/database)、[アップグレードの互換性](/run-server/self-hosting/explanation/compatibility)。
+- [DB 接続契約](/run-server/self-hosting/reference/database)
+- [アップグレード互換性](/run-server/self-hosting/explanation/compatibility)

@@ -10,12 +10,15 @@ outcome: "Compare backup data and pointers in a separate destination"
 <a id="무엇을-하게-되나" />
 ## What you will do
 
-Back up a Compose installation's database and checkpoint objects, then compare pointer versions in a separate project with a new, empty bucket. Record API verification and actual session resumption as separate evidence.
+This page guides Compose data operators through backing up the database and checkpoint objects, then restoring them into a separate project and a new empty bucket to verify every pointer version. Record API startup and actual session resumption separately in an isolated environment.
 
 <a id="준비물" />
 ## Before you begin
 
-You need a healthy installation, separately stored copies of the current release and secret keys, enough backup space, and a maintenance window to stop writers. Backups include the entire database and API key hashes: restrict access to 0700 and encrypt them in transit and at rest. Do not restore into the production bucket. Release bundles reject `backup`, `reseed`, and `restore-drill`; run them from a checkout of the installation's commit.
+- A healthy Compose installation and a repository checkout at the installed commit (`backup`, `reseed`, and `restore-drill` are rejected in release bundles)
+- Separate copies of the current release file and secret keys
+- Enough backup storage and a maintenance window to stop writer services
+- Because backups contain the entire database and API key hashes, enforce `0700` permissions and encrypt them in transit and at rest; prepare a new empty bucket rather than restoring into the production bucket
 
 <a id="단계" />
 ## Steps
@@ -23,31 +26,40 @@ You need a healthy installation, separately stored copies of the current release
 <a id="1-백업" />
 ### 1. Back up
 
+Run backups daily during low-traffic hours and immediately before every upgrade.
+
+1. Check for active session turns before starting. Running turns are interrupted during backup and may later be reclaimed.
+2. Run the backup command from the installed commit's checkout directory.
+
 ```bash
 scripts/test-ops.sh backup
 ```
 
-The command stops api, slack, scheduler, reconciler, maintenance, and workers, bundles the database and objects into `backups/backup-<timestamp>` under the state directory, then restarts services. Check for active turns before starting: they are interrupted and can later be reclaimed. Never use failed (`.failed`) or incomplete (`.partial`) backups as successful ones. The command fails if it cannot restart services, even if the backup itself finished.
+This command stops `api`, `slack`, `scheduler`, `reconciler`, `maintenance`, and `worker`, bundles the database and objects into `backups/backup-<timestamp>` under the state directory, and restarts the services. If restarting the services fails, the command fails even when the backup completed. Never treat failed (`.failed`) or incomplete (`.partial`) backups as valid.
 
-Run this daily during a quiet period and immediately before every upgrade. An example retention policy is 14 days on the host and 90 days in an encrypted external store. Alert if no new successful backup exists for 26 hours, the command exits non-zero, or services fail to resume.
+An example retention policy is 14 days on the host and 90 days in encrypted offsite storage. Alert when no successful backup exists for 26 hours, the command exits non-zero, or service restart fails.
 
 <a id="2-별도-대상-복원" />
-### 2. Restore to a separate destination
+### 2. Restore into a separate destination
 
-For S3, prepare a new, empty drill bucket every time. The command rejects the source bucket and any destination containing object versions or delete markers.
+Run a restore drill monthly and after the first backup following each upgrade. Prepare a brand-new empty drill bucket in S3 each time; the production bucket or any bucket with existing object versions or delete markers is rejected.
+
+1. Run the restore drill with a `--port-base` that does not collide with other installations and the new empty drill bucket (omit `--bucket` for LocalStack trials).
 
 ```bash
 # Restore a backup into a throwaway project and a new, empty bucket, then verify it
 scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timestamp> --bucket <drill-bucket> --port-base 25432
 ```
 
-`--port-base` sets the drill services' separate starting port. Choose a value that does not overlap other installations. Omit `--bucket` for a LocalStack trial. The drill restores postgres and the object store, then compares every checkpoint pointer by version. It does not start the API. Run it monthly and on the first backup after each upgrade.
+This command restores PostgreSQL and the object store into a throwaway project and compares every checkpoint pointer by version (it does not start the API).
 
-The migration list recorded in a backup must match the current checkout exactly. An older backup, or one with a migration the checkout does not know, is refused with exit code 3. To restore a backup taken before an upgrade, check out the `source_commit` of the release it was taken on, restore and verify there, then run the migrations as a separate step.
+The migration list recorded in the backup must match the current checkout exactly; older backups or backups with unknown migrations exit with code 3. To restore a pre-upgrade backup, check out the `source_commit` of the release that created it, restore and verify there, and run migrations as a separate step.
 
 ### 3. Checkpoint GC
 
-Schedule this weekly, without overlapping backups, and start with a dry run.
+On single-server installations, the `maintenance` service runs checkpoint GC followed by session archive once a week (fixed at every 604800 seconds). Review targets with a dry-run before the first automatic run and on a weekly schedule that does not overlap backups.
+
+1. Identify `API_CONTAINER` from this installation's status and project label (avoid picking another installation's default compose project) and run a dry-run.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -55,38 +67,53 @@ docker exec -e CHECKPOINT_GC_DRY_RUN=1 "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts
 ```
 
-Identify API_CONTAINER from this installation's status and project label. Review the objects to retain and delete in the output, then run without the dry-run environment variable. Do not select another installation in the default Compose project. Kubernetes uses the chart's `checkpointGc.schedule`.
+2. Review the objects marked to keep or delete, then re-run the same command without `-e CHECKPOINT_GC_DRY_RUN=1`.
 
-On a single-server installation, the `maintenance` service runs checkpoint GC once a week (every 604800 seconds, fixed), followed by session archive. Finish the dry-run review above before its first run. To keep the scheduled run a dry run too, add `CHECKPOINT_GC_DRY_RUN=true` to the env file and reapply it with `scripts/test-ops.sh start`. `backup` stops `maintenance` while it runs.
+To keep scheduled runs in dry-run mode as well, set `CHECKPOINT_GC_DRY_RUN=true` in the env file and apply it with `scripts/test-ops.sh start`. The `backup` command stops `maintenance` while backing up. On Kubernetes, use the chart's `checkpointGc.schedule`.
 
 <a id="확인" />
 ## Verify
 
-Check the backup exit code and status. Keep the drill logs with the actual checkpoint count, version count, and checksum results. `nothing was compared` means the comparison was empty; it does not prove data restoration. Verify that sessions resume with the restored API and workers in a separate, isolated environment.
+- Confirm that `backup` exited cleanly and all services returned to healthy status.
+- Keep the drill log showing the actual counts of compared checkpoints, versions, and checksum results. `nothing was compared` is an empty check and does not prove restoration.
+- In a separate isolated environment, attach API and worker to the restored database and object store to verify that sessions actually resume.
 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-Stop if the drill destination is the source or is not empty. If legal holds or retention prevent version deletion, investigate the destination and retention contract instead of removing protection arbitrarily. Drill output is recorded under `restore-drills/` and in history.
+- **Drill stops immediately**: The target bucket is the production bucket or is not empty (contains versions or delete markers). Create a new empty bucket.
+- **Version deletion fails**: If legal hold or retention blocks deletion, do not remove protections blindly; inspect the target bucket and retention contract first. Drill output is saved under `restore-drills/` and history.
 
 <a id="되돌리기" />
 ## Roll back
 
-The drill tool cleans up its project when it exits. If you used `--keep` for investigation, bring down only that project after checking it, and handle volumes under a separate retention policy. Keep the drill bucket distinct from production. After confirming it contains no data to reuse, release each object version's legal hold, delete versions and delete markers, then delete the empty bucket. Wait for any remaining retention period to expire; do not bypass it. Do not delete production backups for a test.
+The drill tool cleans up the throwaway project on exit. If you passed `--keep` for inspection, run compose down only for that drill project once done and handle its volumes under your retention policy. Never delete production backups for testing.
+
+Confirm the drill bucket is distinct from the production bucket and holds no reusable data, then clean it up in this order. If retention remains, wait for it to expire rather than bypassing it.
+
+1. Remove the legal hold from every object version.
+2. Delete all object versions and delete markers.
+3. Delete the empty drill bucket.
 
 <a id="kubernetes-설치" />
 ## Kubernetes installations
 
-Kubernetes installations do not use the compose backup tools. AWS features do the same job.
+Kubernetes installations use AWS managed features and chart CronJobs instead of the Compose backup tool.
 
-- **Database.** RDS automated backups (point-in-time restore) and manual snapshots.
-- **Checkpoint objects.** S3 versioning and Object Lock. A committed checkpoint is pinned to a version and under a legal hold, so the version survives when the same key is overwritten or deleted. Restoring does not copy the bucket; it points at versions in the same bucket. So do not change buckets while uncollected checkpoints remain.
-- **The bucket is canonical together with the database.** Events the [session event archive](/run-server/self-hosting/reference/storage#세션-이벤트-보관) moved to `session-archive/` exist only in those objects. Restoring only the database and losing the bucket leaves those sessions' events unreadable.
-- **Lifecycle rules.** Add no expiration rules. Only the chart's checkpoint GC CronJob (`checkpointGc.schedule`, default `0 4 * * 0`) deletes checkpoint objects. A lifecycle rule does not know the database, so it can delete objects before their hold is set, or versions whose hold GC just released, and break finalize or GC. For `session-archive/`, use storage class transitions only, and only to classes the API can read at once (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those sessions' events unreadable.
-- **Snapshots and GC.** An RDS snapshot holds the pointers of its moment. A snapshot's pointer can point to a revision GC deleted after the snapshot, so set the snapshot retention and the GC schedule together.
-- **Backups and the session purge.** Keep the chart's purge CronJob (`sessionPurge.schedule`, default `0 6 * * *`) apart from the snapshot and backup schedule. The job deletes a session's objects first and its rows after, so a backup taken in between holds a session's rows without its objects, and a backup that reads the objects fails. A restore skips such sessions (being purged, or past their restore days) and reports how many; the next job run finishes them after the restore.
+| Component | Backup and retention mechanism |
+| --- | --- |
+| PostgreSQL | RDS automated backups (point-in-time recovery) and manual snapshots |
+| Checkpoint objects | S3 versioning and Object Lock (legal hold) |
+| Checkpoint cleanup | Chart `checkpointGc.schedule` CronJob (default `0 4 * * 0`) |
+| Permanent session purge | Chart `sessionPurge.schedule` CronJob (default `0 6 * * *`) |
+
+- **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold so overwrites or deletes keep the version intact. Restores point to existing versions in the same bucket rather than copying the bucket, so do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) exist only as those objects; restoring the database without the bucket makes those events unreadable.
+- **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC. For `session-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events unreadable.
+- **Separating snapshots from GC and purge schedules**: Because RDS snapshots capture pointers from that point in time, align snapshot retention with the GC cadence. Also keep `sessionPurge.schedule` out of backup and snapshot windows: the job deletes objects before database rows, so an overlapping backup can fail when reading missing objects. Restores skip sessions being purged or past their recovery window, report the count, and let the next job finish cleanup.
 
 <a id="다음에-읽을-곳" />
 ## Next steps
 
-[Upgrade Compose](/run-server/self-hosting/upgrade-compose), [Storage and limits](/run-server/self-hosting/reference/storage). For Kubernetes database and S3 restoration, follow [Kubernetes installations](#kubernetes-설치).
+- [Compose upgrade](/run-server/self-hosting/upgrade-compose)
+- [Storage and limits](/run-server/self-hosting/reference/storage)
+- For Kubernetes DB and S3 recovery, follow [Kubernetes installations](#kubernetes-설치) above.

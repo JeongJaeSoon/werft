@@ -177,6 +177,15 @@ async function buffered(): Promise<number> {
   return rows[0]?.count ?? 0;
 }
 
+/** The agent's unlistened tally, every channel summed. */
+async function unlistenedTally(): Promise<number> {
+  const { rows } = await client.query<{ count: number }>(
+    "SELECT coalesce(sum(unlistened_count), 0)::int AS count FROM judgment_channel_tallies WHERE agent_id = $1",
+    [agentId],
+  );
+  return rows[0]?.count ?? 0;
+}
+
 async function rolloutReceipts() {
   const { rows } = await client.query<{
     result: Record<string, unknown>;
@@ -280,6 +289,7 @@ describe("the conversation switch", () => {
             receipts: await rolloutReceipts(),
             held,
             buffered: await buffered(),
+            unlistened: await unlistenedTally(),
             turns: {
               queued: await turnNow(turns.queued),
               unqueued: await turnNow(turns.unqueued),
@@ -333,6 +343,8 @@ describe("the conversation switch", () => {
                 : [],
               held: from === "off" ? 0 : 2,
               buffered: held - dropped,
+              // Each post a switch to off removed is counted, none more.
+              unlistened: dropped,
               turns: {
                 queued: lowers
                   ? {
