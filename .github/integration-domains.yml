@@ -502,6 +502,7 @@ domains:
       - tests/docs-self-hosting-urls.
       - tests/docs-site-links.
       - tests/docs-workspace-policy.
+      - tests/egress-ca-sealed-key-readers.
       - tests/env-names.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.
