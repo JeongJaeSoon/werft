@@ -39,7 +39,7 @@ describe("the replies a turn carries for reference", () => {
   });
 
   test("a bot talk's wait keeps the allowed bots' mentions of the agent, marked as a bot's; no other post of a bot, and the rest as before", () => {
-    const bots = [
+    const botPosts = [
       {
         ts: "100.000110",
         botId: "B1",
@@ -50,18 +50,22 @@ describe("the replies a turn carries for reference", () => {
       { ts: "100.000130", botId: "B2", user: "U0OTHER", text: "<@U0AGENT> hi" },
       { ts: "100.000140", botId: "B3", text: "<@U0AGENT> no user" },
     ];
-    const read = (allowed?: readonly string[]) =>
-      heldReplyPosts([...posts, ...bots], {
+    const read = (bots: boolean) =>
+      heldReplyPosts([...posts, ...botPosts], {
         threadTs: "100.000000",
         postTs: "100.000500",
         own: new Set(["100.000500"]),
         from: "100.000100",
         hidden: false,
-        ...(allowed === undefined ? {} : { bots: allowed }),
+        bots,
         approvedAt: null,
-        agent: { botUserId: "U0AGENT", werftBotUserIds: [] },
+        agent: {
+          botUserId: "U0AGENT",
+          werftBotUserIds: [],
+          allowedBotUserIds: ["U0REVIEW"],
+        },
       });
-    expect(read(["U0REVIEW"])).toEqual([
+    expect(read(true)).toEqual([
       { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
       {
         ts: "100.000110",
@@ -71,10 +75,8 @@ describe("the replies a turn carries for reference", () => {
       },
     ]);
     // A person's mention still had its own answer.
-    expect(read(["U0REVIEW"]).map((post) => post.ts)).not.toContain(
-      "100.000300",
-    );
-    expect(read()).toEqual(held(false));
+    expect(read(true).map((post) => post.ts)).not.toContain("100.000300");
+    expect(read(false)).toEqual(held(false));
   });
 
   test("a hidden session's days keep a mention of the agent too, as nothing answered it", () => {

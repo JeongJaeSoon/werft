@@ -27,6 +27,48 @@ export function slackTsBefore(a: string, b: string): boolean {
     : x < y;
 }
 
+/** A reply a turn may carry; `bot`: an allowed bot's mention a bot talk held. */
+export type HeldReplyPost = {
+  ts: string;
+  body: string;
+  slackUserId: string;
+  bot?: true;
+};
+
+/**
+ * What the next turn takes of the replies the lines marked since its last:
+ * `botTalk` when a bot talk's wait marked one, with `more` when not all of
+ * them could be read.
+ */
+export type HeldReplies = {
+  posts: HeldReplyPost[];
+  botTalk?: { more: boolean };
+};
+
+/**
+ * The replies kept of one read of the thread (`read`, null when Slack gave
+ * none), under a bot talk's mark (`bots`) or not. Under one, `more` says the
+ * read stopped before the post the turn is made of (`postTs`): it failed, or
+ * Slack had more or gave past what is read, all of it from before the post.
+ */
+export function heldOf(
+  posts: HeldReplyPost[],
+  bots = false,
+  read: {
+    messages: readonly { ts: string }[];
+    nextCursor: string | null;
+  } | null = null,
+  postTs = "",
+): HeldReplies {
+  if (!bots) return { posts };
+  const more =
+    read === null ||
+    ((read.nextCursor !== null ||
+      read.messages.length > SLACK_HELD_REPLY_MAX + 1) &&
+      read.messages.every((post) => slackTsBefore(post.ts, postTs)));
+  return { posts, botTalk: { more } };
+}
+
 /**
  * Of the posts Slack gave for a thread, the replies a stop left unheard that
  * a turn may carry: a person's, written from `from` and before the post the
@@ -34,9 +76,10 @@ export function slackTsBefore(a: string, b: string): boolean {
  * the channel's approval, oldest first, of at most SLACK_HELD_REPLY_MAX read.
  * A mention of the agent is left out, as it had its own answer, unless the
  * replies were held by a hidden session's days (`hidden`): nothing answered
- * a post then. `bots`: the allowed bots, when a bot talk that waited for a
- * person held the replies; their mentions of the agent made no turn then, so
- * they are kept, and no other post of a bot is.
+ * a post then. `bots`: a bot talk that waited for a person held the replies;
+ * the agent's allowed bots' mentions of it made no turn then, so they are
+ * kept, marked `bot` (their allow is their check, not a person's request),
+ * and no other post of a bot is.
  */
 export function heldReplyPosts(
   posts: readonly SlackThreadMessage[],
@@ -46,11 +89,15 @@ export function heldReplyPosts(
     own: ReadonlySet<string>;
     from: string;
     hidden: boolean;
-    bots?: readonly string[];
+    bots?: boolean;
     approvedAt: Date | null;
-    agent: { botUserId: string; werftBotUserIds: readonly string[] };
+    agent: {
+      botUserId: string;
+      werftBotUserIds: readonly string[];
+      allowedBotUserIds?: readonly string[];
+    };
   },
-): { ts: string; body: string; slackUserId: string; bot?: true }[] {
+): HeldReplyPost[] {
   // The thread's first message aside, at most SLACK_HELD_REPLY_MAX of what
   // Slack gave, oldest first, whatever order it gave them in.
   const replies = posts
@@ -63,7 +110,8 @@ export function heldReplyPosts(
     const waitedBot =
       post.botId !== undefined &&
       post.user !== undefined &&
-      held.bots?.includes(post.user) === true &&
+      held.bots === true &&
+      held.agent.allowedBotUserIds?.includes(post.user) === true &&
       mentionsBot(post.text, held.agent.botUserId);
     if (
       held.own.has(post.ts) ||

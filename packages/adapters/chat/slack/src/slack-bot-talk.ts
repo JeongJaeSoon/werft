@@ -33,9 +33,9 @@ export async function botTalkWaits(
   },
   claim: SurfaceInboundClaim,
   link: SessionLinkRecord,
-  post: { sessionId: string; ts: string },
+  sessionId: string,
+  ts: string,
 ): Promise<boolean> {
-  const { sessionId } = post;
   const facts = await deps.botTalk.facts(
     sessionId,
     BOT_TALK_WAIT_TOOLS,
@@ -61,14 +61,14 @@ export async function botTalkWaits(
     sessionLinkId: link.id,
     notice: { message: "botTalkWaitsForPerson" },
     onceKey,
-    held: { fromTs: post.ts, turns: facts.lastSequence, bots: true },
+    held: { fromTs: ts, turns: facts.lastSequence, bots: true },
   });
   // A line said already keeps its row: the mark is moved back for a
   // mention looked at after a later one.
   await deps.boundReplies.holdFrom({
     sessionId,
     dedupeKey: slackThreadNoticeDedupeKey(onceKey),
-    ts: post.ts,
+    ts,
     turns: facts.lastSequence,
     bots: true,
   });

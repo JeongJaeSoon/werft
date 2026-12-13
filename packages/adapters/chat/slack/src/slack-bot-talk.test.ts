@@ -79,7 +79,8 @@ async function waits(read: Partial<BotTalkFacts>, ts = "100.000204") {
     },
     claim,
     link,
-    { sessionId: "session-1", ts },
+    "session-1",
+    ts,
   );
   return { waited, lines, asked, marks };
 }
