@@ -115,6 +115,7 @@ import {
   agentRefsOf,
   agentRefsRowOf,
   maskAgentRefs,
+  settingsAgentOf,
   targetsHidden,
 } from "./receipt-agent-refs.ts";
 import { forkNotCopied } from "./session-forks.ts";
@@ -233,29 +234,6 @@ const storageExhausted = (): SessionServiceError =>
     "STORAGE_LIMIT_EXCEEDED",
     "The installation has no storage left for this message",
   );
-
-/**
- * The agent whose settings a receipt records: a change to the agent itself
- * or to one of its Slack bindings, read as agent.settings_read
- * (agent-rbac (b)). Null for any other receipt. A start refused for unbound
- * credentials also targets the agent, but records only what its caller
- * asked for, so it stays readable as before.
- */
-export function settingsAgentOf(receipt: ReceiptRead): string | null {
-  const target = receipt.target_ref;
-  if (!("resource" in target) || receipt.operation === "create_session") {
-    return null;
-  }
-  if (target.resource.kind === "agent") return target.resource.id;
-  if (target.resource.kind !== "surface_binding") return null;
-  const agentId = (receipt.result as { agent_id?: unknown } | null)?.agent_id;
-  // Every binding receipt names its agent; one that does not is shown to
-  // nobody rather than to everybody.
-  if (typeof agentId !== "string") {
-    throw NOT_FOUND();
-  }
-  return agentId;
-}
 
 export function callerLimitedError(
   dimension: CallerLimitDimension,

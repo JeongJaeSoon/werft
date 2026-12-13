@@ -34,9 +34,10 @@ import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import {
   fixtureRelease,
+  makeFixtureRelease,
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
@@ -501,6 +502,54 @@ describe("opening a fork's session", () => {
         manifest_ref: fork.checkpoint.manifestRef,
         manifest_sha256: fork.checkpoint.manifestSha256,
         manifest_version: fork.checkpoint.manifestVersion,
+      },
+    });
+  });
+
+  test("opened on another release than its source ran, the session runs that release, and its worker is offered first the config the copied checkpoint was made under", async () => {
+    // A source whose claim says the config its checkpoint was made under.
+    const ran = await sessionClaim(db, gateway, OWNER);
+    source = ran.sessionId;
+    const { kind: _kind, ...held } = ran.principal as Extract<
+      typeof ran.principal,
+      { kind: "session" }
+    >;
+    fence = held;
+    const fork = await copiedFork();
+    // What the agent's active release is by the time the fork is opened.
+    const active = await makeFixtureRelease(db, { spec: { tools: ["Read"] } });
+
+    await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+      ...(await openInput(fork.id)),
+      agentReleaseId: active,
+    });
+
+    const [row] = await db
+      .select({ agentReleaseId: sessions.agentReleaseId })
+      .from(sessions)
+      .where(eq(sessions.id, fork.id));
+    expect(row?.agentReleaseId).toBe(active);
+    const launch = await launchSession(db, { sessionId: fork.id });
+    const claimed = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: launch.executionId,
+        execution_generation: launch.generation,
+        credential: { kind: "launch_nonce", nonce: launch.nonce },
+      },
+    );
+    expect(claimed.runtime_config.tools).toEqual(["Read"]);
+    expect(ran.claimed.runtime_config.tools).not.toEqual(["Read"]);
+    expect(claimed.restore).toMatchObject({
+      revision: FORK_REVISION,
+      manifest_ref: fork.checkpoint.manifestRef,
+    });
+    // The source's config, with this claim's own provider token.
+    expect(claimed.restore_runtime_configs?.[0]).toEqual({
+      ...ran.claimed.runtime_config,
+      provider: {
+        ...ran.claimed.runtime_config.provider,
+        auth: claimed.runtime_config.provider.auth,
       },
     });
   });

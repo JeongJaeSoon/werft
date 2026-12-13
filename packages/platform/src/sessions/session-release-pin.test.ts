@@ -44,6 +44,7 @@ import {
   type SessionRecord,
 } from "./ports/session-unit-of-work.ts";
 import { createRepositoryAttachmentService } from "./repository-attachment-service.ts";
+import { createSessionForks } from "./session-forks.ts";
 import { createSessionService } from "./session-service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
@@ -1075,6 +1076,48 @@ describe("a session pinned to an agent release", () => {
     });
     expect(accepted[0]?.agentReleaseId).toBe("rel-1");
     expect(accepted[0]?.preview).toBe(true);
+  });
+
+  test("a fork's session starts on the agent's active release as any session does, not on the one its source ran, and is no preview", async () => {
+    const { service, caller, accepted } = setup({
+      activeRelease: "rel-active",
+    });
+    const forkId = "019a0000-0000-7000-8000-0000000f0a1c";
+    const forks = createSessionForks({
+      authorization: { authorize: unreached },
+      forks: {
+        request: unreached,
+        refuseOpen: unreached,
+        find: async () => ({
+          failureReason: null,
+          firstInput: "do it on v2 too",
+          id: forkId,
+          origin: null,
+          // The release the source session was pinned to.
+          source: {
+            attachedRepositoryIds: null,
+            model: null,
+            releaseId: "rel-1",
+            repositoryId: "app",
+          },
+          sourceRevision: 3,
+          sourceSessionId: "019a0000-0000-7000-8000-0000000050a1",
+          status: "copied",
+        }),
+      },
+      sessions: service,
+    });
+
+    await forks.openForkedSession(caller, forkId);
+
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]).toMatchObject({
+      agentReleaseId: "rel-active",
+      fork: { id: forkId },
+      idempotencyKey: forkId,
+      message: "do it on v2 too",
+    });
+    expect(accepted[0]?.preview).toBeUndefined();
   });
 
   test("an unknown release is not found, and nothing is accepted", async () => {

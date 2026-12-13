@@ -1,4 +1,8 @@
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import {
+  type ConversationTurnId,
+  knownSurface,
+  type SurfaceKind,
+} from "@werft-ai/contracts";
 import type { SessionInputOrigin } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
@@ -135,6 +139,35 @@ export type SessionHoldParticipation = Pick<
   SessionInputParticipation,
   "sessionHeld"
 >;
+
+/**
+ * The input's origin as its surface's part reads it; undefined when it gives
+ * none. One the acceptance does not take throws inside its transaction,
+ * which then commits nothing: a surface this build does not know, another
+ * than the request's, one its part cannot read, or one that carries what
+ * was read before it into a new session that opens no task (`handedOn`
+ * false). An append takes that with or without a turn that hands it on: a
+ * reply carries the posts its turn takes together with none.
+ */
+export function originOf(
+  participation: SessionInputParticipation,
+  input: { origin?: SessionInputOrigin; channel?: SurfaceKind },
+  given: { handedOn: boolean },
+): OriginRead | undefined {
+  const origin = input.origin;
+  if (origin === undefined) return undefined;
+  const surface = knownSurface(origin.surface);
+  const read =
+    surface !== null && surface === input.channel
+      ? participation.readOrigin(origin)
+      : null;
+  if (read === null || (!given.handedOn && read.carriesSources)) {
+    throw new Error(
+      `the acceptance takes no input of this origin (${surface ?? "a surface this build does not know"})`,
+    );
+  }
+  return read;
+}
 
 const NEEDS_SURFACE =
   "an input from a surface needs that surface's part in the acceptance";
