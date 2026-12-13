@@ -96,7 +96,7 @@ const tree: Root = {
         page("/en/run-server/self-hosting/reference"),
       ]),
     ]),
-    folder("UI", [page("/en/ui/theme")]),
+    folder("UI", [page("/en/ui/package")]),
     folder("Reference", [page("/en/reference/api-guide")]),
     page("/en/sdk"),
   ],
@@ -201,6 +201,44 @@ describe("buildSidebarTree", () => {
     // An external link would skip the site's base path.
     expect((link as { external?: boolean }).external).toBeUndefined();
     expect(all(useNodes)).toContain("/en/observability");
+  });
+
+  test("observability link follows the operations section by slug when sections shift", () => {
+    const shifted: Root = {
+      name: "docs",
+      children: [
+        page("/en"),
+        folder("Get started", [page("/en/getting-started/quickstart")]),
+        page("/en/observability"),
+        folder("Run", [
+          page("/en/run-server/dev-server"),
+          folder("Self-hosting", [
+            page("/en/run-server/self-hosting"),
+            { type: "separator", name: "Setup" },
+            page("/en/run-server/self-hosting/access"),
+            { type: "separator", name: "Operations & maintenance" },
+            page("/en/run-server/self-hosting/collect-metrics"),
+            { type: "separator", name: "Reference" },
+            page("/en/run-server/self-hosting/reference"),
+          ]),
+        ]),
+      ],
+    };
+    const rebuilt = buildSidebarTree(shifted, sidebarLabels.en);
+    const deploy = rebuilt.children.slice(
+      rebuilt.children.findIndex(
+        (c) => c.type === "separator" && c.$id === SECTION_DEPLOY,
+      ) + 1,
+    );
+    const ops = deploy.find(
+      (c): c is Folder =>
+        c.type === "folder" && c.name === "Operations & maintenance",
+    );
+    expect(ops?.children.at(-1)).toMatchObject({
+      type: "page",
+      name: "Observability (Guides)",
+      url: "/en/observability",
+    });
   });
 
   test("a tree of unlisted pages is returned unchanged", () => {
