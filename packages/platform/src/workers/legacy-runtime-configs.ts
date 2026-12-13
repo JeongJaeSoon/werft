@@ -1,5 +1,6 @@
 import {
   canonicalJsonOfJson,
+  GITHUB_MCP_SERVER,
   MAX_RESTORE_CONFIGS,
   type RuntimeConfig,
   runtimeConfigSchema,
@@ -140,6 +141,39 @@ export function servedLegacyConfig(
       auth: { kind: "egress_token", token: providerToken },
     },
   };
+}
+
+/** The configs a session's row keeps, each as a claim offers it. */
+export function servedLegacyConfigs(
+  binding: { legacyRuntimeConfigs?: unknown },
+  providerToken: string,
+  mcpToken: string,
+): RuntimeConfig[] {
+  return legacyConfigsFromRow(binding.legacyRuntimeConfigs).map((config) =>
+    servedLegacyConfig(config, providerToken, mcpToken),
+  );
+}
+
+/**
+ * The longest list of workspace servers a claim of the session hands its
+ * worker in one config: the ones it holds `now`, or those of a config its row
+ * keeps, which is offered with the servers it ran with on another release.
+ * The built-in `github` is not a workspace server.
+ */
+export function mostWorkspaceServers(
+  now: readonly unknown[],
+  stored: unknown,
+): readonly unknown[] {
+  return legacyConfigsFromRow(stored)
+    .map((config) =>
+      (config.mcp_servers ?? []).filter(
+        (server) => server.name !== GITHUB_MCP_SERVER,
+      ),
+    )
+    .reduce<readonly unknown[]>(
+      (most, kept) => (kept.length > most.length ? kept : most),
+      now,
+    );
 }
 
 /**

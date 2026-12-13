@@ -192,11 +192,7 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
-import {
-  appendNew,
-  legacyConfigsFromRow,
-  servedLegacyConfig,
-} from "./legacy-runtime-configs.ts";
+import { appendNew, servedLegacyConfigs } from "./legacy-runtime-configs.ts";
 import {
   builtinMcpServers,
   createMcpEgressRoute,
@@ -1298,14 +1294,13 @@ export function createWorkerGateway(deps: {
       binding.spec.permission_mode === config.permission_mode
         ? []
         : [{ ...config, permission_mode: binding.spec.permission_mode }];
+    const stored = servedLegacyConfigs(binding, providerToken, mcpToken);
     const kept = [
       ...recordedOf(current),
       ...(unlimited.tools.length === current.tools.length
         ? []
         : recordedOf(unlimited)),
-      ...legacyConfigsFromRow(binding.legacyRuntimeConfigs).map((config) =>
-        servedLegacyConfig(config, providerToken, mcpToken),
-      ),
+      ...stored,
     ];
     // Every config a claim offers for the session's servers `mcp`; `running`
     // leaves out the current config with them, the one the engine runs.
@@ -1355,6 +1350,9 @@ export function createWorkerGateway(deps: {
         ...(withoutWorkspace.length === mcp.length
           ? []
           : [withMcp(config, withoutWorkspace, mcpToken)]),
+        // A stored config also as it is. One kept with no server ran with
+        // none, or is from a row that kept no servers: nothing tells which.
+        ...(stored.includes(config) ? [config] : []),
       ];
       const beforeAddition = (config: RuntimeConfig) =>
         beforeAdded.map((servers) => withMcp(config, servers, mcpToken));

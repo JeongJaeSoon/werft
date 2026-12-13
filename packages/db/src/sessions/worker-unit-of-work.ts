@@ -48,6 +48,7 @@ import {
   type FinalizeInput,
   type FinalizeResult,
   type InstalledEngine,
+  mostWorkspaceServers,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -1707,7 +1708,13 @@ async function workerCannotCarry(
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
   const servers = await sessionWorkspaceMcpOf(tx, session);
-  const mcp = workspaceMcpUncarried(input, session, servers);
+  // A config kept from another release is handed over with the servers it ran
+  // with there, so the worker's claim schema has to take those as well.
+  const mcp = workspaceMcpUncarried(
+    input,
+    session,
+    mostWorkspaceServers(servers, session.legacyRuntimeConfigs),
+  );
   if (mcp !== null) return mcp;
   if (input.qualifiedExtensionNames !== true && pinsQualifiedName(session)) {
     return { outcome: "qualified_extension_names_unsupported" };
